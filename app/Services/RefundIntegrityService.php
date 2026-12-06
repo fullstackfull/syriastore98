@@ -110,6 +110,15 @@ class RefundIntegrityService
      * is exactly why it needs its own value and its own sentence.
      */
     public const BASIS_GOODS = 'returned_goods';
+
+    /**
+     * The ceiling was reduced by a payout already on its way to this customer — `P04-P6-04`.
+     *
+     * A distinct basis rather than a flag, because it answers the merchant's actual question: the
+     * figure on their screen is smaller than the goods they can see returned, and the reason is
+     * that part of it has already left. Named in {@see refundsInFlightAtTheProvider()}.
+     */
+    public const BASIS_LESS_REFUNDS_IN_FLIGHT = 'goods_less_refunds_in_flight';
     public const BASIS_GOODS_AND_SHIPPING = 'returned_goods_and_shipping';
     public const BASIS_GOODS_SHIPPING_AND_TAX = 'returned_goods_shipping_and_tax';
     /** `GAP-1100`: a whole-order return in a store whose disclosed policy deducts the shipping. */
@@ -309,16 +318,38 @@ class RefundIntegrityService
      * answer is derived from {@see \App\Services\Payments\Refunds\RefundDriverRegistry}, which
      * is the sibling of `CaptureVerifierRegistry` for the other direction of the same money.
      *
-     * **THE ANSWER IS STILL `false` FOR EVERY TYPE, AND THE REGISTRY CARRIES THE MEASUREMENT THAT
-     * MAKES IT SO** -- the refund contracts available in this repository (ten vendored provider
-     * SDKs) and the captures that are identifiable here (three rails) do not intersect. A refund
-     * names its capture in the PROVIDER's identifier, and for the ten there is none to name. That
-     * is `I6`'s *"Missing credentials or provider capabilities are genuine dependencies, not
-     * authorization to fabricate functionality"*, as a measurement rather than a position.
+     * **THE ANSWER IS NOW `true` FOR EXACTLY TWO TYPES — `stripe` AND `braintree` — AND `false` FOR
+     * EVERY OTHER. THIS PARAGRAPH SAID "STILL `false` FOR EVERY TYPE" UNTIL 2026-12-06, AND THEN
+     * "EXACTLY ONE" FOR PART OF THAT DAY.** It is corrected rather
+     * than deleted because the measurement it rested on was right and is the reason the rail could
+     * be built at all: the refund contracts available in this repository (ten vendored provider
+     * SDKs) and the captures that were identifiable here (three rails) did not intersect, so a
+     * refund had no provider identifier to name. That was `I6`'s *"Missing credentials or provider
+     * capabilities are genuine dependencies, not authorization to fabricate functionality"* as a
+     * measurement rather than a position. **What it was NOT is a credential dependency.** The
+     * missing identifier for Stripe was a value this server already held at initiation and dropped
+     * at the redirect; `StripeCaptureHandoff` now carries it across the return and binds it to the
+     * order, so axis B gained a member and `P04-P6-05` closed for that one gateway. **Braintree
+     * followed within the day and taught the sharper lesson:** its entry in the "no capture
+     * reference" list was measured on the INITIATION leg, where it really does mint nothing but a
+     * browser client token — and Braintree's capture is taken on the RETURN leg, where
+     * `BraintreeController::storeGetBraintreeStatus()` held the provider's own transaction id and
+     * discarded it. So that axis-B census asked one leg of a two-leg question. The remaining
+     * gateways are still on one axis or the other **as measured on their initiation legs**, which
+     * has not been re-done for them, and which is why this method is a lookup and not a literal in
+     * either direction.
      *
-     * So nothing about this platform's behaviour changes, and
-     * `RefundIntegrityTest::test_no_gateway_refund_driver_exists` is green on its own terms. What
-     * changed is that it is no longer a literal: adding a driver is one row in the registry.
+     * The premise case that pins this is
+     * `RefundIntegrityTest::test_the_registry_holds_exactly_the_rails_this_platform_has_built`, which asserts both
+     * halves — which gateways have a rail, and that every other one still does not. It has been
+     * RENAMED TWICE, once per rail; the two old names are written here apart from their class
+     * because neither method exists and `CitedTestMethodsExistTest` rightly refuses a citation of
+     * one that does not: first test_no_gateway_refund_driver_exists, then
+     * test_exactly_one_gateway_has_a_refund_driver. **The second rename is the instructive one:
+     * that case went on PASSING when the second driver landed** — its body asserted four named
+     * types have no rail and that stripe has one, and all five statements stayed true — so only its
+     * NAME was false, and nothing failed. The count is now asserted in the body as well, so a third
+     * rail cannot land silently.
      *
      * ─────────────────────────────────────────────────────────────────────────────────────────────
      * **WHO ACTUALLY CALLS THIS, MEASURED -- THIS DOCBLOCK NAMED FOUR AND WAS WRONG ABOUT TWO**
@@ -338,9 +369,12 @@ class RefundIntegrityService
      *     capability and not evidence that a customer was refunded.
      *
      * The live callers are {@see settlementStatusFor()} and {@see resolveRefundStatus()}, both in
-     * this class. `GatewayRefundRailTest::test_the_lookup_answers_false_for_every_payment_type_in_the_product`
+     * this class.
+     * `GatewayRefundRailTest::test_the_lookup_answers_false_for_every_payment_type_without_a_rail`
      * enumerates them rather than quoting a remembered number, which is why this paragraph gives
-     * the measurement and not a figure to keep in step by hand.
+     * the measurement and not a figure to keep in step by hand. **That case was renamed from
+     * `…_in_the_product` when the first rail landed**, because its old name asserted of the whole
+     * product what is now true only of the other forty-nine gateways.
      *
      * RESOLVED THROUGH THE CONTAINER rather than `new`, so a test (and a future driver) can bind a
      * registry.
@@ -640,10 +674,16 @@ class RefundIntegrityService
          * moved and must not say that it did. {@see settlementStatusFor()} is the method that takes
          * a {@see \App\Services\Payments\Refunds\RefundOutcome} and can.
          *
-         * A TIGHTENING WITH NO BEHAVIOURAL FOOTPRINT TODAY: the registry is empty, so this branch is
-         * unreachable either way and every online type still resolves to `STATUS_APPROVED_NOT_SETTLED`
-         * through the arm below. `RefundIntegrityTest::test_no_gateway_refund_driver_exists` and
-         * `GatewayRefundRailTest` pin both halves.
+         * IT WAS *"A TIGHTENING WITH NO BEHAVIOURAL FOOTPRINT TODAY"* AND IT HAS ONE NOW. That
+         * sentence said *"the registry is empty, so this branch is unreachable either way and every
+         * online type still resolves to `STATUS_APPROVED_NOT_SETTLED` through the arm below"*.
+         * `P04-P6-05` registered a Stripe driver on 2026-12-06 and a Braintree one the same day, so
+         * this branch is LIVE for both and the tightening is the only thing standing between a
+         * gateway refund that was never placed and a `Refunded` label. THE ANSWER IS UNCHANGED -- `STATUS_APPROVED_NOT_SETTLED`
+         * either way, which is why no caller of this method moved -- and what changed is which log
+         * line says so. `GatewayRefundRailTest` pins both halves, and the live refund door no longer
+         * asks this question at all: it asks {@see settlementStatusFor()} with the provider's own
+         * answer.
          */
         if ($this->hasGatewayRefundDriver($type)) {
             Log::warning('Refund recorded as approved but NOT settled: a driver exists and was not asked', [
@@ -1420,9 +1460,36 @@ class RefundIntegrityService
             ['goods' => $goods, 'shipping' => $shipping, 'tax' => $tax, 'order_total' => $orderTotal]
         );
 
+        /*
+         * `P04-P6-04`, 2026-12-06 — AND IT IS A CLAMP ON THE **LIMIT**, WHICH THE FIRST ATTEMPT GOT
+         * WRONG IN A WAY ONLY THE MEASUREMENT SHOWED.
+         *
+         * The obvious place for *"money already on its way to this customer"* is beside
+         * {@see lessWhatIsAlreadyRefunded()}, which is what a settled payout reduces. Putting it
+         * there changed NOTHING: that method reduces the BOUND — what was collected, 540.00 — and
+         * on a partial return the binding figure is the LINE entitlement, 100.00. The bound went to
+         * 440.00, the limit stayed 100.00, and the second press was still offered the whole
+         * entitlement. A SETTLED refund does not need this clamp because settling writes
+         * `refunded_value` back onto the line and the entitlement itself shrinks; an IN-FLIGHT one
+         * has written no line, by design, because `I6` forbids recording it as refunded.
+         *
+         * So it is subtracted here, after the paid ceiling, with its own key — and only the
+         * NON-CONFIRMED rows are counted, so a settled payout is never taken off twice.
+         */
+        $inFlight = $this->refundsInFlightAtTheProvider($order, $site);
+
+        if ($this->cents($inFlight) > 0) {
+            $limit = max(0.0, $this->centAligned($limit - $inFlight));
+            $basis = self::BASIS_LESS_REFUNDS_IN_FLIGHT;
+        }
+
         return [
             'limit' => $limit,
             'basis' => $basis,
+            /* `P04-P6-04`: what this order has already sent its gateway and the gateway has not
+               confirmed. Reported rather than only subtracted, so a merchant shown a reduced
+               ceiling can be told why it is reduced -- and so the audit row says it. */
+            'refunds_in_flight' => $inFlight,
             'goods' => $goods,
             'shipping' => $shipping,
             'tax' => $tax,
@@ -1746,6 +1813,96 @@ class RefundIntegrityService
      *
      * @return array{0: float, 1: string, 2: float, 3: string} [bound, source, already refunded, source before]
      */
+    /**
+     * WHAT THIS ORDER HAS ALREADY SENT A PROVIDER AND THE PROVIDER HAS NOT YET CONFIRMED —
+     * `P04-P6-04`, 2026-12-06, and it closes a MEASURED double payout.
+     *
+     * `lessWhatIsAlreadyRefunded()` subtracts `order_refunds` rows whose status is `Refunded`, and
+     * its own comment says so: *"Only Refunded rows are counted: an Accept row is a request, not a
+     * payout."* That was exactly right while every rail settled SYNCHRONOUSLY, because an `Accept`
+     * row then really was a request and nothing else. **The third rail broke the premise, not the
+     * rule.** A Mollie refund's ordinary successful answer is `queued`, so `I6` requires the row to
+     * stay `Accept` — it has not settled — while the provider is *already paying the customer*.
+     * For such a row "a request, not a payout" is false, and it is false in the direction that
+     * costs money.
+     *
+     * MEASURED BEFORE THIS EXISTED (`AsyncRefundDoublePayoutTest`): entitlement 100.00, capture
+     * 540.00. Press for 100.00 → Mollie queues it, row stays `Accept`. Press again for 60.00 → a
+     * different figure, so a different idempotency key, so a SECOND real refund; the transition
+     * `Accept → Refunded` is legal, so the state machine does not object; this method subtracted
+     * nothing; and Mollie's own ceiling is the CAPTURE, not the entitlement, so the provider did
+     * not object either. **160.00 asked for against an entitlement of 100.00, by two ordinary
+     * presses.**
+     *
+     * THE RECORD READ HERE IS `order_gateway_references` UNDER THE REFUND LABEL, written by
+     * {@see \App\Services\Payments\Refunds\GatewayRefundExecutor::recordProviderReference()}, and
+     * ONLY the rows that are NOT `CONFIRMED`. A confirmed refund has already promoted its
+     * `order_refunds` row to `Refunded`, so counting it here as well would subtract one payout
+     * twice and freeze an order that is owed more. The row does not claim the money arrived — its
+     * state is `unknown`, which is the honest word for a payout in flight.
+     *
+     * IT IS PER ORDER, NOT PER REFUND ROW, AND THAT IS THE RIGHT GRANULARITY. The entitlement is an
+     * order-level ceiling, so a genuinely separate second return on the same order is not blocked
+     * by an in-flight first one — it is simply offered the entitlement that is left. A door refusal
+     * keyed on the order would have frozen the order instead, which is why the fix is here.
+     *
+     * `amount` ON THOSE ROWS IS IN MINOR UNITS, written by the executor, and this method answers in
+     * the order's own major units — so it is divided by the SAME rule the executor multiplied by,
+     * `GatewayRefundExecutor::minorUnitsFor()`'s ISO zero-decimal set, asked through
+     * {@see \App\Services\Payments\Refunds\GatewayRefundExecutor::majorUnitsFor()} rather than by a
+     * second `/ 100` here. Two conversions of one amount is how a correct refund becomes a recorded
+     * disagreement, which is `GAP-1116`'s rule applied in the opposite direction.
+     *
+     * A FAILURE TO READ IS NOT SILENT AND IT DOES NOT REDUCE THE BOUND, which keeps this method's
+     * failure mode the same as its caller's: a cap that cannot be computed stays where it was,
+     * stated at `warning`.
+     */
+    private function refundsInFlightAtTheProvider($order, string $site): float
+    {
+        $orderId = $order->id ?? null;
+        $storeId = $order->store_id ?? null;
+
+        if (! \App\Services\GatewayReference::available()
+            || ! is_numeric($orderId) || ! is_numeric($storeId)) {
+            return 0.0;
+        }
+
+        $label = app(\App\Services\Payments\Refunds\GatewayRefundExecutor::class)
+            ->refundGatewayLabelFor($order->payment_type ?? null);
+
+        try {
+            $rows = \Illuminate\Support\Facades\DB::table(\App\Services\GatewayReference::TABLE)
+                ->where('store_id', (int) $storeId)
+                ->where('order_id', (int) $orderId)
+                ->where('gateway', $label)
+                ->where('capture_state', '!=', \App\Services\GatewayReference::CONFIRMED)
+                ->pluck('amount');
+        } catch (\Throwable $theQueryFailed) {
+            Log::warning('Refund entitlement could not read what this order has in flight at its gateway; the bound was not reduced', [
+                'site' => $site,
+                'order_id' => $orderId,
+                'reason' => $theQueryFailed->getMessage(),
+            ]);
+
+            return 0.0;
+        }
+
+        $executor = app(\App\Services\Payments\Refunds\GatewayRefundExecutor::class);
+        $currency = (string) ($order->currency_code ?? '');
+        $type = (string) ($order->payment_type ?? '');
+        $inFlight = 0.0;
+
+        foreach ($rows as $amount) {
+            if (! is_numeric($amount)) {
+                continue;
+            }
+
+            $inFlight += $executor->majorUnitsFor($type, (int) $amount, $currency);
+        }
+
+        return max(0.0, $inFlight);
+    }
+
     private function lessWhatIsAlreadyRefunded($order, float $bound, string $boundSource, string $site): array
     {
         $orderId = $order->id ?? null;
@@ -2910,7 +3067,14 @@ class RefundIntegrityService
              * of any provider.
              */
             'original_captured_payment' => [
-                'status' => 'blocked_on_owner',
+                /* WAS `blocked_on_owner` AND IS NO LONGER WHOLLY BLOCKED: two rails are built,
+                   neither of which needed an owner answer, because the identifier was already in
+                   this server's hands in both cases. What is still the owner's is `J261` -- which
+                   gateways are contractually in use -- and that is what the remaining `needs` ask
+                   for. Stating it as `blocked_on_owner` after two drivers landed would have told a
+                   reader the rail cannot be worked on, which is the claim this whole row got
+                   wrong once already. */
+                'status' => 'partly_built_rest_blocked_on_owner',
                 'applies_to' => 'every online payment type',
                 'measured' => 'A refund names its capture in the PROVIDER\'s own identifier. '
                     . '`GuardsGatewayReturn::gatewayTransactionIdentity()` is the single producer '
@@ -2921,22 +3085,81 @@ class RefundIntegrityService
                     . '`checkout:<nonce>` -- this server\'s own nonce, which names no payment at '
                     . 'any provider. `orders` carries no gateway reference of any kind either '
                     . '(measured in the order_gateway_references migration).',
-                'consequence' => 'The ten gateways whose refund contract IS available here (the '
-                    . 'provider\'s own SDK is an installed composer dependency: stripe, mollie, '
-                    . 'braintree, midtrans, xendit, iyzipay, authorizenet, yookassa, paypal, '
-                    . 'coingate) all record no capture identifier, and the three that record one '
-                    . 'have no refund contract here. The intersection is EMPTY, so a driver '
-                    . 'written today would have nothing to pass as the original captured payment.',
+                'consequence' => 'Ten gateways have their refund contract here (the provider\'s '
+                    . 'own SDK is an installed composer dependency: stripe, mollie, braintree, '
+                    . 'midtrans, xendit, iyzipay, authorizenet, yookassa, paypal, coingate). FIVE '
+                    . 'of them now also record the provider\'s own capture identifier and have a '
+                    . 'driver -- stripe, braintree, mollie, xendit and authorizenet, P04-P6-05, '
+                    . '2026-12-06 -- and '
+                    . 'not one needed anything asked of a provider: each was already handed the '
+                    . 'identifier and dropped it, mollie and xendit having gone one further and '
+                    . 'PERSISTED it on a path nothing read. XENDIT IS ALSO THE ONE RAIL OF THE FOUR '
+                    . 'THAT CAN NEVER REPORT A SETTLEMENT: the installed Xendit\'s Refund model '
+                    . 'declares no status (only its webhook model does) and routes/ has no Xendit '
+                    . 'refund webhook, so every accepted refund there is PENDING by measurement '
+                    . 'rather than by caution. THE REMAINDER WAS RE-MEASURED THE SAME DAY AND THE '
+                    . 'SINGLE CAUSE WAS WRONG ABOUT FOUR OF THE SIX. ONE still has its reference '
+                    . 'reachable in this server\'s own hands and merely dropped -- midtrans, which '
+                    . 'accepts the order id this server mints -- so it carries '
+                    . 'RefundDriverRegistry::REFERENCE_REACHABLE_BUT_UNRECORDED, a cause with no '
+                    . 'provider dependency at all; Xendit and AuthorizeNet were the other two and '
+                    . 'both left that cause when their rails were built. AUTHORIZENET IS THE ONE '
+                    . 'RAIL OF THE FIVE WITH NO PROVIDER IDEMPOTENCY AND NO REFUNDED-SO-FAR TOTAL: '
+                    . 'createTransaction takes no idempotency argument (the schema\'s '
+                    . 'duplicateWindow setting is named but its semantics are not established '
+                    . 'here), TransactionDetailsType reports no refunded figure, and '
+                    . 'TransactionSummaryType carries no refTransId to tie a refund to its '
+                    . 'capture -- so the guard against a second payout there is this platform\'s '
+                    . 'own entitlement cap, and a refund made by hand in the merchant interface is '
+                    . 'invisible to it. ONE was wrong on both axes: '
+                    . 'coingate has NO refund method anywhere in its installed SDK, so the contract '
+                    . 'is not here either, and it takes the default cause. TWO keep the original '
+                    . 'cause because they have not been re-measured: iyzipay and paypal. And ONE '
+                    . 'is withdrawn by owner decision and must not be given a rail at all: '
+                    . 'yookassa (App\\Payments\\RetiredGateways, with payhere). So the buildable '
+                    . 'remainder is THREE, of which ONE is a reading task and two are not yet '
+                    . 'measured. The three rails that record a reference without a contract '
+                    . '(khalti, cinetpay, Tap/benefit) are unchanged.',
+                'corrected_2026_12_06' => 'This row said "The intersection is EMPTY, so a driver '
+                    . 'written today would have nothing to pass as the original captured payment" '
+                    . 'and that `RefundDriverRegistry` "exists, is empty, and carries the matrix". '
+                    . 'Both are now false. The measurement behind them was also taken on each '
+                    . 'gateway\'s INITIATION leg only, which is the wrong leg for any rail whose '
+                    . 'capture is made on the return: braintree mints a browser client token at '
+                    . 'initiation and takes the money on the return, where the platform held the '
+                    . 'transaction id and discarded it. A THIRD shape then appeared with mollie: '
+                    . 'its payment id was being PERSISTED at initiation all along -- PaymentService'
+                    . '::processMollie() has always ended session()->put(mollie_payment_id) -- and '
+                    . 'simply had no reader on the storefront return leg, so the cause read true as '
+                    . 'a statement about order_gateway_references while the identifier sat in the '
+                    . 'session. An identifier written and never read is indistinguishable from one '
+                    . 'never minted, from inside that table. The gateways that remain have been '
+                    . 're-measured on NEITHER their return legs nor for that third shape.',
                 'needs' => [
+                    'TAKEN 2026-12-06 for all six, and it corrected four of them -- see '
+                        . 'consequence. What remains unmeasured is the same three-shape question '
+                        . 'for iyzipay and paypal only: is the capture taken at initiation or at '
+                        . 'the return, is this server already handed a provider identifier there '
+                        . '(the braintree question), and is one already persisted somewhere nothing '
+                        . 'reads (the mollie question)',
+                    'for AuthorizeNet, Xendit and midtrans: nothing to measure and nothing to ask '
+                        . 'a provider -- each needs its reference recorded at the point it is '
+                        . 'already in hand, then a driver over an injected API interface. '
+                        . 'AuthorizeNet needs no session handoff at all, its capture and its order '
+                        . 'write being in one method; what is NOT established for it is whether '
+                        . 'Authorize.Net accepts a linked refund without the card\'s last four '
+                        . 'digits, which this platform deliberately does not store '
+                        . '(AuthorizeNetPaymnetController sets orders.card_number to the empty '
+                        . 'string). That is a provider-contract question, not an engineering one',
                     'which gateways are contractually in use, so the reference field each return '
-                        . 'already carries can be read for those rails',
-                    'or an owner decision on persisting the provider capture identifier, which is '
-                        . 'a schema question and therefore an escalation',
+                        . 'already carries can be read for those rails (J261)',
                 ],
                 'source' => 'measured in this repository; no provider was contacted',
                 'note' => 'This is `I6`\'s "original captured payments" clause as a measurement. '
-                    . 'It is a genuine dependency in the ruling\'s own words, not a deferral: '
-                    . '`RefundDriverRegistry` exists, is empty, and carries the matrix.',
+                    . 'It was a genuine dependency in the ruling\'s own words and it is now '
+                    . 'partly discharged: `RefundDriverRegistry` holds the drivers and the matrix, '
+                    . 'and `payment_types_with_a_driver` below is the live answer rather than this '
+                    . 'prose -- which is why no count of rails is written in this sentence.',
                 /*
                  * `GAP-1113`: THE MATRIX IS READ FROM THE REGISTRY RATHER THAN RESTATED HERE.
                  *

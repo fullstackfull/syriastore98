@@ -189,15 +189,47 @@ class GatewayRefundRailTest extends TestCase
     {
         $service = app(RefundIntegrityService::class);
 
+        /*
+         * THE EXAMPLE MOVED FROM `stripe` TO `paypal` ON 2026-12-06 AND THE CLAIM DID NOT.
+         * `P04-P6-05` gave stripe a driver, so stripe is no longer an example of "a type with no
+         * driver" -- it is the one type that HAS one. Re-pointing the example at a gateway that
+         * genuinely has none keeps this case measuring the thing it was written for; asserting the
+         * old answer would have been asserting that the rail does not work.
+         */
         $this->assertSame(
             RefundIntegrityService::STATUS_APPROVED_NOT_SETTLED,
             $service->settlementStatusFor(
+                'paypal',
+                RefundOutcome::settled('re_abc123', 54000, 'USD'),
+                __METHOD__
+            ),
+            'paypal has no driver, so nothing may be labelled refunded on it however good the '
+            . 'evidence looks. The evidence is necessary and not sufficient.'
+        );
+
+        /*
+         * AND THE CASE THE CLAUSE WAS REALLY ABOUT, WHICH ONLY A REGISTERED GATEWAY CAN SHOW: a
+         * driver that exists when the provider is asked and is GONE when the status is written.
+         * Condition 4 asks the registry at the moment of the write, so an outcome from a rail that
+         * no longer exists must not settle -- and with stripe registered in production that is now
+         * drivable rather than hypothetical.
+         */
+        $this->app->instance(RefundDriverRegistry::class, new class extends RefundDriverRegistry {
+            protected function drivers(): array
+            {
+                return [];
+            }
+        });
+
+        $this->assertSame(
+            RefundIntegrityService::STATUS_APPROVED_NOT_SETTLED,
+            app(RefundIntegrityService::class)->settlementStatusFor(
                 'stripe',
                 RefundOutcome::settled('re_abc123', 54000, 'USD'),
                 __METHOD__
             ),
-            'stripe has no driver, so nothing may be labelled refunded on it however good the '
-            . 'evidence looks. The evidence is necessary and not sufficient.'
+            'a settlement for a gateway whose driver has been withdrawn is still not a settlement '
+            . 'this platform may label: the rail it came from is not there to stand behind it.'
         );
     }
 
@@ -331,14 +363,50 @@ class GatewayRefundRailTest extends TestCase
      * `settlementStatusFor()` and `resolveRefundStatus()`, both in this service, and the case
      * below enumerates them rather than quoting a remembered number.
      */
-    public function test_the_lookup_answers_false_for_every_payment_type_in_the_product(): void
+    public function test_the_lookup_answers_false_for_every_payment_type_without_a_rail(): void
     {
         $service = app(RefundIntegrityService::class);
 
+        /*
+         * THIS CASE WAS `test_the_lookup_answers_false_for_every_payment_type_in_the_product` AND
+         * ITS OWN CLOSING MESSAGE SAID WHAT TO DO WHEN THE REGISTRY STOPPED BEING EMPTY: *"every
+         * case in this file that asserts 'no rail' is stating something else and must be re-read
+         * rather than resynced."* `P04-P6-05` registered a Stripe driver on 2026-12-06, so this
+         * has been re-read rather than resynced: the claim is no longer "nothing has a rail", it is
+         * **"exactly one thing has a rail and the rest still do not"**, which is the fact a reader
+         * needs and the one a merchant's refusal depends on.
+         *
+         * THE CASE IS RENAMED RATHER THAN EDITED IN PLACE, because a name that says "every payment
+         * type" over a body that exempts one is the stale-citation failure this project keeps
+         * finding, one layer up: the name is read far more often than the body.
+         *
+         * RENAMED A SECOND TIME ON 2026-12-06, from `..._but_the_one_with_a_rail`, when the
+         * Braintree rail landed in the same session. Note what did NOT have to change: the `$types`
+         * loop below reads `unsupportedMatrix()`, so a gateway that gains a rail leaves that loop on
+         * its own. That is `OrderReplacement`'s docblock promise -- *"it widens on its own with no
+         * edit"* -- paid out, and it is why only the explicit set needed a human.
+         *
+         * AND RENAMED A THIRD TIME HOURS LATER, FOR THE MOLLIE RAIL -- AT WHICH POINT THE NAME WAS
+         * THE DEFECT RATHER THAN THE CLAIM.
+         * ------------------------------------------------------------------------------------
+         * `..._but_the_two_with_a_rail` was cited by name from THREE places in `app/`
+         * (`RefundDriverRegistry` twice, `RefundIntegrityService` once), so each rail rotted four
+         * keys at once -- the *"the KEY rotted"* failure CLAUDE.md §3 records, arriving through a
+         * method citation rather than a line citation because the method name itself carried a
+         * FIGURE. A method name cannot drift; a COUNT inside one drifts exactly as a line number
+         * does.
+         *
+         * So the count left the name and stayed in the body, where an assertion holds it. The name
+         * now states the invariant -- *every payment type without a rail answers false* -- which is
+         * true of one rail, three rails, or a fourth landing next week, and the three citations in
+         * `app/` do not move again. This is the same conversion as a line key becoming a method
+         * key, one level further in, and it is why the explicit set at the foot of this body is
+         * written as the SET and not as a count.
+         */
         $types = array_merge(
             RefundIntegrityService::OFFLINE_PAYMENT_TYPES,
             array_keys(app(RefundDriverRegistry::class)->unsupportedMatrix()),
-            [null, '', '  ', 'stripe', 'STRIPE', 'Stripe', 'paymera', 'not-a-gateway']
+            [null, '', '  ', 'paymera', 'not-a-gateway']
         );
 
         foreach ($types as $type) {
@@ -346,10 +414,179 @@ class GatewayRefundRailTest extends TestCase
                 'adding a driver must be deliberate: ' . var_export($type, true));
         }
 
-        $this->assertSame([], app(RefundDriverRegistry::class)->paymentTypes(),
-            'the registry is empty. When this stops being true, every case in this file that '
-            . 'asserts "no rail" is stating something else and must be re-read rather than '
-            . 'resynced.');
+        /* AND THE ONE THAT DOES, IN EVERY CAPITALISATION THE COLUMN CAN HOLD. The lookup
+           normalises, so a `case` label's spelling cannot hide a rail that exists. */
+        foreach (['stripe', 'STRIPE', 'Stripe', ' stripe '] as $spelling) {
+            $this->assertTrue($service->hasGatewayRefundDriver($spelling),
+                var_export($spelling, true) . ': stripe has a refund rail since P04-P6-05, and a '
+                . 'lookup that missed it on capitalisation would refuse a refund the platform can '
+                . 'actually make.');
+        }
+
+        /*
+         * AND BRAINTREE, WHOSE CAPITALISATION IS NOT A HYPOTHETICAL. `PaymentService::process()`'s
+         * own `case` label is `Braintree`, so `orders.payment_type` really does hold the capital
+         * form on every Braintree order -- which makes `'Braintree'` the spelling the lookup is
+         * asked in production, and a driver keyed `braintree` reachable ONLY through the
+         * normalisation. If that normalisation were lost, every Braintree refund would silently
+         * take the no-rail path while the registry looked correct.
+         */
+        foreach (['braintree', 'BRAINTREE', 'Braintree', ' Braintree '] as $spelling) {
+            $this->assertTrue($service->hasGatewayRefundDriver($spelling),
+                var_export($spelling, true) . ': braintree has a refund rail since P04-P6-05, and '
+                . 'the capital form is the one orders.payment_type actually stores.');
+        }
+
+        /* AND MOLLIE, whose own rail landed third. Lower case throughout: `PaymentService`'s
+           `case` label is `mollie`, so unlike Braintree there is no capitalisation hazard here --
+           asserted anyway, because the lookup's normalisation is what makes that safe to rely on. */
+        foreach (['mollie', 'MOLLIE', 'Mollie', ' mollie '] as $spelling) {
+            $this->assertTrue($service->hasGatewayRefundDriver($spelling),
+                var_export($spelling, true) . ': mollie has a refund rail since P04-P6-05.');
+        }
+
+        $this->assertSame(['stripe', 'braintree', 'mollie', 'xendit', 'authorizenet'], app(RefundDriverRegistry::class)->paymentTypes(),
+            'the registry holds exactly these drivers, in this order. When THIS stops being '
+            . 'true, every case in this file that asserts "no rail" for a particular gateway is '
+            . 'stating something else and must be re-read rather than resynced -- which is what '
+            . 'happened to this case three times.');
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | THE MEASUREMENTS THE SIXTH CAUSE RESTS ON — 2026-12-06, `P04-P6-05`
+    |--------------------------------------------------------------------------
+    |
+    | `REFERENCE_REACHABLE_BUT_UNRECORDED` and coingate's reclassification are CLAIMS ABOUT SOURCE
+    | THIS REPOSITORY CONTAINS: three places that hold a usable reference and drop it, and one
+    | installed SDK that has no refund method at all. Written only in a docblock, each would be
+    | prose that decays the first time a vendor package is upgraded or a controller is edited —
+    | and the decay is silent, because a WRONG cause still renders a plausible sentence on a
+    | merchant's screen. CLAUDE.md's rule for exactly this: a duplicated figure is only safe if
+    | something checks it. These are the checks.
+    |
+    | They read `vendor/` deliberately, which no other case in this file does. The classification
+    | is a statement about what is installed, so a premise that did not read what is installed
+    | would be measuring something else. No provider is contacted: these are file reads.
+    */
+
+    /**
+     * AuthorizeNet's own transaction id is in hand at the capture — AND IS NOW RECORDED.
+     *
+     * **THIS CASE WAS INVERTED ON 2026-12-06 AND THAT IS THE INSTRUCTION IT CARRIED WORKING.** It
+     * used to assert `recordBoundCapture` was ABSENT from this controller, with its own message
+     * saying *"when a rail lands here this assertion is what tells you to move AuthorizeNet out of
+     * REFERENCE_IS_REACHABLE — it must not be left behind stating a solved problem."* The rail
+     * landed, the assertion went red, and the constant moved. The premise kept is the half that is
+     * still a premise: the provider's id is in hand. The half that changed is now asserted in the
+     * new direction rather than deleted, because a reader comparing this file with the classification
+     * needs to see WHY AuthorizeNet is no longer in that list.
+     */
+    public function test_premise_authorizenet_holds_its_transaction_id_and_now_records_it(): void
+    {
+        $capture = $this->sourceWithoutComments(
+            base_path('app/Http/Controllers/AuthorizeNetPaymnetController.php')
+        );
+
+        $this->assertStringContainsString('$tresponse->getTransId()', $capture,
+            'PREMISE: Authorize.Net\'s own id for money it has just taken is in this server\'s '
+            . 'hands. If this has gone, the rail has lost its capture reference and every refund '
+            . 'on the gateway will answer "this platform holds no record of that capture".');
+
+        $this->assertStringContainsString('AuthorizeNetCaptureHandoff::class', $capture,
+            'AND IT IS NOW BOUND TO THE ORDER. The handoff is the single writer of '
+            . 'order_gateway_references for all five rails; a controller that recorded the '
+            . 'reference itself would be a second writer of the one table this rail\'s safety '
+            . 'rests on.');
+
+        $this->assertStringContainsString('->bindToOrder($order', $capture,
+            'and the bind is the call that applies the payment-type and store agreements. '
+            . 'remember() alone writes a session record nothing ever spends.');
+
+        $this->assertStringContainsString('refundTransaction',
+            file_get_contents(base_path('vendor/authorizenet/authorizenet/AnetApiSchema.xsd')),
+            'and the refund contract really is present: `refundTransaction` is a transactionType '
+            . 'on the same request this controller already builds to capture.');
+    }
+
+    /** Xendit's invoice is already persisted at initiation and merely unread. */
+    public function test_premise_xendits_invoice_is_already_persisted_and_unread(): void
+    {
+        $initiation = $this->sourceWithoutComments(base_path('app/Services/PaymentService.php'));
+
+        $this->assertStringContainsString("Session()->put('invoice', \$invoice)", $initiation,
+            'PREMISE: Xendit\'s own invoice — whose `id` its refund contract takes — is put in the '
+            . 'server session at initiation. Mollie\'s shape exactly, and the reason Xendit carries '
+            . 'the sixth cause rather than the fifth.');
+
+        $this->assertFileExists(
+            base_path('vendor/xendit/xendit-php/lib/Refund/CreateRefund.php'),
+            'and the refund contract is installed.'
+        );
+
+        $this->assertStringContainsString("'invoice_id' => 'string'",
+            file_get_contents(base_path('vendor/xendit/xendit-php/lib/Refund/CreateRefund.php')),
+            'taking the invoice id specifically, which is the identifier this server already has.'
+        );
+    }
+
+    /** Midtrans accepts the order id THIS SERVER mints, so nothing must be caught at all. */
+    public function test_premise_midtrans_refunds_by_an_order_id_this_server_mints(): void
+    {
+        $sdk = file_get_contents(base_path('vendor/midtrans/midtrans-php/Midtrans/Transaction.php'));
+
+        $this->assertStringContainsString('@param string $id Order ID or transaction ID', $sdk,
+            'PREMISE, AND IT IS THE FOURTH SHAPE: Midtrans documents its refund id as the '
+            . 'MERCHANT\'s order id or its own transaction id, so the usable reference is a value '
+            . 'this server generates. Nothing has to be caught from the provider — the value only '
+            . 'has to be persisted. If this SDK changes to require the provider\'s id, midtrans '
+            . 'becomes an ordinary two-leg question again.');
+        $this->assertStringContainsString('public static function refund($id, $params)', $sdk);
+
+        $initiation = $this->sourceWithoutComments(base_path('app/Services/PaymentService.php'));
+
+        $this->assertStringContainsString("'order_id' => \$orderID", $initiation,
+            'and that minted id is what this server sends Midtrans at initiation.');
+    }
+
+    /**
+     * COINGATE HAS NO REFUND METHOD AT ALL, which is why it is no longer named as a gateway whose
+     * contract is here.
+     *
+     * Asserted over the WHOLE installed library rather than over one class, because the claim is an
+     * absence and an absence measured in one file is not an absence. If a future version of the SDK
+     * adds one, this fails and coingate's cause is re-read — which is the point: the gateway's
+     * classification currently rests on a provider not offering the capability.
+     */
+    public function test_premise_the_installed_coingate_sdk_offers_no_refund(): void
+    {
+        $library = base_path('vendor/coingate/coingate-php/lib');
+
+        $this->assertDirectoryExists($library, 'PREMISE: the coingate SDK is installed at all.');
+
+        $mentions = [];
+
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($library)) as $file) {
+            if (! $file->isFile() || $file->getExtension() !== 'php') {
+                continue;
+            }
+
+            foreach (preg_split('/\R/', (string) file_get_contents($file->getPathname())) as $line) {
+                if (stripos($line, 'refund') !== false) {
+                    $mentions[] = basename((string) $file->getPathname()) . ': ' . trim($line);
+                }
+            }
+        }
+
+        $this->assertSame(
+            ['Order.php: * @property bool $is_refundable'],
+            $mentions,
+            'the ONLY occurrence of the word in the whole installed library is a property on an '
+            . 'order resource. There is no refund method, so a coingate rail is not a reading task '
+            . 'like the other five -- it is an HTTP client written against documentation this '
+            . 'repository does not contain, which is the fabrication I6 forbids. If this list has '
+            . 'grown, the SDK was upgraded and coingate\'s cause must be re-measured.'
+        );
     }
 
     /**
@@ -363,16 +600,102 @@ class GatewayRefundRailTest extends TestCase
     {
         $registry = app(RefundDriverRegistry::class);
 
-        /* The provider's own SDK is installed, so the contract is here; the capture is not. */
-        foreach (['stripe', 'mollie', 'Braintree', 'midtrans', 'Xendit', 'iyzipay',
-                  'AuthorizeNet', 'yookassa', 'paypal', 'coingate'] as $type) {
+        /*
+         * `stripe` LEFT THIS LIST ON 2026-12-06 (`P04-P6-05`): it records the provider's own
+         * capture identifier now and has a driver, so it has no refusal to name at all -- which the
+         * assertion below this loop states positively rather than by its absence here.
+         *
+         * `Braintree` LEFT IT LATER THE SAME DAY, AND THE REASON IS WORTH MORE THAN THE EDIT. Its
+         * refusal here was `NO_CAPTURE_REFERENCE` -- *"the contract is in the repository and the
+         * capture it would name is not"* -- and that was measured on the INITIATION leg, where
+         * Braintree really does mint nothing but a browser `clientToken`. The capture for this
+         * gateway is taken on the RETURN leg, by this server, and
+         * `BraintreeController::storeGetBraintreeStatus()` had the provider's transaction id in
+         * hand and dropped it. So the refusal was true of the leg that was measured and false of
+         * the gateway. The ones that remain have NOT been re-measured on their return legs, and
+         * this loop therefore asserts what is still established about them rather than a belief
+         * about what they could do.
+         *
+         * `mollie` LEFT IT THIRD, AND IT IS THE THIRD DISTINCT WAY THIS CAUSE CAN READ TRUE.
+         * Stripe's reference had to be KEPT; Braintree's had to be CAUGHT on the other leg;
+         * Mollie's was being persisted all along -- `PaymentService::processMollie()` has always
+         * ended `session()->put('mollie_payment_id', $payment->id)` -- and simply had no reader on
+         * the storefront return leg. So the cause was true as a statement about this platform's
+         * RECORDS while the identifier sat in the session the whole time. An identifier written and
+         * never read is indistinguishable from one never minted, from inside
+         * `order_gateway_references`, which is the measurement this cause is made from. The
+         * remaining members of this loop have not been checked for that third shape either.
+         */
+        foreach (['iyzipay', 'yookassa', 'paypal'] as $type) {
             $this->assertSame(
                 RefundDriverRegistry::NO_CAPTURE_REFERENCE,
                 $registry->unsupportedReason($type),
                 $type . ': the provider SDK is a composer dependency, so a driver could be written '
                 . 'against the provider\'s own contract -- and it would have nothing to pass as the '
-                . 'original captured payment.'
+                . 'original captured payment. These three are the ones NOT re-measured for either '
+                . 'of the shapes the three rails found, which is why they keep this cause: it is '
+                . 'the honest statement, not a softer one.'
             );
+        }
+
+        /*
+         * THE SIXTH CAUSE, AND THE THREE GATEWAYS THE FIFTH WAS MEASURABLY WRONG ABOUT (2026-12-06).
+         *
+         * `NO_CAPTURE_REFERENCE` is a statement about `order_gateway_references`, and for these
+         * three it is true of the table and MISLEADING about the gateway: the reference is in this
+         * server's own hands and is dropped. A merchant reading the old cause concludes the
+         * provider gave this platform nothing; the truth is that this platform threw it away,
+         * which has a different owner and no provider dependency. Measured per gateway in
+         * `RefundDriverRegistry::REFERENCE_REACHABLE_BUT_UNRECORDED`'s docblock — AuthorizeNet's
+         * `getTransId()` interpolated into a message string, Xendit's invoice already in the
+         * session, and midtrans accepting the order id THIS SERVER mints.
+         *
+         * `Xendit` LEFT THIS LOOP LATER THE SAME DAY, AND IT IS THE FIRST GATEWAY TO LEAVE A CAUSE
+         * BECAUSE A RAIL WAS BUILT RATHER THAN BECAUSE THE CAUSE WAS WRONG. `AuthorizeNet` LEFT IT
+         * THE SAME WAY, next. Both are asserted as SUPPORTED below. The reading task this cause
+         * described was real and took one slice each; the ONE that remains is the same task on one
+         * other file, and the loop below is down to a single gateway — which is worth saying out
+         * loud, because a one-element foreach reads like a leftover rather than like a census with
+         * one member left.
+         */
+        foreach (['midtrans'] as $type) {
+            $this->assertSame(
+                RefundDriverRegistry::REFERENCE_REACHABLE_BUT_UNRECORDED,
+                $registry->unsupportedReason($type),
+                $type . ': the refund contract is here AND the reference is reachable in this '
+                . 'server\'s hands without asking any provider anything. Saying "no capture '
+                . 'reference is recorded" for it sends a reader looking for a provider '
+                . 'dependency that does not exist.'
+            );
+        }
+
+        /*
+         * AND `coingate`, WHICH THIS LOOP HAD WRONG ON BOTH AXES UNTIL 2026-12-06. It was filed as
+         * *"contract here, reference missing"*; measured, the installed `coingate/coingate-php` has
+         * NO refund method anywhere (`OrderService` is create/checkout/get/list, and the only
+         * occurrence of the word in the library is `@property bool $is_refundable`), while its
+         * order `id` IS in hand at initiation. So it is the mirror image of its filing, and with
+         * neither axis satisfied it correctly takes the DEFAULT cause — which is the safe-set
+         * inversion working: the gateway is not named anywhere and the default is true of it.
+         */
+        $this->assertSame(
+            RefundDriverRegistry::NO_CONTRACT_AND_NO_REFERENCE,
+            $registry->unsupportedReason('coingate'),
+            'coingate has no refund contract in this repository at all, so a rail for it is not a '
+            . 'reading task — it is an HTTP client written against documentation this repository '
+            . 'does not contain, which is the fabrication I6 forbids.'
+        );
+
+        /* THE GATEWAY WITH A RAIL HAS NO REFUSAL, and a reason printed for it would produce a
+           screen saying "unsupported" over a refund that worked -- which is why
+           `unsupportedReason()` answers null for a supported type and why `unsupportedMatrix()`
+           leaves it out. */
+        foreach (['stripe', 'Braintree', 'mollie', 'Xendit', 'AuthorizeNet'] as $supported) {
+            $this->assertNull($registry->unsupportedReason($supported),
+                $supported . ' is supported since P04-P6-05, so there is no cause to name.');
+            $this->assertArrayNotHasKey($supported, $registry->unsupportedMatrix(),
+                $supported . ' is not in the UNSUPPORTED matrix. An empty-string cause there reads '
+                . 'as "no reason was recorded" rather than as "this one works".');
         }
 
         /* The capture reference IS recorded; no refund contract exists here. */
@@ -536,9 +859,19 @@ class GatewayRefundRailTest extends TestCase
             . 'Trusting it would send a stripe order\'s refund to paypal\'s API.');
         $this->assertFalse($misregistered->supports('stripe'));
         $this->assertSame(
-            RefundDriverRegistry::NO_CAPTURE_REFERENCE,
+            RefundDriverRegistry::NO_USABLE_DRIVER,
             $misregistered->unsupportedReason('stripe'),
-            'and the refusal still names stripe\'s own cause rather than the registration fault'
+            /*
+             * THE EXPECTED CAUSE CHANGED ON 2026-12-06 AND THE CHANGE IS THE POINT OF THE FIFTH
+             * CONSTANT. It was `NO_CAPTURE_REFERENCE` -- true then, because stripe recorded no
+             * capture identifier. `P04-P6-05` gave it one, so with the gateway removed from
+             * `CONTRACT_WITHOUT_A_CAPTURE_REFERENCE` this fell through to *"neither a refund
+             * contract nor a capture reference"*: false twice over, and it sends a reader looking
+             * for an SDK that is installed. `NO_USABLE_DRIVER` is the honest cause for a gateway
+             * whose two axes are satisfied and whose driver did not resolve.
+             */
+            'a misregistered driver on a gateway that HAS both a contract and a capture reference '
+            . 'is a platform fault, and the cause must say so rather than blaming the gateway'
         );
     }
 

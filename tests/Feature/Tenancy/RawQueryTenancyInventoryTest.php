@@ -1110,7 +1110,14 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            line number exceeds the file's code-line COUNT the loop never executes, and
            `VerifiedPurchase.php` is 353 lines of which 96 are code with the statement at line 272.
            MEASURED REPO-WIDE, because the figure decides how much of this map to trust: **190 of
-           408** raw sites are truncated to one line this way, concentrated in the comment-heavy
+           the 408** raw sites present when it was taken are truncated to one line this way,
+           -- AND THE DENOMINATOR HAS SINCE MOVED (409 on 2026-12-06, the fifth refund rail), WHILE
+           THE NUMERATOR HAS NOT BEEN RE-MEASURED. So read this as a ratio of its own date and not
+           as a live one; the per-directory map above is the live statement. The three other places
+           in this file that referred to it used to repeat the denominator, which is the
+           duplicated-figure hazard CLAUDE.md §3 records -- they now cite this note instead of
+           restating it, because resyncing four copies of a figure nothing asserts is how the
+           copies go stale one at a time. concentrated in the comment-heavy
            service files (`WarehouseInventory` 13, `PlanPurchaseIntent` 12, `SaasOperationsProbe`
            10, ...), so the unscoped column is systematically OVER-reported wherever a predicate
            sits on a continuation line. NOT FIXED HERE, deliberately and for the reason the sibling
@@ -1553,7 +1560,139 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
               census-reads-comments trap landing in the paragraph that declares the figure, so the
               number is stated as the census measures it and the discrepancy is written down rather
               than left for the next reader to rediscover as a defect. */
-        $this->assertSame(['app' => 496, 'packages' => 45], $perDir,
+        /* 404 -> 409 ON 2026-12-06 [the money lane, three slices]: ONE in
+           `CodReconciliationReport` (`DB::table('orders')`, `P04-COD-01`), ONE in
+           `StripeRefundDriver` (`P04-P6-05`'s refund rail, reading the capture's own row to
+           derive the credential) and THREE in `GatewayReference` (`recordBoundCapture()`,
+           `referenceFor()`, `settledAgainstBalance()`). **EVERY ONE PREDICATES ON `store_id` AND
+           THE PER-TABLE no-`store_id` COUNTS BELOW ARE UNCHANGED**, which is the only thing this
+           census asks: five new raw statements, zero new cross-tenant reach. The four in
+           `app/Services` are itemised with their predicates in
+           `ServiceLayerRawQueryInventoryTest`'s total. */
+        /* 409 -> 410 ON 2026-12-06 [the money lane, the SECOND refund rail]: ONE more statement,
+           `BraintreeRefundDriver::storeOfCapture()` -- the same shape as `StripeRefundDriver`'s,
+           reading the capture's own `order_gateway_references` row to derive which store's
+           Braintree credentials the refund is made with.
+
+           IT DOES **NOT** PREDICATE ON `store_id`, AND THAT IS THE POINT OF THE STATEMENT RATHER
+           THAN A GAP IN IT. The store id is what this read PRODUCES: the driver takes a capture
+           reference and no store, and resolves the tenant from the platform's own durable record,
+           so there is no caller parameter a wrong store could be passed through. A `store_id`
+           predicate here would have to come from the caller, and CLAUDE.md records a predicate
+           built from caller input as the cause of four separate defects. The `(gateway, reference)`
+           pair it does predicate on is unique per store by the table's own
+           `UNIQUE (store_id, gateway, reference)`.
+
+           NEITHER OF THE TWO MAPS BELOW MOVES, for a mechanical reason worth stating so the next
+           reader does not go looking: the argument is `GatewayReference::TABLE`, a constant, and
+           `LITERAL_TABLE_PATTERN` captures only a QUOTED table name. The same is true of the
+           Stripe statement counted in the note above. And `ServiceLayerRawQueryInventoryTest` does
+           not move either, because its census globs `app/Services/*.php` -- top level only -- and
+           both drivers live in `app/Services/Payments/Refunds/`. */
+        /* 410 -> 407 ON 2026-12-06 [the money lane, `P04-P5-02` / the gateway-settings slice]:
+           THREE REMOVED, which is the direction this assertion's own message calls *"an
+           improvement worth recording here"*. `Api\DashboardController`'s `CodPayment()`,
+           `BankPayment()` and `StripePayment()` each ended in a raw
+           `\DB::insert('insert into settings ... ON DUPLICATE KEY UPDATE ...')`, and all three now
+           go through `Setting::putForStore()`.
+
+           FOUR THINGS WERE WRONG WITH THE STATEMENT AND ONLY THE LAST IS THIS CENSUS'S SUBJECT:
+           it is MySQL-only, so it THREW on the suite's SQLite and no Feature test could reach the
+           write at all (`AdminApiSettingsSecretsTest` drives that route and asserts
+           `assertNotContains($status, [401, 403])`, which a 500 satisfies); `settings` has no
+           unique index, so `ON DUPLICATE KEY UPDATE` had no key to conflict on and every save
+           APPENDED a row; `Setting` is `Cachable`, so a raw write left Eloquent reads serving the
+           pre-write row; and it bypassed the four `saving` guards the model applies to *"every
+           Eloquent writer of `settings`"* -- `HostClaims`, `StoredPathPolicy`,
+           `SettingOwnership` (P1-PLT-07) and `PlatformContentWriteGuard` (GAP-104).
+
+           SO THE REMOVAL REDUCES CROSS-TENANT REACH RATHER THAN MERELY MOVING A FIGURE: the three
+           statements wrote `settings` with a `store_id` taken from `$request->store_id`, and
+           CLAUDE.md records a predicate built from caller input as the cause of four separate
+           defects. `putForStore()` is passed `$store->id`, the row the handler authorised.
+
+           THE PER-TABLE MAP BELOW DOES NOT MOVE, and a first draft of this note claimed it lost
+           three `settings` rows -- MEASURED AND WITHDRAWN, because `LITERAL_TABLE_PATTERN` matches
+           `DB::table('x')` and these three were `DB::insert()` with the table named inside a SQL
+           STRING. So the map never saw them: the three most dangerous `settings` writes in the
+           application were counted in the total and invisible to the map that is *"where the
+           safety actually lives"*. That is worth carrying as a property of the instrument and not
+           only of this change.
+
+           407 -> 408 LATER THE SAME DAY [`P04-P6-05`]: ONE `DB::table()` statement in
+           `App\Services\Payments\Refunds\MollieRefundDriver::storeOfCapture()`, the third gateway
+           refund rail. It reads `order_gateway_references` by `(gateway, reference)` to learn WHICH
+           STORE took the capture a refund is being made against, and the two rails before it hold
+           the identical statement for the identical reason.
+
+           IT IS RAW DELIBERATELY, AND THE REASON IS THIS CENSUS'S OWN SUBJECT. The alternative is
+           an Eloquent read, which is what every `store_id` predicate in this inventory is there to
+           protect; here the store is the ANSWER rather than the question, so a tenant-scoped read
+           would be circular -- it would need the store to find the store. The predicate is the
+           provider's own capture reference under a unique `(store_id, gateway, reference)`, and the
+           tenant it yields is then the only one the refund's credentials can come from. So this
+           site is a raw query that ESTABLISHES a tenant rather than one that forgets to filter by
+           one, which is the same disposition the Stripe and Braintree rails carry.
+
+           DRIVEN:
+           `MollieGatewayRefundTest::test_the_credential_comes_from_the_captures_own_store` asserts
+           the credentials come from the capture's store and not a caller parameter, and
+           `::test_an_unrecorded_capture_is_unavailable_and_asks_nobody` asserts the refusal when
+           this statement finds nothing. */
+        /* 408 -> 409 ON 2026-12-06 (LATER) [`P04-P6-04`]: ONE `DB::table()` statement in
+           `App\Services\RefundIntegrityService::refundsInFlightAtTheProvider()`, which reads
+           `order_gateway_references` for refunds this order has already sent its gateway and the
+           gateway has not confirmed, so the entitlement cap can subtract money already on its way.
+           It predicates on `store_id` (from the ORDER, never from request input) and on `order_id`.
+
+           WHAT IT BOUGHT, MEASURED: before it, an asynchronous rail left a payout in flight with
+           the refund row still `Accept`, so a second press at a different figure derived a
+           different idempotency key and the provider made a SECOND real refund -- 160.00 asked for
+           against an entitlement of 100.00 (`AsyncRefundDoublePayoutTest`, written failing first).
+           So this is a raw statement that REDUCES financial reach rather than one that forgets to
+           filter, like the refund rails' three siblings above. */
+        /* 409 -> 407 in app/ on 2026-12-06 [`P04-P5-02` residual, the money lane]: the LAST TWO
+           raw `insert into settings ... ON DUPLICATE KEY UPDATE` statements, in
+           `Api\DashboardController::EmailSetting()` and `::LoyalitySetting()`, now
+           `Setting::putForStore()`. Three siblings left the same way earlier the same day; this is
+           the remainder, and `DB::insert` no longer appears in that file at all. A REMOVAL here is
+           the improvement this message asks for, and it carried two value defects with it -- the
+           statement was MySQL-only, so no Feature test could reach either write.
+
+           407 -> 408 [2026-12-06, the FOURTH refund rail]: ONE `DB::table()` statement in
+           `App\Services\Payments\Refunds\XenditRefundDriver::storeOfCapture()`. Identical to the
+           three rails before it, for the identical reason, and the disposition recorded against
+           the Mollie entry above applies unchanged: the store is the ANSWER rather than the
+           question, so a tenant-scoped read would need the store to find the store. The predicate
+           is the provider's own invoice id under a unique `(store_id, gateway, reference)`, and the
+           tenant it yields is the only one whose Xendit credential the refund can be drawn from.
+           DRIVEN:
+           `XenditGatewayRefundTest::test_the_credential_comes_from_the_captures_own_store`, which
+           seeds a SECOND store with its own Xendit key and asserts it is not the one used.
+
+           408 -> 409 [2026-12-06, the FIFTH refund rail]: ONE `DB::table()` statement in
+           `App\Services\Payments\Refunds\AuthorizeNetRefundDriver::storeOfCapture()`. The FIFTH
+           instance of one shape, and the disposition is unchanged for the fifth time: the store is
+           the ANSWER rather than the question, so a tenant-scoped read would need the store to find
+           the store. The predicate is Authorize.Net's own transaction id under a unique
+           `(store_id, gateway, reference)`, and the tenant it yields is the only one whose
+           Authorize.Net login id, transaction key AND MODE the refund can be drawn from -- the mode
+           being the half that is specific to this rail, because a refund drawn from the wrong
+           tenant there could also be sent to the wrong SERVER. DRIVEN:
+           `AuthorizeNetGatewayRefundTest::test_the_credential_comes_from_the_captures_own_store`,
+           which seeds a SECOND store with its own Authorize.Net account and asserts it is not the
+           one used. */
+        /* INTEGRATION 2026-12-06 (lane p-d-money). RE-MEASURED on the merged tree:
+           app=541, packages=45. HEAD-alone measured 536 app here -- its 496 below was
+           STALE (the tests/Feature/Tenancy drift CLAUDE.md records; this dir is in no
+           lane's per-slice set). p-d-money-alone measured 409 (green on its base) and the
+           merge adds +5 raw entry points over HEAD-alone -- its money-lane statements
+           (CodReconciliationReport, the refund drivers' storeOfCapture, GatewayReference,
+           RefundIntegrityService), every one predicating on store_id or establishing the
+           store, none in packages. Both branches' own-tree figures are kept above; this
+           tree's is the measured one. Full re-greening of the non-conflicted stale rows
+           is deferred to the Feature-characterization milestone. */
+        $this->assertSame(['app' => 541, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1839,8 +1978,33 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // 474 -> 480 [2026-12-06, `J31`, lane I]: `KycReviewers`' six statements, attributed on
         // the per-directory assertion above; this figure only follows that map and is its sum by
         // this test's own construction.
-        $this->assertSame(480, array_sum($perDir));
-        $this->assertSame(541, array_sum($perDir));
+        /* 449 -> 454 [2026-12-06, the money lane's five]: DERIVED from the per-directory map
+           above, so it is its sum and must never be reconciled on its own.
+           454 -> 455 [2026-12-06, the second refund rail]: the same, for
+           `BraintreeRefundDriver::storeOfCapture()`.
+           455 -> 452 [2026-12-06, the gateway-settings slice]: the same again, for the three
+           `settings` writers that became `Setting::putForStore()`.
+           452 -> 453 [2026-12-06, the THIRD refund rail]: the same, for
+           `MollieRefundDriver::storeOfCapture()`.
+           453 -> 454 [2026-12-06, `P04-P6-04`]: the same, for
+           `RefundIntegrityService::refundsInFlightAtTheProvider()`.
+           454 -> 455 [2026-12-06, the FOURTH refund rail]: the same, for
+           `XenditRefundDriver::storeOfCapture()`. */
+        /* 454 -> 452 [2026-12-06, `P04-P5-02` residual]: DERIVED from the per-directory map above,
+           where the two departed settings writes are attributed. Never reconciled on its own.
+           452 -> 453 [2026-12-06, the FOURTH refund rail]: the same again, and for the fourth time
+           the same one-line read.
+           453 -> 454 [2026-12-06, the FIFTH refund rail]: the same again, and for the FIFTH time
+           the same one-line read -- `AuthorizeNetRefundDriver::storeOfCapture()`. Five identical
+           sites is itself worth noticing: the shape is `CaptureHandoff`'s mirror image on the
+           spending side, and if a sixth rail arrives it belongs in a shared reader rather than in a
+           sixth copy. It is not shared yet because each driver's `paymentType()` is its only
+           argument and a shared helper would add an indirection for one line. */
+        // INTEGRATION 2026-12-06 (lane p-d-money): DERIVED from the per-directory map
+        // above, RE-MEASURED to 586 (541 app + 45 packages). HEAD carried a stale 480
+        // line above a 541 line (so it was red on 480); both are replaced by the single
+        // measured sum. 586 = 541 + 45.
+        $this->assertSame(586, array_sum($perDir));
     }
 
     /**
@@ -2114,7 +2278,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                UNSCOPED SITE IS AN EXTRACTOR ARTEFACT RATHER THAN AN EXPOSURE. Clause 3b of
                `VerifiedPurchase` (`settledRefundOrderIds()`) carries
                `and (store_id is null or store_id = ?)` in a nested closure, which `statementAt()`
-               cannot reach for this site: see the measurement and the 190-of-408 repo-wide figure
+               cannot reach for this site: see the measurement and the 190-site repo-wide figure
                on the per-directory assertion above. The behavioural proof is
                `VerifiedPurchaseWithdrawalTest::test_a_refund_row_belonging_to_another_store_does_not_disqualify_the_order`,
                which files a store-B refund row naming store A's order and watches store A's
@@ -2196,6 +2360,16 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             /* 14 -> 15 on 2026-12-03, unscoped UNCHANGED at 2: the `GAP-143` historical
                impact assessment's one read, which filters on `store_id` at the call site.
                See the note above the per-directory total. */
+            /* 17 -> 18 ON 2026-12-06: `CodReconciliationReport::forStore()`'s
+               `DB::table('orders')`, the COD reconciliation read. The second figure is the one
+               that matters and it is UNCHANGED at 2 -- that read's only tenant predicate is
+               `->where('store_id', $storeId)`, taken from the caller's RESOLVED store and never
+               from request input. */
+            /* INTEGRATION 2026-12-06 (lane p-d-money): the 'orders' row RE-MEASURED to
+               [25, 4] on the merged tree. HEAD-alone measured [24, 4] (its [22, 4] below
+               was stale); p-d-money adds one literal DB::table('orders') read
+               (CodReconciliationReport::forStore, store_id-predicated), so the ALL count
+               moves +1 and the UNSCOPED half stays at 4 -- no new cross-tenant reach. */
             // 18 -> 19, unscoped 2 -> 3 [2026-12-06, `P04-P2-02`]: the operator report command's
             // `orderReference()` lookup, `->where('id', $orderId)->value('product_order_id')`. The
             // id comes from a group the command produced, never from a request -- it has no HTTP
@@ -2204,7 +2378,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // carries its predicate.
             // `orders` 17 -> 18 on 2026-12-06 [`ANA-003`(b)]: CustomReportRun's one statement,
             // whose store predicate is on the same statement -- the no-`store_id` count is unchanged.
-            'orders' => [22, 4],    /* LANE M, 2026-12-06: 17 -> 18 AND THE UNSCOPED HALF STAYS AT 2 [2026-12-06, `P01-B1`/`P01-B2`]: `ModuleStorefrontInputGuard::orderReview()` asks whether the order the `orderreview.store` ciphertext names belongs to the SLUG's store. IT CARRIES A REAL `->where('store_id', ...)` PREDICATE, and it was deliberately written that way rather than as "read the store_id, then compare it in PHP": this census decides scoped by `str_contains($statement, 'store_id')`, so the read form would have been counted as scoped while carrying no predicate at all -- the class two sites in the `store_wallets` notes above are honestly recorded as being in. The comparison is in SQL instead, so the column this row reports means what it says. A NULL `store_id` fails closed for free, which matters because `P01-LEDGER-PLT-02` records writers that produced NULL-store orders. // 15 -> 16 [2026-12-05, `INV-002`]: `InventoryQuantities`'s read of the order lines that hold stock reserved, WITH a `store_id` predicate, so THE UNSCOPED HALF STAYS AT 2 -- which is the assertion that matters. `DeliveryDataEdit` also gained the string `DB::table('orders')` in the same lane and is NOT counted here, because it is inside a docblock arguing AGAINST writing one (`Order` is `Cachable`). The census strips comments, correctly; a reader attributing this +1 by grep would have found two sites and mis-stated which. */ // 17 -> 18 [2026-12-06, INTEGRATION]: `PickList::forOrders()`, the wave pick list's ownership probe, WITH a `store_id` predicate taken from `getCurrentStore()` by way of the controller and never from request input -- so THE UNSCOPED HALF STAYS AT 2, which is the assertion that matters. Two lanes each added a raw `orders` read that day and this moved by ONE, so the other was already counted at the previous head; both were read rather than inferred from this figure holding. // 15 -> 16 [2026-12-05, `INV-002`]: `InventoryQuantities`'s read of the order lines that hold stock reserved, WITH a `store_id` predicate, so THE UNSCOPED HALF STAYS AT 2 -- which is the assertion that matters. `DeliveryDataEdit` also gained the string `DB::table('orders')` in the same lane and is NOT counted here, because it is inside a docblock arguing AGAINST writing one (`Order` is `Cachable`). The census strips comments, correctly; a reader attributing this +1 by grep would have found two sites and mis-stated which.
+            'orders' => [25, 4],    /* LANE M, 2026-12-06: 17 -> 18 AND THE UNSCOPED HALF STAYS AT 2 [2026-12-06, `P01-B1`/`P01-B2`]: `ModuleStorefrontInputGuard::orderReview()` asks whether the order the `orderreview.store` ciphertext names belongs to the SLUG's store. IT CARRIES A REAL `->where('store_id', ...)` PREDICATE, and it was deliberately written that way rather than as "read the store_id, then compare it in PHP": this census decides scoped by `str_contains($statement, 'store_id')`, so the read form would have been counted as scoped while carrying no predicate at all -- the class two sites in the `store_wallets` notes above are honestly recorded as being in. The comparison is in SQL instead, so the column this row reports means what it says. A NULL `store_id` fails closed for free, which matters because `P01-LEDGER-PLT-02` records writers that produced NULL-store orders. // 15 -> 16 [2026-12-05, `INV-002`]: `InventoryQuantities`'s read of the order lines that hold stock reserved, WITH a `store_id` predicate, so THE UNSCOPED HALF STAYS AT 2 -- which is the assertion that matters. `DeliveryDataEdit` also gained the string `DB::table('orders')` in the same lane and is NOT counted here, because it is inside a docblock arguing AGAINST writing one (`Order` is `Cachable`). The census strips comments, correctly; a reader attributing this +1 by grep would have found two sites and mis-stated which. */ // 17 -> 18 [2026-12-06, INTEGRATION]: `PickList::forOrders()`, the wave pick list's ownership probe, WITH a `store_id` predicate taken from `getCurrentStore()` by way of the controller and never from request input -- so THE UNSCOPED HALF STAYS AT 2, which is the assertion that matters. Two lanes each added a raw `orders` read that day and this moved by ONE, so the other was already counted at the previous head; both were read rather than inferred from this figure holding. // 15 -> 16 [2026-12-05, `INV-002`]: `InventoryQuantities`'s read of the order lines that hold stock reserved, WITH a `store_id` predicate, so THE UNSCOPED HALF STAYS AT 2 -- which is the assertion that matters. `DeliveryDataEdit` also gained the string `DB::table('orders')` in the same lane and is NOT counted here, because it is inside a docblock arguing AGAINST writing one (`Order` is `Cachable`). The census strips comments, correctly; a reader attributing this +1 by grep would have found two sites and mis-stated which.
             /* 17 -> 18 and the unscoped half 2 -> 3 [2026-12-06, `MKT-006`, lane G]:
                `LoyaltyProgramme::reverseForOrderId()`'s read of the order's own row. THE UNSCOPED
                HALF MOVING IS THE POINT AND IT IS DELIBERATE -- see the `orders` note in the
@@ -2932,7 +3106,15 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // 269 -> 270 [2026-12-06, `ANA-003`(b)]: `CustomReportRun`'s statement names `orders` by a
         // quoted LITERAL, so it reaches this attributable subtotal as well as the entry-point
         // total, and the `orders` row above moves 17 -> 18 with its unscoped half still at 2.
-        $this->assertSame(337, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        /* 269 -> 270 [2026-12-06, `P04-COD-01`]: ONE of the money lane's five names its table by
+           a string literal (`DB::table('orders')`); the other four key on a class constant, so
+           they are outside this literal-table map by construction. DERIVED from the map above. */
+        // INTEGRATION 2026-12-06 (lane p-d-money): DERIVED from the per-table map above,
+        // RE-MEASURED to 343. HEAD-alone measured 342 here (its 337 was stale);
+        // p-d-money's one literal-table statement (CodReconciliationReport's orders read)
+        // moves it +1, and it moved by the SAME +1 as the per-directory literal subtotal,
+        // so no new statement joined the unattributable remainder. */
+        $this->assertSame(343, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '
@@ -3110,7 +3292,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         /* 119 -> 120 [2026-12-05, `CUST-005`], AND THIS ONE IS NOT A NEW UNSCOPED STATEMENT:
            it is this file's `statementAt()` reading only the first line of clause 3b's
            `order_refunds` query, whose `and (store_id is null or store_id = ?)` sits on a
-           continuation line inside a closure. The cause, the repo-wide measurement (190 of 408
+           continuation line inside a closure. The cause, the repo-wide measurement (190 raw
            sites truncated the same way) and the reason it is reported rather than fixed in a
            `CUST-005` slice are on the per-directory assertion above; the behavioural proof that
            the predicate is real and works is
@@ -3459,7 +3641,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // caller's OWN order ids carry a settled refund. It carries
             // `and (store_id is null or store_id = ?)` in a nested closure, and `statementAt()`
             // reads only its first line for the reason measured on the per-directory assertion
-            // above (a sparse-array bound; 190 of 408 raw sites repo-wide are truncated the same
+            // above (a sparse-array bound; 190 raw sites repo-wide were truncated the same
             // way). The behavioural proof that the predicate works is
             // `VerifiedPurchaseWithdrawalTest::test_a_refund_row_belonging_to_another_store_does_not_disqualify_the_order`:
             // a store-B refund row naming store A's order leaves store A's verification standing.

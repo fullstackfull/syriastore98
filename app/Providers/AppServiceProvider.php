@@ -46,6 +46,100 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(\App\Support\Commerce\PendingGatewayClaim::class);
 
         /*
+         * `P04-P6-05`. THE PROVIDER CONVERSATION OF THE REFUND RAIL, BOUND BY INTERFACE SO A TEST
+         * CAN SUBSTITUTE IT -- which in this container is a safety control and not a convenience.
+         *
+         * CLAUDE.md records that `https_proxy` is set here and a payment provider's host is not in
+         * `no_proxy`, so a `curl_exec()` from a test really reaches the internet; a lane acting on
+         * a document that said otherwise sent a fabricated bearer token to a live payment provider.
+         * `App\Services\Payments\Refunds\StripeRefundDriver` therefore talks to
+         * `StripeRefundApi` and never to `\Stripe\StripeClient`, and the only class that touches
+         * the network is the thin implementation bound here.
+         *
+         * `bind` AND NOT `singleton`: the implementation is stateless and builds a client per call
+         * from the SECRET THE CALLER PASSED, because every store has its own Stripe account and a
+         * process-global key -- which is what `\Stripe\Stripe::setApiKey()` sets on the charging
+         * path -- is the shape in which one merchant's refund goes out on another's account.
+         */
+        $this->app->bind(
+            \App\Services\Payments\Refunds\StripeRefundApi::class,
+            \App\Services\Payments\Refunds\StripeSdkRefundApi::class
+        );
+
+        /*
+         * THE SECOND RAIL'S PROVIDER CONVERSATION, bound for exactly the same reason and with the
+         * same `bind` rather than `singleton`: every store has its own Braintree merchant account,
+         * and `Braintree\Configuration`'s static setters -- which the SDK's own
+         * `Transaction::refund()` facade reads -- are process-global, the shape in which one
+         * merchant's refund goes out on another's account.
+         *
+         * `App\Services\Payments\Refunds\BraintreeSdkRefundApi` is the only class in that rail
+         * that names `\Braintree\Gateway`, asserted by a comment-stripped source census in
+         * `BraintreeGatewayRefundTest`.
+         */
+        $this->app->bind(
+            \App\Services\Payments\Refunds\BraintreeRefundApi::class,
+            \App\Services\Payments\Refunds\BraintreeSdkRefundApi::class
+        );
+
+        /*
+         * THE THIRD RAIL'S PROVIDER CONVERSATION. `bind` for the same reason again, and here the
+         * reason is the sharpest of the three: `Mollie\Api\MollieApiClient` holds the API KEY ON
+         * THE INSTANCE, so a `singleton` would carry whichever store's key was set last and a
+         * refund would be drawn from another tenant's Mollie account. The implementation builds a
+         * client per call from the credential it was passed.
+         *
+         * `App\Services\Payments\Refunds\MollieSdkRefundApi` is the only class in that rail
+         * that names `MollieApiClient`, asserted by a comment-stripped source census in
+         * `MollieGatewayRefundTest`.
+         */
+        $this->app->bind(
+            \App\Services\Payments\Refunds\MollieRefundApi::class,
+            \App\Services\Payments\Refunds\MollieSdkRefundApi::class
+        );
+
+        /*
+         * THE FOURTH RAIL'S PROVIDER CONVERSATION. `bind` for the same reason a fourth time, and
+         * here the reason is the sharpest yet AND it is measured rather than inferred:
+         * `Xendit\Configuration::getDefaultConfiguration()` is a PROCESS-GLOBAL SINGLETON
+         * (`private static $defaultConfiguration`) and EVERY generated API object's constructor
+         * falls back to it, while `RefundApi::setApiKey()` writes into whatever configuration the
+         * object holds. So a `singleton` here -- or a bare `new RefundApi()` anywhere -- would set
+         * one store's key for every later Xendit object in the process, which is the shape in which
+         * one merchant's refund goes out on another's account. `Configuration::setXenditKey()` is
+         * that mistake as a one-liner, and `App\Xendit\Xendit::setApiKey()` (the in-app legacy
+         * client the CHARGE uses) is static too.
+         *
+         * `App\Services\Payments\Refunds\XenditSdkRefundApi` builds a FRESH `Configuration` per
+         * call from the credential it was passed and touches neither static; it is also the only
+         * class in that rail that names a Xendit client, both halves asserted by
+         * `XenditGatewayRefundTest`.
+         */
+        $this->app->bind(
+            \App\Services\Payments\Refunds\XenditRefundApi::class,
+            \App\Services\Payments\Refunds\XenditSdkRefundApi::class
+        );
+
+        /*
+         * THE FIFTH RAIL'S PROVIDER CONVERSATION. `bind` a fifth time -- and this is the one rail of
+         * the five where the reason is NOT a process-global: Authorize.Net takes its credential as a
+         * `MerchantAuthenticationType` object on the request and its environment as an argument to
+         * `executeWithApiResponse()`, both per call. The binding exists for the OTHER reason the
+         * four above also have, which on this rail is the whole of it: the implementation is the
+         * only class that names the SDK, so no test can reach `api2.authorize.net` -- and what a
+         * test would reach there is a `refundTransaction`, which is why this seam is not optional.
+         * CLAUDE.md §3 records what happened the last time a lane believed this container makes no
+         * outbound call to a payment provider.
+         *
+         * `App\Services\Payments\Refunds\AuthorizeNetSdkRefundApi` is that class, asserted by a
+         * comment-stripped source census in `AuthorizeNetGatewayRefundTest`.
+         */
+        $this->app->bind(
+            \App\Services\Payments\Refunds\AuthorizeNetRefundApi::class,
+            \App\Services\Payments\Refunds\AuthorizeNetSdkRefundApi::class
+        );
+
+        /*
          * `J28` / `GAP-1193`. `scoped` FOR THE SAME REASON AS THE TWO LINES ABOVE, and it is the
          * third money control in this shape.
          *

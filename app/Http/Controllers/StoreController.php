@@ -697,7 +697,11 @@ foreach ($defaultCurrencies as $currency) {
         $blockers = [];
 
         DB::transaction(function () use ($user, &$blockers) {
-            $locked = User::whereKey($user->getKey())->lockForUpdate()->first();
+            /* `disableCache()`, or the lock is not taken at all -- `GAP-448`, measured 2026-12-06: the
+               model-caching package's cache key does not include the lock clause, so on a warm
+               cache `lockForUpdate()` on a `Cachable` model emits NO SQL and the code merely
+               reads as locked. Pinned by `LockForUpdateSurvivesTheModelCacheTest`. */
+            $locked = User::disableCache()->whereKey($user->getKey())->lockForUpdate()->first();
 
             if ($locked === null) {
                 return;

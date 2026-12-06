@@ -71,14 +71,45 @@ final class ReportSurfaceRawPredicateCensusTest extends SecurityTestCase
            `orders.store_id` predicate as its first call. */
         'parameter' => 11,
         'stored_row' => 3,
-        'none' => 10,
+        /* 10 -> 7 [2026-12-06, the money lane's gateway-settings slice]: THREE REMOVED, which is
+           the only direction this verdict can move without being a finding. `Api\DashboardController`'s
+           `CodPayment()`, `BankPayment()` and `StripePayment()` each ended in a raw
+           `\DB::insert('insert into settings ... ON DUPLICATE KEY UPDATE ...')` and all three now
+           go through `Setting::putForStore()`.
+
+           WHY THEY WERE `none` IN THE FIRST PLACE, which is worth recording: each DID pass a store
+           id -- as the third bound parameter inside the SQL STRING -- so the predicate existed and
+           this census could not see it. A `none` verdict on a `DB::insert()` means "no predicate
+           this instrument can read", and for a statement whose whole body is a string literal that
+           is every predicate it has. The store id those three passed was `$request->store_id`
+           (caller-supplied, which CLAUDE.md records as the cause of four separate defects);
+           `putForStore()` is passed `$store->id`, the row `resolveOwnedStore()` authorised. So the
+           removal is a real reduction in reach and not only in the count.
+
+           7 -> 5 [2026-12-06, the money lane's `P04-P5-02` residual, same day]: THE LAST TWO,
+           `EmailSetting()` and `LoyalitySetting()`, which the disposition below asked for in terms
+           and which is now deleted because the sites are gone. Identical statement, identical
+           remedy, and the same reason it was worth doing: the raw statement is MySQL-only, so no
+           Feature test could reach either write, and behind it sat `mail_password` forced
+           `required` (which is why the admin API serves the SMTP password back in plain text) and
+           an omitted `reward_point` writing 0 over the merchant's points rate with a success
+           message. Both are fixed and pinned by `MailAndLoyaltySettingsWriteTest`. `DB::insert`
+           now appears in `Api\DashboardController` zero times. */
+        'none' => 5,
     ];
 
     /* 39 -> 40 [2026-12-05, lane P-MKT2 / `MKT-001` (d)]: the per-coupon redemption count. This
-       figure is the sum of TOTALS above and only follows it. */
-    /* 40 -> 41 [2026-12-06, `ANA-003`(b)]: the custom-report query. This figure is the sum of
-       TOTALS above and only follows it. */
-    private const TOTAL_SITES = 41;
+       figure is the sum of TOTALS above and only follows it.
+       40 -> 41 [2026-12-06, `ANA-003`(b)]: the custom-report query. Still DERIVED from TOTALS.
+       41 -> 36 [2026-12-06, the money lane's gateway-settings slice + its `P04-P5-02` residual]:
+       FIVE `DB::insert` settings writers in `Api\DashboardController` (`CodPayment`, `BankPayment`,
+       `StripePayment`, then `EmailSetting` and `LoyalitySetting`) became `Setting::putForStore()`
+       and LEFT the population, so `none` fell 10 -> 5. DERIVED from TOTALS, never reconciled on its
+       own.
+       INTEGRATION 2026-12-06 (lane p-d-money into the integration branch): the `ANA-003`(b) +1 and
+       the money lane's -5 are BOTH present on the merged tree; this figure was RE-MEASURED there by
+       `test_the_verdict_totals_are_exactly_these`, not summed. */
+    private const TOTAL_SITES = 36;
 
     /**
      * EVERY SITE SHAPE THAT IS NOT `principal`, WITH ITS COUNT AND ITS REASON.
@@ -96,17 +127,19 @@ final class ReportSurfaceRawPredicateCensusTest extends SecurityTestCase
             . 'tables, as `Api\DashboardController::createOrderViaApi()`, which records it in a '
             . 'comment of its own.'],
 
-        'app/Http/Controllers/Api/DashboardController.php|DB::insert|none' => [5,
-            'ownership-checked, with a ROBUSTNESS LEAD recorded rather than fixed. The five '
-            . 'settings writers (EmailSetting, LoyalitySetting, CodPayment, BankPayment, '
-            . 'StripePayment) each open with `resolveOwnedStore($request->store_id)` and refuse a '
-            . 'null store, so the requested id is ownership-checked against the caller tenant root '
-            . 'before anything is written. The insert then RE-READS the same request key instead of '
-            . 'the resolved `$store->id`. The two cannot disagree inside one request, so this is '
-            . 'not a live defect; using the resolved row would make that structural rather than '
-            . 'incidental, which matters because CLAUDE.md records a multipart FILE part replacing '
-            . 'a merged request value for every later reader. Reported, not changed: this file '
-            . 'belongs to another workstream and these are settings writes, not analytics reads.'],
+        /* THE `DashboardController|DB::insert|none` ENTRY IS GONE, IN TWO STEPS ON ONE DAY, AND
+           THE DELETION IS THE RECORD. It stood at 5 and carried a ROBUSTNESS LEAD: five settings
+           writers ran a raw `insert ... ON DUPLICATE KEY UPDATE` that re-read `$request->store_id`
+           instead of the `$store->id` their own `resolveOwnedStore()` had just authorised. The
+           lead said the two cannot disagree inside one request, so it was not a live defect, and
+           that the resolved row would make the tenancy structural rather than incidental.
+
+           The money lane's gateway-settings slice took it up for `CodPayment()`, `BankPayment()`
+           and `StripePayment()` (5 -> 2), and its `P04-P5-02` residual for `EmailSetting()` and
+           `LoyalitySetting()` (2 -> 0). All five now call `Setting::putForStore()` with the
+           resolved id. CLAUDE.md requires a disposition to be DELETED once resolved rather than
+           left to outlive the thing it was written for, which the set comparison below enforces in
+           both directions -- so this comment, and not an entry, is what remains. */
 
         'app/Http/Controllers/Api/DashboardController.php|categories|stored_row' => [1,
             'the CATEGORY OWN store, which is the correct predicate and not a weaker one: '
@@ -699,13 +732,20 @@ final class ReportSurfaceRawPredicateCensusTest extends SecurityTestCase
         /* 26 -> 27 [2026-12-05, lane P-MKT2 / `MKT-001` (d)]: the redemption count is VOUCHED FOR --
            its disposition names two cases that drive it against a second store's rows, and a
            mutation harness that reddens both when the predicate is deleted. The unvouched figure
-           stays at 2, which is the one that must not grow. */
-        /* 27 -> 28 [2026-12-06, `ANA-003`(b)]: the custom-report query is VOUCHED FOR -- its
+           stays at 2, which is the one that must not grow.
+           27 -> 28 [2026-12-06, `ANA-003`(b)]: the custom-report query is VOUCHED FOR -- its
            disposition names three cases that drive it against a second store's rows, including two
            stores holding different reports under one name, and both of the `$storeId` callers were
-           read rather than assumed. The unvouched figure stays at 2, which is the one that must not
-           grow. */
-        $this->assertSame(28, $vouched, 'the vouched-for count moved');
+           read rather than assumed.
+           28 -> 23 [2026-12-06, the money lane's gateway-settings slice + its `P04-P5-02` residual]:
+           FIVE vouched `DB::insert` settings sites LEFT the population when the five writers became
+           `Setting::putForStore()` (`CodPayment`, `BankPayment`, `StripePayment`, `EmailSetting`,
+           `LoyalitySetting`). A vouched site that LEAVES is a reduction in raw reach; the unvouched
+           figure is still 2 -- neither of the two is in that `DB::insert` group -- so the half that
+           must not grow did not.
+           INTEGRATION 2026-12-06 (lane p-d-money): the `ANA-003`(b) +1 and the money lane's -5 are
+           both present on the merged tree; RE-MEASURED there, not summed. */
+        $this->assertSame(23, $vouched, 'the vouched-for count moved');
         $this->assertSame(2, $declared, 'the declared-but-unvouched count moved');
         $this->assertSame(
             self::TOTAL_SITES - self::TOTALS['principal'],

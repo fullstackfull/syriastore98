@@ -4301,11 +4301,17 @@ public function handlePaymeraTrigger00($orderId)
                  * docs/security/P01-ORD-02-PARTIAL-PAYMENT-TOTAL-SOURCE.md section 5.
                  */
                 if (($requests_data['partial_payment_type'] ?? null) === 'pending_payment') {
-                    if ($this->pendingPartialPaymentRow(
+                    /* `GAP-407`: the row is KEPT, not discarded. It is the server's own statement of
+                       which balance and which store this payment settles, and
+                       reconcileCaptureAgainstSettledBalance() compares its store against the capture
+                       claim's rather than assuming they agree. */
+                    $pendingBalance = $this->pendingPartialPaymentRow(
                         $requests_data['partial_payment_id'] ?? null,
                         $store->id ?? null,
                         \Auth::guard('customers')->id()
-                    ) === null) {
+                    );
+
+                    if ($pendingBalance === null) {
                         \Illuminate\Support\Facades\Log::warning('Pending partial payment refused: the balance named does not belong to this customer.', [
                             'store_id' => $store->id ?? null,
                             'customer_id' => \Auth::guard('customers')->id(),
@@ -4317,6 +4323,18 @@ public function handlePaymeraTrigger00($orderId)
 
                     $return = \Workdo\PartialPayments\app\Models\PartialPayments::ManagePartialPayment($requests_data, $slug);
                     if ($return['status'] == 'success') {
+                        /*
+                         * `GAP-407` / `J67`. THIS BRANCH WRITES NO ORDER, so OrderObserver::created() never
+                         * fires and nothing binds the capture claimed above it -- which left one permanent,
+                         * unclearable row in the merchant's review queue per online part payment. The
+                         * capture is reconciled HERE instead, as having settled a balance on an order that
+                         * already existed: order_id stays NULL, so the record still says no order came of
+                         * it. ON SUCCESS ONLY -- a refused settlement must stay in the queue, because then
+                         * money may have arrived with nothing recorded against it, which is what the queue
+                         * is for. See ResolvesPendingPartialPayment::reconcileCaptureAgainstSettledBalance().
+                         */
+                        $this->reconcileCaptureAgainstSettledBalance($pendingBalance);
+
                         return redirect()->back()->with('success', __($return['message']));
                     }
                 }
@@ -5089,6 +5107,48 @@ public function handlePaymeraTrigger00($orderId)
                movements at the order that now exists. Inside the transaction on purpose: a
                rollback must undo the attribution, not the movement. */
             $this->attributeStockEvidenceTo($order);
+
+            /*
+             * `P04-P6-05` -- BIND STRIPE'S OWN CAPTURE IDENTIFIER TO THE ORDER THAT HAS JUST BEEN
+             * WRITTEN, so a refund of this order has something to name.
+             *
+             * `PaymentService::processStripe()` kept the `cs_...` Stripe minted at initiation; this
+             * is the other end of that handoff, and it is here rather than anywhere earlier because
+             * `order_gateway_references.order_id` needs an order that EXISTS. Inside the
+             * transaction on purpose, for the same reason the attribution above is: a rollback must
+             * take the reference with it, or the platform would hold a capture reference for an
+             * order nobody has.
+             *
+             * THE CALL IS TOTAL AND ITS ANSWER IS DELIBERATELY IGNORED HERE. The order on this line
+             * has been PAID for; a refund reference that cannot be written is a refund that refuses
+             * later for want of evidence, which the rail states honestly, and that is a far smaller
+             * harm than losing the order.
+             * `App\Services\Payments\Refunds\StripeCaptureHandoff` logs every refusal with its
+             * cause, and checks the nonce, the payment type and the store before it binds anything.
+             */
+            /*
+             * EVERY RAIL IS BOUND AT THIS ONE DOOR, and it is the same door for a measured reason
+             * rather than by convenience. Stripe's reference was remembered at initiation;
+             * `BraintreeController::storeGetBraintreeStatus()` answers JSON naming
+             * `store.payment.status` as its `return_url`, and that route IS this handler; Mollie's
+             * was remembered at initiation too. In every case the capture happened in an earlier
+             * request of the same session and this is where the order it paid for finally exists.
+             *
+             * THEY ARE SAFE TOGETHER because each handoff reads its OWN session key and forgets it
+             * whatever the verdict, and each refuses an order whose `payment_type` is not its
+             * gateway. A Stripe checkout followed by a Mollie one in the same browser leaves two
+             * records, and exactly one of them can bind to this order.
+             *
+             * ONE LOOP AND NOT ONE BLOCK PER RAIL. Three near-identical blocks here is how a fourth
+             * rail arrives with no bind site at all -- a capture reference recorded and never bound,
+             * surfacing months later as a refund that refuses for want of evidence.
+             * `App\Services\Payments\Refunds\CaptureHandoffRegistry` is the list, and
+             * `CaptureHandoffCoverageTest` keeps it in step with the driver map in both directions.
+             */
+            app(\App\Services\Payments\Refunds\CaptureHandoffRegistry::class)->bindToOrder(
+                $order,
+                $this->checkoutNonceOf($requests_data)
+            );
 
 
 

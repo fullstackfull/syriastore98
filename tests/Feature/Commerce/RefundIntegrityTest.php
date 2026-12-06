@@ -213,12 +213,61 @@ class RefundIntegrityTest extends TestCase
         }
     }
 
-    /** No refund driver exists for anything. Asserted, so adding one is deliberate. */
-    public function test_no_gateway_refund_driver_exists(): void
+    /**
+     * THE REGISTRY HOLDS EXACTLY THE RAILS THIS PLATFORM HAS BUILT. Asserted in both directions, so
+     * adding one is deliberate and losing one is visible.
+     *
+     * THIS CASE WAS `test_no_gateway_refund_driver_exists` AND ITS CLAIM WAS *"no refund driver
+     * exists for anything"*, which was true until `P04-P6-05` (2026-12-06) gave Stripe one -- by
+     * persisting the `cs_...` Stripe already hands this server at initiation, which was the half
+     * `RefundDriverRegistry` measured as missing. The case is RENAMED rather than edited under its
+     * old name: a name asserting the opposite of its body is worse than no name, because a reader
+     * grepping for the claim finds the name and stops.
+     *
+     * RENAMED AGAIN ON 2026-12-06 FOR THE BRAINTREE RAIL, AND THIS TIME THE BODY WENT ON PASSING —
+     * which is the exact hazard the paragraph above describes, caught in the act. The old name was
+     * test_exactly_one_gateway_has_a_refund_driver (written bare, outside the `Class::method`
+     * citation shape, because the method no longer exists and `CitedTestMethodsExistTest` rightly
+     * refuses a citation of one that does not); its body asserts four named types have no
+     * rail and that stripe has one, and all five of those statements stayed true when a SECOND
+     * driver was registered. So nothing failed, nothing drew attention to it, and the file would
+     * have carried a name saying "exactly one" over a registry holding two for as long as nobody
+     * read it. The count is now in the body as well as the name, so the next rail cannot land
+     * silently: a third driver fails this case.
+     *
+     * AND THE THIRD RAIL (Mollie, hours later) IS WHY THE COUNT HAS NOW LEFT THE NAME ALTOGETHER.
+     * `test_exactly_two_gateways_have_a_refund_driver` was cited by name from TWO places in `app/`
+     * and one in `StripeGatewayRefundTest`, so renaming it per rail rotted three citations each
+     * time -- a method citation going stale not because the method moved but because its name
+     * carried a FIGURE, which drifts exactly as a line number does. The name now states the
+     * invariant, the SET is asserted in the body (a count of three is satisfied by three drivers
+     * for one gateway), and the citations do not move for the fourth rail.
+     */
+    public function test_the_registry_holds_exactly_the_rails_this_platform_has_built(): void
     {
-        foreach ([null, 'paymera', 'stripe', 'cod'] as $type) {
-            $this->assertFalse($this->refunds->hasGatewayRefundDriver($type));
+        foreach ([null, 'paymera', 'paypal', 'cod'] as $type) {
+            $this->assertFalse($this->refunds->hasGatewayRefundDriver($type),
+                var_export($type, true) . ' has no refund rail, and a false positive here would '
+                . 'let a settlement be labelled on a gateway nobody can ask');
         }
+
+        foreach (['stripe', 'Braintree', 'mollie', 'Xendit', 'AuthorizeNet'] as $type) {
+            $this->assertTrue($this->refunds->hasGatewayRefundDriver($type),
+                $type . ' has one since P04-P6-05. A false negative here is that rail silently '
+                . 'switched off, with every refund on it recorded as approved and not settled.');
+        }
+
+        /* THE COUNT, ASSERTED. See the docblock: without this line the name is the only thing
+           carrying it, and a name is not an assertion. */
+        $this->assertSame(
+            ['stripe', 'braintree', 'mollie', 'xendit', 'authorizenet'],
+            app(\App\Services\Payments\Refunds\RefundDriverRegistry::class)->paymentTypes(),
+            'THE SET, not a count (changed 2026-12-06 with the third rail). A count is satisfied by '
+            . 'any three drivers, including three for one gateway or a rail swapped for another; '
+            . 'which gateway has one decides whose refunds can be made at all. A fourth must be '
+            . 'deliberate, and the gateway it serves needs its own evidence file before it is '
+            . 'registered.'
+        );
     }
 
     // -----------------------------------------------------------------

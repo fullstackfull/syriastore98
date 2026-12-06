@@ -1530,7 +1530,59 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
              * effect of reassigning the late tickets of a colleague who has left. Both statements
              * are declared in `STORE_LESS_BY_DESIGN` and the caller ratchet now covers three
              * callers rather than one. */
-            229,
+            /* 195 -> 199 ON 2026-12-06 [the money lane: `P04-COD-01`'s reconciliation read,
+               `P04-P6-05`'s refund rail and `GAP-407`'s capture reconciliation]. ALL FOUR NAME
+               `store_id`, so `$scoped` moves by four and `$storeLess` does not move at all --
+               which is the pair to read, and the only thing this census is for. One in
+               `CodReconciliationReport::forStore()` (`->where('store_id', $storeId)`, the single
+               tenant predicate of that whole read, taken from the caller's RESOLVED store and
+               never from request input) and three in `GatewayReference`:
+               `recordBoundCapture()` writes `store_id` in its insert payload, `referenceFor()`
+               and `settledAgainstBalance()` each predicate on it. None needs a
+               `STORE_LESS_BY_DESIGN` entry, and the `$undeclared` assertion is still empty.
+               FOUND BY A SIBLING LANE'S RUN AND NOT BY THE CHANGE, twice over: this file and the
+               two below were red from a commit two slices earlier, because
+               `tests/Feature/Tenancy` is in no lane's per-slice set -- the hazard CLAUDE.md
+               records, met exactly as described. */
+            /* 199 -> 200 ON 2026-12-06 (LATER) [`P04-P6-04`, the double-payout fix]: ONE more
+               raw statement, `RefundIntegrityService::refundsInFlightAtTheProvider()`'s read of
+               `order_gateway_references`. **IT NAMES `store_id` AS A PREDICATE AND THE STORE COMES
+               FROM THE ORDER**, `$order->store_id` -- the order the refund belongs to, which the
+               door resolved under `where('store_id', getCurrentStore())` before anything reached
+               this method -- never from request input, which CLAUDE.md records as the cause of four
+               separate defects. So `$scoped` moves 129 -> 130 and `$storeLess` does NOT move, which
+               is the pair this census exists to show.
+
+               A SECOND PREDICATE IS ON `order_id`, AND THE TWO ARE NOT REDUNDANT IN THE SAME WAY.
+               `order_id` is a global key, so it alone identifies the row; the `store_id` clause is
+               therefore defence in depth rather than the thing that makes the read correct, and a
+               mutation removing it is behaviourally EQUIVALENT in `AsyncRefundDoublePayoutTest`
+               (measured, and recorded there rather than chased). It is this census that holds it,
+               which is the division of labour this file is for -- a behaviour test cannot see a
+               redundant tenant predicate, and the `$scoped`/`$storeLess` split is exactly the
+               instrument that can. Removing the `order_id` clause, by contrast, IS caught by
+               behaviour: `::test_another_orders_refund_in_flight_does_not_reduce_this_ceiling`.
+
+               RAW AND NOT ELOQUENT, DELIBERATELY, for the same two reasons as its sibling eight
+               paragraphs above: `order_gateway_references` has no model, and giving it one would
+               need an edit to CLAUDE.md's model-caching census (asserted against
+               `glob('app/Models/*.php')`) and would serve a CACHED pre-write row to a refund
+               ceiling -- the one figure on this path that must be read fresh, since the row it
+               reads was written moments earlier by the same request on a double press. */
+            /* INTEGRATION 2026-12-06 (lane p-d-money into the integration branch).
+               RE-MEASURED on the merged tree by census() (glob app/Services/*.php),
+               NOT summed: total=258, scoped=156, storeLess=102 (156+102=258).
+               HEAD-alone measured 253/151/102 here -- its 229/146/83 below were STALE,
+               the tests/Feature/Tenancy drift CLAUDE.md records (this dir is in no lane's
+               per-slice set, so prior lane merges left the figure behind). p-d-money-alone
+               measured 200/130/70 (green on its base) and adds exactly +5 scoped / +0
+               store-less over HEAD-alone: the four money-lane statements (one in
+               CodReconciliationReport::forStore, three in GatewayReference) plus
+               P04-P6-04's RefundIntegrityService in-flight read, every one predicating on
+               store_id taken from the resolved store or the order, never request input.
+               The two branches' own paragraphs are kept whole above with their own-tree
+               figures; this tree's figure is the measured one below. */
+            258,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -1646,7 +1698,18 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                            and unlike the `INV-002` +5 directly above, this one needs no 4 + 1
                            reading: every one of the five PREDICATES on `store_id` and not one of
                            them merely selects it. `$storeLess` is UNCHANGED at 72. */
-        $this->assertSame(146, $scoped, 'statements naming store_id');
+                        /* 125 -> 129 ON 2026-12-06: the money lane's four, every one of them
+                           predicating on or writing `store_id` -- see the total's own note. The
+                           figure to read beside it is `$storeLess`, which did NOT move. */
+                        /* 129 -> 130 ON 2026-12-06 (LATER) [`P04-P6-04`]: the in-flight refund
+                           read, which predicates on `store_id` taken from the order. `$storeLess`
+                           did NOT move -- see the total's own note. 130 + 70 = 200. */
+                        /* INTEGRATION 2026-12-06 (lane p-d-money): RE-MEASURED 156 on
+                           the merged tree. HEAD-alone was 151 here (its 146 below was
+                           stale); p-d-money's five money-lane statements all PREDICATE on
+                           store_id, so the whole +5 lands here and $storeLess is
+                           UNCHANGED at 102. 156 + 102 = 258. */
+        $this->assertSame(156, $scoped, 'statements naming store_id');
         /* 64 -> 70 ON 2026-12-05 [`SUPPORT-001`, lane B, measured at the lane B/G integration]:
            ALL SIX of that lane's new statements land here and `$scoped` did NOT move, which is
            the pair to read. Five are store-less in fact, by CALLER OWNERSHIP, and the sixth only
@@ -1705,7 +1768,20 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            `RawQueryTenancyInventoryTest` were both failing for two commits. CLAUDE.md names
            exactly this -- a census red that lands on the integrator two merges later -- and it was
            found by running the tenancy suites for an unrelated slice. */
-        $this->assertCount(83, $storeLess, 'statements naming store_id nowhere');
+        /* UNCHANGED AT 70 ON 2026-12-06 while the total moved 195 -> 199, and that is the whole
+           evidence: four raw statements were added to `app/Services` and not one of them can
+           reach another tenant's row. 129 + 70 = 199, so the split still accounts for the whole
+           total and nothing fell between the buckets.
+           STILL UNCHANGED AT 70 ON 2026-12-06 (LATER) while the total moved 199 -> 200: the one
+           statement `P04-P6-04` added predicates on `store_id`, so it lands in `$scoped` and needs
+           no `STORE_LESS_BY_DESIGN` entry. 130 + 70 = 200. */
+        /* INTEGRATION 2026-12-06 (lane p-d-money): RE-MEASURED 102 on the merged tree.
+           HEAD-alone was already 102 here (its 83 below was stale); p-d-money adds ZERO
+           store-less statements -- its five money-lane additions all name store_id --
+           so this roster is UNCHANGED while $scoped moved 151 -> 156. 156 + 102 = 258.
+           Every one of the 102 is still covered by STORE_LESS_BY_DESIGN (the declaration
+           test asserts it); the money lane needed no new entry. */
+        $this->assertCount(102, $storeLess, 'statements naming store_id nowhere');
     }
 
     public function test_every_store_less_service_statement_is_declared_with_its_reason(): void

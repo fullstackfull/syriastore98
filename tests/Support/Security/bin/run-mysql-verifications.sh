@@ -1837,6 +1837,11 @@ run_one verify-return-window-boundary-on-mysql \
   "RETWIN_MYSQL_DATABASE=retwin_verify" "RETWIN_MYSQL_USERNAME=${USER_NAME}" \
   "RETWIN_MYSQL_PASSWORD=${PASS}"
 
+# INTEGRATION 2026-12-06 (lane p-d-money): UNION of both lanes' new harnesses. The integration
+# branch added CHAN-004 / coupon-cap / web-otp / null-store-order below; the money lane added the
+# two GAP-446 plan harnesses after them. Both sets of run_one invocations are kept, because
+# MysqlVerificationRosterIsCompleteTest requires every script on disk to be invoked or named -- the
+# exact failure mode the "RESTORED AT INTEGRATION" note above records from a --theirs resolution.
 # CHAN-004. Two claims the SQLite suite is structurally unable to decide: that MySQL allows many
 # NULLs in a unique index (the migration header's whole reason for `external_line_ref` being
 # NOT NULL), and that the external-order import's idempotence is the INDEX plus a `FOR UPDATE`
@@ -1921,6 +1926,32 @@ run_one verify-null-store-order-report-on-mysql \
   "PLT02_MYSQL_SOCKET=${SOCK}" "PLT02_MYSQL_HOST=${HOST}" "PLT02_MYSQL_PORT=${PORT}" \
   "PLT02_MYSQL_DATABASE=plt02_verify" "PLT02_MYSQL_USERNAME=${USER_NAME}" \
   "PLT02_MYSQL_PASSWORD=${PASS}"
+
+# GAP-446 (d2). THE ONLY HARNESS HERE WHOSE SUBJECT IS A STATEMENT THREE ENGINES ANSWER THREE
+# DIFFERENT WAYS, and the production answer is the one no test in this repository can reach.
+# `plan_orders.txn_id` is NOT NULL with no default and two handlers never set it. On the suite's
+# SQLite that is a hard "NOT NULL constraint failed"; on the `mariadb` connection ('strict' => true)
+# it is 1364, refused; on the `mysql` connection production runs ('strict' => false) it is ACCEPTED
+# and stored as '' -- a schema constraint turned by the connection's own sql_mode into a silent
+# substitution, on the one value needed to reconcile a captured subscription payment with the
+# provider. The engine raises session warning 1364 and nothing in this application reads it.
+run_one verify-plan-order-txn-id-strict-mode-on-mysql \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=txn_id_strict_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" \
+  "FRESH_MYSQL_PASSWORD=${PASS}"
+
+# GAP-446 residual / GAP-448. EIGHT SIMULTANEOUS BUYERS OF A COUPON CAPPED AT ONE, in seven
+# disciplines, five of them wrong and all five kept as controls -- including the two a careful
+# reader arrives at ON PURPOSE: a parent-row lock followed by a plain count (7-8 grants of 1,
+# because an earlier consistent read pins the snapshot) and a gap-locking count with no parent lock
+# (the right figure while losing seven of eight requests to a deadlock). `lockForUpdate()` compiles
+# to NOTHING on SQLite, so no test in this repository can tell any of them apart. This harness is
+# also what found GAP-448: its real-method leg kept deadlocking like the unprotected shape because a
+# `Cachable` model's lock is served from the cache and never sent.
+run_one verify-plan-coupon-redemption-cap-on-mysql \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=plan_coupon_cap_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" \
+  "FRESH_MYSQL_PASSWORD=${PASS}"
 
 
 echo "==========================================================================="

@@ -91,6 +91,7 @@ use App\Http\Controllers\Customer\Auth\CustomerLoginController;
 use App\Http\Controllers\ThemeAnalyticController;
 use App\Http\Controllers\OrderNoteController;
 use App\Http\Controllers\CodCollectionController;
+use App\Http\Controllers\CodReconciliationController;
 use App\Http\Controllers\WoocomCategoryController;
 use App\Http\Controllers\WoocomProductController;
 use App\Http\Controllers\WoocomCustomerController;
@@ -3550,6 +3551,21 @@ Route::get(
    * A new route for a money-adjacent write belongs inside it and nowhere else.
    */
   Route::post('cod-collection', [CodCollectionController::class, 'store'])->name('cod.collection.store')->middleware('themelanguage');
+  /*
+   * `P04-COD-01` -- THE RECONCILIATION READ, beside the door that writes the events it totals.
+   *
+   * In this `auth` group with its two neighbours because it is the same workflow and the same
+   * tenant question: the screen reports one store's cash-collection events against that store's
+   * cash-on-delivery orders, and the store comes from the authenticated principal. It is a GET and
+   * writes nothing -- settlement stays at `order-payment-status`, behind
+   * `CodSettlementRule::refusalForAssertedSettlement()`.
+   *
+   * `Manage Order` through `MerchantPermissions::allows()` rather than an `OrderPolicy` ability,
+   * because there is no single order to authorise: the policy's methods all take one. The
+   * permission is the SAME one the recording door asks, which is the rule a read surface has to
+   * respect in that direction -- a reader may not be gated more tightly than the writer.
+   */
+  Route::get('cod-reconciliation', [CodReconciliationController::class, 'index'])->name('cod.reconciliation')->middleware('themelanguage');
   /*
    * `ORD-005` -- CORRECTING AN ORDER'S DELIVERY DATA. HERE FOR THE SAME REASON AS ITS NEIGHBOURS.
    *

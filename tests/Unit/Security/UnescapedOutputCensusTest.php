@@ -40,7 +40,7 @@ use Tests\TestCase;
  * a raw print at all."* Three of its five figures moved on 2026-12-06; `377` did not, and neither
  * did the `Form::`/`Html::` figure below.
  *
- * **2,005 of the 2,385 raw-print sites are safe by shape. 380 are named here**, out of 1,447 Blade
+ * **2,005 of the 2,385 raw-print sites are safe by shape. 380 are named here**, out of 1,448 Blade
  * files of which 508 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
  * 1,429, then 1,430, then 1,433, then 1,434, then 1,437, then 1,439 when lane `p-c-fulfil` added the
  * RET-002 and INV-008 queue views during the 2026-12-06 integration, which took TEN merges to settle,
@@ -48,7 +48,10 @@ use Tests\TestCase;
  * views -- and that lane, unlike the four before it, DID move three other figures with it:
  * `scannableFiles` 505 -> 508, `sites` 2,382 -> 2,385 and `unsafe` 377 -> 380 (three `V` sites in the
  * inventory), while safe-by-shape and the `Form::`/`Html::` figure held, every figure MEASURED on the
- * merged tree rather than summed. The integrator notes
+ * merged tree rather than summed, then 1,448 when lane `p-d-money` added the cash-on-delivery
+ * reconciliation view `resources/views/order/cod-reconciliation.blade.php`, which holds ZERO raw
+ * prints -- every figure, number and label goes through `{{ }}` -- and so moved no other figure.
+ * The integrator notes
  * beside the `bladeFiles` assertion record why a branch's own total is not the merged one, and the
  * one beside the marketing lane's eight views records the day those eight went uncounted because
  * this census was in no per-merge set.
@@ -1512,7 +1515,7 @@ final class UnescapedOutputCensusTest extends TestCase
            fragments (`product-list`, `wishlist`) are kept as its own reasoning above. EVERY
            figure below is RE-MEASURED on the merged tree, not summed: do not add a branch's
            delta to another branch's total -- that is the rule this census exists to enforce. */
-        $this->assertSame(1447, count(Census::bladeFiles($this->root())),
+        $this->assertSame(1448, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         /* 503 -> 505 ON 2026-12-06 AT INTEGRATION, AND THIS ONE IS NOT ARITHMETIC. Two of the eight
            new views DO hold a raw print, which is the question this census exists for, so both were

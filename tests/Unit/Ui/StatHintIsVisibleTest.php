@@ -554,10 +554,44 @@ class StatHintIsVisibleTest extends TestCase
            failed and suppressed, each saying what the number counted). A RISE is fine -- update the
            figures and say which views. A DROP means a hint was removed, which is what this ratchet
            exists to make somebody read. */
-        $this->assertCount(30, $hits,
+        // 26 -> 32 and 11 -> 12 files [`P04-COD-01`, the reconciliation surface, lane p-d-money]:
+        // `order/cod-reconciliation` is a new screen and all SIX of its tiles carry a hint, because
+        // every one of them is a statement about money that is NOT interchangeable with the others
+        // and a merchant reading the wrong one banks cash they do not have. The four that need the
+        // disclosure most:
+        //
+        //   Still to collect                 the order totals of parcels with NO collection record
+        //                                    -- money that is not the merchant's yet, which is the
+        //                                    one figure on the screen a reader is most likely to
+        //                                    add to their balance
+        //   Collected, awaiting settlement   recorded but not credited: `CodSettlementRule` can
+        //                                    refuse a credit for five separate reasons, so this is
+        //                                    not "nearly settled"
+        //   Settled                          the only figure here that has reached the wallet, and
+        //                                    the hint says exactly that
+        //   Difference to reconcile          recorded cash less what those same orders are worth
+        //                                    TODAY. Non-zero means an order moved after its cash
+        //                                    was recorded -- a return or a refund -- and the hint
+        //                                    names both causes, because the number alone does not
+        //                                    say which of the two sides changed.
+        //
+        // The remaining two are a COUNT (hinted that it is a count of orders and not an amount,
+        // which is the `_sales_stats` lesson above) and `Cash recorded`, whose hint distinguishes
+        // the sum of the RECORDS from the sum of the ORDERS -- the distinction the whole screen
+        // exists to make. None of the six is a `CaveatedFigure` carrier: these are sums over
+        // `orders.total_price` and `cod_collection_events.amount` (`decimal(15,2)`), computed by
+        // `CodReconciliationReport::forStore()`, so there is no caveat list to render and the
+        // sentences are the disclosure.
+        /* INTEGRATION 2026-12-06 (lane p-d-money): RE-MEASURED on the merged tree, NOT summed:
+           36 hits across 14 files. Both lanes' hint surfaces are present -- lane G's campaign
+           composer (create +1, show +3) and lane p-d-money's cod-reconciliation (+6 on one file) --
+           so 30 + 6 = 36 hits (or 32 + 4), 13 + 1 = 14 files (or 12 + 2). The two deltas are
+           independent (different views), confirmed by the per-file tally. A RISE is fine; a DROP
+           means a hint was removed, which is what this ratchet exists to make somebody read. */
+        $this->assertCount(36, $hits,
             "x-ss.stat hint count moved. Found:\n  " . implode("\n  ", $hits));
 
-        $this->assertCount(13, array_unique($hits),
-            'x-ss.stat hints should span thirteen files: ' . implode(', ', array_unique($hits)));
+        $this->assertCount(14, array_unique($hits),
+            'x-ss.stat hints should span fourteen files: ' . implode(', ', array_unique($hits)));
     }
 }

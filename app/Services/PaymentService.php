@@ -882,6 +882,36 @@ private function processPaymera00000($request, $slug)
                 ]
 
             );
+
+            /*
+             * `P04-P6-05` -- KEEP THE IDENTIFIER STRIPE JUST MINTED, so a refund can name the
+             * capture later.
+             *
+             * `$data->id` is Stripe's `cs_...` and it was used for exactly one thing -- `$data->url`
+             * below -- and then dropped. `RefundDriverRegistry` measured the consequence: this
+             * platform had no refund rail for ANY gateway, and the blocking half was not a missing
+             * SDK but that *"not one of the ten gateways whose refund contract is in this
+             * repository records the provider's own capture identifier"*. `RefundDriver` rule 1
+             * requires the PROVIDER's identifier; what the storefront rails record is
+             * `checkout:<nonce>`, this server's own uuid, which names no payment at Stripe.
+             *
+             * NOTHING IS ASKED OF STRIPE HERE AND NOTHING IS INVENTED: a value the provider already
+             * returned is kept instead of discarded. It goes into the SERVER session rather than
+             * into the `success_url` as `{CHECKOUT_SESSION_ID}` -- see
+             * `App\Services\Payments\Refunds\StripeCaptureHandoff` for why a reference that
+             * arrives in the shopper's redirect must not be the one a refund acts on.
+             *
+             * IT CANNOT AFFECT THIS CHARGE: the call is total, writes one session key, and sits
+             * after the session has been created, so nothing here can stop the shopper reaching
+             * Stripe.
+             */
+            app(\App\Services\Payments\Refunds\StripeCaptureHandoff::class)->remember(
+                is_object($data) && isset($data->id) ? (string) $data->id : null,
+                $store->id ?? null,
+                is_array($request)
+                    ? ($request[self::CHECKOUT_NONCE_KEY] ?? null)
+                    : $request->input(self::CHECKOUT_NONCE_KEY)
+            );
             if (is_array($request)) {
                 // Convert the array to an Illuminate\Http\Request object
                 $request = Request::create('/', 'POST', $request);
@@ -1411,6 +1441,33 @@ private function processPaymera00000($request, $slug)
             ]
         );
         session()->put('mollie_payment_id', $payment->id);
+
+        /*
+         * `P04-P6-05` -- THE SAME IDENTIFIER, CARRIED WHERE A REFUND CAN READ IT.
+         *
+         * The line above has always run, and `mollie_payment_id` is Mollie's own `tr_...`. What it
+         * lacks is a reader on the storefront return: the only reader of that key is
+         * `MolliePaymentController::getPaymentStatus()`, the PLAN purchase path, which writes its
+         * own value on its own initiation leg. So the blocking half of `RefundDriverRegistry`'s
+         * axis B was not a missing identifier here -- it was this one, persisted and unread.
+         *
+         * A SEPARATE KEY AND NOT A REUSE OF THAT ONE. `App\Services\Payments\Refunds\CaptureHandoff`
+         * forgets its record on every return whatever the verdict, which would delete a value the
+         * plan path expects to find; and the handoff record carries the store and the checkout
+         * nonce, which the bare id does not. {@see \App\Services\Payments\Refunds\MollieCaptureHandoff}
+         * has the whole measurement, including why the shared key is not an activation vector.
+         *
+         * IT CANNOT AFFECT THIS CHARGE: the call is total, writes one session key, and sits after
+         * the payment has been created at Mollie, so nothing here can stop the shopper reaching the
+         * checkout url this method returns.
+         */
+        app(\App\Services\Payments\Refunds\MollieCaptureHandoff::class)->remember(
+            isset($payment->id) ? (string) $payment->id : null,
+            $store->id ?? null,
+            is_array($request)
+                ? ($request[self::CHECKOUT_NONCE_KEY] ?? null)
+                : $request->input(self::CHECKOUT_NONCE_KEY)
+        );
 
         if (is_array($request)) {
             // Convert the array to an Illuminate\Http\Request object
@@ -2534,6 +2591,34 @@ private function processPaymera00000($request, $slug)
         }
         Session()->put('invoice', $invoice);
 
+        /*
+         * `P04-P6-05` -- THE SAME IDENTIFIER, CARRIED WHERE A REFUND CAN READ IT.
+         *
+         * The line above has always run, and `$invoice['id']` is Xendit's own invoice id, minted in
+         * the server-to-server `Invoice::create()` a few lines up. What it lacks is a reader on the
+         * storefront return: the only reader of that key is
+         * `XenditPaymentController::planGetXenditStatus()`, the PLAN purchase path. So the blocking
+         * half of `RefundDriverRegistry`'s axis B was not a missing identifier here -- it was this
+         * one, persisted and unread, which is Mollie's shape exactly.
+         *
+         * A SEPARATE KEY AND NOT A REUSE OF THAT ONE. `App\Services\Payments\Refunds\CaptureHandoff`
+         * forgets its record on every return whatever the verdict, which would delete a value the
+         * plan path expects to find -- and NOTHING forgets `invoice` today (`GAP-440` measured that
+         * and called it the longest-lived of the three). The handoff record also carries the store
+         * and the checkout nonce, which the bare array does not.
+         * {@see \App\Services\Payments\Refunds\XenditCaptureHandoff} has the whole measurement,
+         * including the `GAP-449` defect the shared key really did carry.
+         *
+         * IT CANNOT AFFECT THIS CHARGE: the call is total, writes one session key, and sits after
+         * the invoice has been created at Xendit, so nothing here can stop the shopper reaching the
+         * url this method returns.
+         */
+        app(\App\Services\Payments\Refunds\XenditCaptureHandoff::class)->remember(
+            is_array($invoice) ? ($invoice['id'] ?? null) : null,
+            $store->id ?? null,
+            $request->input(self::CHECKOUT_NONCE_KEY)
+        );
+
         return $invoice['invoice_url'];
     }
 
@@ -2686,11 +2771,17 @@ private function processPaymera00000($request, $slug)
                  * docs/security/P01-ORD-02-PARTIAL-PAYMENT-TOTAL-SOURCE.md section 5.
                  */
                 if (($requests_data['partial_payment_type'] ?? null) === 'pending_payment') {
-                    if ($this->pendingPartialPaymentRow(
+                    /* `GAP-407`: the row is KEPT, not discarded. It is the server's own statement of
+                       which balance and which store this payment settles, and
+                       reconcileCaptureAgainstSettledBalance() compares its store against the capture
+                       claim's rather than assuming they agree. */
+                    $pendingBalance = $this->pendingPartialPaymentRow(
                         $requests_data['partial_payment_id'] ?? null,
                         $store->id ?? null,
                         \Auth::guard('customers')->id()
-                    ) === null) {
+                    );
+
+                    if ($pendingBalance === null) {
                         \Illuminate\Support\Facades\Log::warning('Pending partial payment refused: the balance named does not belong to this customer.', [
                             'store_id' => $store->id ?? null,
                             'customer_id' => \Auth::guard('customers')->id(),
@@ -2702,6 +2793,18 @@ private function processPaymera00000($request, $slug)
 
                     $return = \Workdo\PartialPayments\app\Models\PartialPayments::ManagePartialPayment($requests_data, $slug);
                     if ($return['status'] == 'success') {
+                        /*
+                         * `GAP-407` / `J67`. THIS BRANCH WRITES NO ORDER, so OrderObserver::created() never
+                         * fires and nothing binds the capture claimed above it -- which left one permanent,
+                         * unclearable row in the merchant's review queue per online part payment. The
+                         * capture is reconciled HERE instead, as having settled a balance on an order that
+                         * already existed: order_id stays NULL, so the record still says no order came of
+                         * it. ON SUCCESS ONLY -- a refused settlement must stay in the queue, because then
+                         * money may have arrived with nothing recorded against it, which is what the queue
+                         * is for. See ResolvesPendingPartialPayment::reconcileCaptureAgainstSettledBalance().
+                         */
+                        $this->reconcileCaptureAgainstSettledBalance($pendingBalance);
+
                         return redirect()->back()->with('success', __($return['message']));
                     }
                 }
@@ -3386,8 +3489,21 @@ $products_weight_array[] = [
                 $slug,
                 [
                     'tax_price' => $tax_price,
+                    /* `P01-C2` ITEM (d): THE DEPOSIT'S COUPON COMPONENT IS THE APPLIED MONETARY
+                       DISCOUNT, NOT `$coupon_price`. On this handler's live branch that local is
+                       `coupon_info.coupon_discount_amount` -- on a percentage coupon the configured
+                       RATE (10.00 beside 22.00 really taken off) and request-writable (`GAP-413`).
+                       `ManageDeposit()` subtracts it from the money a shopper is asked for, so the
+                       deposit CHARGED disagreed with the deposit QUOTED by `cart_list()`, which uses
+                       the allocator's figure: measured 55.00 against 43.00 on the cash-on-delivery
+                       rail, a 12.00 overcharge per order. Nothing else moves --
+                       PartialPaymentDepositCoupon::componentFor() states why the correction is here
+                       and not at `processCoupon()`, which an independent financial review refused. */
+                    'coupon_price' => \App\Support\Commerce\PartialPaymentDepositCoupon::componentFor(
+                        $ssAppliedCouponDiscount ?? null,
+                        $coupon_price
+                    ),
                     'shipping_price' => $delivery_price,
-                    'coupon_price' => $coupon_price,
                     'total_sub_price' => $total_sub_price,
                 ],
                 $total_sub_price
@@ -4352,7 +4468,16 @@ private function webhook(
                 throw: false
             )
             ->post(
-                'https://jingle-name-buddhism.ngrok-free.dev/api/parcel/create-with-security',
+                /*
+                 * GAP-447. This was the tunnel URL written out here. The destination now comes
+                 * from `config('delivery_syria.base_url')` through ONE resolver shared with
+                 * `DeliverySyriaController`, which warns on every push that still uses the
+                 * tunnel fallback -- see `App\Support\Delivery\DeliverySyriaEndpoint`. The
+                 * payload below is the customer's name, phone, address and the order's value,
+                 * sent under the merchant's own bearer token, which is why the destination of
+                 * this one line is worth a class.
+                 */
+                \App\Support\Delivery\DeliverySyriaEndpoint::url('/api/parcel/create-with-security'),
                 $payload
             );
     } catch (\Illuminate\Http\Client\ConnectionException $e) {

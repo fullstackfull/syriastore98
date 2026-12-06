@@ -98,6 +98,63 @@ class XenditPaymentController extends Controller
 
                 Session()->put('invoice',$invoice);
 
+                /*
+                 * ââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
+                 * `F229` / `GAP-449` -- THE XENDIT INVOICE ID IS THE INTENT'S REFERENCE, AND UNTIL
+                 * THIS LINE EXISTED THIS WAS THE LAST PLAN RAIL THAT COULD BE SUBSTITUTED.
+                 * ââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
+                 *
+                 * WHAT THE RETURN USED TO DO, MEASURED FROM ITS OWN SOURCE: `planGetXenditStatus()`
+                 * read the plan from `$request['plan']` -- a plain query parameter of the URL the
+                 * buyer lands on, placed there by the `success_redirect_url` three lines above --
+                 * and activated it on the single test `$getInvoice['status'] == 'PAID'`. That is a
+                 * property of the INVOICE and says nothing about which plan the money was for, and
+                 * no amount comparison stood anywhere on the path. So a buyer could pay for the
+                 * cheapest plan and edit one query parameter on the way back to activate the
+                 * dearest: `F229` substitution, exactly as `MolliePaymentController` and
+                 * `CashfreeController` already had closed and this rail did not.
+                 *
+                 * AND THE SHARED SESSION KEY MADE IT WIDER THAN THE PLAN PAGE. `Session()->put(
+                 * 'invoice', ...)` on the line above is the SAME KEY `PaymentService::processXendit()`
+                 * writes for a STOREFRONT checkout, and no path `forget()`s it. A merchant who
+                 * bought anything at all through Xendit on a storefront therefore held a PAID
+                 * invoice in the one key this return reads, so the plan activation needed no plan
+                 * purchase at all -- `App\Services\Payments\Refunds\XenditCaptureHandoff` carries
+                 * that half of the measurement, because it is why the refund rail does not reuse
+                 * this key either.
+                 *
+                 * THE INVOICE ID IS THE RIGHT REFERENCE for the same reason Mollie's payment id is:
+                 * Xendit mints it here, in a server-to-server call, before the buyer leaves, and it
+                 * is the value the return asks Xendit about. A caller cannot name it.
+                 *
+                 * FAIL CLOSED. Without the intent the return cannot tell which plan the money was
+                 * for, which IS the defect. The invoice exists at this point but the buyer has not
+                 * been sent to it, so nothing is captured; an unpaid Xendit invoice expires.
+                 */
+                $ssIntentReference = \App\Services\PlanPurchaseIntent::create([
+                    'provider' => 'Xendit',
+                    'reference' => is_array($invoice) ? ($invoice['id'] ?? null) : null,
+                    'user_id' => $user->id ?? null,
+                    'plan_id' => $plan->id,
+                    'coupon_id' => isset($coupons) && $coupons ? $coupons->id : null,
+                    'coupon_code' => $request->coupon,
+                    'expected_amount' => (string) $get_amount,
+                    'currency' => $CURRENCY_NAME,
+                ]);
+
+                if ($ssIntentReference === null) {
+                    \Illuminate\Support\Facades\Log::warning('Xendit plan purchase refused: the purchase intent could not be recorded.', [
+                        'plan_id' => $plan->id ?? null,
+                        'user_id' => $user->id ?? null,
+                        'reason' => 'F229 / GAP-449. Without the intent the return would read the '
+                            . 'plan from a query parameter again, which is the substitution this '
+                            . 'records closes. Nothing is captured yet: the buyer has not been '
+                            . 'sent to the invoice.',
+                    ]);
+
+                    return redirect()->route('plan.index')->with('error', __('Transaction Unsuccesfull'));
+                }
+
                 return redirect($invoice['invoice_url']);
             }
         }
@@ -165,6 +222,66 @@ class XenditPaymentController extends Controller
 
         if ($planActivationReplay !== null) {
             return $planActivationReplay;
+        }
+
+        /*
+         * `F229` / `GAP-449` -- THE PLAN COMES FROM THE INTENT, NOT FROM `$request['plan']`.
+         *
+         * `$plan` above is `Plan::find($request['plan'])`: a query parameter of the URL the buyer
+         * lands on. The only other test on this path is `$getInvoice['status'] == 'PAID'`, which is
+         * a property of the invoice and names no plan, and nothing here compares the invoice's
+         * amount with the plan's price. So one cheap paid invoice activated any plan named on the
+         * way back, and a storefront Xendit purchase activated one with no plan purchase at all --
+         * `PaywithXendit()` carries both measurements.
+         *
+         * `consumeForPlanBinding()` and not `verifyAndConsume()`, for the reason that method
+         * states: it enforces the intent's existence, its purchaser and one consumption per
+         * reference, and does NOT compare the captured amount, which would need a verified Xendit
+         * amount contract this project does not have. The amount is server-owned at initiation in
+         * any case (`'amount' => $get_amount`, computed from `$plan->price` less a server-resolved
+         * coupon, in a server-to-server invoice creation), so a buyer cannot lower what Xendit
+         * asks for. `D-31` requirement 8's BLOCKED status for the Xendit amount check stands.
+         *
+         * AFTER THE REPLAY GUARD, as Mollie, Cashfree, Tap and Paytm all are. The guard answers a
+         * reference that has already activated a plan with its own refusal and gives the buyer who
+         * paid the success they earned; checking the intent first would replace both answers with
+         * "no intent exists".
+         */
+        [$ssIntentState, $ssIntent, $ssIntentReason] = \App\Services\PlanPurchaseIntent::consumeForPlanBinding(
+            'Xendit',
+            (string) $xenditReference,
+            $user->id ?? null,
+            $xenditReference
+        );
+
+        if ($ssIntentState !== \App\Services\PlanPurchaseIntent::VERIFIED) {
+            \App\Services\PlanPurchaseIntent::recordRefusal(
+                'Xendit',
+                (string) $xenditReference,
+                $ssIntentState . ': ' . $ssIntentReason,
+                $xenditReference,
+                $user->id ?? null
+            );
+
+            \Illuminate\Support\Facades\Log::warning('Xendit plan activation refused: the payment does not match a recorded purchase intent.', [
+                'state' => $ssIntentState,
+                'reason' => $ssIntentReason,
+                'user_id' => $user->id ?? null,
+            ]);
+
+            return redirect()->route('plan.index')->with('error', __('Transaction Unsuccesfull'));
+        }
+
+        /* THE PLAN THE MONEY WAS ACTUALLY FOR. Everything below reads `$plan`. */
+        $plan = Plan::find($ssIntent->plan_id);
+
+        if (empty($plan)) {
+            \Illuminate\Support\Facades\Log::warning('Xendit plan activation refused: the intent names a plan that no longer exists.', [
+                'intent_plan_id' => $ssIntent->plan_id ?? null,
+                'user_id' => $user->id ?? null,
+            ]);
+
+            return redirect()->route('plan.index')->with('error', __('Transaction Unsuccesfull'));
         }
 
         Xendit::setApiKey($xendit_api);
@@ -236,6 +353,22 @@ class XenditPaymentController extends Controller
             $assignPlan = $user->assignPlan($plan->id, $request->payment_frequency);
 
             if ($assignPlan['is_success']) {
+                /*
+                 * `GAP-1180` / `J23` -- THE ORDER IS ATTACHED TO THE INTENT IT WAS PAID FOR.
+                 *
+                 * `PlanPurchaseIntent::unreconciled()` surfaces `status = consumed AND
+                 * plan_order_id IS NULL`, which is the "captured and activated nothing" state an
+                 * operator looks for. A rail that consumes and never attaches reports EVERY
+                 * success in that state, so the real cases drown -- which is what
+                 * `PlanIntentAttachmentCensusTest` records Cashfree and Mollie still doing. This
+                 * rail attaches rather than joining them.
+                 *
+                 * AFTER `assignPlan()`, which is Paytm's reviewed ordering: it makes
+                 * `plan_order_id` mean *"this purchase completed"* rather than *"an order row
+                 * exists"*. The call is total and logs its own failures.
+                 */
+                \App\Services\PlanPurchaseIntent::attachOrder('Xendit', (string) $xenditReference, $order->id);
+
                 return redirect()->route('plan.index')->with('success', __('Plan activated Successfully!'));
             } else {
                 return redirect()->route('plan.index')->with('error', __($assignPlan['error']));

@@ -1092,17 +1092,37 @@ class AdminApiRouteBehaviouralCensus3Test extends SecurityTestCase
      * `StoreSettingsAccess::permits()` → operator, OR the tenant root themselves, OR `Manage Setting`.
      * The refusal is `error([...], 'fail', 403)`, i.e. an explicit HTTP 403 with `{status: 0}`.
      *
-     * THE PERMITTED CALLER CANNOT BE DRIVEN TO COMPLETION ON SQLITE, and that is recorded rather than
-     * papered over. All four persist through a raw
-     * `insert into settings (...) ... ON DUPLICATE KEY UPDATE`, which SQLite cannot parse — so the
-     * owner's leg ends in a 500 at the statement. **That 500 is the positive control**: the gate
-     * returns before the statement, so reaching the statement proves the owner was admitted. What
-     * cannot be established here is the final row write; that needs a real MySQL
-     * (`tests/Support/Security/bin/` is where such evidence belongs).
+     * **TWO OF THE FOUR CAN NOW BE DRIVEN TO COMPLETION, AND THIS CASE WAS INVERTED RATHER THAN
+     * RESYNCED ON 2026-12-06.** What it used to say, verbatim, was that NONE of them could: *"All
+     * four persist through a raw `insert into settings (...) ... ON DUPLICATE KEY UPDATE`, which
+     * SQLite cannot parse — so the owner's leg ends in a 500 at the statement. That 500 is the
+     * positive control."* That was true and it was also the measurement that let a live money
+     * defect through: because the owner's leg could only ever reach a 500, **no test could assert
+     * what the handler WROTE**, and `Api\DashboardController::StripePayment()` was blanking
+     * merchants' live Stripe credentials on any save that did not carry them (`!empty($x) ? $x :
+     * ''`, HTTP 200, no error) with nothing able to see it. The failing message this case used to
+     * carry said what to do if it ever changed — *"if this is now a 200, the statement has been
+     * made portable and this leg should assert the row instead"* — and that is exactly what
+     * happened and what is done below.
      *
+     * **AND NOW ALL FOUR CAN, which is the second inversion of this case in one day.** The note
+     * above was written when two of the four had moved; `emailsetting` and `loyalitysetting`
+     * followed the same afternoon, and the one-word edit this case asked for — *"pass `true` as the
+     * provider's fifth element"* — is made. All four persist through `Setting::putForStore()`, the
+     * house idiom: portable, landing on the row readers serve, flushing the `Cachable` model's
+     * cache and passing the four `saving` guards.
+     *
+     * THE `$portable` FLAG IS KEPT WITH AN EMPTY POPULATION, DELIBERATELY. It is not a convenience
+     * and never was: it is the list of handlers whose write is untestable on this engine, which is
+     * the same list as the handlers where a blanking defect would still be invisible. That list is
+     * now empty, and the weak branch is kept below so that a NEW settings writer arriving with the
+     * raw statement has somewhere honest to go, and so that the 500 it would produce is recorded as
+     * a blind spot rather than read as a gate failure. Both halves of `emailsetting`'s write are
+     * asserted for real by `MailAndLoyaltySettingsWriteTest`, including the one the move bought:
+     * a save that omits `mail_password` keeps the stored one byte for byte.
      */
     #[DataProvider('theSettingsWriters')]
-    public function test_GATED_settings_writers(string $route, array $payload, string $witnessSetting, string $witnessValue): void
+    public function test_GATED_settings_writers(string $route, array $payload, string $witnessSetting, string $witnessValue, bool $portable = false): void
     {
         $payload['store_id'] = $this->store->id;
 
@@ -1118,24 +1138,60 @@ class AdminApiRouteBehaviouralCensus3Test extends SecurityTestCase
             $route . ': the refused call still wrote ' . $witnessSetting
         );
 
-        /* The owner is admitted PAST the gate — proved by the request dying inside the MySQL-only
-           statement rather than at the 403. */
         $owner = $this->as($this->merchant)->postJson('/api/admin/' . $route, $payload);
 
+        /*
+         * THE OUTSIDER LEG RUNS FOR EVERY ROUTE, AND IT DID NOT BEFORE. The `$portable` branch
+         * below used to `return` before reaching it, so each route that became portable silently
+         * STOPPED asserting that another tenant is refused — a reduction in what this census
+         * states, arriving as a side effect of an unrelated improvement. Hoisted here on
+         * 2026-12-06, when the last two routes became portable and the branch would otherwise have
+         * carried the whole provider.
+         */
+        $outsiderFirst = $this->as($this->outsider)->postJson('/api/admin/' . $route, $payload);
+        $this->assertSame(200, $outsiderFirst->status());
+        $this->assertSame(0, $this->envelope($outsiderFirst), $route . ': another tenant was admitted');
+        $this->assertSame('Store not found!', $outsiderFirst->json('data.message'),
+            $route . ': another tenant got past resolveOwnedStore()');
+
+        if ($portable) {
+            /* THE STRONG FORM: the owner is admitted AND the row they asked for is written. This
+               is what the two routes whose write became portable can now prove, and it is strictly
+               more than "the request reached the statement". */
+            $this->assertSame(200, $owner->status(),
+                $route . ': the owner was not admitted. Body: ' . $this->body($owner));
+            $this->assertSame(1, $this->envelope($owner),
+                $route . ': the owner was admitted and the handler refused them. Body: ' . $this->body($owner));
+            $this->assertSame(
+                $witnessValue,
+                (string) DB::table('settings')
+                    ->where('store_id', $this->store->id)
+                    ->where('name', $witnessSetting)
+                    ->orderByDesc('id')
+                    ->value('value'),
+                $route . ': the owner was admitted and nothing was written. `settings` has no '
+                . 'unique index and readers take the NEWEST row, which is the ordering asserted '
+                . 'here and the one `Setting::putForStore()` writes to.'
+            );
+
+            return;
+        }
+
+        /* The owner is admitted PAST the gate — proved by the request dying inside the MySQL-only
+           statement rather than at the 403. The two routes still in this branch persist through a
+           raw `insert ... ON DUPLICATE KEY UPDATE`, which SQLite cannot parse, so what they WRITE
+           is still unassertable on this engine. See the class note on why that matters. */
         $this->assertSame(500, $owner->status(),
             $route . ': the owner no longer reaches the ON DUPLICATE KEY UPDATE statement. If this is '
             . 'now a 200, the statement has been made portable and this leg should assert the row '
-            . 'instead; if it is a 403, the gate has started refusing the tenant root. Body: '
+            . 'instead — pass `true` as the provider\'s fifth element and the strong form above '
+            . 'runs; if it is a 403, the gate has started refusing the tenant root. Body: '
             . $this->body($owner));
         $this->assertStringContainsString('DUPLICATE', (string) $owner->getContent(),
             $route . ': the owner\'s 500 is no longer the MySQL-only statement, so it is no longer '
             . 'evidence that the gate admitted them. Body: ' . $this->body($owner));
 
-        $outsider = $this->as($this->outsider)->postJson('/api/admin/' . $route, $payload);
-        $this->assertSame(200, $outsider->status());
-        $this->assertSame(0, $this->envelope($outsider), $route . ': another tenant was admitted');
-        $this->assertSame('Store not found!', $outsider->json('data.message'),
-            $route . ': another tenant got past resolveOwnedStore()');
+        /* The outsider leg ran above, for every route rather than only this branch. */
     }
 
     public static function theSettingsWriters(): array
@@ -1144,20 +1200,20 @@ class AdminApiRouteBehaviouralCensus3Test extends SecurityTestCase
             'bank-payment' => ['bank-payment', [
                 'CURRENCY' => 'USD', 'CURRENCY_NAME' => 'Dollar',
                 'is_bank_transfer_enabled' => 'on', 'bank_transfer' => 'CENSUS-ATTACKER-IBAN',
-            ], 'bank_transfer', 'CENSUS-ATTACKER-IBAN'],
+            ], 'bank_transfer', 'CENSUS-ATTACKER-IBAN', true],
             'cod-payment' => ['cod-payment', [
                 'CURRENCY' => 'USD', 'CURRENCY_NAME' => 'Dollar',
                 'is_cod_enabled' => 'on', 'cod_info' => 'CENSUS-ATTACKER-COD',
-            ], 'cod_info', 'CENSUS-ATTACKER-COD'],
+            ], 'cod_info', 'CENSUS-ATTACKER-COD', true],
             'emailsetting' => ['emailsetting', [
                 'mail_driver' => 'smtp', 'mail_host' => 'attacker.example.test', 'mail_port' => '587',
                 'mail_username' => 'census', 'mail_password' => 'CENSUS-SMTP-SECRET',
                 'mail_encryption' => 'tls', 'mail_from_address' => 'a@example.test',
                 'mail_from_name' => 'Census',
-            ], 'MAIL_PASSWORD', 'CENSUS-SMTP-SECRET'],
+            ], 'MAIL_PASSWORD', 'CENSUS-SMTP-SECRET', true],
             'loyalitysetting' => ['loyalitysetting', [
                 'loyality_program_enabled' => 'on', 'reward_point' => '99999',
-            ], 'reward_point', '99999'],
+            ], 'reward_point', '99999', true],
         ];
     }
 
@@ -2011,12 +2067,19 @@ class AdminApiRouteBehaviouralCensus3Test extends SecurityTestCase
             'reset-password answered success to the permitted holder and the hash did not move');
 
         /*
-         * THE FOUR SETTINGS WRITERS. The grant must change the answer from the gate's 403 to the
-         * MySQL-only statement's 500 — see trap (C): the row write itself cannot be driven here, but
-         * "the gate let them through" can, and that is exactly what this census claims.
+         * THE FOUR SETTINGS WRITERS. The grant must change the answer from the gate's 403 to
+         * EVIDENCE THAT THE HANDLER RAN, and as of 2026-12-06 **all four** persist through
+         * `Setting::putForStore()` and answer 200 with the row written, so all four take the strong
+         * form: the grant is proved by what was STORED and not merely by a status code. The weak
+         * branch below (a 500 inside the raw MySQL-only statement, which is also proof the gate let
+         * the caller through) is kept for a new writer that arrives with that statement, and
+         * `test_GATED_settings_writers`'s own note says why the distinction cost a live money
+         * defect. It changed twice in one day: two routes became portable in the morning and the
+         * last two in the afternoon.
          */
         foreach (self::theSettingsWriters() as $case) {
-            [$route, $payload] = $case;
+            [$route, $payload, $witnessSetting, $witnessValue] = $case;
+            $portable = $case[4] ?? false;
             $payload['store_id'] = $storeId;
 
             $granted = $this->as($this->staffIn($this->merchant, $this->store, 'Manage Setting'))
@@ -2024,6 +2087,23 @@ class AdminApiRouteBehaviouralCensus3Test extends SecurityTestCase
 
             $this->assertNotSame(403, $granted->status(),
                 $route . ' refused the holder of `Manage Setting`: ' . $this->body($granted));
+
+            if ($portable) {
+                $this->assertSame(
+                    $witnessValue,
+                    (string) DB::table('settings')
+                        ->where('store_id', $storeId)
+                        ->where('name', $witnessSetting)
+                        ->orderByDesc('id')
+                        ->value('value'),
+                    $route . ': the holder of `Manage Setting` was not refused and wrote nothing, so '
+                    . 'the 403 the census records for unpermissioned staff is not attributable to '
+                    . 'the permission gate. Body: ' . $this->body($granted)
+                );
+
+                continue;
+            }
+
             $this->assertStringContainsString('DUPLICATE', (string) $granted->getContent(),
                 $route . ': the holder of `Manage Setting` did not reach the persisting statement, so '
                 . 'the 403 the census records for unpermissioned staff is not attributable to the '

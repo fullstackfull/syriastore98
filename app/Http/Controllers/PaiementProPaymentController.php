@@ -493,11 +493,17 @@ class PaiementProPaymentController extends Controller
                      * recorded in docs/security/P01-ORD-02-PARTIAL-PAYMENT-TOTAL-SOURCE.md section 5.
                      */
                     if (($requests_data['partial_payment_type'] ?? null) === 'pending_payment') {
-                        if ($this->pendingPartialPaymentRow(
+                        /* `GAP-407`: the row is KEPT, not discarded. It is the server's own statement of
+                           which balance and which store this payment settles, and
+                           reconcileCaptureAgainstSettledBalance() compares its store against the capture
+                           claim's rather than assuming they agree. */
+                        $pendingBalance = $this->pendingPartialPaymentRow(
                             $requests_data['partial_payment_id'] ?? null,
                             $store->id ?? null,
                             \Auth::guard('customers')->id()
-                        ) === null) {
+                        );
+
+                        if ($pendingBalance === null) {
                             \Illuminate\Support\Facades\Log::warning('Pending partial payment refused: the balance named does not belong to this customer.', [
                                 'store_id' => $store->id ?? null,
                                 'customer_id' => \Auth::guard('customers')->id(),
@@ -509,6 +515,18 @@ class PaiementProPaymentController extends Controller
 
                         $return = \Workdo\PartialPayments\app\Models\PartialPayments::ManagePartialPayment($requests_data, $slug);
                         if ($return['status'] == 'success') {
+                            /*
+                             * `GAP-407` / `J67`. THIS BRANCH WRITES NO ORDER, so OrderObserver::created() never
+                             * fires and nothing binds the capture claimed above it -- which left one permanent,
+                             * unclearable row in the merchant's review queue per online part payment. The
+                             * capture is reconciled HERE instead, as having settled a balance on an order that
+                             * already existed: order_id stays NULL, so the record still says no order came of
+                             * it. ON SUCCESS ONLY -- a refused settlement must stay in the queue, because then
+                             * money may have arrived with nothing recorded against it, which is what the queue
+                             * is for. See ResolvesPendingPartialPayment::reconcileCaptureAgainstSettledBalance().
+                             */
+                            $this->reconcileCaptureAgainstSettledBalance($pendingBalance);
+
                             return redirect()->back()->with('success', __($return['message']));
                         }
                     }

@@ -682,8 +682,13 @@ final class VariantRemovalPolicy
         return \Illuminate\Support\Facades\DB::transaction(function () use ($product, $variantIds, $delete) {
             /* The lock first, so a concurrent INSERT of a reference to one of these ids waits for
                this transaction rather than slipping between the check and the delete. */
-            \App\Models\Cart::withoutGlobalScopes()->whereIn('variant_id', $variantIds)->lockForUpdate()->get();
-            \App\Models\Wishlist::withoutGlobalScopes()->whereIn('variant_id', $variantIds)->lockForUpdate()->get();
+            /* `disableCache()` is what makes these locks real -- `GAP-448`, measured 2026-12-06:
+               the model-caching package's cache key does not include the lock clause, so on a warm
+               cache `lockForUpdate()` on a `Cachable` model emits NO SQL and the comment above
+               would describe a lock that was never taken. `Cart` and `Wishlist` are both
+               `Cachable`. */
+            \App\Models\Cart::disableCache()->withoutGlobalScopes()->whereIn('variant_id', $variantIds)->lockForUpdate()->get();
+            \App\Models\Wishlist::disableCache()->withoutGlobalScopes()->whereIn('variant_id', $variantIds)->lockForUpdate()->get();
 
             $removed = \App\Models\ProductVariant::withoutGlobalScopes()
                 ->whereIn('id', $variantIds)

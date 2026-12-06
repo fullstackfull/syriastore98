@@ -115,7 +115,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 431 lines
+### `warning` — 445 lines
 
 > **[2026-12-06, INTEGRATION, FOURTH PASS] 426 -> 431, FIVE LINES, AND THE TWO BRANCHES'
 > HEADINGS SAID 426 AND 419.** Lane B's `INV-003` branch is right about its own tree and short
@@ -243,6 +243,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 > "The two rows added 2026-12-06" carries their destination and reader. The importer's third line is
 > a `Log::error`, which this census does not scan (`LEVELS` is `critical` and `warning`), so it is
 > deliberately absent from the count and named in that section anyway.
+
+> **[2026-12-06, INTEGRATION, lane p-d-money] THE TWO BRANCH HEADINGS READ 431 (this branch) and 424 (p-d-money).** Neither is the merged figure: p-d-money adds its own `warning` lines (the `GatewayCredentialWrite` empty-value save, the Xendit plan-rail `GAP-449` lines, and the plan-coupon recorder) that this branch's tree never had, and this branch carries lines p-d-money's did not. The heading below is **RE-DERIVED BY THE INSTRUMENT** — `SecurityLogInventoryTest`'s own `test_each_level_heading_states_the_number_of_rows_beneath_it` failure message — and is not either lane's figure plus a difference.
 > **[2026-12-05] 386 -> 390. FOUR LINES, AND ONLY TWO OF THEM WERE NEW — THE OTHER TWO HAD ALREADY
 > MERGED AND THIS RATCHET WAS RED ON THE INTEGRATION HEAD.** Measured on `dfc8fc04e`:
 > `OrderFulfilment`'s *"Order fulfilment stages could not be read; they read as not started"* and
@@ -437,12 +439,53 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: already claimed. |
 | `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway reference exceeded the column and was recorded as a digest. |
 | `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: a durable reference for this capture is already recorded. |
+| `app/Http/Controllers/Concerns/ResolvesPendingPartialPayment.php` | Gateway capture not reconciled: the settled balance belongs to another store. |
 | `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: the durable reference is already recorded. |
 | `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: the payment identity is absent or unusable. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan purchase refused before any write: the provider has no usable credentials. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation refused: this provider reference has already activated a plan. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation refused: provider is disabled pending verification. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation not re-run: the period this payment bought has already ended. |
+| `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | A plan coupon redemption was recorded without its serialising lock |
+| `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | A plan coupon was redeemed beyond its limit |
+| `app/Support/Delivery/DeliverySyriaEndpoint.php` | Delivery Syria parcel request is going to the hardcoded tunnel |
+
+> **[2026-12-06] 419 -> 420. ONE LINE, AND IT IS THE PRODUCT OF ITS OWN SLICE RATHER THAN A
+> BY-PRODUCT: `GAP-447`, found by inverting an instrument.** Two live first-party calls POSTed and
+> GETed to `https://jingle-name-buddhism.ngrok-free.dev` — a FREE, re-registrable `ngrok` tunnel
+> subdomain — carrying the customer's name, phone, address and order value, under the merchant's own
+> `deliverysyria_secret` bearer token. The destination now comes from
+> `config('delivery_syria.base_url')` through one shared resolver, and this line fires on every
+> parcel request that still falls back to the tunnel. **It is deliberately one line per REQUEST, not
+> one per process:** each parcel push is a discrete disclosure of one customer's address to a third
+> party, and a once-per-boot notice would under-report exactly the thing being reported. DESTINATION:
+> the operator's log. READER: whoever deploys this platform — the remedy is one line of `.env`, which
+> the context names. The line disappears when `DELIVERY_SYRIA_BASE_URL` is set to the courier's
+> confirmed API base; it is NOT silently repointed here, because the two parcel paths are known in
+> this repository only from the tunnel and guessing a provider's API base on a fulfilment path is
+> the class of invention this project forbids.
+
+> **[2026-12-06] 418 -> 419. ONE LINE, FROM `F-2`, AND IT RECORDS A DISCOUNT THAT WAS GIVEN AND
+> SHOULD NOT HAVE BEEN.** `GuardsPlanActivation::recordPlanCouponRedemption()` is the shared
+> recorder three plan-payment handlers now use. It runs AFTER the capture, so it never refuses: the
+> money has already moved and the discount has already been given, and refusing to record would
+> hide it. The cap belongs at the initiator, which checks `limit == used_coupon()` before the
+> charge — a plain count with no lock, so a concurrent pair can both pass it. This line is the only
+> statement that a plan coupon paid for more purchases than it was issued for, and it names the
+> coupon, the limit, the count before the redemption and the purchasing merchant. It fires on no
+> ordinary redemption; a run of them is an over-redemption and a figure to reconcile, not noise.
+
+> **[2026-12-06] 420 -> 421. THE SECOND LINE IN THAT RECORDER, AND IT EXISTS BECAUSE THE FIX FAILS
+> OPEN ON PURPOSE.** The count the deactivation and the over-redemption line rest on is now taken
+> under a lock, in one transaction with the insert (`GAP-446` residual, measured on MariaDB by
+> `verify-plan-coupon-redemption-cap-on-mysql.php`: 1 grant of a cap of 1 from eight simultaneous
+> processes, against 8 unguarded). If that transaction cannot be taken — a lock wait timeout, a
+> deadlock, an engine without row locks — the redemption is STILL recorded, without the lock, and
+> this line says so. The alternative is an exception reaching each handler's own `catch`, which
+> would mean money moved and no redemption recorded: strictly worse than an imprecise audit.
+> DESTINATION: the operator's log. READER: whoever reconciles plan-coupon redemptions — a run of
+> these means the figures in the line above are approximate for those rows, which is exactly what a
+> reconciler needs to know and cannot otherwise tell.
 | `app/Http/Controllers/Concerns/RefusesDeferredGateway.php` | Paid plan checkout refused before any charge: this gateway is deferred from Phase 02. |
 | `app/Http/Controllers/Concerns/RefusesDeferredGateway.php` | Paid plan activation refused: this gateway is deferred from Phase 02 and its payment evidence cannot be verified. |
 | `app/Http/Controllers/Concerns/ResolvesPendingPartialPayment.php` | Pending partial payment lookup failed; the payment is refused. |
@@ -465,6 +508,9 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/MolliePaymentController.php` | Mollie plan purchase refused: the purchase intent could not be recorded. |
 | `app/Http/Controllers/MolliePaymentController.php` | Mollie plan activation refused: the payment does not match a recorded purchase intent. |
 | `app/Http/Controllers/MolliePaymentController.php` | Mollie plan activation refused: the intent names a plan that no longer exists. |
+| `app/Http/Controllers/XenditPaymentController.php` | Xendit plan purchase refused: the purchase intent could not be recorded. |
+| `app/Http/Controllers/XenditPaymentController.php` | Xendit plan activation refused: the payment does not match a recorded purchase intent. |
+| `app/Http/Controllers/XenditPaymentController.php` | Xendit plan activation refused: the intent names a plan that no longer exists. |
 | `app/Http/Controllers/NMIPayController.php` | Pending partial payment refused: the balance named does not belong to this customer. |
 | `app/Http/Controllers/NMIPayController.php` | Checkout: client-supplied shipping_final_price discarded (server value used) |
 | `app/Http/Controllers/OrderController.php` | order receipt could not be rendered |
@@ -628,6 +674,11 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/GatewayReference.php` | gateway reference not recorded: the store id or reference is unusable |
 | `app/Services/GatewayReference.php` | gateway capture replayed: the reference is already recorded |
 | `app/Services/GatewayReference.php` | gateway capture replayed (23000): the reference is already recorded |
+| `app/Services/GatewayReference.php` | Gateway capture not reconciled against a settled balance. |
+| `app/Services/Payments/Refunds/GatewayRefundExecutor.php` | Gateway refund not attempted: no provider capture reference is recorded for this order |
+| `app/Services/Payments/Refunds/GatewayRefundExecutor.php` | A gateway refund the provider acted on could not be recorded against its order |
+| `app/Services/Payments/Refunds/CaptureHandoff.php` | Gateway capture reference not bound: it does not belong to this order |
+| `app/Services/Payments/Refunds/CaptureHandoff.php` | Gateway capture reference was not recorded against the order |
 | `app/Services/ImageVariants.php` | an image variant could not be generated |
 | `app/Services/ImageVariants.php` | an image variant directory does not resolve to the folder beside its original and was not used |
 | `app/Services/Marketing/CampaignSender.php` | A campaign recipient could not be sent to |
@@ -719,6 +770,17 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/RefundIntegrityService.php` | Refunds awaiting settlement could not be listed. |
 | `app/Services/RefundIntegrityService.php` | Refund recorded as approved but NOT settled: the provider answer is not a settlement |
 | `app/Services/RefundIntegrityService.php` | Refund entitlement could not read what this order has already refunded; the bound was not reduced |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement could not read what this order has in flight at its gateway; the bound was not reduced |
+
+> **[2026-12-06] 417 -> 418. ONE LINE, FROM `P04-P6-04`, AND IT GUARDS A MEASURED DOUBLE PAYOUT.**
+> `RefundIntegrityService::refundsInFlightAtTheProvider()` reads `order_gateway_references` for
+> refunds this order has already sent its gateway and the gateway has not confirmed, and the
+> entitlement cap subtracts them. A read that FAILS does not reduce the ceiling — the same
+> fail-safe-for-the-merchant direction as its sibling two rows above, and the same hazard: an
+> asynchronous rail leaves a payout in flight with the refund row still `Accept`, so a merchant
+> pressing again at a different figure derives a different idempotency key and the provider makes a
+> SECOND real refund. Measured before the fix: 160.00 asked for against a 100.00 entitlement. This
+> line is the only statement that the subtraction did not happen.
 | `app/Services/RefundIntegrityService.php` | Refund entitlement was reduced by what this order has already refunded |
 | `app/Services/RefundIntegrityService.php` | Refund entitlement is nil: this order has already been refunded in full |
 | `app/Services/RefundIntegrityService.php` | Refund entitlement fell back to the order total: the order carries no readable lines |
@@ -780,6 +842,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Channels/ChannelOutboundSync.php` | a channel push reached the provider and failed |
 | `app/Support/Channels/ChannelOrderFetcher.php` | a channel order fetch got no usable answer |
 | `app/Support/Channels/ChannelOrderImporter.php` | a channel order total disagreed with its own lines |
+| `app/Support/Payments/GatewayCredentialWrite.php` | Gateway setting save ignored an empty value and kept the stored one |
 | `app/Support/Commerce/CartLineProduct.php` | shipping quote refused a basket line naming another store |
 | `app/Support/Shipping/OrderShippingMethod.php` | order refused a shipping method belonging to another store |
 | `app/Support/Commerce/VerifiedPurchaseReversal.php` (1 of 2) | Verified-purchase withdrawal failed; a review may still claim a purchase that was undone. |
@@ -857,6 +920,25 @@ when a merchant asks why a campaign's result shows failures, alongside the campa
 which lists every recipient with its outcome and reason.
 `tests/Feature/Marketing/CampaignSendTest` and `CampaignMailTransportTest` drive all three paths.
 
+### The three rows added 2026-12-06 (`GAP-449`, the Xendit plan rail's intent binding), with their destination and reader
+
+The Xendit SaaS-plan return activated whatever plan its own return URL named, and a STOREFRONT
+Xendit purchase activated one with no plan purchase at all — both halves are measured in
+`MASTER-PLAN-GAP-REGISTER.md`'s `GAP-449` row. The three lines are the same three the Mollie rail
+above already carries, in the same order, because the fix is the same shape: the intent could not be
+recorded at initiation (fail closed, nothing captured yet), the return's reference matches no
+recorded intent (a substitution attempt, a stranger, or an invented reference), and the intent names
+a plan that has since been deleted.
+
+**DESTINATION:** the `stack` channel, as every `warning` in this inventory — `storage/logs/` on the
+`daily` driver, 14 days.
+
+**READER:** an operator reading refusals on a plan rail. The second line is the one that matters:
+with the gateway reachable, it is what distinguishes *"somebody presented a reference that is not
+theirs"* from an ordinary abandoned checkout, and `PlanPurchaseIntent::recordRefusal()` writes the
+durable half beside it. The third cannot be produced by an unreachable gateway at all, which is why
+`PlanIntentBoundProvidersTest` keys its substitution assertion on it rather than on an activation
+that never happens in this container.
 
 ### The row added 2026-12-03 (owner ruling `J181`, a coupon's unusable spend ceiling), with its destination and reader
 
@@ -1725,6 +1807,30 @@ guard itself could not finish:
   This one is not an error — it is the compensating action succeeding — and it is logged at
   `warning` rather than `info` on purpose, because a release is the only moment at which a
   money-moving event becomes repeatable, and the operator should be able to find every one of them.
+
+### The two rows added 2026-12-06 (`GAP-407` / `J67`, the part-payment capture reconciliation), with their destination and reader
+
+**Destination.** Both go to the application's default channel, so they reach the platform
+operator's log and nothing else. Neither is shown to a merchant or a shopper, and neither carries a
+reference, an amount or a customer identifier — only ids and a reason.
+
+**Reader, and what each one means.** They are the two fail-safe exits of the reconciliation that
+closes `GAP-407`: a capture claimed above a partial-payment settle branch is moved to
+`GatewayReference::SETTLED_BALANCE` by the branch that settled the balance, so the merchant's
+review queue stops listing a row they could never clear. Both lines mean *the reconciliation did
+not happen*, and in both cases the capture STAYS VISIBLE in that queue — which is the wrong-way-safe
+direction, and the reason neither is an `error`.
+
+| line | what it says, and what the reader does |
+|---|---|
+| `ResolvesPendingPartialPayment` — *Gateway capture not reconciled: the settled balance belongs to another store.* | The capture claim's store and the settled balance row's store disagree. Today they cannot — each handler settles the balance for the store it resolved the checkout state for — so this line means a genuine defect in a handler, not a merchant action. The operator reads it as *a code path has diverged*; the capture is left in the queue rather than reconciled across tenants. |
+| `GatewayReference` — *Gateway capture not reconciled against a settled balance.* | The UPDATE itself threw. The money has already arrived and the balance is already settled, so the only thing lost is the queue tidy-up; letting it throw would have turned a cosmetic row into a 500 after the charge. The operator reads it as *check the `order_gateway_references` table*, and the merchant sees the pre-existing behaviour — one unresolved capture to follow up. |
+
+**NEITHER LINE CAN REPORT A WRONG RECONCILIATION, which is the asymmetry worth stating.** The only
+thing a silent failure here can produce is a queue entry that did not need to be there. The
+opposite error — a capture reconciled when it should not be — is refused by the service rather than
+logged: a bound row, a `rejected` row and another store's row are all left exactly as they are, and
+`PartialPaymentCaptureQueueTest` asserts each of those three refusals.
 
 ### The three rows added 2026-12-03, with their destination and reader
 
