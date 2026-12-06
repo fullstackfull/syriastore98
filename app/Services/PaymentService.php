@@ -1396,6 +1396,33 @@ private function processPaymera00000($request, $slug)
         );
         session()->put('mollie_payment_id', $payment->id);
 
+        /*
+         * `P04-P6-05` -- THE SAME IDENTIFIER, CARRIED WHERE A REFUND CAN READ IT.
+         *
+         * The line above has always run, and `mollie_payment_id` is Mollie's own `tr_...`. What it
+         * lacks is a reader on the storefront return: the only reader of that key is
+         * `MolliePaymentController::getPaymentStatus()`, the PLAN purchase path, which writes its
+         * own value on its own initiation leg. So the blocking half of `RefundDriverRegistry`'s
+         * axis B was not a missing identifier here -- it was this one, persisted and unread.
+         *
+         * A SEPARATE KEY AND NOT A REUSE OF THAT ONE. `App\Services\Payments\Refunds\CaptureHandoff`
+         * forgets its record on every return whatever the verdict, which would delete a value the
+         * plan path expects to find; and the handoff record carries the store and the checkout
+         * nonce, which the bare id does not. {@see \App\Services\Payments\Refunds\MollieCaptureHandoff}
+         * has the whole measurement, including why the shared key is not an activation vector.
+         *
+         * IT CANNOT AFFECT THIS CHARGE: the call is total, writes one session key, and sits after
+         * the payment has been created at Mollie, so nothing here can stop the shopper reaching the
+         * checkout url this method returns.
+         */
+        app(\App\Services\Payments\Refunds\MollieCaptureHandoff::class)->remember(
+            isset($payment->id) ? (string) $payment->id : null,
+            $store->id ?? null,
+            is_array($request)
+                ? ($request[self::CHECKOUT_NONCE_KEY] ?? null)
+                : $request->input(self::CHECKOUT_NONCE_KEY)
+        );
+
         if (is_array($request)) {
             // Convert the array to an Illuminate\Http\Request object
             $request = Request::create('/', 'POST', $request);

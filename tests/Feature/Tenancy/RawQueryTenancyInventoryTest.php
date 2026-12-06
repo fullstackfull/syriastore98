@@ -1254,8 +1254,29 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            STRING. So the map never saw them: the three most dangerous `settings` writes in the
            application were counted in the total and invisible to the map that is *"where the
            safety actually lives"*. That is worth carrying as a property of the instrument and not
-           only of this change. */
-        $this->assertSame(['app' => 407, 'packages' => 45], $perDir,
+           only of this change.
+
+           407 -> 408 LATER THE SAME DAY [`P04-P6-05`]: ONE `DB::table()` statement in
+           `App\Services\Payments\Refunds\MollieRefundDriver::storeOfCapture()`, the third gateway
+           refund rail. It reads `order_gateway_references` by `(gateway, reference)` to learn WHICH
+           STORE took the capture a refund is being made against, and the two rails before it hold
+           the identical statement for the identical reason.
+
+           IT IS RAW DELIBERATELY, AND THE REASON IS THIS CENSUS'S OWN SUBJECT. The alternative is
+           an Eloquent read, which is what every `store_id` predicate in this inventory is there to
+           protect; here the store is the ANSWER rather than the question, so a tenant-scoped read
+           would be circular -- it would need the store to find the store. The predicate is the
+           provider's own capture reference under a unique `(store_id, gateway, reference)`, and the
+           tenant it yields is then the only one the refund's credentials can come from. So this
+           site is a raw query that ESTABLISHES a tenant rather than one that forgets to filter by
+           one, which is the same disposition the Stripe and Braintree rails carry.
+
+           DRIVEN:
+           `MollieGatewayRefundTest::test_the_credential_comes_from_the_captures_own_store` asserts
+           the credentials come from the capture's store and not a caller parameter, and
+           `::test_an_unrecorded_capture_is_unavailable_and_asks_nobody` asserts the refusal when
+           this statement finds nothing. */
+        $this->assertSame(['app' => 408, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1485,8 +1506,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            454 -> 455 [2026-12-06, the second refund rail]: the same, for
            `BraintreeRefundDriver::storeOfCapture()`.
            455 -> 452 [2026-12-06, the gateway-settings slice]: the same again, for the three
-           `settings` writers that became `Setting::putForStore()`. */
-        $this->assertSame(452, array_sum($perDir));
+           `settings` writers that became `Setting::putForStore()`.
+           452 -> 453 [2026-12-06, the THIRD refund rail]: the same, for
+           `MollieRefundDriver::storeOfCapture()`. */
+        $this->assertSame(453, array_sum($perDir));
     }
 
     /**

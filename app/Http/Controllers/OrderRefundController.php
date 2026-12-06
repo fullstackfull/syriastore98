@@ -3140,8 +3140,10 @@ class OrderRefundController extends Controller
              * went back and the provider named it), `pending` (accepted, unconfirmed -- and this
              * platform has no refund webhook, so the dashboard is the only place to finish the
              * story), `rejected` (the provider said no), `unavailable` (**the money may or may not
-             * have moved**), and `none` for a gateway with no rail, which is every gateway but one
-             * and was the only possibility before this change.
+             * have moved**), and `none` for a gateway with no rail -- which gateways those are is
+             * `RefundDriverRegistry::paymentTypes()`'s answer and not a figure written here, this
+             * sentence having said "every gateway but one" for the few hours between the first
+             * rail and the second. `none` was the only possibility before this change.
              *
              * THE PROVIDER'S REFERENCE IS NOT IN THIS ROW. A settled refund's `re_...` is recorded
              * in `order_gateway_references` under `GatewayRefundExecutor::REFUND_GATEWAY`, bound to

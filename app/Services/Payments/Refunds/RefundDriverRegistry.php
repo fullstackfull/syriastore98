@@ -103,7 +103,7 @@ namespace App\Services\Payments\Refunds;
  * to land the rail before any driver existed. (The caller list that sentence used to give named
  * four and was wrong about two; `RefundIntegrityService::hasGatewayRefundDriver()`'s own docblock
  * carries the correction, and the live callers are enumerated by
- * `GatewayRefundRailTest::test_the_lookup_answers_false_for_every_payment_type_but_the_two_with_a_rail`
+ * `GatewayRefundRailTest::test_the_lookup_answers_false_for_every_payment_type_without_a_rail`
  * rather than remembered here.) **THOSE CASES' NAMES ARE THE RECORD OF WHAT CHANGED, AND THEY HAVE
  * EACH BEEN RENAMED TWICE — ONCE PER RAIL.** The first names were
  * `…_for_every_payment_type_in_the_product` and `test_no_gateway_refund_driver_exists`; the second
@@ -114,8 +114,10 @@ namespace App\Services\Payments\Refunds;
  * `RefundIntegrityTest`'s case WENT ON PASSING when the second driver landed**, because its body
  * asserted that four named types have no rail and that stripe has one, and all five statements
  * stayed true. Only the name was false, and nothing failed. The count is asserted in the body now.
- * The live pair is `GatewayRefundRailTest::test_the_lookup_answers_false_for_every_payment_type_but_the_two_with_a_rail`
- * and `RefundIntegrityTest::test_exactly_two_gateways_have_a_refund_driver`.
+ * The live pair is `GatewayRefundRailTest::test_the_lookup_answers_false_for_every_payment_type_without_a_rail`
+ * and `RefundIntegrityTest::test_the_registry_holds_exactly_the_rails_this_platform_has_built`.
+ * Neither name carries the rail COUNT any more, deliberately: while they did, three citations
+ * rotted per rail -- a stale key for the same reason a line number is one.
  * What the wiring bought is that the answer is DERIVED: a driver lands by adding one row here, and
  * `OrderReplacement`'s docblock already promises it *"widens on its own with no edit"*.
  *
@@ -147,22 +149,34 @@ class RefundDriverRegistry
      * KEYED LOWER-CASE, which {@see normalise()} is what makes safe: `orders.payment_type` stores
      * `PaymentService::process()`'s own `case` labels and seven of those carry a capital.
      *
-     * TWO ENTRIES. A gateway joins this map only when a driver meets {@see RefundDriver}'s whole
-     * contract WITH EVIDENCE, and the evidence is `tests/Feature/Commerce/StripeGatewayRefundTest`
-     * and `BraintreeGatewayRefundTest` driving every branch of each against a fake provider — no
-     * egress, because this container has it and a lane has already sent a fabricated credential to
-     * a live payment provider from here.
+     * THREE ENTRIES. A gateway joins this map only when a driver meets {@see RefundDriver}'s whole
+     * contract WITH EVIDENCE, and the evidence is `tests/Feature/Commerce/StripeGatewayRefundTest`,
+     * `BraintreeGatewayRefundTest` and `MollieGatewayRefundTest` driving every branch of each
+     * against a fake provider — no egress, because this container has it and a lane has already
+     * sent a fabricated credential to a live payment provider from here.
      *
-     * THE SECOND ENTRY IS NOT THE FIRST ONE AGAIN. Stripe records its reference at INITIATION and
-     * resolves it through a provider hop; Braintree's capture is made by this server on the RETURN
-     * leg, so the recorded reference is the transaction itself — and Braintree cannot refund a
-     * transaction before it settles, which makes a same-day refund a VOID and a same-day PARTIAL
-     * refund genuinely impossible. {@see BraintreeRefundDriver} states that as the capability it
-     * is. Reading this map as "one shape, twice" is the mistake it is written to prevent.
+     * NO TWO OF THEM ARE THE SAME SHAPE, AND READING THIS MAP AS "ONE SHAPE, THRICE" IS THE MISTAKE
+     * IT IS WRITTEN TO PREVENT:
+     *
+     *   - **stripe** records its reference at INITIATION and resolves it through a provider hop to
+     *     a payment intent; the refund is confirmed synchronously.
+     *   - **Braintree**'s capture is made by this server on the RETURN leg, so the recorded
+     *     reference is the transaction itself — and Braintree cannot refund a transaction before it
+     *     settles, which makes a same-day refund a VOID and a same-day PARTIAL refund genuinely
+     *     impossible. There is no provider idempotency key at all.
+     *   - **mollie** was persisting its own identifier at initiation ALREADY, into a session key
+     *     only the plan-purchase path read; the refund is ASYNCHRONOUS, so the ordinary successful
+     *     outcome is `PENDING` and not `SETTLED`; and Mollie will deliberately permit a refund
+     *     LARGER than the capture, so its `amountRemaining` is a permission that must not be used
+     *     as the `I6` ceiling. {@see MollieRefundDriver} states each of those.
+     *
+     * Each driver's own class note is where its provider's capabilities are recorded, because that
+     * is the file a reader is in when it matters.
      */
     private const DRIVERS = [
         'stripe' => StripeRefundDriver::class,
         'braintree' => BraintreeRefundDriver::class,
+        'mollie' => MollieRefundDriver::class,
     ];
 
     /**
@@ -242,11 +256,26 @@ class RefundDriverRegistry
            CAPTURE is made on the return leg by `BraintreeController::storeGetBraintreeStatus()`,
            which had `$result->transaction->id` in hand and discarded it one line later. So this
            list was measured on the INITIATION leg of every gateway, and for any rail whose capture
-           is taken on the return leg that is the wrong leg to measure. The eight below have NOT
-           been re-measured on their return legs; `J261` is where that question belongs, and until
-           it is answered the honest statement about each of them is the one
-           {@see unsupportedReason()} gives. */
-        'mollie', 'midtrans', 'Xendit', 'iyzipay',
+           is taken on the return leg that is the wrong leg to measure.
+
+           `mollie` LEFT IT LATER THE SAME DAY, AND ITS REASON IS A THIRD ONE — the leg was right
+           and the identifier was never missing. `PaymentService::processMollie()` has always ended
+           `session()->put('mollie_payment_id', $payment->id)`: Mollie's own `tr_…`, at initiation,
+           in the server session. What was missing was a READER on the storefront return; the only
+           reader of that key is `MolliePaymentController::getPaymentStatus()`, the PLAN purchase
+           path. So a list like this one can read true for three different reasons — no identifier,
+           the wrong leg measured, or an identifier nobody reads — and only the first is what the
+           list's own name says. {@see MollieCaptureHandoff} carries the measurement.
+
+           THE SEVEN BELOW HAVE NOT BEEN RE-MEASURED ON THEIR RETURN LEGS and have not been
+           searched for an unread identifier either; `J261` is where that question belongs, and
+           until it is answered the honest statement about each of them is the one
+           {@see unsupportedReason()} gives. ONE OF THE SEVEN IS DIFFERENT AND SHOULD NOT BE BUILT:
+           `yookassa` is RETIRED BY THE OWNER (`App\Payments\RetiredGateways`, *"its callback
+           cannot be verified"*), so a customer cannot select it and a refund rail for it would be
+           engineering for a provider this platform no longer offers. That is a finding about the
+           list, not a gap in it. */
+        'midtrans', 'Xendit', 'iyzipay',
         'AuthorizeNet', 'yookassa', 'paypal', 'coingate',
     ];
 
@@ -273,7 +302,7 @@ class RefundDriverRegistry
      *
      * @var list<string>
      */
-    private const CONTRACT_AND_CAPTURE_REFERENCE = ['stripe', 'Braintree'];
+    private const CONTRACT_AND_CAPTURE_REFERENCE = ['stripe', 'Braintree', 'mollie'];
 
     /**
      * MEMOISED PER INSTANCE, because `supports()` is asked up to three times in one

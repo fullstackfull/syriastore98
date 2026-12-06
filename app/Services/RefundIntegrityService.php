@@ -331,7 +331,7 @@ class RefundIntegrityService
      * either direction.
      *
      * The premise case that pins this is
-     * `RefundIntegrityTest::test_exactly_two_gateways_have_a_refund_driver`, which asserts both
+     * `RefundIntegrityTest::test_the_registry_holds_exactly_the_rails_this_platform_has_built`, which asserts both
      * halves — which gateways have a rail, and that every other one still does not. It has been
      * RENAMED TWICE, once per rail; the two old names are written here apart from their class
      * because neither method exists and `CitedTestMethodsExistTest` rightly refuses a citation of
@@ -361,7 +361,7 @@ class RefundIntegrityService
      *
      * The live callers are {@see settlementStatusFor()} and {@see resolveRefundStatus()}, both in
      * this class.
-     * `GatewayRefundRailTest::test_the_lookup_answers_false_for_every_payment_type_but_the_two_with_a_rail`
+     * `GatewayRefundRailTest::test_the_lookup_answers_false_for_every_payment_type_without_a_rail`
      * enumerates them rather than quoting a remembered number, which is why this paragraph gives
      * the measurement and not a figure to keep in step by hand. **That case was renamed from
      * `…_in_the_product` when the first rail landed**, because its old name asserted of the whole
@@ -2951,12 +2951,15 @@ class RefundIntegrityService
                     . '(measured in the order_gateway_references migration).',
                 'consequence' => 'Ten gateways have their refund contract here (the provider\'s '
                     . 'own SDK is an installed composer dependency: stripe, mollie, braintree, '
-                    . 'midtrans, xendit, iyzipay, authorizenet, yookassa, paypal, coingate). TWO '
+                    . 'midtrans, xendit, iyzipay, authorizenet, yookassa, paypal, coingate). THREE '
                     . 'of them now also record the provider\'s own capture identifier and have a '
-                    . 'driver -- stripe and braintree, P04-P6-05, 2026-12-06 -- and neither needed '
-                    . 'anything asked of a provider: each was already handed the identifier and '
-                    . 'dropped it. The other eight record none, and the three rails that record '
-                    . 'one have no refund contract here.',
+                    . 'driver -- stripe, braintree and mollie, P04-P6-05, 2026-12-06 -- and not one '
+                    . 'needed anything asked of a provider: each was already handed the identifier '
+                    . 'and dropped it, mollie having gone one further and PERSISTED it on a path '
+                    . 'nothing read. The other seven record none, and the three rails that record '
+                    . 'one have no refund contract here. Of those seven, ONE is withdrawn by owner '
+                    . 'decision and must not be given a rail at all: yookassa (App\\Payments\\'
+                    . 'RetiredGateways, with payhere). So the buildable remainder is SIX.',
                 'corrected_2026_12_06' => 'This row said "The intersection is EMPTY, so a driver '
                     . 'written today would have nothing to pass as the original captured payment" '
                     . 'and that `RefundDriverRegistry` "exists, is empty, and carries the matrix". '
@@ -2964,22 +2967,31 @@ class RefundIntegrityService
                     . 'gateway\'s INITIATION leg only, which is the wrong leg for any rail whose '
                     . 'capture is made on the return: braintree mints a browser client token at '
                     . 'initiation and takes the money on the return, where the platform held the '
-                    . 'transaction id and discarded it. The eight that remain have NOT been '
-                    . 're-measured on their return legs.',
+                    . 'transaction id and discarded it. A THIRD shape then appeared with mollie: '
+                    . 'its payment id was being PERSISTED at initiation all along -- PaymentService'
+                    . '::processMollie() has always ended session()->put(mollie_payment_id) -- and '
+                    . 'simply had no reader on the storefront return leg, so the cause read true as '
+                    . 'a statement about order_gateway_references while the identifier sat in the '
+                    . 'session. An identifier written and never read is indistinguishable from one '
+                    . 'never minted, from inside that table. The gateways that remain have been '
+                    . 're-measured on NEITHER their return legs nor for that third shape.',
                 'needs' => [
-                    'for each of the eight remaining contract-bearing gateways: whether its '
-                        . 'capture is made on the initiation leg or the return leg, and whether '
+                    'for each of the six remaining BUILDABLE contract-bearing gateways (the seven '
+                        . 'that are left, less the owner-withdrawn yookassa): whether its '
+                        . 'capture is made on the initiation leg or the return leg, whether '
                         . 'this server is already handed a provider identifier there (the braintree '
-                        . 'question, which the first census did not ask)',
+                        . 'question, which the first census did not ask), and whether one is '
+                        . 'already persisted somewhere nothing reads (the mollie question, which '
+                        . 'neither census asked)',
                     'which gateways are contractually in use, so the reference field each return '
                         . 'already carries can be read for those rails (J261)',
                 ],
                 'source' => 'measured in this repository; no provider was contacted',
                 'note' => 'This is `I6`\'s "original captured payments" clause as a measurement. '
                     . 'It was a genuine dependency in the ruling\'s own words and it is now '
-                    . 'partly discharged: `RefundDriverRegistry` holds two drivers and the matrix, '
+                    . 'partly discharged: `RefundDriverRegistry` holds the drivers and the matrix, '
                     . 'and `payment_types_with_a_driver` below is the live answer rather than this '
-                    . 'prose.',
+                    . 'prose -- which is why no count of rails is written in this sentence.',
                 /*
                  * `GAP-1113`: THE MATRIX IS READ FROM THE REGISTRY RATHER THAN RESTATED HERE.
                  *

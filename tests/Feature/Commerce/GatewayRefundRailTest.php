@@ -363,7 +363,7 @@ class GatewayRefundRailTest extends TestCase
      * `settlementStatusFor()` and `resolveRefundStatus()`, both in this service, and the case
      * below enumerates them rather than quoting a remembered number.
      */
-    public function test_the_lookup_answers_false_for_every_payment_type_but_the_two_with_a_rail(): void
+    public function test_the_lookup_answers_false_for_every_payment_type_without_a_rail(): void
     {
         $service = app(RefundIntegrityService::class);
 
@@ -381,13 +381,27 @@ class GatewayRefundRailTest extends TestCase
          * finding, one layer up: the name is read far more often than the body.
          *
          * RENAMED A SECOND TIME ON 2026-12-06, from `..._but_the_one_with_a_rail`, when the
-         * Braintree rail landed in the same session. The claim is now **"exactly two things have a
-         * rail and the rest still do not"**, and the rename happened for the reason the paragraph
-         * above gives rather than because the body stopped passing -- which it did, on the set
-         * assertion at the end. Note what did NOT have to change: the `$types` loop below reads
-         * `unsupportedMatrix()`, so a gateway that gains a rail leaves that loop on its own. That
-         * is `OrderReplacement`'s docblock promise -- *"it widens on its own with no edit"* -- paid
-         * out, and it is why only the explicit set needed a human.
+         * Braintree rail landed in the same session. Note what did NOT have to change: the `$types`
+         * loop below reads `unsupportedMatrix()`, so a gateway that gains a rail leaves that loop on
+         * its own. That is `OrderReplacement`'s docblock promise -- *"it widens on its own with no
+         * edit"* -- paid out, and it is why only the explicit set needed a human.
+         *
+         * AND RENAMED A THIRD TIME HOURS LATER, FOR THE MOLLIE RAIL -- AT WHICH POINT THE NAME WAS
+         * THE DEFECT RATHER THAN THE CLAIM.
+         * ------------------------------------------------------------------------------------
+         * `..._but_the_two_with_a_rail` was cited by name from THREE places in `app/`
+         * (`RefundDriverRegistry` twice, `RefundIntegrityService` once), so each rail rotted four
+         * keys at once -- the *"the KEY rotted"* failure CLAUDE.md §3 records, arriving through a
+         * method citation rather than a line citation because the method name itself carried a
+         * FIGURE. A method name cannot drift; a COUNT inside one drifts exactly as a line number
+         * does.
+         *
+         * So the count left the name and stayed in the body, where an assertion holds it. The name
+         * now states the invariant -- *every payment type without a rail answers false* -- which is
+         * true of one rail, three rails, or a fourth landing next week, and the three citations in
+         * `app/` do not move again. This is the same conversion as a line key becoming a method
+         * key, one level further in, and it is why the explicit set at the foot of this body is
+         * written as the SET and not as a count.
          */
         $types = array_merge(
             RefundIntegrityService::OFFLINE_PAYMENT_TYPES,
@@ -423,11 +437,19 @@ class GatewayRefundRailTest extends TestCase
                 . 'the capital form is the one orders.payment_type actually stores.');
         }
 
-        $this->assertSame(['stripe', 'braintree'], app(RefundDriverRegistry::class)->paymentTypes(),
-            'the registry holds exactly these two drivers, in this order. When THIS stops being '
+        /* AND MOLLIE, whose own rail landed third. Lower case throughout: `PaymentService`'s
+           `case` label is `mollie`, so unlike Braintree there is no capitalisation hazard here --
+           asserted anyway, because the lookup's normalisation is what makes that safe to rely on. */
+        foreach (['mollie', 'MOLLIE', 'Mollie', ' mollie '] as $spelling) {
+            $this->assertTrue($service->hasGatewayRefundDriver($spelling),
+                var_export($spelling, true) . ': mollie has a refund rail since P04-P6-05.');
+        }
+
+        $this->assertSame(['stripe', 'braintree', 'mollie'], app(RefundDriverRegistry::class)->paymentTypes(),
+            'the registry holds exactly these drivers, in this order. When THIS stops being '
             . 'true, every case in this file that asserts "no rail" for a particular gateway is '
             . 'stating something else and must be re-read rather than resynced -- which is what '
-            . 'happened to this case twice.');
+            . 'happened to this case three times.');
     }
 
     /**
@@ -453,11 +475,21 @@ class GatewayRefundRailTest extends TestCase
          * gateway is taken on the RETURN leg, by this server, and
          * `BraintreeController::storeGetBraintreeStatus()` had the provider's transaction id in
          * hand and dropped it. So the refusal was true of the leg that was measured and false of
-         * the gateway. The EIGHT that remain have NOT been re-measured on their return legs, and
+         * the gateway. The ones that remain have NOT been re-measured on their return legs, and
          * this loop therefore asserts what is still established about them rather than a belief
          * about what they could do.
+         *
+         * `mollie` LEFT IT THIRD, AND IT IS THE THIRD DISTINCT WAY THIS CAUSE CAN READ TRUE.
+         * Stripe's reference had to be KEPT; Braintree's had to be CAUGHT on the other leg;
+         * Mollie's was being persisted all along -- `PaymentService::processMollie()` has always
+         * ended `session()->put('mollie_payment_id', $payment->id)` -- and simply had no reader on
+         * the storefront return leg. So the cause was true as a statement about this platform's
+         * RECORDS while the identifier sat in the session the whole time. An identifier written and
+         * never read is indistinguishable from one never minted, from inside
+         * `order_gateway_references`, which is the measurement this cause is made from. The
+         * remaining members of this loop have not been checked for that third shape either.
          */
-        foreach (['mollie', 'midtrans', 'Xendit', 'iyzipay',
+        foreach (['midtrans', 'Xendit', 'iyzipay',
                   'AuthorizeNet', 'yookassa', 'paypal', 'coingate'] as $type) {
             $this->assertSame(
                 RefundDriverRegistry::NO_CAPTURE_REFERENCE,
@@ -472,7 +504,7 @@ class GatewayRefundRailTest extends TestCase
            screen saying "unsupported" over a refund that worked -- which is why
            `unsupportedReason()` answers null for a supported type and why `unsupportedMatrix()`
            leaves it out. */
-        foreach (['stripe', 'Braintree'] as $supported) {
+        foreach (['stripe', 'Braintree', 'mollie'] as $supported) {
             $this->assertNull($registry->unsupportedReason($supported),
                 $supported . ' is supported since P04-P6-05, so there is no cause to name.');
             $this->assertArrayNotHasKey($supported, $registry->unsupportedMatrix(),

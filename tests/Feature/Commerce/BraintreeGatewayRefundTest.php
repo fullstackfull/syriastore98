@@ -100,11 +100,18 @@ class BraintreeGatewayRefundTest extends SecurityTestCase
     |--------------------------------------------------------------------------
     */
 
-    /** PREMISE: the platform now has two rails, and braintree is the second. */
+    /**
+     * PREMISE: the platform has a rail per gateway named here, and braintree is the second of them.
+     *
+     * The NAME is still true with a third rail — braintree is the second whatever lands after it —
+     * so only the SET moved on 2026-12-06 when Mollie's rail landed. That is the difference between
+     * a name stating an ordinal and a name stating a count: the sibling premises in
+     * `StripeGatewayRefundTest` and `RefundIntegrityTest` both had to be renamed, this one did not.
+     */
     public function test_premise_braintree_is_the_second_gateway_with_a_refund_rail(): void
     {
         $this->assertSame(
-            ['stripe', 'braintree'],
+            ['stripe', 'braintree', 'mollie'],
             app(RefundDriverRegistry::class)->paymentTypes(),
             'asserted as the whole SET and not as a count: which gateway has a rail decides whose '
             . 'refunds can be made at all.'

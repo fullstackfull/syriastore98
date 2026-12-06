@@ -83,6 +83,22 @@ class AppServiceProvider extends ServiceProvider
         );
 
         /*
+         * THE THIRD RAIL'S PROVIDER CONVERSATION. `bind` for the same reason again, and here the
+         * reason is the sharpest of the three: `Mollie\Api\MollieApiClient` holds the API KEY ON
+         * THE INSTANCE, so a `singleton` would carry whichever store's key was set last and a
+         * refund would be drawn from another tenant's Mollie account. The implementation builds a
+         * client per call from the credential it was passed.
+         *
+         * `App\Services\Payments\Refunds\MollieSdkRefundApi` is the only class in that rail
+         * that names `MollieApiClient`, asserted by a comment-stripped source census in
+         * `MollieGatewayRefundTest`.
+         */
+        $this->app->bind(
+            \App\Services\Payments\Refunds\MollieRefundApi::class,
+            \App\Services\Payments\Refunds\MollieSdkRefundApi::class
+        );
+
+        /*
          * `J28` / `GAP-1193`. `scoped` FOR THE SAME REASON AS THE TWO LINES ABOVE, and it is the
          * third money control in this shape.
          *

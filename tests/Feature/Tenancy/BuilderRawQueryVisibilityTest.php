@@ -186,7 +186,14 @@ class BuilderRawQueryVisibilityTest extends TestCase
         $census = $this->census();
 
         $this->assertSame(
-            /* 326 -> 327 in app/ on 2026-12-02 [`PRD-005` / `GAP-184`]: ONE `DB::table()`
+            /* 407 -> 408 in app/ on 2026-12-06 [`P04-P6-05`, the THIRD gateway refund rail]:
+               `MollieRefundDriver::storeOfCapture()`, which reads `order_gateway_references` to
+               learn which store took the capture a refund names. Raw for the reason the live
+               census records: the store is the ANSWER here, so a tenant-scoped read would be
+               circular. THE LIVE CENSUS MOVED FIRST and this premise follows it -- the whole point
+               of this assertion is that a disagreement between the two means one of them changed
+               without the other, so it is resynced only after reading why.
+               326 -> 327 in app/ on 2026-12-02 [`PRD-005` / `GAP-184`]: ONE `DB::table()`
                statement in `App\View\Composers\BundleProductStorefrontScope::ownRowMembers()`,
                which re-resolves a `bundle_products` row with the `store_id` the vendored reader
                lacks. THE CENSUS THAT MOVED IS THE LIVE ONE AND THE REASON IS KNOWN, which is what
@@ -468,7 +475,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                parameters, not `DB::raw`/`selectRaw`/`whereRaw`/`havingRaw` -- so the
                invisible-site count below does not move and no declared dynamic fragment is
                withdrawn. */
-            ['app' => 407, 'packages' => 45],
+            ['app' => 408, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

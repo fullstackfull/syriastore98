@@ -119,14 +119,17 @@ class GatewayRefundExecutor
      *
      * A LIST OF THE ONES THAT ARE RIGHT, not of the ones that are wrong: every payment type with no
      * driver keeps the premise it has always had, and a gateway joins this list in the same change
-     * that gives it a driver. Both members have their conversions pinned in both directions by
-     * their own test.
+     * that gives it a driver. Every member has its conversions pinned in both directions by its own
+     * test. (This sentence said "Both members" while there were two; the count is deliberately not
+     * restated here now, because a figure in prose beside the array it describes is the duplicated
+     * figure CLAUDE.md §3 records — the array is the statement.)
      *
      * @var list<string>
      */
     private const ISO_MINOR_UNIT_GATEWAYS = [
         StripeCaptureHandoff::GATEWAY,
         BraintreeCaptureHandoff::GATEWAY,
+        MollieCaptureHandoff::GATEWAY,
     ];
 
     public function __construct(private RefundDriverRegistry $registry)

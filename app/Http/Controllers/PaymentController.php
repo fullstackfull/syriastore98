@@ -5017,24 +5017,26 @@ public function handlePaymeraTrigger00($orderId)
              * `App\Services\Payments\Refunds\StripeCaptureHandoff` logs every refusal with its
              * cause, and checks the nonce, the payment type and the store before it binds anything.
              */
-            app(\App\Services\Payments\Refunds\StripeCaptureHandoff::class)->bindToOrder(
-                $order,
-                $this->checkoutNonceOf($requests_data)
-            );
-
             /*
-             * THE SECOND RAIL, BOUND AT THE SAME DOOR -- and it is the same door for a measured
-             * reason, not by convenience: `BraintreeController::storeGetBraintreeStatus()` answers
-             * JSON naming `store.payment.status` as its `return_url`, and that route IS this
-             * handler. The capture was taken in the previous request of the same session; this is
-             * where the order it paid for finally exists.
+             * EVERY RAIL IS BOUND AT THIS ONE DOOR, and it is the same door for a measured reason
+             * rather than by convenience. Stripe's reference was remembered at initiation;
+             * `BraintreeController::storeGetBraintreeStatus()` answers JSON naming
+             * `store.payment.status` as its `return_url`, and that route IS this handler; Mollie's
+             * was remembered at initiation too. In every case the capture happened in an earlier
+             * request of the same session and this is where the order it paid for finally exists.
              *
-             * BOTH CALLS ARE SAFE SIDE BY SIDE because each handoff reads its OWN session key and
-             * forgets it whatever the verdict, and each refuses an order whose `payment_type` is
-             * not its gateway. A Stripe checkout followed by a Braintree one in the same browser
-             * leaves two records, and exactly one of them can bind to this order.
+             * THEY ARE SAFE TOGETHER because each handoff reads its OWN session key and forgets it
+             * whatever the verdict, and each refuses an order whose `payment_type` is not its
+             * gateway. A Stripe checkout followed by a Mollie one in the same browser leaves two
+             * records, and exactly one of them can bind to this order.
+             *
+             * ONE LOOP AND NOT ONE BLOCK PER RAIL. Three near-identical blocks here is how a fourth
+             * rail arrives with no bind site at all -- a capture reference recorded and never bound,
+             * surfacing months later as a refund that refuses for want of evidence.
+             * `App\Services\Payments\Refunds\CaptureHandoffRegistry` is the list, and
+             * `CaptureHandoffCoverageTest` keeps it in step with the driver map in both directions.
              */
-            app(\App\Services\Payments\Refunds\BraintreeCaptureHandoff::class)->bindToOrder(
+            app(\App\Services\Payments\Refunds\CaptureHandoffRegistry::class)->bindToOrder(
                 $order,
                 $this->checkoutNonceOf($requests_data)
             );
