@@ -611,6 +611,31 @@ public function getFormattedSubTotalAttribute()
             $order_array['return_window_days_left'] = $ssReturnWindow['days_left'];
             $order_array['return_window_open'] = $ssReturnWindow['open'];
 
+            /*
+             * `INV-008` -- THE PARCELS THE SHOPPER CAN SEE. Owner ruling, 2026-12-05.
+             *
+             * *"Support order-line quantities and partial fulfilment."* `INV-008` delivered the
+             * merchant's recording workflow and the admin API's own `shipment*` keys; MEASURED
+             * before this block, the storefront had NONE -- so a shopper whose order was shipped in
+             * two parcels was told only the single `orders.delivered_status` label, which cannot
+             * express "part of it is on its way".
+             *
+             * Placed beside the return-window keys for the reason that block gives: this method is
+             * read by the merchant screen, by `Api\DashboardController::ViewOrder` (the shipped
+             * Flutter admin app) AND by `Api\ApiController::order_detail` (the storefront API), so
+             * one answer here is what makes the surfaces agree by construction.
+             *
+             * EVERY KEY IS PREFIXED `customer_shipment`, which is load-bearing rather than tidy:
+             * `ViewOrder` merges `ShipmentPayload::forOrder()` OVER this array, so a key of the same
+             * name would be silently replaced by the merchant's committed-basis figure.
+             * `ShopperShipments`' header has the worked example of why the two counts differ.
+             *
+             * ADDITIVE AND NULL-SAFE: seven new keys, no key removed, no key's type changed, empty and
+             * zero with the migrations absent. `OrderDetailCarriesTheShopperShipmentsTest` is the
+             * Contract test, in `OrderDetailCarriesTheReturnWindowTest`'s shape.
+             */
+            $order_array += \App\Support\Orders\ShopperShipments::payloadFor($order);
+
             if ($order->payment_type == 'POS') {
                 $order_array['tax_price'] = $order->tax_price;
                 $order_array['coupon_price'] = $order->coupon_price;

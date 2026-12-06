@@ -6683,5 +6683,11 @@
     "One of those products is not in your store.": "أحد تلك المنتجات ليس في متجرك.",
     "One of those products no longer exists.": "أحد تلك المنتجات لم يعد موجوداً.",
     "That pricing rule is not available in your store.": "قاعدة التسعير تلك غير متوفّرة في متجرك.",
-    "State every limit: which products, how many of each, and how many may be chosen.": "حدّد كلّ حدّ: أيّ المنتجات، وكم وحدة من كلّ منها، وكم عنصراً يمكن اختياره."
+    "State every limit: which products, how many of each, and how many may be chosen.": "حدّد كلّ حدّ: أيّ المنتجات، وكم وحدة من كلّ منها، وكم عنصراً يمكن اختياره.",
+    "Shipped so far: :shipped. Still to come: :remaining.": "تم شحن :shipped حتى الآن، ويتبقى :remaining.",
+    "Every item on this order has been shipped.": "تم شحن جميع عناصر هذا الطلب.",
+    "Shipment": "الشحنة",
+    "Dispatched on": "أُرسلت في",
+    "This shipment was cancelled after it left. Its items are back on your order.": "أُلغيت هذه الشحنة بعد مغادرتها، وعادت عناصرها إلى طلبك.",
+    "Still to come": "ما زال قادماً"
 }

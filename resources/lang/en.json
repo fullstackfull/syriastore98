@@ -6718,5 +6718,11 @@
     "One of those products is not in your store.": "One of those products is not in your store.",
     "One of those products no longer exists.": "One of those products no longer exists.",
     "That pricing rule is not available in your store.": "That pricing rule is not available in your store.",
-    "State every limit: which products, how many of each, and how many may be chosen.": "State every limit: which products, how many of each, and how many may be chosen."
+    "State every limit: which products, how many of each, and how many may be chosen.": "State every limit: which products, how many of each, and how many may be chosen.",
+    "Shipped so far: :shipped. Still to come: :remaining.": "Shipped so far: :shipped. Still to come: :remaining.",
+    "Every item on this order has been shipped.": "Every item on this order has been shipped.",
+    "Shipment": "Shipment",
+    "Dispatched on": "Dispatched on",
+    "This shipment was cancelled after it left. Its items are back on your order.": "This shipment was cancelled after it left. Its items are back on your order.",
+    "Still to come": "Still to come"
 }

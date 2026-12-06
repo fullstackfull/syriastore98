@@ -29,8 +29,11 @@ use Tests\Feature\Security\SecurityTestCase;
  * Every key an existing consumer reads is BYTE-IDENTICAL between an order with two parcels against
  * it and the same order with none, because this workflow never writes `orders` at all — so an old
  * client sees exactly the payload it would have seen had `INV-008` never shipped. The only
- * difference is six keys it does not know and therefore ignores, which is what a Dart `fromJson`
- * constructor does with an unrecognised map entry.
+ * difference is the keys of ADDED_KEYS, which it does not know and therefore ignores — which is what
+ * a Dart `fromJson` constructor does with an unrecognised map entry. (That sentence said *"six
+ * keys"* against a list of seven, and then of fourteen once the storefront leg landed; a count
+ * duplicated beside the list it describes is the hazard `CLAUDE.md` records eleven instances of, so
+ * it now names the list.)
  *
  * `order_status` KEEPS REPORTING WHAT THE COLUMN HOLDS for an order whose parcels are out, and that
  * is a semantic choice rather than an accident: `delivered_status` is the ORDER's state and a parcel
@@ -68,6 +71,53 @@ class Inv008ShipmentsAreAdditiveForOldClientsContractTest extends SecurityTestCa
         'shipment_lines',
         'shipment_reconciliation',
         'shipment_reconciliation_label',
+
+        /*
+         * THE SHOPPER'S SEVEN, added when `INV-008`'s storefront leg landed
+         * (`App\Support\Orders\ShopperShipments`). They belong in THIS list and not in an
+         * exemption of their own: this constant is *"the keys `INV-008` adds to the order DETAIL
+         * payload"*, and these are added by `Order::order_detail()` for the same requirement.
+         *
+         * DECLARED RATHER THAN WORKED AROUND, AND THE TEST FOUND THEM. The run before this edit was
+         * RED on `assertEquals($strippedBefore, $strippedAfter)` with the diff naming
+         * `customer_shipment_lines`' `shipped` moving 0 -> 2 — which is the file's own stated
+         * purpose working, because these keys DO move when a parcel is dispatched and the list is
+         * written as literals precisely so that a new key cannot arrive unannounced. The property
+         * the case asserts is unchanged and undiminished: every other key of the payload is still
+         * compared whole, in both directions.
+         */
+        ...self::SHOPPER_KEYS,
+    ];
+
+    /**
+     * The MERCHANT's half — added by `ViewOrder` and absent from the shared builder.
+     *
+     * @var list<string>
+     */
+    private const MERCHANT_KEYS = [
+        'shipments',
+        'shipment_fulfilment',
+        'shipment_fulfilment_label',
+        'shipment_remaining',
+        'shipment_lines',
+        'shipment_reconciliation',
+        'shipment_reconciliation_label',
+    ];
+
+    /**
+     * The SHOPPER's half — added by `Order::order_detail()` itself, so it reaches the storefront API
+     * and the storefront web order screen as well as this endpoint.
+     *
+     * @var list<string>
+     */
+    private const SHOPPER_KEYS = [
+        'customer_shipments',
+        'customer_shipment_count',
+        'customer_shipment_fulfilment',
+        'customer_shipment_fulfilment_label',
+        'customer_shipment_shipped',
+        'customer_shipment_remaining',
+        'customer_shipment_lines',
     ];
 
     public function test_not_one_existing_key_of_the_detail_payload_moves(): void
@@ -107,7 +157,7 @@ class Inv008ShipmentsAreAdditiveForOldClientsContractTest extends SecurityTestCa
         $this->assertSame(
             array_keys($strippedBefore),
             array_keys($strippedAfter),
-            'the payload gained or lost a key beyond the declared seven'
+            'the payload gained or lost a key beyond the declared set'
         );
         $this->assertEquals(
             $strippedBefore,
@@ -270,35 +320,93 @@ class Inv008ShipmentsAreAdditiveForOldClientsContractTest extends SecurityTestCa
         }
     }
 
-    public function test_the_shared_order_detail_builder_is_untouched(): void
+    /**
+     * THE SHARED BUILDER CARRIES THE SHOPPER'S PARCELS AND NONE OF THE MERCHANT'S INTERNALS.
+     *
+     * **REWRITTEN, AND THE OLD CASE'S REASONING IS WHY IT HAD TO BE.** It asserted that
+     * `Order::order_detail()` gains NOTHING when a parcel is recorded, on the stated ground that
+     * *"a buyer has no business reading which warehouse a parcel left or what the merchant wrote in
+     * its notes"* — which is true, and which is not the same claim as "a buyer has no business
+     * knowing a parcel went out". The owner's ruling of 2026-12-05 requires partial fulfilment to be
+     * visible to the person waiting for the box, and `App\Support\Orders\ShopperShipments` is that
+     * leg; the register was searched first for a ruling the other way and there is none.
+     *
+     * So the WITHHOLDING half is kept verbatim and made stronger — it is now asserted against a
+     * parcel that really has departed, where the old fixture's parcel was a `draft` and therefore
+     * invisible for a second, unrelated reason — and the "gains nothing" half is replaced by the
+     * contract that is actually wanted. The declared keys are compared BOTH ways, so this case now
+     * fails if the shopper's keys disappear as well as if the merchant's internals arrive.
+     */
+    public function test_the_shared_order_detail_builder_shows_the_shopper_their_parcels_and_nothing_internal(): void
     {
         /*
          * `Order::order_detail()` IS SHARED by this admin endpoint, the storefront endpoint
          * (`api/{slug}/order-detail`) and the merchant web order screen — the same method, the same
-         * keys. The parcels are added in `ViewOrder` and NOT there, so a SHOPPER's own order payload
-         * is byte-identical: a buyer has no business reading which warehouse a parcel left or what
-         * the merchant wrote in its notes.
+         * keys. The merchant's own `shipment*` keys are added in `ViewOrder` and NOT there, which is
+         * what keeps the warehouse, the notes and the reconciliation verdict off a shopper's
+         * payload.
          */
         [$merchant, $store] = $this->permitted();
         $order = $this->orderIn(FulfilmentStateMachine::STATE_CONFIRMED, $store);
 
         $before = (array) Order::order_detail($order->id);
 
-        app(OrderShipments::class)->record(
+        /* THE SHOPPER'S KEYS ARE THERE BEFORE ANY PARCEL EXISTS, so a client needs no branch. */
+        foreach (self::SHOPPER_KEYS as $key) {
+            $this->assertArrayHasKey($key, $before, 'the shared builder has no ' . $key);
+        }
+        $this->assertSame([], $before['customer_shipments']);
+
+        /* A DRAFT CHANGES NOTHING AT ALL — a parcel on the packing bench has not left, and telling
+           the customer it has would be a statement about the world that is not true yet. */
+        $draft = app(OrderShipments::class)->record(
+            $store->id,
+            $order->id,
+            ['lines' => ['0' => 1], 'reference' => 'BENCH-1', 'notes' => 'still packing'],
+            $merchant->id
+        );
+        $this->assertSame(OrderShipments::RECORDED, $draft['outcome'], json_encode($draft));
+        (new Order())->flushCache();
+
+        $this->assertEquals($before, (array) Order::order_detail($order->id),
+            'a DRAFT parcel moved the shared payload; only a departure may');
+
+        /* NOW IT DEPARTS. */
+        $departed = app(OrderShipments::class)->record(
             $store->id,
             $order->id,
             ['lines' => ['0' => 1], 'reference' => 'MERCHANT-ONLY-1', 'notes' => 'left with the neighbour'],
             $merchant->id
         );
+        $this->assertSame(OrderShipments::RECORDED, $departed['outcome'], json_encode($departed));
+        $this->assertSame(
+            OrderShipments::MOVED,
+            app(OrderShipments::class)->transition($store->id, $departed['shipment_id'], ShipmentState::DISPATCHED, $merchant->id)['outcome']
+        );
         (new Order())->flushCache();
 
         $after = (array) Order::order_detail($order->id);
 
-        $this->assertEquals($before, $after, 'the shared order builder changed shape');
-        $this->assertStringNotContainsString('MERCHANT-ONLY-1', json_encode($after));
+        /* THE SHOPPER SEES THE PARCEL. */
+        $this->assertCount(1, $after['customer_shipments'], 'the departed parcel is not on the shopper payload');
+        $this->assertSame('MERCHANT-ONLY-1', $after['customer_shipments'][0]['reference']);
+        $this->assertSame(1, (int) $after['customer_shipment_shipped']);
+        $this->assertSame(2, (int) $after['customer_shipment_remaining'], 'the draft still holds no departure');
 
-        foreach (self::ADDED_KEYS as $key) {
-            $this->assertArrayNotHasKey($key, $after, 'the shared builder gained ' . $key);
+        /* AND NOTHING OF THE MERCHANT'S. The premise for the notes assertion is the fixture above:
+           the record really does carry that text, read raw because `Order` is `Cachable`. */
+        $this->assertSame(
+            'left with the neighbour',
+            DB::table(OrderShipments::TABLE)->where('reference', 'MERCHANT-ONLY-1')->value('notes')
+        );
+        $encoded = json_encode($after);
+        $this->assertStringNotContainsString('left with the neighbour', $encoded);
+        $this->assertStringNotContainsString('still packing', $encoded);
+        $this->assertStringNotContainsString('BENCH-1', $encoded, 'the draft parcel reached the shopper');
+        $this->assertStringNotContainsString('reconcil', $encoded);
+
+        foreach (self::MERCHANT_KEYS as $key) {
+            $this->assertArrayNotHasKey($key, $after, 'the shared builder gained the merchant key ' . $key);
         }
     }
 
