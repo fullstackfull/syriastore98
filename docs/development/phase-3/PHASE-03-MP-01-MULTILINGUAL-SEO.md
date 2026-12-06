@@ -294,11 +294,65 @@ versions multiplies crawl waste instead of reach. It is served exactly as before
    work; it is reachable by a merchant through a form that validates nothing, and it takes down
    only their own shop. It is not fixed here because every candidate fix changes which language
    some store serves on every request, and none of it is asked for by this requirement.
-8. **ONE OWNER QUESTION IS RAISED AND NOT TAKEN, and it is NOT YET LODGED IN THE PACKAGE — see
+8. ~~**ONE OWNER QUESTION IS RAISED AND NOT TAKEN, and it is NOT YET LODGED IN THE PACKAGE — see
    below.** The index publishes the roster of active stores at a well-known URL. No page becomes
    reachable that was not already public, but the *list* becomes enumerable in one request, and
    whether a merchant or the operator may exclude a store needs a stored flag — a persistent
-   migration, which is the owner's to authorise. Nothing is blocked; option 1 ships.
+   migration, which is the owner's to authorise. Nothing is blocked; option 1 ships.~~
+   **DECIDED AND BUILT 2026-12-06. THE QUESTION WAS REAL; THE BLOCKER IT NAMED WAS NOT.** The
+   bullet is struck rather than deleted because its *reasoning* is the thing worth keeping: it
+   assumed the stored flag had to be a **column**, and a persistent migration genuinely is the
+   owner's to authorise. A `settings` row keyed `(name, store_id)` is the mechanism this product
+   already uses for every per-store preference, so **nothing in the schema changes** and the
+   feature was never owner-blocked at all. A lane reading only the last sentence would have left an
+   approved-scope capability permanently unbuilt behind an authorisation nobody needed to give.
+
+   **THE DECISION, IN THREE PARTS, each on the merits.** (1) **The merchant decides.** A store's
+   presence in a public directory is a commercial choice; the operator already holds `is_active`,
+   which removes the store from the index *and* closes the shop. An operator-side per-store
+   exclusion is a moderation tool no approved requirement asks for, so it is not built.
+   (2) **Default LISTED** — absence of a row means listed, so no existing store moves, no index
+   member disappears and no backfill is needed. (3) **It is an exclusion from the INDEX and nothing
+   else.** The store's own `/{slug}/sitemap.xml` keeps answering (a merchant may have submitted
+   that address directly, and 404ing it would break their submission) and every page keeps the
+   `robots` verdict `StorefrontSeo::robotsDirectiveFor()` gives it. **This is not `noindex`, and a
+   merchant who believed it was would be badly misled** — so the panel says so in words, in both
+   languages, and two tests drive the real routes to prove both halves.
+
+   **THE OPERATOR IS REFUSED BY THE SAME PREDICATE THAT SCOPES A MERCHANT TO THEIR OWN STORES, not
+   by a branch.** `getCurrentStore()` returns the hardcoded literal `1` for a `super admin` with no
+   `current_store` — the SEO tab's own comment in `SettingController` records it — so a door built
+   on it alone would have let an operator landing on the settings screen unlist **store 1's** shop,
+   written as that merchant's own setting. The door requires the store row to exist and to have
+   been created by the caller's own **merchant** tenant root (`UserPolicy::merchantTenantRoot()`,
+   `P1-SEC-66`), which answers null for the operator. One decision point, and a special case that
+   cannot be forgotten in a later edit.
+
+   Built: `App\Support\Storefront\StorefrontDirectoryListing`,
+   `App\Http\Controllers\Storefront\StorefrontDirectoryListingController`, the predicate in
+   `PlatformSitemapController::activeStores()`,
+   `StorefrontVisibility::isListedInPlatformDirectory()`, the control in the SEO tab's
+   `storefront_visibility` panel, 12 translation keys in each catalogue. Evidence:
+   `tests/Feature/Seo/PlatformDirectoryListingTest` (18 cases / 116 assertions),
+   `tests/Feature/Settings/DirectoryListingPanelTest` (7 cases / 41 assertions),
+   `tests/Support/bin/mutate-i-directory-listing.py` (13 mutations, 12 caught, 1 documented
+   equivalent). **Four of the thirteen survived the first run and all four were findings**, which is
+   recorded in that harness's header: a case that read its expectations from the constant under
+   test could not see the constant shrink; the ownership mutant was pointed at the wrong case and
+   exposed a missing one (a `current_store` naming another tenant's store); and one case read green
+   against pages made `noindex` because **`noindex, follow` contains `index, follow`** — a substring
+   assertion satisfied by the exact misunderstanding the panel's wording exists to prevent.
+
+   **WHAT IS STILL THE OWNER'S, narrowed rather than closed:** whether the PLATFORM may list a
+   store the merchant has excluded (it does not), and whether the operator should get a moderation
+   override. Neither blocks anything shipped.
+
+   **AND THE PARAGRAPH BELOW IS KEPT AS A PROCESS NOTE, NOT AS AN OPEN ITEM.** Its "entry ready to
+   paste" was for the question as originally framed — *may a store be excluded, and who decides* —
+   which engineering has now answered and built. What is left for the package is the narrowed pair
+   in the paragraph above (a platform override, and an operator moderation override), neither of
+   which blocks anything shipped. The note on the ratcheted count is still exactly right and is why
+   this lane lodges nothing itself.
 
    **Why it is not in `OWNER-DECISION-PACKAGE.md` yet, and this is a process note worth keeping:**
    the package's declared-decision count is ratcheted by

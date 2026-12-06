@@ -186,6 +186,21 @@ class BuilderRawQueryVisibilityTest extends TestCase
         $census = $this->census();
 
         $this->assertSame(
+            /* 435 -> 437 in app/ on 2026-12-06 [`P03-MP-01` §8 bullet 8, the platform store
+               directory, lane I]: two `DB::table('settings')` reads in
+               {@see \App\Support\Storefront\StorefrontDirectoryListing}. The attribution, and why
+               both are raw rather than Eloquent, are recorded against
+               `RawQueryTenancyInventoryTest`'s own per-directory assertion rather than restated
+               here, for the reason the entry below gives.
+               RELEVANT TO THIS FILE'S OWN SUBJECT: neither is builder-raw. They are
+               `where`/`orderBy`/`orderByDesc`/`first`/`get` with bound parameters and literal
+               column lists, and the file contains no `DB::raw`, `selectRaw`, `whereRaw`,
+               `havingRaw` or `orderByRaw` anywhere -- deliberately: the "which stores opted out"
+               question is answered by one named-filtered read folded newest-row-wins in PHP, not by
+               a `whereExists` subquery with a raw `1`, and the PHP fold is also the only shape that
+               reads the same row the product's own settings readers serve (see that service's
+               docblock on duplicate `settings` rows). So the invisible-site count below does not
+               move and no new dynamic fragment needs declaring. */
             /* 429 -> 435 in app/ on 2026-12-06 [`J31`'s approver limb, lane I]: six `DB::table()`
                statements in the new {@see \App\Services\Kyc\KycReviewers}. The attribution, and
                why `kyc_reviewers` has no `store_id` column to name, are recorded against
@@ -496,7 +511,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                `ApprovalEligibility` conjunctive `whereRaw` that moves the three figures below by one
                each. `D-29` adds none: `App\Services\Kyc\KycWithdrawalRestriction` holds no `DB::`
                entry point and no raw fragment at all -- measured, not assumed. */
-            ['app' => 435, 'packages' => 45],
+            ['app' => 437, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

@@ -6981,5 +6981,17 @@
     "On this installation documents are stored WITHOUT encryption. Do not upload a real identity document here.": "On this installation documents are stored WITHOUT encryption. Do not upload a real identity document here.",
     "Stored documents are encrypted at rest under a key separate from the application key. A document that will not open is a key problem, not a missing file.": "Stored documents are encrypted at rest under a key separate from the application key. A document that will not open is a key problem, not a missing file.",
     "No new document can be uploaded by any merchant until the document key is configured. Records already submitted can still be reviewed.": "No new document can be uploaded by any merchant until the document key is configured. Records already submitted can still be reviewed.",
-    "Stored documents on this installation are NOT encrypted at rest. This is a development or test installation; merchants are told the same thing on their own screen.": "Stored documents on this installation are NOT encrypted at rest. This is a development or test installation; merchants are told the same thing on their own screen."
+    "Stored documents on this installation are NOT encrypted at rest. This is a development or test installation; merchants are told the same thing on their own screen.": "Stored documents on this installation are NOT encrypted at rest. This is a development or test installation; merchants are told the same thing on their own screen.",
+    "Platform store directory": "Platform store directory",
+    "Listed": "Listed",
+    "Not listed": "Not listed",
+    "Your shop appears in the platform store directory, which search engines read to discover it.": "Your shop appears in the platform store directory, which search engines read to discover it.",
+    "Your shop does not appear in the platform store directory.": "Your shop does not appear in the platform store directory.",
+    "This only controls the shared list of shops the platform publishes. Your own sitemap address above keeps working, and your pages are still allowed in search results — so this does not hide your shop.": "This only controls the shared list of shops the platform publishes. Your own sitemap address above keeps working, and your pages are still allowed in search results — so this does not hide your shop.",
+    "List my shop in the platform store directory": "List my shop in the platform store directory",
+    "Save directory choice": "Save directory choice",
+    "Choose whether your shop appears in the platform store directory.": "Choose whether your shop appears in the platform store directory.",
+    "No store of your own is selected, so this setting cannot be saved.": "No store of your own is selected, so this setting cannot be saved.",
+    "Your shop will be listed in the platform store directory.": "Your shop will be listed in the platform store directory.",
+    "Your shop will not be listed in the platform store directory.": "Your shop will not be listed in the platform store directory."
 }

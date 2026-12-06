@@ -981,6 +981,18 @@ Route::get(
      */
     Route::post('discount-settings', [\App\Http\Controllers\DiscountStackSettingController::class, 'store'])->name('discount.settings');
 
+    /*
+     * `P03-MP-01` §8 bullet 8 — the merchant's own control over appearing in the platform store
+     * directory (`GET /sitemap.xml`, the `<sitemapindex>` over every active store). Its own
+     * controller for the reason the line above has one, gated in the handler, inside this group's
+     * middleware exactly as its 29 sibling settings writers are.
+     *
+     * POST ONLY, and the control renders inside the SEO tab's existing `storefront_visibility`
+     * panel — so no new named GET route, and no new help surface obligation.
+     */
+    Route::post('storefront-directory-listing', [\App\Http\Controllers\Storefront\StorefrontDirectoryListingController::class, 'store'])
+        ->name('storefront.directory.listing');
+
     /** Email Setting Routes */
     Route::post('email-settings', [SettingController::class, 'saveEmailSettings'])->name('email.settings');
     Route::post('email-test', [SettingController::class, 'TestMail'])->name('email.test');

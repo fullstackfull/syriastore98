@@ -1255,7 +1255,31 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
               census-reads-comments trap landing in the paragraph that declares the figure, so the
               number is stated as the census measures it and the discrepancy is written down rather
               than left for the next reader to rediscover as a defect. */
-        $this->assertSame(['app' => 435, 'packages' => 45], $perDir,
+           /* 435 -> 437 in app/ on 2026-12-06 [`P03-MP-01` §8 bullet 8, the platform store directory,
+              lane I]: TWO `DB::table('settings')` reads in the new
+              {@see \App\Support\Storefront\StorefrontDirectoryListing} -- `isListed()`, which the
+              merchant's SEO panel asks, and `excludedStoreIds()`, which the platform sitemap index
+              asks.
+
+              **BOTH ARE RAW DELIBERATELY, AND THE REASON IS THE MODEL CACHE RATHER THAN SPEED.**
+              `PlatformSitemapController`'s own header records what letting an anonymous enumeration
+              over every store on the platform into that cache cost: `Setting` is `Cachable`, the
+              production cache store is `database` and therefore not taggable, so
+              laravel-model-caching's flush after ANY model save is a `Cache::flush()` over the whole
+              store -- one `Setting::updateOrCreate()` erased four of four seeded payment keys. Its
+              own store read is `->disableCache()` for exactly this, and `DB::table()` never reaches
+              the model layer at all. The WRITE side is Eloquent (`Setting::putForStore()`), because
+              a raw write would leave every Eloquent reader of `settings` serving the pre-write row.
+
+              `isListed()` carries `->where('store_id', $storeId)`, taken from the panel's own store
+              and never from request input. `excludedStoreIds()` is PLATFORM-WIDE by construction --
+              it answers "which stores opted out" for a document about every store -- and this
+              census counts it as aware because it `->get(['store_id', 'value'])`, i.e. it SELECTS
+              the column rather than predicating on it, which is the same split the `settings`
+              row below already records for the operator's gateway-enablement reader. The tenancy
+              on the write path is the OWNERSHIP predicate in
+              `StorefrontDirectoryListingController`, not a column named in these two reads. */
+        $this->assertSame(['app' => 437, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1489,7 +1513,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // 474 -> 480 [2026-12-06, `J31`, lane I]: `KycReviewers`' six statements, attributed on
         // the per-directory assertion above; this figure only follows that map and is its sum by
         // this test's own construction.
-        $this->assertSame(480, array_sum($perDir));
+        // 480 -> 482 [2026-12-06, `P03-MP-01` §8 bullet 8, lane I]: the directory-listing service's
+        // two `settings` reads, attributed on the per-directory assertion above; this figure only
+        // follows that map and is its sum by this test's own construction.
+        $this->assertSame(482, array_sum($perDir));
     }
 
     /**
@@ -1868,7 +1895,17 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                is here because a sessions table that stops growing is a session store that stopped
                accepting writes, which signs every principal on the platform out. */
             'sessions' => [1, 1],
-            'settings' => [22, 6],   /* 19 -> 22 AND THE UNSCOPED HALF 5 -> 6 [2026-11-26, OPS-001]: the platform-wide gateway-enablement reader on `/platform/operations`. THREE statements, and the split is the thing to read: TWO carry `store_id` (they `select('name', 'store_id')`, so the string is present and this census counts them as aware -- but they SELECT the column, they do not PREDICATE on it, and they are as platform-wide as the third; the column is selected precisely so the per-store figures can be computed in PHP, which is what the screen shows). The THIRD names it nowhere and is the +1: it counts on/off rows holding a value that is neither `on` nor `off`, a disagreement between the settings WRITER (which stores only those two literals) and most of the product's READERS (which test the row for emptiness and read anything else as switched ON). NONE of the three selects a `value` -- `on`, `off` and the emptiness test are literals in the PREDICATE -- so no credential is read to produce any of it, and `PlatformOperationsMeasurementTest` asserts that against the SQL actually issued rather than against the source. Declared with their reasons in ServiceLayerRawQueryInventoryTest::STORE_LESS_BY_DESIGN. */
+            /* 22 -> 24 ON 2026-12-06, THE UNSCOPED HALF UNMOVED AT 6 [`P03-MP-01` §8 bullet 8, the
+               platform store directory, lane I]: `StorefrontDirectoryListing`'s two reads. Both
+               name `store_id` -- `isListed()` PREDICATES on it, `excludedStoreIds()` SELECTS it --
+               so neither reaches the unscoped column, and the distinction is the same one the note
+               below already draws for the operator's gateway reader: selecting the column is not
+               predicating on it, and this census counts the string either way. The platform-wide
+               one is platform-wide on purpose (it answers a question about every store, for a
+               document about every store); the tenancy on the WRITE path is the ownership predicate
+               in `StorefrontDirectoryListingController`, driven per principal by
+               `PlatformDirectoryListingTest`. */
+            'settings' => [24, 6],   /* 19 -> 22 AND THE UNSCOPED HALF 5 -> 6 [2026-11-26, OPS-001]: the platform-wide gateway-enablement reader on `/platform/operations`. THREE statements, and the split is the thing to read: TWO carry `store_id` (they `select('name', 'store_id')`, so the string is present and this census counts them as aware -- but they SELECT the column, they do not PREDICATE on it, and they are as platform-wide as the third; the column is selected precisely so the per-store figures can be computed in PHP, which is what the screen shows). The THIRD names it nowhere and is the +1: it counts on/off rows holding a value that is neither `on` nor `off`, a disagreement between the settings WRITER (which stores only those two literals) and most of the product's READERS (which test the row for emptiness and read anything else as switched ON). NONE of the three selects a `value` -- `on`, `off` and the emptiness test are literals in the PREDICATE -- so no credential is read to produce any of it, and `PlatformOperationsMeasurementTest` asserts that against the SQL actually issued rather than against the source. Declared with their reasons in ServiceLayerRawQueryInventoryTest::STORE_LESS_BY_DESIGN. */
             // 18 -> 19 [GAP-278 / P01-B2]: `OrderCurrencyStamp::configuredSymbolFor()` -- the SYMBOL twin of `configuredCodeFor()` below, same shape and same reason. It reads a NAMED store's `defult_currancy_symbol` then `currency_symbol` with an explicit `store_id` predicate and `orderByDesc('id')` (readers serve the newest duplicate; `settings` has no unique index). Raw and not `GetValueByName` because that helper falls through on a miss to `Utility::Setting()`, which ignores its store id when Auth::check() is true and reads the VIEWER's store -- measured at the checkout: a store with no symbol row served the NEIGHBOUR merchant's symbol to a viewer holding that neighbour's panel session. `symbolFor()` is deliberately NOT routed through it, because five ORDER writers stamp `orders.currency_symbol` from that method. The UNSCOPED half holds at 5. 17 -> 18 [ANA-TOP part 3 AFTER REVIEW]: `OrderCurrencyStamp::configuredCodeFor()` reads a NAMED store's `defult_currancy` then `currency` with an explicit store_id predicate and `orderByDesc('id')` (readers serve the newest duplicate). Raw and not `GetValueByName` for the measured reason the DocumentDirection::ownRow entry below gives -- that helper falls through to `Utility::Setting()`, which ignores its store id when Auth::check() is true and reads the VIEWER's store. The UNSCOPED half holds at 5. 18 -> 17 [ANA-TOP part 3]: the earlier site REMOVED -- `primaryCurrency()` reads through `OrderCurrencyStamp::configuredCodeFor($storeId)`, whose own `Utility::GetValueByName()` carries the `store_id` predicate, so the scoping moved rather than went away and the unscoped half still holds at 5. 17 -> 18 [ANA-TOP]: TopSellersByRevenue::primaryCurrency() read this store's `defult_currancy` with a raw query, WITH a store_id predicate. Its note said the alternative was "a helper that resolves `getCurrentStore()` -- the bug GAP-156 fixed on the customer timeline"; that is only true of a helper called WITHOUT a store id, and passing the reported store's id is the difference. 16 -> 17 with P1-SEC-11 criterion 4's review follow-up (DocumentDirection::ownRow reads the ORDER store's SITE_RTL and invoice_logo rows, WITH a store_id predicate -- see the entry-point note above for why it cannot go through GetValueByName); 15 -> 16 with P1-SEC-11 (OrderController::shippinglabel reads the order store's five address rows, WITH a store_id predicate); earlier: 15 -> 16 with P1-SEC-27 (StoreSettingsAccess::storedRows, WITH a store_id predicate); 16 -> 15 and 9 -> 5 with P1-SEC-29 (HostClaims)
             'shetabit_visits' => [15, 0],   // 16 -> 15 [P05-19]: the operator dashboard's whole-table read is gone (see the entry-point note). It was counted "aware" here while filtering nothing -- LIMIT 1, in the flesh.
             'side_menus_option' => [28, 0],
@@ -2298,7 +2335,11 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // 268 -> 269 [2026-12-05, `SUPPORT-001`]: ONE of lane B's six names its table by a
         // LITERAL (`support_conversions`) and so reaches this attributable subtotal; the five on
         // `support_ticket_assignments` name theirs through `self::TABLE` and do not.
-        $this->assertSame(269, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        // 269 -> 271 [2026-12-06, `P03-MP-01` §8 bullet 8, lane I]: BOTH of the directory-listing
+        // service's `settings` reads name their table by a LITERAL, so both reach this attributable
+        // subtotal as well as the entry-point total above -- unlike the `self::TABLE` cases below,
+        // which do not. The attribution is on the per-directory assertion.
+        $this->assertSame(271, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '

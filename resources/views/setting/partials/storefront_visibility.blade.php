@@ -18,10 +18,19 @@
     count, a URL or a verdict: a panel with its own `where()` clauses would tell the merchant
     something the crawler does not see, which is the duplicated-figure hazard CLAUDE.md records.
 
-    IT IS READ-ONLY ON PURPOSE. Each fact is a consequence of a setting the merchant already
-    controls somewhere else -- the store's active flag, its language, its catalogue -- so a second
-    control here would be a second source of truth. The panel explains; the existing screens
-    decide.
+    IT WAS READ-ONLY ON PURPOSE, AND IT IS STILL READ-ONLY FOR EVERY FACT IT WAS WRITTEN FOR. The
+    original rule stands and is worth keeping in the reader's hands: each fact above is a
+    consequence of a setting the merchant already controls somewhere else -- the store's active
+    flag, its language, its catalogue -- so a second control for any of THOSE would be a second
+    source of truth. The panel explains; the existing screens decide.
+
+    ONE CONTROL WAS ADDED ON 2026-12-06 AND IT IS THE EXCEPTION THAT PROVES THE RULE: the platform
+    store directory (`P03-MP-01` §8 bullet 8). No other screen decides it, because before this it
+    was not decidable at all -- every active store was listed in `GET /sitemap.xml` and the bullet
+    recorded the honest cost, that the ROSTER of the platform's merchants is enumerable in one
+    request. So this is the FIRST control for that fact rather than a second one, which is the
+    distinction the paragraph above was really making. The decision, and why it needed no migration
+    and no owner authorisation, is on `App\Support\Storefront\StorefrontDirectoryListing`.
 
     THE MUTED CLASS IS `.ss-muted`, NOT `ss-text-muted`. The first draft of this file used the
     second, which does not exist in `store-syria-ds.css` -- a class name pretending to be a rule,
@@ -140,6 +149,59 @@
                 </div>
             </div>
         @endif
+
+        {{-- 2b. THE PLATFORM STORE DIRECTORY -- the one control on this panel.
+
+             THE WORDING IS THE FEATURE. A merchant reading "do not list my shop" will assume it
+             hides their shop from search engines, and it does not: it removes the store from the
+             platform's `<sitemapindex>` and NOTHING else. Their own sitemap goes on answering (they
+             may have submitted that address directly, and 404ing it would break their submission)
+             and every page keeps its `robots` verdict, which the indexing section above states.
+             Both halves are asserted by `PlatformDirectoryListingTest`, and both are said here in
+             words rather than implied by a toggle's label.
+
+             A HIDDEN `0` PRECEDES THE SWITCH, which is why this is its own small form and not a
+             field on the tab's main `meta-seo.settings` post: an unchecked checkbox posts NOTHING,
+             so through a blanket "write every posted name" handler the OFF state would have been
+             unexpressible. The two inputs share a name and the later one wins in PHP, so the door
+             always receives a boolean. --}}
+        <h3 class="ss-h6 mt-4">{{ __('Platform store directory') }}</h3>
+
+        @if ($ssVisibility->isListedInPlatformDirectory())
+            <p>
+                <span class="ss-badge ss-badge--success">{{ __('Listed') }}</span>
+                {{ __('Your shop appears in the platform store directory, which search engines read to discover it.') }}
+            </p>
+        @else
+            <p>
+                {{-- NO `ss-badge--neutral` MODIFIER EXISTS. The base `.ss-badge` already paints
+                     `--ss-neutral-bg` / `--ss-neutral-fg`, so a modifier here would have been an invented
+                     class name -- the exact hazard this panel's header records costing a 1.1:1 reading in
+                     dark mode. Checked against `store-syria-ds.css`, which carries success, warning,
+                     danger, info and brand and no neutral. --}}
+                <span class="ss-badge">{{ __('Not listed') }}</span>
+                {{ __('Your shop does not appear in the platform store directory.') }}
+            </p>
+        @endif
+
+        <p class="ss-muted">
+            {{ __('This only controls the shared list of shops the platform publishes. Your own sitemap address above keeps working, and your pages are still allowed in search results — so this does not hide your shop.') }}
+        </p>
+
+        <form method="POST" action="{{ route('storefront.directory.listing') }}" class="mt-3">
+            @csrf
+            <input type="hidden" name="store_sitemap_listed" value="0">
+
+            <x-ss.switch
+                name="store_sitemap_listed"
+                id="store_sitemap_listed"
+                :label="__('List my shop in the platform store directory')"
+                :checked="$ssVisibility->isListedInPlatformDirectory()" />
+
+            <div class="mt-3">
+                <button type="submit" class="ss-btn ss-btn--secondary">{{ __('Save directory choice') }}</button>
+            </div>
+        </form>
 
         {{-- 3. LANGUAGE VERSIONS. The silent failure the panel exists for. --}}
         <h3 class="ss-h6 mt-4">{{ __('Language versions') }}</h3>

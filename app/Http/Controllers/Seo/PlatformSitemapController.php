@@ -54,9 +54,16 @@ use Illuminate\Http\Response;
  * THE INDEX IS TENANT-AWARE IN THE ONE WAY THAT MATTERS: it lists only stores whose sitemap really
  * answers. `SitemapController::show()` looks its store up `->where('is_active', 1)` and `abort(404)`s
  * otherwise, so advertising a deactivated store would publish a dead document and a crawler reports
- * that against the whole host. The two predicates are therefore the same predicate, and
- * `test_every_sitemap_the_index_advertises_really_answers` FETCHES every member rather than
- * trusting that they agree.
+ * that against the whole host. `test_every_sitemap_the_index_advertises_really_answers` FETCHES
+ * every member rather than trusting that the two agree.
+ *
+ * **AND THEY ARE NO LONGER THE SAME PREDICATE, WHICH THIS PARAGRAPH CLAIMED UNTIL 2026-12-06.** It
+ * read *"the two predicates are therefore the same predicate"*, and `P03-MP-01` §8 bullet 8's
+ * directory-listing control makes this one STRICTLY NARROWER: a store that asked not to be listed
+ * is absent here while its own sitemap goes on answering 200. The direction is the safe one — the
+ * index never advertises a document that does not answer, which is the property the test holds —
+ * but an equality claim would have sent the next reader to delete one of the two predicates as a
+ * duplicate. See `activeStores()` and `App\Support\Storefront\StorefrontDirectoryListing`.
  *
  * KNOWN BOUND, stated rather than hidden: the sitemaps protocol caps one index at 50,000 members,
  * so a platform with more active stores than `StorefrontSeo::SITEMAP_MAX_URLS` needs a PAGED index.
@@ -234,11 +241,30 @@ final class PlatformSitemapController extends Controller
             return collect();
         }
 
+        /*
+         * `P03-MP-01` §8 bullet 8 — A MERCHANT WHO ASKED NOT TO BE LISTED IS NOT LISTED.
+         *
+         * The bullet named the honest cost of this document: no page becomes reachable that was not
+         * already public, but the ROSTER of the platform's merchants becomes enumerable in one
+         * request. It is now the merchant's own choice, default LISTED, so this predicate changes
+         * nothing for any store that has not asked — see
+         * `App\Support\Storefront\StorefrontDirectoryListing` for the decision and for why the
+         * excluded set is folded newest-row-wins in PHP rather than asked as a subquery (a
+         * subquery would keep a merchant out after they turned the setting back on, on any store
+         * carrying duplicate `settings` rows, which this product really has).
+         *
+         * EXCLUSION FROM THIS INDEX AND NOTHING ELSE: the store's own `/{slug}/sitemap.xml` goes on
+         * answering and its pages keep their `robots` verdict, both asserted by
+         * `PlatformDirectoryListingTest`.
+         */
+        $excluded = \App\Support\Storefront\StorefrontDirectoryListing::excludedStoreIds();
+
         return Store::query()
             ->disableCache()
             ->where('is_active', 1)
             ->whereNotNull('slug')
             ->where('slug', '!=', '')
+            ->when($excluded !== [], static fn ($query) => $query->whereNotIn('id', $excluded))
             ->orderBy('id')
             ->limit($limit)
             ->get(['id', 'slug']);
