@@ -279,9 +279,24 @@ class RequiredFieldMarkerTest extends TestCase
            this file records that happening (see the notes above). They now carry the marker AND
            `aria-required="true"`, because the marker is `aria-hidden` and the constraint has to be
            announced as well as drawn. */
-        $this->assertSame(190, $withMarker + count($without), sprintf(
-            'The detector now finds %d required merchant fields; it measured 190 after '
-            . '`SUPPORT-001` added one (the assignee picker on the ticket reply screen, '
+        /* 190 -> 196 ON 2026-12-06 [`IAM-001`, the operator staff delegation screen]: SIX, on
+           `superadmin/operator_staff.blade.php` -- the five fields of the provisioning form (the
+           member's name, their email, the first password twice, and why this person has this
+           access) plus the per-member "why this change" note on each edit row. Every one of the
+           six is refused by name rather than marked to satisfy this census: `name`, `email` and
+           `password|confirmed` by the handler's `validate()`, and both notes by
+           `OperatorDelegations::delegate()`, whose "A delegation must state why it was given."
+           clause is mutation-tested (roster entry 11 in `mutate-iam001.py`).
+
+           The capability fieldset's legend carries the marker too and is NOT one of the six: the
+           detector keys on the `required` attribute, and a group of checkboxes cannot carry one
+           without requiring EVERY box. The handler enforces "at least one" instead. */
+        $this->assertSame(196, $withMarker + count($without), sprintf(
+            'The detector now finds %d required merchant fields; it measured 196 after '
+            . '`IAM-001` added six (the operator staff delegation screen, '
+            . 'superadmin/operator_staff.blade.php -- five on the provisioning form and the '
+            . 'per-member change note) on top of '
+            . '`SUPPORT-001` adding one (the assignee picker on the ticket reply screen, '
             . 'support/edit.blade.php -- the ticket\'s owner, beside its SLA deadline) on top of '
             . '`PRD-005` adding one (the complementary-product picker on '
             . 'product_complement/index.blade.php) on top of '

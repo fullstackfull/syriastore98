@@ -53,6 +53,31 @@ use PHPUnit\Framework\Attributes\Test;
  * not a `permissions` row, because that table is shared with every tenant's own role editor. That
  * is a design with a policy question inside it (which subsets exist, and who may grant them), and
  * it is reported to the owner rather than guessed at here.
+ *
+ * ══════════════════════════════════════════════════════════════════════════════════════════════
+ *  2026-12-06 — `IAM-001` IS NOW BUILT, AND THIS FILE'S CASES ARE STILL TRUE AND STILL NEEDED.
+ * ══════════════════════════════════════════════════════════════════════════════════════════════
+ *
+ * The paragraphs above are kept VERBATIM as the measurement they were: the capability namespace
+ * they specify is `App\Support\Iam\OperatorCapabilities`, the grant table is
+ * `operator_capability_grants`, and the policy question is answered — by deriving the vocabulary
+ * from the operator surface this file censuses. `Tests\Feature\Security\
+ * OperatorCapabilityDelegationTest` drives it.
+ *
+ * TWO SENTENCES ABOVE ARE NOW NARROWER THAN THEY READ, and the correction is dated rather than
+ * overwritten because the measurement is the reason the feature could be built at all:
+ *
+ *   - *"THIS FILE DOES NOT IMPLEMENT `IAM-001`"* — still exactly true of this file;
+ *   - *"there is no third state"* — there is one now, for a principal holding a row in
+ *     `operator_capability_grants`. NOT for either principal below: a merchant has no such row and
+ *     neither does the seeded operator, so both cases measure what they always did.
+ *
+ * AND THAT IS WHY THESE CASES ARE NOW LOAD-BEARING IN A SECOND DIRECTION. They are the premise
+ * `OperatorCapabilityGate` rests on: the gate is INERT unless the principal is an operator holding
+ * a delegation row, which is a kind of principal that does not exist on a stock install. If
+ * direction two ever reddened — a type-`super admin` user with no role and no permission refused
+ * somewhere — the delegation gate would be the first suspect, and these two cases would say so
+ * before any operator was locked out of their own platform.
  */
 class OperatorStaffPermissionGranularityTest extends SecurityTestCase
 {

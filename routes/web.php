@@ -1682,6 +1682,76 @@ Route::get(
         ->name('platform.support_access.revoke');
 
     /*
+     |--------------------------------------------------------------------------
+     | `IAM-001` — OPERATOR STAFF AND THEIR DELEGATED CAPABILITIES
+     |--------------------------------------------------------------------------
+     |
+     | Recovered decision text (plan section **06-G**, the IAM table, row 1):
+     | *«صلاحيات دقيقة لموظفي Super Admin.»* — fine-grained permissions for Super Admin **staff**.
+     |
+     | `PHASE-06-IAM-FAMILY.md` §2 classified this requirement **MISSING FUNCTIONALITY (large)** and
+     | §3 said what it would need: *"a capability namespace a tenant cannot reach at all — not a
+     | `permissions` row. Concretely: a first-party list of operator capabilities, a grant table
+     | keyed on `users.id`, and `PlatformOperatorOnly` re-expressed as 'operator AND holds this
+     | capability', with the owner (a full operator) holding every capability implicitly so the
+     | control cannot lock the platform out."* That is `App\Support\Iam\OperatorCapabilities`,
+     | `operator_capability_grants`, and `App\Http\Middleware\OperatorCapabilityGate` — which is a
+     | SEPARATE middleware on the `web` and `api` groups rather than a clause inside
+     | `PlatformOperatorOnly`, because reversing that middleware's operator-first ordering is a
+     | lockout rather than a tightening (`FinancePermission`, six unseeded finance names) and
+     | because the surface is bigger than the one it gates: `PlanController@destroy` is a dangerous
+     | operator door in this very group with its gate in the handler, which `IAM-003` §4.1a
+     | measured as the shape *"a surface census cannot see"*.
+     |
+     | `PlatformOperatorOnly` AND NOT A PERMISSION NAME, for the same reason as every neighbour
+     | above, and here the reason is the requirement itself: a merchant creates their own roles
+     | through the product, so a `permissions` name is substantially self-assignable, and
+     | `permissions_as_gates => false` means `isAbleTo()` refuses the platform operator anyway.
+     | §3 of the family document calls that *"wrong in both directions at once"*.
+     |
+     | THE GATE IS REPEATED IN EVERY HANDLER and that is not redundant: this middleware `abort()`s,
+     | so `GAP-307` applies — the route answers 403 whether or not the handler checks anything, and
+     | `PlanController::planDisable` admitted a `Customer` typed `super admin` behind exactly such a
+     | green gate. `OperatorCapabilityDelegationTest` calls all five handlers directly.
+     |
+     | **A THIRD REFUSAL SITS IN THE HANDLER AND IS NOT A COPY OF THE OTHER TWO:**
+     | `refuseAnyoneButAFullOperator()` refuses a SCOPED operator as well as a non-operator, because
+     | one request here is permanent self-escalation. `OperatorCapabilities::PLATFORM_STAFF` is
+     | absent from `GRANTABLE` and `OperatorDelegations::delegate()` refuses an actor who holds a
+     | delegation, so three independent clauses say the same thing about the one screen whose
+     | compromise would make the family decorative.
+     |
+     | FOUR WRITERS AND ONE READER. They take `platform/` to 40 and the gate's blast radius to 68;
+     | `PlatformOperatorOnly`'s own partition table and
+     | `PlatformOperatorOnlyPrincipalTest::GROUP_SIZES` move in the same change, because a count
+     | that lives only in prose is what went stale there six times.
+     |
+     | NO ROUTE-MODEL BINDING ON `{user}`, for the support-access desk's reason: the handler reads
+     | the segment as an id and applies the `type` predicate as part of the LOOKUP, so it cannot
+     | hand back a merchant for a caller to then delegate to, and a segment that is not a run of
+     | digits is `0`, which is never a key.
+     */
+    Route::get('platform/staff', [\App\Http\Controllers\OperatorStaffController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.staff.index');
+
+    Route::post('platform/staff', [\App\Http\Controllers\OperatorStaffController::class, 'store'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.staff.store');
+
+    Route::post('platform/staff/{user}/capabilities', [\App\Http\Controllers\OperatorStaffController::class, 'capabilities'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.staff.capabilities');
+
+    Route::post('platform/staff/{user}/revoke', [\App\Http\Controllers\OperatorStaffController::class, 'revoke'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.staff.revoke');
+
+    Route::post('platform/staff/{user}/restore', [\App\Http\Controllers\OperatorStaffController::class, 'restore'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.staff.restore');
+
+    /*
      * GAP-107 / P03-D-04 — THE DOCUMENTATION CENTRE'S EDITORIAL SURFACE, for the platform
      * operator only.
      *

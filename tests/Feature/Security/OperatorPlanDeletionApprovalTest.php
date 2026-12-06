@@ -923,13 +923,17 @@ class OperatorPlanDeletionApprovalTest extends SecurityTestCase
 
            THIS IS ONE OF THREE RELATED FIGURES AND THEY DO NOT COUNT THE SAME THING. Measured
            2026-12-02 on the booted route table: `PlatformOperatorOnly`'s own docblock partition and
-           `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_63`
+           `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_68`
            count **ROUTES** (63, of which 35 are under `platform/`); this counts **DISTINCT
            HANDLERS** (62). The gap is exactly one and is not drift: the only handler serving more
            than one gated route is the `Closure` key, which the two `zid/{storeId}/*` diagnostics
            share -- 63 routes - 1 collapsed duplicate = 62 handlers. `gatedClosureRouteCount()` is
            pinned below for that reason, so the reconciliation cannot rot silently. */
-        $this->assertSame(62, count($gated),
+        /* 62 -> 67 ON 2026-12-06 (`IAM-001`): the five `platform/staff` handlers of
+           `OperatorStaffController`, each on its own route and each classified `safe` in
+           `route_dispositions` with the reasoning there. 68 gated routes - 1 collapsed `Closure`
+           duplicate = 67 handlers, so the reconciliation below still holds. */
+        $this->assertSame(67, count($gated),
             'the count of distinct handlers behind `PlatformOperatorOnly` has changed. That is not '
             . 'a defect by itself, but re-measure it here and classify any new handler in '
             . '`config/operator_approvals.php`\'s `route_dispositions`.');

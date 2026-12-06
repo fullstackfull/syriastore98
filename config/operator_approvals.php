@@ -497,6 +497,47 @@ return [
                 . '`SupportAccessGate::grantIsActive()` refuses both. Withdraws nothing from any '
                 . 'merchant, and the test asserts the inertness by asking the gate rather than by '
                 . 'reading the column.',
+            /*
+             * `IAM-001` — THE OPERATOR STAFF AND CAPABILITY-DELEGATION SCREEN.
+             *
+             * `safe` AND THE REASONING IS NOT THE USUAL ONE, so it is written out. These five
+             * routes are the only ones on the operator surface whose subject is the operator
+             * surface itself, and the obvious worry is that delegating platform access is exactly
+             * the kind of thing two people should agree to. **It is already held to a stricter rule
+             * than the generic two-person one, in the direction that matters:** only a FULL operator
+             * (one holding NO delegation row) may open any of them —
+             * `OperatorStaffController::refuseAnyoneButAFullOperator()` — and
+             * `OperatorCapabilities::PLATFORM_STAFF` is absent from `GRANTABLE`, so the capability
+             * cannot be delegated to anybody. A second approval layer would therefore govern an
+             * action only the platform's own operator can take, on a platform that
+             * `PermissionTableSeeder` seeds with exactly ONE such account — which is the lockout
+             * `config('operator_approvals.enforced')`'s own default exists to avoid.
+             *
+             * WHAT EACH ONE WITHDRAWS, which is this bucket's criterion. `@capabilities` and
+             * `@revoke` NARROW somebody's access and nothing else; a narrowing is reversible by the
+             * same screen and takes nothing from a merchant. `@store` creates an account and
+             * `@restore` widens one, and a widening is not what this mechanism governs. `@index`
+             * reads. **The dangerous direction here is `@restore`**, which deletes a delegation row
+             * and so hands the member every capability implicitly; it is `safe` by this bucket's
+             * criterion (it withdraws nothing) and it is the one control on the screen that asks
+             * for confirmation and carries its own audit action name, `operator_capability_promoted
+             * _to_full_operator`, so the trail distinguishes it from a withdrawal.
+             */
+            'App\\Http\\Controllers\\OperatorStaffController@index' =>
+                'Reads only: who holds which platform capabilities.',
+            'App\\Http\\Controllers\\OperatorStaffController@store' =>
+                'Creates an operator staff account and its delegation in one request; withdraws '
+                . 'nothing from any merchant. Only a FULL operator reaches it.',
+            'App\\Http\\Controllers\\OperatorStaffController@capabilities' =>
+                'Replaces one staff member\'s capability set. A narrowing is reversible by the same '
+                . 'screen, and neither direction touches a merchant.',
+            'App\\Http\\Controllers\\OperatorStaffController@revoke' =>
+                'Withdraws a staff member\'s platform access entirely; narrowing only, and the row '
+                . 'stays so that the member is refused rather than promoted.',
+            'App\\Http\\Controllers\\OperatorStaffController@restore' =>
+                'Deletes a delegation, making the member a full operator. A WIDENING, which is not '
+                . 'what this mechanism governs; it is confirmed on the screen and audited under its '
+                . 'own action name.',
             'App\\Http\\Controllers\\StoreThreeSixtyController@index' => 'Reads only: Store 360.',
             'App\\Http\\Controllers\\StoreThreeSixtyController@show' => 'Reads only: one store.',
             'App\\Http\\Controllers\\SuperAdminIncidentsController@index' => 'Reads only.',

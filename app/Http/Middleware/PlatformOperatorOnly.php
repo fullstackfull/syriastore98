@@ -95,11 +95,11 @@ class PlatformOperatorOnly
          * `UserPolicy::isOperator()` takes an UNTYPED `$actor` and reads `$actor->type` -- and
          * `customers` HAS a `type` column, with `'type'` in `Customer::$fillable`. So a `Customer`
          * row whose `type` read `super admin` passed this middleware, which is the ONLY check on
-         * **63** routes.
+         * **68** routes.
          *
          * THIS SENTENCE SAID 57 UNTIL 2026-12-01, and an independent review of `P05-18` noticed it
          * in passing. The partition table below and
-         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_63`
+         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_68`
          * both said 62 and agreed with each other; this one prose sentence was the only thing
          * behind, which is why nothing caught it -- the ratchet asserts the TABLE, not the sentence
          * above it. The two absolute line citations that stood here
@@ -128,7 +128,7 @@ class PlatformOperatorOnly
          * conflicting. The ratchet measured 45 and refused it. The number is written out as a partition
          * because a count living only in prose is exactly what went stale here -- measured from
          * the booted route table, and asserted in both directions by
-         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_63`,
+         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_68`,
          * so the next route that joins the
          * gate reddens a test instead of quietly making this comment wrong again:
          *
@@ -137,12 +137,23 @@ class PlatformOperatorOnly
          *       revenue, site-content x3, stores x2, approvals x3,
          *       verification x3, operations, incidents x5, feature-control x4,
          *       maintenance x2, release-notes x2, documentation/delegate,
-         *       support-access x5)                                               35
+         *       support-access x5, staff x5)                                      40
          *     plan-coupon                                                         7
          *     plan.order.refund, plan.disable, order.approve, order.reject        4
          *     zid/{storeId}/*                                                     2
          *                                                                       ---
-         *                                                                        63
+         *                                                                        68
+         *
+         * 2026-12-06 -- 63 -> 68, `IAM-001`'s `platform/staff` index and four writers: the operator
+         * staff and capability-delegation screen. **THE FIRST SET ON THIS GATE WHOSE SUBJECT IS THE
+         * OPERATOR SURFACE ITSELF.** Every route above decides something about a merchant, a plan, a
+         * feature or the platform's own words; these five decide who may open the others, so the
+         * clause below now stands between a non-`User` principal and the delegation of platform
+         * access. `OperatorStaffController` repeats the test in all five actions AND adds a third
+         * refusal that none of its neighbours has -- `refuseAnyoneButAFullOperator()` refuses a
+         * SCOPED operator too, because one request there is permanent self-escalation -- and
+         * `OperatorCapabilityDelegationTest` drives every one of them with the route gate removed,
+         * mandatory here for `GAP-307`'s measured reason.
          *
          * 2026-12-02 -- 62 -> 63, AND IT IS THE FIRST TIME ROUTES LEFT THIS GATE. Three movements,
          * written out because the net +1 hides them:

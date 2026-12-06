@@ -34,7 +34,7 @@ subset of it. `CLAUDE.md` §1 records the two halves and both were re-measured h
 
 `App\Http\Middleware\PlatformOperatorOnly` is therefore the gate on every operator surface, and it
 is binary. **Its blast radius is 62 routes, re-measured 2026-12-02 by running
-`PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_63` against the
+`PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_68` against the
 booted route table (1 passed, 2 assertions).** This document said **40**, then **57**, and both went
 stale, which is the drift a count in prose always has: each was true when it was written, and
 workstreams keep adding to the same gate independently. The number lives in that test's METHOD NAME
@@ -46,7 +46,7 @@ and in `GROUP_SIZES`, which fail in both directions; this sentence is a copy and
 
 | id | bucket | what exists now |
 |---|---|---|
-| `IAM-001` | **MISSING FUNCTIONALITY** (large; contains an owner decision) + **MISSING VERIFICATION** (done) | The gap is now an asserted property in both directions. The mechanism is **not** built. |
+| `IAM-001` | **MISSING FUNCTIONALITY** (BUILT 2026-12-06) + **MISSING VERIFICATION** (done) + **DECIDED** (the capability set, by this lane) | A first-party operator capability vocabulary, a grant table, a group middleware and a provisioning screen. The three reasons §3 gave for not building it are each answered in §3.1, not waved at. |
 | `IAM-002` | **partly MISSING FUNCTIONALITY** (done, operator half) + **EXTERNALLY BLOCKED** (token half) | Operator sign-in, sign-out and failed sign-in now reach the central audit log. Token lifetime is untouched. |
 | `IAM-003` | **MISSING FUNCTIONALITY** (built) + **OWNER DECISION** (the action list, the quorum, provisioning) | A complete two-person approval mechanism, wired to **two** actions, **off by default**. Both of the 2026-11-30 findings in §4.1 are closed. |
 | `IAM-004` | **partly MISSING FUNCTIONALITY** (done for the operator's sessions, for every approval transition, and — 2026-12-04 — for ATTRIBUTION under impersonation) + **MISSING FUNCTIONALITY** (remaining: catalogue writes) | Every transition of an approval, and every operator session event, is an `audit_logs` row. **And every row written while an operator impersonates a merchant now names the operator** — §9. |
@@ -98,7 +98,7 @@ first-party list of operator capabilities, a grant table keyed on `users.id`, an
 re-expressed as "operator AND holds this capability", with the owner (a full operator) holding every
 capability implicitly so the control cannot lock the platform out.
 
-**Not built in this slice for three reasons, each of them real:**
+**Not built in THAT slice for three reasons, each of them real:**
 
 1. **It re-gates 57 routes** (the figure measured above, not the 40 this list used to carry).
    That is the single largest blast radius in the operator surface, and
@@ -106,6 +106,113 @@ capability implicitly so the control cannot lock the platform out.
    tightening — `FinancePermission` has done it once already.
 2. **There is no second operator account to grant anything to.** See §5.
 3. **Which subsets exist is a policy question** (§5, question 1), and the plan does not state it.
+
+### 3.1 — `IAM-001` IS BUILT (2026-12-06), and the three reasons above are each answered
+
+The paragraph above is kept verbatim, because the specification it gives is exactly what was built:
+a capability namespace a tenant cannot reach, a grant table keyed on `users.id`, and the operator
+gate re-expressed as "operator AND holds this capability" with a full operator holding every
+capability implicitly.
+
+| The specification said | What exists |
+|---|---|
+| a first-party list of operator capabilities | `App\Support\Iam\OperatorCapabilities` — 13 names, all in a `platform.` namespace no Laratrust permission can collide with. 12 are grantable; `platform.staff` is deliberately not. |
+| a grant table keyed on `users.id` | `operator_capability_grants`, one row per staff member carrying the SET. `App\Support\Iam\OperatorDelegations` is the only writer; `App\Support\Iam\OperatorDelegation` is the value object the gate reads. |
+| the operator gate re-expressed | `App\Http\Middleware\OperatorCapabilityGate`, appended to the `web` and `api` groups. `App\Support\Iam\OperatorCapabilityMap` classifies the surface, keyed on `$route->getActionName()`. |
+| a full operator holding everything implicitly | **no row means FULL OPERATOR.** `OperatorDelegations::isFullOperator()` is the single reading of that, in one place. |
+| (not in the specification, and `IAM-003` §5.2 was waiting on it) | `App\Http\Controllers\OperatorStaffController` + `resources/views/superadmin/operator_staff.blade.php` — the provisioning screen that creates the SECOND operator account. |
+
+**Reason 1 — the blast radius — is answered by making the new behaviour unreachable by any
+principal that exists on a stock install.** The gate returns `$next()` unless the principal is a
+`User`, **is** an operator, **and** holds a delegation row. A stock install has one operator
+account and an empty grant table, so no existing principal's answer can change, in either
+direction. `OperatorCapabilityDelegationTest::test_premise_the_gate_is_inert_for_every_principal_that_exists_on_a_stock_install`
+asserts that for an anonymous request, a merchant and the platform operator — and then asserts a
+scoped operator IS refused on the same route, because without the second half "the gate passed
+them" is also what a gate that does nothing at all looks like. The lockout direction is a mutation
+in `tests/Support/bin/mutate-iam001-delegation.py` (entry 2) rather than an argument.
+
+**Reason 2 — no second operator account — is the thing that was built**, and it is what
+`IAM-003` §5.2 names as the prerequisite for turning two-person approval on. The screen creates a
+`users` row typed `super admin` with the `super admin` role attached and its delegation in the same
+request; if the delegation write is refused the account is **deleted again**, because an operator
+account with no delegation row is a FULL operator and leaving one behind would be the escalation
+this design exists to prevent.
+
+**Reason 3 — which subsets exist — IS DECIDED, by this lane, under the autonomous-decision
+authority, and the decision is recorded rather than deferred.** The 13 capabilities are derived
+from the operator surface the repository already has, not invented: each one is the set of screens a
+single desk needs. Four role templates (`support_agent`, `finance_reviewer`, `content_editor`,
+`platform_engineer`) pre-tick a bundle on the form; **nothing stores which template was used**, so
+no capability decision hides inside a template name and an operator may change any box before
+saving. The names are deliberately desks rather than job titles, because a job title would be an
+org chart, which `SUPPORT-005` records as the thing engineering must not invent.
+
+#### What confines, and what does not — stated rather than left to be discovered
+
+The map carries **three** sets, and a route in none of them is **not confined**: the handler's own
+authorization applies, unchanged. That is the honest limitation, and the census makes a new
+*operator* screen a red test rather than a screen a support assistant can open:
+
+- `OPERATOR_SURFACE` — every route carrying `PlatformOperatorOnly` (**68** of them after this
+  slice's five). Default-**deny** inside that surface, so an unclassified operator route refuses
+  rather than admits — and `OperatorCapabilityDelegationTest::test_every_operator_gated_route_resolves_a_capability`
+  fails on it anyway, because a screen nobody classified is a screen nobody decided about.
+- `SHARED_SURFACE` — every key of `config/operator_approvals.php`'s `route_dispositions`, which is
+  the measured census of operator-reachable handlers including the ones whose gate is **in the
+  handler**. This is why `PlanController@destroy` — `IAM-003` §4.2's measured second door, which
+  *"a surface census cannot see"* — is confined by `platform.billing` for a scoped operator. A
+  handler declared `SHARED` (sign-out, a shopper's own notifications, leaving an impersonated
+  session) is never gated, each with its reason beside it.
+- `BEYOND_THE_DISPOSITIONS` — four handlers the dispositions census does not carry.
+
+Two things are deliberately **not** done. **A refusal is not audited**: a scoped operator opening a
+screen they do not hold is an ordinary navigation mistake, and a log line per mis-click would be
+noise in the file `IAM-004` exists to keep readable. **The navigation entry is not hidden** from a
+scoped operator who cannot open the staff screen: the menu is built from `permission` strings and a
+capability is not one, so the entry is visible and the screen refuses. Hiding it would mean a
+second copy of the capability reading in the menu builder, which is the duplicated-figure hazard.
+
+#### Verification
+
+| | |
+|---|---|
+| `tests/Feature/Security/OperatorCapabilityDelegationTest` | 24 cases — the gate, the writer's five refusals, the audit trail, the two-sided censuses, every handler driven **directly** (`GAP-307`), and the screen rendered in both languages |
+| `tests/Unit/Iam/OperatorCapabilityVocabularyTest` | 8 cases — the vocabulary, the templates, and every label and description resolved through `__()` in **both** locales |
+| `tests/Support/bin/mutate-iam001-delegation.py` | 19 mutations: **17 caught, 2 declared survivors** with their equivalence arguments written beside them |
+
+**THE TWO SURVIVORS ARE RECORDED BECAUSE THE INVESTIGATION CHANGED WHAT THIS SLICE CLAIMS.** (5)
+reading the default guard instead of `web` cannot be caught by this suite at all, because
+`actingAs()` makes `web` the default — the explicit guard is still correct code and the suite does
+not hold that line. (15) dropping `instanceof User` from the staff screen's first clause was
+expected to be CAUGHT: it is the measured `GAP-307` shape. It survived because
+`OperatorDelegations::isFullOperator()` carries its own class check, so the door is class-safe
+twice over and **neither copy alone is load-bearing** — mutation 19 was added to make both clauses
+class-blind at once, and that one is caught.
+
+**TWO DEFECTS WERE FOUND IN THIS SLICE BY ITS OWN INSTRUMENTS, both closed.** (a) A role template
+was written out of `GRANTABLE` order, so the same set would have stored two different JSON strings
+and the audit trail would have reported a change nobody made — found by the vocabulary test's
+ordering assertion. (b) **The screen answered HTTP 500 while the handler's test was green.** A
+JavaScript comment in the view spelled out an empty Blade echo *while explaining the rule about
+Blade inside script*; Blade compiled the prose and the page died on *"Too few arguments to function
+`e()`"*, a message naming neither Blade nor a comment. It is `CLAUDE.md`'s census-reads-comments
+hazard arriving in the sentence describing it, and it was caught by `OperatorPlatformNavigationTest`
+two files away — because **asserting a handler's returned view NAME never renders it.** The
+delegation test now renders the screen for that reason.
+
+#### What `IAM-001` still does not do
+
+- **No SSO and no external identity provider.** Nothing here authenticates against one, and no
+  provider response is simulated anywhere. A capability is a first-party name in a first-party
+  table; wiring an IdP would be a separate requirement with a real external dependency.
+- **A capability is not time-bounded.** `SupportAccess{Approval,Grant}` is the time-bounded
+  mechanism for reaching a merchant's data; a delegation is a standing one, withdrawn by name.
+- **Delegated administration is one level deep, deliberately.** A scoped operator can delegate
+  nothing — `platform.staff` is not grantable, the map requires it for the screen, and
+  `OperatorDelegations::assertActorMayDelegate()` refuses any actor holding a delegation row. Three
+  independent refusals, because a delegation screen that can widen its own holder's access is a
+  permanent self-escalation.
 
 ---
 

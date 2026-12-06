@@ -580,6 +580,46 @@ return Application::configure(basePath: dirname(__DIR__))
          */
         $middleware->appendToGroup('web', \App\Http\Middleware\RequiresTwoPersonApproval::class);
         /*
+         * `IAM-001` — FINE-GRAINED PERMISSIONS FOR SUPER ADMIN STAFF.
+         *
+         * Recovered decision text (plan section **06-G**, the IAM table, row 1):
+         * *«صلاحيات دقيقة لموظفي Super Admin.»* — fine-grained permissions for Super Admin staff.
+         *
+         * INERT ON EVERY REQUEST BY ANY PRINCIPAL THAT EXISTS ON A STOCK INSTALL. The middleware
+         * returns `$next($request)` unless the `web`-guard principal is a `User`, IS a platform
+         * operator, AND holds a row in `operator_capability_grants`.
+         * `PermissionTableSeeder::run()` creates exactly one `super admin` and no path in the
+         * application writes that type, so that table is empty until somebody delegates and the
+         * scoped operator is a NEW kind of principal. That is why re-gating 68 routes was safe
+         * here where `PHASE-06-IAM-FAMILY.md` §3 judged the blast radius too large: no existing
+         * principal's answer can change.
+         *
+         * A SEPARATE MIDDLEWARE AND NOT A CLAUSE INSIDE `PlatformOperatorOnly`, for three reasons
+         * stated at length in `OperatorCapabilityGate`'s own header. The short form: reversing that
+         * middleware's operator-first ordering is a lockout rather than a tightening
+         * (`FinancePermission` did it once already), the surface to confine is BIGGER than the
+         * routes it gates (`PlanController@destroy`'s gate is in the handler, which `IAM-003` §4.1a
+         * measured as the shape a surface census cannot see), and the skill's §5 rule is to append
+         * to the group rather than re-declare a route — a module's own declaration would win the
+         * method+uri slot and the middleware would silently disappear.
+         *
+         * ON `api` AS WELL AS `web`, like `DisabledModuleRouteGuard` and for the same kind of
+         * reason: `StoreFinanceController::addBalanceApi()` and `::deductBalanceApi()` credit and
+         * debit a merchant's wallet on `api/admin` routes the shipped Flutter app reaches, and
+         * `CustomAuth` logs a `User`'s Sanctum token into the `web` guard — so an operator's API
+         * request is found by the same `auth('web')` read.
+         *
+         * AFTER `RequiresTwoPersonApproval`, and the order is not arbitrary. That middleware asks
+         * "did a second person agree to this effect"; this one asks "may this person ask at all".
+         * A principal with no right to the screen should be refused for that reason rather than
+         * told an approval is pending for an action they cannot take — but the opposite order is
+         * not a hole either, because the approval mechanism produces no effect at request time. An
+         * appended group member runs in registration order on the way in, and a case asserts this
+         * line's position rather than trusting it.
+         */
+        $middleware->appendToGroup('web', \App\Http\Middleware\OperatorCapabilityGate::class);
+        $middleware->appendToGroup('api', \App\Http\Middleware\OperatorCapabilityGate::class);
+        /*
          * `GAP-962` (`F-7`). THE ONLY WRITER OF THE REFERRAL COMMISSION RULE ASKED NO PERMISSION.
          *
          * `ProductAffiliateController::store()` is the sole write to `affiliate_settings` and
