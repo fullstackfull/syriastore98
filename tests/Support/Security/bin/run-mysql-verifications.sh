@@ -1788,6 +1788,19 @@ run_one verify-plan-order-txn-id-strict-mode-on-mysql \
   "FRESH_MYSQL_DATABASE=txn_id_strict_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" \
   "FRESH_MYSQL_PASSWORD=${PASS}"
 
+# GAP-446 residual / GAP-448. EIGHT SIMULTANEOUS BUYERS OF A COUPON CAPPED AT ONE, in seven
+# disciplines, five of them wrong and all five kept as controls -- including the two a careful
+# reader arrives at ON PURPOSE: a parent-row lock followed by a plain count (7-8 grants of 1,
+# because an earlier consistent read pins the snapshot) and a gap-locking count with no parent lock
+# (the right figure while losing seven of eight requests to a deadlock). `lockForUpdate()` compiles
+# to NOTHING on SQLite, so no test in this repository can tell any of them apart. This harness is
+# also what found GAP-448: its real-method leg kept deadlocking like the unprotected shape because a
+# `Cachable` model's lock is served from the cache and never sent.
+run_one verify-plan-coupon-redemption-cap-on-mysql \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=plan_coupon_cap_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" \
+  "FRESH_MYSQL_PASSWORD=${PASS}"
+
 
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"

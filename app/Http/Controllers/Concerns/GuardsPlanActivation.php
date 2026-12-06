@@ -8,6 +8,7 @@ use App\Models\PlanOrder;
 use App\Models\PlanUserCoupon;
 use App\Support\Saas\PaidPeriod;
 use App\Support\Saas\SubscriptionLifecycle;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -338,6 +339,52 @@ trait GuardsPlanActivation
      * `P04-P2-02` rather than fixed in three of twenty-eight handlers, and it is the same unlocked
      * count `CouponRedemptionGuard` restates on the storefront side.
      *
+     * **THE COUNT THIS METHOD'S OWN DECISIONS REST ON IS NOW TAKEN UNDER A LOCK, AND THE DEFECT
+     * THAT FIXES IS THE OPPOSITE OF THE OBVIOUS ONE — MEASURED, 2026-12-06, on MariaDB 10.11.14 by
+     * `verify-plan-coupon-redemption-cap-on-mysql.php`, eight simultaneous processes against a
+     * coupon capped at 1.** The rows were never the problem: a paid capture is always recorded, so
+     * eight redemptions write eight rows by design. What the unlocked count lost was the only
+     * STATEMENT that an over-redemption happened. Every concurrent writer read `alreadyUsed = 0`,
+     * so `0 >= 1` was false for all eight and **the warning above fired ZERO times on exactly the
+     * concurrency that produces the defect** — the audit line went missing in precisely the case it
+     * exists for. With the count taken by a locking read in the same transaction as the insert, the
+     * measurement is **7 warnings for 8 redemptions of a cap of 1**, which is the truth.
+     *
+     * **BOTH LOCKS, IN THIS ORDER, AND THE REASON IS MEASURED RATHER THAN RECEIVED.** `CLAUDE.md` §1
+     * records that a parent-row lock followed by a plain `COUNT(*)` is *worse than no lock*, and
+     * says *"the lock goes on the COUNTS the decision rests on"*. Raced on MariaDB 10.11.14, eight
+     * processes, three passes each, the picture is sharper than either half of that:
+     *
+     *   * parent lock, then a **plain** count — **7 to 8 grants of a cap of 1**, but ONLY when
+     *     something was read earlier in the same transaction. That earlier consistent read is what
+     *     pins the snapshot; with the lock as the transaction's FIRST statement the same shape
+     *     grants exactly 1. So the hazard is not "lock the parent": it is **a plain count behind a
+     *     pinned snapshot**, and that is the distinction to carry away;
+     *   * a **locking** count with no parent lock — the right figure (1 of 8) and
+     *     **INTERMITTENTLY DEADLOCKED**: one pass lost SEVEN of eight children to
+     *     `SQLSTATE[40001] 1213 Deadlock found`, because a gap-locking count and a concurrent
+     *     insert-intention in that gap conflict. Correct arithmetic, three quarters of the
+     *     requests dead;
+     *   * parent lock FIRST, then a locking count, then the insert — **1 of 8, all eight children
+     *     through, every one of them seeing a different count (0,1,2,…,7), on every pass.**
+     *
+     * The third is what this method does. The parent lock serialises entry, so the gap-lock
+     * deadlock cannot form; the locking count reads the latest committed version, so a future caller
+     * that reads something before this transaction cannot resurrect the pinned-snapshot defect. Each
+     * of the three is a permanent control in
+     * `tests/Support/Security/bin/verify-plan-coupon-redemption-cap-on-mysql.php`, including the
+     * two that are wrong — the harness's value is that it tells them apart.
+     * `plan_user_coupons.coupon_id` carries a foreign key, so InnoDB has an index there and the
+     * locking count is bounded to one coupon's rows rather than examining the whole table (the
+     * unindexed-join hazard `CLAUDE.md` also records).
+     *
+     * **AND IT FAILS OPEN, DELIBERATELY.** If the transaction cannot be taken — a lock wait
+     * timeout, a deadlock, an engine that does not support it — the row is still written without
+     * the lock and the reason is logged. The alternative is an exception reaching each handler's
+     * own `catch`, which would mean money moved and no redemption recorded: strictly worse than an
+     * imprecise audit. `lockForUpdate()` compiles to nothing on SQLite, which is single-writer, so
+     * no Feature test in this repository can distinguish any of this; the harness is the instrument.
+     *
      * @param  \App\Models\PlanCoupon|null  $coupon  the resolved PLAN coupon, or null for no coupon
      * @param  \App\Models\User|null  $user  the purchasing merchant
      * @param  string  $planOrderReference  the `plan_orders.order_id` this redemption paid for
@@ -353,13 +400,67 @@ trait GuardsPlanActivation
         }
 
         $limit = (int) $coupon->limit;
-        $alreadyUsed = (int) $coupon->used_coupon();
+        $alreadyUsed = null;
 
-        PlanUserCoupon::create([
-            'user_id' => $user->id,
-            'coupon_id' => $coupon->id,
-            'order' => $planOrderReference,
-        ]);
+        try {
+            /*
+             * ONE TRANSACTION: the locking count, then the insert. The insert has to be INSIDE it,
+             * because a lock with nothing written releases at commit having changed nothing a
+             * concurrent reader can see — that is the fourth shape the harness keeps as a control,
+             * and it overshoots exactly like no lock at all.
+             */
+            DB::transaction(function () use ($coupon, $user, $planOrderReference, &$alreadyUsed): void {
+                /*
+                 * FIRST STATEMENT, AND IT HAS TO BE: this serialises entry so the gap-locking
+                 * count below cannot deadlock against a sibling's insert, and being first it
+                 * leaves no pinned snapshot behind it. Measured: without it, one pass in three
+                 * lost seven of eight requests to a deadlock.
+                 *
+                 * `disableCache()` ON BOTH READS, AND IT IS THE LOCK ITSELF THAT DEPENDS ON IT --
+                 * `GAP-448`, measured 2026-12-06. `PlanCoupon` and `PlanUserCoupon` are both
+                 * `Cachable`, and the caching package's cache key DOES NOT INCLUDE THE LOCK
+                 * CLAUSE: with the row already in the model cache -- which it always is here,
+                 * because the caller resolved this very coupon to pass it in --
+                 * `PlanCoupon::query()->whereKey($id)->lockForUpdate()->first()` emits **NO SQL AT
+                 * ALL** and the lock is simply never taken. Measured by `DB::listen`: cold cache
+                 * -> `select * from plan_coupons where id = ? limit 1 for update`; warm cache ->
+                 * nothing. The guard disappears in exactly the configuration the product runs in,
+                 * and it disappears SILENTLY: the code reads as locked. It was found because the
+                 * harness's real-method leg kept deadlocking like the unprotected shape while the
+                 * identical raw-builder shape never did.
+                 */
+                PlanCoupon::disableCache()->whereKey($coupon->id)->lockForUpdate()->first();
+
+                $alreadyUsed = (int) PlanUserCoupon::disableCache()
+                    ->where('coupon_id', $coupon->id)
+                    ->lockForUpdate()
+                    ->count();
+
+                PlanUserCoupon::create([
+                    'user_id' => $user->id,
+                    'coupon_id' => $coupon->id,
+                    'order' => $planOrderReference,
+                ]);
+            });
+        } catch (\Throwable $theLockCouldNotBeTaken) {
+            /* FAIL OPEN ON THE AUDIT, NEVER ON THE RECORD. See the docblock: an exception here
+               would reach the handler's own `catch` and leave a captured payment with no
+               redemption row. */
+            Log::warning('A plan coupon redemption was recorded without its serialising lock', [
+                'coupon_id' => $coupon->id,
+                'user_id' => $user->id,
+                'plan_order_reference' => $planOrderReference,
+                'reason' => $theLockCouldNotBeTaken->getMessage(),
+            ]);
+
+            $alreadyUsed = (int) $coupon->used_coupon();
+
+            PlanUserCoupon::create([
+                'user_id' => $user->id,
+                'coupon_id' => $coupon->id,
+                'order' => $planOrderReference,
+            ]);
+        }
 
         if ($alreadyUsed >= $limit) {
             /* The initiator's pre-charge check should have refused this. It is recorded because the

@@ -115,7 +115,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 420 lines
+### `warning` — 421 lines
 > **[2026-12-06] 416 -> 417. ONE LINE, FROM THE GATEWAY-SETTINGS SLICE (`P04-P5-02`), AND IT IS
 > THE AUDIT TRAIL THE DEFECT DID NOT HAVE.** `Api\DashboardController::StripePayment()` wrote each
 > credential as `!empty($request->stripe_secret) ? $request->stripe_secret : ''`, so a save that
@@ -382,6 +382,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation refused: this provider reference has already activated a plan. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation refused: provider is disabled pending verification. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation not re-run: the period this payment bought has already ended. |
+| `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | A plan coupon redemption was recorded without its serialising lock |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | A plan coupon was redeemed beyond its limit |
 | `app/Support/Delivery/DeliverySyriaEndpoint.php` | Delivery Syria parcel request is going to the hardcoded tunnel |
 
@@ -409,6 +410,18 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 > statement that a plan coupon paid for more purchases than it was issued for, and it names the
 > coupon, the limit, the count before the redemption and the purchasing merchant. It fires on no
 > ordinary redemption; a run of them is an over-redemption and a figure to reconcile, not noise.
+
+> **[2026-12-06] 420 -> 421. THE SECOND LINE IN THAT RECORDER, AND IT EXISTS BECAUSE THE FIX FAILS
+> OPEN ON PURPOSE.** The count the deactivation and the over-redemption line rest on is now taken
+> under a lock, in one transaction with the insert (`GAP-446` residual, measured on MariaDB by
+> `verify-plan-coupon-redemption-cap-on-mysql.php`: 1 grant of a cap of 1 from eight simultaneous
+> processes, against 8 unguarded). If that transaction cannot be taken — a lock wait timeout, a
+> deadlock, an engine without row locks — the redemption is STILL recorded, without the lock, and
+> this line says so. The alternative is an exception reaching each handler's own `catch`, which
+> would mean money moved and no redemption recorded: strictly worse than an imprecise audit.
+> DESTINATION: the operator's log. READER: whoever reconciles plan-coupon redemptions — a run of
+> these means the figures in the line above are approximate for those rows, which is exactly what a
+> reconciler needs to know and cannot otherwise tell.
 | `app/Http/Controllers/Concerns/RefusesDeferredGateway.php` | Paid plan checkout refused before any charge: this gateway is deferred from Phase 02. |
 | `app/Http/Controllers/Concerns/RefusesDeferredGateway.php` | Paid plan activation refused: this gateway is deferred from Phase 02 and its payment evidence cannot be verified. |
 | `app/Http/Controllers/Concerns/ResolvesPendingPartialPayment.php` | Pending partial payment lookup failed; the payment is refused. |

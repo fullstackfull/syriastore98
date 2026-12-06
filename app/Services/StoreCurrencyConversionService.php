@@ -101,10 +101,19 @@ class StoreCurrencyConversionService
             return;
         }
 
+        /*
+         * GAP-448: every `lockForUpdate()` below reads through `disableCache()`, and without it
+         * three of these four locks were NOT TAKEN. Measured 2026-12-06: the model-caching
+         * package's cache key does not include the lock clause, so on a warm cache a
+         * `lockForUpdate()` on a `Cachable` model emits no SQL at all -- and this method rewrites
+         * every price in a store, so an unlocked read here is a concurrent write away from
+         * converting a price twice or not at all. `StoreWallet` is NOT `Cachable`, which is why
+         * the wallet lock was always real; `Product`, `ProductVariant` and `Order` are.
+         */
         DB::transaction(function () use ($storeId, $fromCurrency, $toCurrency) {
             
             // 1. Products
-            $products = Product::where('store_id', $storeId)->lockForUpdate()->get();
+            $products = Product::disableCache()->where('store_id', $storeId)->lockForUpdate()->get();
             foreach ($products as $product) {
                 $product->price = $this->convertAmount((float) $product->price, $fromCurrency, $toCurrency, $storeId);
                 $product->sale_price = $this->convertAmount((float) $product->sale_price, $fromCurrency, $toCurrency, $storeId);
@@ -113,7 +122,7 @@ class StoreCurrencyConversionService
             }
 
             // 2. Product Variants
-            $variants = ProductVariant::where('store_id', $storeId)->lockForUpdate()->get();
+            $variants = ProductVariant::disableCache()->where('store_id', $storeId)->lockForUpdate()->get();
             foreach ($variants as $variant) {
                 $variant->price = $this->convertAmount((float) $variant->price, $fromCurrency, $toCurrency, $storeId);
                 if (!is_null($variant->variation_price)) {
@@ -135,7 +144,8 @@ class StoreCurrencyConversionService
             }
 
             // 4. Orders (الطلبات المعلقة)
-            $orders = Order::where('store_id', $storeId)
+            $orders = Order::disableCache()
+                ->where('store_id', $storeId)
                 ->where('payment_type', 'cod')
                 ->where('delivered_status', 0)
                 ->lockForUpdate()
