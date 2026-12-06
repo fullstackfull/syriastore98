@@ -45,13 +45,13 @@ use PHPUnit\Framework\Attributes\Test;
  * written out so the arithmetic is checkable from the file rather than trusted:
  *
  *     LynomiaChat super-admin group   15
- *     platform/* operator screens     40   (the file said "three", then 9, then 11/12/14/17/23/29/34/35)
+ *     platform/* operator screens     39   (the file said "three", then 9, then 11/12/14/17/23/29/34/35/40)
  *     plan-coupon                      7
  *     plan.order.refund, plan.disable,
  *       order.approve, order.reject    4
  *     zid/{storeId}/*                  2
  *                                     --
- *                                     68
+ *                                     67
  *
  * A SEVENTH, `IAM-001`, added the operator-staff and capability-delegation screen -- five routes,
  * four of them writers -- taking it to 68, again measured by running this test. It is the first
@@ -72,7 +72,7 @@ use PHPUnit\Framework\Attributes\Test;
  * `DocumentationEditorialAccessOnly`, so that `I19`'s delegated reviewer is not refused before any
  * handler runs. That is the first subtraction this figure has ever recorded. Nothing behaved wrongly at 14; a reader's threat model was
  * understated by 43 routes, which is why
- * `test_premise_the_measured_blast_radius_is_still_68`
+ * `test_premise_the_measured_blast_radius_is_unchanged`
  * asserts the partition instead of leaving the number in prose where it went stale once already.
  *
  * AND THE RATCHET DID ITS JOB AGAIN: the `CTRL` change did not have to remember this file. It
@@ -156,6 +156,22 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
         //   +1  `platform/documentation/delegate`, which is deliberately NARROWER than the screen
         //       it sits on: a delegate must not be able to delegate onward.
         //
+        // 2026-12-06, `J31`: 40 -> 39, THE SECOND TIME ROUTES LEFT THIS GATE and the first time a
+        // movement was NET NEGATIVE. Three movements again, so the net -1 is written out:
+        //   -3  `platform/verification` queue and both decision writers LEFT for
+        //       `KycReviewerOnly`. `J31`'s ruling puts the approver set at the operator PLUS a
+        //       delegated reviewer, and `PlatformOperatorOnly` abort(403)s every non-operator
+        //       before any handler runs -- so the delegate would have been refused before the
+        //       handler's own gate was reached, and the whole approver limb would have been dead
+        //       code every HTTP test agreed with. The identical shape as `I19`'s two routes below,
+        //       deliberately: `KycReviewerOnly`'s operator limb is this gate's own, through the
+        //       same `UserPolicy::isOperator()` call behind the same `instanceof User` clause in
+        //       the same order, and the only principal it adds holds `Review Store Verification`
+        //       AND an unrevoked `kyc_reviewers` row only an operator can write.
+        //   +2  `platform/verification/reviewers` and its revoke writer, which are deliberately
+        //       NARROWER than the screen they sit on: a delegate must not delegate onward, or the
+        //       operator's revocation stops being reliable.
+        //
         // 2026-12-06, `IAM-001`: 35 -> 40. `platform/staff` index plus four writers — the operator
         // staff and capability-delegation screen `PHASE-06-IAM-FAMILY.md` §3 names as this
         // requirement's missing mechanism, and the provisioning path `IAM-003` §5.2 was waiting on
@@ -163,7 +179,7 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
         // `IAM-001`"). They are on this gate for the reason every neighbour is, and the handlers
         // carry a THIRD refusal of their own: a SCOPED operator is refused here as well as a
         // non-operator, because one request on this screen is permanent self-escalation.
-        'platform/' => 40,
+        'platform/' => 39,
         'plan-coupon' => 7,
         'plan/order actions' => 4,
         'zid/' => 2,
@@ -208,11 +224,23 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
     /**
      * THE FIGURE THIS FILE AND THE MIDDLEWARE BOTH GOT WRONG, now asserted instead of stated.
      *
-     * Both said 14, then 37, then 39/40/43 on four separate branches, then 57, then 62, then 63. IT IS 68,
-     * measured by
+     * Both said 14, then 37, then 39/40/43 on four separate branches, then 57, then 62, 63 and 68.
+     * IT IS 67, measured by
      * running this test against the booted route table -- and this sentence said "It is 39" while
-     * the assertion below said 51, which is the drift a figure in prose always has and the reason
-     * the number is in the method's NAME as well. A count living only in prose is exactly what
+     * the assertion below said 51, which is the drift a figure in prose always has.
+     *
+     * **THE FIGURE WAS IN THIS METHOD'S NAME UNTIL 2026-12-06, AND THAT WAS THE SAME MISTAKE ONE
+     * LEVEL UP.** The name read `..._is_still_68`, which made the method's own identifier a
+     * duplicated figure -- and because nine files cite this method BY NAME (`CitedMethodsExistTest`
+     * enforces that they resolve), the next legitimate movement of the gate had exactly two
+     * outcomes available: leave a name that states a number the assertion contradicts, or rename
+     * and re-point nine citations. `J31` hit it and took the rename, once, so the key cannot rot
+     * again: the name now states the CLAIM (*the blast radius is unchanged*) and the number lives
+     * only in `GROUP_SIZES`, which is asserted. This is CLAUDE.md's own *cite a method, never a
+     * line* rule applied to the method name itself -- a key carrying a figure is a figure nothing
+     * checks.
+     *
+     * A count living only in prose is exactly what
      * went stale here, so the
      * partition is measured against the booted route table in both directions: a group that grows
      * fails, and a group that shrinks fails too. When it does fail, update BOTH this const and the
@@ -254,7 +282,7 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
      * the platform's operational history and is recorded in the middleware's own docblock.
      */
     #[Test]
-    public function test_premise_the_measured_blast_radius_is_still_68(): void
+    public function test_premise_the_measured_blast_radius_is_unchanged(): void
     {
         $measured = $this->measuredGroups();
 
@@ -270,9 +298,9 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
         );
 
         $this->assertSame(
-            68,
+            67,
             array_sum($measured),
-            'the group counts no longer sum to the 68 this file documents.'
+            'the group counts no longer sum to the 67 this file documents.'
         );
     }
 

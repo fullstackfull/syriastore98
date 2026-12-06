@@ -1,10 +1,22 @@
 {{--
     GAP-194 / KYC-002 — THE PLATFORM OPERATOR'S REVIEW QUEUE.
 
-    OPERATOR ONLY, AT THE ROUTE AND AGAIN IN THE HANDLER. A merchant must never approve their own
-    identity papers; that is a safety invariant, not a product preference, and it is the reason this
-    screen is not reachable with a permission name — a merchant creates their own roles, so a
-    permission is substantially self-assignable while `users.type` is not.
+    THE OPERATOR AND A DELEGATED REVIEWER, AT THE ROUTE AND AGAIN IN EVERY HANDLER. A merchant must
+    never approve their own identity papers; that is a safety invariant, not a product preference,
+    and it is the reason this screen is not reachable with a permission name ALONE — a merchant
+    creates their own roles, so a permission is substantially self-assignable while `users.type` is
+    not, and an unrevoked `kyc_reviewers` row is not either.
+
+    `J31`'s APPROVER SET, AND WHAT EACH HALF OF THIS SCREEN IS FOR. A delegate holding
+    `Review Store Verification` AND a live row gets THE WORK: the queue, scoped to the authorities
+    their rows name. The operator gets the work AND THE PICTURE — the platform-wide roster and the
+    delegation section below it. So `$roster`, `$reviewers` and `$isOperator` are **null or false
+    for a delegate rather than empty**, and every block that reads them branches on that: an empty
+    roster and "this is not yours to see" render the same zero rows, and a reviewer reading "no
+    verification has lapsed" on a platform where eleven have would be a screen that misreports a
+    control. This paragraph replaced one reading "OPERATOR ONLY", which was true until the approver
+    limb shipped; a stated invariant that has been widened and still says it is narrow sends the
+    next reader to build on a premise the code no longer holds.
 
     ONE ROW PER (STORE, AUTHORITY), NEVER ONE PER STORE. KYC-003 asks that the three kinds of
     verification stay separate, so a queue that showed "store X: verify" with one button would be
@@ -52,7 +64,7 @@
     </div>
 </div>
 
-@if ($roster['sweep_is_behind'] > 0 || $roster['lapsing']->isNotEmpty())
+@if ($roster !== null && ($roster['sweep_is_behind'] > 0 || $roster['lapsing']->isNotEmpty()))
     <div class="row mb-4">
         <div class="col-12">
             <x-ss.attention :title="__('Verification needs attention')" severity="warning">
@@ -177,6 +189,11 @@
         </div>
     @endforeach
 @endif
+{{-- THE PLATFORM-WIDE PICTURE IS THE OPERATOR'S. `$roster` is null for a delegate, and every
+     read below it is inside this one guard rather than guarded individually -- twelve separate
+     `@if`s would each be a chance to miss one, and a missed one is not a wrong figure but a fatal
+     "Trying to access array offset on null" on the reviewer's only screen. --}}
+@if ($roster !== null)
 <section class="row mb-4" id="kyc-roster" aria-labelledby="kyc-roster-title">
     <div class="col-12">
         <h2 class="h5 mb-3" id="kyc-roster-title">{{ __('Verification across the platform') }}</h2>
@@ -280,4 +297,145 @@
         </section>
     @endif
 @endforeach
+@endif
+
+{{-- =========================================================================================
+     `J31`'s APPROVER SET, AS A SURFACE RATHER THAN A TABLE. OPERATOR ONLY.
+
+     THE CONJUNCTION IS SHOWN, NOT JUST THE ROW. A delegation grants nothing until the person also
+     holds the reviewer permission, so each row says whether they currently do. Showing only the
+     row would make a half-made delegation look complete, and the operator would conclude the
+     feature is broken rather than that one half is missing.
+
+     ENDED DELEGATIONS STAY ON THE SCREEN, below the live ones. They are the only account of who
+     could read a merchant's identity papers and when, and a history that deletes its own entries
+     is not one.
+
+     NO USER DROPDOWN, DELIBERATELY: see `KycVerificationController::delegateReviewer()`. The only
+     honest population of a `<select>` here is every user on the platform, which would make this
+     screen an enumeration of every tenant's staff.
+     ========================================================================================= --}}
+@if ($isOperator)
+    <section class="row mb-4" id="kyc-reviewers" aria-labelledby="kyc-reviewers-title">
+        <div class="col-12">
+            <x-ss.card :title="__('Who may review verifications')">
+                <p class="ss-muted">
+                    {{ __('You may review every kind of verification. You can also let somebody else review one kind, or all three.') }}
+                </p>
+                <p class="ss-muted">
+                    {{ __('Two things are needed together: the reviewer permission on their role, and a delegation here. Neither one alone grants anything, and you can end a delegation at any time.') }}
+                </p>
+                <p class="ss-muted">
+                    {{ __('Nobody may review a verification belonging to a store they own, whatever they have been given here.') }}
+                </p>
+
+                <form method="POST" action="{{ route('kyc.reviewers.delegate') }}" data-ss-kyc-delegate-form>
+                    @csrf
+
+                    <div class="row">
+                        <div class="col-md-5 mb-3">
+                            <label class="form-label" for="kyc-reviewer-email">{{ __('Their email address') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                            <input class="form-control" type="email" id="kyc-reviewer-email" name="email" required
+                                   maxlength="255" autocomplete="off"
+                                   aria-describedby="kyc-reviewer-email-help">
+                            <p class="ss-muted" id="kyc-reviewer-email-help">
+                                {{ __('The address they sign in with. They must already have an account on this platform.') }}
+                            </p>
+                        </div>
+
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label" for="kyc-reviewer-authority">{{ __('What they may review') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                            <select class="form-control" id="kyc-reviewer-authority" name="authority" required>
+                                <option value="{{ \App\Services\Kyc\KycReviewers::AUTHORITY_ANY }}">{{ __('Every kind of verification') }}</option>
+                                @foreach ($authorities as $authorityOption)
+                                    <option value="{{ $authorityOption }}">{{ $authorityLabels[$authorityOption] ?? $authorityOption }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div class="col-md-3 mb-3">
+                            <label class="form-label" for="kyc-reviewer-note">{{ __('Note') }}</label>
+                            <input class="form-control" type="text" id="kyc-reviewer-note" name="note" maxlength="255">
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary">{{ __('Delegate review') }}</button>
+                </form>
+
+                @if ($reviewers === [])
+                    <x-ss.empty
+                        :title="__('Nobody else reviews verifications')"
+                        :body="__('You are the only reviewer. Everything a merchant submits waits for you.')" />
+                @else
+                    <div class="ss-table-wrap">
+                        <table class="ss-table" data-ss-kyc-reviewers>
+                            <caption class="ss-visually-hidden">
+                                {{ __('Everybody who has been delegated review of a verification, live delegations first, then the ones that have ended.') }}
+                            </caption>
+                            <thead>
+                                <tr>
+                                    <th scope="col">{{ __('Reviewer') }}</th>
+                                    <th scope="col">{{ __('What they may review') }}</th>
+                                    <th scope="col">{{ __('State') }}</th>
+                                    <th scope="col">{{ __('Delegated by') }}</th>
+                                    <th scope="col">{{ __('Action') }}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach ($reviewers as $delegation)
+                                    <tr data-ss-kyc-reviewer-row="{{ $delegation->id }}">
+                                        <th scope="row">
+                                            {{ $delegation->reviewer_name ?? __('User :id', ['id' => $delegation->reviewer_id]) }}
+                                            @if ($delegation->note !== null)
+                                                <span class="ss-muted d-block">{{ $delegation->note }}</span>
+                                            @endif
+                                        </th>
+                                        <td>{{ \App\Services\Kyc\KycReviewers::authorityLabel($delegation->authority) }}</td>
+                                        <td>
+                                            @if ($delegation->revoked_at !== null)
+                                                <x-ss.status-badge tone="neutral" :label="__('Ended')" />
+                                                <span class="ss-muted d-block">
+                                                    {{ __('Ended :when by :who', [
+                                                        'when' => $delegation->revoked_at->toDateString(),
+                                                        'who' => $delegation->revoked_by_name ?? __('the platform'),
+                                                    ]) }}
+                                                </span>
+                                            @elseif ($delegation->holds_permission)
+                                                <x-ss.status-badge tone="success" :label="__('Reviewing')" />
+                                            @else
+                                                {{-- NOT "ended", and not "reviewing" either. The row is live and grants
+                                                     nothing, because the permission half is missing. Saying so is the
+                                                     whole reason this column reads the user and not just the table. --}}
+                                                <x-ss.status-badge tone="warning" :label="__('Waiting for the permission')" />
+                                                <span class="ss-muted d-block">
+                                                    {{ __('This delegation grants nothing until their role carries the reviewer permission.') }}
+                                                </span>
+                                            @endif
+                                        </td>
+                                        <td>
+                                            {{ $delegation->granted_by_name ?? __('the platform') }}
+                                            @if ($delegation->granted_at !== null)
+                                                <span class="ss-muted d-block">{{ $delegation->granted_at->toDateString() }}</span>
+                                            @endif
+                                        </td>
+                                        <td>
+                                            @if ($delegation->revoked_at === null)
+                                                <form method="POST" action="{{ route('kyc.reviewers.revoke', $delegation->id) }}">
+                                                    @csrf
+                                                    <button type="submit" class="btn btn-secondary">{{ __('End this delegation') }}</button>
+                                                </form>
+                                            @else
+                                                <span class="ss-muted">{{ __('Nothing to do') }}</span>
+                                            @endif
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @endif
+            </x-ss.card>
+        </div>
+    </section>
+@endif
 @endsection

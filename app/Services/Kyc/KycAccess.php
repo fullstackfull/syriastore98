@@ -113,17 +113,112 @@ final class KycAccess
     }
 
     /**
-     * May this principal APPROVE or REJECT? The platform operator only. See the class docblock.
+     * May this principal review AT ALL — for this authority, or for any?
+     *
+     * `J31`'s APPROVER LIMB WIDENED THIS, AND THE WIDENING IS THE DELEGATION AND NOTHING ELSE. It
+     * read `UserPolicy::isOperator($user)` and nothing more, which is a defensible place to start
+     * and an impossible place to stay: one person cannot be a platform's whole compliance function,
+     * and what happens instead is the operator's credentials being shared, which is worse than a
+     * delegation nobody can audit. {@see \App\Services\Kyc\KycReviewers} carries the decision and
+     * the security argument — a merchant mints their own roles, so the permission alone is
+     * self-assignable and the row alone grants nothing.
+     *
+     * THIS ANSWERS "MAY THEY REVIEW", NOT "MAY THEY REVIEW THIS". Use {@see permitsReviewOf()} for a
+     * decision about a particular record: it adds the conflict-of-interest refusal, and the two
+     * being different methods is what keeps that from being one mistake away — the same reason
+     * `permitsOwnDocuments()` and this method are separate.
      */
-    public static function permitsReview(mixed $user): bool
+    public static function permitsReview(mixed $user, ?string $authority = null): bool
     {
-        return $user instanceof User && UserPolicy::isOperator($user);
+        if (! $user instanceof User) {
+            return false;
+        }
+
+        if (UserPolicy::isOperator($user)) {
+            return true;
+        }
+
+        return KycReviewers::isDelegate($user, $authority);
     }
 
-    /** May this principal see the cross-store review queue? The platform operator only. */
+    /**
+     * May this principal decide THIS record — the authority AND the conflict of interest?
+     *
+     * **A DELEGATE MAY NOT DECIDE A RECORD OF THEIR OWN TENANT, and this clause is the one the
+     * documentation-reviewer pattern did not need.** An unreleased article belongs to the platform,
+     * so a reviewer reading one has no conflict to have. A verification belongs to a STORE, and a
+     * delegate who also runs a store could otherwise APPROVE THEIR OWN — self-verification, which
+     * is the single thing this entire feature exists to prevent.
+     *
+     * IT IS CHECKED HERE AND NOT AT DELEGATION TIME, deliberately: the operator cannot know which
+     * stores a person will come to own later, so a check when the row is written would be a snapshot
+     * of a fact that moves. Checked at the decision, it cannot go stale.
+     *
+     * THE OPERATOR IS EXEMPT BECAUSE THEY OWN NO STORE — `merchantTenantRoot()` answers null for a
+     * principal rooted at the platform, which is the helper's whole purpose (a bare `created_by =
+     * creatorId()` would select the OPERATOR's stores for the operator). If a platform operator ever
+     * did own a merchant store, the honest fix is a policy decision about that, not a silent refusal
+     * here that would also stop them reviewing every other merchant.
+     *
+     * @param  int  $storeId  the record's own `store_id`, never request input
+     */
+    public static function permitsReviewOf(mixed $user, int $storeId, ?string $authority = null): bool
+    {
+        if (! self::permitsReview($user, $authority)) {
+            return false;
+        }
+
+        /** @var User $user */
+        if (UserPolicy::isOperator($user)) {
+            return true;
+        }
+
+        $root = UserPolicy::merchantTenantRoot($user);
+
+        if ($root === null) {
+            return true;        // platform-side reviewer: no tenant, so no conflict
+        }
+
+        return ! Store::query()
+            ->where('id', $storeId)
+            ->where('created_by', $root)
+            ->exists();
+    }
+
+    /**
+     * May this principal see the cross-store review queue?
+     *
+     * The operator, or any delegate. A delegate sees only the authorities they hold — the FILTER is
+     * `reviewableAuthorities()` and the handler applies it, because `KYC-003`'s separation would be
+     * worth nothing if a `store_syria` delegate could read payment-provider documents on the way
+     * past.
+     */
     public static function permitsAnyStore(mixed $user): bool
     {
         return self::permitsReview($user);
+    }
+
+    /**
+     * The authorities this principal may review, for a `whereIn` on the queue.
+     *
+     * ALL THREE FOR THE OPERATOR, the delegation's own set for a delegate, and EMPTY for anybody
+     * else — which a caller must treat as "show nothing" rather than "no filter". The empty case is
+     * unreachable through the queue door (`permitsAnyStore()` refuses first) and is still the
+     * honest return value, because the alternative is a method whose empty answer means "everything".
+     *
+     * @return list<string>
+     */
+    public static function reviewableAuthorities(mixed $user): array
+    {
+        if (! $user instanceof User) {
+            return [];
+        }
+
+        if (UserPolicy::isOperator($user)) {
+            return KycAuthority::ALL;
+        }
+
+        return KycReviewers::authoritiesFor($user);
     }
 
     /**

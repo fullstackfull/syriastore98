@@ -186,6 +186,20 @@ class BuilderRawQueryVisibilityTest extends TestCase
         $census = $this->census();
 
         $this->assertSame(
+            /* 429 -> 435 in app/ on 2026-12-06 [`J31`'s approver limb, lane I]: six `DB::table()`
+               statements in the new {@see \App\Services\Kyc\KycReviewers}. The attribution, and
+               why `kyc_reviewers` has no `store_id` column to name, are recorded against
+               `RawQueryTenancyInventoryTest`'s own per-directory assertion rather than restated
+               here -- this file's premise exists to agree with that census, and a second copy of
+               the reasoning is a second thing to go stale.
+               RELEVANT TO THIS FILE'S OWN SUBJECT: not one of the six is builder-raw. They are
+               `where`/`whereNull`/`pluck`/`first`/`update`/`insertGetId` with bound parameters, and
+               the file contains no `DB::raw`, `selectRaw`, `whereRaw`, `havingRaw` or `orderByRaw`
+               anywhere -- deliberately: `all()` wants live rows first and takes `orderBy('revoked_at')`
+               ascending (NULLs first on both engines this project runs) rather than the obvious
+               `orderByRaw('revoked_at is null desc')`, which would have bought nothing and added a
+               builder-raw site to two censuses for a sort order. So the invisible-site count below
+               does not move and no new dynamic fragment needs declaring. */
             /* 427 -> 429 in app/ on 2026-12-06 [`SUPPORT-001`, lane I, same day as the entry
                below]: TWO `DB::table()` statements in
                {@see \App\Services\SupportTicketAssignments::handOver()} -- the confined ticket's
@@ -482,7 +496,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                `ApprovalEligibility` conjunctive `whereRaw` that moves the three figures below by one
                each. `D-29` adds none: `App\Services\Kyc\KycWithdrawalRestriction` holds no `DB::`
                entry point and no raw fragment at all -- measured, not assumed. */
-            ['app' => 429, 'packages' => 45],
+            ['app' => 435, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

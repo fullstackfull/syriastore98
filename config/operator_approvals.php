@@ -387,12 +387,43 @@ return [
             'App\\Http\\Controllers\\FlashSaleController@updateStatus' =>
                 'This handler REFUSES the operator outright, so there is no operator action here to '
                 . 'govern.',
-            'App\\Http\\Controllers\\KycVerificationController@decideDocument' =>
-                'A verification decision destroys nothing and the merchant can resubmit; the KYC '
-                . 'family\'s own control is that nobody decides their own.',
-            'App\\Http\\Controllers\\KycVerificationController@decideRecord' => 'As @decideDocument.',
-            'App\\Http\\Controllers\\KycVerificationController@queue' =>
-                'Reads only: the verification queue.',
+            /*
+             * `J31`, 2026-12-06. `@queue`, `@decideDocument` AND `@decideRecord` LEFT THIS MAP, AND
+             * IT IS A REMOVAL RATHER THAN A RECLASSIFICATION -- `I10`/`I19`'s precedent above,
+             * followed deliberately rather than reinvented.
+             *
+             * Their three routes swapped `PlatformOperatorOnly` for `KycReviewerOnly` so that a
+             * delegated reviewer -- the approver half of `J31`, which an `abort()`ing operator gate
+             * would have made dead code every HTTP test agreed with -- can reach the handler at
+             * all. They are therefore no longer on the surface this map classifies, and the
+             * census's `$stale` limb is what says so.
+             *
+             * THEY ARE STILL OPERATOR-REACHABLE, which is the one thing a reader must not conclude
+             * from the removal: the operator passes `KycReviewerOnly` through its operator limb,
+             * which is `PlatformOperatorOnly`'s own `UserPolicy::isOperator()` call behind the same
+             * `instanceof User` check in the same order. What changed is the SURFACE THIS CENSUS
+             * MEASURES, not who may act. The two decision writers' own refusals are driven by
+             * `KycDoorsTest` and by `KycReviewerDelegationTest`, which asserts the middleware swap
+             * in both directions and drives each half of the delegation conjunction alone.
+             */
+            'App\\Http\\Controllers\\KycVerificationController@delegateReviewer' =>
+                'Appoints a reviewer of other tenants\' identity papers, which `J31` put in the '
+                . 'operator\'s hands alone (a delegate must not delegate onward, or revoking one '
+                . 'row leaves a row it created standing). Against the two criteria `plan.disable` '
+                . 'and `plan.delete` were chosen on it is neither: it withdraws no product any '
+                . 'merchant buys, and it is reversible in one action by the same screen. It also '
+                . 'grants nothing on its own -- the appointee must hold `Review Store Verification` '
+                . 'as well, and `KycReviewers::authoritiesFor()` refuses on the permission before '
+                . 'it reads the table -- so a mistaken appointment is inert unless the person '
+                . 'already holds a permission only this platform\'s own roles carry. It writes '
+                . 'nothing a merchant can see and touches no money, no stock and no tenant data.',
+            'App\\Http\\Controllers\\KycVerificationController@revokeReviewer' =>
+                'Ends a delegation. It is the REVERSAL of @delegateReviewer, so governing it would '
+                . 'put a second operator between the platform and the withdrawal of an access it '
+                . 'has decided is wrong -- the opposite of what this mechanism is for. Nothing is '
+                . 'destroyed: `KycReviewers::revoke()` keeps the row and stamps `revoked_at` and '
+                . '`revoked_by`, so who could read whose papers, and between which dates, survives '
+                . 'the revocation (`CTRL-004`\'s shape).',
             'App\\Http\\Controllers\\LanguageController@disableLang' =>
                 'Toggles a language\'s availability. Reversible by the same door and it destroys no '
                 . 'translation, so it is not the irreversible withdrawal this mechanism governs.',

@@ -122,10 +122,31 @@ final class OperatorCapabilityMap
 
         /* Identity documents. Personal data, so its own capability rather than a fold into
            `PLATFORM_STORES`: reading a merchant's dashboard and reading their passport are not the
-           same permission to give somebody. */
-        'App\Http\Controllers\KycVerificationController@queue' => OperatorCapabilities::PLATFORM_VERIFICATION,
-        'App\Http\Controllers\KycVerificationController@decideDocument' => OperatorCapabilities::PLATFORM_VERIFICATION,
-        'App\Http\Controllers\KycVerificationController@decideRecord' => OperatorCapabilities::PLATFORM_VERIFICATION,
+           same permission to give somebody.
+
+           `J31`, 2026-12-06 -- `@queue`, `@decideDocument` and `@decideRecord` LEFT this map, and
+           it is a removal rather than a reclassification: their routes swapped
+           `PlatformOperatorOnly` for `KycReviewerOnly` so that `J31`'s delegated reviewer can reach
+           them at all, so no route behind the operator gate uses them and an entry here would be a
+           statement about nothing. The `I10`/`I19` precedent under `PLATFORM_CONTENT` below is the
+           same movement for the same reason. **They remain operator-reachable** -- the operator
+           passes `KycReviewerOnly` through its operator limb -- and a SCOPED operator reaching them
+           is now governed by that middleware plus `KycAccess::permitsReview()` rather than by this
+           map, which is a narrowing of this census's reach and is recorded rather than implied.
+
+           WHAT STAYS IS THE APPOINTMENT ITSELF, and it takes `PLATFORM_VERIFICATION` for the
+           reason `DocumentationEditorialController@delegate` takes `PLATFORM_CONTENT`: what it
+           grants is review of identity documents, not operator capability, so it belongs to its
+           subject matter and not to `PLATFORM_STAFF`. **The capability is not the whole control
+           here and must not be read as it**: `PLATFORM_VERIFICATION` IS grantable, so a scoped
+           operator could otherwise appoint further readers of every tenant's passports -- the
+           delegation-escalating-itself axis that `PLATFORM_STAFF`'s non-grantability closes one
+           surface over. Both writers therefore ask `OperatorDelegations::isFullOperator()` in the
+           handler as well, and `KycReviewerDelegationTest` drives a SCOPED operator holding exactly
+           this capability against them with the route gate removed, so the two limbs are asserted
+           separately instead of covering for each other. */
+        'App\Http\Controllers\KycVerificationController@delegateReviewer' => OperatorCapabilities::PLATFORM_VERIFICATION,
+        'App\Http\Controllers\KycVerificationController@revokeReviewer' => OperatorCapabilities::PLATFORM_VERIFICATION,
 
         /* The support-access desk. */
         'App\Http\Controllers\SupportAccessOperatorController@index' => OperatorCapabilities::PLATFORM_SUPPORT_ACCESS,

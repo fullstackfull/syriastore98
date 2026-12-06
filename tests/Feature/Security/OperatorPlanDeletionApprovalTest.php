@@ -923,7 +923,7 @@ class OperatorPlanDeletionApprovalTest extends SecurityTestCase
 
            THIS IS ONE OF THREE RELATED FIGURES AND THEY DO NOT COUNT THE SAME THING. Measured
            2026-12-02 on the booted route table: `PlatformOperatorOnly`'s own docblock partition and
-           `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_68`
+           `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_unchanged`
            count **ROUTES** (63, of which 35 are under `platform/`); this counts **DISTINCT
            HANDLERS** (62). The gap is exactly one and is not drift: the only handler serving more
            than one gated route is the `Closure` key, which the two `zid/{storeId}/*` diagnostics
@@ -933,7 +933,17 @@ class OperatorPlanDeletionApprovalTest extends SecurityTestCase
            `OperatorStaffController`, each on its own route and each classified `safe` in
            `route_dispositions` with the reasoning there. 68 gated routes - 1 collapsed `Closure`
            duplicate = 67 handlers, so the reconciliation below still holds. */
-        $this->assertSame(67, count($gated),
+        /* 67 -> 66 ON 2026-12-06 (`J31`), AND THE NET OF MINUS ONE IS FIVE MOVEMENTS, which is why
+           this is re-measured and never adjusted. `KycVerificationController@queue`,
+           `@decideDocument` and `@decideRecord` LEFT the gate for `KycReviewerOnly` (-3) under the
+           owner-delegated `J31` ruling, so their entries came out of the config as `$stale` rather
+           than being re-pointed -- the `I10`/`I19` precedent above, followed rather than
+           reinvented; and `@delegateReviewer` and `@revokeReviewer` arrived (+2, both
+           `route_dispositions.safe`). Arithmetic on the old figure would have landed on 66 by luck
+           here, but on 67 for anyone who read the change as "KYC gained a delegation screen".
+           67 gated routes - 1 collapsed `Closure` duplicate = 66 handlers, so the reconciliation
+           below still holds. */
+        $this->assertSame(66, count($gated),
             'the count of distinct handlers behind `PlatformOperatorOnly` has changed. That is not '
             . 'a defect by itself, but re-measure it here and classify any new handler in '
             . '`config/operator_approvals.php`\'s `route_dispositions`.');

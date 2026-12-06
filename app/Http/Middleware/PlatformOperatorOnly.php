@@ -99,7 +99,7 @@ class PlatformOperatorOnly
          *
          * THIS SENTENCE SAID 57 UNTIL 2026-12-01, and an independent review of `P05-18` noticed it
          * in passing. The partition table below and
-         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_68`
+         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_unchanged`
          * both said 62 and agreed with each other; this one prose sentence was the only thing
          * behind, which is why nothing caught it -- the ratchet asserts the TABLE, not the sentence
          * above it. The two absolute line citations that stood here
@@ -128,21 +128,37 @@ class PlatformOperatorOnly
          * conflicting. The ratchet measured 45 and refused it. The number is written out as a partition
          * because a count living only in prose is exactly what went stale here -- measured from
          * the booted route table, and asserted in both directions by
-         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_68`,
+         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_unchanged`,
          * so the next route that joins the
          * gate reddens a test instead of quietly making this comment wrong again:
          *
          *     LynomiaChat super-admin group                                      15
          *     platform/* operator screens (NOT three: analytics x2, resources,
          *       revenue, site-content x3, stores x2, approvals x3,
-         *       verification x3, operations, incidents x5, feature-control x4,
-         *       maintenance x2, release-notes x2, documentation/delegate,
-         *       support-access x5, staff x5)                                      40
+         *       verification/reviewers x2, operations, incidents x5,
+         *       feature-control x4, maintenance x2, release-notes x2,
+         *       documentation/delegate, support-access x5, staff x5)              39
          *     plan-coupon                                                         7
          *     plan.order.refund, plan.disable, order.approve, order.reject        4
          *     zid/{storeId}/*                                                     2
          *                                                                       ---
-         *                                                                        68
+         *                                                                        67
+         *
+         * 2026-12-06 -- 68 -> 67, OWNER-DELEGATED RULING `J31`, AND THE FIRST NET-NEGATIVE
+         * MOVEMENT THIS GATE HAS HAD. The three `platform/verification` routes LEFT for
+         * `KycReviewerOnly` and two `platform/verification/reviewers` writers joined. The reason is
+         * `I10`/`I19`'s exactly: `J31` puts the approver set at the operator PLUS a delegated
+         * reviewer -- a user holding `Review Store Verification` AND an unrevoked `kyc_reviewers`
+         * row that only an operator can write -- and this middleware cannot express that, because
+         * it `abort(403)`s every non-operator before any handler runs, so the delegate would have
+         * been refused before the handler's own gate was reached and every HTTP test would have
+         * agreed. Nothing is widened: `KycReviewerOnly`'s operator limb is the clause below,
+         * through the same `UserPolicy::isOperator()` call behind the same `instanceof User` check
+         * in the same order. The two writers that JOINED are deliberately narrower than the screen
+         * they sit on -- a delegate must not delegate onward, or revoking one row leaves a row it
+         * created standing -- which is `platform/documentation/delegate`'s asymmetry again.
+         * `KycReviewerDelegationTest` drives both halves alone before driving them together, and
+         * calls both writers with the route gate removed.
          *
          * 2026-12-06 -- 63 -> 68, `IAM-001`'s `platform/staff` index and four writers: the operator
          * staff and capability-delegation screen. **THE FIRST SET ON THIS GATE WHOSE SUBJECT IS THE

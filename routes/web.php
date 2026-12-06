@@ -3553,15 +3553,40 @@ Route::get(
   Route::post('support-access/{grant}/revoke', [\App\Http\Controllers\SupportAccessConsentController::class, 'revoke'])
       ->name('support-access.revoke');
 
+  /*
+   | `J31`'s APPROVER LIMB -- THE REVIEW ROUTES ADMIT A DELEGATED REVIEWER, THE DELEGATION ROUTES
+   | DO NOT.
+   |
+   | The three review routes carry `KycReviewerOnly` (operator OR a user holding
+   | `Review Store Verification` AND an unrevoked `kyc_reviewers` row), because
+   | `PlatformOperatorOnly` cannot un-abort and would have refused every delegate before any
+   | handler ran -- making the approver half of the ruling dead code every HTTP test agreed with.
+   | That middleware's docblock carries the full argument and the ratchet arithmetic.
+   |
+   | THE TWO DELEGATION WRITERS STAY ON `PlatformOperatorOnly`, DELIBERATELY NARROWER THAN THE
+   | SCREEN THEY SIT ON: a delegate must not be able to delegate onward, which would make the
+   | operator's revocation unreliable -- revoke one row and a row that row created still stands.
+   | `platform/documentation/delegate` is the same asymmetry for the same reason.
+   |
+   | POST ONLY for both writers, and `{delegation}` is NOT route-model bound: `kyc_reviewers` has
+   | no model at all (it is a raw-table repository, `KycReviewers`), so there is nothing to bind
+   | and no scope to be wrong about. The handler's lookup is the authorization.
+   */
   Route::get('platform/verification', [\App\Http\Controllers\KycVerificationController::class, 'queue'])
-      ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+      ->middleware(\App\Http\Middleware\KycReviewerOnly::class)
       ->name('kyc.queue');
   Route::post('platform/verification/documents/{document}/decide', [\App\Http\Controllers\KycVerificationController::class, 'decideDocument'])
-      ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+      ->middleware(\App\Http\Middleware\KycReviewerOnly::class)
       ->name('kyc.documents.decide');
   Route::post('platform/verification/{record}/decide', [\App\Http\Controllers\KycVerificationController::class, 'decideRecord'])
-      ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+      ->middleware(\App\Http\Middleware\KycReviewerOnly::class)
       ->name('kyc.records.decide');
+  Route::post('platform/verification/reviewers', [\App\Http\Controllers\KycVerificationController::class, 'delegateReviewer'])
+      ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+      ->name('kyc.reviewers.delegate');
+  Route::post('platform/verification/reviewers/{delegation}/revoke', [\App\Http\Controllers\KycVerificationController::class, 'revokeReviewer'])
+      ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+      ->name('kyc.reviewers.revoke');
   });
   // ^^^ the `auth` group now closes HERE, after the administrative block.
 

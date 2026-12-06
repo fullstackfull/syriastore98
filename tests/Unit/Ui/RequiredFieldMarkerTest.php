@@ -299,9 +299,20 @@ class RequiredFieldMarkerTest extends TestCase
            value and *"That is not a member of this team."* for one outside `assignableUserIds()`,
            both driven. The hidden `from` field carries no marker and is not one of the one: it is
            not a control a merchant fills in, and marking it would draw an asterisk beside nothing. */
-        $this->assertSame(199, $withMarker + count($without), sprintf(
-            'The detector now finds %d required merchant fields; it measured 199 after '
-            . '`SUPPORT-001`\'s support queue screen added one (support_queue/index.blade.php -- '
+        /* 199 -> 201 [2026-12-06, `J31`'s approver limb, lane I]: TWO on the operator's delegation
+           form in `kyc/queue.blade.php` -- the reviewer's email address and which kind of
+           verification they may review. Both are genuinely required and both are refused by name
+           as well as marked: `KycVerificationController::delegateReviewer()` validates the address
+           and then answers *"No reviewer was delegated: that address does not belong to a user of
+           this platform."* for one with no row, and *"That is not a kind of verification this
+           platform issues."* for an authority outside the three-constant allowlist -- so the
+           asterisk is a courtesy and the refusal is the control. The optional note carries no
+           marker, which is the point of marking at all. */
+        $this->assertSame(201, $withMarker + count($without), sprintf(
+            'The detector now finds %d required merchant fields; it measured 201 after '
+            . '`J31`\'s operator delegation form added two (kyc/queue.blade.php -- the reviewer\'s '
+            . 'email address and which kind of verification they may review) on top of '
+            . '`SUPPORT-001`\'s support queue screen adding one (support_queue/index.blade.php -- '
             . 'the colleague picker on the hand-over form) on top of '
             . '`SUPPORT-001`\'s support-teams screen adding two (support_team/index.blade.php -- '
             . 'the team name on the add form, and the rename field on each team card; the queue '

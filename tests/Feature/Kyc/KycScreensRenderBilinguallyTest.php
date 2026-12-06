@@ -166,6 +166,58 @@ class KycScreensRenderBilinguallyTest extends SecurityTestCase
     }
 
     /**
+     * `J31`'s DELEGATION SECTION, IN BOTH LANGUAGES AND BOTH DIRECTIONS.
+     *
+     * THE ARABIC HALF IS WHERE THIS FAILS SILENTLY, which is why the expected strings are the
+     * ARABIC sentences rather than the keys: `__()` returns the KEY itself when `ar.json` has no
+     * entry, and the key here is an English sentence — so a missing translation renders English
+     * prose on an Arabic page at HTTP 200, with no error anywhere. `assertNoRawTranslationKeys()`
+     * cannot see it either, because the key IS readable English.
+     *
+     * AND THE FORM'S OWN STATE IS ASSERTED, not just its presence: the required marker (the design
+     * system's `ss-label__required`, which `RequiredFieldMarkerTest` ratchets across the merchant
+     * tree) and the `aria-describedby` tying the email field to its help text. A form that renders
+     * in both languages and announces neither constraint is not a finished surface.
+     *
+     * @dataProvider locales
+     */
+    public function test_the_delegation_section_renders_in_both_directions(string $locale): void
+    {
+        $operator = $this->makePlatformAdmin(['language' => $locale]);
+
+        $expected = $locale === 'ar' ? 'من يجوز له مراجعة التوثيقات' : 'Who may review verifications';
+        $expectedConjunction = $locale === 'ar'
+            ? 'يلزم أمران معًا'
+            : 'Two things are needed together';
+        $expectedConflict = $locale === 'ar'
+            ? 'لا يجوز لأحد مراجعة توثيق يخص متجرًا يملكه'
+            : 'Nobody may review a verification belonging to a store they own';
+
+        $html = $this->actingAs($operator)->get('/platform/verification')->getContent();
+
+        $this->assertDirection($locale, $html);
+
+        $this->assertStringContainsString('id="kyc-reviewers"', $html, 'the delegation section is absent');
+        $this->assertStringContainsString($expected, $html);
+        $this->assertStringContainsString($expectedConjunction, $html,
+            'the screen must say that the permission and the delegation are needed TOGETHER — a '
+            . 'half-made delegation grants nothing, and an operator who is not told reads the '
+            . 'feature as broken');
+        $this->assertStringContainsString($expectedConflict, $html,
+            'the self-tenant refusal is a rule the operator has to know before delegating, not a '
+            . 'surprise at decision time');
+
+        $this->assertStringContainsString('name="email"', $html, 'the grant form is absent');
+        $this->assertStringContainsString('name="authority"', $html);
+        $this->assertStringContainsString('ss-label__required', $html,
+            'the two required fields must carry the design system\'s required marker');
+        $this->assertStringContainsString('aria-describedby="kyc-reviewer-email-help"', $html,
+            'the help text must be programmatically associated with the field, not merely beside it');
+
+        $this->assertNoRawTranslationKeys($html);
+    }
+
+    /**
      * @dataProvider locales
      */
     public function test_the_access_log_screen_renders_in_both_directions(string $locale): void

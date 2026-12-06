@@ -1233,7 +1233,29 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            files, `app/Services/SupportQueue.php` and
            `app/Support/SupportAccess/SupportAccessTrail.php`, add NO raw entry point: the queue
            reads the builder its caller confined and the trail reads `AuditLog` through Eloquent. */
-        $this->assertSame(['app' => 429, 'packages' => 45], $perDir,
+
+           /* 429 -> 435 in app/ on 2026-12-06 [`J31`'s approver limb, lane I]: SIX `DB::table()`
+              statements in the new {@see \App\Services\Kyc\KycReviewers} -- the reviewer's live
+              authorities read, the existing-grant read, the refresh update, the insert, the
+              revocation update, and the operator's history read.
+
+              **NONE OF THE SIX NAMES `store_id`, AND IT IS NOT AN OMISSION: `kyc_reviewers` HAS NO
+              SUCH COLUMN AND MUST NOT.** A delegation is a PLATFORM authorisation -- the operator
+              appointing somebody to review other tenants' identity papers -- so a `store_id` on it
+              would be meaningless at best and, if any reader took it for a tenant predicate, would
+              suggest a merchant could hold one. Every read is keyed on `reviewer_id` (the
+              authenticated principal's own id, never request input) or on the row's own primary
+              key; what confines a REVIEW is the authority list these rows produce, applied by
+              `KycVerificationController::queue()` and `KycAccess::permitsReviewOf()`, and the
+              conflict-of-interest refusal there is the only place a store id is compared at all.
+
+              A SEVENTH `DB::table(` IS IN THE FILE AND IS DELIBERATELY NOT ONE OF THE SIX: it is in
+              the class docblock, explaining why this service is a raw-table repository rather than a
+              model. `grep -c` reads 7; this census strips comments and reads 6. That is the
+              census-reads-comments trap landing in the paragraph that declares the figure, so the
+              number is stated as the census measures it and the discrepancy is written down rather
+              than left for the next reader to rediscover as a defect. */
+        $this->assertSame(['app' => 435, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1464,7 +1486,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // 472 -> 474 [2026-12-06, `SUPPORT-001`, lane I]: the hand-over writer's two statements,
         // attributed on the per-directory assertion above; this figure only follows that map and is
         // its sum by this test's own construction.
-        $this->assertSame(474, array_sum($perDir));
+        // 474 -> 480 [2026-12-06, `J31`, lane I]: `KycReviewers`' six statements, attributed on
+        // the per-directory assertion above; this figure only follows that map and is its sum by
+        // this test's own construction.
+        $this->assertSame(480, array_sum($perDir));
     }
 
     /**

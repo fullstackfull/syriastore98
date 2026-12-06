@@ -65,7 +65,15 @@ final class KycReview
             throw new KycRefusal('decision', (string) __('That is not a decision.'));
         }
 
-        if (! KycAccess::permitsReview($actor)) {
+        /*
+         * `J31`'s APPROVER LIMB: THE RECORD-AWARE GATE, not the bare "may they review".
+         * `permitsReviewOf()` adds the authority scope — a `store_syria` delegate may not decide a
+         * payment-provider document, because `KYC-003`'s separation would be worth nothing if the
+         * delegation ignored it — and the conflict-of-interest refusal, a delegate deciding a record
+         * of their OWN tenant. The store id and the authority come from the ROW, never from request
+         * input.
+         */
+        if (! KycAccess::permitsReviewOf($actor, (int) $document->store_id, (string) $document->authority)) {
             // The refusal is logged against the document, so an attempt leaves a trace.
             KycDocumentStore::refuse($document, 'not_a_reviewer', $actor instanceof User ? $actor : null);
 
@@ -145,7 +153,8 @@ final class KycReview
             throw new KycRefusal('decision', (string) __('That is not a decision.'));
         }
 
-        if (! KycAccess::permitsReview($actor)) {
+        /* The record-aware gate — see `decideDocument()` above for why it is not `permitsReview()`. */
+        if (! KycAccess::permitsReviewOf($actor, (int) $record->store_id, (string) $record->authority)) {
             KycAccessLog::record(
                 KycAccessLog::REFUSED,
                 $record,
