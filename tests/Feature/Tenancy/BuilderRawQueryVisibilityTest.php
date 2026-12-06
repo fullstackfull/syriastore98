@@ -442,7 +442,18 @@ class BuilderRawQueryVisibilityTest extends TestCase
                census, and the point of mirroring it is that both had to move together -- the six
                new statements are `SupportTicketAssignments`', and the live census's own note
                attributes them. `packages` is unchanged. */
-            ['app' => 404, 'packages' => 45],
+            /* 404 -> 405 in app/ on 2026-12-06 [`ANA-003`(b)]: ONE `DB::table('orders')`
+               statement in `App\Support\Reports\CustomReportRun::compute()`, the query behind a
+               merchant-defined report. It is raw-BUILDER rather than raw-SQL: `where`, a chunked
+               `select` of seven named columns and `orderBy`, with bound parameters and no
+               `DB::raw`, `selectRaw`, `whereRaw` or `havingRaw` anywhere in the file -- which is
+               deliberate, because the date bucketing is done with Carbon in PHP so the whole
+               feature runs on SQLite as well as MySQL. So this file's invisible-site and
+               projection buckets do NOT move and no dynamic fragment needs declaring; what moves
+               is only the entry-point total. The `store_id` predicate is on the same statement,
+               and `RawQueryTenancyInventoryTest`'s per-table map records that `orders` gains a
+               site with its no-`store_id` count unchanged. */
+            ['app' => 405, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

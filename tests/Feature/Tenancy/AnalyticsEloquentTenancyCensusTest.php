@@ -108,10 +108,18 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            is `none` because `Gate::forUser(` is not in `PRINCIPAL_TOKENS`, not because the
            site is unguarded -- the disposition below records what reading it found, and the
            census's own limit is named there rather than worked around here. */
-        'none' => 76,
+        /* 76 -> 77 on 2026-12-06 [`ANA-003`(b)]: `CustomReportRun::compute()`'s one
+           `Order::onlyNewSales($query)` call. The verdict is `none` because the argument is a
+           `DB::table('orders')` BUILDER, so the look-ahead finds the store predicate on the
+           statement that BUILT it rather than on this one -- the predicate is there and is
+           `$storeId`-derived; the disposition below records the reading. */
+        'none' => 77,
     ];
 
-    private const TOTAL_SITES = 353;   // 352 -> 353 [2026-12-05, `INV-008`]: shipmentGate()'s
+    private const TOTAL_SITES = 354;   // 353 -> 354 [2026-12-06, `ANA-003`(b)]: the one new
+                                       // `none` site above, `CustomReportRun`'s
+                                       // `Order::onlyNewSales($query)`.
+                                       // 352 -> 353 [2026-12-05, `INV-008`]: shipmentGate()'s
                                        // one `Order::find()`, dispositioned above with the
                                        // reading that preceded the bump.
                                        // 360 -> 352 [2026-12-05]: the eight deleted sites above
@@ -325,6 +333,21 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
             'whereIn(loyalty_point_transactions.store_id, $storeIds) from the metric scope, in the same expression that names the table; one builder factory feeds all eight aggregates so there is no second shape, and MetricScope refuses an empty list'],
         'app/Support/Metrics/StoreInventoryValuation.php|ProductVariant::disableCache|none' => [1,
             'window ended at a semicolon inside the join closure; the statement carries two store predicates and a whereColumn'],
+        'app/Support/Reports/CustomReportRun.php|Order::onlyNewSales|none' => [1,
+            '`ANA-003`(b). The call is `Order::onlyNewSales($query)` -- a POPULATION filter applied '
+            . 'to a builder, not a read of its own: it adds the `DATA-007` exclusions (reissues and '
+            . 'the non-sale sources) and no store predicate, by design, because it is shared by '
+            . 'every surface and none of them agree on how the tenant is named. The verdict is '
+            . '`none` because the look-ahead reads the statement the call is ON, and the store '
+            . 'predicate is on the statement that BUILT the builder two lines above: '
+            . '`DB::table(\'orders\')->where(\'orders.store_id\', $storeId)`. `$storeId` comes from '
+            . '`MerchantAnalyticsController::resolveStore()` on the screen path and from the '
+            . 'schedule row\'s own `store_id` on the runner path -- never from request input, which '
+            . 'is asserted in both directions (a posted `store_id` is ignored; two stores holding '
+            . 'the same report NAME get their own figures). So this is the census\'s own window '
+            . 'limit, not an unguarded read, and the figures themselves are pinned against a '
+            . 'second tenant\'s 5,000.00 order in `CustomReportArithmeticTest` and '
+            . '`CustomReportScheduleTest`'],
         'app/Support/Metrics/VisitCoverage.php|Visit::query|parameter' => [1,
             'ANA-004(f). where(store_id, $storeId) in the same statement as the MIN(created_at); '
             . '$storeId is the only constructor input, it is REFUSED when not positive (so the '
@@ -868,7 +891,14 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            unvouched was reclassified. The reconciliation below is what makes these three figures
            un-moveable independently, and it is the reason this slice had to touch all of them:
            352 - 183 = 109 + 60. */
-        $this->assertSame(109, $vouched, 'the vouched-for count moved');
+        /* 109 -> 110 on 2026-12-06 [`ANA-003`(b)]: `CustomReportRun`'s one
+           `Order::onlyNewSales($query)` site. It is VOUCHED -- its disposition carries no
+           "NOT VOUCHED FOR" prefix -- because the store predicate was READ on the statement two
+           lines above it and both of that `$storeId`'s callers were read as well, not because the
+           look-ahead vouched for it (it cannot: the predicate is on the statement that built the
+           builder). `declared` stays at 61: nothing anybody had declared unvouched was
+           reclassified, and the reconciliation closes at 354 - 183 = 110 + 61. */
+        $this->assertSame(110, $vouched, 'the vouched-for count moved');
         /* 60 -> 61 on 2026-12-05 [`INV-008`]: `shipmentGate()`'s site, and it lands in DECLARED
            rather than VOUCHED because `Gate::forUser(` is not a token this census recognises --
            so the reconciliation below still closes: 353 - 183 = 109 + 61. The vouched count does
