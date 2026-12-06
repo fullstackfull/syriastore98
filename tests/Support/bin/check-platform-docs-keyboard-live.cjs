@@ -71,9 +71,19 @@
  *
  *   - EGRESS IS ASSERTED AT ZERO RATHER THAN COUNTED. The storefront layouts each reference one
  *     off-origin stylesheet (Google Fonts), so that harness counts aborts and reports them. This
- *     layout references no other origin at all and `PlatformAssetsAreLocalTest` fails the build if
- *     that stops being true, so a single abort here is a FAILURE: it means an off-origin reference
- *     arrived and the measurement is of a page the reader would not get.
+ *     layout references no other origin at all and `PlatformSiteAssetsAreLocalTest` fails the build
+ *     if that stops being true, so a single abort here is a FAILURE: it means an off-origin
+ *     reference arrived and the measurement is of a page the reader would not get.
+ *     THE CLASS NAME IN THIS SENTENCE WAS WRONG UNTIL 2026-12-06 -- it read
+ *     `PlatformAssetsAreLocalTest`, with `Site` missing -- and the correction is worth a line
+ *     because of what the error nearly cost. `BrowserHarnessOwnershipTest` found it by looking for
+ *     citations of tests that do not exist, the conclusion drawn was that the safeguard had been
+ *     claimed in prose and never built, and a replacement was most of the way written before
+ *     `git status` showed `M` rather than `??` on a file that was supposed to be new. The existing
+ *     test had been there since M5. A census keyed on "this name is not in the index" cannot tell
+ *     a missing test from a misspelled citation and reports the first, so that test now offers
+ *     near-matches in its failure message. The real gap it did have -- a protocol-relative
+ *     `//cdn` and an `<img srcset>` both passed it -- is closed in the same change.
  *
  * -------------------------------------------------------------------------------------------------
  *  PRECONDITIONS -- it fails loudly rather than reporting a clean pass without them
