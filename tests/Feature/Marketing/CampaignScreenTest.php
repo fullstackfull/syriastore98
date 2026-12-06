@@ -529,6 +529,65 @@ final class CampaignScreenTest extends SecurityTestCase
         $this->assertSame(0, Campaigns::page((int) $store->id)->total());
     }
 
+    /**
+     * A REFUSED DRAFT COMES BACK, AND NOTHING THE FORM DOES NOT OWN COMES BACK WITH IT.
+     *
+     * `store()` used a bare `withInput()`, which re-flashes the WHOLE posted body. Nothing leaked,
+     * because this form owns only the four fields `draftFromRequest()` names and none is a
+     * credential -- but `CredentialSinksTest` reported the handler as a new HOST-APP site that
+     * flashes its whole request body, and its instruction is that the request-scrubbing middleware
+     * is the net for the VENDORED sites and not a licence for a host handler to stop excluding its
+     * own fields. It now flashes `$draft`.
+     *
+     * BOTH DIRECTIONS, because each alone passes for the wrong reason: flashing nothing at all
+     * would satisfy the exclusion while losing the merchant's work, and flashing everything would
+     * satisfy the repopulation while re-flashing a posted `password`. Neither was asserted anywhere
+     * before this case -- no test in the feature read `old()` or the flashed input at all, so the
+     * change that introduced the bare call could not have been caught here.
+     */
+    public function test_a_refused_draft_repopulates_its_own_fields_and_flashes_nothing_else(): void
+    {
+        [$merchant] = $this->entitled();
+
+        session()->forget('error');
+
+        // `body` empty, so the validator refuses and the flashing branch is the one taken.
+        $this->actingAs($merchant)->post(self::INDEX, [
+            'name' => '  Spring sale  ',
+            'subject' => 'Ten percent off',
+            'body' => '',
+            'password' => 'not-a-campaign-field',
+            'smtp_password' => 'also-not-one',
+        ]);
+
+        $flashed = session()->getOldInput();
+
+        $this->assertNotNull(session('error'), 'premise: the draft was not refused, so nothing was flashed.');
+
+        // The merchant's work survives, trimmed as it was validated.
+        $this->assertSame('Spring sale', $flashed['name'] ?? null,
+            'a refused draft lost the name the merchant typed, so they must retype it.');
+        $this->assertSame('Ten percent off', $flashed['subject'] ?? null,
+            'a refused draft lost the subject.');
+
+        // And nothing else is there.
+        $this->assertSame(['body', 'name', 'segment_id', 'subject'], $this->sortedKeys($flashed),
+            'the refusal flashed a field this form does not own. A bare withInput() re-flashes the '
+            . 'whole posted body, so any field an attacker or a future form adds is written into '
+            . 'the session and rendered back into the page.');
+        $this->assertArrayNotHasKey('password', $flashed);
+        $this->assertArrayNotHasKey('smtp_password', $flashed);
+    }
+
+    /** @param array<string, mixed> $input @return list<string> */
+    private function sortedKeys(array $input): array
+    {
+        $keys = array_keys($input);
+        sort($keys);
+
+        return $keys;
+    }
+
     /*
      * ---------------------------------------------------------------------------------------------
      * Bilingual

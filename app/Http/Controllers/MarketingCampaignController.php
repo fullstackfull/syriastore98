@@ -252,8 +252,19 @@ class MarketingCampaignController extends Controller
         $validator = Validator::make($draft, $this->draftRules($resolved));
 
         if ($validator->fails()) {
+            /*
+             * `withInput($draft)` AND NOT A BARE `withInput()`, which flashes the WHOLE request
+             * body. This form owns exactly the four fields `draftFromRequest()` names and none of
+             * them is a credential, so nothing is leaking today -- but a bare call re-flashes
+             * whatever was POSTED, including a field this form does not have, and
+             * `CredentialSinksTest` is explicit that the request-scrubbing middleware is the net
+             * for the VENDORED sites and not a licence for a host-app handler to stop excluding
+             * its own fields at source. Naming `$draft` is also the stronger shape for a second
+             * reason: it repopulates the form from the values that were VALIDATED, so what the
+             * merchant sees on the way back is what was judged, trimmed the same way.
+             */
             return redirect()->route('marketing.campaigns.create')
-                ->withInput()
+                ->withInput($draft)
                 ->with('error', $validator->getMessageBag()->first());
         }
 
@@ -272,8 +283,10 @@ class MarketingCampaignController extends Controller
             $segment = CustomerSegment::forStore($resolved)->where('id', $segmentId)->first();
 
             if ($segment === null) {
+                /* `$draft` rather than the whole body, for the reason given at the validator
+                   refusal above. */
                 return redirect()->route('marketing.campaigns.create')
-                    ->withInput()
+                    ->withInput($draft)
                     ->with('error', __('Segment not found.'));
             }
 
