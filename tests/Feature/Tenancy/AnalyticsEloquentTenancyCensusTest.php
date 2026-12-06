@@ -83,7 +83,7 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            surviving read is `$ordersForDate` itself, which carries the same predicate and is
            already counted. So the movement is eighteen deletions and NO SURVIVING READ BECAME
            INVISIBLE -- the same shape as the `189 -> 183` movement above, one step further. */
-        'principal' => 165,
+        'principal' => 161,
         'ownership_checked' => 50,
         'route_store' => 10,
         /* 14 -> 15 [2026-11-29]: `P05-11` / §17 added `LoyaltyPointActivity::logged()`, one
@@ -95,7 +95,7 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            two statements, same request-sourced `$storeId`, and BOTH handlers call
            `$this->resolveOwnedStore($storeId)` before the read -- measured at :9083 before
            :9150, and :11711 before :11786. See that shape's disposition. */
-        'request' => 13,
+        'request' => 9,
         /* 75 -> 76 on 2026-11-30 [ORD-008]: one more bare `Order::find()`, in the fulfilment-stage
            write endpoint. See that shape's disposition for why it reads as unvouched here while
            being gated by `OrderPolicy::updateStatus`. */
@@ -126,14 +126,41 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            `DB::table('orders')` BUILDER, so the look-ahead finds the store predicate on the
            statement that BUILT it rather than on this one -- the predicate is there and is
            `$storeId`-derived; the disposition below records the reading. */
+        /* 165 -> 161 AND 13 -> 9 [2026-12-06, `P05-04`, lane L]: EIGHT SITES, ALL IN
+           `Api\DashboardController`, ALL REMOVED, NONE ADDED, AND THE DELTA IS MEASURED SITE BY
+           SITE rather than inferred from the totals -- `AnalyticsTenancyCensus::sitesIn()` run
+           against the working copy and against `git show HEAD:<file>` in a shadow root:
+
+             Order::where|principal|$storeId            2 -> 0
+             Order::withoutReissues|principal|$storeId  2 -> 0
+             Order::where|request|$storeId              5 -> 3
+             Order::withoutReissues|request|$storeId    2 -> 0
+             file total                               145 -> 137
+
+           They are the lifetime-spend count and sum in `CustomerList()` (the `principal` four)
+           and in `getCustomerOrdersApi()` (the `request` four), which `P05-04` replaced with
+           `Customer::Ordercount()`/`::total_spend()`/`::aov()`. NOTHING IN THIS CENSUS'S SCOPE
+           GAINED A SITE: the resolver lives in `app/Support/Customers/`, which is not in
+           `AnalyticsTenancyCensus`'s file list, and neither is `app/Models/Customer.php`.
+
+           ONE THING WORTH CARRYING, AND IT IS AN ARGUMENT FOR THE CHANGE RATHER THAN BOOKKEEPING:
+           the two handlers held the SAME four-line expression and this census gave them DIFFERENT
+           verdicts -- `principal` in one, `request` in the other -- because `$storeId` is assigned
+           from `$request->store_id ?? getCurrentStore()` in the first and `$request->query(...)`
+           in the second. A duplicated query is not even classified consistently by the instrument
+           that watches it, which is the clearest case this file has for one resolver. */
         'none' => 77,
     ];
 
+    /* 336 -> 328 [2026-12-06, `P05-04`, lane L]: the eight deleted `DashboardController` sites
+       itemised in `TOTALS`. `TOTAL_SITES`, `principal` and `request` move by the same eight
+       (4 + 4), so the reconciliation below closes unchanged -- 336 - 165 and 328 - 161 are both
+       171 -- and nothing was reclassified: eight reads stopped existing. */
     /* 354 -> 336 [2026-12-06, `P05-05`, lane L]: the eighteen deleted `seven-day` sites above.
        `TOTAL_SITES` and `principal` move by the SAME eighteen, so the reconciliation below closes
        unchanged -- 354 - 183 and 336 - 165 are both 171 -- and `vouched` + `declared` do not move,
        which is the honest reading: nothing was reclassified, eighteen reads stopped existing. */
-    private const TOTAL_SITES = 336;   // 353 -> 354 [2026-12-06, `ANA-003`(b)]: the one new
+    private const TOTAL_SITES = 328;   // 353 -> 354 [2026-12-06, `ANA-003`(b)]: the one new
                                        // `none` site above, `CustomReportRun`'s
                                        // `Order::onlyNewSales($query)`.
                                        // 352 -> 353 [2026-12-05, `INV-008`]: shipmentGate()'s
@@ -204,10 +231,28 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
             'NOT VOUCHED FOR: no store predicate in the window and no gate token in the handler'],
         'app/Http/Controllers/Api/DashboardController.php|Order::where|none' => [3,
             'NOT VOUCHED FOR: no store predicate in the window and no gate token in the handler'],
-        'app/Http/Controllers/Api/DashboardController.php|Order::where|request' => [6,
+        /* 6 -> 4 [2026-12-06, `P05-04`, lane L]: the two `Order::where` sites of
+           `getCustomerOrdersApi()`'s lifetime-spend count and sum, which now go through
+           `Customer::Ordercount()`/`::total_spend()`. The remaining four are other handlers' and
+           their reading is unchanged. */
+        'app/Http/Controllers/Api/DashboardController.php|Order::where|request' => [4,
             'NOT VOUCHED FOR: request-sourced at the predicate itself with no gate in the same expression; a gate ELSEWHERE in the handler is NOT established either way'],
-        'app/Http/Controllers/Api/DashboardController.php|Order::withoutReissues|request' => [2,
-            'DATA-007, 2026-12-04. The lifetime-spend count and sum in CustomerList() and getCustomerOrdersApi(), each wrapped so the order COUNT and the order SUM exclude the same rows -- an AOV whose numerator and denominator disagreed would be a money figure nobody could reconcile. The verdict is `request` because $storeId is request-sourced at the predicate, which is the census reading one step; OWNERSHIP IS ESTABLISHED, and was read rather than assumed before this row was written: CustomerList calls $this->resolveOwnedStore($storeId) at :9083 and the reads are at :9150 and :9154; getCustomerOrdersApi calls it at :11711 and the reads are at :11786 and :11790. getCustomerOrdersApi additionally validates exists:stores,id, which is EXISTENCE and not ownership -- resolveOwnedStore is what refuses another tenant store. The sibling Order::where|request row above says a gate elsewhere in the handler is NOT established either way; that is the census one-step convention and this row does not contradict it, it names the gate it found'],
+        /* REMOVED 2026-12-06 [`P05-04`, lane L]: both sites are gone, so the reason goes with
+           them rather than outliving the thing it was written for -- which is this test's own
+           stated failure mode for a stale disposition. Its reading is NOT discarded: the two
+           `resolveOwnedStore()` gates it names still guard both handlers, and the AOV concern it
+           opens with ("an AOV whose numerator and denominator disagreed would be a money figure
+           nobody could reconcile") is what `P05-04` acted on -- the two halves now share one
+           resolver and one predicate, so they cannot disagree. The row it carried read:
+
+             [2, 'DATA-007, 2026-12-04. The lifetime-spend count and sum in CustomerList() and
+              getCustomerOrdersApi(), each wrapped so the order COUNT and the order SUM exclude the
+              same rows ... OWNERSHIP IS ESTABLISHED ... CustomerList calls
+              $this->resolveOwnedStore($storeId) ... getCustomerOrdersApi calls it ...']
+
+           Its four line citations had already gone stale, which is the second reason it is quoted
+           rather than re-pointed: CLAUDE.md's convention is to cite a METHOD, and both methods are
+           named above. */
         'app/Http/Controllers/Api/DashboardController.php|OrderBillingDetail::create|no_store_column' => [1,
             'a WRITE at :9037, not a read: the billing row of an order this handler has just created, keyed on that order own id'],
         'app/Http/Controllers/Api/DashboardController.php|OrderBillingDetail::where|no_store_column' => [2,
@@ -915,13 +960,24 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            look-ahead vouched for it (it cannot: the predicate is on the statement that built the
            builder). `declared` stays at 61: nothing anybody had declared unvouched was
            reclassified, and the reconciliation closes at 354 - 183 = 110 + 61. */
-        $this->assertSame(110, $vouched, 'the vouched-for count moved');
+        /* 110 -> 108 and 61 -> 59 [2026-12-06, `P05-04`, lane L]: the eight sites `P05-04`
+           removed, split four and four between these two buckets, and BOTH FIGURES ARE SET FROM
+           ONE GREEN RUN rather than one from a run and the other by arithmetic. That matters here
+           for a reason this file has met before and the coordinator restated today: PHPUnit stops
+           at the first failing `assertSame`, so when `vouched` failed at 108 the `declared`
+           literal below it still read 61 and looked unmoved. It had moved.
+             VOUCHED -2: the `Order::withoutReissues|request` disposition, count 2, whose reason
+               carried no "NOT VOUCHED FOR" prefix. Both its sites are gone; the row is deleted and
+               quoted in the DISPOSITIONS note above rather than left to outlive them.
+             DECLARED -2: `Order::where|request` 6 -> 4, which is the unvouched row.
+           The reconciliation closes: 328 - 161 = 108 + 59 = 167. */
+        $this->assertSame(108, $vouched, 'the vouched-for count moved');
         /* 60 -> 61 on 2026-12-05 [`INV-008`]: `shipmentGate()`'s site, and it lands in DECLARED
            rather than VOUCHED because `Gate::forUser(` is not a token this census recognises --
            so the reconciliation below still closes: 353 - 183 = 109 + 61. The vouched count does
            NOT move, which is the honest reading: nothing about the new site is vouched for BY THIS
            INSTRUMENT, and what makes it safe is recorded in its disposition instead. */
-        $this->assertSame(61, $declared, 'the declared-but-unvouched count moved');
+        $this->assertSame(59, $declared, 'the declared-but-unvouched count moved');
         $this->assertSame(
             self::TOTAL_SITES - self::TOTALS['principal'],
             $vouched + $declared,

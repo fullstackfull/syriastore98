@@ -6762,5 +6762,8 @@
     "Report: :name": "التقرير: :name",
     "Cancelled orders, replacement orders and imported history are left out of this ranking. Unpaid orders are still counted.": "الطلبات الملغاة وطلبات الاستبدال والسجل المستورد مستثناة من هذا الترتيب. أمّا الطلبات غير المدفوعة فتُحتسب.",
     "The saved definition is removed for every employee of this store. Any scheduled send of it will stop.": "يُحذف التعريف المحفوظ لكل العاملين في هذا المتجر، ويتوقف أي إرسال مُجدول له.",
-    "Orders cancelled after they were placed are still counted here.": "الطلبات التي أُلغيت بعد تقديمها لا تزال محسوبة هنا."
+    "Orders cancelled after they were placed are still counted here.": "الطلبات التي أُلغيت بعد تقديمها لا تزال محسوبة هنا.",
+    "No average yet: this customer has no order whose value is counted in the currency this figure uses.": "لا يوجد متوسط بعد: لا توجد لهذا العميل أي عملية شراء تُحسب قيمتها بالعملة المستخدمة في هذا الرقم.",
+    "Average Order Value": "متوسط قيمة الطلب",
+    "An order placed in another currency is still counted in Orders, but its value is not added to the money columns.": "الطلب الذي تم بعملة أخرى يُحسب ضمن عدد الطلبات، لكن قيمته لا تُضاف إلى أعمدة المبالغ."
 }

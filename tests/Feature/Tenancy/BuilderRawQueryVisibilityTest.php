@@ -633,7 +633,21 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    (`coupon_id`, `COUNT(DISTINCT orders.id)`). It cannot add a row to any result:
                    the tenant predicate is a bound `where('orders.store_id', $storeId)` on the
                    builder beside it, and the raw string names no value at all. */
-                'app builder-raw' => 87,
+                /* 87 -> 88 [2026-12-06, lane L / `P05-04`]: ONE site, and it is the one
+                   `selectRaw()` of `App\Support\Customers\CustomerOrderValue::forOrders()` --
+                   `currency_code`, `COUNT(*)`, `COALESCE(SUM(final_price), 0)` grouped by
+                   `currency_code`. A PROJECTION: the string names no value at all and cannot add
+                   a row to any result. The tenant containment is on the builder it is handed,
+                   which is `Customer::ownStoreOrders()` -- a predicate built from the CUSTOMER's
+                   own `store_id`, never from request input, and refusing with
+                   `whereRaw('1 = 0')` for a customer with no store.
+                   NET +1 AND NOT +1 GROSS: the same slice DELETED four inline order aggregations
+                   from `Api\DashboardController`, but those were Eloquent `->count()`/`->sum()`
+                   calls with no raw SQL in them, so they were never in this census. This figure
+                   and `AnalyticsEloquentTenancyCensusTest`'s therefore move in OPPOSITE directions
+                   for one change, which is correct and worth saying: one census counts raw SQL,
+                   the other counts Eloquent reads of unscoped models. */
+                'app builder-raw' => 88,
                 'app DB::raw' => 23,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
@@ -686,8 +700,10 @@ class BuilderRawQueryVisibilityTest extends TestCase
            map, so it is its sum and must never be reconciled on its own. */
         /* 130 -> 131 [2026-12-05, lane P-MKT2 / `MKT-001` (d)]: the one `CouponRedemptionsByCoupon`
            projection. DERIVED from the map, so it is its sum and must never be reconciled on its own. */
+        /* 131 -> 132 [2026-12-06, lane L / `P05-04`]: the one `CustomerOrderValue` projection.
+           DERIVED from the map, so it is its sum and must never be reconciled on its own. */
         $this->assertSame(
-            131,
+            132,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -1243,7 +1259,12 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    the `app builder-raw` figure above, classified. `refusal`, `conjunctive filter`
                    and `can widen` did not move -- `can widen` being the only one of the four whose
                    movement would be a finding rather than bookkeeping. */
-                'projection' => 82,
+                /* 82 -> 83 [2026-12-06, lane L / `P05-04`]: the one `CustomerOrderValue`
+                   `selectRaw` named on the figure above, classified. `refusal`,
+                   `conjunctive filter` and `can widen` did NOT move -- measured on the same run,
+                   not inferred -- and `can widen` is the only one of the four whose movement
+                   would be a finding rather than bookkeeping. */
+                'projection' => 83,
                 /* 20 WAS PROPOSED AND IS WITHDRAWN with the duplicate desk: see the note
                    above. `projection`, `conjunctive filter` and `can widen` never moved, at 112,
                    84 and 2. */

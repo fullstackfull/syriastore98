@@ -67,8 +67,20 @@ use Illuminate\Support\Facades\DB;
  * quoted literal equal to the key is followed by `=>` — the WRITER position, comments excluded
  * because the tokenizer sees them as comments:
  *
- *     `product_id` = 184, `price` = 77, `final_price` = 60, `variant_id` = 79,
+ *     `product_id` = 184, `price` = 77, `final_price` = 61, `variant_id` = 79,
  *     **`quantity` = 61 and `qty` = 45**, in 28 and 19 distinct files respectively.
+ *
+ * (`P05-04` MOVED ONE KEY BY ONE, 2026-12-06: `final_price` 60 -> 61, and the other five were
+ * re-measured in the same pass on this tree and did not move. THE NEW SITE IS NOT A LINE WRITER
+ * AND NOT A PRICE. It is the single `'final_price' => $amount` inside
+ * `App\Support\Customers\CustomerOrderValue::forOrders()`, where a per-CURRENCY grouped total
+ * is handed to `ReportCurrencyNarrowing::accepts()`, whose contract is an (amount, code) pair
+ * spelled like an order row. So the key names a customer's whole denominated spend, not one
+ * product line, and this reader never sees it -- which is why the figure moved and the property
+ * the figure exists to support did not. Attributed per file rather than by diff: a writer-position
+ * count of the two files the slice touched is 4 at `HEAD` and 4 now in
+ * `Api\DashboardController`, 0 and 0 in `Customer` and `CustomerDataTable`, so the whole +1 is
+ * the new file.)
  *
  * (RE-MEASURED AGAIN ON THE INTEGRATED HEAD, 2026-12-05, AFTER `INV-008`: THREE MOVED --
  * `product_id` 179 -> 184, `variant_id` 75 -> 79, `quantity` 59 -> 61 in 26 -> 28 files --

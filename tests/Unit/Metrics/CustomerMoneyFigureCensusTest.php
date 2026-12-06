@@ -30,8 +30,11 @@ use Tests\TestCase;
  * and an exemption scoped to the methods somebody happened to look at. The two per-customer money
  * figures in this codebase are METHODS (`Customer::total_spend()` and `ActivityLog::totalspend()`),
  * so their call sites are what is counted. The third shape — a raw `SUM(final_price)` keyed on
- * `customer_id` — is counted separately, because the admin API builds its own query rather than
- * calling either method.
+ * one customer — is counted separately. (SUPERSEDED BY `P05-04`, 2026-12-06, and the old reason is
+ * kept because it is what moved: *"because the admin API builds its own query rather than calling
+ * either method"*. It no longer does. The separate census still earns its place, but for the
+ * opposite reason — the aggregate now lives in `App\Support\Customers\CustomerOrderValue`, a
+ * resolver that calls neither method because it IS what the methods return.)
  *
  * COMMENT-STRIPPED, IN BOTH DIRECTIONS. CLAUDE.md records eight readings where a census was
  * satisfied, or broken, by prose about the thing it measures — and the paragraphs above this one
@@ -112,6 +115,18 @@ final class CustomerMoneyFigureCensusTest extends TestCase
             'the filter axis: Total Spend selects exactly what it did, two ledger fields added',
         'resources/views/customer/filter.blade.php' =>
             'the filter fragment: labelled cells, and both ledger figures printed',
+
+        /*
+         * `P05-04` 2026-12-06 -- THE ADMIN API ARRIVED HERE BY LEAVING `RAW_SITES`, and that
+         * migration between the two censuses is the slice, not a side effect of it. Both
+         * endpoints used to build `Order::where('customer_id', ...)->sum('final_price')`
+         * inline -- which is why the docblock below still described them that way -- and they
+         * now call `Customer::total_spend()`, `::Ordercount()` and `::aov()` like every other
+         * surface. So the file is a METHOD call site now and is no longer a raw aggregate at
+         * all. Its ledger block is unchanged and still declared in `PRINTING_SURFACES`.
+         */
+        'app/Http/Controllers/Api/DashboardController.php' =>
+            'customerlist and /customer/orders: both call the shared methods, ledger block beside each',
     ];
 
     /**
@@ -121,12 +136,27 @@ final class CustomerMoneyFigureCensusTest extends TestCase
      * @var array<string, string>
      */
     private const RAW_SITES = [
-        'app/Models/Customer.php' =>
-            'total_spend() sums over ownStoreOrders(), which is itself customer-keyed',
         'app/Models/ActivityLog.php' =>
             'totalspend() groups the customer\'s orders in one raw select',
-        'app/Http/Controllers/Api/DashboardController.php' =>
-            'customerlist and /customer/orders: total_spend unchanged, ledger block added to both',
+
+        /*
+         * `P05-04` 2026-12-06 -- TWO ROWS LEFT AND ONE ARRIVED, AND THE SET IS SMALLER BY ONE.
+         *
+         * SUPERSEDED TEXT, kept because the reason it is superseded is the change:
+         *   'app/Http/Controllers/Api/DashboardController.php' =>
+         *       'customerlist and /customer/orders: total_spend unchanged, ledger block added to both'
+         *   'app/Models/Customer.php' =>
+         *       'total_spend() sums over ownStoreOrders(), which is itself customer-keyed'
+         *
+         * Neither file aggregates `final_price` any more. The API calls the shared methods (it is
+         * declared in `METHOD_SITES` above instead) and `Customer::total_spend()` returns a figure
+         * `CustomerOrderValue` resolved. The whole per-customer aggregate is now ONE statement in
+         * ONE file, which is what `P05-04` set out to do.
+         */
+        'app/Support/Customers/CustomerOrderValue.php' =>
+            'the only per-customer SUM(final_price) left: one GROUP BY currency_code behind '
+            . 'Customer::orderValue(), printing nothing itself -- its printers are declared in '
+            . 'PRINTING_SURFACES',
     ];
 
     /**
@@ -241,9 +271,12 @@ final class CustomerMoneyFigureCensusTest extends TestCase
     public function test_every_per_customer_raw_money_aggregate_is_declared(): void
     {
         /*
-         * THE SHAPE THAT CALLS NEITHER METHOD. `Api\DashboardController` builds
-         * `Order::where('customer_id', ...)->sum('final_price')` itself, so the method census above
-         * cannot see it — and that endpoint is what the shipped Flutter app reads.
+         * THE SHAPE THAT CALLS NEITHER METHOD. (SUPERSEDED TEXT, `P05-04` 2026-12-06: *"`Api\DashboardController`
+         * builds `Order::where('customer_id', ...)->sum('final_price')` itself, so the method
+         * census above cannot see it — and that endpoint is what the shipped Flutter app reads."*
+         * It builds no sum now; it calls the methods, and is declared in `METHOD_SITES`.) The shape
+         * is still real and still invisible to the method census: `CustomerOrderValue::forOrders()`
+         * resolves what the methods return, so it cannot call them.
          *
          * WINDOWED, NOT WHOLE-FILE, and that is the load-bearing half: `ReportController` contains
          * both `sum('final_price')` and the word `customer` thousands of lines apart, and a
@@ -262,7 +295,24 @@ final class CustomerMoneyFigureCensusTest extends TestCase
 
                 $window = implode("\n", array_slice($lines, max(0, $index - 12), 14));
 
-                if (preg_match('/customer_id|ownStoreOrders/i', $window) === 1) {
+                /*
+                 * `attributedOrders` IS THE THIRD TOKEN, ADDED BY `P05-04`, AND WITHOUT IT THIS
+                 * CENSUS WOULD HAVE GONE FROM THREE DECLARED SITES TO ONE WHILE THE AGGREGATE IT
+                 * EXISTS TO WATCH WAS STILL THERE.
+                 *
+                 * `CustomerOrderValue::forOrders()` receives the customer's orders as a PARAMETER,
+                 * already attributed by `Customer::orderValue()`. So the customer keying is at the
+                 * CALL SITE and the two original tokens appear in that file only in prose, which
+                 * `sourceWithoutComments()` correctly removes. The statement itself is a
+                 * `SUM(final_price)` over one customer's orders and belongs in this census.
+                 *
+                 * KEYING ON A PARAMETER NAME IS SAFE HERE ONLY BECAUSE THE ASSERTION IS A SET
+                 * COMPARISON IN BOTH DIRECTIONS. Rename the parameter and `$found` loses a file
+                 * `RAW_SITES` still declares, so the test goes RED rather than blind -- which is
+                 * the opposite of the failure CLAUDE.md records for a dangerous-spellings list,
+                 * and the reason this file was written as two set comparisons in the first place.
+                 */
+                if (preg_match('/customer_id|ownStoreOrders|attributedOrders/i', $window) === 1) {
                     $found[$relative] = true;
                 }
             }

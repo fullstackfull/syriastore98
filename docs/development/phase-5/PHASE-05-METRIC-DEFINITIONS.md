@@ -916,71 +916,165 @@ whose figure is readable (so the hint is on a number and not on a refusal); and 
 timeline printing it, driven over HTTP as the merchant who holds `Show Customer` rather than by
 rendering the view with a hand-built variable set.
 
-### 15.4 `AOV` — the average order value beside it, which is a restatement and not a metric
+### 15.4 `Average Order Value` — defined, denominated, and attributed the same way on every surface
 
-**Computed by.** `App\DataTables\CustomerDataTable::dataTable()`'s `editColumn('aov', …)` closure
-on the merchant grid — the column itself is declared in `::getColumns()` — and inline in `App\Http\Controllers\Api\DashboardController::CustomerList()` and
-`::getCustomerOrdersApi()` on the admin API. **There is no class**, and saying so is the point: it
-is `total_spend ÷ order count`, so it adds no record, no window and no predicate of its own.
+**Computed by.** `App\Support\Customers\CustomerOrderValue::averageOrderValue()`, reached through
+`App\Models\Customer::aov()`. **There is now a class, and that is the change**: this subsection
+used to open *"**There is no class**, and saying so is the point"*, and the point it was making was
+real — the quotient was written out five times (`CustomerDataTable`'s `aov` closure,
+`customer/filter.blade.php`, `CustomerListFilter::figureFor()`, and twice inline in
+`Api\DashboardController`), each copy with its own guard, its own rounding and its own idea of what
+"no average" looks like, two of them read by a shipped phone app and three by the merchant's desk.
+`P05-04` (lane L, 2026-12-06) collapsed them into one.
 
-**Why this subsection exists.** `P05-03`(c) named `aov` among the figures a merchant reads that had
-no definition, and the re-measurement of 2026-12-01 found it with **one** mention in this whole
-document — inside §15.3's sentence about something else. `P05-04` guessed it *"probably rides with
-`total_spend`'s open attribution question rather than needing its own answer"*. Measured on this
-tree, that guess is right: at all three sites the numerator is `total_spend`'s own quantity and the
-denominator is the count over the same order set, so every inclusion rule, every exclusion and
-every open question is `total_spend`'s. This subsection records that rather than inventing a
-definition for a quotient.
+**Definition.** The mean value of the orders attributed to one customer, in the store's own
+currency: the **order value** (`Customer::total_spend()`, the figure the grid labels *Order Value*)
+divided by the **number of orders that value came from**,
+rounded to two decimals. `null` — rendered *Not available* — when there is no such order.
 
-**Definition.** The mean value of the orders attributed to one customer: `total_spend ÷ orders`, to
-two decimals, and **`0` when there are no orders**.
-
-**Inclusion and exclusion.** `total_spend`'s, verbatim. Every order whatever its payment,
-cancellation or refund state — owner decision **Option A** means no predicate on
-`orders.payment_status` can change that (§15) — so this is an average **order value**, never an
+**Inclusion.** Every order attributed to the customer by `Customer::ownStoreOrders()`, whatever its
+payment, cancellation or refund state. Owner decision **Option A** means no predicate on
+`orders.payment_status` can change that (§15), so this is an average **order value** and never an
 average payment. It is not the `collected`/`retained` pair of §15 divided by anything, and neither
 of those is ever shown under this name (§11).
 
-**THE ATTRIBUTION DIFFERS BETWEEN THE WEB AND THE API, and that is measured, not a worry.** The
-grid column divides `Customer::total_spend()` by `Customer::Ordercount()`, both of which read
-`Customer::ownStoreOrders()` — the customer's own `customer_id` rows for their store, or, for a
-customer with none, their *billing e-mail* among that store's unattributed orders, a blank e-mail
-matching nothing. The two API sites sum and count `orders` on `customer_id` and `store_id` **only**,
-with no fallback. So for a customer whose orders carry no `customer_id` the grid reads a figure and
-the API reads `0` for the same person. This is the same mismatch `P05-08` records for
-`total_spend`, surfacing in its quotient, and the API's own `ledger.attribution` key already names
-it on the response.
+**Exclusion, stated so a merchant can argue with it.**
 
-**Known limits, each of which is a shipped behaviour and none of which is changed here.**
+- A **reissue** is never counted. `OrderReplacement::cancelAndReplace()` copies the original's
+  `final_price` onto a second row, so counting it would double both halves of the quotient
+  (`Order::withoutReissues()`, `DATA-007`).
+- **Imported historical orders ARE counted.** A merchant imports their history precisely so a
+  customer's record is complete; `newSales()` would hide it and make a migration look like a loss.
+- A **guest order whose billing record carries no e-mail** is attributed to nobody, by design — an
+  "identifier" that is really the absence of one would hand one customer the store's whole guest
+  book (`GAP-156`).
+- Matching on the fallback limb is **exact e-mail equality**: no alias handling, no phone match, no
+  case folding beyond the database's own collation.
+- The fallback is **all-or-nothing**: a customer with one directly-attributed order gets that one
+  and no e-mail matches at all.
+- **Money in another currency is left out of the numerator** and named beside the figure, never
+  added and never converted.
 
-- **`0` is returned for a customer with no orders, where the truth is "no orders".** §15's figures
-  send `null` and render *Not available* for exactly this reason — printing `0.00` in a column a
-  merchant sorts and segments on states something false. `aov` predates that rule and keeps its
-  value, because the API key is a public contract the shipped Flutter app reads.
-- **The grid's guard is on truthiness, not on existence.** `if ($customer->total_spend() && $customer->Ordercount())`
-  returns `0` for a customer whose orders sum to exactly `0.00` as well as for one with none, so the
-  two are indistinguishable on that screen.
-- **It adds currencies.** `SUM(orders.final_price)` is summed across whatever `orders.currency_code`
-  the rows carry, so a store that changed currency averages incommensurable units. §28 refuses that
-  for the ranking cards and §11 rule 3 forbids conversion inside a metric; this figure is older than
-  both and is not repointed here.
-- **The same key is formatted two ways on one API.** `CustomerList()` returns
-  `number_format($aov, 2)` — digits only — while `getCustomerOrdersApi()` returns
-  `currency_format_with_sym(...)`, with a symbol. A client reading both endpoints receives the same
-  quantity in two shapes. Recorded; changing either is a public-contract change and the owner's.
+#### The three decisions `P05-04` took, each replacing a question this subsection used to hold open
 
-**No owner question of its own.** Whatever is decided about `total_spend` — whether it is repointed
-at the financial record, and which attribution rule is right — decides this figure with it. It is
-listed here so that a reader of the document can reach it, which is `ANA-008`; it is not approved
-by being written down.
+**`D-L-AOV-1` — one attribution rule, `Customer::ownStoreOrders()`, on the web and on the admin
+API.** This subsection previously recorded the divergence as *"measured, not a worry"*: the grid
+read the customer's own `customer_id` rows for their store, or — for a customer with none — their
+billing e-mail among that store's unattributed orders, while `Api\DashboardController::CustomerList()`
+and `::getCustomerOrdersApi()` counted and summed on `customer_id` and `store_id` **only**. So a
+customer whose orders carried no `customer_id` — the ordinary state of someone who checked out as a
+guest before registering — read a real figure on the panel and `0` on the phone, for the same
+person. `GAP-156` left the choice open as *"a real product question (which rule is right), not a
+correctness one"* and flagged it on the response with an `attribution` key instead.
 
-**Verification test.** `CustomerOrderAggregateTenancyTest` — the tenancy of both inputs, including
-`::test_the_order_count_excludes_another_stores_guest_order_for_the_same_email` and
-`::test_the_total_spend_excludes_another_stores_revenue`, which are the two halves of this
-quotient, and `::test_the_customer_orders_api_does_not_return_another_stores_orders` for the API
-site. `CustomerGridFilterTest::test_the_grid_narrows_on_aov` and
-`::test_the_grid_and_the_list_answer_identically_for_every_numeric_operator` for the column a
-merchant filters on. `AdminApiCustomerReadPermissionTest` for who may read it at all.
+It is decided on the merchant's reading: **the rule that finds the orders.** A registered shopper's
+earlier guest orders are genuinely theirs. Two further grounds, both measured rather than argued:
+the API's own `ledger` block already followed `ownStoreOrders()`, so one response reported money
+collected from orders its `orders` key said did not exist; and `getCustomerOrdersApi()` **lists**
+those orders in full detail beside the figures, so it answered "0 orders" on a screen showing two.
+The `attribution` key stays — it still says which limb produced the figure — but it no longer
+reports a difference between surfaces.
+
+*What this changed on a shipped contract:* the keys, their types and their meaning are unchanged;
+for a guest-only customer the values rise from `0` to the truth. No new status code.
+
+**`D-L-AOV-2` — an undefined average is `null` and renders *Not available*, never `0`.** The old
+guard was `if ($customer->total_spend() && $customer->Ordercount())` — **truthiness** — so `0` meant
+three different facts in a column a merchant **sorts and segments** on: this customer has no orders;
+their orders really come to `0.00`; and (once the money was denominated) they trade only in a
+currency this figure cannot add. §15's ledger figures already send `null` for an amount they cannot
+read and the grid already prints *Not available* for them **on the same row**, so this makes one
+screen self-consistent rather than introducing a convention.
+
+*On the API the key stays a formatted string and is never null*, because the shipped Flutter app
+reads it as a display string and a `null` there is a parse failure rather than a better figure. The
+fact travels beside it: **`aov_available`** (false for a customer with no orders and for one whose
+orders are all in another currency, and for nobody else) and **`aov_note`**, which carries the
+reason plus the currency disclosure. Rendering those words in the app is a Flutter change and is not
+in this slice.
+
+**`D-L-AOV-3` — the money is denominated; the count is not.** This subsection used to record *"It
+adds currencies"* as a limit, noting that §28 refuses that for the ranking cards and §11 rule 3
+forbids conversion inside a metric, and that *"this figure is older than both and is not repointed
+here"*. It is repointed now, by the rule this project has settled four times (`P5-R7-C`, `ANA-TOP`,
+`P5-R7-A`, `P05-05`) and through the same class, `App\Support\Reports\ReportCurrencyNarrowing`, so
+the customer list and the sales report cannot drift about what a mixed-currency store is told:
+
+- count the store's own configured currency (`OrderCurrencyStamp::configuredCodeFor()`);
+- fold in orders that recorded **no** currency, counted in the store's currency, and say how much
+  (`D-N34` leaves those rows untouched);
+- list what was earned in other currencies, **never** added and **never** converted.
+
+**A count is not denominated.** `Customer::Ordercount()` keeps every attributed order whatever
+currency it recorded, because narrowing it would hide an order the merchant really received and
+leave them no way to see that it existed. The **average** divides by the orders whose money is in
+the numerator (`CustomerOrderValue::valuedOrders()`), so the quotient's two halves carry one
+predicate. Dividing denominated money by every order would under-state the average by exactly the
+proportion of foreign trade — a wrong answer that looks plausible.
+
+#### The project had already answered this once, in the place a reader would not look
+
+`App\Support\Reports\CustomReportAccumulator` has computed the custom report's own AOV as
+`round($bucket['value'] / $bucket['valued'], 2)`, with **`null`** when `valued` is `0`, since the
+custom-report slice shipped — denominated numerator over the count of the orders that numerator came
+from, and no average of no orders. All three of the decisions above are therefore *the same answers
+this product already gave on its other AOV surface*, applied to the customer list rather than newly
+invented for it. That is the strongest available argument that `D-L-AOV-1`..`3` are consistent
+rather than merely defensible, and it is also the reason the two figures can now be compared: a
+merchant building a custom report by customer and reading the grid beside it gets one definition.
+
+#### Two limits that remain, and are limits rather than open questions
+
+- **The two API endpoints format money differently, and that is now a decision.**
+  `CustomerList()` returns digits (`number_format`), `getCustomerOrdersApi()` returns a symbol
+  (`currency_format_with_sym`), for `aov` and for `total_spend` alike. The **quantity** is unified;
+  the **shape** is deliberately left alone, because a money string's shape is the one thing a client
+  parses — "5.00" against "$5.00" — while a magnitude is read as text. Unifying it is a
+  public-contract change with a real breakage mode and no merchant-facing benefit.
+- **`ActivityLog::totalspend()` is a different figure and is not this one.** The customer timeline's
+  spend tile reads an activity window, not a lifetime, and is denominated separately. It is named
+  here only so a reader does not take the two for one.
+
+**Verification test.** `CustomerAverageOrderValueTest` — every figure hand-computed from a stated
+fixture, both surfaces driven for every case, including
+`::test_a_customer_with_no_orders_has_no_average_rather_than_an_average_of_zero`,
+`::test_a_customer_whose_orders_really_sum_to_zero_is_not_the_same_as_one_with_none`,
+`::test_the_average_counts_only_the_store_currency`,
+`::test_the_order_count_keeps_every_order_whatever_its_currency`,
+`::test_the_admin_api_finds_a_guest_only_customers_orders_the_way_the_web_does`,
+`::test_a_replacement_order_is_still_not_a_second_order` and
+`::test_a_customer_with_no_store_reads_no_stores_orders` — that last one because an empty tenant
+predicate is a *silent success* in SQL, so "no orders matched" and "no store was asked for" have to
+be distinguishable on the screen rather than both reading `0.00`. Then
+`CustomerOrderAggregateTenancyTest` for the tenancy of both inputs,
+`CustomerGridFilterTest::test_the_grid_narrows_on_aov` and
+`CustomerNumericFilterOperatorsTest` for the filter axis, and
+`AdminApiCustomerReadPermissionTest` for who may read it at all. The mutation roster is
+`tests/Support/bin/mutate-p0504-customer-average-order-value.py` — **20 entries, 18 caught, 2
+declared survivors**.
+
+**Three censuses moved with this figure, and none of them is in the behavioural test's reach.**
+Recording them here because a reader auditing §15.4 should be able to see what else had to change
+for the arithmetic to live in one place, and because all three were found by a suite run *after*
+the slice read green, not by the slice:
+
+- `CustomerMoneyFigureCensusTest::METHOD_SITES` gained `Api\DashboardController`. The two admin
+  endpoints used to build their own sum, so they were in the *raw* census; they now call
+  `Customer::total_spend()`, `::Ordercount()` and `::aov()`, so they are a method call site. That
+  migration between two censuses **is** `D-L-AOV-1` as the instruments see it.
+- `CustomerMoneyFigureCensusTest::RAW_SITES` went from three declared files to two, and the
+  recogniser had to be **widened** in the same change or the census would have shrunk to one while
+  the aggregate it exists to watch was still there. `CustomerOrderValue::forOrders()` receives the
+  customer's orders as a parameter, so `customer_id` and `ownStoreOrders` are at the CALL SITE and
+  appear in that file only in prose the comment-stripper correctly removes.
+- `ProductLineKeySpellingCensusTest`: `final_price` 60 → 61, in both quoting docblocks. The one new
+  writer is `forOrders()`'s `'final_price' => $amount`, the argument shape
+  `ReportCurrencyNarrowing::accepts()` takes — a customer's denominated spend for one currency, not
+  a product line. **All six keys were re-measured in one pass**, because PHPUnit stops at the first
+  failing `assertSame` in a per-key loop and the other five would have read as unmoved.
+
+Each of the three is mutated in the roster above, so a census edit nobody checked cannot pass for a
+census edit that holds.
 
 ## 16. Stock on hand, valued at cost and at retail
 

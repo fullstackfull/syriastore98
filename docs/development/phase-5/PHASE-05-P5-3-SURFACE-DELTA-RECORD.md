@@ -247,3 +247,48 @@ layer remains open and is now a pure refactor with the definitions already settl
 that records *why something cannot be done* must be re-measured before it is believed, exactly like
 one that records a figure. Five Phase 05 rows were sequencing against the stale sentence, and the
 cheapest check — running the handler — was available the whole time.
+
+### 6.2 `P05-04` — the customer list's average order value, and the API keys that came with it
+
+**What a merchant sees change on the customer surfaces** (`2026-12-06`, lane L). Every item is a
+behaviour a capture would show; none of it is a new screen.
+
+| surface | before | after |
+|---|---|---|
+| customer list, `AOV` column | header read the bare acronym **`AOV`** | header reads **`Average Order Value`** (`Customer::$fields`'s filter value stays `AOV`, because a merchant's saved segment carries that string) |
+| the same cell, customer with no orders | `0` | **`Not available`** — the words the two ledger columns on the same row already print |
+| the same cell, customer trading only in another currency | `0` | **`Not available`**, with the foreign amount named in the figure's note |
+| the same cell, mixed-currency customer | the cross-currency quotient | the store-currency average |
+| the grid's filter fragment (`customer/filter.blade.php`) | its own copy of the quotient, so it could disagree with the table above it | the same `Customer::aov()`, and the label spelled out |
+| `AOV` filter axis | a customer whose orders come to exactly `0.00` was excluded; one with no orders compared as `0` | an average exists or it does not; `null` is never compared, in either direction |
+| `api/admin/customerlist`, `api/admin/customer/orders` | `orders`/`total_spend`/`aov` counted `customer_id` alone | all three attribute through `Customer::ownStoreOrders()`, so a guest-only customer's orders are in them |
+| the same two responses | nothing said when `aov` was not an average | **two new keys**, `aov_available` (bool) and `aov_note` (string) |
+
+**No key was removed, no type changed and no status code is new**, which is the whole of the
+Flutter-compatibility check for this slice. `aov` is still a formatted string on both endpoints and
+still formatted per endpoint exactly as it was (digits on the list, symbol on the detail) — see
+`PHASE-05-METRIC-DEFINITIONS.md` §15.4 for why the shape is deliberately *not* unified while the
+quantity is. The app renders `aov` as it always did and ignores the two new keys until it is changed
+to read them; printing *Not available* on the phone is a Flutter change and is **not** in this
+slice.
+
+**ONE DEFECT THIS SLICE INTRODUCED AND ITS OWN TEST CAUGHT, recorded because it is a measured
+instance of a hazard `CLAUDE.md` §1 describes and nothing else in the suite would have reported.**
+The store-level denomination note was first written into `customer/index.blade.php` with the
+one-line `@php(...)` form. That file already contains two paired `@php … @endphp` blocks, and
+`storePhpBlocks()` ignores *which* form opened a block — so the one-line directive paired with the
+`@endphp` of the `@push('custom-script')` block at the foot of the page and swallowed its fourteen
+lines of assignment. **`GET /customer` answered HTTP 500**, with the message
+`Undefined variable $ssFilterLabels` — naming neither Blade nor the directive that caused it.
+
+Two things worth carrying from it. **The grid-cell cases did not notice**, because they drive
+`CustomerDataTable` directly and never request the page. And the first version of the page-level
+case asserted only `assertStringContainsString`, which **Ignition's error page satisfied**: that
+page renders the failing test file's own source, so the strings it looked for were all present on a
+broken screen. The case now asserts the status first, and says why in as many words.
+
+**Appearance and contrast captures of these surfaces are not this lane's** (coordinator, 2026-12-05).
+Both strings this slice puts on screen are existing translation entries plus two appended ones, and
+the cell they land in is `.ss-dt-num`, which `CustomerDataTable` already uses for the two ledger
+columns — so the row this change touches is a row whose rendering was captured when those columns
+were added, not a new one.

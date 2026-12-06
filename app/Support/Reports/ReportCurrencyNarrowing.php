@@ -20,6 +20,16 @@ use App\Support\Money\OrderCurrencyStamp;
  * the orders that recorded none, count and name the rest, convert nothing.** The four sentences are
  * `DimensionPeriodRevenue`'s own four translation keys, so a merchant meets one wording.
  *
+ * A FOURTH SURFACE USES IT AS OF `P05-04` (2026-12-06), AND IT FEEDS IT ONE ROW PER CURRENCY
+ * RATHER THAN ONE PER ORDER. `App\Support\Customers\CustomerOrderValue` denominates a customer's
+ * order value and the average built on it, and it asks from a `GROUP BY currency_code` -- so
+ * `accepts()` is called once per currency with that currency's SUM. That is within this class's
+ * contract rather than a stretch of it: `accepts()` is a predicate over an (amount, code) pair with
+ * a tally behind it, and *"call it once per order"* is the caller's obligation not to count the
+ * same money twice, which a grouped sum satisfies by construction. One consequence worth knowing
+ * if you change `accepts()`: it must stay free of any per-ROW assumption, because one of its three
+ * callers has no rows.
+ *
  * -------------------------------------------------------------------------------------------------
  * WHAT WAS MEASURED, 2026-12-06, COMMENTS STRIPPED WITH `token_get_all()`
  * -------------------------------------------------------------------------------------------------

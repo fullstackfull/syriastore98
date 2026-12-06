@@ -123,11 +123,30 @@ class CustomerDataTable extends DataTable
             ->addColumn('retained', function (Customer $customer) {
                 return $this->moneyCell($customer, 'retained');
             })
+            /*
+             * `P05-04` (`D-L-AOV-2`). THE QUOTIENT IS GONE FROM THIS FILE, and so is the `0`.
+             *
+             * WHAT WAS HERE: `if ($customer->total_spend() && $customer->Ordercount())` -- a
+             * TRUTHINESS guard -- then the division written out in full, with `0` returned for
+             * every other case. That `0` meant three different facts in one column a merchant
+             * sorts and segments on: this customer has no orders; their orders really come to
+             * 0.00; and (once the money was denominated) they trade only in a currency this figure
+             * cannot add. All three now answer `null` and print the SAME WORDS the two ledger
+             * columns on this very row already print for an amount they cannot read.
+             *
+             * AND IT WAS ONE OF FIVE COPIES of the same arithmetic -- here,
+             * `customer/filter.blade.php`, `CustomerListFilter::figureFor()` and twice in the
+             * admin API. `Customer::aov()` is the only one now; `CustomerOrderValue` holds the
+             * definition and what it excludes.
+             */
             ->editColumn('aov', function (Customer $customer) {
-                if ($customer && $customer->total_spend() && $customer->Ordercount()) {
-                    return number_format($customer->total_spend() / $customer->Ordercount(), 2);
+                if (! $customer) {
+                    return __('Not available');
                 }
-                return 0;
+
+                $aov = $customer->aov();
+
+                return $aov === null ? __('Not available') : number_format($aov, 2);
             })
             ->addColumn('action', function (Customer $customer) use ($activitylog) {
                 if ($customer) {
@@ -295,7 +314,11 @@ class CustomerDataTable extends DataTable
             'total_spend' => ['title' => __('Order Value'), 'orderable' => false, 'searchable' => false, 'addClass' => 'ss-dt-num'],
             'collected' => ['title' => __('Payments Collected'), 'orderable' => false, 'searchable' => false, 'addClass' => 'ss-dt-num'],
             'retained' => ['title' => __('Net Retained'), 'orderable' => false, 'searchable' => false, 'addClass' => 'ss-dt-num'],
-            'aov' => ['title' => __('AOV'), 'orderable' => false, 'searchable' => false, 'addClass' => 'ss-dt-num'],
+            /* `P05-04`. RETITLED from the bare acronym: "AOV" is trade jargon, and the lane rule
+               is that a figure a merchant can misread is a defect. The filter axis keeps the
+               short name `AOV`, because that string is the request value `Customer::$fields` and
+               `CustomerListFilter` already agree on and a merchant's saved segment carries it. */
+            'aov' => ['title' => __('Average Order Value'), 'orderable' => false, 'searchable' => false, 'addClass' => 'ss-dt-num'],
             'status' => ['title' => __('Status'), 'exportable' => false, 'printable' => false, 'width' => 60],
         ]);
     }
