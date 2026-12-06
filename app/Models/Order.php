@@ -115,6 +115,40 @@ class Order extends Model
     public const SOURCE_PHONE = 'phone';
     public const SOURCE_CHAT = 'chat';
 
+    /**
+     * `CHAN-004` / `P04-CH-01` — AN ORDER THAT WAS PLACED ON A SALES CHANNEL AND IMPORTED HERE.
+     *
+     * Plan text, §04-G's fourth obligation: *«استيراد الطلبات الخارجية دون تكرار»* — importing
+     * external orders without duplication. Written only by `ChannelOrderImporter::writeOrder()`,
+     * from a payload a channel supplied, after the order has been claimed in
+     * `channel_order_imports`.
+     *
+     * **IT IS A SALE, AND IT IS NOT `SOURCE_IMPORT`.** The two look alike and the money rule
+     * treats them as opposites, so the distinction is the whole reason this value exists rather
+     * than reusing that one:
+     *
+     *   `import` is a HISTORICAL order carried in from a system the merchant used BEFORE. The sale
+     *   already happened somewhere else, possibly years ago, and `DATA-007` says it must never
+     *   enter a sales figure as demand the store just received. It is in `NON_SALE_SOURCES`.
+     *   `channel` is a LIVE order the store received through one of its own selling surfaces, minutes
+     *   ago, for goods this store is about to pick and ship and whose stock this import decrements.
+     *   A shopper bought from this merchant on Shopify instead of on their storefront, and the
+     *   channel is the counter it came over. **Excluding it from revenue would delete real trade
+     *   from the merchant's own sales figures**, which is the error `SALE_SOURCES`' docblock warns
+     *   runs the other way round — and it would get worse the better the channel sells.
+     *
+     * So the test for this partition is not "did the platform observe the checkout" but "is this
+     * demand the store just received". It is, which is also why it is NOT in `MANUAL_CHANNELS`: a
+     * merchant typing an order must not be able to claim it arrived from a channel, for the same
+     * reason the manual form may not post `storefront` or `pos`.
+     *
+     * WHICH channel is NOT in this column, deliberately. One value answers "which path created
+     * this order", and the channel's identity, its shop and the external order's own id live on the
+     * `channel_order_imports` row that links to this order — a per-channel breakdown reads them
+     * from there rather than from a vocabulary that would have to grow by one value per provider.
+     */
+    public const SOURCE_CHANNEL = 'channel';
+
     /** The whole vocabulary, in the order the filter offers it. */
     public const SOURCES = [
         self::SOURCE_POS,
@@ -122,6 +156,7 @@ class Order extends Model
         self::SOURCE_PHONE,
         self::SOURCE_CHAT,
         self::SOURCE_STOREFRONT,
+        self::SOURCE_CHANNEL,
         self::SOURCE_IMPORT,
     ];
 
@@ -159,6 +194,14 @@ class Order extends Model
         self::SOURCE_PHONE,
         self::SOURCE_CHAT,
         self::SOURCE_STOREFRONT,
+        /* `CHAN-004`, classified deliberately rather than by omission -- and the fail-safe would
+           have counted it anyway, which is exactly why the decision is written down instead of
+           left to the default. An order placed on a sales channel is demand this store just
+           received: the goods are picked here, the stock is decremented here and the shopper is
+           this merchant's customer. The channel is the counter it came over, not a different
+           shop's sale. It is the ONE place `SOURCE_IMPORT`'s neighbour reading would be wrong:
+           see that constant's docblock for the historical-versus-live argument in full. */
+        self::SOURCE_CHANNEL,
     ];
 
     /** @see self::SALE_SOURCES */
@@ -206,6 +249,11 @@ class Order extends Model
             self::SOURCE_PHONE => __('Taken by phone'),
             self::SOURCE_CHAT => __('Taken in chat'),
             self::SOURCE_STOREFRONT => __('Storefront'),
+            /* `CHAN-004`. "Sales channel" rather than a provider's name, because this column holds
+               one value for every channel -- the provider is on the import row. Reading as a
+               SURFACE puts it beside "Storefront" and "Point of sale", which is the set a merchant
+               is comparing when they ask where their orders come from. */
+            self::SOURCE_CHANNEL => __('Sales channel'),
             /* `DATA-007`. Named as what it is, so a merchant reading the list or the channel
                breakdown can see that these rows are history rather than this period's demand --
                which is also why it is not called a channel. */

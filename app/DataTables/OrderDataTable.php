@@ -261,7 +261,13 @@ class OrderDataTable extends DataTable
                    badge is what distinguishes them. The DS's own rule is that "colour alone never
                    carries the meaning"; three new colours for three ways of typing would be three
                    decisions the reader has to learn, and `ss-badge--brand` would stop meaning
-                   "the till". */
+                   "the till".
+                   `CHAN-004`: `channel` DELIBERATELY TAKES THE `default` ARM, like `storefront`,
+                   and the omission is the decision rather than a gap. Both are surfaces a shopper
+                   bought on without the merchant touching the order, so they are the same kind of
+                   provenance as each other and the text label is what separates them -- and a
+                   source badge carries no judgement, so none of this column's tones (success,
+                   warning, danger) can honestly apply to "where the order came from". */
                 $variant = match ($item->order_source) {
                     Order::SOURCE_POS => ' ss-badge--brand',
                     Order::SOURCE_MANUAL,
@@ -857,7 +863,8 @@ class OrderDataTable extends DataTable
         ],
 
         // P2-04-11. Neither searchable NOR orderable, for one reason in two directions: the
-        // stored value is a machine vocabulary ('pos', 'manual', 'phone', 'chat', 'storefront')
+        // stored value is a machine vocabulary ('pos', 'manual', 'phone', 'chat', 'storefront',
+        // 'channel', 'import')
         // -- read `Order::SOURCES` for the list, which is where it is stated -- while the cell
         // shows a TRANSLATED label. A free-text search would match the machine value and display
         // the label; a sort would order by the machine value while the merchant reads the label,

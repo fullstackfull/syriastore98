@@ -115,7 +115,14 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 410 lines
+### `warning` — 412 lines
+
+> **[2026-12-06] 410 -> 412 with `CHAN-004` / `P04-CH-01` obligation 4, the external-order IMPORT.**
+> `ChannelOrderFetcher` — *a channel order fetch got no usable answer* — and `ChannelOrderImporter`
+> — *a channel order total disagreed with its own lines*. Both rows are below, and the section
+> "The two rows added 2026-12-06" carries their destination and reader. The importer's third line is
+> a `Log::error`, which this census does not scan (`LEVELS` is `critical` and `warning`), so it is
+> deliberately absent from the count and named in that section anyway.
 > **[2026-12-05] 386 -> 390. FOUR LINES, AND ONLY TWO OF THEM WERE NEW — THE OTHER TWO HAD ALREADY
 > MERGED AND THIS RATCHET WAS RED ON THE INTEGRATION HEAD.** Measured on `dfc8fc04e`:
 > `OrderFulfilment`'s *"Order fulfilment stages could not be read; they read as not started"* and
@@ -632,6 +639,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Channels/ExternalOrderImport.php` | a repeat channel order sighting was not timestamped |
 | `app/Support/Channels/ChannelOutboundSync.php` | a channel push was refused before anything was sent |
 | `app/Support/Channels/ChannelOutboundSync.php` | a channel push reached the provider and failed |
+| `app/Support/Channels/ChannelOrderFetcher.php` | a channel order fetch got no usable answer |
+| `app/Support/Channels/ChannelOrderImporter.php` | a channel order total disagreed with its own lines |
 | `app/Support/Commerce/CartLineProduct.php` | shipping quote refused a basket line naming another store |
 | `app/Support/Shipping/OrderShippingMethod.php` | order refused a shipping method belonging to another store |
 | `app/Support/Commerce/VerifiedPurchaseReversal.php` (1 of 2) | Verified-purchase withdrawal failed; a review may still claim a purchase that was undone. |
@@ -811,6 +820,48 @@ capability and is stated here rather than discovered.
 **Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). These are read
 when a channel push is investigated, alongside `tests/Unit/Commerce/ChannelOutboundSyncTest`, whose
 seventeen cases drive every outcome and assert that not one refusal dials anything.
+
+
+### The two rows added 2026-12-06 (`CHAN-004` obligation 4, the external-order IMPORT), with their destination and reader
+
+`app/Support/Channels/ChannelOrderFetcher.php` — *a channel order fetch got no usable answer*
+`app/Support/Channels/ChannelOrderImporter.php` — *a channel order total disagreed with its own
+lines*
+
+**Why they exist.** §04-G's fourth obligation is importing external orders without duplication, and
+until this change nothing imported one: `ExternalOrderImport` claimed an external order and recorded
+what local row it became, with no code that could make one. `ChannelOrderImporter` is that code and
+`ChannelOrderFetcher` is the one call that leaves the machine.
+
+**The first line is the one that must not be silent.** A channel that is asked for its orders and
+does not answer usably is indistinguishable, from the merchant's side, from a channel with nothing
+new — and *"you have no orders"* is the wrong sentence for a broken integration. The fetcher keeps
+the two apart in code (a `null` answer against an empty list) and this line is the operational half
+of that distinction.
+
+**The second is a money line and it does NOT stop the import.** The channel's claimed total and the
+sum of its own lines can disagree, and the likeliest cause is something the channel models and this
+platform does not: a channel-side discount, a gift card, a rounding rule, a fee. Refusing would drop
+an order the shopper has already paid for, so the COMPUTED total is stored — a figure derivable from
+the lines this platform holds — and the divergence is recorded with both numbers so somebody can
+read it. That is the same treatment `OrderController::store()` gives a merchant's own posted figure.
+
+**A THIRD LINE EXISTS AND IS NOT COUNTED HERE.** `ChannelOrderImporter` also writes
+`Log::error('a channel order could not be imported', …)` when the order write itself throws. This
+census scans `critical` and `warning` only, so it is outside the ratchet — named here rather than
+left for a reader to wonder about, which is the same reason the rows above state what they omit.
+
+**NO TOKEN, NO CUSTOMER NAME AND NO ADDRESS IS LOGGED.** The lines carry the store id, the channel
+code, the external order id, and for the money line the two totals and their difference. The Shopify
+token is read straight into the transport and never into a context array, and the shopper's details
+go to `order_billing_details` rather than to a log.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). These are read
+when an import is investigated, alongside `tests/Unit/Commerce/ChannelOrderImportTest` and
+`tests/Feature/Commerce/MerchantChannelImportScreenTest`, whose cases drive every outcome and assert
+that not one of them dials a provider.
 
 
 ### The row added 2026-12-02 (`CHAN-001`…`CHAN-004` obligation 2, the inbound sync guard), with its destination and reader

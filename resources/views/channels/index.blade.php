@@ -293,6 +293,20 @@
                                     </a>
                                 </div>
                             </form>
+
+                            {{--
+                                OBLIGATION 4's DOOR. Separate from the form above because it is a
+                                NAVIGATION and not a submit: putting an anchor inside a form's
+                                button row reads as a third action on the same save, and a merchant
+                                who presses it loses whatever they had typed. Its own block, below
+                                the form, which is also the reading order a screen reader gets.
+                            --}}
+                            <div class="mt-2">
+                                <a class="btn btn-secondary"
+                                   href="{{ route('merchant.channels.imports', $channel['id']) }}">
+                                    {{ __('See orders from this channel') }}
+                                </a>
+                            </div>
                         </div>
                     @endforeach
                 @endif

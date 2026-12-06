@@ -2703,6 +2703,34 @@ Route::get(
         ->name('merchant.channels.sync');
 
     /*
+     * `CHAN-004` / §04-G OBLIGATION 4 -- EXTERNAL ORDER IMPORT.
+     *
+     * The GET is READ-ONLY and is the screen: which external orders were seen, what each became,
+     * and which lines an import could not match. The two POSTs are the only state-changing doors,
+     * for the same reason the sync pair above is POST -- bringing orders in CREATES ORDERS AND
+     * DECREMENTS STOCK, so as a GET it would be reachable by a prefetch, a crawler or an `<img
+     * src>`, and the consequence here is commercial records rather than a republished price.
+     *
+     * NO PERMISSION MIDDLEWARE, as in the group above: the gate is `MerchantChannelAccess` called
+     * by the handler, so the clause stays reachable by an HTTP test rather than being answered by
+     * an `abort()`ing middleware the handler never sees behind. The two POSTs additionally apply
+     * owner decision F206's catalogue-write clause; the GET does not, because F206 preserves the
+     * operator's READ of a merchant's catalogue in the same sentence that forbids the write, and
+     * diagnosing a stuck import is that case.
+     *
+     * The route NAME's first dot-segment is `merchant`, which `ContextualHelp` already carries, so
+     * `ContextualHelpPanelCoverageTest` needs no new help surface for these three.
+     */
+    Route::get('merchant-sales-channels/{channel}/imports', [\App\Http\Controllers\MerchantChannelController::class, 'imports'])
+        ->name('merchant.channels.imports');
+
+    Route::post('merchant-sales-channels/{channel}/imports', [\App\Http\Controllers\MerchantChannelController::class, 'fetchOrders'])
+        ->name('merchant.channels.imports.fetch');
+
+    Route::post('merchant-sales-channels/{channel}/imports/resolve', [\App\Http\Controllers\MerchantChannelController::class, 'resolveImportLine'])
+        ->name('merchant.channels.imports.resolve');
+
+    /*
      * P2-03-6. The product quick-preview fragment, read-only.
      *
      * Unlike the order preview, this needs NO entry in OrderDocumentAccessGuard -- that guard is

@@ -186,6 +186,18 @@ class BuilderRawQueryVisibilityTest extends TestCase
         $census = $this->census();
 
         $this->assertSame(
+            /*           404 -> 405 in app/ on 2026-12-06 [`CHAN-004` / `P04-CH-01` obligation 4]: ONE
+           `DB::table('products')` statement in
+           `App\Http\Controllers\MerchantChannelController::imports()`, which lists the store's own
+           products for the dropdown a merchant answers an unmatched channel line with. It names
+           `store_id` -- so `products` moves 17 -> 18 in the per-table map below and ITS UNSCOPED
+           HALF STAYS AT 3, which is the assertion that matters. Written as a raw builder read
+           rather than through `Product` deliberately: `Product` is NOT in `config/tenancy.php`'s
+           `scoped_models`, so Eloquent would supply no predicate either and the raw form makes the
+           hand-written one visible to this census. The importer's own reads are `$this->db->...`
+           and are not `DB::` entry points, so they do not land here; they are covered by
+           `ChannelOutboundSyncTest::test_every_statement_in_the_channels_namespace_names_the_tenant`,
+           which requires the tenant column to be named in the statement's own SOURCE. */
             /* 326 -> 327 in app/ on 2026-12-02 [`PRD-005` / `GAP-184`]: ONE `DB::table()`
                statement in `App\View\Composers\BundleProductStorefrontScope::ownRowMembers()`,
                which re-resolves a `bundle_products` row with the `store_id` the vendored reader
@@ -442,7 +454,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                census, and the point of mirroring it is that both had to move together -- the six
                new statements are `SupportTicketAssignments`', and the live census's own note
                attributes them. `packages` is unchanged. */
-            ['app' => 404, 'packages' => 45],
+            ['app' => 405, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

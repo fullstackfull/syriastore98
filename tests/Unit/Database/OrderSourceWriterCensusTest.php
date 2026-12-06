@@ -92,7 +92,11 @@ class OrderSourceWriterCensusTest extends TestCase
      * The measured census. See `test_the_census_is_not_vacuous` for how it is composed; change it
      * only together with the list of writers, and say why in the commit.
      */
-    private const MEASURED_WRITERS = 20;
+    /* 20 -> 21 on 2026-12-06: `ChannelOrderImporter::writeOrder()`, the one writer of
+       `Order::SOURCE_CHANNEL`. `CHAN-004` / §04-G obligation 4 -- an order placed on a sales
+       channel, claimed in `channel_order_imports` and then created through this same path, so the
+       census gains exactly one `Order::create` and `$expected` below gains exactly one row. */
+    private const MEASURED_WRITERS = 21;
 
     private function appRoot(): string
     {
@@ -391,6 +395,15 @@ class OrderSourceWriterCensusTest extends TestCase
              * order with no recorded channel IS manual.
              */
             'app/Services/OrderReplacement.php' => 'SOURCE_MANUAL',
+            /*
+             * `CHAN-004`. Neither manual nor a storefront checkout: a shopper bought on one of the
+             * merchant's own sales channels and the order is imported here, so the provenance is
+             * the channel. It is a SALE (see `Order::SOURCE_CHANNEL`), which is the one thing this
+             * value must not be confused about -- `SOURCE_IMPORT` is the historical-order value and
+             * is excluded from every sales figure, and stamping a live channel order with it would
+             * delete real trade from the merchant's own revenue.
+             */
+            'app/Support/Channels/ChannelOrderImporter.php' => 'SOURCE_CHANNEL',
         ];
 
         $root = $this->appRoot();
@@ -463,7 +476,10 @@ class OrderSourceWriterCensusTest extends TestCase
      */
     public function test_the_vocabulary_has_no_name_for_an_absent_source(): void
     {
-        $this->assertSame(['pos', 'manual', 'phone', 'chat', 'storefront', 'import'], Order::SOURCES);
+        /* SEVEN SINCE 2026-12-06: `channel` (`CHAN-004`) joined the six, classified as a SALE in
+           the same change. The exact-set assertion is kept for lane C's reason -- its value is not
+           the number but that no value reaches this column without somebody reading this test. */
+        $this->assertSame(['pos', 'manual', 'phone', 'chat', 'storefront', 'channel', 'import'], Order::SOURCES);
 
         $this->assertSame(
             [],

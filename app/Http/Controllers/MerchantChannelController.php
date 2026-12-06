@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Support\Channels\ChannelCatalogue;
 use App\Support\Channels\ChannelDataOwnership;
+use App\Support\Channels\ChannelImportExceptions;
+use App\Support\Channels\ChannelOrderFetcher;
 use App\Support\Channels\ChannelSyncLedger;
 use App\Support\Channels\ChannelSyncReason;
 use App\Support\Channels\ChannelSyncRunner;
@@ -83,7 +85,9 @@ class MerchantChannelController extends Controller
         private readonly ChannelCatalogue $catalogue,
         private readonly ExternalOrderImport $imports,
         private readonly ChannelSyncLedger $syncStates,
-        private readonly ChannelSyncRunner $syncRunner
+        private readonly ChannelSyncRunner $syncRunner,
+        private readonly ChannelImportExceptions $importExceptions,
+        private readonly ChannelOrderFetcher $fetcher
     ) {
     }
 
@@ -505,6 +509,179 @@ class MerchantChannelController extends Controller
     }
 
     /**
+     * `P04-CH-01` OBLIGATION 4 — THE IMPORT SCREEN: WHAT CAME IN, AND WHAT COULD NOT BE UNDERSTOOD.
+     *
+     * Two lists, and the second is the one that makes the obligation complete. `channel_order_imports`
+     * says which external orders were seen and which local orders they became; `ChannelImportExceptions`
+     * says which LINES an import could not match — *"unmatched lines must surface for the merchant to
+     * resolve, not be dropped"*. A screen with only the first list would show a merchant that an order
+     * arrived and never why it has not become an order.
+     *
+     * READ-ONLY, so the platform operator is admitted: `F206` preserves the operator's READ of a
+     * merchant's catalogue in the same sentence that forbids the write, and diagnosing a stuck import
+     * is exactly the case that clause describes. The three POST doors below carry the write clause.
+     */
+    public function imports(Request $request, $channel)
+    {
+        $storeId = $this->admittedStore();
+
+        if ($storeId === null) {
+            return $this->refuse();
+        }
+
+        $channelId = $this->asId($channel);
+        $row = $channelId === null ? null : $this->catalogue->channelForStore($storeId, $channelId);
+
+        if ($row === null) {
+            return $this->refuseUnknownChannel();
+        }
+
+        /*
+         * THE STORE'S OWN PRODUCTS, FOR THE RESOLUTION DROPDOWN. A `store_id` predicate written by
+         * hand, because `Product` is NOT in `config/tenancy.php`'s `scoped_models` and adds no
+         * predicate for any principal -- offering another store's products here would let a
+         * merchant map a channel line onto a catalogue they do not own, and `resolve()` refuses
+         * that server-side as well. Both halves, because a `<select>` is not a control.
+         */
+        $products = DB::table('products')
+            ->where('store_id', $storeId)
+            ->orderBy('name')
+            ->orderBy('id')
+            ->get(['id', 'name'])
+            ->map(static fn ($p) => (array) $p)
+            ->all();
+
+        return view('channels.imports', [
+            'channel' => $row,
+            'imports' => $this->imports->importsForStore($storeId),
+            'exceptions' => $this->importExceptions->unresolvedFor($storeId, (string) $row['code']),
+            'products' => $products,
+            'importsAvailable' => $this->imports->available() && $this->importExceptions->available(),
+            'inboundCapable' => (ChannelOrderFetcher::INBOUND_CAPABILITY[(string) $row['code']] ?? null) !== null,
+        ]);
+    }
+
+    /**
+     * `P04-CH-01` OBLIGATION 4 — ASK THE CHANNEL FOR ITS ORDERS, AND SAY WHAT EACH ONE BECAME.
+     *
+     * `J292`'s decision, applied inbound: the merchant presses a button on their own screen. There
+     * is no scheduler and no queue job, and `ChannelOrderFetcher`'s header carries the third reason
+     * this direction needs it more than the outbound one did — an import WRITES ORDERS AND MOVES
+     * STOCK, so an unattended path that does it is one whose first bad day is found in the stock
+     * figures.
+     *
+     * **THE TRANSPORT IS NOT INJECTABLE FROM THE REQUEST** and must never become so, exactly as in
+     * {@see syncProduct()}: the parameter exists on the engine so a test can drive the mapping and
+     * the money without egress, and a request-supplied callable would be an arbitrary-callable door.
+     * This handler passes none, so the real client is used.
+     *
+     * **THE FLASH NAMES EVERY FIGURE INCLUDING THE ZEROES**, which is the same rule
+     * {@see syncChannel()} states: "2 imported, 0 already here, 1 waiting" is a statement, while "2
+     * imported" beside a silence about the third is the silent partial this obligation forbids.
+     */
+    public function fetchOrders(Request $request, $channel)
+    {
+        /*
+         * OWNER DECISION F206. An import is a WRITE of the merchant's commercial records -- it
+         * creates orders and decrements stock -- so it is further from "read and diagnose" than the
+         * outbound push was, not closer. The operator keeps the read: {@see imports()} admits them.
+         */
+        if (\App\Services\OperatorCatalogueWrite::refuses(auth()->user())) {
+            return redirect()->route('merchant.channels')
+                ->with('error', \App\Services\OperatorCatalogueWrite::message());
+        }
+
+        $storeId = $this->admittedStore();
+
+        if ($storeId === null) {
+            return $this->refuse();
+        }
+
+        $channelId = $this->asId($channel);
+
+        if ($channelId === null || $this->catalogue->channelForStore($storeId, $channelId) === null) {
+            return $this->refuseUnknownChannel();
+        }
+
+        $result = $this->fetcher->fetch($storeId, $channelId);
+
+        if ($result['outcome'] !== ChannelOrderFetcher::FETCHED) {
+            return redirect()->route('merchant.channels.imports', $channelId)
+                ->with('error', $this->fetchSentenceFor($result['outcome']));
+        }
+
+        $sentence = __(':imported brought in, :already already here, :awaiting waiting for you.', [
+            'imported' => $result['imported'],
+            'already' => $result['already'],
+            'awaiting' => $result['awaiting'],
+        ]);
+
+        if ($result['refused'] > 0) {
+            $sentence .= ' ' . __(':count could not be read at all.', ['count' => $result['refused']]);
+        }
+
+        return redirect()->route('merchant.channels.imports', $channelId)->with(
+            $result['awaiting'] > 0 || $result['refused'] > 0 ? 'warning' : 'success',
+            $sentence
+        );
+    }
+
+    /**
+     * `P04-CH-01` OBLIGATION 4 — THE MERCHANT ANSWERS *"which of my products is this line"*.
+     *
+     * This is what makes the held order a real order. `ChannelImportExceptions::resolve()` records
+     * the answer, and because that answer is DURABLE (`resolvedSkuMap()`) the same SKU on a later
+     * order matches itself — a merchant answers a code once, not once per order.
+     *
+     * **THE IMPORT IS NOT RE-RUN HERE AND THAT IS A DELIBERATE CHOICE, NOT A MISSING STEP.** A
+     * resolution says what a line means; it does not say the merchant has finished with the order,
+     * and an order with three unmatched lines would otherwise be re-attempted twice for nothing. The
+     * screen says how many lines are still waiting, and the merchant presses *bring in new orders*
+     * once — the ledger makes that safe, and the claim with no link is exactly the resumable state
+     * `ChannelOrderImporter::import()` was built to pick up.
+     */
+    public function resolveImportLine(Request $request, $channel)
+    {
+        /* OWNER DECISION F206 -- see `fetchOrders()`: a resolution completes an order write. */
+        if (\App\Services\OperatorCatalogueWrite::refuses(auth()->user())) {
+            return redirect()->route('merchant.channels')
+                ->with('error', \App\Services\OperatorCatalogueWrite::message());
+        }
+
+        $storeId = $this->admittedStore();
+
+        if ($storeId === null) {
+            return $this->refuse();
+        }
+
+        $channelId = $this->asId($channel);
+
+        if ($channelId === null || $this->catalogue->channelForStore($storeId, $channelId) === null) {
+            return $this->refuseUnknownChannel();
+        }
+
+        $lineId = $this->asId($request->input('exception_id'));
+        $productId = $this->asId($request->input('product_id'));
+
+        if ($lineId === null || $productId === null) {
+            return redirect()->route('merchant.channels.imports', $channelId)
+                ->with('error', __('Choose which of your products that line is.'));
+        }
+
+        $outcome = $this->importExceptions->resolve($storeId, $lineId, $productId, auth()->id());
+
+        if ($outcome !== ChannelImportExceptions::RESOLVED) {
+            return redirect()->route('merchant.channels.imports', $channelId)
+                ->with('error', $this->resolveSentenceFor($outcome));
+        }
+
+        return redirect()->route('merchant.channels.imports', $channelId)->with(
+            'success',
+            __('Saved. Bring in new orders to finish any order that was waiting on that line.')
+        );
+    }
+
+    /**
      * Save one product's rule on one channel: «ظهور» visibility, «نشر» publication, «تسعير» price.
      *
      * `price_override` SUBMITTED EMPTY CLEARS the override rather than refusing it, because
@@ -673,6 +850,42 @@ class MerchantChannelController extends Controller
         }
 
         return [ChannelSyncReason::isWorthRetrying($outcome) ? 'warning' : 'error', $sentence];
+    }
+
+    /**
+     * A fetch refusal as a sentence naming what the merchant can do about it.
+     *
+     * THE FOUR REFUSALS NEED FOUR DIFFERENT SENTENCES because they need four different actions, and
+     * collapsing them into "could not fetch orders" is the silent failure §04-G forbids wearing a
+     * message. A missing CAPABILITY is the one worth reading twice: nothing the merchant configures
+     * will change it, so the sentence must not invite them to try.
+     */
+    private function fetchSentenceFor(string $outcome): string
+    {
+        return match ($outcome) {
+            ChannelOrderFetcher::REFUSED_CHANNEL_NOT_READY => __('This channel is switched off or not marked ready, so no orders were brought in.'),
+            ChannelOrderFetcher::REFUSED_NO_INBOUND_CAPABILITY => __('This platform cannot yet read orders from this kind of channel. Nothing you change here will alter that.'),
+            ChannelOrderFetcher::REFUSED_NO_CREDENTIAL => __('This store has no saved connection details for this channel, so it could not be asked for orders.'),
+            ChannelOrderFetcher::REFUSED_PROVIDER_CALL_FAILED => __('The channel was asked for its orders and did not answer. Nothing was brought in; try again shortly.'),
+            default => __('That sales channel was not found in this store.'),
+        };
+    }
+
+    /**
+     * A resolution refusal as a sentence.
+     *
+     * A FOREIGN PRODUCT AND A MISSING ONE GET THE SAME SENTENCE, matching every other door in this
+     * feature: telling a merchant that a product id exists but belongs to somebody else would make
+     * this form an existence oracle over every store's catalogue. `ChannelImportExceptions::resolve()`
+     * keeps the two outcomes distinct internally so a test can tell them apart; the merchant sees one.
+     */
+    private function resolveSentenceFor(string $outcome): string
+    {
+        return match ($outcome) {
+            ChannelImportExceptions::UNAVAILABLE => __('The sales channel tables are not installed in this environment.'),
+            ChannelImportExceptions::REFUSED_UNKNOWN_LINE => __('That line is not one of this store\'s unmatched channel lines.'),
+            default => __('That product was not found in this store.'),
+        };
     }
 
     private function sentenceFor(string $outcome): string

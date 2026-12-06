@@ -321,6 +321,81 @@ final class ExternalOrderImport
     }
 
     /**
+     * The claim for one external order, or null — `local_table` and `local_id` say whether it became
+     * anything.
+     *
+     * **WHY A SEPARATE READER FROM {@see isImported()}, WHICH ALREADY ANSWERS "IS THERE A ROW":**
+     * because a row is NOT a finished import. The claim is taken BEFORE the local row exists — that
+     * is what stops a second importer starting on the same order — so an import that claimed and
+     * then failed to match its lines leaves a row with a NULL `local_id`. `isImported()` answers
+     * true for it, and an importer that stopped there would lock the order out for ever: one
+     * unresolvable line would mean the shopper's paid order could never be created, which is the
+     * silently-dropped-order direction `claim()`'s own header calls the worse failure. So
+     * `ChannelOrderImporter::import()` reads the LINK and resumes a claim that has none.
+     *
+     * Keyed on the channel's own three identifiers, which is this file's declared rule and not an
+     * exemption from the tenant census — see `ChannelOutboundSyncTest`'s `$channelKeyed` map, and
+     * {@see importsForStore()} for the merchant-facing read that does name a tenant.
+     *
+     * @return array{local_table: ?string, local_id: ?int, store_id: ?int}|null
+     */
+    public function linkFor(string $channelCode, string $channelStoreId, string $externalOrderId): ?array
+    {
+        if (! $this->available()) {
+            return null;
+        }
+
+        $row = $this->db->table(self::TABLE)
+            ->where('channel_code', trim($channelCode))
+            ->where('channel_store_id', trim($channelStoreId))
+            ->where('external_order_id', trim($externalOrderId))
+            ->first(['local_table', 'local_id', 'store_id']);
+
+        return $row === null ? null : [
+            'local_table' => $row->local_table === null ? null : (string) $row->local_table,
+            'local_id' => $row->local_id === null ? null : (int) $row->local_id,
+            'store_id' => $row->store_id === null ? null : (int) $row->store_id,
+        ];
+    }
+
+    /**
+     * The same read with the claim row LOCKED, for use inside a transaction.
+     *
+     * **THE RACE {@see claim()} ALONE DOES NOT CLOSE.** The unique index stops two importers both
+     * deciding an order is NEW. It does not stop two RESUMES of the same unfinished claim: both read
+     * "claimed, not linked", both match their lines, both write an order, and the obligation is
+     * *import without duplication*. Reading the claim again under a row lock inside the writing
+     * transaction serialises them, so the second sees the first's link and returns it.
+     *
+     * On MySQL `lockForUpdate()` is `FOR UPDATE` on an indexed unique lookup. **On SQLite it
+     * compiles to nothing, and that is not a gap in the test environment**: a SQLite connection has
+     * one writer and the surrounding transaction is itself the guarantee. So the two engines reach
+     * the same outcome by different mechanisms, and the behaviour a test measures here is the real
+     * one even though the SQL is not.
+     *
+     * @return array{local_table: ?string, local_id: ?int, store_id: ?int}|null
+     */
+    public function lockedLinkFor(string $channelCode, string $channelStoreId, string $externalOrderId): ?array
+    {
+        if (! $this->available()) {
+            return null;
+        }
+
+        $row = $this->db->table(self::TABLE)
+            ->where('channel_code', trim($channelCode))
+            ->where('channel_store_id', trim($channelStoreId))
+            ->where('external_order_id', trim($externalOrderId))
+            ->lockForUpdate()
+            ->first(['local_table', 'local_id', 'store_id']);
+
+        return $row === null ? null : [
+            'local_table' => $row->local_table === null ? null : (string) $row->local_table,
+            'local_id' => $row->local_id === null ? null : (int) $row->local_id,
+            'store_id' => $row->store_id === null ? null : (int) $row->store_id,
+        ];
+    }
+
+    /**
      * THE MERCHANT-SCOPED READER. Only rows whose recorded tenant IS this store.
      *
      * A row with `store_id = NULL` is answered for nobody. That is the control, not an omission:
