@@ -2521,9 +2521,40 @@ jobs:
         # Chromium only. The suites launch one browser and read computed styles; Firefox and WebKit
         # would triple the download for nothing. `--with-deps` installs the shared libraries the
         # headless browser needs on a bare runner.
+        #
+        # PINNED, NOT `@latest`, AND THAT IS THE POINT RATHER THAN HOUSEKEEPING. `playwright@latest`
+        # in a job like this is a build that breaks on somebody else's release day: the npm package
+        # and the browser build are versioned TOGETHER, so a new Playwright arriving between two
+        # runs changes the browser these checks measure -- and these checks measure COMPUTED STYLES,
+        # focus rings, scroll geometry and RTL layout, which are exactly the things a Chromium
+        # version can move. A red run would then read as a regression in the product.
+        #
+        # 1.63.0 is the version the harness was actually run against while this job was built
+        # (measured in the session container: `npx playwright --version` -> 1.63.0, and
+        # `require('playwright/package.json').version` agrees). `npx` resolves the local install
+        # first, so the `install` line below downloads the browser build THAT package expects --
+        # the two cannot drift apart, which is the whole reason the pin is on the package and not
+        # on a browser revision.
+        #
+        # `--no-save` is kept: `package.json` and `package-lock.json` are not moved by this job.
+        # The merchant admin is Blade and Bootstrap and there is no `public/build`, so Playwright is
+        # a CI instrument and not a dependency of the application; writing it into the manifest
+        # would say otherwise.
+        #
+        # OUTBOUND EGRESS THIS STEP INTRODUCES, named here because the design-skill host ratchet
+        # exists so that a new host is read rather than discovered in a failing job:
+        #   registry.npmjs.org                        the `playwright` package itself
+        #   cdn.playwright.dev                        the Chromium, headless-shell and ffmpeg builds
+        #   playwright.download.prss.microsoft.com    the ffmpeg fallback mirror (measured: it is
+        #                                             offered as "Download fallback 1", so it is
+        #                                             reached only when the CDN fails)
+        #   the runner's apt mirrors                  `--with-deps` installs shared libraries
+        # Measured with `npx playwright install --dry-run chromium`, which prints each URL without
+        # downloading. No other host is contacted by the step, and the suites themselves load only
+        # `127.0.0.1` on `SS_PREVIEW_PORT`.
         run: |
           set -euo pipefail
-          npm install --no-save playwright@latest
+          npm install --no-save playwright@1.63.0
           npx playwright install --with-deps chromium
 
       - name: Browser checks on rendered pages

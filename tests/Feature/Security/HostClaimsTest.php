@@ -6,6 +6,7 @@ use App\Models\Setting;
 use App\Services\HostClaims;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\StripsSourceComments;
 
 /**
  * P1-SEC-29 -- a merchant could claim another merchant's custom domain or sub-domain.
@@ -26,6 +27,8 @@ use Illuminate\Support\Facades\DB;
  */
 class HostClaimsTest extends SecurityTestCase
 {
+    use StripsSourceComments;
+
     use RefreshDatabase;
 
     private const HOST = 'victim-shop.example.test';
@@ -351,7 +354,23 @@ class HostClaimsTest extends SecurityTestCase
      * request by request here -- they render themes -- so this pins that none of them has gone back to the unscoped
      * `where('name', 'domains'|'subdomain')->where('value', $host)->first()` and that every one goes through HostClaims::row(). It scans app/
      * only: a seventh, unscoped lookup lives in the vendored ThemeCustomizer module's view composer
-     * (packages/workdo/ThemeCustomizer/src/app/Providers/ViewComposer.php), which cannot be edited -- recorded under P1-SEC-31.
+     * (packages/workdo/ThemeCustomizer/src/app/Providers/ViewComposer.php), which cannot be edited. `P01-LEDGER-SEC-32` residual (2),
+     * 2026-12-06: that seventh lookup now applies the same predicate without the module being edited -- `App\Services\HostRowClaimScope`
+     * is a global scope on the host's own `Setting` model that recognises the host question and narrows the query through
+     * `HostClaims::enabledHolderExists()`, so all seven are one rule. `ThemeCustomizerHostLookupTest` drives it.
+     *
+     * -------------------------------------------------------------------------------------------------------------------------------
+     * IT NOW READS COMMENT-STRIPPED SOURCE, AND THE REASON IS THAT IT CAUGHT THE WRONG TWO FILES
+     * -------------------------------------------------------------------------------------------------------------------------------
+     *
+     * This census read raw bytes, so the change above reddened it by writing PROSE about the defect: the docblock of the scope and the
+     * comment on `Setting::booted()` each QUOTE the offending statement in order to say what they prevent, and both were reported as
+     * offenders. That is `CLAUDE.md`'s census-reads-comments trap arriving in the paragraph that warns about it -- hit an eighth time.
+     *
+     * The fix STRENGTHENS the census rather than exempting the two files: a comment can no longer satisfy it OR break it, so a real
+     * lookup hidden under a `//` is still found and an explanation of one is not. The raw pre-narrowing is kept for a second reason
+     * recorded in `ThemeCustomizerHostLookupTest`: `sourceWithoutComments()` refuses a file that strips to nothing -- correctly, since a
+     * stripper that eats a file turns a census into a free pass -- and `app/` contains files that are nothing but a comment.
      */
     public function test_no_host_lookup_in_app_bypasses_hostclaims(): void
     {
@@ -362,7 +381,14 @@ class HostClaimsTest extends SecurityTestCase
                 continue;
             }
 
-            $source = (string) file_get_contents($file->getPathname());
+            $raw = (string) file_get_contents($file->getPathname());
+
+            // Narrowed on the raw bytes, then DECIDED on the stripped ones: the raw match is a superset, so nothing is missed, and the
+            // stripper is never asked about a file that cannot be a site (see the docblock).
+            $source = str_contains($raw, "'name'") || str_contains($raw, 'HostClaims::row(')
+                ? $this->sourceWithoutComments($file->getPathname())
+                : $raw;
+
             // two shapes: `where('name', 'domains')->where('value', ...)` and `whereIn('name', [..., 'domains', ...])->where('value', ...)`
             // (landing_page's, which the first shape did not see and the first review found still unconverted)
             if (preg_match("/where\(\s*'name'\s*,\s*'(?:domains|subdomain)'\s*\)\s*->where\(\s*'value'/", $source)

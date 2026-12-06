@@ -37,8 +37,11 @@ use Illuminate\Validation\ValidationException;
  * such character is ignorable, that two of them are equal only as a case pair and that no two equal one -- so those take the PHP path;
  * anything else is put to the engine. The name is judged as it will be STORED (cut to the column's 255 characters).
  *
- * Six host lookups in app/ go through row(); a seventh, in the vendored ThemeCustomizer module's view composer, cannot be edited
- * (P1-SEC-31).
+ * Six host lookups in app/ go through row(). THE SEVENTH -- in the vendored ThemeCustomizer module's view composer, which cannot be
+ * edited (P1-SEC-31) -- now applies the same predicate without being edited: `HostRowClaimScope` is a global scope on `App\Models\Setting`
+ * that recognises the host question (`name` = one of the two names AND a `value` predicate) and narrows the query through
+ * `enabledHolderExists()` below, so all seven are one rule. That class carries why the three other seams considered cannot close it.
+ * This class itself reads through `DB::table()`, so the definition of a claim is not constrained by its own rule.
  */
 final class HostClaims
 {
@@ -99,6 +102,55 @@ final class HostClaims
         return rtrim(str_replace('www.', '', $host), '.');
     }
 
+    /**
+     * The flag that switches `$name` on, or null when `$name` does not hold a host.
+     *
+     * THE SINGLE STATEMENT OF THE MAPPING, exposed because `HostRowClaimScope` needs it to decide
+     * whether a query is asking the host question. A second copy of this list in that class would
+     * be the duplicated-figure hazard in table form: a name added here and not there would be
+     * governed by `row()` and bypassed by the scope, which is the exact split `P1-SEC-31` is.
+     */
+    public static function flagFor(string $name): ?string
+    {
+        return self::FLAGS[$name] ?? null;
+    }
+
+    /**
+     * ONLY A ROW WHOSE OWN STORE HAS THE FLAG ON -- as a `whereExists` callback, for any builder.
+     *
+     * Factored out of `row()` so that the SEVENTH host lookup -- the vendored ThemeCustomizer
+     * composer's, intercepted by `HostRowClaimScope` on the `Setting` model -- applies the
+     * identical predicate rather than a second copy of it. `$table` is a parameter because the
+     * scope runs against the Eloquent model's own table name while `row()` names `settings`
+     * directly; everything else is the same statement.
+     *
+     * TWO THINGS ABOUT ITS SHAPE ARE LOAD-BEARING, AND BOTH WERE LEARNED BY REDDENING A CENSUS.
+     *
+     *   IT RETURNS A CALLBACK rather than taking the query. Written as
+     *   `constrainToEnabledHolder($query, ...)` it split `row()`'s single chained statement in two,
+     *   and `ServiceLayerRawQueryInventoryTest` -- which recognises a statement by its `DB::table(`
+     *   entry point and then asks whether that statement names `store_id` -- reported `row()` as a
+     *   raw statement with no tenant term at all.
+     *
+     *   AND THE CALLER NAMES THE COLUMN, which is why this takes `settings.store_id` and not
+     *   `settings`. With the table name alone, the `store_id` appeared only INSIDE this method and
+     *   `row()`'s statement still read as store-less to that census and to the per-table one. The
+     *   predicate was no weaker in either arrangement -- the CENSUS could no longer see it, which
+     *   is precisely the read-then-compare hazard those censuses record elsewhere, arriving in the
+     *   code that was trying to share a predicate. A figure that stops being visible is a figure
+     *   that stops being checked, so the join column is written where the statement is.
+     */
+    public static function enabledHolderExists(string $storeIdColumn, string $flag): \Closure
+    {
+        return function ($q) use ($storeIdColumn, $flag) {
+            $q->select(DB::raw(1))
+                ->from('settings as f')
+                ->whereColumn('f.store_id', $storeIdColumn)
+                ->where('f.name', $flag)
+                ->where('f.value', 'on');
+        };
+    }
+
     /** The row that makes `$host` this store's, when its store has the matching flag on; null otherwise. A stdClass (properties as the columns). */
     public static function row(string $name, string $host): ?object
     {
@@ -108,9 +160,7 @@ final class HostClaims
         return DB::table('settings')
             ->where('settings.name', $name)
             ->where('settings.value', $host)
-            ->whereExists(function ($q) use ($flag) {
-                $q->select(DB::raw(1))->from('settings as f')->whereColumn('f.store_id', 'settings.store_id')->where('f.name', $flag)->where('f.value', 'on');
-            })
+            ->whereExists(self::enabledHolderExists('settings.store_id', $flag))
             ->orderBy('settings.id')
             ->first();
     }
