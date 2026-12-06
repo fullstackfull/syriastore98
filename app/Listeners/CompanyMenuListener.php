@@ -908,6 +908,26 @@ $menu->add([
          * `MarketingSectionRegistryTest` compares this entry with the overview tile in both
          * directions so the two cannot drift.
          */
+        /*
+         * `MKT-005`. THE REFERRAL PROGRAMME REPORT, after the campaign composer and before the
+         * discount mechanics: a merchant looking for "how is my referral programme doing" has had
+         * nowhere to go since the money path shipped, and the vendored affiliate screens exist only
+         * where that module is in the plan.
+         */
+        $menu->add([
+            'title' => __('Referral programme'),
+            'icon' => 'users',
+            'name' => 'marketing_referrals',
+            'parent' => 'marketing',
+            'order' => 2,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'marketing.referrals.index',
+            'module' => $module,
+            /* See `ReferralProgrammeController::PERMISSION` for why this is not `Manage Marketing`. */
+            'permission' => 'Manage Referrals'
+        ]);
+
         $menu->add([
             'title' => __('Campaigns'),
             'icon' => 'send',
@@ -927,7 +947,7 @@ $menu->add([
             'icon' => 'home',
             'name' => 'coupon',
             'parent' => 'marketing',
-            'order' => 2,
+            'order' => 3,
             'ignore_if' => [],
             'depend_on' => [],
             'route' => 'coupon.index',
@@ -940,7 +960,7 @@ $menu->add([
             'icon' => 'home',
             'name' => 'newsletter',
             'parent' => 'marketing',
-            'order' => 3,
+            'order' => 4,
             'ignore_if' => [],
             'depend_on' => [],
             'route' => 'newsletter.index',
@@ -952,7 +972,7 @@ $menu->add([
             'icon' => 'home',
             'name' => 'flashsale',
             'parent' => 'marketing',
-            'order' => 4,
+            'order' => 5,
             'ignore_if' => [],
             'depend_on' => [],
             'route' => 'flash-sale.index',
@@ -965,7 +985,7 @@ $menu->add([
             'icon' => 'home',
             'name' => 'wishlist',
             'parent' => 'marketing',
-            'order' => 5,
+            'order' => 6,
             'ignore_if' => [],
             'depend_on' => [],
             'route' => 'wishlist.index',
@@ -978,7 +998,7 @@ $menu->add([
             'icon' => 'home',
             'name' => 'abandon_cart',
             'parent' => 'marketing',
-            'order' => 6,
+            'order' => 7,
             'ignore_if' => [],
             'depend_on' => [],
             'route' => 'abandon.carts.handled',

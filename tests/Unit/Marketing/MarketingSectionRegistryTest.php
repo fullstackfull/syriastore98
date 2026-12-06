@@ -127,10 +127,12 @@ final class MarketingSectionRegistryTest extends TestCase
             'premise: the overview no longer has a sidebar entry, so `MKT-001`(c) has lost half of '
             . 'itself and a merchant cannot reach the page from the menu');
 
-        // 7 -> 8 with `P05-09`'s campaign composer, which is exactly the "ordinary work" the
-        // message below describes: the figure moved WITH a tile, a sidebar entry, a route, a
-        // controller and both translations, in one change.
-        $this->assertCount(8, MarketingSection::CAPABILITIES,
+        // 7 -> 8 with `P05-09`'s campaign composer, 8 -> 9 with `MKT-005`'s referral programme
+        // report, which is exactly the "ordinary work" the message below describes: each figure
+        // moved WITH a tile, a sidebar entry, a route, a controller and both translations, in one
+        // change -- and each with a permission of its own, for the reason
+        // `MarketingSection::CAPABILITIES`' own notes record twice.
+        $this->assertCount(9, MarketingSection::CAPABILITIES,
             'the capability list changed size. That is ordinary work — update this figure WITH a '
             . 'tile and a translation, rather than letting the comparison below shrink quietly.');
     }
@@ -334,13 +336,14 @@ final class MarketingSectionRegistryTest extends TestCase
             . '(`CustomerSegmentController::permits()` and `RecoveryQueueController::permits()`, '
             . 'both operator OR tenant owner OR permission). Re-read both before changing this.');
 
-        // 5 -> 6 with `P05-09`'s campaign composer, whose destination
-        // (`MarketingCampaignController::resolveStore()`) literally calls
+        // 5 -> 6 with `P05-09`'s campaign composer and 6 -> 7 with `MKT-005`'s referral programme
+        // report, both of whose destinations (`MarketingCampaignController::resolveStore()` and
+        // `ReferralProgrammeController::resolveStore()`) literally call
         // `MarketingScreenAccess::refusal()`. The ASYMMETRY this test exists to pin is unchanged:
         // it is still the same TWO tiles that ask a narrower question than their destination, which
         // the assertion above holds by name. This count is the other side of the same set.
-        $this->assertCount(6, $shared,
-            'six tiles call the destinations\' own shared predicate; that count moved');
+        $this->assertCount(7, $shared,
+            'seven tiles call the destinations\' own shared predicate; that count moved');
     }
 
     /**

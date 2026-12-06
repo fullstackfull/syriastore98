@@ -75,7 +75,37 @@ class AccountProfileController extends Controller
                 ->orderBy('created_at', 'desc')
                 ->get();
 
-            return view('front_end.pages.account', compact('store', 'recent_orders'));
+            /*
+             * `MKT-005` -- THE SHOPPER'S REFERRAL PANEL. The store and the customer both come from
+             * the resolution above (`getStore($request->route('storeSlug'))` and `shopper($store)`),
+             * never from request input, which is the same predicate this handler was repaired to
+             * use for the order list.
+             *
+             * `codeFor()` ISSUES A CODE ON DEMAND and is why this is called here rather than only
+             * read. Registration-time issuance is gated on `module_is_active('ProductAffiliate')`,
+             * which depends on the store owner's PLAN, so every shopper who registered while that
+             * module was outside the plan has no code at all -- and a merchant who upgrades would
+             * find their existing customers unable to refer anybody. It returns null, and the panel
+             * renders nothing, where the programme cannot pay.
+             */
+            $referralCode = \App\Support\Referrals\ReferralProgramme::codeFor(
+                (int) $store->id,
+                (int) $customer->id
+            );
+
+            $referralRule = \App\Support\Referrals\ReferralRewards::rewardRule((int) $store->id);
+
+            return view('front_end.pages.account', compact('store', 'recent_orders') + [
+                'referralCode' => $referralCode,
+                'referralPercentage' => $referralRule === null ? null : $referralRule['percentage'],
+                'referralLink' => $referralCode === null
+                    ? null
+                    : \App\Support\Referrals\ReferralProgramme::linkFor((string) $store->slug, $referralCode),
+                'referralResults' => \App\Support\Referrals\ReferralProgramme::resultsFor(
+                    (int) $store->id,
+                    (int) $customer->id
+                ),
+            ]);
         } else {
             return redirect()->back()->with('error', __('kindly please login  and explore our website'));
         }

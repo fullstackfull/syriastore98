@@ -2377,6 +2377,24 @@ Route::get(
     Route::post('recovery-queue/automation', [\App\Http\Controllers\RecoveryQueueController::class, 'storeAutomation'])
         ->name('recovery-queue.automation');
 
+    /*
+     * `MKT-005` — THE MERCHANT'S REFERRAL PROGRAMME REPORT. ONE ROUTE, READ-ONLY, NO WRITER.
+     *
+     * The rule lives in `affiliate_settings`, a vendored-owned table with a vendored editor, and a
+     * second writer for the same row is the "two authorities for the same rows" drift
+     * `ReferralRewards`'s docblock refuses. So there is deliberately no POST here and the screen
+     * says where the percentage is set.
+     *
+     * Gated by `MarketingScreenAccess::refusal()` inside the handler, operator-first, on
+     * `Manage Referrals` — ITS OWN NAME AND NOT THE SECTION'S `Manage Marketing`, which this
+     * sentence named until `MarketingOverviewScreenTest` went red: the overview filters its tiles
+     * by permission and `Manage Marketing` gates the overview itself, so a tile asking for it is
+     * visible to everybody who can reach the page and the honest empty state becomes unreachable.
+     * The name is seeded on every login by `Utility::addNewData()`, so its arrival locks nobody out.
+     */
+    Route::get('marketing/referrals', [\App\Http\Controllers\ReferralProgrammeController::class, 'index'])
+        ->name('marketing.referrals.index');
+
     // Customer Route
     /*
      * P2.5-PKG-C (F-C-04). `except(['edit','update'])`, because `CustomerController` has NEITHER

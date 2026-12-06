@@ -861,15 +861,28 @@ private function normalizePhone($phone)
                 // If a user with the given email exists and the password matches using Bcrypt
                 if ($customer && $customer->status == 1 && Hash::check($credentials['password'], $customer->password)) {
                     auth()->guard('customers')->login($customer, $request->filled('remember'));
-                    if (module_is_active('ProductAffiliate')) {
-                        do {
-                            $code = rand(100000, 999999);
-                        } while (Customer::where('affiliate_code', $code)->exists());
-
-                        if (empty($customer->affiliate_code)) {
-                            $customer->update(['affiliate_code' => $code]);
-                        }
-                    }
+                    /*
+                     * `MKT-005` -- ONE IDEMPOTENT, STORE-SCOPED ISSUER, and three things wrong with
+                     * what this replaces.
+                     *
+                     * It was a `do { rand() } while (Customer::where('affiliate_code', $code)
+                     * ->exists())` loop followed by `if (empty($customer->affiliate_code))`. So:
+                     * (a) a code was generated on EVERY login, including for the overwhelming
+                     * majority of shoppers who already had one, and then thrown away; (b) the
+                     * uniqueness check had no store predicate, and `StoreScope` resolves no tenant
+                     * on a storefront request, so what it asked was whichever of "unique in this
+                     * store" and "unique on the platform" the request happened to make it; and
+                     * (c) the loop had no attempt bound, so an exhausted code space is an infinite
+                     * loop on the login path.
+                     *
+                     * `ReferralProgramme::codeFor()` returns the existing code untouched, issues one
+                     * only when there is none, asks uniqueness per store, bounds its attempts, and
+                     * refuses to issue at all where the programme cannot pay. It never throws.
+                     */
+                    \App\Support\Referrals\ReferralProgramme::codeFor(
+                        (int) $store->id,
+                        (int) $customer->id
+                    );
                     $request->merge([
                         'customer_id' => auth('customers')->user()->id,
                         'store_id' => $store->id,
@@ -1098,13 +1111,34 @@ private function normalizePhone($phone)
         {
             $ref = 0;
         }
-        if (module_is_active('ProductAffiliate')) {
-            $refCode = Customer::where('affiliate_code' , '=', $ref)->first();
-            if(isset($refCode) && $refCode->affiliate_code != $ref)
-            {
-                return redirect()->route('customer.register',$slug);
-            }
-        }
+        /*
+         * `MKT-005` -- THE INBOUND REFERRAL CODE IS RESOLVED AGAINST THIS STORE, AND THE READ IT
+         * REPLACES WAS CROSS-TENANT AND ITS GUARD COULD NEVER FIRE.
+         *
+         * It was `Customer::where('affiliate_code', '=', $ref)->first()` followed by
+         * `if (isset($refCode) && $refCode->affiliate_code != $ref)` -- a branch that is
+         * unreachable by construction, since the query matched on exactly that equality. And the
+         * query had NO store predicate: `Customer` is in `config/tenancy.php`'s `scoped_models`,
+         * which is why this looked safe, but `StoreScope::resolveTenant()` reads the default `web`
+         * guard and a storefront request has nobody in it, so the scope resolves no tenant and
+         * `null_tenant => 'open'` adds no predicate at all. Another merchant's shopper's six-digit
+         * code therefore passed here and was stored as this shopper's referrer, permanently, where
+         * it can never pay -- the grant-time predicate correctly states the store. Recorded as a
+         * residual in `ReferralRewards`'s docblock; this is the fix.
+         *
+         * AN UNRESOLVABLE CODE IS DROPPED RATHER THAN REDIRECTING. The old branch's intent was a
+         * redirect to the plain registration page, which loses the shopper's place for a reason
+         * they cannot see. Dropping the code shows the same page with no referral attached, which
+         * is the truthful outcome and is what the storefront already does for a visitor who arrives
+         * with no code at all.
+         *
+         * THE MODULE GATE IS GONE FROM THIS READ, deliberately. `module_is_active()` depends on the
+         * store owner's PLAN, so with it the page could not even tell whether a code was real; the
+         * programme's own availability is `ReferralProgramme::enabledFor()`, which asks about the
+         * substrate and the merchant's rule, and `attributionFor()` answers 0 when either is absent.
+         */
+        $ref = \App\Support\Referrals\ReferralProgramme::attributionFor((int) $store->id, $ref);
+
         return view('front_end.Auth.register', compact('store', 'ref'));
     }
 
@@ -1166,8 +1200,29 @@ private function normalizePhone($phone)
         $customer->profile_image = 'avatar.png';
         if (module_is_active('ProductAffiliate')) {
             $customer->affiliate_code = $code;
-            $customer->used_affiliate_code = $request->ref_code ?? '';
         }
+
+        /*
+         * `MKT-005` -- ATTRIBUTION IS RESOLVED, NOT STORED AS TYPED.
+         *
+         * This was `$customer->used_affiliate_code = $request->ref_code ?? ''` -- request input
+         * written straight into an `integer` column, with no store predicate anywhere and no check
+         * that the code names anybody. Two consequences, both recorded as residuals before this
+         * change and both now closed: a code from another tenant was stored as this shopper's
+         * referrer where it could never pay, and the empty string survived only because
+         * `config('database.connections.mysql.strict')` is false -- in strict mode every
+         * referral-less registration would be error 1366. `attributionFor()` returns an int and
+         * resolves the code against THIS store.
+         *
+         * OUTSIDE THE MODULE GATE, so a shopper's referrer is recorded even where the issuing of
+         * codes is not. The attribution is only ever payable through
+         * `ReferralRewards::grantFor()`, which has its own substrate and rule checks, so recording
+         * it costs nothing and losing it costs the referral.
+         */
+        $customer->used_affiliate_code = \App\Support\Referrals\ReferralProgramme::attributionFor(
+            (int) $store->id,
+            $request->input('ref_code')
+        );
         $customer->regiester_date = date('Y-m-d');
         $customer->last_active = date('Y-m-d');
         $customer->store_id = $store->id;

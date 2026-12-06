@@ -3155,6 +3155,8 @@ class Utility extends Model
             /* `P05-09`. The campaign composer's name, so the ROW exists; it is granted to the
                merchant `admin` role by $companyNewPermission below. See the note there. */
             "Manage Campaigns",
+            /* `MKT-005`. The referral programme report's name. Same treatment, same reason. */
+            "Manage Referrals",
             "Manage Woocommerce",
             "Manage Woocommerce Category",
             "Create Woocommerce Category",
@@ -3428,6 +3430,22 @@ class Utility extends Model
              * able to delegate coupons or the newsletter list without delegating that.
              */
             "Manage Campaigns",
+            /*
+             * `MKT-005` -- THE REFERRAL PROGRAMME REPORT'S OWN NAME, and the reason is the same
+             * structural one the note above records, measured a second time rather than assumed:
+             * the marketing overview filters its tiles by permission, and a tile asking for
+             * `Manage Marketing` -- the permission that gates the overview ITSELF -- is never
+             * filtered out, so the screen's honest empty state becomes unreachable and
+             * `MarketingOverviewScreenTest` goes red. It did, for this tile, on the first attempt
+             * at this slice: the comment beside that tile had reasoned that one such tile was
+             * harmless because the campaign tile would still be filtered, and that was wrong --
+             * the empty state needs EVERY tile to be filterable, not just one.
+             *
+             * It is also defensible on the merits, if less obviously than mass mail: this report
+             * shows what individual customers have earned, which a merchant may reasonably withhold
+             * from staff who manage coupons.
+             */
+            "Manage Referrals",
             'Manage Flash Sale',
             'Create Flash Sale',
             'Delete Flash Sale',

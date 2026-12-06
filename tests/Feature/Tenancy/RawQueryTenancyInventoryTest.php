@@ -1225,7 +1225,29 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            are invisible to the literal-keyed map below -- exactly the artifact the `ProductComplements`
            note above records for nine of its ten statements, and the `TopSellersByOrderCount` note for
            a `$table` variable. This per-directory total is the only place they show. */
-        $this->assertSame(['app' => 417, 'packages' => 45], $perDir,
+        /* 417 -> 422 on 2026-12-06 [`MKT-005`, lane G, the referral journey]: FIVE statements in
+           `App\Support\Referrals\ReferralProgramme`, the first-party service that gives a shopper
+           their referral link and a merchant a report on the programme. Four read
+           `affiliate_transactions` and one reads `audit_logs`; the per-table map below moves with
+           them (4 -> 8 and 2 -> 3), and in BOTH tables the second figure -- the sites with no store
+           discriminator -- is unchanged, because every one of the five carries
+           `->where('store_id', $storeId)` with the store taken from the authenticated principal's
+           own resolution and never from request input.
+
+           WHY RAW: `ReferralRewards`'s own docblock argues it at length and this service follows
+           it rather than restating it -- the three tables are VENDORED-OWNED, a first-party
+           Eloquent model over them would be a second authority for the same rows, and the vendored
+           models are not reliably autoloadable here (`ProductAffiliate` is not in
+           `PackageServiceProvider`'s `$staticAddons`). The `customers` reads in the same class go
+           through the Eloquent model instead, because `Customer` is `Cachable` and a raw write to
+           it would leave later Eloquent reads serving the pre-write row.
+
+           AND NONE OF THE FIVE IS BUILDER-RAW. An earlier draft summed the commission with a
+           `selectRaw` product of two columns -- there is no stored amount column -- which would
+           have added a dynamic raw site to the blind spot `BuilderRawQueryVisibilityTest` measures.
+           It is now a bounded read summed in PHP through `ReferralRewards::commissionOn()`, the one
+           place that arithmetic lives. */
+        $this->assertSame(['app' => 422, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1454,7 +1476,9 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // `App\Support\Marketing\Campaigns` / `App\Services\Marketing\CampaignSender`
         // statements -- 417 + 45. This figure only follows the per-directory map above and is
         // its sum by this test's own construction; the attribution is on that map.
-        $this->assertSame(462, array_sum($perDir));
+        // 462 -> 467 [2026-12-06, `MKT-005`, lane G]: the five `ReferralProgramme` statements --
+        // 422 + 45. Follows the per-directory map above and is its sum by construction.
+        $this->assertSame(467, array_sum($perDir));
     }
 
     /**
@@ -1490,7 +1514,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             'affiliate_settings' => [1, 0],
             /* 3 -> 4 on 2026-12-02: the referral remediation's frequency count, which asks how
                many orders a referred buyer has already been rewarded for. Scoped. */
-            'affiliate_transactions' => [4, 0],
+            /* 4 -> 8 [2026-12-06, `MKT-005`]: `ReferralProgramme`'s four reads -- a shopper's own
+               totals, a merchant's reward count, the ledger scan behind the granted figure, and
+               the recent-rewards list. All four state the store; the second figure holds. */
+            'affiliate_transactions' => [8, 0],
             // display reads at AuctionProductController:1568 and :1635 -- the guard enforces
             // "higher than the current highest bid" and must ask the question the PAGE asks, or it
             // would refuse a bid the page invited. `product_id` is globally unique, since `Product`
@@ -1501,7 +1528,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // null-attributed operator rows the report exists to count. The full reasoning is in
             // the tenant-discriminated list below, where the console-only property it rests on is
             // ASSERTED rather than written down.
-            'audit_logs' => [2, 2],
+            /* 2 -> 3 [2026-12-06, `MKT-005`]: `ReferralProgramme::reversalCountFor()`, which counts
+               the reversal entries `ReferralRewards::trail()` writes. It states the store, so the
+               second figure -- the sites with no discriminator -- is unchanged at 2. */
+            'audit_logs' => [3, 2],
             /* NEW ON 2026-12-02 WITH `PRD-005`'s HISTORICAL-READ CONTAINMENT, and SCOPED -- the
                second column is the UNSCOPED count, so `[1, 0]` is one site carrying `store_id`.
                `App\View\Composers\BundleProductStorefrontScope::ownRowMembers()` is the only
@@ -2263,7 +2293,11 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // 268 -> 269 [2026-12-05, `SUPPORT-001`]: ONE of lane B's six names its table by a
         // LITERAL (`support_conversions`) and so reaches this attributable subtotal; the five on
         // `support_ticket_assignments` name theirs through `self::TABLE` and do not.
-        $this->assertSame(269, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        // 269 -> 274 [2026-12-06, `MKT-005`, lane G]: all five `ReferralProgramme` statements
+        // name their table as a quoted literal, so every one of them reaches this attributable
+        // subtotal as well as the entry-point total -- `affiliate_transactions` 4 -> 8 and
+        // `audit_logs` 2 -> 3. Derived from the map above, not confirmed against it.
+        $this->assertSame(274, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '

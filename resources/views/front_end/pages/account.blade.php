@@ -110,6 +110,69 @@
                    </div>
                     @endif
 
+                    {{--
+                        MKT-005 -- THE SHOPPER'S OWN REFERRAL LINK AND WHAT IT HAS EARNED.
+
+                        THE JOURNEY'S MISSING FIRST STEP. The referral money path has existed since
+                        2026-12-02 and a shopper had no way to start it: their six-digit code lived
+                        in a column and was printed on no screen in this application, so the only way
+                        to refer anybody was to be told your own number by somebody with database
+                        access.
+
+                        SHOWN ONLY WHERE THE PROGRAMME CAN ACTUALLY PAY. `$referralCode` is null
+                        unless the substrate exists AND the merchant has an enabled rule with a
+                        positive percentage, so a store with no programme shows nothing rather than
+                        inviting a shopper to work for no reward.
+
+                        THE LINK IS NOT A THEME SETTING AND HAS NO `*_status` TOGGLE, unlike the
+                        panels around it. That is deliberate: those toggles let a merchant hide a
+                        panel, and hiding this one while the programme pays would leave a shopper
+                        earning money they cannot see the source of. The programme's own rule is the
+                        switch.
+                    --}}
+                    @if (! empty($referralCode))
+                   <div class="bg-gray-50 border md:p-6 p-4 rounded-lg shadow-sm mb-6">
+                       <h2 class="font-heading font-bold text-xl md:mb-6 mb-4">{{ __('Refer a friend') }}</h2>
+
+                       <p class="text-gray-600 mb-4">
+                           {{ __('Share this link. When somebody signs up through it and orders, you earn :percentage% of what they spend.', ['percentage' => $referralPercentage]) }}
+                       </p>
+
+                       <div class="flex flex-wrap items-center gap-2 mb-4">
+                           <label for="referral-link" class="sr-only">{{ __('Your referral link') }}</label>
+                           <input id="referral-link" type="text" readonly value="{{ $referralLink }}"
+                                  class="flex-1 min-w-[260px] border rounded-lg px-3 py-2 text-sm bg-white"
+                                  onclick="this.select();">
+                           <span class="text-sm text-gray-500">{{ __('Your code') }}: <span class="font-semibold">{{ $referralCode }}</span></span>
+                       </div>
+
+                       <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                           <div class="border rounded-lg p-4 text-center">
+                               <p class="text-sm text-gray-500 mb-1">{{ __('Friends who signed up') }}</p>
+                               <p class="font-heading font-bold text-xl">{{ number_format($referralResults['signed_up']) }}</p>
+                           </div>
+                           <div class="border rounded-lg p-4 text-center">
+                               <p class="text-sm text-gray-500 mb-1">{{ __('Orders you have earned on') }}</p>
+                               <p class="font-heading font-bold text-xl">{{ number_format($referralResults['rewarded']) }}</p>
+                           </div>
+                           <div class="border rounded-lg p-4 text-center">
+                               <p class="text-sm text-gray-500 mb-1">{{ __('Earned in total') }}</p>
+                               <p class="font-heading font-bold text-xl">{{ currency_format_with_sym($referralResults['earned'], $store->id) }}</p>
+                           </div>
+                       </div>
+
+                       <p class="text-sm text-gray-500 mt-4">
+                           {{ __('Available to withdraw') }}:
+                           <span class="font-semibold">{{ currency_format_with_sym($referralResults['balance'], $store->id) }}</span>.
+                           {{ __('Your total earned does not go down when a withdrawal is paid out, so the two figures can differ.') }}
+                       </p>
+
+                       <p class="text-sm text-gray-500 mt-2">
+                           {{ __('A reward is earned when your friend\'s order is paid for, and taken back if that order is cancelled or refunded. You cannot refer yourself.') }}
+                       </p>
+                   </div>
+                    @endif
+
                     @if ($themeSettings['account_recent_order_status'] && $themeSettings['account_recent_order_status'] == '1')
                    <!-- Recent Orders -->
                    <div class="bg-gray-50 border md:p-6 p-4 rounded-lg shadow-sm mb-6">

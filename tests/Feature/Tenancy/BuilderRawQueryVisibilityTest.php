@@ -458,7 +458,18 @@ class BuilderRawQueryVisibilityTest extends TestCase
                method's own docblock records it). So the invisible-site count below does not move and
                no new dynamic fragment needs declaring -- same disposition as the `SaasOperationsProbe`
                note above, which is the precedent that prompted the rewrite. */
-            ['app' => 417, 'packages' => 45],
+            /* 417 -> 422 [2026-12-06, `MKT-005`, lane G, the referral journey]: the five
+               `App\Support\Referrals\ReferralProgramme` statements, attributed in full against
+               `RawQueryTenancyInventoryTest`'s own per-directory assertion.
+
+               RELEVANT TO THIS FILE'S SUBJECT: NOT ONE IS BUILDER-RAW, and an earlier draft of that
+               class WAS -- it summed the commission with a `selectRaw` product of
+               `final_price * commission`, because the ledger stores no amount column. That would
+               have landed squarely in the blind spot this file measures, for a figure that is
+               decoration on a merchant's dashboard. It is now a bounded read summed in PHP through
+               `ReferralRewards::commissionOn()`, so the invisible-site count does not move and no
+               new dynamic fragment needs declaring. */
+            ['app' => 422, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

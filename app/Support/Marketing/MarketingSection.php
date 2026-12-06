@@ -129,6 +129,28 @@ final class MarketingSection
             'description' => 'A message written once and sent to a group of shoppers who agreed to hear from you.',
             'gate' => 'screen_access',
         ],
+        /*
+         * `MKT-005`. THE REFERRAL PROGRAMME REPORT. Its gate is `screen_access` -- the shared
+         * predicate `ReferralProgrammeController::resolveStore()` literally calls -- so this tile
+         * asks the question the route answers.
+         *
+         * ITS PERMISSION IS `Manage Referrals` AND NOT THE SECTION'S OWN `Manage Marketing`, and
+         * the first attempt at this tile used the latter with a paragraph here arguing it was
+         * harmless because the campaign tile would still be filtered. THAT ARGUMENT WAS WRONG and
+         * is kept as a warning: the overview's empty state needs EVERY tile to be filterable, not
+         * just one, so a single tile asking for the section permission is enough to make it
+         * unreachable. `MarketingOverviewScreenTest::test_a_principal_entitled_to_the_section_and_
+         * nothing_in_it_is_told_so` is the test that says so, for the second time in two slices.
+         */
+        [
+            'name' => 'marketing_referrals',
+            'title' => 'Referral programme',
+            'route' => 'marketing.referrals.index',
+            'permission' => 'Manage Referrals',
+            'icon' => 'users',
+            'description' => 'What your customers have earned for introducing other customers, and what was taken back.',
+            'gate' => 'screen_access',
+        ],
         [
             'name' => 'coupon',
             'title' => 'Coupons',

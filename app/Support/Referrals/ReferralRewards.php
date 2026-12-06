@@ -386,6 +386,30 @@ final class ReferralRewards
     }
 
     /**
+     * THE COMMISSION ARITHMETIC, IN ONE PLACE. One reading, so nothing can disagree with it.
+     *
+     * It was written twice -- once in {@see self::grant()} and once in {@see self::reverse()}'s
+     * recomputation -- and the two agreeing was the property the reversal rests on: a reversal that
+     * computed a penny differently from the grant would take back the wrong amount for ever. They
+     * were identical, so this is not a bug fix; it is the removal of the second copy before a third
+     * was added by `ReferralProgramme`, which has to total the same figure for a shopper's panel and
+     * a merchant's report. CLAUDE.md records what a second copy of a walk costs when the copy is
+     * wrong AND passing.
+     *
+     * TWO DECIMALS, which is {@see self::RATE_SCALE}'s sibling question and is settled the same way:
+     * the reversal recomputes from the log row at full precision and clamps against a balance, so
+     * rounding here and nowhere else is what keeps the grant and the reversal the same number.
+     */
+    public static function commissionOn(float $finalPrice, float $percentage): float
+    {
+        if ($finalPrice <= 0 || $percentage <= 0) {
+            return 0.0;
+        }
+
+        return round(($finalPrice * $percentage) / 100, 2);
+    }
+
+    /**
      * `MKT-005`'s EARN PATH. Credit the referrer for one order, once.
      *
      * Returns the amount credited, or `0.0` when nothing was. Never throws: see the class docblock on
@@ -607,7 +631,7 @@ final class ReferralRewards
             return 0.0;
         }
 
-        $amount = round(($finalPrice * $rule['percentage']) / 100, 2);
+        $amount = self::commissionOn($finalPrice, (float) $rule['percentage']);
 
         if ($amount <= 0) {
             return 0.0;
@@ -813,7 +837,7 @@ final class ReferralRewards
             return 0.0;
         }
 
-        $granted = round(((float) $row->final_price * (float) $row->commission) / 100, 2);
+        $granted = self::commissionOn((float) $row->final_price, (float) $row->commission);
 
         if ($granted <= 0) {
             return 0.0;
