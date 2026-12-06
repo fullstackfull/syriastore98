@@ -336,6 +336,57 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'rule, which is the duplication this project records as a defect source; the '
                 . 'honest fix is to name where the verdict is, not to copy it.',
         ],
+        'productbrandlist' => [
+            'file' => 'tests/Feature/Security/ProductTaxonomyApiDoorTest.php',
+            'class' => \Tests\Feature\Security\ProductTaxonomyApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_the_management_permission_is_refused_both_lists',
+            'owner' => 'test_the_owning_merchant_reads_their_own_brands_and_not_another_tenants',
+            'tenancy' => 'test_another_tenants_merchant_is_refused_and_reads_nothing',
+            'reason' => '2026-12-06. LANE N ITEM 3 -- the brand list, a route that did not exist '
+                . 'when any of the four censuses was written, which is why it lands here. THE '
+                . 'VERDICT IS AN ORDINARY PERMISSION ONE and is exactly the census shape: an '
+                . 'unpermissioned staff member OF THE OWNING STORE, so `Manage Product Brand` is a '
+                . 'question that can be asked of the principal, and the refusal is asserted '
+                . 'against the BODY as well as the 403 -- a refusal that still carried the rows '
+                . 'would be a disclosure with a status code painted on it. The owner leg is a '
+                . 'positive control that asserts the SET (exactly this tenant\'s one brand, and '
+                . 'not the other tenant\'s), so a handler answering every row or no rows fails '
+                . 'it. The tenancy leg\'s premise asserts that merchant B HOLDS the permission, so '
+                . 'it can only be about the store, and it keys on `storeAccessDenied()`\'s own '
+                . 'words rather than on 403, which both refusals answer. FOUR FURTHER PRINCIPALS '
+                . 'ARE DRIVEN BEYOND THE CENSUS\'S THREE: a shopper token and a driver token each '
+                . 'pass `custom.auth` and are refused 403 and never 401 (the shipped app '
+                . 'force-clears its session on any 401), an anonymous call is refused by the '
+                . 'middleware and discloses nothing, and the PLATFORM OPERATOR is admitted and '
+                . 'then asserted to receive the named store\'s tenant only -- `ownedStoreIds()` '
+                . 'answers every store on the platform for a `super admin`, so that case is what '
+                . 'pins the predicate. A fifth case proves a merchant\'s SECOND store is not a '
+                . 'boundary, which is the lockout direction.',
+        ],
+        'productlabellist' => [
+            'file' => 'tests/Feature/Security/ProductTaxonomyApiDoorTest.php',
+            'class' => \Tests\Feature\Security\ProductTaxonomyApiDoorTest::class,
+            'verdict' => 'test_the_brand_permission_does_not_open_the_label_list',
+            'owner' => 'test_the_owning_merchant_reads_their_own_labels_and_not_another_tenants',
+            'tenancy' => 'test_a_delivery_driver_token_passes_the_middleware_and_is_still_refused',
+            'reason' => '2026-12-06. The label half of the pair above, sharing the file and every '
+                . 'decision in the two handlers. ALL THREE NAMED CASES SEND A REQUEST TO THIS '
+                . 'PATH and not only to the brand sibling. ITS VERDICT LEG IS THE STRONGER OF THE '
+                . 'TWO AVAILABLE and is the one that could not be written as a merchant: '
+                . '`callerMayActInStore()`\'s FIRST limb is `callerIsStoreOwner()`, so the '
+                . 'store\'s own owner is admitted whatever they hold and a merchant granted only '
+                . '`Manage Product Brand` reads BOTH lists -- the first draft of that case '
+                . 'measured nothing for exactly that reason and was rewritten to drive a STAFF '
+                . 'member holding the brand name and not the label name, with the brand list as '
+                . 'the control. Without it one grant would satisfy both doors and a gate naming '
+                . 'one name for both would pass. The unpermissioned-staff case named on the brand '
+                . 'entry drives this path too. The tenancy leg named here is the driver token, '
+                . 'whose refusal is the no-`User`-on-the-web-guard limb a customer-token probe '
+                . 'cannot reach; the cross-STORE refusal for this family is asserted on the brand '
+                . 'entry\'s tenancy case, and `test_the_platform_operator_reads_the_named_stores_'
+                . 'tenant_and_not_the_platform` covers the operator for both handlers, which '
+                . 'share one `tenantStoreIdsOf()` predicate.',
+        ],
     ];
 
     /* --------------------------------------------------------------------------------------- */

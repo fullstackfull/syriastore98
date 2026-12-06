@@ -4837,6 +4837,60 @@ public function AddProduct(Request $request)
         ]);
     }
 
+    /*
+     * LANE N ITEM 3 [2026-12-06] -- THE TWO CATALOGUE-TAXONOMY KEYS THIS DOOR DROPPED ON THE FLOOR.
+     *
+     * MEASURED before this was written: `products.brand_id` and `products.label_id` exist and are
+     * nullable, the web twin writes both, `ProductModel.fromJson()` in the shipped admin app
+     * already parses both and `toJson()` already posts them -- and this handler had NO rule and NO
+     * assignment for either, so every brand and label the app sent was discarded in silence and
+     * every product the app created carried NULL in both columns.
+     *
+     * THE OWNERSHIP FILTER IS THE WHOLE POINT, because the web twin has none: `ProductController::
+     * store()` validates `'brand_id' => 'nullable'` and assigns `$request->brand_id` straight onto
+     * the row, so a posted id belonging to ANOTHER TENANT is stored today and the storefront then
+     * renders that tenant's brand name and logo on this product. Neither `ProductBrand` nor
+     * `ProductLabel` is in `config/tenancy.php`'s `scoped_models`, so no global scope would have
+     * caught it -- `StoreScope::isActiveFor()` short-circuits for a model that is not in that list.
+     * `ProductTaxonomyOwnership` vouches the id against the store ids of the tenant that owns the
+     * store this product is being created in -- `tenantStoreIdsOf($store)`, the same predicate the
+     * two list doors read -- and its docblock holds the reasoning, including why that is a tenant's
+     * set and not `$store->id` alone. The store was vouched by `resolveOwnedStore()` above, so the
+     * set is principal-derived and not the raw `store_id` off the request.
+     *
+     * ABOVE THE PLAN CHECK AND ABOVE EVERY UPLOAD, deliberately: the cover image is written to disk
+     * and charged against the owner's storage quota inside the branch below, so a product that is
+     * going to be refused must be refused before any file is stored.
+     *
+     * NO VALIDATOR RULE FOR EITHER KEY, AND THAT IS NOT AN OMISSION. A `nullable|integer` rule
+     * would be a SECOND parse of the same value whose only effect would be to answer a different
+     * refusal message than the ownership check answers two lines later; the helper's own parse is
+     * strict (`filter_var`, not `is_numeric`, so `'5abc'` cannot reach a numeric comparison as row
+     * 5) and it has to run anyway. One parse, one refusal, one message.
+     *
+     * `error()` IS HTTP 200 WITH `{status: 0}`, which is this API's refusal convention and is why a
+     * refusal here cannot be a 401: the shipped app force-clears its session on any 401. The two
+     * messages are deliberately the same for "belongs to another tenant" and "exists nowhere" -- a
+     * separate wording would make this door an existence oracle over every tenant's brand ids.
+     */
+    $brandId = \App\Support\Commerce\ProductTaxonomyOwnership::brandId(
+        $request->input('brand_id'),
+        $this->tenantStoreIdsOf($store)
+    );
+
+    if ($brandId === false) {
+        return $this->error(['message' => __('Brand not found.')]);
+    }
+
+    $labelId = \App\Support\Commerce\ProductTaxonomyOwnership::labelId(
+        $request->input('label_id'),
+        $this->tenantStoreIdsOf($store)
+    );
+
+    if ($labelId === false) {
+        return $this->error(['message' => __('Label not found.')]);
+    }
+
     $user = \Auth::user();
     $total_products = $user->countProducts();
     $plan = Plan::find($user->plan_id);
@@ -4885,7 +4939,12 @@ public function AddProduct(Request $request)
         $Product->name = $request->name;
         $Product->description = $request->description;
         $Product->category_id = $request->category_id;
-        
+
+        // Vouched against the caller's own tenant above; `null` when the client posted no brand or
+        // label, which is what every existing client posts and is the column's own default.
+        $Product->brand_id = $brandId;
+        $Product->label_id = $labelId;
+
         $Product->cover_image_path = $path['url'] ?? null;
         $Product->cover_image_url = $path['full_url'] ?? null;
         
@@ -8851,6 +8910,154 @@ public function changeProfile(Request $request)
             return $this->error(['message' => __('Order not found.')]);
         }
     }
+    /*
+     * LANE N ITEM 3 [2026-12-06] -- THE BRAND AND LABEL LISTS THE ADMIN APP HAD NO WAY TO READ.
+     *
+     * MEASURED, not inferred, before this was written: `routes/api.php` declares nine brand/label
+     * routes inside the admin group -- `addproductbrand`, `updateproductbrand`,
+     * `deleteproductbrand`, `product-brand-status`, `product-brand-popular` and the four label
+     * equivalents -- and NOT ONE of them reads the set. So the shipped admin app could create,
+     * rename, delete and toggle a brand it could never list, and `ProductModel.fromJson()` already
+     * parses `brand_id` and `label_id` off a product with nothing to resolve either id against.
+     *
+     * THE GATE IS THE WEB INDEX'S OWN NAME. `ProductBrandController::index()` asks
+     * `Manage Product Brand` and `ProductLabelController::index()` asks `Manage Product Label`;
+     * both are seeded by `Utility::addNewData()`, as rows and onto the global `admin` role every
+     * self-registered merchant holds, so a merchant can really grant them and no production
+     * merchant loses the screen. A name no row exists for is a permanent 403, which this family has
+     * already met twice.
+     *
+     * NOT AN ANY-OF WITH `Create Product`, AND THE DECISION IS RECORDED BECAUSE IT COSTS SOMETHING.
+     * The web product FORM renders the brand and label dropdowns behind `Create Product`
+     * (`ProductController::create()` builds both with `pluck('name', 'id')`), so on the web a
+     * principal holding only `Create Product` does reach brand NAMES and IDS. Naming both here
+     * would match that reachability -- but this door serves whole rows (`logo`, `status`,
+     * `is_popular`), which that principal cannot see on the web at all, so the any-of would have
+     * been WIDER than either web door rather than their union. `CategoryList()` took the same
+     * decision for the same reason and its docblock records it. THE COST: a staff member granted
+     * only `Create Product` can submit `brand_id` to `AddProduct()` but cannot list the brands to
+     * choose from, which is narrower than the web form. That is the fail-closed direction and a
+     * merchant can grant the management name in their own tenant; widening it is a product decision
+     * and not one engineering should take inside a read handler.
+     *
+     * `callerMayActInStore()` AND NOT `isAbleTo()`: its owner limb keeps the store's own owner
+     * admitted -- a merchant holds no permission implicitly, and refusing the owner is a regression
+     * this family has already produced -- and its `MerchantPermissions` limb answers the platform
+     * operator the wildcard, which `isAbleTo()` alone REFUSES (there is no super-admin bypass here;
+     * operator status is a string on `users.type`). BELOW the tenancy control, so a foreign tenant
+     * keeps `storeAccessDenied()`'s own words ("access this store") rather than being told they lack
+     * a permission -- both are 403 on this door, so the message is what separates the two readings.
+     *
+     * THE PREDICATE IS A TENANT'S STORE ID SET AND NOT `$store->id`, which is the opposite of
+     * every other list in this controller and is deliberate. This model family is `ownedStoreIds()`'s
+     * documented exception: `AddProductBrand()` and `AddProductLable()` stamp
+     * `store_id = getCurrentStore()` -- the CALLER's `users.current_store`, which is not required to
+     * equal the `store_id` the request names -- so a merchant with two stores legitimately holds a
+     * brand whose `store_id` differs from the store they are asking about. Every sibling writer
+     * resolves its row with `whereIn('store_id', $this->ownedStoreIds())` for that reason, and a
+     * tighter per-store predicate here would show that merchant an EMPTY list of brands they own.
+     * The security property is the cross-tenant boundary, and a tenant's id set closes it.
+     *
+     * BUT THE SET IS THE NAMED STORE'S TENANT, NOT `ownedStoreIds()`, AND THE DIFFERENCE IS ONLY
+     * VISIBLE FOR ONE PRINCIPAL -- THE PLATFORM OPERATOR, WHO REACHES THIS DOOR. `ownedStoreIds()`
+     * drops its `created_by` predicate for a `super admin` and so answers EVERY STORE ON THE
+     * PLATFORM: an operator asking about one store would have been handed every tenant's brands
+     * mixed into one list, which is not an answer to the question they asked and is a cross-tenant
+     * disclosure through a door whose own argument is a single store. `created_by` on the store
+     * `resolveOwnedStore()` already vouched is the tenant that owns the asked-about store, so for a
+     * merchant this set IS `ownedStoreIds()` (that helper's own predicate is the same `created_by`
+     * against their tenant root) and for the operator it is the tenant they named. The sibling
+     * WRITERS keep `ownedStoreIds()` because their argument is a brand id rather than a store, so
+     * there is no named store to take a tenant from; F206 records that the operator may still write
+     * taxonomy, so narrowing those is a separate decision and not a drive-by in a read handler.
+     *
+     * A STORE WITH NO `created_by` FALLS BACK TO ITSELF rather than to a null comparison: Eloquent
+     * turns `where('created_by', null)` into `IS NULL`, which would group every orphaned store into
+     * one pseudo-tenant. Fail closed on the one store that was actually vouched. **THAT BRANCH IS
+     * UNREACHABLE TODAY AND IS KEPT AS A DEFENCE, WHICH IS RECORDED RATHER THAN IMPLIED:**
+     * `2023_12_14_090259_create_stores_table` declares `created_by` as a NOT NULL
+     * `unsignedBigInteger` with a foreign key to `users`, so no such store can exist and removing
+     * the branch leaves every test green -- measured, as a surviving mutant, not assumed.
+     *
+     * NEITHER MODEL IS SCOPED, so that predicate is the only tenancy control on these rows:
+     * `ProductBrand` and `ProductLabel` are absent from `config/tenancy.php`'s `scoped_models`, and
+     * `StoreScope::isActiveFor()` short-circuits for a model that is not in it -- checking
+     * `getGlobalScopes()` asks the wrong question.
+     *
+     * AN EMPTY SET IS `{status: 1, data: []}` AND NOT A REFUSAL, which is where this departs from
+     * `CategoryList()`'s `error(['message' => 'Category Data not found.'])`. A merchant who has
+     * created no brands yet is not an error, and `error()` answers HTTP **200** with `{status: 0}` --
+     * the shipped client reads `status` to decide whether a call was refused, so an empty picker
+     * would arrive as a failure and the screen would show an error instead of "no brands yet".
+     *
+     * THE COLUMNS ARE NAMED RATHER THAN `get()`: `created_by` is a `users` row id and `store_id`
+     * answers a question the caller already knows, so neither is served. No key is computed, so
+     * there is no figure to leave absent.
+     *
+     * NOT PAGINATED, unlike `CategoryList()`. A brand set is a picker the product form has to show
+     * in full, and a second request to complete a dropdown is a worse contract than one call; the
+     * set is bounded by what one merchant creates by hand.
+     */
+    public function ProductBrandList(Request $request)
+    {
+        $store = $this->resolveOwnedStore($request->store_id);
+        if (empty($store)) {
+            return $this->storeAccessDenied();
+        }
+
+        if (! $this->callerMayActInStore(['Manage Product Brand'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
+        $brands = ProductBrand::whereIn('store_id', $this->tenantStoreIdsOf($store))
+            ->orderBy('name')
+            ->get(['id', 'name', 'slug', 'logo', 'status', 'is_popular'])
+            ->toArray();
+
+        return $this->success($brands);
+    }
+
+    /**
+     * The label half of `ProductBrandList()`; every decision above applies unchanged, with
+     * `Manage Product Label` as the gate. `product_labels` carries no `logo` or `is_popular`
+     * column -- checked against the table, not inferred from the brand model -- so the row is
+     * three keys rather than five.
+     */
+    public function ProductLabelList(Request $request)
+    {
+        $store = $this->resolveOwnedStore($request->store_id);
+        if (empty($store)) {
+            return $this->storeAccessDenied();
+        }
+
+        if (! $this->callerMayActInStore(['Manage Product Label'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
+        $labels = ProductLabel::whereIn('store_id', $this->tenantStoreIdsOf($store))
+            ->orderBy('name')
+            ->get(['id', 'name', 'slug', 'status'])
+            ->toArray();
+
+        return $this->success($labels);
+    }
+
+    /**
+     * Every store id of the tenant that owns this store.
+     *
+     * `Store` is not in `config/tenancy.php`'s `scoped_models`, so the predicate is written out;
+     * the reasoning for taking the tenant from the ROW rather than from the caller is in
+     * `ProductBrandList()`'s docblock, and it is the operator who makes the two differ.
+     */
+    private function tenantStoreIdsOf(Store $store): array
+    {
+        if (empty($store->created_by)) {
+            return [$store->id];
+        }
+
+        return Store::where('created_by', $store->created_by)->pluck('id')->all();
+    }
+
     public function AddProductBrand(Request $request)
     {
         $user = Auth::user();

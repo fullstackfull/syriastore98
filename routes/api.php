@@ -599,6 +599,24 @@ Route::post('deliveryboysReset-password/{id}', [DeliveryBoyApiController::class,
 
 
     //product-brand
+    /*
+     * LANE N ITEM 3 [2026-12-06] -- THE TWO LISTS THIS FAMILY NEVER HAD.
+     *
+     * Nine brand/label routes were declared in this block and not one READ the set, so the shipped
+     * admin app could create, rename, delete and toggle a brand it could never list, and
+     * `ProductModel.fromJson()` parses `brand_id` and `label_id` off a product with nothing to
+     * resolve either id against.
+     *
+     * GET, because they read; `['custom.auth','AdminApiLog']` matches every sibling in this block,
+     * so a list is in the same API log as the writes beside it. No duplicate declaration of either
+     * URI exists anywhere in this file -- checked, because a later same-method+URI declaration
+     * REPLACES the earlier one and silently drops its middleware. `productbrandlist` and
+     * `productlabellist` follow the `categorylist`/`productlist`/`variantlist` spelling of the
+     * seven list routes above rather than the vendor's `addproductlable` misspelling, which
+     * survives in the controller method names (`AddProductLable`) and in `addproductlable`.
+     */
+    Route::get('productbrandlist', [DashboardController::class, 'ProductBrandList'])->middleware(['custom.auth','AdminApiLog']);
+    Route::get('productlabellist', [DashboardController::class, 'ProductLabelList'])->middleware(['custom.auth','AdminApiLog']);
     Route::post('addproductbrand', [DashboardController::class, 'AddProductBrand'])->middleware(['custom.auth','AdminApiLog']);
     Route::post('updateproductbrand', [DashboardController::class, 'UpdateProductBrand'])->middleware(['custom.auth','AdminApiLog']); 
     Route::delete('deleteproductbrand', [DashboardController::class, 'DeleteProductBrand'])->middleware(['custom.auth','AdminApiLog']);
