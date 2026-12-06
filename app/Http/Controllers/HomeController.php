@@ -1557,6 +1557,24 @@ class HomeController extends Controller
         $ssComplementaryProducts = \App\Services\ProductComplements::forStorefront($store->id, $product->id);
 
         /*
+         * `PRD-005` CLAUSE (iii), 2026-12-06 — AND WHETHER EACH SUGGESTION CAN ACTUALLY BE BOUGHT.
+         *
+         * The set is the line above's, unchanged and in the merchant's order; this adds the
+         * availability triple `ComplementSuggestions` decides through `SaleAvailability`. Before
+         * it, the grid printed a card with a working "Add to cart" button for an item that was out
+         * of stock, so a shopper learned it was gone by clicking and reading a toast — the same
+         * failure `SaleAvailability` was written for one element higher up this very page.
+         *
+         * Keyed on the suggestion's own id so the view can decorate the card it already renders
+         * without a second iteration order to keep in step.
+         */
+        $ssComplementaryAvailability = [];
+
+        foreach (\App\Support\Commerce\ComplementSuggestions::forProduct($store, $product) as $ssComplementEntry) {
+            $ssComplementaryAvailability[(int) $ssComplementEntry['product']->id] = $ssComplementEntry;
+        }
+
+        /*
          * `J62` / `PRD-005` CLAUSE (ii) — WHAT THIS PRODUCT'S BUNDLE MAY OFFER A SHOPPER.
          *
          * The owner directive asked for *"the shopper-facing flexible selector and its actual
@@ -1576,7 +1594,7 @@ class HomeController extends Controller
          */
         $ssBundleOffer = (new \App\Services\Commerce\BundleBasket())->offer($store, $product);
 
-        return view('front_end.pages.product-detail', compact('slug', 'product', 'question', 'mi_price', 'ma_price', 'flashsales', 'latestSales', 'pre_order_available', 'products', 'reviews', 'review_count', 'ssComplementaryProducts', 'ssBundleOffer'));
+        return view('front_end.pages.product-detail', compact('slug', 'product', 'question', 'mi_price', 'ma_price', 'flashsales', 'latestSales', 'pre_order_available', 'products', 'reviews', 'review_count', 'ssComplementaryProducts', 'ssComplementaryAvailability', 'ssBundleOffer'));
 
     }
 

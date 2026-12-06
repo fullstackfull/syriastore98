@@ -6724,5 +6724,11 @@
     "Bundle choice": "حزمة بالاختيار",
     "Bought together with the other items of this bundle.": "يُشترى مع بقيّة عناصر هذه الحزمة.",
     "Remove :name from my basket": "إزالة :name من سلّتي",
-    "this bundle": "هذه الحزمة"
+    "this bundle": "هذه الحزمة",
+    "Out of stock right now, so it cannot be added.": "غير متوفّر حالياً، لذلك لا يمكن إضافته.",
+    "Sold in several options — open its page to choose one.": "يُباع بعدّة خيارات — افتح صفحته لاختيار أحدها.",
+    "Complete your order": "أكمل طلبك",
+    "This store suggests these to go with what is in your basket.": "يقترح هذا المتجر هذه العناصر لتُكمل ما في سلّتك.",
+    "Goes with your :name": "يُكمل :name الذي اخترته",
+    "Add :name to basket": "أضف :name إلى السلّة"
 }

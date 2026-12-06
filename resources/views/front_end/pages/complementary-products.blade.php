@@ -46,8 +46,38 @@
                  keyboard. --}}
             <ul class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 list-none p-0 m-0">
                 @foreach ($ssComplementaryProducts as $ssComplement)
-                    <li class="h-full">
+                    @php
+                        /* `PRD-005` clause (iii), 2026-12-06: whether this suggestion can be
+                           bought, decided by `ComplementSuggestions` through `SaleAvailability`
+                           and keyed by id in `HomeController::product_detail()`. `?? []` because
+                           this view is also rendered from payloads built before that key existed,
+                           and a missing key must read as "say nothing" rather than as a notice
+                           inside a card. */
+                        $ssComplementState = ($ssComplementaryAvailability ?? [])[(int) $ssComplement->id] ?? [];
+                        $ssComplementReason = (string) ($ssComplementState['reason'] ?? '');
+                    @endphp
+                    <li class="h-full"
+                        data-ss-complement="{{ $ssComplement->id }}"
+                        @if ($ssComplementReason !== '') data-ss-complement-reason="{{ $ssComplementReason }}" @endif>
                         <x-product-card :store="$store" :product="$ssComplement" />
+
+                        @if ($ssComplementReason !== '')
+                            {{-- SHOWN, NOT HIDDEN, AND SAYING WHY. The card below carries the
+                                 shop's ordinary "Add to cart" control, which the writer refuses
+                                 for this item — so without this line the shopper learns it is
+                                 gone by clicking. `BundleBasket` §5(b) took the same decision for
+                                 a bundle member and for the same reason: a shopper shown three of
+                                 four items reads the fourth as never having existed.
+
+                                 `role="status"` because `front-theme.js` re-renders parts of this
+                                 page by AJAX; `polite` because it is information, not an
+                                 interruption. The colours are `.ss-badge` and a utility the
+                                 dark-mode layer maps, never an ad-hoc amber. --}}
+                            <p class="mt-2 mb-0" role="status" aria-live="polite">
+                                <span class="ss-badge ss-badge--warning">{{ __('Unavailable') }}</span>
+                                <span class="text-sm text-gray-700">{{ $ssComplementState['message'] ?? '' }}</span>
+                            </p>
+                        @endif
                     </li>
                 @endforeach
             </ul>

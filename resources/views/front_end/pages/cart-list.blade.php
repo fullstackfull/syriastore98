@@ -95,6 +95,14 @@ $is_checkout_login_required = \App\Models\Utility::GetValueByName('is_checkout_l
                 </table>
             </div>
 
+            {{-- `PRD-005` clause (iii): what the merchant says goes with what is already in the
+                 basket. BELOW the basket and ABOVE the actions, deliberately: it is an offer, so
+                 it must not sit between the shopper and the lines they came to check, and it must
+                 not sit between them and the checkout button either. Renders nothing when the
+                 merchant has chosen no complements, when everything suggested is already in the
+                 basket, and where the feature's table has not been created. --}}
+            @include('front_end.partials.complement-rail')
+
             <!-- Cart Actions -->
             <div class="flex flex-wrap gap-4 justify-between md:mt-8 mt-6">
                 <a href="{{ route('page.product-list', $store->slug) }}"

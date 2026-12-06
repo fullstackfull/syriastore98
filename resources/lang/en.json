@@ -6759,5 +6759,11 @@
     "Bundle choice": "Bundle choice",
     "Bought together with the other items of this bundle.": "Bought together with the other items of this bundle.",
     "Remove :name from my basket": "Remove :name from my basket",
-    "this bundle": "this bundle"
+    "this bundle": "this bundle",
+    "Out of stock right now, so it cannot be added.": "Out of stock right now, so it cannot be added.",
+    "Sold in several options — open its page to choose one.": "Sold in several options — open its page to choose one.",
+    "Complete your order": "Complete your order",
+    "This store suggests these to go with what is in your basket.": "This store suggests these to go with what is in your basket.",
+    "Goes with your :name": "Goes with your :name",
+    "Add :name to basket": "Add :name to basket"
 }

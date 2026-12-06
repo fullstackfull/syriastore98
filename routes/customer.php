@@ -42,6 +42,7 @@ use App\Http\Controllers\SSLCommerzPaymentController;
 use App\Http\Controllers\PaymentSettingController;
 use App\Http\Controllers\ThemeCustomizeController;
 use App\Http\Controllers\BundleSelectionController;
+use App\Http\Controllers\ComplementBasketController;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\BlogController;
 use App\Http\Controllers\ProductController;
@@ -271,6 +272,32 @@ Route::post(
     Route::post('{storeSlug?}/bundle/remove', [BundleSelectionController::class, 'remove'])
         ->name('bundle.remove');
     /* ==================== end of the `J62` / `PRD-005` bundle block ==================== */
+
+    /*
+     * ============================================================================================
+     * `PRD-005` CLAUSE (iii) — ONE DOOR FOR ADDING A SUGGESTED (COMPLEMENTARY) PRODUCT.
+     * ============================================================================================
+     *
+     * The directive: *"adding one is an ordinary add-to-cart, not a new basket concept."* So this
+     * route writes nothing of its own — `ComplementBasketController::add()` forwards to
+     * `CartController::product_cartlist()`, the route declared above as `product.cart`, and turns
+     * its JSON envelope into a flash and a redirect so the rail works with no JavaScript.
+     *
+     * WHY NOT JUST POST THE FORM AT `product.cart`: that handler answers JSON for the storefront's
+     * own script, so a plain form would land the shopper on a page of JSON. One writer, two
+     * presentations.
+     *
+     * `POST` with CSRF, no `auth` — a guest may fill a basket — and the literal `complement`
+     * segment appears in no other storefront route, so this pattern neither shadows nor is
+     * shadowed by its neighbours (a later declaration for the same method+URI REPLACES an earlier
+     * one and silently drops its middleware, `CLAUDE.md` §1). The product is a BODY key here
+     * rather than a segment, deliberately: it is the writer's own input key (`product_id`), read
+     * by the writer with its own `products.store_id` predicate, and re-keying it on the way would
+     * be this door interpreting a basket input it has no business interpreting.
+     */
+    Route::post('{storeSlug?}/complement/add', [ComplementBasketController::class, 'add'])
+        ->name('complement.add');
+    /* ================= end of the `PRD-005` complementary-products block ================= */
    
     Route::any('{storeSlug?}/blogs/filter/view', [BlogController::class, 'blog_filter'])->name('blogs.filter.view');
        

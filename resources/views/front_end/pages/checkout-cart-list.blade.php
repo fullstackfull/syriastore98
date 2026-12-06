@@ -69,6 +69,11 @@
         </div>
     @endif
 
+    {{-- `PRD-005` clause (iii): the same suggestions as the cart page, from the same partial, so
+         the two surfaces cannot drift. Last chance to add something that goes with the order --
+         and still an offer, so it carries no urgency and no pre-ticked anything. --}}
+    @include('front_end.partials.complement-rail')
+
     <!-- Coupon Code -->
     <div class="pb-4 mb-4 border-b">
         <div class="flex">
