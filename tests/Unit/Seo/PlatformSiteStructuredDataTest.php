@@ -158,6 +158,27 @@ class PlatformSiteStructuredDataTest extends TestCase
         $this->assertStringContainsString('/platform', (string) $organization['url']);
     }
 
+    /**
+     * THE LOGO'S ABSENCE IS A DECISION AND THIS KEEPS IT ONE. The key-set case above already
+     * refuses it, and this case exists so the REASON is attached to a failing assertion rather than
+     * only to a docblock: `light_logo()` answers a path even when no file resolves, and it reads
+     * the SIGNED-IN principal's own settings whenever anybody is signed in — so on a public page a
+     * merchant is browsing it would publish THEIR logo as the platform's organisation mark. The
+     * full measurement is in {@see PlatformSiteStructuredData}'s class docblock.
+     */
+    #[Test]
+    public function test_no_logo_is_published(): void
+    {
+        $rendered = PlatformSiteStructuredData::render($this->graphs('platform.home'));
+
+        $this->assertStringNotContainsString('logo', $rendered,
+            'the organisation publishes a logo. `light_logo()` cannot be the source: it answers a '
+            . 'path even when no file resolves, and it reads the signed-in principal\'s settings, '
+            . 'so a merchant browsing the public site would have their own mark published as the '
+            . 'platform\'s.');
+        $this->assertStringNotContainsString('ImageObject', $rendered);
+    }
+
     #[Test]
     public function test_the_search_action_names_the_key_the_handler_reads(): void
     {

@@ -40,9 +40,31 @@ use Illuminate\Http\Request;
  * not been given** — `P03-C-03` records published contact details as owed, and `contact.blade.php`
  * says so on the page rather than showing a placeholder. A `contactPoint` built from nothing would
  * be a fabricated legal fact published in a machine-readable form, which is worse than publishing
- * it in prose because an aggregator will repeat it. `logo` is absent for the same reason: there is
- * no committed platform mark at a stable public URL, and `schema.org` wants an `ImageObject` that
- * resolves.
+ * it in prose because an aggregator will repeat it.
+ *
+ * **`logo` IS ABSENT FOR A SHARPER REASON THAN THE OTHERS, AND IT WAS MEASURED RATHER THAN
+ * ASSUMED.** This paragraph first said *"there is no committed platform mark at a stable public
+ * URL"*, which is true and is not the reason worth writing down. The installation DOES have logo
+ * settings and `app/Helper/helper.php` has `light_logo()`/`dark_logo()` to read them — and neither
+ * is usable here:
+ *
+ *   - **they answer a path even when no file resolves.** Both end in a hard-coded
+ *     `uploads/logo/logo_dark.png` when `check_file()` says the configured path is absent, and
+ *     `public/uploads/logo/` does not exist in this repository. So the value is not evidence that
+ *     an image exists, and `schema.org` wants a `logo` that resolves — a 404 published as an
+ *     `ImageObject` is worse than no logo, because a consumer caches the claim.
+ *   - **`light_logo()` reads the SIGNED-IN PRINCIPAL'S settings whenever anybody is signed in.** It
+ *     branches on `Auth::check()` into `getAdminAllSetting()`, which is `auth()->user()`'s own
+ *     store's settings. The official site is a PUBLIC page that a merchant may be signed in while
+ *     reading, and on that request the helper answers with **their** logo — so the platform would
+ *     publish one tenant's mark as the organisation's own, machine-readably, to whoever asked
+ *     last. (Reported, not fixed here: that helper has roughly a hundred callers and
+ *     `helper.php` itself warns against central changes. It is a latent hazard for ANY future use
+ *     of `light_logo()` on a public page, which is why it is written down.)
+ *
+ * A logo belongs in this block the day the platform has a mark at an address that resolves and a
+ * reader that cannot answer with a merchant's. `self::test_no_logo_is_published()` pins the absence
+ * so it stays a decision rather than becoming an oversight.
  *
  * -------------------------------------------------------------------------------------------------
  * THE RAW PRINT IS UNAVOIDABLE HERE, AND THAT IS WHY THIS CLASS LOOKS DIFFERENT FROM ITS SIBLING
