@@ -545,6 +545,79 @@ class ReturnInspection
     }
 
     /**
+     * THE VERDICTS RECORDED AGAINST MANY ORDERS AT ONCE, keyed `orderId => lineKey => row`.
+     *
+     * `RET-002`'s cross-order worklist needs this and {@see forOrder()} cannot serve it: a page of
+     * 25 orders would be 25 queries, which is the N+1 rule `OrderShipments::forOrder()` already
+     * states and `OrderFulfilment::stagesFor()` exists because of. One statement, the same
+     * `productId:variantId` key and the same per-line shape as {@see forOrder()}, so a caller can
+     * use either without learning a second vocabulary.
+     *
+     * **THE STORE PREDICATE IS THE WHOLE TENANCY CONTROL**, as everywhere else here: this table has
+     * no model, so it is in no `scoped_models` list and no global scope could filter it. The order
+     * ids are narrowed to positive integers before they reach the query, and a caller that passes
+     * none gets an empty answer rather than an unbounded read.
+     *
+     * @param  mixed  $storeId
+     * @param  list<mixed>  $orderIds
+     * @return array<int, array<string, array<string, mixed>>>
+     */
+    public function forOrders($storeId, array $orderIds): array
+    {
+        if (! is_numeric($storeId) || (int) $storeId <= 0) {
+            return [];
+        }
+
+        $ids = [];
+
+        foreach ($orderIds as $candidate) {
+            $id = filter_var($candidate, FILTER_VALIDATE_INT);
+
+            if ($id !== false && $id > 0) {
+                $ids[$id] = $id;
+            }
+        }
+
+        if ($ids === []) {
+            return [];
+        }
+
+        try {
+            $rows = DB::table(self::TABLE)
+                ->where('store_id', (int) $storeId)
+                ->whereIn('order_id', array_values($ids))
+                ->orderBy('id')
+                ->get();
+        } catch (\Throwable $theReadFailed) {
+            /* NO APOSTROPHE IN THIS MESSAGE, for the reason `restockEligibility()` states: a
+               source census captures the text after the quote, and an escaped apostrophe truncates
+               the captured sentence at the backslash. */
+            Log::warning('The return inspections for a page of orders could not be listed', [
+                'store_id' => $storeId,
+                'orders' => count($ids),
+                'error' => $theReadFailed->getMessage(),
+            ]);
+
+            return [];
+        }
+
+        $byOrder = [];
+
+        foreach ($rows as $row) {
+            $byOrder[(int) $row->order_id][(int) $row->product_id . ':' . (int) $row->variant_id] = [
+                'verdict' => (string) $row->verdict,
+                'resellable' => (int) $row->resellable === 1,
+                'units' => $row->units === null ? null : (int) $row->units,
+                'notes' => $row->notes,
+                'inspected_by' => $row->inspected_by === null ? null : (int) $row->inspected_by,
+                'recorded_at' => $row->updated_at,
+            ];
+        }
+
+        return $byOrder;
+    }
+
+    /**
      * The four-column identity of a returned line, or null when it is not usable.
      *
      * `variant_id` collapses to 0 for a simple product, which is the spelling every return door

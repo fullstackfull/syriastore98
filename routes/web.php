@@ -3202,6 +3202,41 @@ Route::get(
   Route::post('order-return-inspection', [OrderController::class, 'order_return_inspection'])->name('order.return.inspection')->middleware('themelanguage');
 
   /*
+   * `RET-002` — AND THE READ THAT THE DOOR ABOVE HAD NO SURFACE FOR: THE RETURNS TO INSPECT.
+   *
+   * The POST above shipped the door and the gate. Until this route the only control that posts to it
+   * was on `order/refund_details.blade.php`, so **inspecting a returned item was reachable only
+   * through a refund request** — and the order list cannot stand in for the worklist either:
+   * `OrderDataTable::applyFilters()` narrows the return dimension on `return_status = 1` alone, so an
+   * APPROVED return (`2`) is not reachable from it at all. For a store with
+   * `RefundPolicy::REQUIRE_INSPECTION` on, each uninspected line is stock the merchant is holding
+   * and cannot sell. `App\Support\Orders\ReturnInspectionQueue`'s header carries all three
+   * measurements.
+   *
+   * A READ, AND IT ADDS NO WRITER. Every per-line control posts to `order.return.inspection` above —
+   * the same route, the same `OrderPolicy::updateStatus` check inside the same handler, the same
+   * verdict vocabulary. `order.shipment.queue` took the same posture, as did `order_kanban_view`
+   * before it (*"it creates NO update path"*).
+   *
+   * **NO `{id}` SEGMENT AND NO STORE PARAMETER**, and unlike the parcel doors there is no id in the
+   * URL to protect: the store comes from `OperatorStoreSelection::reportStoreId()` and the only thing
+   * read from the request is the `ss_return_state` filter, which the service narrows to its own
+   * vocabulary. The door it offers controls for reads its ids from the BODY and has no route
+   * parameter of its own, so the `P1-ORD-04` shadowing hazard has nothing to shadow there;
+   * `OrderReturnQueueController`'s header records why that door is reused exactly as it stands.
+   *
+   * **IT CARRIES A SIDEBAR ENTRY IN THE SAME CHANGE** (`CompanyMenuListener`, `Manage Order`, order
+   * 5), because this is a screen of its own and `DeliveredScreenReachabilityTest` asks about exactly
+   * that. `Ret002ReturnInspectionQueueTest` asserts the entry and the route name together.
+   *
+   * NOT ON `OrderController`: `Feature\Merchant\OrderActionPermissionCensusTest` enumerates every
+   * `OrderController@` route and fails for one that is neither censused nor declared guarded
+   * elsewhere, and `OrderShipmentController` and `OrderPickListController` are the precedent.
+   */
+  Route::get('order-return-queue', [\App\Http\Controllers\OrderReturnQueueController::class, 'index'])
+      ->name('order.return.queue')->middleware('themelanguage');
+
+  /*
    * `RET-003` / `RET-004` (the plan's 04-F) — RECORD AN EXCHANGE AGAINST A DELIVERED ORDER, under
    * the owner's `J41` of 2026-12-02.
    *
