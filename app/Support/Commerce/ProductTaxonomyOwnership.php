@@ -4,6 +4,8 @@ namespace App\Support\Commerce;
 
 use App\Models\ProductBrand;
 use App\Models\ProductLabel;
+use App\Models\Store;
+use Illuminate\Http\Request;
 
 /**
  * The brand or label id a product writer may store, given the tenant that owns the product.
@@ -70,6 +72,80 @@ use App\Models\ProductLabel;
  */
 final class ProductTaxonomyOwnership
 {
+    /**
+     * WAS THE KEY POSTED AT ALL -- the question an UPDATE has to ask and a CREATE does not.
+     *
+     * -------------------------------------------------------------------------------------------
+     * WHY THE VALUE CANNOT ANSWER IT
+     *
+     * Laravel's global middleware runs `TrimStrings` and then `ConvertEmptyStringsToNull` before any
+     * handler, so by the time a controller reads `$request->input('brand_id')` the three inputs
+     * ABSENT, `''` and `' '` are the SAME value: `null`. Measured in
+     * `tests/Feature/Security/ProductTaxonomyApiDoorTest` while the create door was written -- a
+     * case that expected `' '` to be refused read as "no brand", which is why this rule is written
+     * down rather than re-derived at each site.
+     *
+     * A value test therefore cannot tell "the merchant cleared the select" from "this client does
+     * not know the field exists", and an update must answer those two differently. `Request::has()`
+     * asks the KEY against the merged query+body input and is not `filled()`: it is true for a key
+     * whose value is null. That is the whole reason this is `has()` and not `filled()` or a truth
+     * test on the value.
+     *
+     * -------------------------------------------------------------------------------------------
+     * THE RULE, AT ALL THREE UPDATE SITES
+     *
+     *   absent                      -> KEEP whatever is stored. The row is not touched.
+     *   present and empty           -> CLEAR it (`null`). A cleared select is a real user action.
+     *   present and owned           -> store the id.
+     *   present and foreign/unparsed-> REFUSE the save; nothing is written.
+     *
+     * BOTH HALVES CLOSE A REAL DEFECT, IN OPPOSITE DIRECTIONS:
+     *
+     *   - `Api\DashboardController::UpdateProduct()` writes every column it knows unconditionally
+     *     from the request, so teaching it these two keys WITHOUT this test would blank the brand of
+     *     every product saved by every shipped client, none of which posts either key. This is the
+     *     same hazard `BackorderPolicy::forUpdate()` exists for, and it is answered the same way.
+     *
+     *   - `ProductController::update()` guarded its two writes with `if ($request->brand_id)`, which
+     *     is the opposite error: `product/edit.blade.php` renders the brand select inside
+     *     `Form::model($product, ...)`, so the edit form ALWAYS posts `brand_id` -- with the stored
+     *     value when one is set, and with the empty option's `''` when the merchant chooses
+     *     *Select Brand* to remove it. That `''` arrives as `null`, the truth test is false, and the
+     *     removal was silently dropped: the merchant saw "Product successfully updated" and the
+     *     brand was still there. The presence test is what makes a clear possible, and the web form
+     *     is also why "present and empty -> clear" cannot lose a brand by accident.
+     */
+    public static function wasPosted(Request $request, string $key): bool
+    {
+        return $request->has($key);
+    }
+
+    /**
+     * Every store id of the tenant that owns this store -- the set a posted brand or label id is
+     * vouched against.
+     *
+     * ONE COPY, THREE CALLERS. `Store` is not in `config/tenancy.php`'s `scoped_models`, so the
+     * predicate is written out; `DashboardController::tenantStoreIdsOf()` delegates here rather than
+     * holding a second copy, and the two web product writers call it directly. Why the set is a
+     * TENANT's and not one store's is in this class's own docblock above.
+     *
+     * A null store -- `getStoreById()` answering nothing, a product whose `store_id` names no row --
+     * vouches NOTHING rather than everything: the empty set makes `brandId()` refuse, which is the
+     * same direction `ownedStoreIds()` fails in for an unauthenticated caller.
+     */
+    public static function tenantStoreIds(?Store $store): array
+    {
+        if ($store === null) {
+            return [];
+        }
+
+        if (empty($store->created_by)) {
+            return [$store->id];
+        }
+
+        return Store::where('created_by', $store->created_by)->pluck('id')->all();
+    }
+
     /**
      * @param  mixed  $posted  the request value (`brand_id`)
      * @param  list<int|string>  $storeIds  the TENANT's store ids -- never a raw request value

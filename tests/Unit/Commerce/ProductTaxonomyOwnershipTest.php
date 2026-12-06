@@ -139,6 +139,90 @@ class ProductTaxonomyOwnershipTest extends TestCase
             . 'guard may be being credited for a scope\'s work');
     }
 
+    /*
+    |--------------------------------------------------------------------------
+    | LEAD 1 / LEAD 2 — the presence test the three UPDATE sites share
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * `wasPosted()` ASKS THE KEY, AND THE VALUE CANNOT ANSWER THE QUESTION.
+     *
+     * Global middleware runs `TrimStrings` and then `ConvertEmptyStringsToNull` before any handler,
+     * so ABSENT, `''` and `' '` are all `null` by the time a controller reads the value — measured
+     * while the create door was written, where a case expecting `' '` to be refused read as "no
+     * brand" instead. An update must answer "the merchant cleared the select" and "this client does
+     * not know the field exists" DIFFERENTLY, so the test has to be `Request::has()`.
+     *
+     * `filled()` IS THE WRONG METHOD AND THIS CASE IS WHAT SAYS SO: it is false for a present key
+     * whose value is null, which is precisely the cleared select.
+     */
+    public function test_was_posted_asks_the_key_rather_than_the_value(): void
+    {
+        $cleared = \Illuminate\Http\Request::create('/x', 'POST', ['brand_id' => null]);
+        $absent = \Illuminate\Http\Request::create('/x', 'POST', ['name' => 'Shoe']);
+        $set = \Illuminate\Http\Request::create('/x', 'POST', ['brand_id' => '7']);
+
+        $this->assertTrue(ProductTaxonomyOwnership::wasPosted($cleared, 'brand_id'),
+            'a cleared select reads as "not posted", so a merchant could never remove a brand');
+        $this->assertFalse(ProductTaxonomyOwnership::wasPosted($absent, 'brand_id'),
+            'a client that posts no brand_id reads as "cleared", so every save by every shipped '
+            . 'build would blank the stored brand');
+        $this->assertTrue(ProductTaxonomyOwnership::wasPosted($set, 'brand_id'));
+
+        /* THE DISTINCTION, stated as the comparison that makes it visible. */
+        $this->assertFalse($cleared->filled('brand_id'),
+            'filled() now answers true for a null value, so the reason this helper is has() and '
+            . 'not filled() has changed — re-measure before simplifying it');
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | The tenant's store-id set — one copy, three callers
+    |--------------------------------------------------------------------------
+    */
+
+    public function test_the_tenant_store_id_set_holds_every_store_of_that_tenant_and_no_other(): void
+    {
+        $merchant = $this->merchant();
+        $first = $this->storeOf($merchant);
+        $second = $this->storeOf($merchant);
+        $stranger = $this->storeOfANewTenant();
+
+        $ids = ProductTaxonomyOwnership::tenantStoreIds(Store::withoutGlobalScopes()->find($first));
+
+        $this->assertContains($first, array_map('intval', $ids));
+        $this->assertContains($second, array_map('intval', $ids),
+            'the merchant\'s OTHER store is missing, so a brand stamped with it — which is what '
+            . '`AddProductBrand()` does with the caller\'s current store — would be refused as '
+            . 'foreign');
+        $this->assertNotContains($stranger, array_map('intval', $ids),
+            'another tenant\'s store is in the set, which is the boundary this guard exists for');
+    }
+
+    public function test_a_store_with_no_owner_vouches_only_for_itself_and_a_missing_store_for_nothing(): void
+    {
+        /*
+         * `stores.created_by` is NOT NULL with a foreign key to `users`, so neither branch is
+         * reachable through HTTP — which is exactly why they are measured here. A guard whose job
+         * is to refuse must refuse when it knows nothing, and the single-store fallback must not
+         * silently widen to every store whose `created_by` is also empty.
+         */
+        $orphan = new Store();
+        $orphan->id = 424242;
+        $orphan->created_by = null;
+
+        $this->assertSame([424242], array_map('intval', ProductTaxonomyOwnership::tenantStoreIds($orphan)));
+
+        $this->assertSame([], ProductTaxonomyOwnership::tenantStoreIds(null),
+            'a store that resolved to nothing vouched for something');
+
+        /* AND THE CONSEQUENCE, so the empty set is not just an empty array: it refuses. */
+        $this->assertFalse(
+            ProductTaxonomyOwnership::brandId($this->brand($this->storeOfANewTenant()), ProductTaxonomyOwnership::tenantStoreIds(null))
+        );
+    }
+
     /** A merchant: type `admin`, so they are the root of their own tenant. */
     private function merchant(): User
     {

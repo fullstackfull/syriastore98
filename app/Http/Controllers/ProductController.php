@@ -713,6 +713,73 @@ class ProductController extends Controller
                     return $msg;
                 }
 
+                /*
+                 * LEAD 1 [2026-12-06] -- A LIVE CROSS-TENANT REFERENCE, CLOSED AT THE WRITER.
+                 *
+                 * MEASURED BEFORE THE FIX: `brand_id` and `label_id` are validated `'nullable'`
+                 * and were then assigned straight from the request onto the row, so a merchant who
+                 * posted ANOTHER TENANT's brand id had it stored -- and the storefront renders that
+                 * tenant's brand NAME and LOGO on this merchant's product. Nothing downstream
+                 * filtered it: neither `ProductBrand` nor `ProductLabel` is in
+                 * `config/tenancy.php`'s `scoped_models`, so `StoreScope::isActiveFor()`
+                 * short-circuits and adds no predicate for any principal -- and checking
+                 * `getGlobalScopes()` would have said `[StoreScope]` and asked the wrong question.
+                 * The two columns carry no foreign key either, so the database refused nothing.
+                 *
+                 * THE SAME GUARD AS THE ADMIN API's create and update doors, one call per site and
+                 * no second copy of the predicate: `ProductTaxonomyOwnership` vouches the id against
+                 * the store ids of the TENANT that owns the store the product is being created in,
+                 * and its docblock holds the reasoning -- including why that is a tenant's set and
+                 * not `getCurrentStore()` alone (this merchant may hold a brand stamped with their
+                 * OTHER store's id, which is not a tenancy violation).
+                 *
+                 * AN EMPTY SET REFUSES, and that cannot cost a legitimate merchant a product: if
+                 * `getStoreById(getCurrentStore())` answers nothing, the line twelve below this one
+                 * (`$dir = 'uploads/' . $store_id->id`) would throw on the same request. A readable
+                 * refusal is strictly better than the 500 that follows anyway.
+                 *
+                 * ABOVE `Utility::updateStorageLimit()` AND EVERY UPLOAD, deliberately and for the
+                 * reason F196 records two methods down: that call does `$user->storage_limit +=
+                 * $size; $user->save()`, so a refusal below it charges the merchant's quota for a
+                 * file no product ever kept.
+                 *
+                 * THE REFUSAL IS THIS EDITOR'S OWN SHAPE, NOT `{status: 0}` AND NOT A REDIRECT. The
+                 * create form posts by AJAX and its `success` handler reads `data.flag` and
+                 * `data.msg`; a `redirect()->back()` would hand jQuery the page's HTML and raise a
+                 * BLANK toast (F70's finding, and the concurrent-edit refusal above says the same).
+                 * `errors` is the F70 key the editor uses to OPEN the collapsed section -- both
+                 * selects live inside `<x-ss.advanced-fields>` -- so without it the merchant would
+                 * be told the brand is wrong and never see the control. Both sentences are declared
+                 * in `resources/lang/ar.json` and `en.json` (one message for "somebody else's" and
+                 * "exists nowhere": a separate wording would make this an existence oracle over
+                 * every tenant's brand ids).
+                 */
+                $ssBrandId = \App\Support\Commerce\ProductTaxonomyOwnership::brandId(
+                    $request->input('brand_id'),
+                    \App\Support\Commerce\ProductTaxonomyOwnership::tenantStoreIds($store_id)
+                );
+
+                if ($ssBrandId === false) {
+                    return [
+                        'flag' => 'error',
+                        'msg' => __('Brand not found.'),
+                        'errors' => ['brand_id' => [__('Brand not found.')]],
+                    ];
+                }
+
+                $ssLabelId = \App\Support\Commerce\ProductTaxonomyOwnership::labelId(
+                    $request->input('label_id'),
+                    \App\Support\Commerce\ProductTaxonomyOwnership::tenantStoreIds($store_id)
+                );
+
+                if ($ssLabelId === false) {
+                    return [
+                        'flag' => 'error',
+                        'msg' => __('Label not found.'),
+                        'errors' => ['label_id' => [__('Label not found.')]],
+                    ];
+                }
+
                 $totalImageSize = 0;
                 if ($request->hasFile('cover_image')) {
                     $totalImageSize += $request->file('cover_image')->getSize();
@@ -776,8 +843,18 @@ class ProductController extends Controller
                         }
 
                         $Product->category_id = $request->category_id;
-                        $Product->brand_id = $request->brand_id ?? null;
-                        $Product->label_id = $request->label_id ?? null;
+                        /* LEAD 1: the vouched ids, not the raw request values. `null` here is
+                           "no brand", exactly as before -- see the guard above.
+
+                           AND A DOCUMENTED SURVIVOR, SO NOBODY READS THESE TWO LINES AS THE
+                           CONTROL. Restoring `$request->brand_id ?? null` here leaves every case
+                           green -- MEASURED, both lines, both halves -- because the guard above
+                           RETURNS on a value it will not vouch for, so a foreign or unparseable id
+                           never reaches an assignment. The control is the refusal; these lines only
+                           keep the parsed int. Deleting the guard instead is red
+                           (`WebProductTaxonomyOwnershipTest`), which is the mutant that matters. */
+                        $Product->brand_id = $ssBrandId;
+                        $Product->label_id = $ssLabelId;
                         if (!empty($request->tax_id)) {
                             $Product->tax_id = implode(',', $request->tax_id);
                         } else {
@@ -2171,6 +2248,72 @@ $Product->cost_price = $request->cost_price;
                 return $ssPreflightRefusal;
             }
 
+            /*
+             * LEAD 1, THE UPDATE HALF -- THE SAME CROSS-TENANT REFERENCE, PLUS A DROPPED REMOVAL.
+             *
+             * The ownership reasoning, the refusal shape and the ordering argument are all in
+             * `store()`'s guard above and are not restated; what differs here is the presence test,
+             * and it closes a SECOND defect the ownership fix would otherwise have preserved.
+             *
+             * WHAT WAS HERE: `if ($request->brand_id) { $product->brand_id = $request->brand_id; }`.
+             * `product/edit.blade.php` renders the select inside `Form::model($product, ...)`, so
+             * this form ALWAYS posts `brand_id` -- the stored value when one is set, and the empty
+             * option's `''` when the merchant picks *Select Brand* to take the brand OFF. Global
+             * middleware turns that `''` into `null`, the truth test is false, the write is skipped,
+             * and the merchant was told "Product successfully updated" with the brand still on the
+             * product. So the old guard refused the one thing a merchant would come to this control
+             * to do.
+             *
+             * `wasPosted()` IS THE SETTLED TEST AND IS SHARED WITH THE ADMIN API's `UpdateProduct()`,
+             * where the hazard runs the other way (that handler writes unconditionally, and no
+             * shipped client posts either key, so an unguarded write would blank a brand on every
+             * app-side edit). One rule, written once, in its docblock: absent KEEPS the stored
+             * value, present-and-empty CLEARS it, present-and-owned stores it, present-and-foreign
+             * refuses the save.
+             *
+             * THE TENANT COMES FROM THE PRODUCT'S OWN STORE, not from `getCurrentStore()`: the
+             * platform operator is exempted from the current-store check forty lines above, so for
+             * that one principal the two differ -- and the question a brand has to answer is whose
+             * product this is, never whose session this is.
+             */
+            $ssProductStore = Store::where('id', $product->store_id)->first();
+
+            $ssBrandPosted = \App\Support\Commerce\ProductTaxonomyOwnership::wasPosted($request, 'brand_id');
+            $ssBrandId = null;
+
+            if ($ssBrandPosted) {
+                $ssBrandId = \App\Support\Commerce\ProductTaxonomyOwnership::brandId(
+                    $request->input('brand_id'),
+                    \App\Support\Commerce\ProductTaxonomyOwnership::tenantStoreIds($ssProductStore)
+                );
+
+                if ($ssBrandId === false) {
+                    return [
+                        'flag' => 'error',
+                        'msg' => __('Brand not found.'),
+                        'errors' => ['brand_id' => [__('Brand not found.')]],
+                    ];
+                }
+            }
+
+            $ssLabelPosted = \App\Support\Commerce\ProductTaxonomyOwnership::wasPosted($request, 'label_id');
+            $ssLabelId = null;
+
+            if ($ssLabelPosted) {
+                $ssLabelId = \App\Support\Commerce\ProductTaxonomyOwnership::labelId(
+                    $request->input('label_id'),
+                    \App\Support\Commerce\ProductTaxonomyOwnership::tenantStoreIds($ssProductStore)
+                );
+
+                if ($ssLabelId === false) {
+                    return [
+                        'flag' => 'error',
+                        'msg' => __('Label not found.'),
+                        'errors' => ['label_id' => [__('Label not found.')]],
+                    ];
+                }
+            }
+
             $request->sale_price = $request->sale_price ? $request->sale_price : 0;
             $totalImageSize = 0;
             if ($request->hasFile('cover_image')) {
@@ -2243,11 +2386,13 @@ $Product->cost_price = $request->cost_price;
             $product->product_weight = $request->product_weight;
             $tag_id = $request->tag;
             $product->category_id = $request->category_id;
-            if ($request->brand_id) {
-                $product->brand_id = $request->brand_id ?? null;
+            /* LEAD 1: absent keeps the stored value, a cleared select really clears it, and the
+               id was vouched against the product's own tenant. See the guard above. */
+            if ($ssBrandPosted) {
+                $product->brand_id = $ssBrandId;
             }
-            if ($request->label_id) {
-                $product->label_id = $request->label_id ?? null;
+            if ($ssLabelPosted) {
+                $product->label_id = $ssLabelId;
             }
 
             $product->tax_status = $request->tax_status;

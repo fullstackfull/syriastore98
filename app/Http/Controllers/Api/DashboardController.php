@@ -5125,6 +5125,65 @@ public function UpdateProduct(Request $request)
     }
 
     /*
+     * LEAD 2 [2026-12-06] -- THE TWO KEYS THE APP COULD SET AT CREATE AND NEVER CHANGE, AND THE
+     * OMISSION HAZARD THAT COMES WITH THEM.
+     *
+     * `AddProduct()` was taught `brand_id` and `label_id` in the same lane, so the shipped admin app
+     * can give a product a brand once and then has no way to correct it: this handler neither
+     * validated nor wrote either column, so an edit kept whatever the create stored. That is the
+     * contract half.
+     *
+     * THE TRAP IS THE OTHER HALF, AND IT IS WHY THIS IS NOT A TWO-LINE CHANGE. Every other column
+     * here is written UNCONDITIONALLY from the request -- `$product->name = $request->name`, the
+     * four money columns, `product_stock`. Adding the two keys in that shape would have blanked the
+     * brand of EVERY product saved by EVERY shipped client, because no shipped client posts either
+     * key: a merchant who edits a price in the app would have silently lost the brand. So the write
+     * is behind `wasPosted()`, whose docblock holds the rule, and
+     * `AdminApiProductTaxonomyUpdateTest::test_a_client_that_posts_no_brand_key_leaves_the_stored_brand_exactly_as_it_was`
+     * asserts the omission case in terms. `BackorderPolicy::forUpdate()` and
+     * `ShippingClassOwnership::keepOwned()` two screens down are the same hazard answered the same
+     * way; this is the third column family on this handler to need it.
+     *
+     * OWNERSHIP IS THE SAME GUARD AS THE CREATE DOOR, not a second copy of the predicate: neither
+     * `ProductBrand` nor `ProductLabel` is in `config/tenancy.php`'s `scoped_models`, so nothing
+     * downstream filters and a posted id has to be vouched against the tenant that owns the product.
+     * The set comes from `$store`, which `resolveOwnedStore()` vouched above, so it is
+     * principal-derived and not the raw `store_id` off the request.
+     *
+     * PLACED HERE -- after the product is known to exist, and BEFORE the audit snapshot, the
+     * `photo upload` files the `$array` loop writes to disk, and both `save()` calls -- so a refused
+     * edit writes nothing, stores no file and records no change. The refusal is `error()`, HTTP 200
+     * with `{status: 0}`, never a 401: the shipped app force-clears its session on any 401.
+     */
+    $ssBrandPosted = \App\Support\Commerce\ProductTaxonomyOwnership::wasPosted($request, 'brand_id');
+    $ssBrandId = null;
+
+    if ($ssBrandPosted) {
+        $ssBrandId = \App\Support\Commerce\ProductTaxonomyOwnership::brandId(
+            $request->input('brand_id'),
+            $this->tenantStoreIdsOf($store)
+        );
+
+        if ($ssBrandId === false) {
+            return $this->error(['message' => __('Brand not found.')]);
+        }
+    }
+
+    $ssLabelPosted = \App\Support\Commerce\ProductTaxonomyOwnership::wasPosted($request, 'label_id');
+    $ssLabelId = null;
+
+    if ($ssLabelPosted) {
+        $ssLabelId = \App\Support\Commerce\ProductTaxonomyOwnership::labelId(
+            $request->input('label_id'),
+            $this->tenantStoreIdsOf($store)
+        );
+
+        if ($ssLabelId === false) {
+            return $this->error(['message' => __('Label not found.')]);
+        }
+    }
+
+    /*
      * PHASE 06 `IAM-004` — THE "BEFORE" HALF, TAKEN BEFORE ANYTHING BELOW MUTATES `$product`.
      *
      * `save()` runs `syncOriginal()`, so a snapshot read after the save returns the NEW values and
@@ -5180,6 +5239,15 @@ public function UpdateProduct(Request $request)
     $product->name = $request->name;
     $product->description = $request->description;
     $product->category_id = $request->category_id;
+
+    /* LEAD 2. Absent keeps the stored value; present-and-empty clears it. See the guard above. */
+    if ($ssBrandPosted) {
+        $product->brand_id = $ssBrandId;
+    }
+
+    if ($ssLabelPosted) {
+        $product->label_id = $ssLabelId;
+    }
     
     $product->price = $request->price;
     $product->sale_price = $request->sale_price ?? 0;
@@ -9051,11 +9119,11 @@ public function changeProfile(Request $request)
      */
     private function tenantStoreIdsOf(Store $store): array
     {
-        if (empty($store->created_by)) {
-            return [$store->id];
-        }
-
-        return Store::where('created_by', $store->created_by)->pluck('id')->all();
+        /* ONE COPY OF THE PREDICATE. It moved to the shared guard when the two web product writers
+           needed the same set (`ProductTaxonomyOwnership::tenantStoreIds()`); this method stays
+           because three call sites and two tests name it, and because the question a reader asks
+           here is about a request's store rather than about a product's. */
+        return \App\Support\Commerce\ProductTaxonomyOwnership::tenantStoreIds($store);
     }
 
     public function AddProductBrand(Request $request)
