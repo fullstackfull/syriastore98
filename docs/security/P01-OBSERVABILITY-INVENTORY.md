@@ -136,12 +136,26 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 >     and this platform has no durable record of the provider's reference for it. The refund status is
 >     unaffected (it follows the provider's answer, not this row), so this line is the only statement
 >     that reconciliation will be short one reference.
->   * *Stripe capture reference not bound: it does not belong to this order* — the handoff refused to
->     bind an identifier whose checkout, payment type or store disagrees with the order. The
+>   * *Gateway capture reference not bound: it does not belong to this order* — the handoff refused
+>     to bind an identifier whose checkout, payment type or store disagrees with the order. The
 >     abandoned-checkout case: binding it would aim a later refund at a payment that is not this
 >     order's.
->   * *Stripe capture reference was not recorded against the order* — a paid order that will have no
->     gateway refund rail, because the table is absent or the reference was already recorded.
+>   * *Gateway capture reference was not recorded against the order* — a paid order that will have
+>     no gateway refund rail, because the table is absent or the reference was already recorded.
+>
+> **[2026-12-06] THESE LAST TWO MOVED FILE AND MESSAGE, AND NEITHER IS A NEW LINE.** They were
+> `app/Services/Payments/Refunds/StripeCaptureHandoff.php :: Stripe capture reference ...`. The
+> second refund rail (`P04-P6-05`, Braintree) needed the same three agreements — the checkout nonce,
+> the payment type and the store — and copying 140 lines of them for one new gateway label is the
+> duplicated-logic hazard this project records about figures and brace walks. The mechanism is now
+> `CaptureHandoff`, each gateway supplies two values, and the messages are gateway-neutral with the
+> gateway in the CONTEXT (`'gateway' => $this->gateway()`) rather than in the message. That is the
+> right place for it here: the message says what failed and the context says where, so one row
+> covers every rail and a third gateway adds no row — whereas a per-gateway message would have
+> needed a new inventory row per rail, each one stating the same fact.
+>
+> The destination and reader are unchanged: both are `Log::warning`, both reach the application log,
+> and both are read by whoever is reconciling why an order has no gateway refund rail.
 >
 > NONE OF THEM CARRIES THE REFERENCE VALUE, deliberately: it is a provider identifier that a refund
 > ACTS on, and a log is not where it belongs. The presence or absence is the operational fact and is
@@ -530,8 +544,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/GatewayReference.php` | Gateway capture not reconciled against a settled balance. |
 | `app/Services/Payments/Refunds/GatewayRefundExecutor.php` | Gateway refund not attempted: no provider capture reference is recorded for this order |
 | `app/Services/Payments/Refunds/GatewayRefundExecutor.php` | A settled gateway refund could not be recorded against its order |
-| `app/Services/Payments/Refunds/StripeCaptureHandoff.php` | Stripe capture reference not bound: it does not belong to this order |
-| `app/Services/Payments/Refunds/StripeCaptureHandoff.php` | Stripe capture reference was not recorded against the order |
+| `app/Services/Payments/Refunds/CaptureHandoff.php` | Gateway capture reference not bound: it does not belong to this order |
+| `app/Services/Payments/Refunds/CaptureHandoff.php` | Gateway capture reference was not recorded against the order |
 | `app/Services/ImageVariants.php` | an image variant could not be generated |
 | `app/Services/ImageVariants.php` | an image variant directory does not resolve to the folder beside its original and was not used |
 | `app/Services/Marketing/EnforceMarketingConsentOnMail.php` | Marketing email held by consent enforcement |

@@ -223,8 +223,19 @@ class RefundIntegrityTest extends TestCase
      * `RefundDriverRegistry` measured as missing. The case is RENAMED rather than edited under its
      * old name: a name asserting the opposite of its body is worse than no name, because a reader
      * grepping for the claim finds the name and stops.
+     *
+     * RENAMED AGAIN ON 2026-12-06 FOR THE BRAINTREE RAIL, AND THIS TIME THE BODY WENT ON PASSING —
+     * which is the exact hazard the paragraph above describes, caught in the act. The old name was
+     * test_exactly_one_gateway_has_a_refund_driver (written bare, outside the `Class::method`
+     * citation shape, because the method no longer exists and `CitedTestMethodsExistTest` rightly
+     * refuses a citation of one that does not); its body asserts four named types have no
+     * rail and that stripe has one, and all five of those statements stayed true when a SECOND
+     * driver was registered. So nothing failed, nothing drew attention to it, and the file would
+     * have carried a name saying "exactly one" over a registry holding two for as long as nobody
+     * read it. The count is now in the body as well as the name, so the next rail cannot land
+     * silently: a third driver fails this case.
      */
-    public function test_exactly_one_gateway_has_a_refund_driver(): void
+    public function test_exactly_two_gateways_have_a_refund_driver(): void
     {
         foreach ([null, 'paymera', 'paypal', 'cod'] as $type) {
             $this->assertFalse($this->refunds->hasGatewayRefundDriver($type),
@@ -232,9 +243,17 @@ class RefundIntegrityTest extends TestCase
                 . 'let a settlement be labelled on a gateway nobody can ask');
         }
 
-        $this->assertTrue($this->refunds->hasGatewayRefundDriver('stripe'),
-            'stripe has one since P04-P6-05. A false negative here is the whole rail silently '
-            . 'switched off, with every refund recorded as approved and not settled.');
+        foreach (['stripe', 'Braintree'] as $type) {
+            $this->assertTrue($this->refunds->hasGatewayRefundDriver($type),
+                $type . ' has one since P04-P6-05. A false negative here is that rail silently '
+                . 'switched off, with every refund on it recorded as approved and not settled.');
+        }
+
+        /* THE COUNT, ASSERTED. See the docblock: without this line the name is the only thing
+           carrying it, and a name is not an assertion. */
+        $this->assertCount(2, app(\App\Services\Payments\Refunds\RefundDriverRegistry::class)->paymentTypes(),
+            'two rails exist (P04-P6-05: stripe, then braintree). A third must be deliberate, and '
+            . 'the gateway it serves needs its own evidence file before it is registered.');
     }
 
     // -----------------------------------------------------------------

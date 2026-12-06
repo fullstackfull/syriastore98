@@ -309,8 +309,9 @@ class RefundIntegrityService
      * answer is derived from {@see \App\Services\Payments\Refunds\RefundDriverRegistry}, which
      * is the sibling of `CaptureVerifierRegistry` for the other direction of the same money.
      *
-     * **THE ANSWER IS NOW `true` FOR EXACTLY ONE TYPE — `stripe` — AND `false` FOR EVERY OTHER, AND
-     * THIS PARAGRAPH SAID "STILL `false` FOR EVERY TYPE" UNTIL 2026-12-06.** It is corrected rather
+     * **THE ANSWER IS NOW `true` FOR EXACTLY TWO TYPES — `stripe` AND `braintree` — AND `false` FOR
+     * EVERY OTHER. THIS PARAGRAPH SAID "STILL `false` FOR EVERY TYPE" UNTIL 2026-12-06, AND THEN
+     * "EXACTLY ONE" FOR PART OF THAT DAY.** It is corrected rather
      * than deleted because the measurement it rested on was right and is the reason the rail could
      * be built at all: the refund contracts available in this repository (ten vendored provider
      * SDKs) and the captures that were identifiable here (three rails) did not intersect, so a
@@ -319,17 +320,27 @@ class RefundIntegrityService
      * measurement rather than a position. **What it was NOT is a credential dependency.** The
      * missing identifier for Stripe was a value this server already held at initiation and dropped
      * at the redirect; `StripeCaptureHandoff` now carries it across the return and binds it to the
-     * order, so axis B gained a member and `P04-P6-05` closed for that one gateway. The remaining
-     * gateways are still on one axis or the other, which is why this method is a lookup and not a
-     * literal in either direction.
+     * order, so axis B gained a member and `P04-P6-05` closed for that one gateway. **Braintree
+     * followed within the day and taught the sharper lesson:** its entry in the "no capture
+     * reference" list was measured on the INITIATION leg, where it really does mint nothing but a
+     * browser client token — and Braintree's capture is taken on the RETURN leg, where
+     * `BraintreeController::storeGetBraintreeStatus()` held the provider's own transaction id and
+     * discarded it. So that axis-B census asked one leg of a two-leg question. The remaining
+     * gateways are still on one axis or the other **as measured on their initiation legs**, which
+     * has not been re-done for them, and which is why this method is a lookup and not a literal in
+     * either direction.
      *
      * The premise case that pins this is
-     * `RefundIntegrityTest::test_exactly_one_gateway_has_a_refund_driver`, which asserts both
-     * halves — which gateway has a rail, and that every other one still does not. It was RENAMED
-     * when the rail landed: the old name, written here apart from its class because it no longer
-     * exists and `CitedTestMethodsExistTest` rightly refuses a citation of a method that does not,
-     * was `test_no_gateway_refund_driver_exists` — a name that would have asserted the opposite of
-     * the tree. That census is what found the four places still citing it, this docblock included.
+     * `RefundIntegrityTest::test_exactly_two_gateways_have_a_refund_driver`, which asserts both
+     * halves — which gateways have a rail, and that every other one still does not. It has been
+     * RENAMED TWICE, once per rail; the two old names are written here apart from their class
+     * because neither method exists and `CitedTestMethodsExistTest` rightly refuses a citation of
+     * one that does not: first test_no_gateway_refund_driver_exists, then
+     * test_exactly_one_gateway_has_a_refund_driver. **The second rename is the instructive one:
+     * that case went on PASSING when the second driver landed** — its body asserted four named
+     * types have no rail and that stripe has one, and all five statements stayed true — so only its
+     * NAME was false, and nothing failed. The count is now asserted in the body as well, so a third
+     * rail cannot land silently.
      *
      * ─────────────────────────────────────────────────────────────────────────────────────────────
      * **WHO ACTUALLY CALLS THIS, MEASURED -- THIS DOCBLOCK NAMED FOUR AND WAS WRONG ABOUT TWO**
@@ -350,7 +361,7 @@ class RefundIntegrityService
      *
      * The live callers are {@see settlementStatusFor()} and {@see resolveRefundStatus()}, both in
      * this class.
-     * `GatewayRefundRailTest::test_the_lookup_answers_false_for_every_payment_type_but_the_one_with_a_rail`
+     * `GatewayRefundRailTest::test_the_lookup_answers_false_for_every_payment_type_but_the_two_with_a_rail`
      * enumerates them rather than quoting a remembered number, which is why this paragraph gives
      * the measurement and not a figure to keep in step by hand. **That case was renamed from
      * `…_in_the_product` when the first rail landed**, because its old name asserted of the whole
@@ -657,9 +668,9 @@ class RefundIntegrityService
          * IT WAS *"A TIGHTENING WITH NO BEHAVIOURAL FOOTPRINT TODAY"* AND IT HAS ONE NOW. That
          * sentence said *"the registry is empty, so this branch is unreachable either way and every
          * online type still resolves to `STATUS_APPROVED_NOT_SETTLED` through the arm below"*.
-         * `P04-P6-05` registered a Stripe driver on 2026-12-06, so this branch is LIVE for `stripe`
-         * and the tightening is the only thing standing between a Stripe refund that was never
-         * placed and a `Refunded` label. THE ANSWER IS UNCHANGED -- `STATUS_APPROVED_NOT_SETTLED`
+         * `P04-P6-05` registered a Stripe driver on 2026-12-06 and a Braintree one the same day, so
+         * this branch is LIVE for both and the tightening is the only thing standing between a
+         * gateway refund that was never placed and a `Refunded` label. THE ANSWER IS UNCHANGED -- `STATUS_APPROVED_NOT_SETTLED`
          * either way, which is why no caller of this method moved -- and what changed is which log
          * line says so. `GatewayRefundRailTest` pins both halves, and the live refund door no longer
          * asks this question at all: it asks {@see settlementStatusFor()} with the provider's own
@@ -2920,7 +2931,14 @@ class RefundIntegrityService
              * of any provider.
              */
             'original_captured_payment' => [
-                'status' => 'blocked_on_owner',
+                /* WAS `blocked_on_owner` AND IS NO LONGER WHOLLY BLOCKED: two rails are built,
+                   neither of which needed an owner answer, because the identifier was already in
+                   this server's hands in both cases. What is still the owner's is `J261` -- which
+                   gateways are contractually in use -- and that is what the remaining `needs` ask
+                   for. Stating it as `blocked_on_owner` after two drivers landed would have told a
+                   reader the rail cannot be worked on, which is the claim this whole row got
+                   wrong once already. */
+                'status' => 'partly_built_rest_blocked_on_owner',
                 'applies_to' => 'every online payment type',
                 'measured' => 'A refund names its capture in the PROVIDER\'s own identifier. '
                     . '`GuardsGatewayReturn::gatewayTransactionIdentity()` is the single producer '
@@ -2931,22 +2949,37 @@ class RefundIntegrityService
                     . '`checkout:<nonce>` -- this server\'s own nonce, which names no payment at '
                     . 'any provider. `orders` carries no gateway reference of any kind either '
                     . '(measured in the order_gateway_references migration).',
-                'consequence' => 'The ten gateways whose refund contract IS available here (the '
-                    . 'provider\'s own SDK is an installed composer dependency: stripe, mollie, '
-                    . 'braintree, midtrans, xendit, iyzipay, authorizenet, yookassa, paypal, '
-                    . 'coingate) all record no capture identifier, and the three that record one '
-                    . 'have no refund contract here. The intersection is EMPTY, so a driver '
-                    . 'written today would have nothing to pass as the original captured payment.',
+                'consequence' => 'Ten gateways have their refund contract here (the provider\'s '
+                    . 'own SDK is an installed composer dependency: stripe, mollie, braintree, '
+                    . 'midtrans, xendit, iyzipay, authorizenet, yookassa, paypal, coingate). TWO '
+                    . 'of them now also record the provider\'s own capture identifier and have a '
+                    . 'driver -- stripe and braintree, P04-P6-05, 2026-12-06 -- and neither needed '
+                    . 'anything asked of a provider: each was already handed the identifier and '
+                    . 'dropped it. The other eight record none, and the three rails that record '
+                    . 'one have no refund contract here.',
+                'corrected_2026_12_06' => 'This row said "The intersection is EMPTY, so a driver '
+                    . 'written today would have nothing to pass as the original captured payment" '
+                    . 'and that `RefundDriverRegistry` "exists, is empty, and carries the matrix". '
+                    . 'Both are now false. The measurement behind them was also taken on each '
+                    . 'gateway\'s INITIATION leg only, which is the wrong leg for any rail whose '
+                    . 'capture is made on the return: braintree mints a browser client token at '
+                    . 'initiation and takes the money on the return, where the platform held the '
+                    . 'transaction id and discarded it. The eight that remain have NOT been '
+                    . 're-measured on their return legs.',
                 'needs' => [
+                    'for each of the eight remaining contract-bearing gateways: whether its '
+                        . 'capture is made on the initiation leg or the return leg, and whether '
+                        . 'this server is already handed a provider identifier there (the braintree '
+                        . 'question, which the first census did not ask)',
                     'which gateways are contractually in use, so the reference field each return '
-                        . 'already carries can be read for those rails',
-                    'or an owner decision on persisting the provider capture identifier, which is '
-                        . 'a schema question and therefore an escalation',
+                        . 'already carries can be read for those rails (J261)',
                 ],
                 'source' => 'measured in this repository; no provider was contacted',
                 'note' => 'This is `I6`\'s "original captured payments" clause as a measurement. '
-                    . 'It is a genuine dependency in the ruling\'s own words, not a deferral: '
-                    . '`RefundDriverRegistry` exists, is empty, and carries the matrix.',
+                    . 'It was a genuine dependency in the ruling\'s own words and it is now '
+                    . 'partly discharged: `RefundDriverRegistry` holds two drivers and the matrix, '
+                    . 'and `payment_types_with_a_driver` below is the live answer rather than this '
+                    . 'prose.',
                 /*
                  * `GAP-1113`: THE MATRIX IS READ FROM THE REGISTRY RATHER THAN RESTATED HERE.
                  *

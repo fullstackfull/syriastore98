@@ -1206,7 +1206,27 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            census asks: five new raw statements, zero new cross-tenant reach. The four in
            `app/Services` are itemised with their predicates in
            `ServiceLayerRawQueryInventoryTest`'s total. */
-        $this->assertSame(['app' => 409, 'packages' => 45], $perDir,
+        /* 409 -> 410 ON 2026-12-06 [the money lane, the SECOND refund rail]: ONE more statement,
+           `BraintreeRefundDriver::storeOfCapture()` -- the same shape as `StripeRefundDriver`'s,
+           reading the capture's own `order_gateway_references` row to derive which store's
+           Braintree credentials the refund is made with.
+
+           IT DOES **NOT** PREDICATE ON `store_id`, AND THAT IS THE POINT OF THE STATEMENT RATHER
+           THAN A GAP IN IT. The store id is what this read PRODUCES: the driver takes a capture
+           reference and no store, and resolves the tenant from the platform's own durable record,
+           so there is no caller parameter a wrong store could be passed through. A `store_id`
+           predicate here would have to come from the caller, and CLAUDE.md records a predicate
+           built from caller input as the cause of four separate defects. The `(gateway, reference)`
+           pair it does predicate on is unique per store by the table's own
+           `UNIQUE (store_id, gateway, reference)`.
+
+           NEITHER OF THE TWO MAPS BELOW MOVES, for a mechanical reason worth stating so the next
+           reader does not go looking: the argument is `GatewayReference::TABLE`, a constant, and
+           `LITERAL_TABLE_PATTERN` captures only a QUOTED table name. The same is true of the
+           Stripe statement counted in the note above. And `ServiceLayerRawQueryInventoryTest` does
+           not move either, because its census globs `app/Services/*.php` -- top level only -- and
+           both drivers live in `app/Services/Payments/Refunds/`. */
+        $this->assertSame(['app' => 410, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1432,8 +1452,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // the six `SupportTicketAssignments` statements; this figure only follows the
         // per-directory map above and is its sum by this test's own construction.
         /* 449 -> 454 [2026-12-06, the money lane's five]: DERIVED from the per-directory map
-           above, so it is its sum and must never be reconciled on its own. */
-        $this->assertSame(454, array_sum($perDir));
+           above, so it is its sum and must never be reconciled on its own.
+           454 -> 455 [2026-12-06, the second refund rail]: the same, for
+           `BraintreeRefundDriver::storeOfCapture()`. */
+        $this->assertSame(455, array_sum($perDir));
     }
 
     /**

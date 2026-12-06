@@ -2640,8 +2640,10 @@ class OrderRefundController extends Controller
         // 'Accept' -- approved, not settled -- instead of asserting a
         // settlement that did not happen. For an offline type the merchant
         // hands the cash back themselves and 'Refunded' stays true and
-        // unchanged. For a gateway that HAS a rail -- Stripe, since
-        // `P04-P6-05` -- the provider is asked here and its answer decides.
+        // unchanged. For a gateway that HAS a rail -- Stripe and Braintree,
+        // since `P04-P6-05` -- the provider is asked here and its answer
+        // decides; `RefundDriverRegistry::paymentTypes()` is the live list and
+        // this comment is not it.
         /*
          * `GAP-1109` -- THE `I6` GATE IS NOW WIRED, AND IT WAS WIRED TO NOTHING.
          * =========================================================================================
@@ -3059,9 +3061,9 @@ class OrderRefundController extends Controller
          * the status, so an operator reading the log can tell the OFFLINE payout (`Refunded`,
          * money handed back out of band) from the online approval (`Accept`). The parenthesis here
          * used to read *"no gateway driver exists so nothing left this server"*, which `P04-P6-05`
-         * made false for Stripe: an `Accept` on a rail-bearing gateway now means the provider was
-         * asked and did not confirm, and `gateway_refund_state` below is the key that tells the two
-         * apart. Recording the figure matters more here than
+         * made false for the gateways that have a rail: an `Accept` on a rail-bearing gateway now
+         * means the provider was asked and did not confirm, and `gateway_refund_state` below is the
+         * key that tells the two apart. Recording the figure matters more here than
          * anywhere else in this controller: `$amount` is what the merchant typed, capped
          * server-side against the order total, and `capped` says whether the cap bit.
          */
@@ -3159,15 +3161,19 @@ class OrderRefundController extends Controller
          *
          * The second arm used to be the only one: *"Refund approved. No gateway refund was issued,
          * so the money has not been returned yet."* That is still EXACTLY true for every gateway
-         * with no rail, which is every one but Stripe, and it is kept verbatim for them. With a
-         * rail, three further answers are possible and they are not interchangeable: the provider
+         * with no rail, which is every one the registry does not name, and it is kept verbatim for
+         * them. **THIS SENTENCE SAID "EVERY ONE BUT STRIPE" AND WAS STALE WITHIN THE DAY**, when
+         * the Braintree rail landed -- which is why it now cites
+         * `RefundDriverRegistry::paymentTypes()` as the authority instead of listing the rails
+         * here, the same rule this project applies to duplicated figures. With a rail, three
+         * further answers are possible and they are not interchangeable: the provider
          * accepted and has not confirmed, the provider refused, or the provider could not be
          * reached -- and in the last case *"the money may or may not have moved"*, which is
          * `RefundOutcome::UNAVAILABLE`'s whole meaning and the one state a merchant must not read
          * as "nothing happened".
          *
          * THE PROVIDER'S OWN WORDING IS NOT INTERPOLATED, deliberately. `$outcome->reason` is
-         * English prose built from what Stripe said; putting it in a merchant's flash would be
+         * English prose built from what the provider said; putting it in a merchant's flash would be
          * untranslatable as one key, and on a provider exception it can carry request detail. The
          * STATE is what the merchant acts on, each state has its own translated sentence, and the
          * reason is in the log line `GatewayRefundExecutor::settle()` writes -- where an operator

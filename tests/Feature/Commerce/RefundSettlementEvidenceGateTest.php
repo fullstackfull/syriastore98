@@ -116,11 +116,20 @@ class RefundSettlementEvidenceGateTest extends SecurityTestCase
      */
     public function test_premise_exactly_which_gateways_have_a_driver_in_production(): void
     {
-        $this->assertSame(['stripe'], app(RefundDriverRegistry::class)->paymentTypes(),
-            'stripe is the one gateway with a refund rail (P04-P6-05). If this set has grown, read '
-            . 'GAP-1107\'s row and OrderReplacement::paymentVerdict() before touching anything '
-            . 'here: that defect was an inference FROM the registry, and a second driver widens '
-            . 'whatever still makes one.');
+        /*
+         * TWO SINCE 2026-12-06. This premise asked to be re-read when the set grew, so it was:
+         * `GAP-1107`'s row and `OrderReplacement::paymentVerdict()` were both checked before this
+         * line moved, and the answer is that NEITHER infers anything from the registry any more —
+         * the docblock above this case records the measurement (`OrderReplacement` contains no call
+         * to `hasGatewayRefundDriver()` and no reference to `RefundDriverRegistry`), and the case
+         * below binds its own `paypal` driver rather than relying on production. So a second rail
+         * widens nothing here, which is what the warning was for.
+         */
+        $this->assertSame(['stripe', 'braintree'], app(RefundDriverRegistry::class)->paymentTypes(),
+            'stripe and braintree are the gateways with a refund rail (P04-P6-05). If this set has '
+            . 'grown again, read GAP-1107\'s row and OrderReplacement::paymentVerdict() before '
+            . 'touching anything here: that defect was an inference FROM the registry, and a new '
+            . 'driver widens whatever still makes one.');
     }
 
     /** THE DEFECT: a collected payment is refused even when a driver IS registered for its type. */

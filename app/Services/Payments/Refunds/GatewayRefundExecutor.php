@@ -76,21 +76,58 @@ use Illuminate\Support\Facades\Log;
  * `order_refunds` has no column for a provider reference — measured from its model's `$fillable` and
  * its migration — and inventing one for this is not needed: `order_gateway_references` is *"the
  * platform's only durable record of what a gateway said"* and already carries a store, a gateway
- * label, a reference and the order. A settled refund records `re_...` there under the label
- * {@see REFUND_GATEWAY}, bound to the order, with `capture_state = confirmed`, because for a REFUND
- * reference Stripe really has confirmed it — that is what `succeeded` means and it is the one place
- * in this rail where `confirmed` is a true statement.
+ * label, a reference and the order. A settled refund records the provider's reference there under
+ * the label {@see refundGatewayLabelFor()} gives for that gateway, bound to the order, with
+ * `capture_state = confirmed`, because for a REFUND reference the provider really has confirmed it
+ * — that is what `succeeded` means to Stripe and what a named refund or void transaction means to
+ * Braintree, and it is the one place in this rail where `confirmed` is a true statement.
  *
  * IT IS A SEPARATE LABEL FROM THE CAPTURE'S, deliberately: `stripe` means *"money came in under
- * this reference"* and {@see REFUND_GATEWAY} means *"money went back out under this one"*. One
- * label for both would make the two indistinguishable in a table whose whole purpose is to say what
- * a gateway did. A bound row never reaches `GatewayReference::unreconciled()`, so the merchant's
- * *"a capture produced no order"* queue is unaffected.
+ * this reference"* and `stripe-refund` means *"money went back out under this one"*. One label for
+ * both would make the two indistinguishable in a table whose whole purpose is to say what a gateway
+ * did. A bound row never reaches `GatewayReference::unreconciled()`, so the merchant's *"a capture
+ * produced no order"* queue is unaffected.
+ *
+ * **THE LABEL IS PER GATEWAY, AND IT WAS A CONSTANT UNTIL THE SECOND RAIL LANDED.** While Stripe
+ * was the only driver, {@see REFUND_GATEWAY} was `'stripe-refund'` and that was true by
+ * coincidence. With a second driver registered, a hardcoded label would have recorded **a Braintree
+ * refund transaction id under `stripe-refund`** — a row stating that money went back through
+ * Stripe when it went back through Braintree, in the one table this platform has for saying what a
+ * gateway did, and `order_gateway_references`' unique `(store_id, gateway, reference)` would not
+ * have objected because the references differ. It is a derived label now, the constant is kept
+ * pointing at Stripe's so existing readers and rows are unaffected, and
+ * `BraintreeGatewayRefundTest` asserts a Braintree refund is recorded under `braintree-refund` and
+ * that NO `stripe-refund` row appears for it.
  */
 class GatewayRefundExecutor
 {
-    /** The label a refund's own provider reference is recorded under. See the class note. */
-    public const REFUND_GATEWAY = 'stripe-refund';
+    /**
+     * The suffix a refund's own provider reference is recorded under, after the gateway's own name.
+     * See the class note on why this is derived per gateway rather than fixed.
+     */
+    public const REFUND_LABEL_SUFFIX = '-refund';
+
+    /**
+     * Stripe's refund label, kept as a named constant because callers and documents already cite
+     * it. It is no longer THE label — see {@see refundGatewayLabelFor()}.
+     */
+    public const REFUND_GATEWAY = 'stripe' . self::REFUND_LABEL_SUFFIX;
+
+    /**
+     * Gateways whose amounts are the currency's ISO 4217 minor units, so the conversion is
+     * `StripeMoney`'s rather than the inherited `* 100`.
+     *
+     * A LIST OF THE ONES THAT ARE RIGHT, not of the ones that are wrong: every payment type with no
+     * driver keeps the premise it has always had, and a gateway joins this list in the same change
+     * that gives it a driver. Both members have their conversions pinned in both directions by
+     * their own test.
+     *
+     * @var list<string>
+     */
+    private const ISO_MINOR_UNIT_GATEWAYS = [
+        StripeCaptureHandoff::GATEWAY,
+        BraintreeCaptureHandoff::GATEWAY,
+    ];
 
     public function __construct(private RefundDriverRegistry $registry)
     {
@@ -227,7 +264,7 @@ class GatewayRefundExecutor
      */
     public function minorUnitsFor(string $paymentType, float $amount, string $currency): int
     {
-        if (strtolower(trim($paymentType)) === StripeCaptureHandoff::GATEWAY) {
+        if (in_array(strtolower(trim($paymentType)), self::ISO_MINOR_UNIT_GATEWAYS, true)) {
             return StripeMoney::toMinorUnits($amount, $currency);
         }
 
@@ -267,6 +304,24 @@ class GatewayRefundExecutor
     }
 
     /**
+     * The `order_gateway_references.gateway` label a refund of this payment type is recorded under.
+     *
+     * DERIVED FROM THE ORDER'S OWN PAYMENT TYPE, NORMALISED THE WAY THE REGISTRY NORMALISES ITS
+     * KEYS — `orders.payment_type` stores `Braintree` with a capital and the capture row is written
+     * lower-case by {@see CaptureHandoff::gateway()}, so a label built from the raw column would
+     * produce `Braintree-refund` beside a `braintree` capture and split one order's two rows across
+     * two spellings. An empty payment type falls back to Stripe's historical label rather than
+     * writing a bare `-refund`, because a row whose gateway is a suffix names nothing; that arm is
+     * unreachable from `settle()`, which has already resolved a driver by then.
+     */
+    public function refundGatewayLabelFor(?string $paymentType): string
+    {
+        $type = strtolower(trim((string) $paymentType));
+
+        return ($type === '' ? 'stripe' : $type) . self::REFUND_LABEL_SUFFIX;
+    }
+
+    /**
      * Record a SETTLED refund's own provider reference. See the class note on where and why.
      *
      * NOTHING IS RECORDED FOR A PENDING, REJECTED OR UNAVAILABLE OUTCOME. A reference without a
@@ -282,7 +337,7 @@ class GatewayRefundExecutor
 
         $recorded = GatewayReference::recordBoundCapture(
             $order->store_id ?? null,
-            self::REFUND_GATEWAY,
+            $this->refundGatewayLabelFor($order->payment_type ?? null),
             (string) $outcome->providerReference,
             $order->id ?? null,
             $outcome->settledMinorUnits === null ? null : (string) $outcome->settledMinorUnits,

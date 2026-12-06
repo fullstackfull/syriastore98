@@ -67,6 +67,22 @@ class AppServiceProvider extends ServiceProvider
         );
 
         /*
+         * THE SECOND RAIL'S PROVIDER CONVERSATION, bound for exactly the same reason and with the
+         * same `bind` rather than `singleton`: every store has its own Braintree merchant account,
+         * and `Braintree\Configuration`'s static setters -- which the SDK's own
+         * `Transaction::refund()` facade reads -- are process-global, the shape in which one
+         * merchant's refund goes out on another's account.
+         *
+         * `App\Services\Payments\Refunds\BraintreeSdkRefundApi` is the only class in that rail
+         * that names `\Braintree\Gateway`, asserted by a comment-stripped source census in
+         * `BraintreeGatewayRefundTest`.
+         */
+        $this->app->bind(
+            \App\Services\Payments\Refunds\BraintreeRefundApi::class,
+            \App\Services\Payments\Refunds\BraintreeSdkRefundApi::class
+        );
+
+        /*
          * `J28` / `GAP-1193`. `scoped` FOR THE SAME REASON AS THE TWO LINES ABOVE, and it is the
          * third money control in this shape.
          *

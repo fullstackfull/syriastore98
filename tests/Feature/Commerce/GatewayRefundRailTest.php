@@ -363,7 +363,7 @@ class GatewayRefundRailTest extends TestCase
      * `settlementStatusFor()` and `resolveRefundStatus()`, both in this service, and the case
      * below enumerates them rather than quoting a remembered number.
      */
-    public function test_the_lookup_answers_false_for_every_payment_type_but_the_one_with_a_rail(): void
+    public function test_the_lookup_answers_false_for_every_payment_type_but_the_two_with_a_rail(): void
     {
         $service = app(RefundIntegrityService::class);
 
@@ -379,6 +379,15 @@ class GatewayRefundRailTest extends TestCase
          * THE CASE IS RENAMED RATHER THAN EDITED IN PLACE, because a name that says "every payment
          * type" over a body that exempts one is the stale-citation failure this project keeps
          * finding, one layer up: the name is read far more often than the body.
+         *
+         * RENAMED A SECOND TIME ON 2026-12-06, from `..._but_the_one_with_a_rail`, when the
+         * Braintree rail landed in the same session. The claim is now **"exactly two things have a
+         * rail and the rest still do not"**, and the rename happened for the reason the paragraph
+         * above gives rather than because the body stopped passing -- which it did, on the set
+         * assertion at the end. Note what did NOT have to change: the `$types` loop below reads
+         * `unsupportedMatrix()`, so a gateway that gains a rail leaves that loop on its own. That
+         * is `OrderReplacement`'s docblock promise -- *"it widens on its own with no edit"* -- paid
+         * out, and it is why only the explicit set needed a human.
          */
         $types = array_merge(
             RefundIntegrityService::OFFLINE_PAYMENT_TYPES,
@@ -400,10 +409,25 @@ class GatewayRefundRailTest extends TestCase
                 . 'actually make.');
         }
 
-        $this->assertSame(['stripe'], app(RefundDriverRegistry::class)->paymentTypes(),
-            'the registry holds exactly one driver. When THIS stops being true, every case in this '
-            . 'file that asserts "no rail" for a particular gateway is stating something else and '
-            . 'must be re-read rather than resynced -- which is what happened to this case.');
+        /*
+         * AND BRAINTREE, WHOSE CAPITALISATION IS NOT A HYPOTHETICAL. `PaymentService::process()`'s
+         * own `case` label is `Braintree`, so `orders.payment_type` really does hold the capital
+         * form on every Braintree order -- which makes `'Braintree'` the spelling the lookup is
+         * asked in production, and a driver keyed `braintree` reachable ONLY through the
+         * normalisation. If that normalisation were lost, every Braintree refund would silently
+         * take the no-rail path while the registry looked correct.
+         */
+        foreach (['braintree', 'BRAINTREE', 'Braintree', ' Braintree '] as $spelling) {
+            $this->assertTrue($service->hasGatewayRefundDriver($spelling),
+                var_export($spelling, true) . ': braintree has a refund rail since P04-P6-05, and '
+                . 'the capital form is the one orders.payment_type actually stores.');
+        }
+
+        $this->assertSame(['stripe', 'braintree'], app(RefundDriverRegistry::class)->paymentTypes(),
+            'the registry holds exactly these two drivers, in this order. When THIS stops being '
+            . 'true, every case in this file that asserts "no rail" for a particular gateway is '
+            . 'stating something else and must be re-read rather than resynced -- which is what '
+            . 'happened to this case twice.');
     }
 
     /**
@@ -420,11 +444,20 @@ class GatewayRefundRailTest extends TestCase
         /*
          * `stripe` LEFT THIS LIST ON 2026-12-06 (`P04-P6-05`): it records the provider's own
          * capture identifier now and has a driver, so it has no refusal to name at all -- which the
-         * assertion below this loop states positively rather than by its absence here. The other
-         * NINE are unchanged and still blocked by exactly this: the contract is in the repository
-         * and the capture it would name is not.
+         * assertion below this loop states positively rather than by its absence here.
+         *
+         * `Braintree` LEFT IT LATER THE SAME DAY, AND THE REASON IS WORTH MORE THAN THE EDIT. Its
+         * refusal here was `NO_CAPTURE_REFERENCE` -- *"the contract is in the repository and the
+         * capture it would name is not"* -- and that was measured on the INITIATION leg, where
+         * Braintree really does mint nothing but a browser `clientToken`. The capture for this
+         * gateway is taken on the RETURN leg, by this server, and
+         * `BraintreeController::storeGetBraintreeStatus()` had the provider's transaction id in
+         * hand and dropped it. So the refusal was true of the leg that was measured and false of
+         * the gateway. The EIGHT that remain have NOT been re-measured on their return legs, and
+         * this loop therefore asserts what is still established about them rather than a belief
+         * about what they could do.
          */
-        foreach (['mollie', 'Braintree', 'midtrans', 'Xendit', 'iyzipay',
+        foreach (['mollie', 'midtrans', 'Xendit', 'iyzipay',
                   'AuthorizeNet', 'yookassa', 'paypal', 'coingate'] as $type) {
             $this->assertSame(
                 RefundDriverRegistry::NO_CAPTURE_REFERENCE,
@@ -439,11 +472,13 @@ class GatewayRefundRailTest extends TestCase
            screen saying "unsupported" over a refund that worked -- which is why
            `unsupportedReason()` answers null for a supported type and why `unsupportedMatrix()`
            leaves it out. */
-        $this->assertNull($registry->unsupportedReason('stripe'),
-            'stripe is supported since P04-P6-05, so there is no cause to name.');
-        $this->assertArrayNotHasKey('stripe', $registry->unsupportedMatrix(),
-            'and it is not in the UNSUPPORTED matrix. An empty-string cause there reads as "no '
-            . 'reason was recorded" rather than as "this one works".');
+        foreach (['stripe', 'Braintree'] as $supported) {
+            $this->assertNull($registry->unsupportedReason($supported),
+                $supported . ' is supported since P04-P6-05, so there is no cause to name.');
+            $this->assertArrayNotHasKey($supported, $registry->unsupportedMatrix(),
+                $supported . ' is not in the UNSUPPORTED matrix. An empty-string cause there reads '
+                . 'as "no reason was recorded" rather than as "this one works".');
+        }
 
         /* The capture reference IS recorded; no refund contract exists here. */
         foreach (['khalti', 'cinetpay', 'Tap', 'benefit'] as $type) {

@@ -452,7 +452,12 @@ class BuilderRawQueryVisibilityTest extends TestCase
                below. The FIFTH is, and it is declared: `CodReconciliationReport` reaches
                `DB::raw()` once, with a `private const` as its whole argument, which moves the
                `app DB::raw` figure and adds one `DYNAMIC_RAW_FRAGMENTS` entry. */
-            ['app' => 409, 'packages' => 45],
+            /* 409 -> 410 on 2026-12-06 [the money lane, the SECOND refund rail]: the one
+               `DB::table()` statement in `BraintreeRefundDriver::storeOfCapture()`, itemised with
+               its tenancy argument against `RawQueryTenancyInventoryTest`'s own per-directory
+               assertion. RELEVANT TO THIS FILE'S OWN SUBJECT: it is not builder-raw -- `where`
+               with bound parameters and a `value()` -- so it moves no blind-spot figure below. */
+            ['app' => 410, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

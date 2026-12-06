@@ -5022,6 +5022,23 @@ public function handlePaymeraTrigger00($orderId)
                 $this->checkoutNonceOf($requests_data)
             );
 
+            /*
+             * THE SECOND RAIL, BOUND AT THE SAME DOOR -- and it is the same door for a measured
+             * reason, not by convenience: `BraintreeController::storeGetBraintreeStatus()` answers
+             * JSON naming `store.payment.status` as its `return_url`, and that route IS this
+             * handler. The capture was taken in the previous request of the same session; this is
+             * where the order it paid for finally exists.
+             *
+             * BOTH CALLS ARE SAFE SIDE BY SIDE because each handoff reads its OWN session key and
+             * forgets it whatever the verdict, and each refuses an order whose `payment_type` is
+             * not its gateway. A Stripe checkout followed by a Braintree one in the same browser
+             * leaves two records, and exactly one of them can bind to this order.
+             */
+            app(\App\Services\Payments\Refunds\BraintreeCaptureHandoff::class)->bindToOrder(
+                $order,
+                $this->checkoutNonceOf($requests_data)
+            );
+
 
 
 

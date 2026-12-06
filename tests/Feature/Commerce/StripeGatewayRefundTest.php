@@ -92,14 +92,25 @@ class StripeGatewayRefundTest extends SecurityTestCase
     */
 
     /**
-     * PREMISE FOR EVERYTHING ELSE: the platform has a rail for stripe and for nothing else.
+     * PREMISE FOR EVERYTHING ELSE: which gateways have a rail at all.
      *
      * Asserted as the whole SET rather than as a count, because which gateway has the rail decides
      * whose refunds can be made at all.
+     *
+     * [2026-12-06] This was `test_premise_stripe_is_the_one_gateway_with_a_refund_rail` and
+     * asserted `['stripe']`. Braintree's rail landed and this went red, which is the ratchet
+     * working: the claim is no longer "stripe and nothing else", it is "exactly these two, and
+     * the rest still do not". Inverted rather than resynced — the name carried the claim, so a
+     * name left saying "the one gateway" over a two-element assertion would have been the
+     * `RefundIntegrityTest::test_exactly_two_gateways_have_a_refund_driver` case: that one was
+     * called `test_exactly_one_gateway_has_a_refund_driver` (written apart from its class here,
+     * because the name is gone and `CitedTestMethodsExistTest` rightly refuses a dead one) and it
+     * went on PASSING under the now-false name, because every assertion in its body was still
+     * true. A count was added to its body so a third rail cannot land silently.
      */
-    public function test_premise_stripe_is_the_one_gateway_with_a_refund_rail(): void
+    public function test_premise_two_gateways_have_a_refund_rail_and_the_rest_do_not(): void
     {
-        $this->assertSame(['stripe'], app(RefundDriverRegistry::class)->paymentTypes());
+        $this->assertSame(['stripe', 'braintree'], app(RefundDriverRegistry::class)->paymentTypes());
 
         $this->assertInstanceOf(
             StripeRefundDriver::class,

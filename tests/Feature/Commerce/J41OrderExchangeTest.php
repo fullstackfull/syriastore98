@@ -666,21 +666,21 @@ class J41OrderExchangeTest extends SecurityTestCase
      * must be empty, or this case is measuring a configured driver"*, which is the right instinct
      * and the wrong assertion to leave standing: it names a condition of the whole product where it
      * meant a condition of this ORDER. It is now asserted as what it is — the production registry
-     * has exactly one rail, `stripe` — and the claim below is UNCHANGED and stronger for it,
-     * because the fixture's order is a stripe order with **no capture reference recorded**, which
-     * is the state nine of the ten contract-bearing gateways are still in. A driver existing is not
-     * evidence that it can be called.
+     * has exactly two rails, `stripe` and `braintree` (the second added 2026-12-06) — and the
+     * claim below is UNCHANGED and stronger for it, because the fixture's order is a stripe order
+     * with **no capture reference recorded**, which is the state eight of the ten contract-bearing
+     * gateways are still in. A driver existing is not evidence that it can be called.
      */
     public function test_a_refund_due_records_the_rails_own_reason_and_never_a_settlement(): void
     {
         $f = $this->delivered();
 
         $this->assertSame(
-            ['stripe'],
+            ['stripe', 'braintree'],
             app(RefundDriverRegistry::class)->paymentTypes(),
-            'premise: the PRODUCTION registry has exactly one rail. If this grows, the gateway a '
-            . 'new rail serves needs its own case here — and if it shrinks to [], the refund rail '
-            . 'has been lost and `P04-P6-05` has regressed.'
+            'premise: the PRODUCTION registry has exactly these two rails. If this grows, the '
+            . 'gateway a new rail serves needs its own case here — and if it shrinks to [], the '
+            . 'refund rail has been lost and `P04-P6-05` has regressed.'
         );
 
         OrderExchange::record($f['order'], [

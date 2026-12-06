@@ -36,10 +36,21 @@ namespace App\Services\Payments\Refunds;
  * or `charge`"* is the thing this change made false, and it was made false in the only way `I6`
  * allows: by supplying the missing identifier, not by inventing one.
  *
- * **THE OTHER NINE GATEWAYS ON AXIS A ARE UNCHANGED AND STILL HAVE NO RAIL.** Each would need the
- * same closure -- a provider-minted capture identifier persisted at initiation or at the return --
- * and none of them has one today, which is why `CONTRACT_WITHOUT_A_CAPTURE_REFERENCE` still names
- * all nine and `unsupportedReason()` still answers for them gateway by gateway.
+ * **AND BRAINTREE IS IN IT TOO, LATER THE SAME DAY, WHICH CORRECTED THE MEASUREMENT BELOW RATHER
+ * THAN EXTENDING IT.** The sentence this paragraph used to carry was *"the other NINE gateways on
+ * axis A are unchanged and still have no rail ... none of them has one today"*. That was measured
+ * on each gateway's INITIATION leg, and for Braintree the capture is not taken there: the browser
+ * gets a `clientToken`, and the money is taken on the RETURN leg by
+ * `BraintreeController::storeGetBraintreeStatus()`, which held `$result->transaction->id` -- the
+ * provider's own identifier for the capture -- and dropped it one line later. So the axis-B
+ * measurement was not wrong about Braintree's initiation; it was asking the wrong leg.
+ * {@see BraintreeCaptureHandoff} records that, and the practical lesson for the EIGHT that remain
+ * is that each must be measured on BOTH legs before anyone concludes it has no identifier. That has
+ * not been done for them, and this file does not claim it has.
+ *
+ * **THE EIGHT THAT REMAIN ON AXIS A STILL HAVE NO RAIL**, `unsupportedReason()` still answers for
+ * them gateway by gateway, and `J261` is where the owner question about contractually-live gateways
+ * sits.
  *
  * THE ORIGINAL MEASUREMENT, KEPT:
  * ═════════════════════════════════════════════════════════════════════════════════════════════════
@@ -92,14 +103,19 @@ namespace App\Services\Payments\Refunds;
  * to land the rail before any driver existed. (The caller list that sentence used to give named
  * four and was wrong about two; `RefundIntegrityService::hasGatewayRefundDriver()`'s own docblock
  * carries the correction, and the live callers are enumerated by
- * `GatewayRefundRailTest::test_the_lookup_answers_false_for_every_payment_type_but_the_one_with_a_rail`
- * rather than remembered here.) **THAT CASE'S NAME IS THE RECORD OF WHAT CHANGED:** it was
- * `…_for_every_payment_type_in_the_product` and the premise case in `RefundIntegrityTest` was
- * `test_no_gateway_refund_driver_exists`; both were INVERTED rather than resynced when the first
- * driver landed, because a premise whose NAME asserts the opposite of the tree is worse than no
- * premise. They are now `…_but_the_one_with_a_rail` and
- * `RefundIntegrityTest::test_exactly_one_gateway_has_a_refund_driver`, and each still asserts the
- * negative half — every OTHER payment type has no rail — so that half cannot decay silently.
+ * `GatewayRefundRailTest::test_the_lookup_answers_false_for_every_payment_type_but_the_two_with_a_rail`
+ * rather than remembered here.) **THOSE CASES' NAMES ARE THE RECORD OF WHAT CHANGED, AND THEY HAVE
+ * EACH BEEN RENAMED TWICE — ONCE PER RAIL.** The first names were
+ * `…_for_every_payment_type_in_the_product` and `test_no_gateway_refund_driver_exists`; the second
+ * pair said "the one with a rail" and "exactly one gateway"; both are now the TWO form. Each was
+ * INVERTED rather than resynced, because a premise whose NAME asserts the opposite of the tree is
+ * worse than no premise, and each still asserts the negative half — every OTHER payment type has no
+ * rail — so that half cannot decay silently. **THE SECOND RENAME IS THE ONE TO LEARN FROM:
+ * `RefundIntegrityTest`'s case WENT ON PASSING when the second driver landed**, because its body
+ * asserted that four named types have no rail and that stripe has one, and all five statements
+ * stayed true. Only the name was false, and nothing failed. The count is asserted in the body now.
+ * The live pair is `GatewayRefundRailTest::test_the_lookup_answers_false_for_every_payment_type_but_the_two_with_a_rail`
+ * and `RefundIntegrityTest::test_exactly_two_gateways_have_a_refund_driver`.
  * What the wiring bought is that the answer is DERIVED: a driver lands by adding one row here, and
  * `OrderReplacement`'s docblock already promises it *"widens on its own with no edit"*.
  *
@@ -131,14 +147,22 @@ class RefundDriverRegistry
      * KEYED LOWER-CASE, which {@see normalise()} is what makes safe: `orders.payment_type` stores
      * `PaymentService::process()`'s own `case` labels and seven of those carry a capital.
      *
-     * ONE ENTRY. A gateway joins this map only when a driver meets {@see RefundDriver}'s whole
-     * contract WITH EVIDENCE, and the evidence for this one is
-     * `tests/Feature/Commerce/StripeGatewayRefundTest` driving every branch of it against a fake
-     * provider — no egress, because this container has it and a lane has already sent a fabricated
-     * credential to a live payment provider from here.
+     * TWO ENTRIES. A gateway joins this map only when a driver meets {@see RefundDriver}'s whole
+     * contract WITH EVIDENCE, and the evidence is `tests/Feature/Commerce/StripeGatewayRefundTest`
+     * and `BraintreeGatewayRefundTest` driving every branch of each against a fake provider — no
+     * egress, because this container has it and a lane has already sent a fabricated credential to
+     * a live payment provider from here.
+     *
+     * THE SECOND ENTRY IS NOT THE FIRST ONE AGAIN. Stripe records its reference at INITIATION and
+     * resolves it through a provider hop; Braintree's capture is made by this server on the RETURN
+     * leg, so the recorded reference is the transaction itself — and Braintree cannot refund a
+     * transaction before it settles, which makes a same-day refund a VOID and a same-day PARTIAL
+     * refund genuinely impossible. {@see BraintreeRefundDriver} states that as the capability it
+     * is. Reading this map as "one shape, twice" is the mistake it is written to prevent.
      */
     private const DRIVERS = [
         'stripe' => StripeRefundDriver::class,
+        'braintree' => BraintreeRefundDriver::class,
     ];
 
     /**
@@ -210,8 +234,19 @@ class RefundDriverRegistry
            capture identifier and has a driver, so it is not unsupported and has no cause to name.
            It is spelled out here rather than deleted silently because the list is a MEASUREMENT of
            which rails still lack a reference, and a reader comparing it with the ten gateways named
-           in the docblock above would otherwise find nine and no explanation. */
-        'mollie', 'Braintree', 'midtrans', 'Xendit', 'iyzipay',
+           in the docblock above would otherwise find nine and no explanation.
+
+           `Braintree` LEFT IT THE SAME DAY, and for a reason the first departure did not establish:
+           its capture identifier was never missing at all. `PaymentService::processBraintree()`
+           mints only a browser `clientToken`, which is what made the list read true — but the
+           CAPTURE is made on the return leg by `BraintreeController::storeGetBraintreeStatus()`,
+           which had `$result->transaction->id` in hand and discarded it one line later. So this
+           list was measured on the INITIATION leg of every gateway, and for any rail whose capture
+           is taken on the return leg that is the wrong leg to measure. The eight below have NOT
+           been re-measured on their return legs; `J261` is where that question belongs, and until
+           it is answered the honest statement about each of them is the one
+           {@see unsupportedReason()} gives. */
+        'mollie', 'midtrans', 'Xendit', 'iyzipay',
         'AuthorizeNet', 'yookassa', 'paypal', 'coingate',
     ];
 
@@ -238,7 +273,7 @@ class RefundDriverRegistry
      *
      * @var list<string>
      */
-    private const CONTRACT_AND_CAPTURE_REFERENCE = ['stripe'];
+    private const CONTRACT_AND_CAPTURE_REFERENCE = ['stripe', 'Braintree'];
 
     /**
      * MEMOISED PER INSTANCE, because `supports()` is asked up to three times in one
