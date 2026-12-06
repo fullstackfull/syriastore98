@@ -924,6 +924,20 @@ class CartDelistedProductSnapshotTest extends SecurityTestCase
             'app/Models/Cart.php',
             'app/Http/Controllers/CartController.php',
             'app/Http/Controllers/Api/ApiController.php',
+            /*
+             * ADDED 2026-12-06 BY `J62` / `PRD-005` (ii), WHICH THIS CASE CAUGHT — and declaring
+             * it is the fix this case asks for, not a relaxation: the set stays exact in both
+             * directions, so a reader added without a sentence still fails.
+             *
+             * `App\Services\Commerce\BundleBasket` is a FIFTH cart writer: a shopper's bundle is
+             * written as its member lines, each an ordinary `carts` row. It names the snapshot
+             * twice, and neither is a second vocabulary — it spreads `forWrite()` so a bundle line
+             * carries the same snapshot every other writer's line carries, and it reads a member's
+             * name through `nameOn()` so the basket can still name a member whose product the
+             * merchant has since delisted. A bundle line that skipped the snapshot would be the
+             * one basket line that cannot name what it holds.
+             */
+            'app/Services/Commerce/BundleBasket.php',
         ];
 
         /*
