@@ -6735,5 +6735,6 @@
     "Total units to pick": "Total units to pick",
     "Choose at least one order to pick.": "Choose at least one order to pick.",
     "You do not have permission to view this.": "You do not have permission to view this.",
-    "{1} :count order you asked for is not in this store and was left out.|[2,*] :count orders you asked for are not in this store and were left out.": "{1} :count order you asked for is not in this store and was left out.|[2,*] :count orders you asked for are not in this store and were left out."
+    "{1} :count order you asked for is not in this store and was left out.|[2,*] :count orders you asked for are not in this store and were left out.": "{1} :count order you asked for is not in this store and was left out.|[2,*] :count orders you asked for are not in this store and were left out.",
+    "This coupon does not apply to items on sale.": "This coupon does not apply to items on sale."
 }

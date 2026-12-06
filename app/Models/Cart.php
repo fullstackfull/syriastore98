@@ -923,9 +923,23 @@ class Cart extends Model
             );
         }
 
+        /*
+         * `P4-F151`: the eligible mass, so a `flat` coupon that excludes sale items is spread over
+         * the lines it may discount rather than over the whole basket. `FlashSaleExemption` answers
+         * the full subtotal when the flag is off, which is every basket until a merchant sets it,
+         * so this changes no existing figure. The mapping is this reader's own line shape; the
+         * arithmetic is the shared helper's.
+         */
+        $ssEligiblePairs = [];
+
+        foreach ($coupon_lines as $ssLine) {
+            $ssEligiblePairs[] = [$ssLine['product_id'] ?? null, $ssLine['final_price'] ?? 0];
+        }
+
         $allocator = \App\Services\Commerce\CouponBasketAllocator::forBasket(
             $coupon,
-            (float) $cart_final_price
+            (float) $cart_final_price,
+            \App\Support\Commerce\FlashSaleExemption::eligibleSubtotal($coupon, $ssEligiblePairs)
         );
 
         /*
@@ -1650,6 +1664,38 @@ class Cart extends Model
             }
             if (empty($coupon_expiry_date)) {
                 // EXPIRED, OR THE STORE'S TOTAL USAGE LIMIT IS SPENT: same answer, same reason.
+                return $subTotal;
+            }
+
+            /*
+             * `P4-F151`, OWNER RULING 2026-12-06 -- THE CHARGE NOW HONOURS `coupons.sale_items`,
+             * WHICH IT HAD NEVER READ.
+             *
+             * MEASURED before this line existed: with comments stripped, `sale_items` occurred in
+             * `app/` in exactly two files -- the preview endpoint and the merchant form's writers
+             * -- and this method, which is the whole of the charge arithmetic for every order
+             * writer, never mentioned it. So a coupon the merchant had marked *"not on sale items"*
+             * was REFUSED to the shopper by the preview (*"This coupon has expired."*) and then
+             * taken off the basket anyway: 30.00 on a flat coupon, 10.00 on a fixed-product one,
+             * measured on a basket whose every line was in an active flash sale. The merchant paid
+             * a discount their own coupon excluded.
+             *
+             * THE RULING: *"`sale_items` narrows the applicable line set. It does not refuse the
+             * coupon ... A basket with one sale line and one ordinary line gets the discount on the
+             * ordinary line."* This method answers for ONE line, so narrowing is exactly a refusal
+             * HERE -- and the refusal answer is `$subTotal`, this method's established *"the coupon
+             * does not apply to this line"*, not 0, for the reason its docblock gives at length.
+             *
+             * ONE EXPRESSION, SHARED: `App\Support\Commerce\FlashSaleExemption::excludesLine()`
+             * is what the preview asks too, so the flag has one meaning. Its docblock carries the
+             * ruling, the three unguarded `array_merge` copies it replaced (`P4-F152`), the
+             * string-versus-integer id comparison, and why there is no static memo.
+             *
+             * The store comes from the COUPON, which the caller has already resolved with a
+             * `store_id` predicate -- not from a request, and not from the product, which would be
+             * a second tenant's answer on a cross-store id.
+             */
+            if (\App\Support\Commerce\FlashSaleExemption::excludesLine($coupon, $productId)) {
                 return $subTotal;
             }
         }

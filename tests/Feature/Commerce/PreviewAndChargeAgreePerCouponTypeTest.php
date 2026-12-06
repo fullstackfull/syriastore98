@@ -5,6 +5,7 @@ namespace Tests\Feature\Commerce;
 use App\Models\Cart;
 use App\Models\Coupon;
 use App\Models\Product;
+use App\Support\Commerce\FlashSaleExemption;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\Feature\Security\SecurityTestCase;
@@ -335,22 +336,28 @@ class PreviewAndChargeAgreePerCouponTypeTest extends SecurityTestCase
     // =============================================================================================
 
     /**
-     * DIVERGENCE 1 — a `flat` coupon worth more than the basket. The charge caps it at the basket;
-     * the preview reports the configured figure and publishes a NEGATIVE field with it.
+     * `P4-F149`, RULED AND CLOSED 2026-12-06 — THE PREVIEW CARRIES THE CHARGE'S CAP.
      *
-     * MEASURED on a 5000.00 flat coupon against the 220.00 basket: the charge is **220.00** (the
-     * `P4-2` cap, `min(basket, discount_amount)`), the preview's `amount` is **5000.00**, and its
-     * `discount_price` is **-4780.00** while its own `final_price` in the same payload is 0.00 — so
-     * the response contradicts itself as well as the charge.
+     * **WHAT THIS CASE ASSERTED WHEN IT WAS A DIVERGENCE, verbatim, because it is the report the
+     * ruling answered:** *"MEASURED, NOT WANTED: the PREVIEW reports the coupon's configured
+     * 5000.00 against a basket that can lose at most 220.00 … and the same payload publishes a
+     * NEGATIVE `discount_price` (basket 220.00 - configured 5000.00) beside its own `final_price`
+     * of 0.00. A negative money field reaches the shipped Flutter app, which is why this is pinned
+     * separately from the figure above."* And: *"and the self-contradiction is the point: the
+     * payload says the shopper pays nothing and that the discount is -4780.00"*.
      *
-     * THIS IS `P4-F120`'s FIRST HALF ARRIVING ON THE PREVIEW. That finding is about
-     * `orders.coupon_price` recording the headline amount; the root is the same expression, and the
-     * owner's 2026-12-06 ruling on `F120` was about the ORDER columns and did not reach this
-     * payload. Reported for a ruling rather than fixed: the figure a shopper is shown is a product
-     * decision, the negative field goes out to the shipped Flutter app, and this lane's instruction
-     * is to report divergences with their figures first.
+     * THE RULING: *"Publishing `amount` 5000.00 against a charge of 220.00 is bad; publishing
+     * `discount_price` -4780.00 beside its own `final_price` of 0.00 is worse, because the payload
+     * contradicts ITSELF and a client has no way to tell which number to believe. The charge's
+     * `P4-2` cap is correct. Apply the same cap to the preview, and let a discount never exceed the
+     * basket."*
+     *
+     * MEASURED AFTER IT, same coupon and same basket: `amount` **5000.00 → 220.00**,
+     * `discount_price` **-4780.00 → 0.00**, charge unchanged at 220.00. The cap is not a second
+     * `min()`: `CouponBasketAllocator::basketDiscountFor()` is the expression the CHARGE allocates
+     * from, so the two agree by construction.
      */
-    public function test_a_flat_coupon_larger_than_the_basket_is_capped_by_the_charge_and_not_by_the_preview(): void
+    public function test_a_flat_coupon_larger_than_the_basket_is_capped_on_both_sides(): void
     {
         $this->coupon('flat', 'SWBIG', 5000.0);
 
@@ -361,24 +368,20 @@ class PreviewAndChargeAgreePerCouponTypeTest extends SecurityTestCase
 
         $this->assertSame(self::BASKET, round((float) ($charge['total_coupon_price'] ?? -1), 2),
             'the CHARGE caps the discount at the basket, which is `P4-2`\'s fix. If this is now '
-            . '5000.00 a coupon pays the shopper and that is a live money defect, not a '
-            . 'representation one.');
+            . '5000.00 a coupon pays the shopper and that is a live money defect.');
 
-        $this->assertSame(5000.0, round((float) ($preview['data']['amount'] ?? -1), 2),
-            'MEASURED, NOT WANTED: the PREVIEW reports the coupon\'s configured 5000.00 against a '
-            . 'basket that can lose at most ' . self::BASKET . '. If this now reads '
-            . self::BASKET . ' the divergence has been ruled on and closed — check '
-            . '`discount_price` below moved with it rather than deleting this case.');
+        $this->assertSame(self::BASKET, round((float) ($preview['data']['amount'] ?? -1), 2),
+            'AND SO DOES THE PREVIEW, since the 2026-12-06 ruling. It reported the configured '
+            . '5000.00 against a basket that can lose at most ' . self::BASKET . ' until then. A '
+            . 'reading of 5000.00 is that divergence back.');
 
-        $this->assertSame(-4780.0, round((float) ($preview['data']['discount_price'] ?? 0), 2),
-            'MEASURED, NOT WANTED: and the same payload publishes a NEGATIVE `discount_price` '
-            . '(basket ' . self::BASKET . ' - configured 5000.00) beside its own `final_price` of '
-            . '0.00. A negative money field reaches the shipped Flutter app, which is why this is '
-            . 'pinned separately from the figure above.');
+        $this->assertSame(0.0, round((float) ($preview['data']['discount_price'] ?? -1), 2),
+            'and `discount_price` is 0.00 rather than the -4780.00 it published beside its own '
+            . 'final_price of 0.00 — the payload no longer contradicts itself, which is the half '
+            . 'of the ruling about what reaches the shipped Flutter app.');
 
         $this->assertSame(0.0, round((float) ($preview['data']['final_price'] ?? -1), 2),
-            'and the self-contradiction is the point: the payload says the shopper pays nothing '
-            . 'and that the discount is -4780.00');
+            'and the two agree: nothing left to pay, and a discount equal to the basket');
     }
 
     /**
@@ -430,39 +433,156 @@ class PreviewAndChargeAgreePerCouponTypeTest extends SecurityTestCase
     }
 
     /**
-     * DIVERGENCE 3 — `coupons.sale_items`, the merchant's *"do not stack this coupon on flash-sale
-     * products"* switch, is honoured by the PREVIEW ALONE. The charge path never reads the column.
+     * `P4-F151`, RULED AND CLOSED 2026-12-06 — `coupons.sale_items` NARROWS THE APPLICABLE LINE
+     * SET, ON BOTH SIDES, AND REFUSES THE COUPON ON NEITHER.
      *
-     * CENSUS, not a reading of one handler: `sale_items` appears in `app/` only in
-     * `Api\ApiController::apply_coupon()` (five arms) and in `CouponController`'s two writers.
-     * `Cart` — which is the whole of the charge arithmetic for every order writer — never mentions
-     * it. `DiscountStackPolicy` calls the flag *"the approved business flag"* for exactly this
-     * purpose.
+     * **WHAT THIS CASE ASSERTED WHEN IT WAS A DIVERGENCE, verbatim:** *"MEASURED, NOT WANTED: the
+     * PREVIEW refuses the coupon outright because every line is on flash sale and `sale_items` is
+     * on … and the refusal reaches the shopper as "This coupon has expired.", which is not what
+     * happened — the coupon is live and the basket is on sale … AND THE CHARGE GIVES THE FULL 30.00
+     * ANYWAY, because `Cart` never reads `coupons.sale_items`. So the merchant pays a discount
+     * their coupon excluded while the shopper was told the coupon was dead."*
      *
-     * MEASURED on this basket with both lines in an active flash sale and `sale_items = 1`:
+     * THE RULING: *"`sale_items` narrows the applicable line set. It does not refuse the coupon …
+     * The charge must honour the flag … The preview must stop refusing the coupon, and above all
+     * must stop saying 'This coupon has expired' about a LIVE coupon … exclusion narrows the set
+     * the coupon applies to; it does not kill the coupon. A basket with one sale line and one
+     * ordinary line gets the discount on the ordinary line. A basket where every line is excluded
+     * gets no discount and a sentence saying WHY."*
      *
-     *     flat 30.00                 preview REFUSED "This coupon has expired."   charge 30.00
-     *     fixed product disc. 10.00  preview REFUSED (same message)               charge 10.00
+     * MEASURED AFTER IT, in minor units, on the same basket of two 11,000 lines:
      *
-     * and with ONLY the named line on sale the fixed type's preview refuses with
-     * *" Sorry, this coupon is not applicable to selected products."* against a charge of 10.00.
+     *     every line on sale, flat 3,000      charge 3,000 -> **0**   preview refused, new message
+     *     one line on sale, flat 3,000        charge 3,000 = preview 3,000, ON THE ELIGIBLE LINE
+     *     named line on sale, fixed 1,000     charge 1,000 -> **0**   preview refuses, no expiry claim
      *
-     * THE DIRECTION IS THE OPPOSITE OF THE OTHER THREE AND THAT IS WHY IT MATTERS SEPARATELY: here
-     * the shopper is told the coupon is dead and is then charged as though it applied, so the
-     * MERCHANT pays a discount their own coupon excluded. The other three overstated what the
-     * shopper would get; this one understates it and costs the merchant.
-     *
-     * Reported, not fixed: making the charge honour `sale_items` changes what every such coupon
-     * takes off a live basket, which is the re-pricing class the owner has ruled on twice today and
-     * this lane's instruction is to bring the figures first.
+     * The middle row is the one that needed more than a per-line refusal: `flat` is a BASKET amount
+     * allocated pro rata, so refusing the sale line alone would have given the eligible line
+     * `3,000 x 11,000 / 22,000 = 1,500` and thrown the other half away. The coupon is now worth
+     * `min(configured, eligible subtotal)` and is spread over the eligible mass —
+     * `FlashSaleExemption::eligibleSubtotal()`, asked by the charge's allocator and by the preview.
      */
-    public function test_the_flash_sale_exemption_is_honoured_by_the_preview_alone(): void
+    public function test_a_basket_whose_every_line_is_on_sale_gets_no_discount_and_is_told_why(): void
     {
         $this->coupon('flat', 'SWSALE', 30.0, ['sale_items' => 1]);
+        $this->flashSale([$this->ssProduct->id, $this->second->id]);
+
+        $charge = $this->charge('SWSALE');
+        $preview = $this->preview('SWSALE');
+
+        $this->assertSame(0.0, round((float) ($charge['total_coupon_price'] ?? -1), 2),
+            'THE CHARGE MUST HONOUR THE FLAG. It read 30.00 until the 2026-12-06 ruling, because '
+            . '`Cart` never asked `coupons.sale_items` at all — the merchant paid a discount their '
+            . 'own coupon excluded. A reading of 30.00 is that money leak back.');
+
+        $this->assertSame(0, $preview['status'] ?? 1,
+            'and the preview still refuses a basket with no eligible line — "no discount" is the '
+            . 'right answer here; what changed is the REASON it gives');
+
+        $this->assertSame('This coupon does not apply to items on sale.',
+            trim((string) ($preview['data']['message'] ?? '')),
+            'AND IT MUST NOT SAY THE COUPON HAS EXPIRED. The ruling: that message "is false on its '
+            . 'face and it is the kind of sentence a merchant reads in a support ticket and cannot '
+            . 'explain". The coupon is live; the basket is on sale. Read: '
+            . ($preview['data']['message'] ?? '(none)'));
+    }
+
+    public function test_a_basket_with_one_sale_line_gets_the_whole_coupon_on_the_other_line(): void
+    {
+        $this->coupon('flat', 'SWMIX', 30.0, ['sale_items' => 1]);
+        $this->flashSale([$this->second->id]);
+
+        $charge = $this->charge('SWMIX');
+        $preview = $this->preview('SWMIX');
+
+        $this->assertSame(1, $preview['status'] ?? 0,
+            'THE COUPON IS NOT KILLED BY ONE EXCLUDED LINE. It was refused outright until the '
+            . 'ruling — "exclusion narrows the set the coupon applies to; it does not kill the '
+            . 'coupon". It answered: ' . json_encode($preview['data']['message'] ?? null));
+
+        $this->assertSame(30.0, round((float) ($charge['total_coupon_price'] ?? -1), 2),
+            'and the WHOLE 30.00 comes off, not the 15.00 a pro-rata share over the full basket '
+            . 'would give: the coupon is worth min(configured, eligible subtotal) and is spread '
+            . 'over the eligible mass. 15.00 here means the eligible subtotal is not reaching the '
+            . 'allocator and half the discount is being thrown away.');
+
+        $this->assertSame(
+            round((float) ($charge['total_coupon_price'] ?? -1), 2),
+            round((float) ($preview['data']['amount'] ?? -2), 2),
+            'and the preview reports the same figure, from the same definition'
+        );
+
+        /*
+         * WHICH LINE CARRIES IT, which the instruction asks for and the cart payload cannot answer:
+         * `product_list` publishes no per-line coupon share (`discount_price` there is the PRODUCT
+         * discount, 0.00 on this fixture). So the charge's own distributor is asked directly —
+         * `CouponBasketAllocator` is what `cart_list` calls per line, not a re-implementation of
+         * it.
+         */
+        $coupon = \App\Models\Coupon::withoutGlobalScopes()->where('coupon_code', 'SWMIX')->firstOrFail();
+        $lines = [[$this->ssProduct->id, 110.0], [$this->second->id, 110.0]];
+
+        $allocator = \App\Services\Commerce\CouponBasketAllocator::forBasket(
+            $coupon,
+            220.0,
+            \App\Support\Commerce\FlashSaleExemption::eligibleSubtotal($coupon, $lines)
+        );
+
+        $this->assertSame(0.0, round($allocator->discountForLine(110.0, $this->second->id, null), 2),
+            'the line ON SALE carries none of it');
+
+        $this->assertSame(30.0, round($allocator->discountForLine(110.0, $this->ssProduct->id, null), 2),
+            'and the ORDINARY line carries all of it, which is the ruling\'s own sentence: "A '
+            . 'basket with one sale line and one ordinary line gets the discount on the ordinary '
+            . 'line."');
+    }
+
+    /**
+     * The per-line type, where the coupon names exactly one product and that product is on sale:
+     * nothing applies, on either side, and the preview's refusal is the pre-existing
+     * *"not applicable to selected products"* — truthful, and not an expiry claim.
+     */
+    public function test_a_fixed_product_discount_whose_named_line_is_on_sale_discounts_nothing(): void
+    {
+        $this->coupon('fixed product discount', 'SWFIXSALE', 10.0, [
+            'sale_items' => 1, 'applied_product' => (string) $this->second->id,
+            'exclude_product' => '', 'applied_categories' => '', 'exclude_categories' => '',
+        ]);
+        $this->flashSale([$this->second->id]);
+
+        $charge = $this->charge('SWFIXSALE');
+        $preview = $this->preview('SWFIXSALE');
+
+        $this->assertSame(0.0, round((float) ($charge['total_coupon_price'] ?? -1), 2),
+            'the charge takes nothing: the only line the coupon names is on sale and the coupon '
+            . 'excludes sale items. It took 10.00 until the ruling.');
+
+        $this->assertSame(0, $preview['status'] ?? 1,
+            'and the preview offers nothing either, so the two agree in substance');
+
+        $this->assertStringNotContainsString('expired',
+            strtolower((string) ($preview['data']['message'] ?? '')),
+            'AND NOT BY CLAIMING THE COUPON HAS EXPIRED. The message here is the pre-existing '
+            . '"not applicable to selected products", which is truthful about a live coupon whose '
+            . 'only named line is excluded. Read: ' . ($preview['data']['message'] ?? '(none)'));
+    }
+
+    /**
+     * `P4-F152`, FIXED WITH THE RULING: a `flash_sales` row whose `sale_product` is NULL is skipped,
+     * not a TypeError.
+     *
+     * Three of the four copies of the collector spread `array_merge(...)` over a `json_decode` of
+     * that column with no `is_array()` guard, so such a row was a fatal rather than a refused line
+     * — and this is the only case in the file that would have been a 500 rather than a wrong
+     * figure. MEASURED: both sides report 30.00 with the null row present and an active sale that
+     * covers nothing.
+     */
+    public function test_a_flash_sale_row_with_no_products_is_skipped_rather_than_fatal(): void
+    {
+        $this->coupon('flat', 'SWNULL', 30.0, ['sale_items' => 1]);
 
         DB::table('flash_sales')->insert([
-            'name' => 'sweep-sale-' . uniqid(),
-            'sale_product' => json_encode([(string) $this->ssProduct->id, (string) $this->second->id]),
+            'name' => 'sweep-null-' . uniqid(), 'sale_product' => null,
             'is_active' => 1, 'created_by' => $this->ssStore->created_by,
             'start_date' => now()->subDay()->toDateString(),
             'end_date' => now()->addDay()->toDateString(),
@@ -470,54 +590,217 @@ class PreviewAndChargeAgreePerCouponTypeTest extends SecurityTestCase
         ]);
         (new \App\Models\FlashSale)->flushCache();
 
-        $charge = $this->charge('SWSALE');
-        $preview = $this->preview('SWSALE');
+        $charge = $this->charge('SWNULL');
+        $preview = $this->preview('SWNULL');
 
-        $this->assertSame(0, $preview['status'] ?? 1,
-            'MEASURED, NOT WANTED: the PREVIEW refuses the coupon outright because every line is '
-            . 'on flash sale and `sale_items` is on. If this now accepts, either the exemption has '
-            . 'been withdrawn or the refusal has moved — check the charge figure below with it.');
-
-        $this->assertSame('This coupon has expired.', trim((string) ($preview['data']['message'] ?? '')),
-            'and the refusal reaches the shopper as "This coupon has expired.", which is not what '
-            . 'happened — the coupon is live and the basket is on sale. The wording is reported '
-            . 'with the figures because it is what the shopper actually reads.');
+        $this->assertSame(1, $preview['status'] ?? 0,
+            'premise: the preview answered at all. Before the guard this was a TypeError from '
+            . '`array_merge(...)` over a null, i.e. a 500 rather than a coupon decision.');
 
         $this->assertSame(30.0, round((float) ($charge['total_coupon_price'] ?? -1), 2),
-            'AND THE CHARGE GIVES THE FULL 30.00 ANYWAY, because `Cart` never reads '
-            . '`coupons.sale_items`. So the merchant pays a discount their coupon excluded while '
-            . 'the shopper was told the coupon was dead. If this now reads 0.00 the charge has '
-            . 'started honouring the flag — which is the fix this case is reported FOR, and this '
-            . 'file should then assert agreement instead.');
+            'and a sale row naming no products excludes nothing, so the coupon applies in full');
+
+        $this->assertSame(30.0, round((float) ($preview['data']['amount'] ?? -1), 2),
+            'on both sides');
     }
 
     /**
-     * AND THE CENSUS BEHIND DIVERGENCE 3, so the claim *"the charge never reads the flag"* is
-     * asserted rather than asserted-once-and-trusted. Enumerated over the whole of `app/`, with
-     * comments stripped, because this file's own prose names the column while explaining it.
+     * THE CENSUS BEHIND `P4-F151`, INVERTED BY THE FIX AND KEPT AS THE GUARD.
+     *
+     * **WHAT IT ASSERTED BEFORE, verbatim:** *"THE SET OF FILES THAT MENTION `sale_items` HAS
+     * CHANGED. Divergence 3 rests on there being exactly two — the preview endpoint and the
+     * merchant form's writers — and no charge-path file."* That was the defect: the flag's meaning
+     * lived in the preview and nowhere in the charge.
+     *
+     * It now asserts the shape the ruling asked for — *"the flag's meaning lives in one expression
+     * that the preview and `Cart` both call, so the two-file census you just wrote stays the guard
+     * rather than becoming the thing to work around"* — in both directions:
+     *
+     *   - the COLUMN is read in exactly two files: the shared predicate, and the merchant writers
+     *     that set it. `apply_coupon()` no longer names it at all (its four copies of the collector
+     *     are gone);
+     *   - and every side that must honour it REFERENCES the predicate: the preview, the charge's
+     *     per-line function, and the charge's basket allocator.
+     *
+     * A third file naming the column is a second copy of the flag's meaning; a side that stops
+     * referencing the predicate has gone back to answering for itself.
      */
-    public function test_premise_only_the_preview_reads_the_flash_sale_flag(): void
+    /**
+     * TWO BASES, NOT ONE, AND USING EITHER WHERE THE OTHER BELONGS IS A MONEY DEFECT.
+     *
+     * `P4-F151`'s first implementation handed `CouponBasketAllocator` and the preview arm the SAME
+     * figure, re-summed out of whichever line array each happened to hold. Both halves were wrong
+     * and both were green, because on this lane's fixture the baseline (220.00) and the line sum
+     * (220.00) coincide:
+     *
+     *   - the PRO-RATA DENOMINATOR must be the eligible LINE MASS, because `discountForLine()`
+     *     divides a line total by it. **On the one-sale-line case above the two forms both come to
+     *     110.00, so swapping them there reddens nothing -- measured, which is why that case cannot
+     *     be the guard for this.** They diverge once the baseline holds anything that is in no line:
+     *     at 240.00 over two 100.00 lines with one excluded the denominator is 100.00 while
+     *     `baseline - excluded` is 140.00, and a flat 30.00 coupon would pay the surviving line
+     *     30.00 x 100/140 = 21.43.
+     *   - the PERCENTAGE BASE must be the caller's own baseline less the excluded mass, because the
+     *     preview prices off `$spendBaseline` (`cart_list`'s `total_final_price`) and re-summing
+     *     `product_list` instead moves the base on any basket where the two differ.
+     *
+     * This case drives both predicates directly, on a baseline deliberately UNEQUAL to the line sum
+     * so the coincidence cannot hide a substitution, and asserts they answer different numbers.
+     */
+    public function test_the_pro_rata_denominator_and_the_percentage_base_are_two_different_figures(): void
     {
-        $readers = [];
+        $lines = [[101, 100.00], [102, 100.00]];   // line mass 200.00
+        $baseline = 240.00;                        // the caller's own total: 40.00 of it is in no line
+
+        // `sale_items` IS NOT IN `Coupon::$fillable`, so a mass-assigned 1 is silently DROPPED and
+        // every assertion below would read the flag-off answer while claiming to test the flag-on
+        // one. Set directly, deliberately, and asserted before it is relied on.
+        $off = new Coupon(['coupon_type' => 'flat', 'discount_amount' => 30]);
+        $off->sale_items = 0;
+
+        $this->assertSame(
+            240.00,
+            FlashSaleExemption::eligibleBaseline($off, $lines, [], $baseline),
+            'With the flag off the baseline form must answer the caller\'s figure UNCHANGED. '
+            . 'Answering the line sum (200.00) is the silent re-pricing of the percentage base.'
+        );
+        $this->assertSame(
+            200.00,
+            FlashSaleExemption::eligibleSubtotal($off, $lines, []),
+            'With the flag off the denominator form must answer the full LINE mass, which is not '
+            . 'the baseline. If these two ever return the same number on this fixture, the fixture '
+            . 'has stopped separating them and the case proves nothing.'
+        );
+
+        $on = new Coupon(['coupon_type' => 'flat', 'discount_amount' => 30]);
+        $on->sale_items = 1;
+
+        $this->assertSame(1, (int) $on->sale_items, 'PREMISE: the flag is really set on the fixture.');
+
+        $this->assertSame(
+            140.00,
+            FlashSaleExemption::eligibleBaseline($on, $lines, ['101'], $baseline),
+            'One 100.00 line excluded: the baseline form subtracts that line from 240.00, so the '
+            . 'part of the baseline that is in no line stays on the eligible side.'
+        );
+        $this->assertSame(
+            100.00,
+            FlashSaleExemption::eligibleSubtotal($on, $lines, ['101']),
+            'The denominator form answers the surviving line mass alone, which is what makes the '
+            . 'surviving line receive the whole coupon.'
+        );
+
+        $this->assertSame(
+            0.00,
+            FlashSaleExemption::eligibleSubtotal($on, $lines, ['101', '102']),
+            'Every line excluded: no eligible mass at all, which is the basket the owner ruled gets '
+            . 'no discount and a sentence saying why.'
+        );
+    }
+
+    public function test_the_flag_has_one_meaning_and_every_side_asks_it(): void
+    {
+        $naming = [];
+        $asking = [];
 
         foreach ($this->phpFilesUnder(base_path('app')) as $file) {
             $source = $this->withoutPhpComments((string) file_get_contents($file));
+            $relative = str_replace(base_path() . '/', '', $file);
 
             if (strpos($source, 'sale_items') !== false) {
-                $readers[] = str_replace(base_path() . '/', '', $file);
+                $naming[] = $relative;
+            }
+
+            if (strpos($source, 'FlashSaleExemption') !== false) {
+                $asking[] = $relative;
             }
         }
 
-        sort($readers);
+        sort($naming);
+        sort($asking);
+
+        $this->assertSame([
+            'app/Http/Controllers/CouponController.php',
+            'app/Support/Commerce/FlashSaleExemption.php',
+        ], $naming,
+            'THE COLUMN IS READ SOMEWHERE NEW. `P4-F151` was a flag with one meaning in the '
+            . 'preview and none in the charge; the ruling put the meaning in one predicate. A '
+            . 'third file naming `sale_items` is a second copy of it — unless it is a new merchant '
+            . 'writer. Found: ' . implode(', ', $naming));
 
         $this->assertSame([
             'app/Http/Controllers/Api/ApiController.php',
-            'app/Http/Controllers/CouponController.php',
-        ], $readers,
-            'THE SET OF FILES THAT MENTION `sale_items` HAS CHANGED. Divergence 3 rests on there '
-            . 'being exactly two — the preview endpoint and the merchant form\'s writers — and no '
-            . 'charge-path file. A new entry may be the fix (if it is `Cart` or an order writer) or '
-            . 'a second copy of the flag\'s meaning. Found: ' . implode(', ', $readers));
+            'app/Models/Cart.php',
+            'app/Services/Commerce/CouponBasketAllocator.php',
+            'app/Support/Commerce/FlashSaleExemption.php',
+        ], $asking,
+            'A SIDE HAS STOPPED ASKING THE SHARED PREDICATE. The preview (`ApiController`), the '
+            . 'charge\'s per-line function (`Cart`) and the charge\'s basket allocator must all go '
+            . 'through `FlashSaleExemption`, or the flag has two meanings again. Found: '
+            . implode(', ', $asking));
+    }
+
+    public function test_the_new_refusal_is_translated_in_both_catalogues(): void
+    {
+        $key = 'This coupon does not apply to items on sale.';
+
+        $en = json_decode((string) file_get_contents(base_path('resources/lang/en.json')), true);
+        $ar = json_decode((string) file_get_contents(base_path('resources/lang/ar.json')), true);
+
+        $this->assertArrayHasKey($key, $en,
+            'the refusal the ruling asked for is a NEW string and must be declared in English');
+
+        $this->assertArrayHasKey($key, $ar,
+            'and translated, or an Arabic-speaking shopper reads an English sentence at the moment '
+            . 'the coupon is refused');
+
+        $this->assertNotSame($en[$key], $ar[$key],
+            'and the Arabic entry is not the English string copied');
+    }
+
+    /**
+     * AND THE PER-LINE CHARGE FUNCTION REFUSES AN EXCLUDED LINE ON ITS OWN, which is not the same
+     * claim as the three cases above and is the reason this one exists.
+     *
+     * MEASURED while mutation-testing the fix: blanking the guard inside
+     * `Cart::getCouponTotalAmount()` reddened NOTHING, because every live path reaches it through
+     * `CouponBasketAllocator`, whose own per-line check fires first. Two call sites of ONE
+     * predicate is the shape the ruling asked for — the allocator needs it for `flat`'s pro-rata
+     * denominator, where `getCouponTotalAmount()` is never consulted per line — but an unasserted
+     * guard is a claim, so this case drives the function directly. `basketDiscountFor()` passes a
+     * null product id by design, so the function is also the floor for any future direct caller.
+     */
+    public function test_the_per_line_charge_function_refuses_an_excluded_line_by_itself(): void
+    {
+        $this->coupon('flat', 'SWDIRECT', 30.0, ['sale_items' => 1]);
+        $this->flashSale([$this->second->id]);
+
+        $coupon = \App\Models\Coupon::withoutGlobalScopes()
+            ->where('coupon_code', 'SWDIRECT')->firstOrFail();
+
+        $this->assertSame(110.0,
+            round((float) Cart::getCouponTotalAmount($coupon, 110.0, $this->second->id, null), 2),
+            'the EXCLUDED line comes back undiscounted. `$subTotal` — not 0 — is this function\'s '
+            . 'established "the coupon does not apply to this line"; 0 would mean "this line is '
+            . 'free", which is the zeroed-line defect `RefusedCouponLinePriceTest` pins.');
+
+        $this->assertSame(80.0,
+            round((float) Cart::getCouponTotalAmount($coupon, 110.0, $this->ssProduct->id, null), 2),
+            'and the ordinary line is discounted by the configured 30.00, so the refusal above is '
+            . 'the flag and not a coupon that fails to apply at all');
+    }
+
+    private function flashSale(array $productIds): void
+    {
+        DB::table('flash_sales')->insert([
+            'name' => 'sweep-sale-' . uniqid(),
+            'sale_product' => json_encode(array_map('strval', $productIds)),
+            'is_active' => 1, 'created_by' => $this->ssStore->created_by,
+            'start_date' => now()->subDay()->toDateString(),
+            'end_date' => now()->addDay()->toDateString(),
+            'store_id' => $this->ssStore->id, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        (new \App\Models\FlashSale)->flushCache();
     }
 
     /** @return array<int, string> */
