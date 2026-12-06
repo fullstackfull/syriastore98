@@ -103,7 +103,32 @@ class UserController extends Controller
             $plan = Plan::find($user->plan_id);
             // $plan = '5';
 
-            if ($total_users < $plan->max_users || $plan->max_users == -1)
+            /*
+             * SAAS-001 / `GAP-354`'s FOURTH SITE, AND THE ONE THAT WAS NEVER FOUND.
+             *
+             * `$plan` IS NULLABLE -- `users.plan_id` is nullable and `PlanController::destroy()`
+             * repointed no subscribers -- and this expression read `->max_users` on it, so the
+             * staff-seat door answered HTTP 500 (`ErrorException: Attempt to read property
+             * "max_users" on null`) for a merchant with no readable plan. `GAP-354` closed
+             * `StoreController::store()` and `ProductController::store()`, and
+             * `PlanRequestController` was closed as its third site; this fourth one kept the defect
+             * for eleven days because no census looked at the seat door.
+             *
+             * THE DECISION IS ROUTED THROUGH `App\Support\Saas\PlanEntitlements` so that the four
+             * quota doors cannot disagree again, and so that OWNER DECISION `J29` -- what a
+             * merchant with no readable plan is allowed -- has one answer in one place instead of
+             * three comments saying it must not be invented and one handler answering 500.
+             * `J29` is answered there: no readable plan grants no NEW resource and the refusal says
+             * which of the two causes it is.
+             *
+             * THE SUBJECT IS THE SEAT COUNT THIS HANDLER ALREADY TOOK, passed in, so the answer is
+             * about the figure this handler will report and not about a second count taken a
+             * moment later. For a plan that exists the behaviour is byte-identical to the
+             * expression this replaces: `$total_users < $plan->max_users || $plan->max_users == -1`.
+             */
+            $ssEntitlements = \App\Support\Saas\PlanEntitlements::forOwner($user);
+
+            if ($ssEntitlements->allowsOneMore(\App\Support\Saas\PlanEntitlements::STAFF, (float) $total_users))
             {
 
                 $objUser    = \Auth::user();
@@ -219,7 +244,18 @@ AuditLog::record('user_created', $user, [], [
                 }
                 return redirect()->back()->with('success', __('User successfully created.'));
             } else {
-                return redirect()->back()->with('error', __('Your User limit is over, Please upgrade plan'));
+                /*
+                 * THE REFUSAL NAMES ITS CAUSE, which the old string could not.
+                 *
+                 * `__('Your User limit is over, Please upgrade plan')` was shown for THREE
+                 * different states: a seat allowance genuinely used up, a plan whose
+                 * `max_users` is `0` (the column's own DEFAULT, so this is the commonest
+                 * reading), and -- after this door stopped answering HTTP 500 -- an account
+                 * with no readable plan at all. "Your limit is over" is false for the last two:
+                 * nothing was used up. `PlanEntitlements::refusal()` distinguishes them and is
+                 * translated in both shipped languages.
+                 */
+                return redirect()->back()->with('error', $ssEntitlements->refusal(\App\Support\Saas\PlanEntitlements::STAFF));
             }
         }
         else{

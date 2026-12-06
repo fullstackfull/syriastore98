@@ -6683,5 +6683,20 @@
     "One of those products is not in your store.": "أحد تلك المنتجات ليس في متجرك.",
     "One of those products no longer exists.": "أحد تلك المنتجات لم يعد موجوداً.",
     "That pricing rule is not available in your store.": "قاعدة التسعير تلك غير متوفّرة في متجرك.",
-    "State every limit: which products, how many of each, and how many may be chosen.": "حدّد كلّ حدّ: أيّ المنتجات، وكم وحدة من كلّ منها، وكم عنصراً يمكن اختياره."
+    "State every limit: which products, how many of each, and how many may be chosen.": "حدّد كلّ حدّ: أيّ المنتجات، وكم وحدة من كلّ منها، وكم عنصراً يمكن اختياره.",
+    "Your account has no subscription at the moment, so this cannot be created. Choose a plan to continue.": "لا يوجد اشتراك لحسابك في الوقت الحالي، لذا لا يمكن إنشاء هذا. اختر باقة للمتابعة.",
+    "Your plan :plan does not record a limit for this, so it cannot be created. Please contact support.": "باقتك :plan لا تسجّل حدّاً لهذا، لذا لا يمكن إنشاؤه. يرجى التواصل مع الدعم.",
+    "Your plan :plan does not include any storefront. Upgrade to open one.": "باقتك :plan لا تتضمّن أيّ متجر. قم بالترقية لفتح متجر.",
+    "Your plan :plan does not include any product. Upgrade to add one.": "باقتك :plan لا تتضمّن أيّ منتج. قم بالترقية لإضافة منتج.",
+    "Your plan :plan does not include a staff account. Upgrade to invite one.": "باقتك :plan لا تتضمّن حساب موظّف. قم بالترقية لدعوة موظّف.",
+    "Your plan :plan does not include any file storage. Upgrade to upload files.": "باقتك :plan لا تتضمّن أيّ مساحة تخزين. قم بالترقية لرفع الملفّات.",
+    "Your plan :plan does not include this.": "باقتك :plan لا تتضمّن هذا.",
+    "Your plan :plan includes :limit storefronts and you are using all of them. Upgrade to open another.": "باقتك :plan تتضمّن :limit متجراً وأنت تستخدمها كلّها. قم بالترقية لفتح متجر آخر.",
+    "Your plan :plan includes :limit products and you are using all of them. Upgrade to add another.": "باقتك :plan تتضمّن :limit منتجاً وأنت تستخدمها كلّها. قم بالترقية لإضافة منتج آخر.",
+    "Your plan :plan includes :limit staff accounts and you are using all of them. Upgrade to invite another.": "باقتك :plan تتضمّن :limit حساب موظّف وأنت تستخدمها كلّها. قم بالترقية لدعوة موظّف آخر.",
+    "Your plan :plan includes :limit MB of file storage and it is full. Upgrade for more.": "باقتك :plan تتضمّن :limit ميغابايت من مساحة التخزين وقد امتلأت. قم بالترقية للمزيد.",
+    "Your plan :plan does not allow another of these.": "باقتك :plan لا تسمح بواحد آخر من هذه.",
+    "Storefronts": "المتاجر",
+    "Products in this store": "المنتجات في هذا المتجر",
+    "File storage": "مساحة التخزين"
 }

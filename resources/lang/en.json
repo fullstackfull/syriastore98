@@ -6718,5 +6718,20 @@
     "One of those products is not in your store.": "One of those products is not in your store.",
     "One of those products no longer exists.": "One of those products no longer exists.",
     "That pricing rule is not available in your store.": "That pricing rule is not available in your store.",
-    "State every limit: which products, how many of each, and how many may be chosen.": "State every limit: which products, how many of each, and how many may be chosen."
+    "State every limit: which products, how many of each, and how many may be chosen.": "State every limit: which products, how many of each, and how many may be chosen.",
+    "Your account has no subscription at the moment, so this cannot be created. Choose a plan to continue.": "Your account has no subscription at the moment, so this cannot be created. Choose a plan to continue.",
+    "Your plan :plan does not record a limit for this, so it cannot be created. Please contact support.": "Your plan :plan does not record a limit for this, so it cannot be created. Please contact support.",
+    "Your plan :plan does not include any storefront. Upgrade to open one.": "Your plan :plan does not include any storefront. Upgrade to open one.",
+    "Your plan :plan does not include any product. Upgrade to add one.": "Your plan :plan does not include any product. Upgrade to add one.",
+    "Your plan :plan does not include a staff account. Upgrade to invite one.": "Your plan :plan does not include a staff account. Upgrade to invite one.",
+    "Your plan :plan does not include any file storage. Upgrade to upload files.": "Your plan :plan does not include any file storage. Upgrade to upload files.",
+    "Your plan :plan does not include this.": "Your plan :plan does not include this.",
+    "Your plan :plan includes :limit storefronts and you are using all of them. Upgrade to open another.": "Your plan :plan includes :limit storefronts and you are using all of them. Upgrade to open another.",
+    "Your plan :plan includes :limit products and you are using all of them. Upgrade to add another.": "Your plan :plan includes :limit products and you are using all of them. Upgrade to add another.",
+    "Your plan :plan includes :limit staff accounts and you are using all of them. Upgrade to invite another.": "Your plan :plan includes :limit staff accounts and you are using all of them. Upgrade to invite another.",
+    "Your plan :plan includes :limit MB of file storage and it is full. Upgrade for more.": "Your plan :plan includes :limit MB of file storage and it is full. Upgrade for more.",
+    "Your plan :plan does not allow another of these.": "Your plan :plan does not allow another of these.",
+    "Storefronts": "Storefronts",
+    "Products in this store": "Products in this store",
+    "File storage": "File storage"
 }
