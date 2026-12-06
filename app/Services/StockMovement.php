@@ -339,6 +339,79 @@ class StockMovement
             ->get();
     }
 
+    /**
+     * Every movement recorded for ONE LINE, newest first — `INV-003`'s merchant-facing read.
+     *
+     * `$variantId` of `0`/null means the product's own `product_stock` column, which is a DIFFERENT
+     * line from any of its variants: two columns on two tables that do not come to each other.
+     *
+     * **THIS IS A READ OF EVENTS AND NOT A BALANCE, and the distinction is this table's whole
+     * reason for its shape.** The rows are returned as they were recorded; nothing here sums
+     * `quantity`, and `movedOutFor()` above remains the only place a count is legitimate because it
+     * is scoped to a single line of a single order. D-15 forbids inferring stock from anything but
+     * the column, and a `SUM()` over these rows would be exactly that inference.
+     *
+     * @return \Illuminate\Support\Collection<int, object>
+     */
+    public static function forLine($storeId, $productId, $variantId = null, int $limit = 50)
+    {
+        if (! self::available() || ! is_numeric($storeId) || ! is_numeric($productId)) {
+            return collect();
+        }
+
+        $query = DB::table(self::TABLE)->where('store_id', (int) $storeId);
+
+        if (is_numeric($variantId) && (int) $variantId > 0) {
+            $query->where('variant_id', (int) $variantId);
+        } else {
+            $query->where('product_id', (int) $productId)->whereNull('variant_id');
+        }
+
+        return $query->orderByDesc('id')->limit(max(1, $limit))->get();
+    }
+
+    /**
+     * Every movement recorded for one PRODUCT and the variant lines it names, newest first.
+     *
+     * **THE VARIANT IDS ARE A PARAMETER AND NOT A DERIVATION, BECAUSE OF A MEASURED ASYMMETRY IN
+     * THIS TABLE THAT WOULD OTHERWISE SWALLOW HALF THE HISTORY.** A variant movement is recorded
+     * with `variant_id` and **`product_id` NULL** -- see `ProductStockService::decrementVariantStock()`,
+     * whose `recordMovement()` call passes only the variant. So *"every movement for product N"*
+     * written as `where('product_id', N)` returns the product's OWN column's movements and **none
+     * of its variants'**, which on a variant product is every movement there is. Measured
+     * 2026-12-06 while writing the merchant's history screen; the first draft of this method had
+     * exactly that predicate and would have shown an empty history for the products whose history
+     * matters most.
+     *
+     * One query rather than one per variant, for the same reason
+     * {@see \App\Services\StockCorrections::forProduct()} gives: a fifty-row matrix would
+     * otherwise be fifty queries on one screen.
+     *
+     * @param  list<int>  $variantIds  the product's own variant ids, from the caller that listed them
+     * @return \Illuminate\Support\Collection<int, object>
+     */
+    public static function forProductLines($storeId, $productId, array $variantIds = [], int $limit = 100)
+    {
+        if (! self::available() || ! is_numeric($storeId) || ! is_numeric($productId)) {
+            return collect();
+        }
+
+        $ids = array_values(array_filter(array_map('intval', $variantIds), fn ($id) => $id > 0));
+
+        return DB::table(self::TABLE)
+            ->where('store_id', (int) $storeId)
+            ->where(function ($line) use ($productId, $ids) {
+                $line->where('product_id', (int) $productId);
+
+                if ($ids !== []) {
+                    $line->orWhereIn('variant_id', $ids);
+                }
+            })
+            ->orderByDesc('id')
+            ->limit(max(1, $limit))
+            ->get();
+    }
+
     /** Every movement recorded for one order, for a reviewer. Store-scoped. */
     public static function forOrder($storeId, $orderId)
     {

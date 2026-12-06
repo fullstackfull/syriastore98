@@ -1233,8 +1233,29 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                rather than predicating on it" case the `settings` note above records, and it is
                counted in the scoped half for that reason alone.
                `StockHoldLedgerTest::test_another_stores_product_cannot_be_held` drives the
-               refusal rather than reading it. */
-            202,
+               refusal rather than reading it.
+
+               202 -> 207 ON 2026-12-06 [`INV-003`, lane B]: five statements across two files,
+               and EVERY ONE OF THE FIVE NAMES `store_id` AS A PREDICATE, so the whole of the +5
+               lands in `$scoped` (130 -> 135) and `$storeLess` is UNCHANGED at 72 --
+               135 + 72 = 207, so no statement fell between the buckets. THE STORE-LESS FIGURE IS
+               THE ONE TO READ: an audit trail that reached two new tables with no tenant
+               predicate would have moved THAT one, and the total alone would have risen either
+               way. The five are `StockCorrections::record()`'s insert,
+               `StockCorrections::forLine()`, `StockCorrections::forProduct()`,
+               `StockMovement::forLine()` and `StockMovement::forProductLines()`. Unlike
+               `lockedTarget()` above, not one of them is an ask-about-the-row lookup: the store
+               arrives as a PARAMETER that `InventoryController::resolveStore()` derived from the
+               authenticated principal, never from request input, and the two readers serve the
+               merchant-facing stock-history screen.
+               WHY THESE TWO TABLES ARE RAW RATHER THAN ELOQUENT, since that is the whole reason
+               they are in this census at all: `app/Models/` is asserted against `glob()` by
+               `ClaudeMdCachableModelClaimTest`, so no workstream can add a model there without an
+               edit to CLAUDE.md's census paragraph, and making a new model `Cachable` to dodge
+               that paragraph's exception list reintroduces the stale-read hazard `AuditLog`
+               exists to avoid. A record whose entire purpose is to answer "why is this 7 and not
+               9" must never be served out of a cache warmed before the write it is explaining. */
+            207,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -1322,7 +1343,12 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                            and the total's own note says which four predicate on `store_id` and
                            which one merely selects it, because this figure cannot distinguish
                            them and the honest reading of the +5 is 4 + 1. */
-                        $this->assertSame(130, $scoped, 'statements naming store_id');
+                        /* 130 -> 135 on 2026-12-06 [`INV-003`]: all five of the stock-record
+                           statements -- three in `StockCorrections`, two in `StockMovement` --
+                           and unlike the `INV-002` +5 directly above, this one needs no 4 + 1
+                           reading: every one of the five PREDICATES on `store_id` and not one of
+                           them merely selects it. `$storeLess` is UNCHANGED at 72. */
+                        $this->assertSame(135, $scoped, 'statements naming store_id');
         /* 64 -> 70 ON 2026-12-05 [`SUPPORT-001`, lane B, measured at the lane B/G integration]:
            ALL SIX of that lane's new statements land here and `$scoped` did NOT move, which is
            the pair to read. Five are store-less in fact, by CALLER OWNERSHIP, and the sixth only
@@ -1336,6 +1362,11 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            which moved by five in the same pass: a reservation ledger that reached the holds table
            with no tenant predicate would have moved THIS figure by seven, and the total alone
            would have risen either way. 130 + 72 = 202. */
+        /* UNCHANGED AT 72 ON 2026-12-06 [`INV-003`]: the stock-correction record and the two
+           stock-history readers added five raw statements and this roster did not move, because
+           every one of the five predicates on `store_id`; `$scoped` went 130 -> 135 and
+           135 + 72 = 207. That an audit trail added nothing HERE is the fact worth reading -- the
+           total would have risen either way. */
         $this->assertCount(72, $storeLess, 'statements naming store_id nowhere');
     }
 

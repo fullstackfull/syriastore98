@@ -459,7 +459,24 @@ class BuilderRawQueryVisibilityTest extends TestCase
                and the `projection` bucket each move by one and `can widen` does not. The other
                seven are plain `where`/`updateOrInsert`/`first`/`exists` calls with bound
                parameters. */
-            ['app' => 413, 'packages' => 45],
+            /* 413 -> 419 in app/ on 2026-12-06 [`INV-003`, the stock-history record]: SIX
+               statements -- three in `App\Services\StockCorrections`, two new readers in
+               `App\Services\StockMovement`, and one `product_variants` list in
+               `InventoryController::history()`. THE CENSUS THAT MOVED IS THE LIVE ONE AND THE
+               REASON IS KNOWN, which is what this premise's own message asks for: the delta is
+               recorded statement by statement against `RawQueryTenancyInventoryTest`'s
+               per-directory assertion, and split scoped/store-less by
+               `ServiceLayerRawQueryInventoryTest`.
+
+               **RELEVANT TO THIS FILE'S OWN SUBJECT: NONE OF THE SIX IS BUILDER-RAW, so no figure
+               below this premise moves and that is the measurement rather than an omission.** All
+               six are plain `insert`/`where`/`orderByDesc`/`get` calls with bound parameters; not
+               one carries `DB::raw`, `selectRaw`, `whereRaw`, `havingRaw` or an `orderByRaw`. The
+               one shape worth naming is `forProductLines()`'s nested `where(function ($line) ...)`
+               with an `orWhereIn` inside it, which is a BOUND closure group and not raw SQL -- it
+               exists because a variant movement row carries `product_id` NULL, so a history keyed
+               on `product_id` alone returns none of a product's variant movements. */
+            ['app' => 419, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

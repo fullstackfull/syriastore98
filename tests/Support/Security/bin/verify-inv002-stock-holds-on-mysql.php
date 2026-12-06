@@ -250,15 +250,43 @@ try {
 
     $live = (array) DB::select("SHOW CREATE TABLE `{$table}`")[0];
     $liveDdl = trim((string) array_values($live)[1]);
-    $expected = trim(MeasuredTableGuard::expectedDdl(ProductStockHoldSchema::MEASURED, $liveDdl));
+    /*
+     * FOUR CHECKS IN THIS FILE WERE VACUOUS UNTIL 2026-12-06, AND THE SHAPE IS WORTH READING
+     * BEFORE THE FIX IS COPIED.
+     *
+     * `MeasuredTableGuard::differences()` takes `($table, $measured, $connection)`. This file
+     * called it `(ProductStockHoldSchema::MEASURED, $liveDdl)`, i.e. it passed the whole
+     * `CREATE TABLE` text where the TABLE NAME goes. `Schema::hasTable('CREATE TABLE
+     * `product_stock_holds` (...)')` is false, so the guard returned `[]` with the note *"the
+     * table does not exist, so there was nothing to compare"* -- and `[] === []` PASSED. Two
+     * checks here and two in section C reported a verified structure while comparing nothing.
+     * `expectedDdl($measured, $connection)` had the live DDL in the CONNECTION slot, which made
+     * `config('database.connections.CREATE TABLE ...')` empty and fell back to the hardcoded
+     * `utf8mb4`/`utf8mb4_unicode_ci` defaults: RIGHT FOR THE WRONG REASON on this container and
+     * wrong on any deployer that sets `DB_CHARSET` -- the exact thing that method exists to avoid.
+     *
+     * The calls now go through the schema class, which supplies the table name itself and cannot
+     * be passed in the wrong order. **AND THE NON-VACUITY IS NOW ASSERTED RATHER THAN ARGUED:**
+     * every call below is followed by a check that the guard's own note does NOT say the table was
+     * absent, which is the one reading that makes `[]` meaningless. Found while writing the
+     * sibling `INV-003` harness, by reading this file rather than by a failure -- a check that
+     * cannot fail reports success for ever.
+     */
+    $expected = trim(ProductStockHoldSchema::expectedDdl());
 
     check('SHOW CREATE TABLE matches ProductStockHoldSchema::MEASURED exactly',
         $liveDdl === $expected,
         $liveDdl === $expected ? '' : "live:\n{$liveDdl}\n\nexpected:\n{$expected}");
 
+    $differences = ProductStockHoldSchema::differences();
+
     check('the guard agrees, and names no difference',
-        MeasuredTableGuard::differences(ProductStockHoldSchema::MEASURED, $liveDdl) === [],
-        implode(' | ', MeasuredTableGuard::differences(ProductStockHoldSchema::MEASURED, $liveDdl)));
+        $differences === [], implode(' | ', $differences));
+
+    check('and it COMPARED something -- the note does not say the table was absent',
+        ! in_array('the table does not exist, so there was nothing to compare: the caller '
+            . 'is about to create it', MeasuredTableGuard::notes(), true),
+        implode(' | ', MeasuredTableGuard::notes()));
 
     // ──────────────────────────────────────────────────────────── C. THE GUARD IS NOT VACUOUS
     echo "\nC. THE GUARD IS NOT VACUOUS -- a broken table makes it throw, naming what it found\n";
@@ -285,10 +313,16 @@ try {
     $server->exec("ALTER TABLE `{$table}` ADD UNIQUE KEY `product_stock_holds_holder_line_unique` "
         . '(`store_id`,`holder_type`,`holder_id`,`line_key`)');
 
-    $repaired = trim((string) array_values((array) DB::select("SHOW CREATE TABLE `{$table}`")[0])[1]);
+    $repairedDifferences = ProductStockHoldSchema::differences();
+
     check('the table is restored, so the sections below measure the real structure',
-        MeasuredTableGuard::differences(ProductStockHoldSchema::MEASURED, $repaired) === [],
-        implode(' | ', MeasuredTableGuard::differences(ProductStockHoldSchema::MEASURED, $repaired)));
+        $repairedDifferences === [], implode(' | ', $repairedDifferences));
+
+    check('and that reading compared something too -- see the note in section B for why this '
+        . 'second check exists at all',
+        ! in_array('the table does not exist, so there was nothing to compare: the caller '
+            . 'is about to create it', MeasuredTableGuard::notes(), true),
+        implode(' | ', MeasuredTableGuard::notes()));
 
     // ─────────────────────────────────────────────── D. THE COLUMN FACTS A MONEY PATH DEPENDS ON
     echo "\nD. THE COLUMN FACTS A MONEY PATH DEPENDS ON\n";

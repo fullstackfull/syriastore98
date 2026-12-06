@@ -1057,6 +1057,27 @@ $Product->cost_price = $request->cost_price;
                         }
 
                         $Product->save();
+
+                        /*
+                         * `INV-003` -- THE ABSOLUTE WRITE IS NOW RECORDED. This handler SETS a
+                         * figure rather than moving one, so it leaves a correction row and not a
+                         * `stock_movements` one; the two records are separate tables for the
+                         * reasons the migration gives. `null` is the prior figure because the
+                         * product did not exist a moment ago, and `null` there means *"no prior
+                         * figure was observed"* rather than an empty shelf.
+                         *
+                         * It cannot fail this save: `StockCorrections::record()` never throws and
+                         * never returns a refusal the handler reads -- same posture as
+                         * `StockMovement::record()`, for the same measured reason (the write has
+                         * already happened, so raising here would turn a saved product into an
+                         * error).
+                         */
+                        \App\Services\StockCorrections::noteProductFigure(
+                            $Product,
+                            \App\Services\StockCorrections::SOURCE_MERCHANT_FORM,
+                            \App\Services\StockCorrections::EVENT_PRODUCT_CREATE
+                        );
+
                         if (module_is_active('PartialPayments')) {
                             \Workdo\PartialPayments\app\Models\PartialPayments::saveData($Product,$request->all());
                         }
@@ -1369,6 +1390,16 @@ $Product->cost_price = $request->cost_price;
                             $product->tag_id =  implode(',', $tag_product_id);
                         }
                         $product->save();
+
+                        /* `INV-003` -- as in the simple-product limb above. A variant product's own
+                           `product_stock` column is still set by this form, so it is still a
+                           correction; each variant row records its own below. */
+                        \App\Services\StockCorrections::noteProductFigure(
+                            $product,
+                            \App\Services\StockCorrections::SOURCE_MERCHANT_FORM,
+                            \App\Services\StockCorrections::EVENT_PRODUCT_CREATE
+                        );
+
                         if (module_is_active('PartialPayments')) {
                             \Workdo\PartialPayments\app\Models\PartialPayments::saveData($product,$request->all());
                         }
@@ -1571,6 +1602,20 @@ $Product->cost_price = $request->cost_price;
                                         }
 
                                         $product_stock->save();
+
+                                        /* `INV-003`: this variant row's figure, as a correction.
+                                           The store comes from the parent `$product` and not from
+                                           `$product_stock->store_id` -- see
+                                           `StockCorrections::noteVariantFigure()` for why a
+                                           nullable column cannot be the tenant of a record. */
+                                        \App\Services\StockCorrections::noteVariantFigure(
+                                            $product_stock,
+                                            $product,
+                                            \App\Services\StockCorrections::SOURCE_MERCHANT_FORM,
+                                            \App\Services\StockCorrections::EVENT_VARIANT_CREATE,
+                                            null,
+                                            is_string($str) ? $str : null
+                                        );
 
                                         if ($request->default_variant ==  '-' . $str) {
                                             $product_update = Product::find($product->id);
@@ -3081,8 +3126,27 @@ $Product->cost_price = $request->cost_price;
                          */
                         $product_stock->store_id = $product->store_id;
 
+                        /*
+                         * `INV-003`: THE PAIR IS READ BEFORE THE SAVE, which is the whole of the
+                         * correctness here. `save()` runs `syncOriginal()`, so `getOriginal()`
+                         * afterwards returns the value just written and every row would read
+                         * "7 -> 7" -- the same measured trap this controller's own IAM-004 snapshot
+                         * docblock records. `$product_stock->exists` separates a variant being
+                         * created (no prior figure, so NULL and not 0) from one being edited.
+                         */
+                        $ssVariantWasThere = $product_stock->exists;
+                        $ssVariantStockBefore = $ssVariantWasThere ? $product_stock->getOriginal('stock') : null;
+
                         $product_stock->save();
 
+                        \App\Services\StockCorrections::noteVariantFigure(
+                            $product_stock,
+                            $product,
+                            \App\Services\StockCorrections::SOURCE_MERCHANT_FORM,
+                            $ssVariantWasThere ? \App\Services\StockCorrections::EVENT_VARIANT_UPDATE : \App\Services\StockCorrections::EVENT_VARIANT_CREATE,
+                            is_numeric($ssVariantStockBefore) ? (int) $ssVariantStockBefore : null,
+                            is_string($str) ? $str : null
+                        );
 
                         if ($request->default_variant == '-' . $str) {
                             $product_update = Product::find($product->id);
@@ -3382,7 +3446,21 @@ $Product->cost_price = $request->cost_price;
                                     \Workdo\CartQuantityControl\app\Models\CartQuantityControl::variantSaveData($request, $product_stock, $str);
                                 }
 
+                                /* `INV-003`: the pair before the save -- see the matrix loop
+                                   above for why `getOriginal()` cannot be read afterwards. */
+                                $ssVariantWasThere = $product_stock->exists;
+                                $ssVariantStockBefore = $ssVariantWasThere ? $product_stock->getOriginal('stock') : null;
+
                                 $product_stock->save();
+
+                                \App\Services\StockCorrections::noteVariantFigure(
+                                    $product_stock,
+                                    $product,
+                                    \App\Services\StockCorrections::SOURCE_MERCHANT_FORM,
+                                    $ssVariantWasThere ? \App\Services\StockCorrections::EVENT_VARIANT_UPDATE : \App\Services\StockCorrections::EVENT_VARIANT_CREATE,
+                                    is_numeric($ssVariantStockBefore) ? (int) $ssVariantStockBefore : null,
+                                    is_string($str) ? $str : null
+                                );
 
                                 if ($request->default_variant ==  '-' . $str) {
                                     $product_update = Product::find($product->id);
@@ -3520,6 +3598,46 @@ $Product->cost_price = $request->cost_price;
              * not produce a row claiming a price change whose before and after are identical.
              */
             \App\Support\Audit\CatalogueAudit::updated($product, $ssCatalogueBefore);
+
+            /*
+             * `INV-003` -- THE SAME EVENT, RECORDED FOR A DIFFERENT READER, AND THE OVERLAP IS
+             * DELIBERATE RATHER THAN AN OVERSIGHT.
+             *
+             * `CatalogueAudit` above already records a `product_stock` change into `audit_logs`:
+             * `IAM-004`'s question is *who changed what in this store*, and its answer includes the
+             * operator driving an impersonated session. This call answers a different question for
+             * a different reader -- *why is this figure 7 and not 9* -- and it differs in the two
+             * ways that matter here: it records a VARIANT row's own figure (which
+             * `CatalogueAudit::RECORDED_FIELDS` does not hold at all, being the product's columns
+             * only), and it is recorded by the two catalogue importers (which call no audit at
+             * all). A merchant history built on the audit log alone would silently omit the two
+             * cases that confuse merchants most.
+             *
+             * **NEITHER IS AUTHORITATIVE AND NOTHING COMPARES THEM TO DECIDE ANYTHING** -- the
+             * column is the fact, as it was before either existed. Where both rows exist for the
+             * same event they are two independent witnesses to it, and
+             * `Inv003StockCorrectionRecordTest::test_the_audit_log_and_the_correction_record_agree_about_the_same_edit`
+             * asserts they agree, so a drift is a red test rather than a mystery on a merchant's
+             * screen. That is the answer to this project's own repeated defect -- *a row that
+             * records the right number for the wrong reason reads correct forever*.
+             *
+             * THE PAIR IS READ FROM THE SNAPSHOT ABOVE, not from `getOriginal()`: `save()` has
+             * already run `syncOriginal()` by now, which is the measured trap this handler's own
+             * audit docblock records. A save that did not move the figure records NOTHING, for the
+             * same reason `CatalogueAudit::updated()` writes nothing when no field moved -- a
+             * history in which every unrelated edit appends "7 -> 7" is unreadable, and unreadable
+             * is the failure the record exists to prevent.
+             */
+            $ssStockBefore = $ssCatalogueBefore['product_stock'] ?? null;
+
+            if (is_numeric($ssStockBefore) && (int) $ssStockBefore !== (int) ($product->product_stock ?? 0)) {
+                \App\Services\StockCorrections::noteProductFigure(
+                    $product,
+                    \App\Services\StockCorrections::SOURCE_MERCHANT_FORM,
+                    \App\Services\StockCorrections::EVENT_PRODUCT_UPDATE,
+                    (int) $ssStockBefore
+                );
+            }
 
             $msg['flag'] = 'success';
             $msg['msg'] =__('Product update successfully.');

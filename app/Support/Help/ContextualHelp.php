@@ -528,6 +528,16 @@ final class ContextualHelp
                languages with this line. A merchant whose available figure is lower than their stock
                figure asks exactly the question that article now answers. */
             'stock-hold' => 'inventory',
+            /*
+             * `INV-003`'s stock history (`inventory/{product}/history`) NEEDS NO ENTRY OF ITS OWN
+             * AND HAS NOT BEEN GIVEN A PADDED ONE, and this note exists so the next reader does not
+             * think it was forgotten. {@see surfaceForRoute()} compares the route NAME's first
+             * dot-segment, and that route is named `inventory.history` -- so it resolves to
+             * `inventory` above, which is the right surface: the article a merchant wants there is
+             * `products/stock-and-availability`, already one of this surface's articles, and it
+             * gained a *"Why is this figure what it is?"* section in BOTH languages with that
+             * route. A second key spelling the full path would never match anything.
+             */
 
             'setting' => 'settings',
             'app-setting' => 'settings',

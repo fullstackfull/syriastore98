@@ -35,8 +35,10 @@ use Tests\TestCase;
  * Every figure in it has moved; the measured ones are in the sentence below, and the integer
  * assertions in `test_the_totals_this_file_states_are_the_measured_ones` are the oracle for each.
  *
- * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,417 Blade
- * files of which 503 hold a raw print at all. (1,414 until the 2026-12-06 integration; the
+ * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,418 Blade
+ * files of which 503 hold a raw print at all. (1,414 until the 2026-12-06 integration and 1,417
+ * until `INV-003`'s stock-history view later the same day, which holds no raw print of any
+ * spelling and so moved this figure alone; the
  * integrator note beside the `bladeFiles` assertion records why a branch's own total is not the
  * merged one, and the other four figures did NOT move -- measured, not inferred.) That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
@@ -1265,7 +1267,21 @@ final class UnescapedOutputCensusTest extends TestCase
            THE RULE FOR THE NEXT MERGE: re-derive every literal in this file by running it. Do not
            add a branch's delta to another branch's total -- three lanes reported three different
            values for one census today, every one measured against a different tree. */
-        $this->assertSame(1417, count(Census::bladeFiles($this->root())),
+        /* 1,417 -> 1,418 ON 2026-12-06 [`INV-003`, lane B]: ONE new view,
+           `resources/views/inventory/history.blade.php`, the merchant-facing read of the stock
+           movement record. **THE OTHER FOUR FIGURES DID NOT MOVE AND THAT IS MEASURED RATHER THAN
+           ARGUED:** the file's RAW bytes hold no `{!!`, no `<?=` and no `<?php echo`, so it never
+           reaches `scannableFiles` (503) and cannot contribute a site (2,380), a disposition (377)
+           or a safe-by-shape print (2,003). It prints every value through `{{ }}`, which is the
+           whole point on a screen whose content is a merchant's own note text.
+           AND THE ASYMMETRY IS WHY THE RAW BYTES WERE CHECKED RATHER THAN THE STRIPPED SOURCE:
+           `scannableFiles()` matches the delimiters WITH COMMENTS IN while `sites()` reads
+           comment-stripped source, so a Blade comment merely MENTIONING the raw-print spelling
+           moves the file figure and no site figure -- and PHPUnit stops at the first failed
+           assertion, so the three figures after it would go unevaluated and the failure would say
+           nothing about whether a real raw print had appeared. This view's prose names no
+           delimiter. */
+        $this->assertSame(1418, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         $this->assertSame(503, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');

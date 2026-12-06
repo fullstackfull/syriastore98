@@ -1225,14 +1225,41 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            reading. */
         /* 412 -> 413 IN app/ ON 2026-12-06 AT INTEGRATION, AND THE CAUSE IS KNOWN AND SAFE.
            Two lanes merged the same day each adding a raw `orders` read -- `PickList::forOrders()`
-           (the wave pick list) and `InventoryQuantities::reservedFromOrders()` -- and the
+           (the wave pick list) and `InventoryQuantities::reservedAcross()` --
+           [CITATION CORRECTED 2026-12-06, `INV-003`: this read `reservedFromOrders()`, a method
+           that has never existed on that class. It arrived with the integration commit that wrote
+           this note and left `CitedMethodsExistTest` RED on the integration head, which is the
+           argument for citing a method rather than a line in its sharpest form -- a METHOD
+           citation that names nothing is CAUGHT, where the line number it replaced would have
+           pointed at plausible code and been believed. The raw `orders` read with the `store_id`
+           predicate this sentence is about is `reservedAcross()`, verified by reading it.] and the
            per-table figures below moved by ONE, not two, so one of the two was already counted at
            the previous head. CHECKED RATHER THAN INFERRED FROM THE UNSCOPED COUNT HOLDING AT 2:
            both read `->where('store_id', ...)` explicitly, and in both the store comes from
            `getCurrentStore()` by way of the caller, never from request input -- which is the
            distinction that has produced four defects here. `Order` is in no `scoped_models` list,
            so in each case that `where` IS the whole of the isolation. */
-        $this->assertSame(['app' => 413, 'packages' => 45], $perDir,
+        /* 413 -> 419 IN app/ ON 2026-12-06 [`INV-003`, the stock-history record]: SIX new raw
+           statements, all of them deliberate and each one named here so a reader does not have to
+           find them.
+
+           THREE in `App\Services\StockCorrections` -- the `insert` in `record()` and the reads in
+           `forLine()` and `forProduct()`. TWO in `App\Services\StockMovement` -- `forLine()` and
+           `forProductLines()`, the merchant-facing readers that table had no reader for. ONE in
+           `InventoryController::history()`, which lists the product's variants so the history can
+           label each line.
+
+           WHY RAW AND NOT ELOQUENT, which is the question this census exists to make somebody
+           answer: `stock_corrections` has NO model at all, deliberately -- most models in
+           `app/Models` are `Cachable`, this table is written on the product-save path and read on
+           the screen right afterwards, and `ClaudeMdCachableModelClaimTest` asserts that directory's
+           file count against `glob`. `stock_movements` is raw for the same two reasons, recorded in
+           its own service's docblock since E13.
+
+           FIVE OF THE SIX NAME `store_id`. The sixth does not and MUST not; it is the
+           `product_variants` read, and the argument is in the per-table note below, where the
+           unscoped count moves. */
+        $this->assertSame(['app' => 419, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1461,7 +1488,9 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // per-directory note above -- seven in `StockHolds` and one in `StockHoldController`.
         // 457 -> 458 [2026-12-06, INTEGRATION]: DERIVED, not measured separately -- it is the sum of
         // the per-directory map above, which moved by the one `PickList::forOrders()` statement.
-        $this->assertSame(458, array_sum($perDir));
+        // 458 -> 464 [2026-12-06, `INV-003`]: DERIVED again, from the six statements named in the
+        // per-directory note above. 419 + 45 = 464.
+        $this->assertSame(464, array_sum($perDir));
     }
 
     /**
@@ -1822,7 +1851,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         'platform_pilot_group_members' => [1, 0],
         'product_variants' => [3, 0],   // 2 -> 3 [2026-12-02, P04-P4-02 gap (c), commit `9ffd20226`]: `WarehouseController::variantBreakdowns()` reads `product_variants` so a merchant can see and set a variant's units per warehouse. **THE SCOPED HALF MOVED AND THE UNSCOPED HALF STAYED 0, WHICH IS THE WHOLE OF THE UPDATE:** the new read carries BOTH `->where('store_id', $storeId)` and `->where('product_id', $productId)`, verified by the integrator in the file rather than from the commit message, and `$storeId` is a parameter rather than request input. Attributed by execution: `git show 9ffd20226 -- app/Http/Controllers/WarehouseController.php` adds the `DB::table('product_variants')` line. A reader meeting "the exposure grew" should read the pair, not the total.   // 1 -> 2 [2026-11-27, P04-P4-02 / INV-001]: `WarehouseInventory::totalFor()` reads a variant's own `stock` -- the authoritative total the per-warehouse breakdown is derived from -- WITH a `store_id` predicate AND a `product_id` one, so THE UNSCOPED HALF STAYS AT 0, which is the assertion that matters. It is a READ of the figure, never a write: nothing in the warehouse dimension mutates a stock column. NEW [2026-11-26, ORD-008 / GAP-185]: `PackingSlip::variantSkus()` reads the SKU of every variant the order's own lines name, for the picking and packing list. THE UNSCOPED HALF IS 0 AND THAT IS THIS CENSUS'S DOING: the first version of that method carried no store predicate and argued for it (`product_variants.store_id` is nullable, so a plain filter blanks a legacy row's SKU), and this file put the table in the rawly-unscoped set. The argument was wrong, because `product_json` is written at checkout from the cart and S19 established a cart can carry a FOREIGN product id -- so an order's own recorded `variant_id` is not proof of ownership. The predicate is now `store_id = the ORDER's store OR store_id IS NULL`, the shape five other readers of a nullable store_id already use (`Cart`, `Tax`, `ShippingClassOwnership` and two gateway controllers), which refuses another tenant's variant and keeps the legacy rows. Pinned both ways by `PackingSlipTest::test_the_variant_sku_read_does_not_cross_tenants`.
             'products' => [14, 3],    // 13 -> 14 [2026-12-04, `P04-CH-01` / `CHAN-001`..`CHAN-004`]: `MerchantChannelController::rules()`'s catalogue read for the per-channel rules screen, WITH a `store_id` predicate taken from `MerchantChannelAccess::storeIdFor()` and never from request input, so THE UNSCOPED HALF STAYS AT 3 -- which is the assertion that matters. A READ only; the screen writes through `ChannelCatalogue::setRule()`, which asks `productBelongsToStore()` before it writes. Raw rather than Eloquent for the reason this table makes unavoidable: `Product` is `Cachable` AND absent from `scoped_models`, so an Eloquent read would add no tenant predicate of its own and could still answer from a cache. // 12 -> 13 [2026-11-27, P04-P4-02 / INV-001]: the `products.product_stock` half of `WarehouseInventory::totalFor()`, WITH a `store_id` predicate, so THE UNSCOPED HALF STAYS AT 3 -- which is the assertion that matters. A READ only. `products.product_stock` remains the single authoritative sellable total and the warehouse dimension derives its default warehouse's figure from it rather than storing a second one (ARCH-002). 11 -> 12 [2026-11-26, ORD-008 / GAP-185]: `PackingSlip::productCodes()` reads `products.product_code` (the ProductBarCode module's column, behind `Schema::hasColumn`) for the order's own line items, WITH a `store_id` predicate against the ORDER's store, so THE UNSCOPED HALF STAYS AT 3 -- which is the assertion that matters. 10 -> 11 [2026-11-25, GAP-221 / ANA-002]: `TopSellersByOrderCount:136`'s dimension-by-product lookup, WITH a `store_id` predicate at :137, so THE UNSCOPED HALF STAYS AT 3 -- which is the assertion that matters. Only ONE of that class's two statements lands here: the other names its table through a `$table` VARIABLE (`categories` or `product_brands`), so it is not a literal this per-table map can key on, and it is counted in the per-directory total above instead. It too carries a `store_id` predicate. 9 -> 10 [2026-11-23, ANA-TOP part 4]: `DimensionPeriodRevenue::forOrders()` resolves every product the orders name in ONE query WITH a store_id predicate, replacing a `Product::find()` per ORDER LINE in eight report branches. That `find()` is why a line naming another tenant's product was attributed by the FOREIGN catalogue's category_id/brand_id -- `Product` registers no StoreScope and is absent from scoped_models. THE UNSCOPED HALF STAYS AT 3. 10 -> 9 [2026-11-22, P1-SEC-69 c after review]: the guard's two ownership limbs became one `exists()` when the product rule became "one canonical id" -- see the per-directory note above. The unscoped half is unchanged at 3, as it was when they arrived. 8 -> 10 total [2026-11-22, P1-SEC-69 c] with CampaignIntentOwnershipGuard's two ownership limbs over the product ids a campaign names. BOTH carry a `store_id` comparison -- built from the store the caller was just authorised for, never from request input -- so THE UNSCOPED HALF STAYS AT 3, which is the assertion that matters. 7 -> 8 total [2026-11-11, P1-SEC-61] with AuctionBidIdentityGuard::logSlugCollision()'s twin lookup, WITH a store_id predicate -- it asks whether the ROUTED store holds its own product under the colliding slug, so THE UNSCOPED HALF STAYS AT 3, which is again the assertion that matters. 1 -> 2 with P1-SEC-04 ModuleStorefrontInputGuard::productOfStoreOrAbsent, WITH a store_id predicate -- the product must be the slug store's own. 5 -> 6 total [2026-10-30, F207 / D-29.2] with ModuleResourceOwnershipGuard:523's existence check; THE UNSCOPED HALF STAYS AT 3, which is the assertion that matters -- the new site names `store_id`. 6 -> 7 [2026-11-01, F242] with TopSellersByRevenue:106's dimension lookup, AGAIN WITH a store_id predicate, so the unscoped half still does not move
-        'product_variants' => [7, 1],   // [6, 0] -> [7, 1] [2026-12-06, `INV-002`]: `StockHolds::lockedTarget()`'s variant read, and **THIS IS THE FIRST UNSCOPED STATEMENT THIS TABLE HAS EVER CARRIED, so the table joins the rawly-unscoped list below and its argument is written there rather than here. The one-line version: `product_variants.store_id` IS NULLABLE, so it cannot be the tenant predicate -- the store comes from the PARENT product, which was store-checked one statement earlier, and the variant is keyed on `product_id` so it must belong to that parent.** Read the entry below before treating the 1 as an exposure.   // 3 -> 6 [2026-12-05, lane C-INV]: three, one each from `InventoryController`, `WarehouseInventory` and `InventoryQuantities`, all reading a variant's stock for the warehouse dimension and the quantity source. ALL THREE CARRY A `store_id` PREDICATE, so THE UNSCOPED HALF STAYS AT 0 -- which is the assertion that matters. See the per-directory note above for why this landed eleven statements late.   // 2 -> 3 [2026-12-02, P04-P4-02 gap (c), commit `9ffd20226`]: `WarehouseController::variantBreakdowns()` reads `product_variants` so a merchant can see and set a variant's units per warehouse. **THE SCOPED HALF MOVED AND THE UNSCOPED HALF STAYED 0, WHICH IS THE WHOLE OF THE UPDATE:** the new read carries BOTH `->where('store_id', $storeId)` and `->where('product_id', $productId)`, verified by the integrator in the file rather than from the commit message, and `$storeId` is a parameter rather than request input. Attributed by execution: `git show 9ffd20226 -- app/Http/Controllers/WarehouseController.php` adds the `DB::table('product_variants')` line. A reader meeting "the exposure grew" should read the pair, not the total.   // 1 -> 2 [2026-11-27, P04-P4-02 / INV-001]: `WarehouseInventory::totalFor()` reads a variant's own `stock` -- the authoritative total the per-warehouse breakdown is derived from -- WITH a `store_id` predicate AND a `product_id` one, so THE UNSCOPED HALF STAYS AT 0, which is the assertion that matters. It is a READ of the figure, never a write: nothing in the warehouse dimension mutates a stock column. NEW [2026-11-26, ORD-008 / GAP-185]: `PackingSlip::variantSkus()` reads the SKU of every variant the order's own lines name, for the picking and packing list. THE UNSCOPED HALF IS 0 AND THAT IS THIS CENSUS'S DOING: the first version of that method carried no store predicate and argued for it (`product_variants.store_id` is nullable, so a plain filter blanks a legacy row's SKU), and this file put the table in the rawly-unscoped set. The argument was wrong, because `product_json` is written at checkout from the cart and S19 established a cart can carry a FOREIGN product id -- so an order's own recorded `variant_id` is not proof of ownership. The predicate is now `store_id = the ORDER's store OR store_id IS NULL`, the shape five other readers of a nullable store_id already use (`Cart`, `Tax`, `ShippingClassOwnership` and two gateway controllers), which refuses another tenant's variant and keeps the legacy rows. Pinned both ways by `PackingSlipTest::test_the_variant_sku_read_does_not_cross_tenants`.
+        'product_variants' => [8, 2],   // [7, 1] -> [8, 2] [2026-12-06, `INV-003`, the stock-history record]: ONE more statement and **THE UNSCOPED HALF MOVES WITH IT, WHICH IS THE HALF THIS CENSUS EXISTS TO STOP -- so the argument is made rather than the figure nudged.** The statement is `InventoryController::history()`'s list of the product's variants, read so the history screen can label each line (`Variant: Large`) instead of printing a bare id. IT CARRIES `->where('product_id', ...)` AND NO `store_id`, and both halves of that are deliberate. `product_variants.store_id` is `->nullable()` and only the merchant product form fills it, so a `store_id` predicate DROPS a legacy or imported row -- and this lane has already measured that exact defect in the other direction: `InventoryQuantities::recordedFor()` keyed a variant on its own column and reported `recorded = 0` for units a store really had, which the lane coordinator ordered fixed on 2026-12-06 by confining through the parent product. **WHAT CONFINES IT IS THE HANDLER'S OWN REFUSAL, ONE STATEMENT EARLIER:** `history()` reads the product unfiltered, compares `(int) $row->store_id !== $resolved` and redirects with *"That product belongs to another store"* before this line is reached, and a variant is keyed on `product_id` so it can only belong to that product. `Inv003StockHistoryScreenTest::test_another_stores_product_is_refused_for_the_right_reason` turns red when that comparison is deleted, and it asserts the REASON and not the status, because *not yours* and *no such product* are both 302. A reader meeting "the exposure grew" should read this pair, not the total.   // [6, 0] -> [7, 1] [2026-12-06, `INV-002`]: `StockHolds::lockedTarget()`'s variant read, and **THIS IS THE FIRST UNSCOPED STATEMENT THIS TABLE HAS EVER CARRIED, so the table joins the rawly-unscoped list below and its argument is written there rather than here. The one-line version: `product_variants.store_id` IS NULLABLE, so it cannot be the tenant predicate -- the store comes from the PARENT product, which was store-checked one statement earlier, and the variant is keyed on `product_id` so it must belong to that parent.** Read the entry below before treating the 1 as an exposure.   // 3 -> 6 [2026-12-05, lane C-INV]: three, one each from `InventoryController`, `WarehouseInventory` and `InventoryQuantities`, all reading a variant's stock for the warehouse dimension and the quantity source. ALL THREE CARRY A `store_id` PREDICATE, so THE UNSCOPED HALF STAYS AT 0 -- which is the assertion that matters. See the per-directory note above for why this landed eleven statements late.   // 2 -> 3 [2026-12-02, P04-P4-02 gap (c), commit `9ffd20226`]: `WarehouseController::variantBreakdowns()` reads `product_variants` so a merchant can see and set a variant's units per warehouse. **THE SCOPED HALF MOVED AND THE UNSCOPED HALF STAYED 0, WHICH IS THE WHOLE OF THE UPDATE:** the new read carries BOTH `->where('store_id', $storeId)` and `->where('product_id', $productId)`, verified by the integrator in the file rather than from the commit message, and `$storeId` is a parameter rather than request input. Attributed by execution: `git show 9ffd20226 -- app/Http/Controllers/WarehouseController.php` adds the `DB::table('product_variants')` line. A reader meeting "the exposure grew" should read the pair, not the total.   // 1 -> 2 [2026-11-27, P04-P4-02 / INV-001]: `WarehouseInventory::totalFor()` reads a variant's own `stock` -- the authoritative total the per-warehouse breakdown is derived from -- WITH a `store_id` predicate AND a `product_id` one, so THE UNSCOPED HALF STAYS AT 0, which is the assertion that matters. It is a READ of the figure, never a write: nothing in the warehouse dimension mutates a stock column. NEW [2026-11-26, ORD-008 / GAP-185]: `PackingSlip::variantSkus()` reads the SKU of every variant the order's own lines name, for the picking and packing list. THE UNSCOPED HALF IS 0 AND THAT IS THIS CENSUS'S DOING: the first version of that method carried no store predicate and argued for it (`product_variants.store_id` is nullable, so a plain filter blanks a legacy row's SKU), and this file put the table in the rawly-unscoped set. The argument was wrong, because `product_json` is written at checkout from the cart and S19 established a cart can carry a FOREIGN product id -- so an order's own recorded `variant_id` is not proof of ownership. The predicate is now `store_id = the ORDER's store OR store_id IS NULL`, the shape five other readers of a nullable store_id already use (`Cart`, `Tax`, `ShippingClassOwnership` and two gateway controllers), which refuses another tenant's variant and keeps the legacy rows. Pinned both ways by `PackingSlipTest::test_the_variant_sku_read_does_not_cross_tenants`.
             // 16 -> 17 [2026-12-05, `PRD-005`]: `ProductComplements::isProductOfStore()`'s row
             // fetch, and THE UNSCOPED HALF STAYS AT 3 -- which is the assertion that matters.
             // It is the SAME HEURISTIC ARTIFACT the `AuctionBidIdentityGuard` note above names:
@@ -2278,7 +2307,15 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // the one literal `DB::table('orders')` in `PickList::forOrders()`. Both of this file's
         // derived sums moved by exactly one, which is the cross-check that the two measured figures
         // were re-pointed and nothing else shifted underneath them.
-        $this->assertSame(273, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        // 273 -> 274 [2026-12-06, `INV-003`]: DERIVED from the per-table rows above. ONE of the six
+        // new statements names its table by a literal -- `InventoryController::history()`'s
+        // `DB::table('product_variants')`. The other five name `stock_corrections` or
+        // `stock_movements` through `self::TABLE`, so they are in the per-directory total only,
+        // which is the standing limit recorded in this class's docblock and the same reason
+        // `StockMovement::attributionStateFor()`'s two statements have always been outside it.
+        // **AND THIS ONE SURFACED ONLY ON THE RE-RUN, after the per-table row was re-pointed** --
+        // this file's own documented hazard, met for the second time in two days by the same lane.
+        $this->assertSame(274, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '
@@ -2481,7 +2518,15 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            PARENT product, and the variant is keyed on `product_id` so it must belong to that
            parent. A predicate on the nullable column would be weaker than what is written,
            in both of its possible shapes. */
-        $this->assertSame(123, array_sum(array_map(fn ($r) => $r[1], $actual)));
+        /* 123 -> 124 [2026-12-06, `INV-003`]: THE FIGURE TO READ, for the reason stated above it --
+           it counts REACH. `InventoryController::history()`'s variant list carries no `store_id`,
+           and it is the only one of the six new statements that moves this figure: the other five
+           all name theirs. The argument is in the rawly-unscoped list below and it is NOT the same
+           argument as the `INV-002` entry above, which is the distinction worth reading: that read
+           is unscoped so a CALLER can tell "not yours" from "no such row"; this one is unscoped
+           because the handler has ALREADY refused another store's product one statement earlier,
+           so a predicate here could only blank a legacy row's label. */
+        $this->assertSame(124, array_sum(array_map(fn ($r) => $r[1], $actual)));
     }
 
     /**
@@ -2781,7 +2826,24 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                both reads, and the race is proved on a real engine by
                `tests/Support/Security/bin/verify-inv002-stock-holds-on-mysql.php` because
                `lockForUpdate()` compiles to nothing on SQLite. */
-            'product_variants' => 1,
+            /* 1 -> 2 ON 2026-12-06 [`INV-003`, the stock-history record]: a SECOND unscoped
+               statement joins this table, `InventoryController::history()`'s variant list, and it
+               is deliberate for exactly the reason the entry above gives -- a nullable `store_id`
+               cannot be the tenant predicate, so the store is established on the PARENT PRODUCT
+               one statement earlier and the variant is keyed on `product_id`.
+
+               **THE DIFFERENCE FROM THE FIRST ENTRY IS WORTH STATING, because it is the half a
+               reader of this list will get wrong:** `StockHolds::lockedTarget()`'s read is
+               unscoped so that *"not yours"* and *"no such variant"* stay distinguishable to a
+               caller that compares. This one is unscoped because the comparison has ALREADY
+               happened -- the handler refused another store's product before reaching this line --
+               so there is nothing left for a predicate to decide and a `store_id` filter here
+               would only be able to blank a legacy row's label. Pinned by
+               `Inv003StockHistoryScreenTest::test_another_stores_product_is_refused_for_the_right_reason`
+               and `::test_another_stores_rows_are_not_on_this_stores_screen`, the second of which
+               writes a row for ANOTHER store naming THIS product's id -- the shape a mis-keyed row
+               takes -- and requires the screen to print nothing. */
+            'product_variants' => 2,
 
             'products' => 3,
             // `notify_users` => 1 WAS HERE AND IS NOT ANY MORE, and it is not reclassified: it

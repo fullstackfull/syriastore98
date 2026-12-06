@@ -2308,6 +2308,36 @@ Route::get(
     Route::get('inventory', [InventoryController::class, 'index'])->name('inventory.index');
 
     /*
+     * ---------------------------------------------------------------------------------------------
+     * `INV-003` — THE STOCK HISTORY: *why is this 7 and not 9*. ONE GET, AND NOTHING ELSE.
+     * ---------------------------------------------------------------------------------------------
+     *
+     * A SECTION of `inventory` and not a sibling, which is the opposite choice from
+     * `backorder-policy` and `stock-hold` above and is made for their own stated reason read the
+     * other way: those two WRITE, so hanging them on a pure-read door would contradict the posture
+     * `InventoryController` is asserted on. This one is a READ of the same figures the same screen
+     * prints, so it belongs to it -- and `ContextualHelp::surfaceForRoute()` compares the route
+     * name's FIRST dot-segment, so `inventory.history` resolves to the `inventory` surface that is
+     * already mapped. **No new help entry is needed and none is invented**: the article a merchant
+     * needs here is `products/stock-and-availability`, which is already one of that surface's
+     * articles and gained a section on reading the history in BOTH languages with this route.
+     *
+     * NO ROUTE-MODEL BINDING, deliberately, and the same reason `stock-hold/{hold}` gives: a bound
+     * `Product` is resolved before the handler runs and therefore before any store is known, and
+     * `Product` is in no `scoped_models` list so the binding would carry no tenant predicate of its
+     * own. The handler takes the id as a method argument and asks about the ROW --
+     * `InventoryController::history()` records why the lookup is deliberately unfiltered and where
+     * the control actually is.
+     *
+     * `{product}` IS NUMERIC-CONSTRAINED so this path cannot shadow a future literal section of
+     * `inventory/…`, and because a non-numeric id would otherwise reach the handler only to be
+     * refused there.
+     */
+    Route::get('inventory/{product}/history', [InventoryController::class, 'history'])
+        ->whereNumber('product')
+        ->name('inventory.history');
+
+    /*
      * `INV-006` — THE BACKORDER POLICY: the store's default for new products, and the date a
      * permitted backorder is promised for.
      *

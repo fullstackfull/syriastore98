@@ -131,6 +131,21 @@
                                                 {{ __('Sold in variants, which hold their own stock. The figures on this line are the product\'s own.') }}
                                             </span>
                                         @endif
+
+                                        {{-- INV-003 — THE WAY IN TO THE STOCK HISTORY, from the
+                                             screen a merchant is already on when they ask why a
+                                             figure is what it is. Same reasoning as the two links
+                                             above: `J62`'s bundle engine shipped with no route and
+                                             `BusinessTypeRegistry` with no caller, and no census
+                                             here can ask about a screen nothing links to. It asks
+                                             for no narrower permission than this screen already
+                                             does -- `inventory.history` is the same handler class
+                                             and the same `Manage Products` name. --}}
+                                        <span class="ss-stat__hint">
+                                            <a class="ss-link"
+                                               data-ss-history-link="{{ $product->id }}"
+                                               href="{{ route('inventory.history', $product->id) }}">{{ __('Why is this figure what it is?') }}</a>
+                                        </span>
                                     </th>
 
                                     @if ($f === null)

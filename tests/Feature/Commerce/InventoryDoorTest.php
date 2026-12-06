@@ -101,13 +101,47 @@ final class InventoryDoorTest extends SecurityTestCase
             }
         }
 
-        $this->assertSame(['GET inventory'], array_keys($seen),
-            'the controller must expose exactly one GET and no mutating verb: it is a projection '
-            . 'and the claim that it changes no stock figure rests on there being nothing to post '
-            . 'to. Found: ' . json_encode(array_keys($seen)));
+        /*
+         * ONE GET -> TWO ON 2026-12-06 [`INV-003`, the stock-history read], AND THE CLAIM THIS CASE
+         * PROTECTS IS UNCHANGED RATHER THAN RELAXED.
+         *
+         * The sentence below is *"exactly one GET and no mutating verb"*, and the half that carries
+         * the weight is the SECOND one: the controller is a projection, and the claim that it
+         * changes no stock figure rests on there being nothing to post to. `inventory.history`
+         * answers the merchant's *"why is this 7 and not 9"* from `stock_movements` and
+         * `stock_corrections`, reads nothing else and writes nothing at all -- so the list grows by
+         * one GET and the verb set is still GET alone. **Both halves are asserted separately
+         * below**, because a single list comparison cannot say which of the two properties moved,
+         * and only one of them was ever the control.
+         *
+         * `Inv003StockHistoryScreenTest::test_opening_the_screen_changes_nothing` drives
+         * the write-nothing half against the real handler; this case is the route-level premise.
+         */
+        $this->assertSame(['GET inventory', 'GET inventory/{product}/history'], array_keys($seen),
+            'the controller must expose exactly these projections and no mutating verb: the claim '
+            . 'that it changes no stock figure rests on there being nothing to post to. Found: '
+            . json_encode(array_keys($seen)));
 
-        $this->assertContains('auth', $seen['GET inventory'],
-            'the screen reads one tenant\'s stock figures and must sit in the authenticated group.');
+        /* THE VERB SET, ASSERTED AS A VERB SET. This is the property the sentence above is really
+           about, and it does not move when a GET is added. A POST, PUT, PATCH or DELETE on this
+           controller fails HERE, with a message that says why, rather than only disturbing a list
+           of paths that a reader might re-point by habit. */
+        $verbs = array_values(array_unique(array_map(
+            fn (string $key): string => strtok($key, ' '),
+            array_keys($seen)
+        )));
+
+        $this->assertSame(['GET'], $verbs,
+            'the inventory controller acquired a mutating verb. Everything this screen and its '
+            . 'history claim -- that they are projections, that opening them changes no figure, '
+            . 'that `products.product_stock` is written only by `ProductStockService` and the four '
+            . 'declared absolute writers -- rests on there being nothing here to post to. '
+            . 'Found: ' . json_encode($verbs));
+
+        foreach ($seen as $key => $middleware) {
+            $this->assertContains('auth', $middleware,
+                "{$key} reads one tenant's stock figures and must sit in the authenticated group.");
+        }
     }
 
     /**

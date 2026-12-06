@@ -115,7 +115,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 414 lines
+### `warning` — 419 lines
 
 > **[2026-12-06, INTEGRATION] 412 -> 414, AND BOTH CONTRIBUTING BRANCHES HONESTLY SAID 412.**
 > Two lanes each took 410 -> 412 by TWO DIFFERENT LINES — `INV-002`'s stock-hold pair and
@@ -643,6 +643,11 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/ShopifyAdminApi.php` | a Shopify Admin API write used a method this client does not make |
 | `app/Services/SocialIdentity/JwksProvider.php` | social-identity: provider key fetch failed |
 | `app/Services/SocialIdentity/SocialIdentityVerifier.php` | social-identity: facebook debug_token call failed |
+| `app/Services/StockCorrections.php` | INV-003: stock correction not recorded: no store |
+| `app/Services/StockCorrections.php` | INV-003: stock correction not recorded: no product |
+| `app/Services/StockCorrections.php` | INV-003: stock correction not recorded: no resulting figure |
+| `app/Services/StockCorrections.php` | INV-003: stock correction not recorded: unknown source or event |
+| `app/Services/StockCorrections.php` | INV-003: stock correction not recorded |
 | `app/Services/StockHolds.php` | stock hold not recorded: no store |
 | `app/Services/StockMovement.php` | stock movement not recorded: no store |
 | `app/Services/StockMovement.php` | stock movement not recorded |
@@ -954,6 +959,62 @@ settlement state that could not be stored) are not enumerated here, because this
 caller as named states with worded messages (`OrderController::exchangeRefusalMessage()`), so a
 merchant who quotes no price gets a sentence rather than a log line, and the log stays the place
 where something went wrong rather than the place where somebody mistyped.
+
+### The five rows added 2026-12-06 (`INV-003`, the absolute-correction record), with their destination and reader
+
+**Five rows for one writer, and the split is the point: four are REFUSALS of a malformed
+correction and the fifth is the engine refusing a well-formed one.** `App\Services\StockCorrections`
+records what a merchant or an import SET a stock figure to, so that the merchant's own screen can
+answer *"why is this 7 and not 9"*. It is not authoritative, nothing reads it to decide a sale, and
+— this is why it logs at all — **it must never fail the product save it describes.** So every
+refusal is silent to the caller by design, and a line in the log is the only trace that a correction
+was asked for and not written.
+
+| | |
+|---|---|
+| **line** | `app/Services/StockCorrections.php` :: *INV-003: stock correction not recorded: no store* |
+| **level** | `warning` |
+| **destination** | the application log, exactly as its sibling *"stock hold not recorded: no store"* and *"stock movement not recorded: no store"* rows beside it — same channel, same retention, no new sink |
+| **reader** | whoever reads the log on the merchant's behalf. A correction that cannot name a store is not evidence and must not be written, because a row with no tenant is a row another tenant's query could read; the line says one was offered. The context is the whole correction array — `store_id`, `product_id`, `variant_id`, the two figures, the source and the event. **No customer field, no price, no credential**: the record holds stock figures and an actor id, and nothing else. |
+| **it cannot become noise** | Both callers derive the store from the PARENT PRODUCT they already hold, so a line here means the product row itself carried no `store_id` — which the catalogue does not produce. |
+
+| | |
+|---|---|
+| **line** | `app/Services/StockCorrections.php` :: *INV-003: stock correction not recorded: no product* |
+| **level** | `warning` |
+| **destination** | as above; no new sink |
+| **reader** | the same reader. A correction that cannot name the row it corrected is a timestamp with nothing in it, and a history full of those is worse than an empty one because the merchant scrolls through it believing it says something. Same context, same absence of personal and financial fields. |
+| **it cannot become noise** | The recording call sites run AFTER the product save, so an id is present in every path that reaches them. |
+
+| | |
+|---|---|
+| **line** | `app/Services/StockCorrections.php` :: *INV-003: stock correction not recorded: no resulting figure* |
+| **level** | `warning` |
+| **destination** | as above; no new sink |
+| **reader** | the same reader, and this is the row that matters most of the five. The resulting figure is the statement the row exists to make: without it the correction says nothing, so it is refused rather than stored as a NULL a screen would render as a blank. A merchant whose history is missing an edit has no way to tell that from *"nothing happened"*, and this line is the difference. |
+| **it cannot become noise** | Fires only when a caller offers a non-numeric figure — i.e. a code defect in a new recording site, which is exactly when somebody should read it. |
+
+| | |
+|---|---|
+| **line** | `app/Services/StockCorrections.php` :: *INV-003: stock correction not recorded: unknown source or event* |
+| **level** | `warning` |
+| **destination** | as above; no new sink |
+| **reader** | whoever adds the NEXT absolute stock writer. The vocabulary is a declared SAFE SET (`StockCorrections::SOURCES` / `::EVENTS`) and an unknown word is refused rather than coerced into a neighbouring one, because a coerced word reads as a fact on the merchant's screen — *"you typed this"* where an import overwrote it. The context is the offered source and event only. |
+| **it cannot become noise** | A fifth writer arriving must add itself to both constants AND to `Inv005ReservationPointTest::DECLARED_STOCK_MUTATORS`; until it does, every one of its corrections logs here instead of writing a row nobody can read. |
+
+| | |
+|---|---|
+| **line** | `app/Services/StockCorrections.php` :: *INV-003: stock correction not recorded* |
+| **level** | `warning` |
+| **destination** | as above; no new sink |
+| **reader** | whoever maintains the installation. This is the only one of the five that reports the ENGINE refusing a well-formed correction, and **whether it ever fires at all is decided by one line of `config/database.php`** — measured both ways on MariaDB 10.11.14 on 2026-12-06. With strict mode, as a server ships it, a note cut mid-letter by `substr()` is rejected (`1366 Incorrect string value`) and this line is the only trace that an edit went unrecorded. With this repository's own `'strict' => false` connection the same insert is ACCEPTED and the note stored mangled, so **nothing fires and the gap is in the text rather than in the row** — 95 of 191 Arabic letters silently gone. Both are invisible to a suite that runs on SQLite, which has no character set to violate. The byte-truncation is fixed (`mb_substr`); the context here is the exception message and the correction array. |
+| **it cannot become noise** | The three structural refusals above have already run, so this fires only on a database-level failure. The byte-truncation defect it caught is fixed (`mb_substr`) and kept as a permanent control in `tests/Support/Security/bin/verify-inv003-stock-corrections-on-mysql.php` §F. |
+
+**Why `record()` logs rather than throwing, stated once for all five.** The stock write has already
+happened by the time it is called — the product is saved, the import has committed — so raising
+here would turn a successful save into an error for the sake of a record nothing reads to decide
+anything. The same posture as `StockMovement::record()` and for the same reason. The cost is that a
+gap in the record is invisible at the door, which is precisely what these five lines are for.
 
 ### The two rows added 2026-12-06 (`ORD-008`, the wave pick list), with their destination and reader
 

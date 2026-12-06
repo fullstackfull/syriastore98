@@ -1096,7 +1096,8 @@ for label in \
   verify-theme-publish-concurrency-on-mysql \
   verify-theme-version-concurrency-on-mysql \
   verify-theme-version-integrity-on-mysql \
-  verify-inv002-stock-holds-on-mysql
+  verify-inv002-stock-holds-on-mysql \
+  verify-inv003-stock-corrections-on-mysql
 do
   run_one "${label}" "SESSION_DRIVER=array" -- "${CLI_CONN[@]}"
 done
@@ -1111,6 +1112,30 @@ done
 # §G3 is a positive control -- with two units both holders must succeed, or a too-tight version that
 # refused every second holder would pass. It also re-measures `ProductStockHoldSchema::MEASURED`
 # byte for byte and proves the migration's guard is not vacuous by dropping the unique key.
+
+# `verify-inv003-stock-corrections-on-mysql` (added 2026-12-06 with `INV-003`) is in the same loop
+# for the same reason -- it parses the same flags. What it measures that no other harness does:
+# **THE ABSOLUTE-CORRECTION RECORD'S NOTE COLUMN IS UTF-8 AND THE SUITE CANNOT SEE IT.** SQLite has
+# no character set and no column length, so a note truncated by BYTES -- which cuts an Arabic letter
+# in half -- stores cleanly there. On a real engine it does not, and WHICH FAILURE YOU GET DEPENDS
+# ON ONE CONFIG FLAG: with strict mode `utf8mb4` refuses the whole insert and
+# `StockCorrections::record()` swallows the refusal by design (it must never fail the product save
+# it describes), so the merchant's history silently misses the edit; with this repository's own
+# `'strict' => false` connection the insert is ACCEPTED and the note stored MANGLED -- 191 bytes,
+# 96 characters, 95 of the merchant's 191 letters gone and nothing said. Its §F keeps the
+# byte-truncating shape as a PERMANENT CONTROL, asserts the invariant that holds either way and
+# PRINTS which outcome the connection gave -- the first draft required the refusal and FAILED
+# against correct behaviour on the connection the product actually uses. It also measures what SQLite's type
+# affinity hides (both quantity columns are SIGNED, because `products.product_stock` can go
+# negative), re-measures `StockCorrectionSchema::MEASURED` byte for byte, proves the migration's
+# guard is not vacuous by dropping `quantity_before`, and asks `information_schema` -- not the
+# application -- whether any column exists that a future reader could `SUM()` into a balance.
+#
+# BOTH `INV-00x` HARNESSES HAD FOUR VACUOUS CHECKS BETWEEN THEM UNTIL THAT DAY, and the roster could
+# not have seen it: `MeasuredTableGuard::differences()` was called with the measured DDL where the
+# TABLE NAME goes, so `hasTable()` answered false, the guard returned "nothing to compare", and
+# `[] === []` passed. Fixed in `INV-002`'s file, and both now assert that the guard's own note does
+# NOT say the table was absent. A roster counts runs; only reading says whether a run measured.
 
 # THE FOUR THAT TAKE ENVIRONMENT VARIABLES. `SESSION_DRIVER=array` is kept from their previous
 # invocation; the database names are each harness's own default, written out so the roster says
