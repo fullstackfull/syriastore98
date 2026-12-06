@@ -133,6 +133,9 @@ final class PlatformSitemapController extends Controller
      */
     public function official(): Response
     {
+        /* URL => the locales its content exists in, or null for "all of them". A map rather than a
+           list because `P03-MP-01` made the alternates per-entry; `array_unique` on a list of
+           strings became the keys doing the same job. */
         $entries = [];
 
         foreach (PublicLocales::PLATFORM_SITE_ROUTES as $name) {
@@ -143,27 +146,30 @@ final class PlatformSitemapController extends Controller
             }
 
             if ($route->parameterNames() === []) {
-                $entries[] = route($name);
+                $entries[route($name)] = null;
             }
         }
 
-        foreach ($this->documentationUrls() as $url) {
-            $entries[] = $url;
+        foreach ($this->documentationUrls() as $url => $locales) {
+            $entries[$url] = $locales;
         }
 
-        $entries = array_slice(array_values(array_unique($entries)), 0, StorefrontSeo::SITEMAP_MAX_URLS);
+        $entries = array_slice($entries, 0, StorefrontSeo::SITEMAP_MAX_URLS, true);
 
         $default = PublicLocales::officialSiteDefault();
 
+        $rows = [];
+
+        foreach ($entries as $loc => $locales) {
+            $rows[] = [
+                'loc' => $loc,
+                'lastmod' => null,
+                'alternates' => PublicLocales::alternates($loc, $default, $locales),
+            ];
+        }
+
         return response(
-            SitemapXml::urlset(array_map(
-                static fn (string $loc) => [
-                    'loc' => $loc,
-                    'lastmod' => null,
-                    'alternates' => PublicLocales::alternates($loc, $default),
-                ],
-                $entries
-            )),
+            SitemapXml::urlset($rows),
             200
         )->header('Content-Type', 'application/xml; charset=UTF-8');
     }
@@ -175,7 +181,13 @@ final class PlatformSitemapController extends Controller
      * an installation whose corpus is absent or unreadable. A sitemap missing its documentation
      * section is a smaller failure than the platform's whole sitemap answering 500.
      *
-     * @return array<int,string>
+     * `P03-MP-01`: EACH ARTICLE URL CARRIES THE LOCALES ITS CONTENT REALLY EXISTS IN, so the entry
+     * can stop claiming a language version the corpus does not hold. A category URL carries null,
+     * i.e. no filter, for the reason {@see \App\Support\Seo\PlatformSiteSeo} states at its own
+     * filter: `published()` already drops a category with no published articles in that locale, so
+     * a category page that renders has content in it.
+     *
+     * @return array<string,list<string>|null> URL => the locales holding it, or null for all
      */
     private function documentationUrls(): array
     {
@@ -187,7 +199,7 @@ final class PlatformSitemapController extends Controller
                 $slug = $category['slug'] ?? null;
 
                 if (is_string($slug) && $slug !== '') {
-                    $urls[] = route('platform.docs.category', $slug);
+                    $urls[route('platform.docs.category', $slug)] = null;
                 }
             }
 
@@ -196,7 +208,8 @@ final class PlatformSitemapController extends Controller
                 $slug = $article['slug'] ?? null;
 
                 if (is_string($category) && $category !== '' && is_string($slug) && $slug !== '') {
-                    $urls[] = route('platform.docs.article', [$category, $slug]);
+                    $urls[route('platform.docs.article', [$category, $slug])]
+                        = DocumentationLibrary::localesHolding($category, $slug);
                 }
             }
         } catch (\Throwable) {

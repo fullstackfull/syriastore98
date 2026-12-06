@@ -347,3 +347,44 @@ suite was running, so the analytics census printed `PASS` inline against the pre
 `FAILED` in the end-of-run summary. That is CLAUDE.md's mixed-tree measurement in its own-edits
 form rather than its merge form. Both were re-verified individually on the settled tree before being
 believed, and the pre-existing one was traced to its commit rather than assumed.
+
+---
+
+## 12. 2026-12-06 — an `hreflang` that named a language the page was not in (lane I)
+
+`J112`'s rule was *"a language version that is not really a version is worse than no tag"*, and §4's
+head satisfied it for every surface this document measured. **One surface it did not measure can
+hold a URL in two languages and content in one**, and that is the documentation centre:
+`DocumentationLibrary::article()` falls back across locales on purpose, so an English-only article is
+served — correctly, with a notice — at its Arabic address. `PublicLocales::alternates()` is
+**route-shaped**: it knows a URL has two addressable forms and nothing about whether the corpus holds
+both. So the `<head>` and the official sitemap both advertised `hreflang="ar"` for a page in English.
+
+**Measured as a red test before anything was changed**, against a one-language fixture, because the
+shipped corpus is paired and cannot exhibit it: 67 files in each locale with identical ids. That
+pairing is now a premise assertion rather than a convention — the sitemap's own comment had been
+relying on it in prose (*"the article ids are shared across the pair"*).
+
+What changed, and it is small by design:
+
+| | |
+|---|---|
+| `PublicLocales::alternates()` | takes an optional locale filter; `null` means every locale, which is what every other caller still passes |
+| `DocumentationLibrary::localesHolding()` | the deliberate opposite of `article()` — **no fallback**, and `published()` rather than `all()`, so a DRAFT counterpart is not a language version |
+| `PlatformSiteSeo::localesWithContent()` | answers `null` for every route but `platform.docs.article`, because every other official-site page is `__()` keys in both catalogues and the question does not arise |
+| `PlatformSitemapController::official()` | entries became a `URL => locales` map, so each one's alternates are its own |
+
+**A lone `x-default` is emitted as nothing**, since it names an address and claims no language — one
+tag duplicating the canonical is the shape `J112` rejects.
+
+**A category page is deliberately NOT filtered**, and the reason is the schema: `published()` already
+drops a category with no published articles in a locale, so a category page that renders has content
+in it.
+
+**Evidence.** `tests/Feature/Seo/UntranslatedArticleLanguageVersionsTest` — 8 cases / 25 assertions,
+including both directions through a real request and an unpublished-counterpart case.
+`tests/Support/bin/mutate-mp01-untranslated-alternates.py` — 8 mutations, 0 survivors.
+**One survived its first run and the lesson is reusable:** hardcoding the filter to `['en']` passed
+every assertion, because the only Arabic-first case drove `alternates()` **directly with an array it
+was handed** — a mechanism test cannot see the wiring. Closed by an Arabic-only fixture driven
+through a page. §8's residual list is unchanged; this is a defect that list did not contain.

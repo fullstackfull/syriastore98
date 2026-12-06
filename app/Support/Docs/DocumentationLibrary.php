@@ -192,6 +192,40 @@ final class DocumentationLibrary
         return null;
     }
 
+    /**
+     * `P03-MP-01` — THE LOCALES THIS ARTICLE REALLY EXISTS IN, with NO fallback applied.
+     *
+     * The deliberate opposite of {@see article()}, which falls back across locales so that an
+     * Arabic reader asking for an English-only article gets the English text with a notice instead
+     * of a 404. That is the right answer for a READER and the wrong one for a CRAWLER: an
+     * `hreflang` naming a language the page is not in sends an Arabic searcher to English prose.
+     *
+     * So the SEO head and the official sitemap ask this instead, and pass the answer to
+     * `PublicLocales::alternates()` as its locale filter. Published only — an unpublished
+     * counterpart is not a language version of anything, and {@see published()} is the one reader
+     * every public path goes through for exactly that reason.
+     *
+     * An id in NO locale answers the empty list rather than null: the caller's question is "which
+     * languages", and "none" is an answer it can act on.
+     *
+     * @return list<string>
+     */
+    public static function localesHolding(string $category, string $slug): array
+    {
+        $id = $category . '/' . $slug;
+        $all = self::published();
+
+        $out = [];
+
+        foreach (self::LOCALES as $locale) {
+            if (isset($all[$locale]['articles'][$id])) {
+                $out[] = $locale;
+            }
+        }
+
+        return $out;
+    }
+
     /** @return list<array> every article of a locale, with fallbacks filled in. */
     public static function articles(string $locale): array
     {
