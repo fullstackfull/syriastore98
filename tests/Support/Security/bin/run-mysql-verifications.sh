@@ -1775,6 +1775,29 @@ run_one verify-return-window-boundary-on-mysql \
   "RETWIN_MYSQL_DATABASE=retwin_verify" "RETWIN_MYSQL_USERNAME=${USER_NAME}" \
   "RETWIN_MYSQL_PASSWORD=${PASS}"
 
+# -------------------------------------------------------------------------------------------
+# verify-web-otp-credential-on-mysql
+#
+# `P1-MIG-02` / `P01-SEC-13`. The storefront password reset used to write a 60-character bcrypt
+# hash into `customers.password_otp`, which is `int(11)` and which no migration alters -- so on
+# MySQL the write RAISED under STRICT_TRANS_TABLES and was silently coerced to `0` without it, and
+# the secure web reset was broken for every customer, 100% of the time. SQLite's type affinity
+# stores the string as text, which is the only reason nine thousand tests never said so.
+#
+# IT SETS BOTH sql_modes ITSELF ON TWO SEPARATE CONNECTIONS rather than inheriting the server's,
+# because a harness that merely connects measures whichever mode the build happened to default to
+# -- the decay this directory has already seen. It prints both modes, so the report says which
+# mode each half was measured under, and it checks the strict/loose premises before using them.
+#
+# It also measures something the finding UNDERSTATED: `Hash::check('123456', '0')` does not return
+# false, it THROWS (`BcryptHasher::check()` with `verifyAlgorithm` on), so the old verify step
+# answered an unhandled 500 rather than "incorrect code". Still a refusal, so the defect was
+# availability and never a bypass -- but not the clean failure the record implied.
+run_one verify-web-otp-credential-on-mysql \
+  "MIG02_MYSQL_SOCKET=${SOCK}" "MIG02_MYSQL_HOST=${HOST}" "MIG02_MYSQL_PORT=${PORT}" \
+  "MIG02_MYSQL_DATABASE=mig02_verify" "MIG02_MYSQL_USERNAME=${USER_NAME}" \
+  "MIG02_MYSQL_PASSWORD=${PASS}"
+
 
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"

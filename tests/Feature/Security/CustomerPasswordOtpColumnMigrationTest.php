@@ -30,6 +30,8 @@ use Tests\Feature\Security\SecurityTestCase;
  */
 class CustomerPasswordOtpColumnMigrationTest extends SecurityTestCase
 {
+    use \Tests\Support\StripsSourceComments;
+
     use RefreshDatabase;
 
     private function draftPath(): string
@@ -67,17 +69,46 @@ class CustomerPasswordOtpColumnMigrationTest extends SecurityTestCase
             'A migration now touches password_otp: ' . implode(', ', $altering));
     }
 
-    public function test_the_web_flow_writes_a_bcrypt_hash_into_that_column(): void
+    /**
+     * INVERTED ON 2026-12-06, NOT DELETED -- `P1-MIG-02`.
+     *
+     * This test used to assert that the web flow DOES write `Hash::make((string) $otp)` into
+     * `password_otp`, i.e. that the defect was still live, and its own failure message said the
+     * right response to it going red was that "the type mismatch may be resolved differently than
+     * this package assumes". It was: the credential now lives in
+     * `CustomerPasswordResetService`'s cache record and the column is written NULL, so the flow
+     * works on MySQL with no migration at all. Inverting rather than deleting keeps the pin: if
+     * anybody puts a hash back into that column the defect returns in full, and nothing else in
+     * the suite would notice, because SQLite accepts it.
+     *
+     * KEYED ON THE SOURCE WITH COMMENTS STRIPPED, because the explanation of why the line was
+     * removed NAMES the line -- the census-reads-its-own-prose trap `CLAUDE.md` records being hit
+     * eight times. Measured: without stripping, this assertion fails against correct code.
+     */
+    public function test_the_web_flow_no_longer_writes_a_bcrypt_hash_into_that_column(): void
     {
-        $source = file_get_contents(
-            base_path('app/Http/Controllers/Customer/Auth/CustomerLoginController.php')
+        $source = $this->sourceWithoutComments(
+            'app/Http/Controllers/Customer/Auth/CustomerLoginController.php'
         );
 
-        $this->assertStringContainsString('$customer->password_otp = Hash::make((string) $otp);', $source,
-            'The web flow no longer writes a hash to password_otp, so the type mismatch may be '
-            . 'resolved differently than this package assumes.');
+        $this->assertStringNotContainsString('$customer->password_otp = Hash::make', $source,
+            'A bcrypt hash is being written into customers.password_otp again. That column is '
+            . 'INTEGER and no migration alters it, so on MySQL the value is stored as 0 (or '
+            . 'raises in strict mode) and Hash::check can never match -- the secure web reset is '
+            . 'broken for every customer, 100% of the time, and SQLite is the only reason the '
+            . 'suite would not say so. The credential belongs in '
+            . 'CustomerPasswordResetService (P1-MIG-02).');
 
-        // 60 characters for bcrypt, against a column that holds at most 11 digits.
+        $this->assertStringContainsString('$customer->password_otp = null;', $source,
+            'The send handler no longer writes NULL over password_otp. A stale value from before '
+            . 'P1-MIG-02 must not be left readable as a live credential.');
+
+        $this->assertStringContainsString('verifyOtp(', $source,
+            'The verify handler no longer checks the code through CustomerPasswordResetService, '
+            . 'so either the credential has moved again or the check has been removed.');
+
+        // The width the prepared migration was derived from, kept because the draft still names
+        // it: 60 characters for bcrypt against a column that holds at most 11 digits.
         $this->assertSame(60, strlen(Hash::make('123456')),
             'The hashing driver no longer produces 60-character output; the prepared column width '
             . 'should be re-checked against it.');

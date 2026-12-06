@@ -160,6 +160,26 @@ class CustomerPasswordResetService
     }
 
     /**
+     * Destroy an account's live OTP record. `P1-MIG-02`.
+     *
+     * ADDED FOR THE WEB FLOW, which has a SHORTER window than this service's own: the storefront
+     * screen expires a code after five minutes, read off `customers.password_otp_datetime`, while
+     * `OTP_TTL_MINUTES` here is ten. So when that screen declares a code dead -- expired, or its
+     * own attempt budget exhausted -- the cache record has to go with it, or a code the customer
+     * was told was expired would still verify if the flow were re-entered. It is the same
+     * destroy-rather-than-let-them-keep-guessing posture `verifyOtp()` takes when the attempt
+     * limit is reached.
+     *
+     * The SEND counter is deliberately NOT cleared: it bounds the account per window and clearing
+     * it on a failed verification would hand the budget back for free, which is defect 5 in the
+     * list above.
+     */
+    public function forgetOtp(int $customerId, int $storeId): void
+    {
+        Cache::forget($this->otpKey($storeId, $customerId));
+    }
+
+    /**
      * THE GENERATION RECORD, and the mechanism behind guarantees 2 and 3 above. Every
      * authorisation minted by a verify step carries the generation current at that moment.
      * Verifying again replaces it, so the newest round is the only live one; consuming any

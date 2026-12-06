@@ -91,24 +91,39 @@ most remaining requirements are owner-dependent.* Measured over all **387** requ
 
 | status | rows |
 |---|---|
-| VERIFIED COMPLETE | **207** |
-| PARTIALLY IMPLEMENTED | 111 |
-| IMPLEMENTED — VERIFICATION INCOMPLETE | 22 |
+| VERIFIED COMPLETE | **208** |
+| PARTIALLY IMPLEMENTED | 110 |
+| IMPLEMENTED — VERIFICATION INCOMPLETE | 23 |
 | OWNER-APPROVED DEFERRED *(closed, with a decision behind it)* | 18 |
-| OWNER DECISION REQUIRED | 11 |
+| OWNER DECISION REQUIRED | 14 |
 | EXTERNALLY BLOCKED | 9 |
-| NOT IMPLEMENTED | 7 |
+| NOT IMPLEMENTED | 2 |
 | ACCEPTED OUT OF SCOPE *(closed)* | 2 |
 | MEASURED, NONE VERIFIED COMPLETE | 1 |
 
-Setting aside the 20 that are closed, **160** are open. **CORRECTED 2026-12-05 — 161 → 160, and the blocker table below moves with it rather than being left to add up to the old figure.** `P04-P1-05` (cart and GUEST checkout) was promoted to `VERIFIED COMPLETE` by the integrator on 2026-12-05, so it left the open set. Its blocker in this brief was **owner decision** — the oversell default, raised as `GAP-500` on 2026-12-01 with the row's own words *"it is NOT engineering's to take unasked"* — and the owner answered it as `J74` the next day, which is what let the engineering half finish. So that bucket is **59 → 58** and nothing else in the table changes; the new sum is 160. The row's one residual, `J331`, is `INV-004`'s and is counted there, not here. Classifying those by what blocks them, with
+**EVERY ROW OF THAT TABLE WAS RE-COUNTED FROM THE MATRIX ON 2026-12-06, AND FIVE OF THE NINE HAD
+DRIFTED WHILE ONLY ONE OF THEM IS ASSERTED.** The gate on this brief checks the total, the
+`VERIFIED COMPLETE` count and the open count — so `PARTIALLY IMPLEMENTED`, `IMPLEMENTED —
+VERIFICATION INCOMPLETE`, `OWNER DECISION REQUIRED` and `NOT IMPLEMENTED` were free to go stale,
+and had: 111 → 110, 22 → 23, 11 → 14 and 7 → 2. The sum was right the whole time, which is exactly
+how the register's 2026-11-20 drift hid for two days. The direct cause of this re-count is the
+single row below; the other four moved by re-terming in the 2026-12-05 integration, not by
+delivery.
+
+Setting aside the 20 that are closed, **159** are open. **CORRECTED 2026-12-06 — 160 → 159 by
+delivery, not by re-terming.** `P01-LEDGER-MIG-02` (the `customers.password_otp` type mismatch)
+left the open set: the web password reset stopped writing a bcrypt hash into that `int(11)` column
+and now issues the code through `CustomerPasswordResetService`, so the `D-15` column widening it
+was waiting on is **unnecessary rather than outstanding** and the row is `VERIFIED COMPLETE`,
+verified on 10.11.14-MariaDB with the strict `sql_mode` set by the harness itself. Its blocker in
+the table below was **owner decision**, so that bucket goes 58 → 57 and nothing else changes. **CORRECTED 2026-12-05 — 161 → 160, and the blocker table below moves with it rather than being left to add up to the old figure.** `P04-P1-05` (cart and GUEST checkout) was promoted to `VERIFIED COMPLETE` by the integrator on 2026-12-05, so it left the open set. Its blocker in this brief was **owner decision** — the oversell default, raised as `GAP-500` on 2026-12-01 with the row's own words *"it is NOT engineering's to take unasked"* — and the owner answered it as `J74` the next day, which is what let the engineering half finish. So that bucket is **59 → 58** and nothing else in the table changes; the new sum is 160. The row's one residual, `J331`, is `INV-004`'s and is counted there, not here. Classifying those by what blocks them, with
 **ENGINEERING as the default bucket** — the safe-set inversion, so a row whose blocker is spelled in
 a way nobody anticipated lands in the bucket that gets *worked* rather than the one that gets
 *excused*:
 
 | blocker | rows |
 |---|---|
-| owner decision | 58 |
+| owner decision | 57 |
 | owner decision **+** external dependency | 25 |
 | owner decision **+** human acceptance | 23 |
 | external dependency | 13 |
