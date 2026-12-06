@@ -163,6 +163,7 @@ pictures. Named so their absence from the tables above is not read as a finding:
 - `p03-a04-focus-transition-2026-12-01`
 - `p03-a04-instrument-truth-2026-12-01`
 - `p03-a04-order-note-label-2026-12-01`
+- `p03-d03-arabic-typography-2026-12-06`
 - `p03-d07-docs-keyboard-2026-12-06`
 - `p03-fixture-store-set-2026-12-01`
 - `themeless-catalogue-2026-12-01`

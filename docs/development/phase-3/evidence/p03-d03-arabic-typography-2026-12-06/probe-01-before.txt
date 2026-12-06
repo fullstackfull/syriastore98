@@ -1,0 +1,10 @@
+=== docs-index-ar
+   {"sel":".ss-ps-eyebrow","text":"الوثائق","letterSpacing":"0.48px","fontSize":"12px","textTransform":"none","upperChangesText":false,"width":55.06}
+=== docs-index-en
+   {"sel":".ss-ps-eyebrow","text":"Documentation","letterSpacing":"0.48px","fontSize":"12px","textTransform":"none","upperChangesText":true,"width":115.66}
+=== docs-article-ar
+   {"sel":".ss-ps-toc__title","text":"في هذه الصفحة","letterSpacing":"0.48px","fontSize":"12px","textTransform":"uppercase","upperChangesText":false,"width":794}
+   {"sel":".ss-ps-pager__label","text":"السابق","letterSpacing":"0.48px","fontSize":"12px","textTransform":"uppercase","upperChangesText":false,"width":802}
+=== docs-article-en
+   {"sel":".ss-ps-toc__title","text":"On this page","letterSpacing":"0.48px","fontSize":"12px","textTransform":"uppercase","upperChangesText":true,"width":794}
+   {"sel":".ss-ps-pager__label","text":"Previous","letterSpacing":"0.48px","fontSize":"12px","textTransform":"uppercase","upperChangesText":true,"width":802}
