@@ -89,35 +89,64 @@ final class CouponBasketAllocator
     private float $flatDiscount;
 
     /**
+     * THE PRO-RATA DENOMINATOR, which is the ELIGIBLE mass and not always the basket.
+     *
+     * `P4-F151`: a coupon that excludes sale items may not be spread over the lines it excludes,
+     * and spreading it over the whole basket while refusing those lines would throw the excluded
+     * lines' share away rather than move it. Equal to `$basketSubtotal` whenever nothing is
+     * excluded, which is every basket until a merchant sets `sale_items` — so no existing figure
+     * moves. See `FlashSaleExemption::eligibleSubtotal()` for the measured 15.00-versus-30.00 case.
+     */
+    private float $flatBase;
+
+    /**
      * What is left of `$flatDiscount`. For a well-formed basket the pro-rata shares already sum to
      * exactly `$flatDiscount`, so this never binds and allocation stays order-free. It exists for
      * the malformed case -- see `discountForLine()`.
      */
     private float $flatRemaining;
 
-    private function __construct($coupon, bool $inert, float $basketSubtotal, float $flatDiscount)
-    {
+    private function __construct(
+        $coupon,
+        bool $inert,
+        float $basketSubtotal,
+        float $flatDiscount,
+        ?float $flatBase = null
+    ) {
         $this->coupon = $coupon;
         $this->inert = $inert;
         $this->isFlat = $coupon !== null && $coupon->coupon_type === 'flat';
         $this->basketSubtotal = $basketSubtotal;
         $this->flatDiscount = $flatDiscount;
         $this->flatRemaining = $flatDiscount;
+        $this->flatBase = $flatBase ?? $basketSubtotal;
     }
 
     /**
      * @param  \App\Models\Coupon|null  $coupon          already resolved AND store-scoped by the caller
      * @param  float  $basketSubtotal  the PRE-coupon subtotal of the whole basket
+     * @param  float|null  $eligibleSubtotal  `P4-F151`: the subtotal of the lines this coupon may
+     *                                        discount, from `FlashSaleExemption::eligibleSubtotal()`.
+     *                                        Omitted means "all of them", which is every basket
+     *                                        until a merchant sets `sale_items`, so every existing
+     *                                        caller and figure is unchanged.
      */
-    public static function forBasket($coupon, float $basketSubtotal): self
+    public static function forBasket($coupon, float $basketSubtotal, ?float $eligibleSubtotal = null): self
     {
         if (empty($coupon)) {
             return new self(null, true, 0.0, 0.0);
         }
 
+        /*
+         * THE SPEND RANGE IS JUDGED ON THE WHOLE BASKET, not on the eligible part. `minimum_spend`
+         * is what the shopper spends, which the sale lines count towards; narrowing it would refuse
+         * coupons the merchant meant to allow. Only the DISCOUNT is narrowed by `P4-F151`.
+         */
         if (self::spendIsOutOfRange($coupon, $basketSubtotal)) {
             return new self($coupon, true, 0.0, 0.0);
         }
+
+        $flatBase = $eligibleSubtotal ?? $basketSubtotal;
 
         $flatDiscount = 0.0;
 
@@ -134,15 +163,50 @@ final class CouponBasketAllocator
              * The null product and category ids are correct rather than a shortcut: the `flat` arm
              * reads neither. Only `fixed product discount` does, and that type never reaches here.
              */
-            $flatDiscount = max(0.0, $basketSubtotal - (float) Cart::getCouponTotalAmount(
-                $coupon,
-                $basketSubtotal,
-                null,
-                null
-            ));
+            /*
+             * `P4-F151`: worth `min(discount, ELIGIBLE subtotal)`, so a basket whose every line is
+             * excluded gets 0.00 and one with a single eligible line gets the whole coupon, up to
+             * that line.
+             */
+            $flatDiscount = self::basketDiscountFor($coupon, max(0.0, $flatBase));
         }
 
-        return new self($coupon, false, max(0.0, $basketSubtotal), $flatDiscount);
+        return new self($coupon, false, max(0.0, $basketSubtotal), $flatDiscount, max(0.0, $flatBase));
+    }
+
+    /**
+     * WHAT THIS COUPON TAKES OFF A WHOLE BASKET, CAPPED AT THE BASKET — the expression this class
+     * has always used for `flat`, lifted out so the PREVIEW can ask it instead of keeping its own.
+     *
+     * `P4-F149`, OWNER RULING 2026-12-06: *"the preview carries the charge's cap. Publishing
+     * `amount` 5000.00 against a charge of 220.00 is bad; publishing `discount_price` -4780.00
+     * beside its own `final_price` of 0.00 is worse, because the payload contradicts ITSELF and a
+     * client has no way to tell which number to believe. The charge's `P4-2` cap is correct. Apply
+     * the same cap to the preview, and let a discount never exceed the basket."*
+     *
+     * IT IS NOT A NEW CAP AND THAT IS THE POINT. `Cart::getCouponTotalAmount()` floors its answer
+     * at zero — *"a coupon may reduce a line to nothing; it may not pay the shopper"* — so asking
+     * it for the whole basket and subtracting gives `min(basket, discount)` for `flat` and
+     * `min(basket, rate% of basket)` for `percentage`, which is exactly what the charge takes. A
+     * second `min()` written in the preview would agree today and is how the scope rule came to
+     * have two signs; this method exists so there is one expression with two callers.
+     *
+     * Every gate inside that function still applies — status, expiry, `coupon_limit`,
+     * `coupon_limit_user` and, since `P4-F151`, the flash-sale exemption — so a coupon that does
+     * not apply answers 0.0 here rather than a figure.
+     *
+     * The null product and category ids are correct rather than a shortcut, for the reason
+     * `forBasket()` gives: only `fixed product discount` reads them, and that type is priced per
+     * line by `FixedProductDiscountScope` on both sides, never here.
+     */
+    public static function basketDiscountFor($coupon, float $basketSubtotal): float
+    {
+        return max(0.0, $basketSubtotal - (float) Cart::getCouponTotalAmount(
+            $coupon,
+            $basketSubtotal,
+            null,
+            null
+        ));
     }
 
     /**
@@ -224,19 +288,35 @@ final class CouponBasketAllocator
             return 0.0;
         }
 
+        /*
+         * `P4-F151`, OWNER RULING 2026-12-06 -- THE COUPON'S OWN *"not on sale items"* FLAG, asked
+         * per line beside the store's stacking rule above and for the same reason: this is where
+         * the per-line decision is made. It was asked NOWHERE on the charge side until this line.
+         *
+         * `FlashSaleExemption::excludesLine()` is the one expression the PREVIEW asks too. As with
+         * the stacking rule, this returns BEFORE `$this->flatRemaining` is touched, so an excluded
+         * line consumes none of a flat coupon's budget -- and `forBasket()` has already narrowed
+         * that budget and the pro-rata denominator to the eligible mass, which is what moves the
+         * discount onto the eligible lines rather than throwing it away.
+         */
+        if (\App\Support\Commerce\FlashSaleExemption::excludesLine($this->coupon, $productId)) {
+            return 0.0;
+        }
+
         if ($this->isFlat) {
-            if ($this->basketSubtotal <= 0.0) {
+            if ($this->flatBase <= 0.0) {
                 return 0.0;
             }
 
-            $share = min($lineTotal, $this->flatDiscount * $lineTotal / $this->basketSubtotal);
+            $share = min($lineTotal, $this->flatDiscount * $lineTotal / $this->flatBase);
 
             /*
              * AND THE SUM IS BOUNDED, WHICH PRO RATA ALONE IS NOT.  Found by a second round of
              * independent review, as a regression THIS CLASS introduced when it replaced the
              * first-come allowance -- whose running budget was a hard cap -- with a ratio.
              *
-             * A non-positive line returns 0.0 above but stays in `$basketSubtotal`, so
+             * A non-positive line returns 0.0 above but stays in `$flatBase` (the same figure as
+             * `$basketSubtotal` unless `P4-F151` has excluded a line), so
              * `Sum(shares) = D x (positive mass) / (total mass)`, and one negative line makes the
              * denominator the smaller of the two. MEASURED on the basket this codebase already
              * records at `ApiController.php:3555-3565` -- one 1000.00 product plus a 50.00 product

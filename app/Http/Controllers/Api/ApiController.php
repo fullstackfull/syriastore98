@@ -1233,9 +1233,23 @@ public function saveStoreFcmToken(Request $request)
             );
         }
 
+        /*
+         * `P4-F151`: the eligible mass, so a `flat` coupon that excludes sale items is spread over
+         * the lines it may discount rather than over the whole basket — the signed-in twin of the
+         * same change in `Cart::cart_list_cookie()`. `FlashSaleExemption` answers the full subtotal
+         * when the flag is off, so no existing figure moves; the mapping is this reader's own line
+         * shape and the arithmetic is the shared helper's.
+         */
+        $ssEligiblePairs = [];
+
+        foreach ($coupon_lines as $ssLine) {
+            $ssEligiblePairs[] = [$ssLine['product_id'] ?? null, $ssLine['final_price'] ?? 0];
+        }
+
         $allocator = \App\Services\Commerce\CouponBasketAllocator::forBasket(
             $coupon,
-            (float) $cart_final_price
+            (float) $cart_final_price,
+            \App\Support\Commerce\FlashSaleExemption::eligibleSubtotal($coupon, $ssEligiblePairs)
         );
 
         /*
@@ -5246,18 +5260,16 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                          */
                         $price = $spendBaseline;
                         $amount = $coupon->discount_amount;
-                        if ($coupon->sale_items != 0) {
-                            $currentDate = Carbon::now()->toDateString();
-                            $falsh_sale = FlashSale::where('store_id', $store->id)->where('is_active', 1)->where('start_date', '<=', $currentDate)->where('end_date', '>=', $currentDate)->get();
-                            $saleEnableArray = [];
-                            foreach ($falsh_sale as $sale) {
-                                $saleEnableArray[] = json_decode($sale->sale_product, true);
-                            }
-                            $combinedArray = array_merge(...$saleEnableArray);
-                            $saleproducts = array_unique($combinedArray);
-                        } else {
-                            $saleproducts = [];
-                        }
+                        /*
+                         * `P4-F151` / `P4-F152`, OWNER RULING 2026-12-06. ONE EXPRESSION, SHARED WITH THE CHARGE:
+                         * `App\Support\Commerce\FlashSaleExemption`. This was the third of FOUR copies of the same
+                         * collector in this method, three of them spreading `array_merge(...)` over a
+                         * `json_decode($sale->sale_product)` with no `is_array()` guard -- a TypeError on a
+                         * `flash_sales` row whose `sale_product` is null, which is `P4-F152`. The helper answers an
+                         * EMPTY SET when `sale_items` is off, so the flag's own test lives in one place too; the
+                         * wrapping `if` is what produced the copies.
+                         */
+                        $saleproducts = \App\Support\Commerce\FlashSaleExemption::excludedProductIds($coupon, $store->id);
                         if (Utility::CustomerAuthCheck($store->slug) != true) {
                             $response = Cart::cart_list_cookie($request->all(), $store->id);
                             $response = json_decode(json_encode($response));
@@ -5287,19 +5299,74 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                         }
                         $produt_ids = array_map('intval', $produt_id);
 
-                        if (empty(array_diff($saleproducts, $produt_ids)) && empty(array_diff($produt_ids, $saleproducts)) == true) {
-                            return $this->error(['message' => __('This coupon has expired.')]);
+                        /*
+                         * `P4-F151`, OWNER RULING 2026-12-06: *"`sale_items` narrows the applicable line set. It
+                         * does not refuse the coupon ... The preview must stop refusing the coupon, and above all
+                         * must stop saying 'This coupon has expired' about a LIVE coupon. That message is false on
+                         * its face and it is the kind of sentence a merchant reads in a support ticket and cannot
+                         * explain."*
+                         *
+                         * WHAT STOOD HERE WAS A SET-EQUALITY TEST, and it was wrong twice over. It asked whether
+                         * the basket and the sale set are the SAME set, so (a) a basket with one sale line and one
+                         * ordinary line was refused outright instead of being discounted on the ordinary line, and
+                         * (b) a basket that was a strict SUBSET of the sale set -- every line on sale, with other
+                         * products also on sale -- passed the test and was discounted in full. The question the
+                         * ruling asks is whether any line is still eligible, and it is asked of the one predicate
+                         * the CHARGE now asks too, so the two sides cannot drift apart again.
+                         *
+                         * The refusal that remains is the all-excluded basket, and it says WHY.
+                         */
+                        if (! \App\Support\Commerce\FlashSaleExemption::eligibleLineExists($coupon, $produt_ids, $saleproducts)) {
+                            return $this->error(['message' => __('This coupon does not apply to items on sale.')]);
                         }
 
-                        if ($coupon->coupon_type == 'flat') {
-                            $price -= $amount;
-                        }
+                        /*
+                         * `P4-F149`, OWNER RULING 2026-12-06 -- THE PREVIEW CARRIES THE CHARGE'S CAP.
+                         *
+                         * MEASURED on a 5000.00 `flat` coupon against a 220.00 basket: the charge took 220.00
+                         * (`P4-2`'s cap) while this endpoint reported `amount` 5000.00 AND published
+                         * `discount_price` -4780.00 beside its own `final_price` of 0.00 -- so the payload
+                         * contradicted the charge and itself, and a client had no way to tell which number to
+                         * believe. The ruling: *"The charge's `P4-2` cap is correct. Apply the same cap to the
+                         * preview, and let a discount never exceed the basket."*
+                         *
+                         * ONE EXPRESSION, NOT A SECOND `min()`. `CouponBasketAllocator::basketDiscountFor()` is
+                         * the figure the CHARGE allocates from -- `Cart::getCouponTotalAmount()` over the whole
+                         * basket, floored at zero -- so this is `min(basket, discount)` for `flat` and
+                         * `min(basket, rate% of basket)` for `percentage` by construction rather than by
+                         * agreeing today. It also closes the same hole on a percentage above 100%, which the
+                         * charge already capped and this endpoint did not.
+                         *
+                         * IN-RANGE FIGURES DO NOT MOVE: measured 22.00 for a 10% coupon on this basket before
+                         * and after, and 30.00 for a flat 30.00 -- the two agreements
+                         * `PreviewAndChargeAgreePerCouponTypeTest` pins.
+                         *
+                         * `fixed product discount` is NOT priced here: it is per line, through
+                         * `FixedProductDiscountScope`, on both sides.
+                         */
+                        if ($coupon->coupon_type == 'flat' || $coupon->coupon_type == 'percentage') {
+                            // The percentage is taken off the SERVER's subtotal, never the posted one: that is
+                            // the line that produced a 100,000.00 discount on a 200.00 basket, and
+                            // `basketDiscountFor()` is handed the same `$spendBaseline` the refusals above used.
+                            /* `P4-F151`: over the ELIGIBLE mass, the same definition the charge's allocator is
+                               handed, so a coupon that excludes sale items agrees with the charge on a basket
+                               that holds both kinds of line. The helper answers the full subtotal when the
+                               flag is off. */
+                            $ssEligiblePairs = [];
 
-                        if ($coupon->coupon_type == 'percentage') {
-                            // The percentage is taken off the SERVER's subtotal. See the note above
-                            // $price: this is the line that produced a 100,000.00 discount on a
-                            // 200.00 basket.
-                            $amount = $amount * $spendBaseline / 100;
+                            foreach ($response->data->product_list as $ssLine) {
+                                $ssEligiblePairs[] = [$ssLine->product_id ?? null, $ssLine->final_price ?? 0];
+                            }
+
+                            $amount = \App\Services\Commerce\CouponBasketAllocator::basketDiscountFor(
+                                $coupon,
+                                \App\Support\Commerce\FlashSaleExemption::eligibleBaseline(
+                                    $coupon,
+                                    $ssEligiblePairs,
+                                    $saleproducts,
+                                    (float) $spendBaseline
+                                )
+                            );
                             $price -= $amount;
                         }
                         if ($coupon->coupon_type == 'fixed product discount') {
@@ -5358,25 +5425,11 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                             }
                             $final_sub_total_sum = array_sum($product);
 
-                            $saleproduct = [];
+                            /* `P4-F151`: the same shared helper as the other three. Its own docblock carries the
 
-                            if ($coupon->sale_items != 0) {
-                                $currentDate = Carbon::now()->toDateString();
-                                $falsh_sale = FlashSale::where('store_id', $store->id)->where('is_active', 1)->where('start_date', '<=', $currentDate)->where('end_date', '>=', $currentDate)->get();
-                                $saleEnableArray = [];
-                                foreach ($falsh_sale as $sale) {
-                                    $decoded = json_decode($sale->sale_product, true);
-                                    /* A row whose `sale_product` is null or not an array made the
-                                       old `array_merge(...$saleEnableArray)` a TypeError. Same
-                                       result for well-formed data, no fatal for the rest. */
-                                    if (is_array($decoded)) {
-                                        $saleEnableArray[] = $decoded;
-                                    }
-                                }
-                                $saleproduct = $saleEnableArray === []
-                                    ? []
-                                    : array_unique(array_merge(...$saleEnableArray));
-                            }
+                               ruling, the TypeError guard and why there is no static memo. */
+
+                            $saleproduct = \App\Support\Commerce\FlashSaleExemption::excludedProductIds($coupon, $store->id);
 
                             foreach ($response->data->product_list as $item) {
                                 $quty[] = $item->qty;
@@ -5387,7 +5440,11 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                     $coupon,
                                     $item->product_id,
                                     $cat
-                                ) && ! in_array($item->product_id, $saleproduct);
+                                ) && ! \App\Support\Commerce\FlashSaleExemption::excludesLine(
+                                    $coupon,
+                                    $item->product_id,
+                                    $saleproduct
+                                );
 
                                 $total_price[] = $ssInScope
                                     ? \App\Support\Commerce\FixedProductDiscountScope::lineTotalAfter(
@@ -5500,18 +5557,16 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                 $sub_total_min = $spendBaseline;
                                 if ($sub_total_min <= $coupon->maximum_spend  || $coupon->maximum_spend == null) {
                                     if ($sub_total_min >= $coupon->minimum_spend || $coupon->minimum_spend == null) {
-                                        if ($coupon->sale_items != 0) {
-                                            $currentDate = Carbon::now()->toDateString();
-                                            $falsh_sale = FlashSale::where('store_id', $store->id)->where('is_active', 1)->where('start_date', '<=', $currentDate)->where('end_date', '>=', $currentDate)->get();
-                                            $saleEnableArray = [];
-                                            foreach ($falsh_sale as $sale) {
-                                                $saleEnableArray[] = json_decode($sale->sale_product, true);
-                                            }
-                                            $combinedArray = array_merge(...$saleEnableArray);
-                                            $saleproducts = array_unique($combinedArray);
-                                        } else {
-                                            $saleproducts = [];
-                                        }
+                                        /*
+                                         * `P4-F151` / `P4-F152`, OWNER RULING 2026-12-06. ONE EXPRESSION, SHARED WITH THE CHARGE:
+                                         * `App\Support\Commerce\FlashSaleExemption`. This was the third of FOUR copies of the same
+                                         * collector in this method, three of them spreading `array_merge(...)` over a
+                                         * `json_decode($sale->sale_product)` with no `is_array()` guard -- a TypeError on a
+                                         * `flash_sales` row whose `sale_product` is null, which is `P4-F152`. The helper answers an
+                                         * EMPTY SET when `sale_items` is off, so the flag's own test lives in one place too; the
+                                         * wrapping `if` is what produced the copies.
+                                         */
+                                        $saleproducts = \App\Support\Commerce\FlashSaleExemption::excludedProductIds($coupon, $store->id);
                                         if (auth('customers')->guest()) {
                                             $response = Cart::cart_list_cookie($request->all(), $store->id);
                                             $response = json_decode(json_encode($response));
@@ -5526,15 +5581,72 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                             $produt_id[] = $item->product_id;
                                         }
                                         $produt_ids = array_map('intval', $produt_id);
-                                        if (empty(array_diff($saleproducts, $produt_ids)) && empty(array_diff($produt_ids, $saleproducts)) == true) {
-                                            return $this->error(['message' => __('This coupon has expired.')]);
+                                        /*
+                                         * `P4-F151`, OWNER RULING 2026-12-06: *"`sale_items` narrows the applicable line set. It
+                                         * does not refuse the coupon ... The preview must stop refusing the coupon, and above all
+                                         * must stop saying 'This coupon has expired' about a LIVE coupon. That message is false on
+                                         * its face and it is the kind of sentence a merchant reads in a support ticket and cannot
+                                         * explain."*
+                                         *
+                                         * WHAT STOOD HERE WAS A SET-EQUALITY TEST, and it was wrong twice over. It asked whether
+                                         * the basket and the sale set are the SAME set, so (a) a basket with one sale line and one
+                                         * ordinary line was refused outright instead of being discounted on the ordinary line, and
+                                         * (b) a basket that was a strict SUBSET of the sale set -- every line on sale, with other
+                                         * products also on sale -- passed the test and was discounted in full. The question the
+                                         * ruling asks is whether any line is still eligible, and it is asked of the one predicate
+                                         * the CHARGE now asks too, so the two sides cannot drift apart again.
+                                         *
+                                         * The refusal that remains is the all-excluded basket, and it says WHY.
+                                         */
+                                        if (! \App\Support\Commerce\FlashSaleExemption::eligibleLineExists($coupon, $produt_ids, $saleproducts)) {
+                                            return $this->error(['message' => __('This coupon does not apply to items on sale.')]);
                                         }
-                                        if ($coupon->coupon_type == 'flat') {
-                                            $price -= $amount;
-                                        }
-                                        if ($coupon->coupon_type == 'percentage') {
-                                            $sub_totals = $spendBaseline;   // the percentage is taken off the server subtotal
-                                            $amount = $amount * $sub_totals / 100;
+                                        /*
+                                         * `P4-F149`, OWNER RULING 2026-12-06 -- THE PREVIEW CARRIES THE CHARGE'S CAP.
+                                         *
+                                         * MEASURED on a 5000.00 `flat` coupon against a 220.00 basket: the charge took 220.00
+                                         * (`P4-2`'s cap) while this endpoint reported `amount` 5000.00 AND published
+                                         * `discount_price` -4780.00 beside its own `final_price` of 0.00 -- so the payload
+                                         * contradicted the charge and itself, and a client had no way to tell which number to
+                                         * believe. The ruling: *"The charge's `P4-2` cap is correct. Apply the same cap to the
+                                         * preview, and let a discount never exceed the basket."*
+                                         *
+                                         * ONE EXPRESSION, NOT A SECOND `min()`. `CouponBasketAllocator::basketDiscountFor()` is
+                                         * the figure the CHARGE allocates from -- `Cart::getCouponTotalAmount()` over the whole
+                                         * basket, floored at zero -- so this is `min(basket, discount)` for `flat` and
+                                         * `min(basket, rate% of basket)` for `percentage` by construction rather than by
+                                         * agreeing today. It also closes the same hole on a percentage above 100%, which the
+                                         * charge already capped and this endpoint did not.
+                                         *
+                                         * IN-RANGE FIGURES DO NOT MOVE: measured 22.00 for a 10% coupon on this basket before
+                                         * and after, and 30.00 for a flat 30.00 -- the two agreements
+                                         * `PreviewAndChargeAgreePerCouponTypeTest` pins.
+                                         *
+                                         * `fixed product discount` is NOT priced here: it is per line, through
+                                         * `FixedProductDiscountScope`, on both sides.
+                                         */
+                                        if ($coupon->coupon_type == 'flat' || $coupon->coupon_type == 'percentage') {
+                                            // THE SECOND COPY, in the `$shipping_Methods != null` arm. Same expression, same
+                                            // server subtotal: `$spendBaseline`, never the posted figure.
+                                            /* `P4-F151`: over the ELIGIBLE mass, the same definition the charge's allocator is
+                                               handed, so a coupon that excludes sale items agrees with the charge on a basket
+                                               that holds both kinds of line. The helper answers the full subtotal when the
+                                               flag is off. */
+                                            $ssEligiblePairs = [];
+
+                                            foreach ($response->data->product_list as $ssLine) {
+                                                $ssEligiblePairs[] = [$ssLine->product_id ?? null, $ssLine->final_price ?? 0];
+                                            }
+
+                                            $amount = \App\Services\Commerce\CouponBasketAllocator::basketDiscountFor(
+                                                $coupon,
+                                                \App\Support\Commerce\FlashSaleExemption::eligibleBaseline(
+                                                    $coupon,
+                                                    $ssEligiblePairs,
+                                                    $saleproducts,
+                                                    (float) $spendBaseline
+                                                )
+                                            );
                                             $price -= $amount;
                                         }
                                         if ($coupon->coupon_type == 'fixed product discount') {
@@ -5600,25 +5712,11 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                             }
                                             $final_sub_total_sum = array_sum($product);
 
-                                            $saleproduct = [];
-
-                                            if ($coupon->sale_items != 0) {
-                                                $currentDate = Carbon::now()->toDateString();
-                                                $falsh_sale = FlashSale::where('store_id', $store->id)->where('is_active', 1)->where('start_date', '<=', $currentDate)->where('end_date', '>=', $currentDate)->get();
-                                                $saleEnableArray = [];
-                                                foreach ($falsh_sale as $sale) {
-                                                    $decoded = json_decode($sale->sale_product, true);
-                                                    /* A row whose `sale_product` is null or not an array made the
-                                                       old `array_merge(...$saleEnableArray)` a TypeError. Same
-                                                       result for well-formed data, no fatal for the rest. */
-                                                    if (is_array($decoded)) {
-                                                        $saleEnableArray[] = $decoded;
-                                                    }
-                                                }
-                                                $saleproduct = $saleEnableArray === []
-                                                    ? []
-                                                    : array_unique(array_merge(...$saleEnableArray));
-                                            }
+                                            /* `P4-F151`, OWNER RULING 2026-12-06: the same shared helper the charge asks, and the last
+                                               of FOUR copies of this collector in one method. `FlashSaleExemption`'s docblock carries the
+                                               ruling, the `is_array()` guard that was missing from three of them (`P4-F152`) and why
+                                               there is no static memo. */
+                                            $saleproduct = \App\Support\Commerce\FlashSaleExemption::excludedProductIds($coupon, $store->id);
 
                                             foreach ($response->data->product_list as $item) {
                                                 $quty[] = $item->qty;
@@ -5629,7 +5727,11 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                                     $coupon,
                                                     $item->product_id,
                                                     $cat
-                                                ) && ! in_array($item->product_id, $saleproduct);
+                                                ) && ! \App\Support\Commerce\FlashSaleExemption::excludesLine(
+                                                    $coupon,
+                                                    $item->product_id,
+                                                    $saleproduct
+                                                );
 
                                                 $total_price[] = $ssInScope
                                                     ? \App\Support\Commerce\FixedProductDiscountScope::lineTotalAfter(
@@ -5728,18 +5830,16 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
 
                     $amount = $coupon->discount_amount;
                     $sub_total_min = $spendBaseline;   // the threshold this branch never checked at all
-                    if ($coupon->sale_items != 0) {
-                        $currentDate = Carbon::now()->toDateString();
-                        $falsh_sale = FlashSale::where('store_id', $store->id)->where('is_active', 1)->where('start_date', '<=', $currentDate)->where('end_date', '>=', $currentDate)->get();
-                        $saleEnableArray = [];
-                        foreach ($falsh_sale as $sale) {
-                            $saleEnableArray[] = json_decode($sale->sale_product, true);
-                        }
-                        $combinedArray = array_merge(...$saleEnableArray);
-                        $saleproducts = array_unique($combinedArray);
-                    } else {
-                        $saleproducts = [];
-                    }
+                    /*
+                     * `P4-F151` / `P4-F152`, OWNER RULING 2026-12-06. ONE EXPRESSION, SHARED WITH THE CHARGE:
+                     * `App\Support\Commerce\FlashSaleExemption`. This was the third of FOUR copies of the same
+                     * collector in this method, three of them spreading `array_merge(...)` over a
+                     * `json_decode($sale->sale_product)` with no `is_array()` guard -- a TypeError on a
+                     * `flash_sales` row whose `sale_product` is null, which is `P4-F152`. The helper answers an
+                     * EMPTY SET when `sale_items` is off, so the flag's own test lives in one place too; the
+                     * wrapping `if` is what produced the copies.
+                     */
+                    $saleproducts = \App\Support\Commerce\FlashSaleExemption::excludedProductIds($coupon, $store->id);
                     if (auth('customers')->guest()) {
                         $response = Cart::cart_list_cookie($request->all(), $store->id);
                         $response = json_decode(json_encode($response));

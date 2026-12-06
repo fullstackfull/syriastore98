@@ -381,7 +381,31 @@ final_price     223.00
 ```
 
 `190 + 18 + 25 - 10 = 223`: **the row reconciles, and the whole 22.00 is reflected — distributed
-across three columns rather than named in one.** Writing the applied 22.00 into `coupon_price` and
+across three columns rather than named in one.**
+
+**AND THE FIXTURE CANNOT TELL YOU WHICH OF TWO THINGS THAT 10.00 IS — ACCEPTED BY THE OWNER
+2026-12-06 AND RECORDED HERE, BESIDE THE RULING, BECAUSE IT IS WHERE THE NEXT READER WILL MEET IT.**
+On this fixture the coupon's CONFIGURED value is `10` — a **rate**, because the coupon is 10% — and
+the line-level COMPONENT of the applied discount is `10.00`, which is **money**. They are the same
+number, and nothing in the figures above distinguishes them: the reconciliation `190 + 18 + 25 - 10
+= 223` holds whichever of the two the column is taken to hold. The ruling says it is the
+**component**, and that is what `AppliedCouponDiscount`, `OrderFinancialService::createForOrder()`
+and `RefundIntegrityService::howTheTaxWasCharged()` are now written against — but **this fixture must
+not be cited as the evidence for which one it is**, because it cannot be.
+
+Why that matters here rather than as a pedantic note: a payload one layer up publishes the RATE
+under a name that reads as money on exactly this coupon type (`P4-F150` —
+`apply_coupon()`'s `coupon_discount_amount` is **10.00, the percent**, in the same response as
+`amount` **22.00**, the money), and `App\Support\Commerce\PrintedCouponFigures` exists because
+printing the wrong one of those two produced *"-22%"* for a 10% coupon. So "a 10 that could be
+either" is a shape this codebase has already been bitten by twice, and a reader who assumes the
+column holds the rate will mis-read every one of the three readers above. **Separating the two
+readings needs a fixture whose configured value and whose component are DIFFERENT numbers — this
+lane did not build one, and no current test pins that separation**, so the distinction rests on the
+ruling plus the readers' own docblocks and not on a measurement. That is the honest state of it, and
+it is the first thing to fix if `coupon_price` is ever re-opened.
+
+Writing the applied 22.00 into `coupon_price` and
 leaving the others alone gives `190 + 18 + 25 - 22 = 211.00` against a charged 223.00, so the
 obvious fix would **create** the symptom the finding describes. The two readers of the pair, named
 with what each would read:
@@ -1734,9 +1758,29 @@ discount is negative four thousand. This is **`P4-F120`'s first half arriving on
 root expression, the raw `$coupon->discount_amount` — and the owner's 2026-12-06 `F120` ruling was
 about the ORDER columns and does not reach this payload. The charge is safe (`P4-2`'s cap holds, and
 `ordersave()` refuses a figure larger than the basket), so no money moves wrongly; what is wrong is
-what the shopper is told and a negative money field reaching the shipped app. **Reported with its
-figures, not fixed** — the figure a shopper is shown is a product decision and the payload is one
-the app decodes.
+what the shopper is told and a negative money field reaching the shipped app.
+
+**RULED BY THE OWNER 2026-12-06 AND FIXED.** Verbatim: *"the preview carries the charge's cap …
+Apply the same cap to the preview, and let a discount never exceed the basket."* The cap was lifted
+out of `CouponBasketAllocator::forBasket()` into **`CouponBasketAllocator::basketDiscountFor()`**, so
+there is **one expression and not a second `min()`** — the preview and the charge now call the same
+function, and a change to the cap cannot reach one side only. Re-measured on the same basket after
+the fix:
+
+```
+charge  total_coupon_price      220.00    unchanged
+preview amount         5000.00 ->  220.00
+preview discount_price -4780.00 ->    0.00
+preview final_price        0.00    now consistent with both
+```
+
+`coupon_discount_amount` is deliberately **left at 5000.00**: it is `P4-F150`'s key, it is a contract
+question routed to `CR-01`, and no key was renamed or removed by this fix. Pinned by
+`PreviewAndChargeAgreePerCouponTypeTest::test_a_flat_coupon_larger_than_the_basket_is_capped_on_both_sides`.
+**Mutation-proved:** restoring the pre-fix uncapped expression at both preview sites reddens exactly
+that one case, *"Failed asserting that 5000.0 is identical to 220.0"* — and the `percentage` case
+stays green under the same mutation, because 10% of 220.00 never reaches the cap, which is why this
+was invisible on two of the three types.
 
 ### P4-F150 — on a `percentage` coupon the preview publishes the configured RATE in a money-named field, beside the money
 
@@ -1747,8 +1791,25 @@ non-fixed arm and `$coupon_array['amount']` after the percentage has been resolv
 response carries two different numbers for one discount. `coupon_info.coupon_discount_amount` is
 built from the same value and **that is the field a client posts back to `order-save`** — harmless
 for the charge, because `P01-SEC-14` D1 writes the money from the server's own verdict, and a
-display question otherwise. **Reported, not fixed:** which field a client should read is a contract
-question about a payload the shipped app decodes.
+display question otherwise.
+
+**RULED BY THE OWNER 2026-12-06: MEASURE THE CLIENT FIRST — DO NOT CHANGE THE VALUE BLIND.** Verbatim:
+*"If it renders money, the value becomes the component … If it renders a rate, the key keeps its
+value and the component arrives under an unambiguous new name. Either way no key is removed or
+renamed, and no path gains a 401."* The question, both candidate fixes and the evidence a client lane
+must bring are written up as **`CR-01` in `docs/development/BACKEND-CONTRACT-REQUESTS.md`**, a file
+opened for this row. **No code changed.**
+
+Two measurements taken here so the answering lane does not repeat them. (1) **The name already means
+MONEY one layer down:** `order_coupon_details` carries **both** `coupon_discount_number` (the
+coupon's configured value — a rate for `percentage`) and `coupon_discount_amount` (the money), so the
+payload key and the identically-named column disagree today; `App\Support\Commerce\PrintedCouponFigures`
+exists because printing the wrong one of that pair produced *"-22%"* for a 10% coupon. (2) **The
+shipped ADMIN app is not a consumer, both halves measured** in `/home/user/StoreSyria_app98/lib`:
+`coupon_discount_amount` occurs **0** times and `apply-coupon`/`applyCoupon` **0** times — consistent
+with `CLAUDE.md`'s note that `api/{slug}/…` has no first-party client, but **not** a closure of the
+row, because the storefront themes and the Lynomia chat surface are separate clients and a zero in
+one repository is not a zero in all of them.
 
 ### P4-F151 — `coupons.sale_items`, the merchant's "do not stack on flash-sale products" switch, is honoured by the PREVIEW ALONE
 
@@ -1773,9 +1834,82 @@ FINDING:** here the shopper is told the coupon is dead and is then charged as th
 the **MERCHANT** pays a discount their own coupon excluded. Scope, exclusions and amount all
 overstated what the shopper would receive; this one understates it and costs the merchant. The
 refusal wording is reported with the figures because *"This coupon has expired."* is what the
-shopper actually reads about a coupon that is live. **Reported, not fixed:** making the charge honour
-`sale_items` changes what every such coupon takes off a live basket, which is the re-pricing class
-the owner has ruled on twice already.
+shopper actually reads about a coupon that is live.
+
+**RULED BY THE OWNER 2026-12-06 AND FIXED. The ruling is a THIRD thing, neither of the two the code
+implemented.** Verbatim: *"`sale_items` narrows the applicable line set. It does not refuse the
+coupon. … A basket with one sale line and one ordinary line gets the discount on the ordinary line.
+A basket where every line is excluded gets no discount and a sentence saying why — 'this coupon does
+not apply to items on sale' — not an expiry claim."*
+
+**THE OLD REFUSAL WAS NOT EVEN THE REFUSAL IT LOOKED LIKE, and this is the sub-finding worth
+carrying:** the preview tested **set equality** between the basket's product ids and the flash-sale
+set, not eligibility. So a basket that was a strict **subset** of the sale set — every single line
+excluded — fell through the comparison and was discounted **in full**. The flag refused the baskets
+it could prove nothing about and admitted the ones it was written to stop.
+
+Built as **one shared predicate**, per the ruling, in `App\Support\Commerce\FlashSaleExemption`:
+`excludedProductIds()`, `excludesLine()`, `eligibleSubtotal()`, `eligibleLineExists()`. Every side now
+asks it — `Api\ApiController::apply_coupon()` (every arm that read the flag), `Cart::getCouponTotalAmount()`,
+`Cart::cart_list_cookie()` and `CouponBasketAllocator::{forBasket,discountForLine}` — so the two-file
+census stays the guard rather than becoming the thing to work around: it now asserts `sale_items`
+in exactly `CouponController` + `FlashSaleExemption`, and `FlashSaleExemption` referenced by exactly
+the four files above. Re-measured on the same basket after the fix:
+
+| flash sale covers | coupon | preview | charge |
+|---|---|---|---|
+| both lines | `flat` 30.00 | REFUSED, ***"This coupon does not apply to items on sale."*** (was *"This coupon has expired."*) | **30.00 -> 0.00** |
+| both lines | `fixed product discount` 10.00 | REFUSED, *" Sorry, this coupon is not applicable to selected products."* — truthful, and asserted **not** to contain *"expired"* | **10.00 -> 0.00** |
+| the named line only | `fixed product discount` 10.00 | REFUSED, same truthful message | **10.00 -> 0.00** |
+| the named line only | `flat` 30.00 | **30.00** | **30.00**, and the allocator puts **0.00 on the sale line and 30.00 on the ordinary line** |
+
+**The money leak is the charge column: a merchant with this flag on was paying the discount their own
+coupon excluded, on every such basket, and the figure is the whole coupon.** The new refusal string is
+translated in both catalogues (`en.json`, `ar.json`), asserted by
+`::test_the_new_refusal_is_translated_in_both_catalogues`.
+
+**A PER-LINE PREDICATE ALONE IS NOT ENOUGH FOR `flat`, AND THE HALF-FIX THROWS AWAY THE COUPON.** With
+only `excludesLine()` in place, the one-sale-line basket gave the eligible line
+`30.00 x 110/220 = 15.00` — the pro-rata denominator was still the WHOLE basket, so half the coupon
+evaporated against an excluded line. The fix narrows **both** the flat budget and the pro-rata
+denominator to `FlashSaleExemption::eligibleSubtotal()` (`CouponBasketAllocator::$flatBase`), which
+produces the ruling's 30.00. The spend range is still judged on the **whole** basket, deliberately: a
+minimum-spend condition is about what the shopper is buying, not about what the coupon may discount.
+
+**AND THE FIX'S OWN FIRST VERSION CARRIED A SECOND MONEY DEFECT, CAUGHT BY ARITHMETIC RATHER THAN BY
+A TEST — BOTH HALVES WERE GREEN.** It handed the allocator and the preview arm the SAME narrowed
+figure, re-summed out of whichever line array each site happened to hold. There are **two bases, in
+different units**, and this fixture cannot tell them apart because on it they are both 220.00:
+
+| what needs it | the right figure | what the wrong one does |
+|---|---|---|
+| the **pro-rata denominator** (`CouponBasketAllocator::discountForLine()` divides a line total by it) | the eligible **LINE MASS**, 110.00 on the one-sale-line basket | **the two forms COINCIDE at 110.00 there, so the swap reddens nothing — measured.** They part once the baseline holds anything in no line (carriage): at a 240.00 baseline over two 100.00 lines with one excluded the denominator is 100.00 against `baseline - excluded` 140.00, and a flat 30.00 coupon pays the surviving line 30.00 × 100/140 = **21.43**. A constructed figure, stated as one |
+| the **percentage base** in the preview | the caller's own `$spendBaseline` (`cart_list`'s `total_final_price`) **less** the excluded mass | a re-sum of `product_list` agreed at 220.00 **by luck** and moves the base on any basket where the two differ — a silent re-pricing of every percentage coupon |
+
+So `FlashSaleExemption` carries **both**: `eligibleSubtotal()` (line mass, for the denominator) and
+`eligibleBaseline()` (subtraction, for the base), with each one's docblock naming the figure the
+other would produce. The subtraction form is also what makes the flag-off case *provably* inert —
+nothing excluded, so the caller's own figure comes back unchanged, and no live basket can move.
+Pinned by `::test_the_pro_rata_denominator_and_the_percentage_base_are_two_different_figures`, which
+drives both predicates on a baseline deliberately **unequal** to the line sum (240.00 against
+200.00) and asserts they answer different numbers, so the coincidence that hid the substitution
+cannot come back. **AND THE TWO MUTATIONS SAY OPPOSITE THINGS, WHICH IS THE WHOLE REASON THE DIRECT
+CASE HAD TO BE WRITTEN:** making `eligibleBaseline()` re-sum instead of subtract reddens it at once
+(*"Failed asserting that 200.0 is identical to 240.0"*), while handing the ALLOCATOR the baseline
+form in the integration case reddens **nothing** — 14 passed — because there the two figures are the
+same 110.00. An integration fixture whose two candidate bases coincide cannot test which one a call
+site uses, however much money depends on the answer. **A second premise in the same case:** `sale_items` is **not** in
+`Coupon::$fillable`, so `new Coupon(['sale_items' => 1])` silently drops it and every flag-on
+assertion would read the flag-OFF answer — the flag is set directly and asserted before it is
+relied on.
+
+**Mutations, each reddening exactly one case:** (A) dropping `Cart::getCouponTotalAmount()`'s per-line
+guard, (B) dropping `discountForLine()`'s early return, (C) not passing the eligible subtotal to
+`forBasket()`. **(A) initially reddened NOTHING** — 12 passed — because every live path reaches that
+function through the allocator, whose own check fires first; `::test_the_per_line_charge_function_refuses_an_excluded_line_by_itself`
+was added to drive it directly (110.00 for the excluded line against 80.00 for the ordinary one), and
+then mutation A reddened exactly that case. A guard whose mutation is green is either dead or
+shadowed, and finding out which is the point.
 
 ### P4-F152 — the first `sale_items` arm still spreads an unguarded `array_merge`
 
@@ -1784,10 +1918,26 @@ the owner has ruled on twice already.
 `sale_product` is null or not a JSON array is a **TypeError**, not a refused coupon. The same
 expression inside the `fixed product discount` arm was guarded while unifying the scope rule; this
 copy was not, because it is in a different arm of the same method. Not a divergence and not a figure
-— a crash — so it is recorded here for routing rather than fixed inside a ruling about numbers.
+— a crash.
 
-**Pinned by** `tests/Feature/Commerce/PreviewAndChargeAgreePerCouponTypeTest` — 8 cases / 71
-assertions: the type enumeration, the three agreements, the three divergences as measurements that
-say what a change in them would mean, and the `sale_items` file census. Every divergence case states
-*"MEASURED, NOT WANTED"* and names the figure a fix would produce, so closing one reddens it with
-the ruling in hand rather than silently.
+**RULED BY THE OWNER 2026-12-06 AND FIXED, in the same change as `P4-F151`:** *"fix the crash … Guard
+both arms the same way."* **There were FOUR copies of the collector, not two, and THREE were
+unguarded** — found by replacing all four with one call to
+`FlashSaleExemption::excludedProductIds()`, which does `if (! is_array($decoded)) { continue; }`
+before collecting, so the guard exists once and the arms cannot drift again. A second measured
+hazard went with it: the ids are **strings** in `flash_sales.sale_product` and **integers** in the
+basket, so the membership test is normalised in the predicate rather than at four call sites. Pinned
+by `::test_a_flash_sale_row_with_no_products_is_skipped_rather_than_fatal` (both sides 30.00, no
+TypeError). **Mutation-proved, on the second attempt:** replacing the guard with `(array) $decoded`
+reddened nothing, because the cast is a behaviourally equivalent guard for `null` — a no-op dressed
+as a mutation. Restoring the real pre-fix expression, `array_merge($ids, ...[$decoded])` over a null
+row, reddens that case with a `TypeError`. **A mutation that does not redden is not evidence until
+you have checked it is actually a mutation.**
+
+**Pinned by** `tests/Feature/Commerce/PreviewAndChargeAgreePerCouponTypeTest` — **13 cases / 112
+assertions** (8 / 71 when the three divergences were still measurements): the type enumeration, the
+three agreements, the `sale_items` two-file census, the three ruled cases above with their post-fix
+figures, and the two mutation-exposed cases the live paths shadow. Every divergence case stated
+*"MEASURED, NOT WANTED"* and named the figure a fix would produce — which is what made closing each
+one a one-line expectation change with the ruling in hand, rather than a re-derivation. `P4-F150` is
+the only row still in that form, because it is the only one not ruled on the code.
