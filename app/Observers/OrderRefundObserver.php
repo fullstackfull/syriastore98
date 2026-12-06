@@ -115,6 +115,25 @@ class OrderRefundObserver
         ReferralRewards::reverseForOrderId($orderId, 'refunded', $storeId > 0 ? $storeId : null);
 
         /*
+         * `MKT-006` — THE REWARD POINTS, ON THE SAME REFUND AND FROM THE SAME TWO LOCAL VALUES.
+         *
+         * «عكس المكافآت عند الإلغاء والاسترداد» names cancellation AND refund, and a refund settles
+         * without any fulfilment state moving — this observer's own docblock measures
+         * `delivered_status` as occurring ZERO times in `OrderRefundController` — so the limbs on
+         * `OrderObserver` cannot see it. Read off `$orderId` and `$storeId` exactly as the referral
+         * reversal and the badge withdrawal are, so all three answer about one order and one store.
+         *
+         * `null` for a row with no store is the documented degradation above, not an oversight: the
+         * reversal then takes the store from the `orders` row alone, which is correct with one
+         * fewer cross-check. It cannot fail the refund.
+         */
+        \App\Support\Loyalty\RewardPointReversal::reverseForOrderId(
+            $orderId,
+            'refunded',
+            $storeId > 0 ? $storeId : null
+        );
+
+        /*
          * `CUST-005` — AND THE REVIEW'S VERIFIED-PURCHASE BADGE GOES WITH THE MONEY.
          *
          * `testimonials.verified_purchase` was written once at review creation and cleared by

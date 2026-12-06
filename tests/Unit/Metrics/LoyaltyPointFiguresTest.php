@@ -31,7 +31,7 @@ use Tests\TestCase;
  * the two behaviours disagree."* Here that input is **zero movements with a non-null
  * `observedFrom`**, and `tests/Support/bin/mutate-p0511-loyalty-point-figures.py` stages it.
  *
- * A UNIT TEST AND NOT A FEATURE ONE, deliberately: the carrier takes its fourteen values as
+ * A UNIT TEST AND NOT A FEATURE ONE, deliberately: the carrier takes its sixteen values as
  * constructor arguments, so the questions below need no database and no fixture that could satisfy
  * them for a reason other than the code.
  */
@@ -53,6 +53,9 @@ final class LoyaltyPointFiguresTest extends TestCase
             0,
             0,
             0,
+            /* `MKT-006`: reversal movements and the points they took back. §17.4. */
+            0,
+            0.0,
             $observedFrom,
             MetricScope::stores([7]),
             MetricWindow::allTime(),

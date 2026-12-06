@@ -44,7 +44,7 @@ namespace App\Support\Loyalty;
  */
 final class LoyaltyAttribution
 {
-    /** @var array<int, array{order_id: int|null, redemption_claimed: bool, source: string}> */
+    /** @var array<int, array{order_id: int|null, redemption_claimed: bool, source: string, reason: string|null, kind: string|null}> */
     private array $notes = [];
 
     /**
@@ -61,6 +61,8 @@ final class LoyaltyAttribution
         ?int $orderId,
         bool $redemptionClaimed,
         string $source,
+        ?string $reason = null,
+        ?string $kind = null,
     ): void {
         if ($customerId <= 0) {
             return;
@@ -70,13 +72,41 @@ final class LoyaltyAttribution
             'order_id' => ($orderId !== null && $orderId > 0) ? $orderId : null,
             'redemption_claimed' => $redemptionClaimed,
             'source' => $source,
+            /*
+             * `MKT-006` — WHY THE BALANCE MOVED, IN WORDS, AND OPTIONAL SO NOTHING ELSE CHANGES.
+             *
+             * `reward_club_points` records what was awarded and `audit_logs` records a reversal's
+             * figures, but the ledger row itself said only that a balance fell. A reversal and a
+             * redemption are both a negative movement attributed to an order, and a merchant
+             * reading one row could not tell them apart.
+             *
+             * `null` for every caller that does not pass one -- the earn and redeem path
+             * (`RecordLoyaltyPointAttribution`) leaves it unset and its ledger rows are unchanged,
+             * which is what keeps this additive rather than a reshaping of an existing log.
+             */
+            'reason' => ($reason === null || trim($reason) === '') ? null : $reason,
+            /*
+             * `MKT-006` — A KIND HINT, WHICH THE OBSERVER MAY REFUSE, AND THAT IS THE WHOLE DESIGN.
+             *
+             * The ledger's standing invariant is that the kind comes from the DELTA the observer
+             * actually saw, never from what a writer claims — which is why `redemption_claimed`
+             * exists as a separate column rather than as a kind. This does not weaken that: it is a
+             * hint the observer accepts only when its SIGN agrees with the movement it observed, so
+             * a writer can say *which kind of decrease this is* and cannot say that a decrease was
+             * an increase.
+             *
+             * It exists because `reverse` and `redeem` are indistinguishable from the delta alone:
+             * both are a negative movement attributed to an order. No other caller passes one, and
+             * `null` means "read the kind from the delta" exactly as before.
+             */
+            'kind' => (is_string($kind) && in_array($kind, LoyaltyLedger::KINDS, true)) ? $kind : null,
         ];
     }
 
     /**
      * Take this customer's note, if there is one, and forget it.
      *
-     * @return array{order_id: int|null, redemption_claimed: bool, source: string}|null
+     * @return array{order_id: int|null, redemption_claimed: bool, source: string, reason: string|null, kind: string|null}|null
      */
     public function claimFor(int $customerId): ?array
     {
@@ -96,7 +126,7 @@ final class LoyaltyAttribution
      * reading repeatedly, so the observer suite asserts the note exists *before* provoking the
      * movement.
      *
-     * @return array{order_id: int|null, redemption_claimed: bool, source: string}|null
+     * @return array{order_id: int|null, redemption_claimed: bool, source: string, reason: string|null, kind: string|null}|null
      */
     public function peekFor(int $customerId): ?array
     {

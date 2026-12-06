@@ -6802,5 +6802,7 @@
     "Average Order Value": "Average Order Value",
     "An order placed in another currency is still counted in Orders, but its value is not added to the money columns.": "An order placed in another currency is still counted in Orders, but its value is not added to the money columns.",
     "Your store currency is not set, so these amounts are counted in :code because that is what your orders recorded, not because it was chosen. Nothing is converted. You can set your store currency in Settings.": "Your store currency is not set, so these amounts are counted in :code because that is what your orders recorded, not because it was chosen. Nothing is converted. You can set your store currency in Settings.",
-    "Set your store currency": "Set your store currency"
+    "Set your store currency": "Set your store currency",
+    "Points taken back when an order was undone": "Points taken back when an order was undone",
+    "Times points were taken back": "Times points were taken back"
 }

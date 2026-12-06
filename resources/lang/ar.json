@@ -6767,5 +6767,7 @@
     "Average Order Value": "متوسط قيمة الطلب",
     "An order placed in another currency is still counted in Orders, but its value is not added to the money columns.": "الطلب الذي تم بعملة أخرى يُحسب ضمن عدد الطلبات، لكن قيمته لا تُضاف إلى أعمدة المبالغ.",
     "Your store currency is not set, so these amounts are counted in :code because that is what your orders recorded, not because it was chosen. Nothing is converted. You can set your store currency in Settings.": "لم يتم تعيين عملة متجرك، لذلك تُحسب هذه المبالغ بـ :code لأن هذا ما سجّلته طلباتك، وليس لأنه تم اختياره. لا يتم تحويل أي مبلغ. يمكنك تعيين عملة متجرك من الإعدادات.",
-    "Set your store currency": "تعيين عملة متجرك"
+    "Set your store currency": "تعيين عملة متجرك",
+    "Points taken back when an order was undone": "نقاط مستردة بعد إلغاء الطلب",
+    "Times points were taken back": "عدد مرات استرداد النقاط"
 }

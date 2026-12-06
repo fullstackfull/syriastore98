@@ -344,3 +344,27 @@ false.
 **Appearance and contrast captures of this surface are not this lane's** (coordinator, 2026-12-05).
 The cell, its markup and its typography are unchanged — the handler answers the same JSON key and
 the page writes it into the same `<b>` inside the same cell.
+
+### 6.5 `D-L-MKT-006-1` — two rows join the loyalty panel, and a third figure stops being wrong
+
+**Surfaces touched:** the **Loyalty points** panel on `/analytics`
+(`MerchantAnalyticsFigures::loyalty()`) and its operator counterpart
+(`PlatformAnalyticsFigures`), plus the analytics CSV export, which builds from the same rows. Full
+definition and reasoning: `PHASE-05-METRIC-DEFINITIONS.md` §17.4.
+
+**TWO ROWS ARE ADDED** — *Points taken back when an order was undone* and *Times points were taken
+back* — in both languages. They are additive: no existing row's label, order or value changes.
+
+**AND ONE EXISTING ROW'S VALUE IS PROTECTED RATHER THAN CHANGED, which is the reason this entry
+exists at all.** `MKT-006`'s reversal writes a negative movement attributed to an order, and
+*"Times points were spent"* is keyed on `kind = 'redeem'`, which is exactly what the ledger observer
+labels a negative attributed movement from the delta alone. So shipping the reversal without a fifth
+ledger kind would have made that row rise every time a merchant cancelled an order — a row a
+merchant has been reading, moving for a reason that is not a spend. With `LoyaltyLedger::REVERSE` in
+place the row's value is **unchanged for every existing movement** and the reversals land in the two
+new rows instead.
+
+**No figure a merchant has already seen takes a different value from this slice.** The reversal is a
+new event in the product, so the first reversal row a panel shows is also the first cancellation
+that reversed any points; nothing recomputes history, and §3d's reservation against touching
+historical balances is why.

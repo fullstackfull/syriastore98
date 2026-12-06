@@ -387,10 +387,26 @@ class OrderObserver
             return;
         }
 
-        \App\Support\Referrals\ReferralRewards::reverseFor(
-            $order,
-            $state === \App\Support\Orders\FulfilmentStateMachine::STATE_CANCELLED ? 'cancelled' : 'returned'
-        );
+        $cause = $state === \App\Support\Orders\FulfilmentStateMachine::STATE_CANCELLED
+            ? 'cancelled'
+            : 'returned';
+
+        \App\Support\Referrals\ReferralRewards::reverseFor($order, $cause);
+
+        /*
+         * `MKT-006` — AND THE SHOPPER'S REWARD POINTS GO BACK WITH THE REFERRER'S COMMISSION.
+         *
+         * The requirement is «عكس المكافآت عند الإلغاء والاسترداد» — reverse rewardS, plural: the
+         * referral commission above was one of two, and the reward points were the other. Same
+         * trigger, same cause string, same order object, so the two limbs of one requirement cannot
+         * come to disagree about which order was undone or why.
+         *
+         * NOT INSIDE THE REFERRAL CALL AND NOT BEHIND ITS RETURN VALUE: an order can carry points
+         * with no referral and a referral with no points, and the substrates are independent
+         * (`affiliate_transactions` against `reward_club_points`). It cannot throw and it cannot
+         * double-debit — see {@see \App\Support\Loyalty\RewardPointReversal}.
+         */
+        \App\Support\Loyalty\RewardPointReversal::reverseFor($order, $cause);
     }
 
     /**
@@ -486,6 +502,9 @@ class OrderObserver
         }
 
         \App\Support\Referrals\ReferralRewards::reverseFor($order, 'returned');
+
+        /* `MKT-006` — the reward points too; see the limb above for why it sits beside this call. */
+        \App\Support\Loyalty\RewardPointReversal::reverseFor($order, 'returned');
 
         return true;
     }
@@ -592,6 +611,9 @@ class OrderObserver
         }
 
         \App\Support\Referrals\ReferralRewards::reverseFor($order, 'returned');
+
+        /* `MKT-006` — the reward points too; see the limb above for why it sits beside this call. */
+        \App\Support\Loyalty\RewardPointReversal::reverseFor($order, 'returned');
 
         return true;
     }
@@ -701,6 +723,9 @@ class OrderObserver
         }
 
         \App\Support\Referrals\ReferralRewards::reverseFor($order, 'unpaid');
+
+        /* `MKT-006` — the reward points too; see the terminal-state limb for why it sits beside. */
+        \App\Support\Loyalty\RewardPointReversal::reverseFor($order, 'unpaid');
 
         return true;
     }

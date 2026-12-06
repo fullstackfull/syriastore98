@@ -86,6 +86,20 @@ final class LoyaltyLedger
     public const ADJUST = 'adjust';
 
     /**
+     * `MKT-006` — THE BALANCE WENT DOWN BECAUSE THE ORDER WAS UNDONE, NOT BECAUSE ANYTHING WAS SPENT.
+     *
+     * A fifth kind rather than a reuse of `redeem` or `adjust`, and a reporting definition rather
+     * than a tidy-up: `LoyaltyPointActivity` publishes *"Times points were spent"* off `redeem` and
+     * *"Changes with no recorded cause"* off `adjust`, so filing a reversal under either misstates a
+     * figure a merchant reads. A cancellation is not a spend and its cause IS recorded.
+     *
+     * The vocabulary was built to take this: `kind` is a plain `string(16)` with no database enum
+     * precisely so a new one is not a table rebuild, and the migration's own docblock reserves room
+     * for *"`expire`'s eventual sibling"*. It is still enforced in PHP, by {@see self::KINDS}.
+     */
+    public const REVERSE = 'reverse';
+
+    /**
      * The vocabulary `MKT-005`'s log names.
      *
      * `EXPIRE` HAS NO PRODUCER IN THIS CODEBASE, deliberately. Nothing expires points here, and
@@ -93,7 +107,7 @@ final class LoyaltyLedger
      * The kind exists so the log's vocabulary matches the requirement's words rather than the subset
      * that happens to be wired, and so an owner-approved expiry has somewhere honest to write.
      */
-    public const KINDS = [self::EARN, self::REDEEM, self::EXPIRE, self::ADJUST];
+    public const KINDS = [self::EARN, self::REDEEM, self::EXPIRE, self::ADJUST, self::REVERSE];
 
     /**
      * Movements smaller than this are not movements.

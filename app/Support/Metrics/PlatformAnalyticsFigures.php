@@ -1438,6 +1438,19 @@ final class PlatformAnalyticsFigures
                 ['label' => __('Points awarded'), 'count' => self::ltr(number_format($figures->pointsAwarded(), 2))],
                 ['label' => __('Net change in points'), 'count' => self::ltr(number_format($figures->netMovement(), 2))],
                 ['label' => __('Times points were spent'), 'count' => self::ltr(number_format($figures->spendMovements()))],
+                /*
+                 * `MKT-006` — THE SEVENTH ROW, AND IT IS HERE SO THAT THE CLASSIFICATIONS STILL ADD UP.
+                 *
+                 * `RewardPointReversal` introduced a fourth class of movement. Without these two
+                 * rows a cancelled order would raise `movements` and move `netMovement` while none
+                 * of the classified counts changed, which is the `ANA-007` shape: a figure a
+                 * merchant can see moving with nothing on the screen that says why.
+                 *
+                 * Points first, then the count, matching the award rows above: a quantity to two
+                 * places and a "times" integer beside it.
+                 */
+                ['label' => __('Points taken back when an order was undone'), 'count' => self::ltr(number_format($figures->pointsTakenBack(), 2))],
+                ['label' => __('Times points were taken back'), 'count' => self::ltr(number_format($figures->reversalMovements()))],
                 ['label' => __('Customers whose balance changed'), 'count' => self::ltr(number_format($figures->customers()))],
                 ['label' => __('Movements where an award and a redemption were combined'), 'count' => self::ltr(number_format($figures->movementsWithARedemptionClaim()))],
                 ['label' => __('Changes with no recorded cause'), 'count' => self::ltr(number_format($figures->unexplainedMovements()))],

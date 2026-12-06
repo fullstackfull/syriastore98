@@ -181,6 +181,26 @@ final class LoyaltyPointActivity
          */
         $spends = $this->logged($scope, $window)->where('kind', LoyaltyLedger::REDEEM)->count();
         $unexplained = $this->logged($scope, $window)->where('kind', LoyaltyLedger::ADJUST)->count();
+
+        /*
+         * `MKT-006` — POINTS TAKEN BACK BECAUSE AN ORDER WAS UNDONE. §17.4.
+         *
+         * A SEVENTH FIGURE RATHER THAN A SILENT ADDITION TO THE SIX, and the reason is `ANA-007`.
+         * Before `RewardPointReversal` existed every movement this log held fell into one of the
+         * three classified counts above. A reversal is a fourth class: it is not a spend and its
+         * cause IS recorded, so it belongs in neither — and leaving it in `movements` and
+         * `netMovement` alone would put a movement on a merchant panel that none of the
+         * classifications accounts for, which is the question a reader asks first.
+         *
+         * THE SUM IS NEGATED INTO A POSITIVE QUANTITY. `points_delta` is signed and a reversal is
+         * always a debit, so the raw sum is negative; a panel row labelled "points taken back"
+         * showing a minus sign beside "points awarded" showing a plus invites the two to be added.
+         * The sign is in the label, which is where a reader can see it.
+         */
+        $reversals = $this->logged($scope, $window)->where('kind', LoyaltyLedger::REVERSE)->count();
+        $pointsTakenBack = -(float) $this->logged($scope, $window)
+            ->where('kind', LoyaltyLedger::REVERSE)
+            ->sum('points_delta');
         $claimed = $this->logged($scope, $window)->where('redemption_claimed', true)->count();
 
         $observedFrom = $this->observedFrom($scope);
@@ -205,6 +225,8 @@ final class LoyaltyPointActivity
             $spends,
             $unexplained,
             $claimed,
+            $reversals,
+            round($pointsTakenBack, 2),
             $observedFrom,
             $scope,
             $window,
@@ -222,7 +244,7 @@ final class LoyaltyPointActivity
         return new LoyaltyPointFigures(
             $this->key(),
             'loyalty_point_transactions.created_at',
-            0, 0, 0.0, 0.0, 0, 0, 0,
+            0, 0, 0.0, 0.0, 0, 0, 0, 0, 0.0,
             null,
             $scope,
             $window,
