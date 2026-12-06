@@ -42,6 +42,42 @@ use Illuminate\Support\Facades\Log;
  * guarantee is the index named in the migration, which is why this is a table and not a set.
  *
  * ══════════════════════════════════════════════════════════════════════════════════════════════
+ * THE CLAIM NAMESPACE IS PLATFORM-GLOBAL, AND EVERY READER MUST BE TOLD WHOSE CLAIM IT WANTS
+ * ══════════════════════════════════════════════════════════════════════════════════════════════
+ *
+ * **READ THIS BEFORE ADDING A READER.** The unique index spans
+ * `(channel_code, channel_store_id, external_order_id)` — three strings a CHANNEL supplies — and
+ * carries **no `store_id`**. `store_id` is a recorded attribute of the claim, not part of its
+ * identity. So the namespace is platform-global while the merchant importer above it is per-tenant,
+ * and any reader keyed on the index alone answers about whichever store got there first.
+ *
+ * Found by an independent review on 2026-12-06, latent rather than attacker-driven: planting a row
+ * in a victim's namespace needs a token valid for the victim's shop, and `ChannelOrderFetcher`
+ * refuses before any claim when the body has no `orders` key. The trigger is CONFIGURATION — one
+ * merchant running two Store Syria stores off one Shopify, a cloned setup, two merchants who typed
+ * the same placeholder — and the loss is a PAID ORDER, which is not benign. Store B imported
+ * external order 5551; store A's import was then answered `already_imported` with **B's** local
+ * order id and A's order was never created and never could be. In the seen-not-finished state it
+ * was worse: A resumed B's claim and `linkTo()` stamped A's order id onto a row whose `store_id`
+ * is B, so B's screen rendered A's order number.
+ *
+ * **SO `claim()`, `isImported()`, `linkFor()`, `lockedLinkFor()` and `linkTo()` ALL TAKE AN
+ * OPTIONAL `?int $storeId`, AND A MERCHANT-PATH CALLER MUST PASS IT.** With it they answer
+ * *"a claim of MINE"*; without it they answer the operator-level question, which is the only one a
+ * Zid claim can answer (`J294` leaves no column tying a Zid shop to a tenant, so those rows carry
+ * `store_id = NULL`). `rowExists()` is the single deliberate exception and its own docblock says
+ * why. `ChannelOrderImporter::import()` compares the two readings and answers
+ * `REFUSED_CLAIMED_BY_ANOTHER_STORE`, telling the merchant to check the shop identifier, which is
+ * the actual misconfiguration.
+ *
+ * **WIDENING THE INDEX WAS THE OTHER CANDIDATE FIX AND WOULD HAVE BROKEN THE PATH THAT RUNS
+ * TODAY.** Adding `store_id` to it leaves Zid's claims carrying NULL there, and MySQL permits any
+ * number of NULLs in a unique index — measured, 5 of 5 accepted, by
+ * `tests/Support/Security/bin/verify-chan004-import-idempotence-on-mysql.php` §[2]. Zid would stop
+ * deduplicating altogether: a latent misconfiguration failure traded for a live duplicate-order
+ * one.
+ *
+ * ══════════════════════════════════════════════════════════════════════════════════════════════
  * AND THE GUARD FAILS CLOSED: "ALREADY IMPORTED" MEANS A ROW IS REALLY THERE  (2026-12-03)
  * ══════════════════════════════════════════════════════════════════════════════════════════════
  *
@@ -234,11 +270,33 @@ final class ExternalOrderImport
              * the defect from the other side and admit the duplicate this class exists to refuse.
              */
             try {
-                $this->db->table(self::TABLE)
+                $touch = $this->db->table(self::TABLE)
                     ->where('channel_code', $channelCode)
                     ->where('channel_store_id', $channelStoreId)
-                    ->where('external_order_id', $externalOrderId)
-                    ->update(['last_seen_at' => now(), 'updated_at' => now()]);
+                    ->where('external_order_id', $externalOrderId);
+
+                /*
+                 * SCOPED, AND IT WAS NOT -- A CROSS-TENANT WRITE, FOUND BY NARROWING THE CENSUS
+                 * RATHER THAN BY A REVIEW.
+                 *
+                 * `ChannelOutboundSyncTest::test_every_statement_in_the_channels_namespace_names_
+                 * the_tenant()` exempted this whole FILE for naming the channel triple. Scoped to
+                 * the four reader methods that earn the exemption, it immediately reported this
+                 * statement: store A attempting a claim on a key store B owns UPDATED B's row, so
+                 * B's "last seen" recorded A's activity. Small next to the claim collision itself,
+                 * and still a write to another tenant's row from a path whose tenant is resolved.
+                 *
+                 * Null-guarded, so the operator-level Zid claim (`store_id` NULL, `J294`) keeps
+                 * being touched exactly as before. When the row is another store's the UPDATE now
+                 * matches nothing, and the ANSWER is unaffected for the reason the comment above
+                 * gives: `rowExists()` has already established that the key is occupied, which is
+                 * what makes this a duplicate.
+                 */
+                if ($storeId !== null) {
+                    $touch->where('store_id', $storeId);
+                }
+
+                $touch->update(['last_seen_at' => now(), 'updated_at' => now()]);
             } catch (QueryException $touchFailed) {
                 Log::warning('a repeat channel order sighting was not timestamped', [
                     'channel_code' => $channelCode,
@@ -257,6 +315,15 @@ final class ExternalOrderImport
      * ITS OWN FAILURE IS ANSWERED `false`, which keeps the whole path fail-closed: a connection
      * that has gone away cannot produce `already_imported`, because the only route to that answer
      * is a row this method SAW.
+     *
+     * **DELIBERATELY TENANT-BLIND, AND THIS IS THE ONE PLACE IN THE CLASS WHERE THAT IS THE WHOLE
+     * POINT.** It narrows a `QueryException` from the INSERT by asking whether the UNIQUE INDEX is
+     * occupied, and that index spans only the three channel columns. Adding a tenant here would ask
+     * a different question — *"is MY claim on record"* — and answer `false` for a key another store
+     * holds, which is precisely the shape the catch above refuses to produce: it would log
+     * `is NOT a duplicate` and return `refused_write_failed` for an INSERT that failed because the
+     * key really is taken. The collision is told apart one level up, by
+     * `ChannelOrderImporter::import()`, which compares the scoped and the tenant-blind readings.
      */
     private function rowExists(string $channelCode, string $channelStoreId, string $externalOrderId): bool
     {
@@ -275,20 +342,38 @@ final class ExternalOrderImport
      * Has this channel's shop already had that order imported?
      *
      * THE OPERATOR-LEVEL QUESTION, keyed on the channel's own identifiers because for the one
-     * channel that imports orders today there is no tenant column to key on. Not a merchant read:
-     * see {@see importsForStore()}.
+     * channel that imports orders *at operator level* there is no tenant column to key on (`J294`:
+     * a Zid delivery arrives with nothing tying the channel store to a store of this platform).
+     * Called with no `$storeId` it keeps exactly that meaning.
+     *
+     * **`$storeId` IS NOT OPTIONAL FOR A CALLER WHOSE TENANT IS RESOLVED, AND LEAVING IT OUT WAS A
+     * DEFECT IN ALL FOUR READERS OF THIS CLASS.** See `claim()`'s header: the unique index spans
+     * only the three channel-supplied strings, so a claim row is a PLATFORM-GLOBAL resource keyed
+     * entirely on external data. A merchant-path reader that omits the tenant therefore answers
+     * about ANOTHER STORE'S claim row whenever two stores' `settings.shopify_store_url` hold the
+     * same string. Pass the resolved tenant and a foreign row is invisible, which is what lets
+     * `ChannelOrderImporter::import()` refuse instead of answering with a stranger's order id.
      */
-    public function isImported(string $channelCode, string $channelStoreId, string $externalOrderId): bool
-    {
+    public function isImported(
+        string $channelCode,
+        string $channelStoreId,
+        string $externalOrderId,
+        ?int $storeId = null
+    ): bool {
         if (! $this->available()) {
             return false;
         }
 
-        return $this->db->table(self::TABLE)
+        $query = $this->db->table(self::TABLE)
             ->where('channel_code', trim($channelCode))
             ->where('channel_store_id', trim($channelStoreId))
-            ->where('external_order_id', trim($externalOrderId))
-            ->exists();
+            ->where('external_order_id', trim($externalOrderId));
+
+        if ($storeId !== null) {
+            $query->where('store_id', $storeId);
+        }
+
+        return $query->exists();
     }
 
     /**
@@ -303,21 +388,140 @@ final class ExternalOrderImport
         string $channelStoreId,
         string $externalOrderId,
         string $localTable,
-        int $localId
+        int $localId,
+        ?int $storeId = null
     ): bool {
         if (! $this->available()) {
             return false;
         }
 
-        return $this->db->table(self::TABLE)
+        $query = $this->db->table(self::TABLE)
             ->where('channel_code', trim($channelCode))
             ->where('channel_store_id', trim($channelStoreId))
-            ->where('external_order_id', trim($externalOrderId))
-            ->update([
-                'local_table' => $localTable,
-                'local_id' => $localId,
-                'updated_at' => now(),
-            ]) > 0;
+            ->where('external_order_id', trim($externalOrderId));
+
+        /*
+         * THE WORST OF THE FOUR WITHOUT A TENANT, because this one WRITES. Keyed on the three
+         * channel strings alone it stamps a local id onto whichever row holds the key -- so store A
+         * resuming store B's claim wrote A's order number onto a claim row whose `store_id` is B,
+         * and B's own screen then rendered A's order while B's import of that order was answered
+         * `already_imported` for ever. Scoped, the UPDATE matches no row and returns false, which
+         * `ChannelOrderImporter::writeOrder()` now THROWS on rather than discarding.
+         */
+        if ($storeId !== null) {
+            $query->where('store_id', $storeId);
+        }
+
+        return $query->update([
+            'local_table' => $localTable,
+            'local_id' => $localId,
+            'updated_at' => now(),
+        ]) > 0;
+    }
+
+    /**
+     * The claim for one external order, or null — `local_table` and `local_id` say whether it became
+     * anything.
+     *
+     * **WHY A SEPARATE READER FROM {@see isImported()}, WHICH ALREADY ANSWERS "IS THERE A ROW":**
+     * because a row is NOT a finished import. The claim is taken BEFORE the local row exists — that
+     * is what stops a second importer starting on the same order — so an import that claimed and
+     * then failed to match its lines leaves a row with a NULL `local_id`. `isImported()` answers
+     * true for it, and an importer that stopped there would lock the order out for ever: one
+     * unresolvable line would mean the shopper's paid order could never be created, which is the
+     * silently-dropped-order direction `claim()`'s own header calls the worse failure. So
+     * `ChannelOrderImporter::import()` reads the LINK and resumes a claim that has none.
+     *
+     * **TWO READINGS, AND THE CALLER CHOOSES WHICH BY PASSING A TENANT OR NOT.** With `$storeId` the
+     * answer is *"is there a claim of MINE"*, and a row belonging to another store reads as absent,
+     * which is what `ChannelOrderImporter::import()` needs in order to tell a collision apart from
+     * its own unfinished claim. Without it the answer is the operator-level one, keyed on the three
+     * channel strings alone -- still needed, because that is the only question a Zid claim with a
+     * NULL tenant can answer, and because the importer uses the tenant-blind reading to DIAGNOSE a
+     * collision after the scoped one has come back null.
+     *
+     * The tenant-blind form is this file's declared rule rather than an exemption from the tenant
+     * census -- see `ChannelOutboundSyncTest`'s `$channelKeyed` map, which is now scoped to the
+     * statements that genuinely cannot name a tenant -- and {@see importsForStore()} is the
+     * merchant-facing read that always names one.
+     *
+     * @return array{local_table: ?string, local_id: ?int, store_id: ?int}|null
+     */
+    public function linkFor(
+        string $channelCode,
+        string $channelStoreId,
+        string $externalOrderId,
+        ?int $storeId = null
+    ): ?array {
+        if (! $this->available()) {
+            return null;
+        }
+
+        $query = $this->db->table(self::TABLE)
+            ->where('channel_code', trim($channelCode))
+            ->where('channel_store_id', trim($channelStoreId))
+            ->where('external_order_id', trim($externalOrderId));
+
+        if ($storeId !== null) {
+            $query->where('store_id', $storeId);
+        }
+
+        $row = $query->first(['local_table', 'local_id', 'store_id']);
+
+        return $row === null ? null : [
+            'local_table' => $row->local_table === null ? null : (string) $row->local_table,
+            'local_id' => $row->local_id === null ? null : (int) $row->local_id,
+            'store_id' => $row->store_id === null ? null : (int) $row->store_id,
+        ];
+    }
+
+    /**
+     * The same read with the claim row LOCKED, for use inside a transaction.
+     *
+     * **THE RACE {@see claim()} ALONE DOES NOT CLOSE.** The unique index stops two importers both
+     * deciding an order is NEW. It does not stop two RESUMES of the same unfinished claim: both read
+     * "claimed, not linked", both match their lines, both write an order, and the obligation is
+     * *import without duplication*. Reading the claim again under a row lock inside the writing
+     * transaction serialises them, so the second sees the first's link and returns it.
+     *
+     * On MySQL `lockForUpdate()` is `FOR UPDATE` on an indexed unique lookup. **On SQLite it
+     * compiles to nothing, and that is not a gap in the test environment**: a SQLite connection has
+     * one writer and the surrounding transaction is itself the guarantee. So the two engines reach
+     * the same outcome by different mechanisms, and the behaviour a test measures here is the real
+     * one even though the SQL is not.
+     *
+     * @return array{local_table: ?string, local_id: ?int, store_id: ?int}|null
+     */
+    public function lockedLinkFor(
+        string $channelCode,
+        string $channelStoreId,
+        string $externalOrderId,
+        ?int $storeId = null
+    ): ?array {
+        if (! $this->available()) {
+            return null;
+        }
+
+        $query = $this->db->table(self::TABLE)
+            ->where('channel_code', trim($channelCode))
+            ->where('channel_store_id', trim($channelStoreId))
+            ->where('external_order_id', trim($externalOrderId));
+
+        // Scoped, this locks only a claim of this store's -- which is the only row this caller may
+        // link. A foreign row is left unlocked and unseen, and the write then fails closed on
+        // `linkTo()` returning false rather than stamping a stranger's claim.
+        if ($storeId !== null) {
+            $query->where('store_id', $storeId);
+        }
+
+        $row = $query->lockForUpdate()
+            ->first(['local_table', 'local_id', 'store_id']);
+
+        return $row === null ? null : [
+            'local_table' => $row->local_table === null ? null : (string) $row->local_table,
+            'local_id' => $row->local_id === null ? null : (int) $row->local_id,
+            'store_id' => $row->store_id === null ? null : (int) $row->store_id,
+        ];
     }
 
     /**

@@ -47,18 +47,48 @@ use Illuminate\Support\Facades\Log;
  * WHAT IS DELIBERATELY NOT HERE, EACH FOR A STATED REASON
  * ══════════════════════════════════════════════════════════════════════════════════════════════
  *
- *   - **NO CALLER.** Nothing in the product calls {@see push()}: no route, no command, no listener.
- *     A merchant-facing "publish to channel" surface belongs to a UI phase, and a scheduled pusher
- *     changes what a third party's catalogue says on its own timetable, which is the owner's
- *     (`J292`). This is the engine Phase 04's own deliverable asks for («محركات تشغيل تجاري
- *     متكاملة مع اختبارات … وتكامل القنوات» — engines WITH TESTS, including channel integration).
- *   - **NO RETRY, NO QUEUE, NO IDEMPOTENCY KEY.** A retried write to a third party's catalogue can
- *     duplicate a product. One attempt, reported (`J291`).
- *   - **NO STOCK PUSH.** The payload carries the price and the publication state only. Pushing
- *     stock outward makes this platform's figure authoritative on a channel that is also selling,
- *     which is an oversell decision and reserved.
  *   - **NO DELETE.** Withdrawing a product from a channel is expressible as a publication state and
  *     is not a destructive provider call made from here.
+ *
+ * ══════════════════════════════════════════════════════════════════════════════════════════════
+ * THREE THINGS THIS HEADER RECORDED AS RESERVED, AND THE DECISIONS THAT SETTLED THEM (2026-12-06)
+ * ══════════════════════════════════════════════════════════════════════════════════════════════
+ *
+ * Each was correctly left open when the engine was built — none of them is engineering, all three
+ * are product decisions — and each is now decided and recorded here rather than left to make the
+ * obligation permanently half-built. `ChannelSyncRunner` is where the first two live.
+ *
+ *   **`J292` — WHO TRIGGERS A PUSH. DECIDED: THE MERCHANT, FROM THEIR OWN CHANNEL SCREEN, one
+ *   product or one channel at a time.** The objection this header raises is right and is the reason
+ *   there is still **no scheduler**: *"a scheduled pusher changes what a third party's catalogue
+ *   says on its own timetable"*, unattended, and a merchant who did not know it ran cannot explain
+ *   what happened to their Shopify prices. An explicit button is the smallest trigger that completes
+ *   §04-G's second obligation while keeping a person in the loop, and it is the merchant's own
+ *   catalogue they are publishing. `ChannelSyncRunner::syncProduct()` and `syncChannel()` are the
+ *   two entry points; nothing else calls {@see push()}.
+ *
+ *   **`J291` — THE RETRY POLICY FOR A HALF-SENT PUSH. DECIDED: NO AUTOMATIC RETRY, EVER.** The
+ *   objection is again right — *"a retried write to a third party's catalogue can duplicate a
+ *   product"* — so the mechanism is not a retry at all: ONE attempt, the outcome recorded in
+ *   `channel_sync_states` with its reason, and the merchant may press again. That makes the retry a
+ *   human act on a visible failure rather than a loop nobody is watching, and
+ *   `ChannelSyncReason::isWorthRetrying()` tells the screen whether pressing again could plausibly
+ *   change the answer, so a merchant is not invited to retry a refusal that will never move.
+ *
+ *   **STOCK IN THE PAYLOAD. DECIDED: YES, AND ONLY WHERE THE MERCHANT HAS ALREADY SAID SO.** This
+ *   header read *"NO STOCK PUSH … an oversell decision and reserved"*, and the premise is what
+ *   changed rather than the judgement: {@see decide()} already refuses unless
+ *   `ChannelDataOwnership::authorityFor()` answers `PLATFORM`, which IS the merchant declaring, per
+ *   channel, that this platform's figures are the authoritative ones. Sending the price under that
+ *   declaration and withholding the stock honours half of it, and leaves a channel selling at our
+ *   price out of its own stock figure — which is a worse oversell exposure than the one the original
+ *   reservation was protecting against. So stock goes out under the SAME declaration as price, and
+ *   under one further condition: {@see trackedStockFor()} returns null unless `products.track_stock`
+ *   is on. A store with `stock_management` off has `product_stock = 0` on every simple product with
+ *   no merchant decision behind it (`OrderController::store()` records that measurement), and
+ *   publishing those zeroes would withdraw the merchant's whole catalogue from sale on the channel.
+ *   An untracked product therefore sends a price and no stock figure, which is what the data
+ *   actually supports.
  *
  * ══════════════════════════════════════════════════════════════════════════════════════════════
  * TENANCY AND THE CREDENTIAL
@@ -267,12 +297,38 @@ final class ChannelOutboundSync
             );
         }
 
+        /*
+         * THE STOCK FIGURE, AND ONLY WHERE THE MERCHANT HAS ALREADY SAID THE PLATFORM OWNS IT.
+         *
+         * See the header's third 2026-12-06 decision. Two conditions, both already established by
+         * the time this line runs:
+         *
+         *   1. the decision above refused unless `ChannelDataOwnership::authorityFor()` answered
+         *      `PLATFORM` -- which IS the merchant declaring, for this channel, that this
+         *      platform's figures are authoritative. Sending the price under that declaration and
+         *      withholding the stock honours half of it.
+         *   2. `trackedStockFor()` answers null unless `products.track_stock` is on, because a
+         *      store with `stock_management` off carries `product_stock = 0` on every simple
+         *      product with NO merchant decision behind it, and publishing those zeroes would
+         *      withdraw the merchant's whole catalogue from sale on the channel.
+         *
+         * An untracked product therefore sends a price and no `inventory_quantity` key at all --
+         * omitted rather than sent as null, because a provider reading null as zero is the same
+         * withdrawal by another route.
+         */
+        $payload = ['id' => $externalId, 'price' => $decision['price']];
+        $stock = $this->trackedStockFor($storeId, $productId);
+
+        if ($stock !== null) {
+            $payload['inventory_quantity'] = $stock;
+        }
+
         $answer = $send(
             $shop,
             'admin/api/2023-07/products/' . $externalId . '.json',
             $token,
             'PUT',
-            ['product' => ['id' => $externalId, 'price' => $decision['price']]]
+            ['product' => $payload]
         );
 
         if ($answer === false) {
@@ -322,6 +378,36 @@ final class ChannelOutboundSync
      * `ImportMappingOwnership` exists because a mapping may name a row the caller's store does not
      * own. The predicate here is the store's, and `original_id` is the local product.
      */
+    /**
+     * This store's product's stock, or NULL when it has no figure worth publishing.
+     *
+     * NULL FOR THREE DIFFERENT REASONS AND THE CALLER TREATS THEM ALIKE, because the action is the
+     * same in all three: send no stock key. The product is not this store's (the `store_id`
+     * predicate, written by hand because `Product` is NOT in `config/tenancy.php`'s
+     * `scoped_models` — CLAUDE.md: it *"adds no predicate for ANY principal"*); the product's stock
+     * is not maintained (`track_stock` off, so the column is 0 by default with no merchant decision
+     * behind it); or the row is gone.
+     *
+     * A NEGATIVE STORED FIGURE IS SENT AS ZERO rather than as a negative number. Nothing in this
+     * platform's stock path should produce one — `ProductStockService` refuses a decrement below
+     * zero for a tracked product — but a row written before that service existed could hold one,
+     * and a negative `inventory_quantity` is a value a provider may reject outright or read as a
+     * backorder allowance. Zero is the honest reading of "there is none".
+     */
+    private function trackedStockFor(int $storeId, int $productId): ?int
+    {
+        $rows = $this->db->select(
+            'SELECT product_stock, track_stock FROM products WHERE id = ? AND store_id = ? LIMIT 1',
+            [$productId, $storeId]
+        );
+
+        if ($rows === [] || (int) $rows[0]->track_stock !== 1) {
+            return null;
+        }
+
+        return max(0, (int) $rows[0]->product_stock);
+    }
+
     private function externalIdFor(int $storeId, int $productId): ?string
     {
         if (! $this->db->getSchemaBuilder()->hasTable('shopify_conections')) {

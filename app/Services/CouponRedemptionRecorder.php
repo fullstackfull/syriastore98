@@ -7,6 +7,7 @@ use App\Models\Order;
 use App\Models\OrderCouponDetail;
 use App\Models\Store;
 use App\Models\UserCoupon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * THE ONE PLACE A COUPON REDEMPTION IS RECORDED. P4-F134 / P4-F135.
@@ -44,9 +45,28 @@ use App\Models\UserCoupon;
  * has nothing to record and this returns null without writing. That is F135 closed at the source
  * rather than at each caller.
  *
- * IDEMPOTENT PER ORDER. A retry, or a second call from a handler that later grows one, must not
- * double a cap. The order already has its own uniqueness upstream; this adds the narrow guarantee
- * that one order never counts twice against one coupon.
+ * IDEMPOTENT PER ORDER -- AND UNTIL `P04-P2-02` THAT SENTENCE WAS A READ-THEN-INSERT. It read:
+ * *"A retry, or a second call from a handler that later grows one, must not double a cap. The order
+ * already has its own uniqueness upstream; this adds the narrow guarantee that one order never
+ * counts twice against one coupon."* The guarantee was a `SELECT ... LIMIT 1` followed by two
+ * INSERTs, over two tables that carry **no unique index of any kind** -- measured on a real
+ * MariaDB by `verify-coupon-redemption-cap-on-mysql.php` section [1], not inferred from the
+ * migrations. So two concurrent calls for one order both read nothing and both wrote: the
+ * `user_coupons` row the caps count, twice, and an `order_coupon_details` row twice, whose
+ * `applied_discount_amount` is a REFUND ENTITLEMENT CAP. MEASURED, 8 concurrent calls for one
+ * order and one coupon: 8 detail rows and 8 redemptions where the sentence promised one.
+ *
+ * SQLite COULD NOT HAVE SHOWN THIS. It is a single writer, so a sequential "call it twice" test
+ * passes against the unfixed code -- the first call's row is there for the second to find.
+ *
+ * THE GUARANTEE IS NOW REAL, AND IT IS THE SAME LOCK THE CAPS USE. {@see
+ * App\Services\CouponRedemptionGuard} takes `lockForUpdate()` on the coupon row; this method
+ * takes it too, immediately before the existence check, so the check and the two inserts are one
+ * serialised window per coupon. Both callers already hold a transaction (below), which is what
+ * makes the lock outlive the statement. A unique index would be the stronger instrument and is
+ * **deliberately not added**: both tables may already hold duplicates written by the pre-fix
+ * writers this class replaced, so a `unique` migration would fail on a real deployment rather than
+ * protect it -- recorded as a residual on `P04-P2-02` with the reconciliation it would need first.
  *
  * NO TRANSACTION OF ITS OWN. Both callers are already inside one (P4-F026 wrapped them), and a
  * nested boundary here would let a `rollBack()` in a caller's catch roll back to the wrong level --
@@ -125,14 +145,48 @@ final class CouponRedemptionRecorder
             return null;
         }
 
-        // Idempotence: one order never counts twice against one coupon.
-        $already = OrderCouponDetail::query()
+        /*
+         * THE SERIALISATION POINT FOR THE IDEMPOTENCE CHECK BELOW. See the class header: without
+         * it, "one order never counts twice" was a read followed by two unprotected inserts.
+         *
+         * `DB::table()`, NOT `Coupon::query()`, AND THAT IS LOAD-BEARING RATHER THAN STYLISTIC.
+         * `Coupon` is `Cachable`: an Eloquent read can be answered from the model cache with no
+         * statement reaching the server, and a `SELECT ... FOR UPDATE` served from a cache takes
+         * NO LOCK -- silently, with no error and nothing a test could see. Under
+         * `CACHE_STORE=database` that cache is shared between the processes this lock exists to
+         * serialise. A raw builder never reaches the model layer. It is a READ, so it introduces
+         * none of the staleness CLAUDE.md records for a raw WRITE.
+         */
+        DB::table('coupons')->where('id', $coupon->id)->lockForUpdate()->value('id');
+
+        /*
+         * IDEMPOTENCE: one order never counts twice against one coupon -- and this read is
+         * **LOCKING**, which is the whole of why the sentence is now true.
+         *
+         * IT WAS `OrderCouponDetail::query()->...->first()`, AND THE LOCK ABOVE DID NOT HELP IT.
+         * Measured on MariaDB 10.11 with the lock in place and this read left plain: 8 concurrent
+         * calls for ONE order wrote **8** detail rows and 8 redemptions. InnoDB's default isolation
+         * is REPEATABLE READ, where a plain read answers from the snapshot taken at the
+         * transaction's FIRST consistent read -- `findByExactCode()` above -- so every waiter woke
+         * from the lock queue and read the table as it had been before it queued. A locking read is
+         * the exception that reads the latest committed version. See
+         * App\Services\CouponRedemptionGuard's header: a lock with a consistent read behind it is
+         * WORSE than no lock, because it turns an intermittent duplicate into a certain one.
+         *
+         * RAW, AND HYDRATED BY HAND. `OrderCouponDetail` is `Cachable`, so an Eloquent read here
+         * could be answered from the model cache -- which would both skip the lock and answer a
+         * question about a cache rather than about the table. `newFromBuilder()` returns the same
+         * model object the previous code returned, from the row the server just gave us, with no
+         * second query.
+         */
+        $already = DB::table('order_coupon_details')
             ->where('order_id', $order->id)
             ->where('coupon_id', $coupon->id)
+            ->lockForUpdate()
             ->first();
 
         if ($already !== null) {
-            return $already;
+            return (new OrderCouponDetail())->newFromBuilder((array) $already);
         }
 
         $detail = new OrderCouponDetail();

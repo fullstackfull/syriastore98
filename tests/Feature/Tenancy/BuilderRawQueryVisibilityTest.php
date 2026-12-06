@@ -186,6 +186,18 @@ class BuilderRawQueryVisibilityTest extends TestCase
         $census = $this->census();
 
         $this->assertSame(
+            /*           404 -> 405 in app/ on 2026-12-06 [`CHAN-004` / `P04-CH-01` obligation 4]: ONE
+           `DB::table('products')` statement in
+           `App\Http\Controllers\MerchantChannelController::imports()`, which lists the store's own
+           products for the dropdown a merchant answers an unmatched channel line with. It names
+           `store_id` -- so `products` moves 17 -> 18 in the per-table map below and ITS UNSCOPED
+           HALF STAYS AT 3, which is the assertion that matters. Written as a raw builder read
+           rather than through `Product` deliberately: `Product` is NOT in `config/tenancy.php`'s
+           `scoped_models`, so Eloquent would supply no predicate either and the raw form makes the
+           hand-written one visible to this census. The importer's own reads are `$this->db->...`
+           and are not `DB::` entry points, so they do not land here; they are covered by
+           `ChannelOutboundSyncTest::test_every_statement_in_the_channels_namespace_names_the_tenant`,
+           which requires the tenant column to be named in the statement's own SOURCE. */
             /* 326 -> 327 in app/ on 2026-12-02 [`PRD-005` / `GAP-184`]: ONE `DB::table()`
                statement in `App\View\Composers\BundleProductStorefrontScope::ownRowMembers()`,
                which re-resolves a `bundle_products` row with the `store_id` the vendored reader
@@ -506,7 +518,15 @@ class BuilderRawQueryVisibilityTest extends TestCase
                SUBJECT: only the `INV-002` delta moves a bucket below (one projection); all 24 of the
                marketing and pick-list statements are bound-parameter builder calls, as both notes
                state and as the unchanged invisible-site figures confirm. */
-            ['app' => 437, 'packages' => 45],
+            /* 405 -> 458 [2026-12-06, the lane-E integration]. THIS FIGURE AND
+               `RawQueryTenancyInventoryTest`'s now AGREE AGAIN, and the gap they closed is worth
+               recording: at the merge they read 405 and 437, because two branches had each updated
+               ONE of the two files and the conflict was resolved prose-first. Both were then
+               re-measured in one pass on the merged tree and both answer 458 -- which is what this
+               premise is for. The +21 is attributed per file, and the independent review of the
+               unscoped-count rise it carries, in that file's own per-directory note; it is not
+               restated here. */
+            ['app' => 458, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
@@ -686,7 +706,18 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    (`coupon_id`, `COUNT(DISTINCT orders.id)`). It cannot add a row to any result:
                    the tenant predicate is a bound `where('orders.store_id', $storeId)` on the
                    builder beside it, and the raw string names no value at all. */
-                'app builder-raw' => 87,
+                /* 87 -> 93 [2026-12-06, `P04-P2-02`]: SIX sites, measured per file by re-running
+                   this file's own `BUILDER_RAW_PATTERN` over each file at its pre-merge revision
+                   and again after. FIVE in the operator report command -- `havingRaw('COUNT(*) >
+                   1')` and `orderByRaw('COUNT(*) DESC')` twice each for the two duplicate
+                   groupings, and `havingRaw('COUNT(*) > ?', [$capLimit])` for the per-user overrun
+                   grouping -- and ONE in `CouponRedemptionGuard::userUses()`,
+                   `whereRaw('LOWER(TRIM(order_billing_details.email)) = ?', [$normalised])`.
+                   EVERY ONE IS A CONSTANT STRING; the only value any of them carries is a bound
+                   parameter, so none is a dynamic fragment and the safe set below does not move.
+                   `can widen` is unchanged at 2, which is the half of this file whose movement
+                   would be a finding. */
+                'app builder-raw' => 93,
                 /* 23 -> 24 [2026-12-06, `INV-002`]: `StockHolds::heldAcross()`'s
                    `DB::raw('SUM(quantity) as units')`, the one aggregate the reservation ledger
                    needs -- the held units per line, read in a single statement rather than one
@@ -695,7 +726,13 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    is chained onto. `app builder-raw` is UNCHANGED at 87 because `DB::raw()` inside
                    `->select()` is not one of the builder's own raw methods, which is the
                    distinction these two figures exist to keep apart. */
-                'app DB::raw' => 24,
+                /* 24 -> 28 [2026-12-06, `P04-P2-02`]: four `DB::raw()` aggregates in the operator
+                   report command's select lists -- `COUNT(*) AS row_count` three times and
+                   `SUM(user_coupons.amount) AS amount_total` once. Constants with nothing
+                   interpolated. They are counted here and NOT in `app builder-raw`, because
+                   `DB::raw()` inside `->get()`/`->select()` is not one of the builder's own raw
+                   methods -- the distinction these two figures exist to keep apart. */
+                'app DB::raw' => 28,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
             ],
@@ -749,8 +786,11 @@ class BuilderRawQueryVisibilityTest extends TestCase
            projection. DERIVED from the map, so it is its sum and must never be reconciled on its own. */
         /* 131 -> 132 [2026-12-06, `INV-002`]: the one `StockHolds::heldAcross()` aggregate.
            DERIVED from the map, so it is its sum and must never be reconciled on its own. */
+        /* 132 -> 142 [2026-12-06, `P04-P2-02`]: the six builder-raw sites and the four `DB::raw()`
+           aggregates attributed in the map above. DERIVED from that map, so it is its sum and must
+           never be reconciled on its own. */
         $this->assertSame(
-            132,
+            142,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -1311,7 +1351,11 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    result, so it is a projection by the bucket's own definition. `refusal`,
                    `conjunctive filter` and `can widen` did not move -- `can widen` being the only
                    one of the four whose movement would be a finding rather than bookkeeping. */
-                'projection' => 83,
+                /* 83 -> 89 [2026-12-06, `P04-P2-02`]: the four `DB::raw()` aggregates and the two
+                   `orderByRaw('COUNT(*) DESC')` sites, all classified. A `COUNT`/`SUM` in a select
+                   list and an ORDER BY cannot add a row to any result, which is this bucket's own
+                   definition. */
+                'projection' => 89,
                 /* 20 WAS PROPOSED AND IS WITHDRAWN with the duplicate desk: see the note
                    above. `projection`, `conjunctive filter` and `can widen` never moved, at 112,
                    84 and 2. */
@@ -1329,7 +1373,12 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    siblings records a removal, which is the half of the line-keyed hazard
                    `CLAUDE.md` §3 names as the one nobody expects -- a removal reads as a tidy-up
                    rather than as a census edit. */
-                'conjunctive filter' => 85,
+                /* 85 -> 89 [2026-12-06, `P04-P2-02`]: the three `havingRaw('COUNT(*) > …')` sites
+                   and the guard's `whereRaw('LOWER(TRIM(order_billing_details.email)) = ?')`. All
+                   four NARROW: a `HAVING` on a group count can only drop groups, and the e-mail
+                   comparison can only drop rows. `can widen` stayed at 2, which is the key whose
+                   movement would be a finding rather than bookkeeping. */
+                'conjunctive filter' => 89,
                 'can widen' => 2,
             ],
             $counts,

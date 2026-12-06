@@ -128,7 +128,28 @@
                                 :body="__('Add one above. Nothing is published to a channel until you mark it ready.')" />
                 @else
                     @foreach ($channels as $channel)
-                        <div class="ss-panel mb-3">
+                        {{--
+                        THE CARD'S OWN CLASS, AND THIS WAS `ss-panel` UNTIL 2026-12-06 -- A REAL
+                        LAYOUT DEFECT, NOT A COSMETIC ONE.
+
+                        `.ss-panel` IS THE DESIGN SYSTEM'S SLIDE-OVER DRAWER: `position: fixed`,
+                        `inset-block: 0`, `inset-inline-end: 0`, `width: min(480px, 100%)`
+                        (`public/css/store-syria-ds.css`, beside `.ss-panel-backdrop` and
+                        `.ss-panel__header`). So every one of these blocks was a full-height fixed
+                        drawer pinned to the inline-end edge, and they stacked on top of each other
+                        over the viewport instead of flowing down the page.
+
+                        MEASURED, NOT INFERRED: `grep -rn 'class="ss-panel' resources/views` returns
+                        the drawer component itself and these channel views, and NOTHING ELSE in the
+                        whole tree uses it as a plain block -- every other surface in the admin is an
+                        `x-ss.card` or `.ss-card`. A one-word name collision with a real component.
+
+                        `.ss-card` with Bootstrap's own padding utility, because `.ss-card`'s padding
+                        lives on `.ss-card__body` and this block has no header or footer to justify
+                        the full component. No new CSS: the fix must not add a rule to a shared
+                        stylesheet that three contrast harnesses measure.
+                    --}}
+                    <div class="ss-card p-3 mb-3">
                             <div class="mb-2">
                                 <span class="fw-semibold">{{ $channel['name'] }}</span>
                                 <span class="ss-muted">{{ $channel['code'] }}</span>
@@ -147,6 +168,46 @@
                                 <x-ss.status-badge tone="neutral"
                                                    :label="__('Rules set: :count', ['count' => $channel['rule_count']])" />
                             </div>
+
+                            {{--
+                                P04-CH-01 OBLIGATION 2 -- «مزامنة ثنائية محكومة», THE STATE.
+
+                                THREE FIGURES, AND THE ZEROES ARE PRINTED. A single "healthy" badge
+                                would have to choose which of "40 sent, 2 failed" and "0 sent, 42
+                                failed" to misrepresent, and a failure count that disappears when it
+                                is zero is indistinguishable from a platform that does not count
+                                failures at all.
+
+                                "Nothing sent yet" IS A SEPARATE SENTENCE and not a row of zeroes,
+                                because ChannelSyncLedger stores no state for "never attempted" --
+                                the absence of a row is that state, deliberately, and a screen that
+                                rendered it as three zeroes would be asserting a measurement nobody
+                                took.
+
+                                WHAT IS NOT HERE: the per-product detail and the send buttons. They
+                                are on the rules screen, beside the publication switch that decides
+                                whether a product is pushed at all, because a merchant fixing a
+                                refusal needs the switch and the reason on one screen.
+                            --}}
+                            @if ($syncAvailable)
+                                @php
+                                    $ssSyncTotal = array_sum($channel['sync']);
+                                @endphp
+
+                                <div class="mb-2">
+                                    @if ($ssSyncTotal === 0)
+                                        <x-ss.status-badge tone="neutral"
+                                                           :label="__('Nothing sent to this channel yet')" />
+                                    @else
+                                        <x-ss.status-badge tone="success"
+                                                           :label="__('In step: :count', ['count' => $channel['sync']['synced']])" />
+                                        <x-ss.status-badge :tone="$channel['sync']['failed'] > 0 ? 'danger' : 'neutral'"
+                                                           :label="__('Failed: :count', ['count' => $channel['sync']['failed']])" />
+                                        <x-ss.status-badge :tone="$channel['sync']['refused'] > 0 ? 'warning' : 'neutral'"
+                                                           :label="__('Held back: :count', ['count' => $channel['sync']['refused']])" />
+                                    @endif
+                                </div>
+                            @endif
 
                             <form method="POST" action="{{ route('merchant.channels.update', $channel['id']) }}"
                                   class="row g-2">
@@ -232,6 +293,20 @@
                                     </a>
                                 </div>
                             </form>
+
+                            {{--
+                                OBLIGATION 4's DOOR. Separate from the form above because it is a
+                                NAVIGATION and not a submit: putting an anchor inside a form's
+                                button row reads as a third action on the same save, and a merchant
+                                who presses it loses whatever they had typed. Its own block, below
+                                the form, which is also the reading order a screen reader gets.
+                            --}}
+                            <div class="mt-2">
+                                <a class="btn btn-secondary"
+                                   href="{{ route('merchant.channels.imports', $channel['id']) }}">
+                                    {{ __('See orders from this channel') }}
+                                </a>
+                            </div>
                         </div>
                     @endforeach
                 @endif
@@ -277,7 +352,7 @@
                                         <th scope="row">{{ $import['channel_code'] }}</th>
                                         <td>{{ $import['channel_store_id'] }}</td>
                                         <td>{{ $import['external_order_id'] }}</td>
-                                        <td>{{ $import['claimed_at'] ?? '' }}</td>
+                                        <td>{{ $import['first_seen_at'] ?? '' }}</td>
                                         <td>{{ $import['last_seen_at'] ?? '' }}</td>
                                     </tr>
                                 @endforeach

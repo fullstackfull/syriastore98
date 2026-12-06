@@ -9,6 +9,7 @@ use App\Support\Channels\ChannelOutboundSync;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\ScansPhpMethods;
 use Tests\Support\StripsSourceComments;
 use Tests\TestCase;
 
@@ -58,6 +59,7 @@ use Tests\TestCase;
 final class ChannelOutboundSyncTest extends TestCase
 {
     use RefreshDatabase;
+    use ScansPhpMethods;
     use StripsSourceComments;
 
     private const STORE_A = 31;
@@ -430,6 +432,16 @@ final class ChannelOutboundSyncTest extends TestCase
      * question those censuses exist for. A count that moves is weaker evidence than an assertion
      * that reads every statement, so this reads every statement.
      *
+     * **WHAT THIS CENSUS DOES NOT COVER, STATED HERE BECAUSE A READER WILL OTHERWISE ASSUME IT
+     * DOES.** It inspects `$this->db->...` statements only, so **not one Eloquent read or write in
+     * this namespace is covered by it** — and `ChannelOrderImporter` makes several (`Order::create`,
+     * `OrderNote::create`, `Product::withoutGlobalScopes()`, `Store::withoutGlobalScopes()`).
+     * `Product` and `Category` are in no `scoped_models` entry, so a bare `Product::whereKey()`
+     * reaches every tenant's catalogue with nothing here objecting. Those reads are held by
+     * `ChannelOrderImportTest`'s cross-store cases and by `productFor()` being the single entry
+     * point, not by this test — which is why the import path routes even its stock re-read through
+     * `productFor()` rather than repeating a scope-free `whereKey()` that looked safe upstream.
+     *
      * **THE EXCEPTION IS DECLARED, NOT DISCOVERED.** `ChannelOrderConflicts` has no tenant
      * predicate and cannot have one: `zid_orders.store_id` is ZID's own identifier and `zid_stores`
      * links it to a Delivery Syria account rather than a tenant, so there is no column to write one
@@ -442,21 +454,59 @@ final class ChannelOutboundSyncTest extends TestCase
         $declaredExceptions = ['ChannelOrderConflicts.php'];
 
         /*
-         * THE CHANNEL-KEYED FILE, with its own rule rather than an exemption.
+         * THE CHANNEL-KEYED STATEMENTS, with their own rule rather than an exemption — AND THE
+         * EXEMPTION IS NOW SCOPED TO FOUR NAMED METHODS, BECAUSE FILE-WIDE IT EXCUSED A REAL
+         * DEFECT.
          *
-         * `ExternalOrderImport`'s operator-level reads are keyed on the CHANNEL's own identifiers,
-         * because for the one channel that imports orders today no column ties a channel store to a
-         * tenant. Its merchant-scoped reader names `store_id` and is subject to the normal rule;
-         * the channel-keyed statements must name all three key columns, so a statement that names
-         * neither a tenant nor the full channel key still fails.
+         * It read `'ExternalOrderImport.php' => [...]`: every statement in the file was excused for
+         * naming the three channel columns. That is correct for the OPERATOR-level question, where
+         * `J294` leaves no column tying a Zid shop to a tenant — and it was wrong for the
+         * MERCHANT path, whose tenant IS resolved. Under it, `linkFor()`, `lockedLinkFor()`,
+         * `linkTo()` and `isImported()` predicated on three caller-supplied strings alone while the
+         * writer above them was per-tenant, so two stores sharing a `shopify_store_url` shared a
+         * claim namespace: one merchant's paid order was answered with the other's local order id
+         * and was never created. Found by an independent review, not by this census, and **an
+         * exemption wide enough to excuse the case is why eight hand greps came back clean.**
+         *
+         * So the map is now `file => method => key columns`. The four methods take an OPTIONAL
+         * `?int $storeId`; their `$this->db->table(...)` chain is keyed on the channel triple and
+         * the tenant predicate is added in a following statement, which this census cannot see from
+         * one statement — so `test_premise_the_channel_keyed_methods_can_still_narrow_by_tenant()`
+         * asserts that each of the four really does add it, in both directions. Without that second
+         * half this exemption could decay back into "no tenant ever" with nothing saying so.
          *
          * **AND THE SUBSTRING TRAP IS THE REASON THIS IS SPELLED OUT.** `channel_store_id` contains
          * `store_id`, so a census asking `str_contains($statement, 'store_id')` would have passed
          * every statement in that file for the wrong reason -- CLAUDE.md's census trap in its
          * cheapest form. The match below requires the QUOTED column name.
          */
-        $channelKeyed = [
-            'ExternalOrderImport.php' => ['channel_code', 'channel_store_id', 'external_order_id'],
+        $channelKeyedMethods = [
+            'ExternalOrderImport.php' => [
+                /*
+                 * `claim()` IS HERE FOR ITS REPEAT-SIGHTING TOUCH ONLY. Its INSERT names `store_id`
+                 * outright and passes the normal rule; the `last_seen_at` UPDATE is keyed on the
+                 * channel triple with the tenant added conditionally in a following statement, the
+                 * same split shape as the four readers, so it is held by the premise test below
+                 * rather than by this line alone.
+                 */
+                'claim' => ['channel_code', 'channel_store_id', 'external_order_id'],
+                'isImported' => ['channel_code', 'channel_store_id', 'external_order_id'],
+                'linkTo' => ['channel_code', 'channel_store_id', 'external_order_id'],
+                'linkFor' => ['channel_code', 'channel_store_id', 'external_order_id'],
+                'lockedLinkFor' => ['channel_code', 'channel_store_id', 'external_order_id'],
+
+                /*
+                 * `rowExists()` IS A FIFTH, AND ITS REASON IS DIFFERENT FROM THE OTHER FOUR'S. It
+                 * narrows a unique-violation by asking whether the INDEX is occupied, and that
+                 * index spans only the three channel columns -- so a tenant predicate here would
+                 * ask a different question and answer `false` for a key another store holds, which
+                 * would make `claim()` log "is NOT a duplicate" and refuse an INSERT that failed
+                 * because the key really is taken. It is the only method in the class that must
+                 * stay tenant-blind, and it is excluded from the premise test below for that
+                 * reason.
+                 */
+                'rowExists' => ['channel_code', 'channel_store_id', 'external_order_id'],
+            ],
         ];
 
         $files = glob(base_path('app/Support/Channels/*.php')) ?: [];
@@ -470,9 +520,28 @@ final class ChannelOutboundSyncTest extends TestCase
                 continue;
             }
 
-            $source = $this->sourceWithoutComments('app/Support/Channels/' . basename($file));
+            $relative = 'app/Support/Channels/' . basename($file);
+            $perMethod = $channelKeyedMethods[basename($file)] ?? [];
 
-            foreach (preg_split('/(?<=;)/', $source) ?: [] as $statement) {
+            /*
+             * SCANNED PER METHOD rather than over the whole file, so the exemption above can be
+             * scoped to the four methods that earn it. `ScansPhpMethods` is the shared tokenizer
+             * walk CLAUDE.md names: a second copy of a brace walk is the same hazard as a second
+             * copy of a figure, and the second copy was wrong AND passing.
+             *
+             * Comments are stripped from each BODY here rather than from the file, because this
+             * census is otherwise satisfiable by prose about the statements it measures -- which
+             * this very file's docblocks now contain, since they quote `'channel_code'` and
+             * `'store_id'` while explaining the rule.
+             */
+            foreach ($this->methodsIn($relative) as $method) {
+                $body = (string) preg_replace(
+                    ['#/\*.*?\*/#s', '#//[^\n]*#'],
+                    '',
+                    (string) $method['body']
+                );
+
+            foreach (preg_split('/(?<=;)/', $body) ?: [] as $statement) {
                 if (! preg_match('/\$this->db->(table|select|insert|update|delete)\s*\(/', $statement)) {
                     continue;
                 }
@@ -489,7 +558,7 @@ final class ChannelOutboundSyncTest extends TestCase
                     continue;
                 }
 
-                $key = $channelKeyed[basename($file)] ?? null;
+                $key = $perMethod[(string) $method['name']] ?? null;
 
                 if ($key !== null) {
                     $namesWholeKey = true;
@@ -503,7 +572,9 @@ final class ChannelOutboundSyncTest extends TestCase
                     }
                 }
 
-                $unscoped[] = basename($file) . ': ' . trim((string) preg_replace('/\s+/', ' ', $statement));
+                $unscoped[] = basename($file) . '::' . $method['name'] . '(): '
+                    . trim((string) preg_replace('/\s+/', ' ', $statement));
+            }
             }
         }
 
@@ -511,6 +582,124 @@ final class ChannelOutboundSyncTest extends TestCase
             'a statement in app/Support/Channels names no tenant. Product and Category are not in '
             . 'scoped_models, so no global scope supplies one, and null_tenant => open adds nothing '
             . 'when no tenant resolves.');
+
+        /*
+         * EVERY EXEMPTION MUST BE NECESSARY — AND THIS HALF EXISTS BECAUSE A MUTATION THAT WIDENED
+         * THE MAP SURVIVED.
+         *
+         * Adding a method to `$channelKeyedMethods` that already names `store_id` unconditionally
+         * changes no outcome, so nothing failed: the map could grow one method at a time until it
+         * was file-wide again, which is the state that excused `F1`. Asserting the map's own literal
+         * contents against itself would be circular; asserting that each exempted method REALLY
+         * NEEDS its exemption is not. A method with no tenant-free statement is either a mistake or
+         * the beginning of one.
+         */
+        $unnecessary = [];
+
+        foreach ($channelKeyedMethods as $fileName => $methods) {
+            foreach ($this->methodsIn('app/Support/Channels/' . $fileName) as $method) {
+                if (! array_key_exists((string) $method['name'], $methods)) {
+                    continue;
+                }
+
+                $body = (string) preg_replace(
+                    ['#/\*.*?\*/#s', '#//[^\n]*#'],
+                    '',
+                    (string) $method['body']
+                );
+
+                $needsIt = false;
+
+                foreach (preg_split('/(?<=;)/', $body) ?: [] as $statement) {
+                    if (! preg_match('/\$this->db->(table|select|insert|update|delete)\s*\(/', $statement)) {
+                        continue;
+                    }
+
+                    if (preg_match('/(?<![A-Za-z0-9_])store_id\b/', $statement) !== 1) {
+                        $needsIt = true;
+                    }
+                }
+
+                if (! $needsIt) {
+                    $unnecessary[] = $fileName . '::' . $method['name'] . '()';
+                }
+            }
+        }
+
+        $this->assertSame([], $unnecessary,
+            'these methods are exempted from the tenant rule and do not need to be: every one of '
+            . 'their statements already names store_id. An exemption that changes nothing is how a '
+            . 'per-method list grows back into the file-wide one that excused a cross-tenant claim '
+            . 'read (F1, 2026-12-06).');
+    }
+
+    /**
+     * THE OTHER HALF OF THE SCOPED EXEMPTION: each of the four channel-keyed methods must still be
+     * ABLE to narrow by tenant, and must do it under a null check.
+     *
+     * The census above excuses those four methods' `$this->db->table(...)` chain for being keyed on
+     * the channel triple. On its own that excuse could decay back into the defect it was narrowed
+     * after — four readers predicating on three caller-supplied strings with no tenant anywhere —
+     * and nothing would say so, because the census would keep passing. So this asserts the thing
+     * the census cannot see from one statement: a `store_id` predicate, applied when a tenant is
+     * given.
+     *
+     * **ASSERTED IN BOTH DIRECTIONS.** Each method must carry the optional parameter AND the
+     * predicate; and the control below proves the instrument can fail, by asking the same two
+     * questions of a method that has neither.
+     */
+    public function test_premise_the_channel_keyed_methods_can_still_narrow_by_tenant(): void
+    {
+        $bodies = [];
+
+        foreach ($this->methodsIn('app/Support/Channels/ExternalOrderImport.php') as $method) {
+            $bodies[(string) $method['name']] = (string) $method['body'];
+        }
+
+        $signatures = $this->sourceWithoutComments('app/Support/Channels/ExternalOrderImport.php');
+
+        /*
+         * `rowExists()` IS DELIBERATELY ABSENT FROM THIS LIST and the census's own comment says why:
+         * it is the only method in the class that must stay tenant-blind, because it narrows a
+         * unique violation by asking whether the INDEX -- which spans the three channel columns
+         * alone -- is occupied.
+         */
+        foreach (['claim', 'isImported', 'linkTo', 'linkFor', 'lockedLinkFor'] as $name) {
+            $this->assertArrayHasKey($name, $bodies,
+                "the census exempts {$name}() and the method is not there: the exemption is vacuous");
+
+            $this->assertMatchesRegularExpression(
+                '/function\s+' . $name . '\s*\([^)]*\?int\s+\$storeId\s*=\s*null/s',
+                $signatures,
+                "{$name}() must take an optional ?int \$storeId, or a merchant-path caller cannot "
+                . 'narrow the claim namespace and two stores sharing a shopify_store_url share a '
+                . 'claim row'
+            );
+
+            $this->assertStringContainsString("'store_id', \$storeId", $bodies[$name],
+                "{$name}() is exempted from the tenant census for naming the channel triple, so it "
+                . 'must apply a store_id predicate when a tenant IS given');
+
+            $this->assertStringContainsString('if ($storeId !== null)', $bodies[$name],
+                "{$name}()'s tenant predicate must be guarded by the null check, so the "
+                . 'operator-level Zid reading (store_id NULL, J294) keeps working');
+        }
+
+        /*
+         * THE CONTROL. `importsForStore()` is the merchant-scoped reader held to the NORMAL rule:
+         * it names the tenant unconditionally and takes no optional parameter. Both assertions above
+         * must therefore fail for it, which is how this test shows it is measuring something.
+         */
+        $this->assertArrayHasKey('importsForStore', $bodies);
+        $this->assertDoesNotMatchRegularExpression(
+            '/function\s+importsForStore\s*\([^)]*\?int\s+\$storeId\s*=\s*null/s',
+            $signatures,
+            'importsForStore() takes a REQUIRED tenant; if it ever takes an optional one the control '
+            . 'above stops being one'
+        );
+        $this->assertStringNotContainsString('if ($storeId !== null)', $bodies['importsForStore'],
+            'the control method must not carry the conditional shape, or it cannot show the '
+            . 'assertion can fail');
     }
 
     /** The declared exception really is the only unscoped file, measured rather than assumed. */

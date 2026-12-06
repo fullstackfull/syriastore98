@@ -79,13 +79,21 @@ class Coupon extends Model
      * owner -- the finding names that as the way to get this fix wrong, and
      * `test_the_merchant_can_still_list_and_read_a_deactivated_coupon` pins it.
      *
-     * `$activeOnly` EXISTS FOR EXACTLY ONE CALLER, and it is not a convenience.
+     * `$activeOnly` EXISTS FOR TWO CALLERS AND NO MORE, and it is not a convenience.
      * `CouponRedemptionRecorder` resolves the row AFTER the server has already granted a discount,
      * so that the redemption is recorded against the coupon that was validated. If a merchant
      * deactivates a coupon between acceptance and the order write, refusing the lookup there would
      * drop the redemption -- every coupon cap is a count on `user_coupons`, so a missing row is a
      * limit that cannot fire, which is P4-F134's harm re-opened. The recorder therefore opts out
-     * explicitly and says so at its call site. No other caller may.
+     * explicitly and says so at its call site.
+     *
+     * **THE SECOND CALLER IS {@see \App\Services\CouponRedemptionGuard::claim()}, AND IT MUST
+     * STAY THE SECOND CALLER** (F3, independent review, 2026-12-06). The guard caps the row the
+     * recorder will record, so the two have to resolve the SAME row: if someone later "restores the
+     * invariant" by passing `true` in the guard, a coupon deactivated between preview and write
+     * resolves to NULL there, `claim()` answers `NO_COUPON`, **neither call site branches on
+     * `NO_COUPON`** -- and so no cap check runs at all while the recorder still writes the
+     * redemption. A silent cap bypass, arrived at by tightening. No third caller may opt out.
      *
      * STATUS IS COMPARED AS AN INTEGER 1, matching the column and its default. A NULL status (no
      * writer produces one, but the column is reachable by import) is therefore NOT active, which

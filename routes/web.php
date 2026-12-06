@@ -2826,6 +2826,60 @@ Route::get(
         ->name('merchant.channels.rules.save');
 
     /*
+     * `P04-CH-01` OBLIGATION 2 — «مزامنة ثنائية محكومة». THE OUTBOUND TRIGGER.
+     *
+     * `ChannelOutboundSync::push()` had NO CALLER AT ALL until these two declarations: no route, no
+     * command, no listener. Its own header reserved the question as `J292` — *"who triggers a push"*
+     * — and the answer taken here is THE MERCHANT, from their own channel screen, with no scheduler
+     * and no queue job, because an unattended job that rewrites a third party's catalogue on its own
+     * timetable is a change a merchant cannot explain afterwards. The decision and `J291`'s (one
+     * attempt, never an automatic retry) are recorded in full on `ChannelSyncRunner`.
+     *
+     * **BOTH ARE `POST`.** A push writes into a third party's catalogue, so a GET would be a
+     * state-changing GET — reachable by a prefetch, a crawler and an `<img src>`, which is how a
+     * merchant's Shopify prices would get republished by somebody else's page. `StateChangingGetInventoryTest`
+     * exists for exactly this class of mistake.
+     *
+     * NO PERMISSION MIDDLEWARE, for the reason the group above gives: the gate is
+     * `MerchantChannelAccess` called by the handler, so the clause stays reachable by an HTTP test.
+     * The handlers additionally apply owner decision F206's catalogue-write clause, because a push
+     * writes the merchant's price into a channel under the merchant's own credential.
+     */
+    Route::post('merchant-sales-channels/{channel}/sync-product', [\App\Http\Controllers\MerchantChannelController::class, 'syncProduct'])
+        ->name('merchant.channels.sync.product');
+
+    Route::post('merchant-sales-channels/{channel}/sync', [\App\Http\Controllers\MerchantChannelController::class, 'syncChannel'])
+        ->name('merchant.channels.sync');
+
+    /*
+     * `CHAN-004` / §04-G OBLIGATION 4 -- EXTERNAL ORDER IMPORT.
+     *
+     * The GET is READ-ONLY and is the screen: which external orders were seen, what each became,
+     * and which lines an import could not match. The two POSTs are the only state-changing doors,
+     * for the same reason the sync pair above is POST -- bringing orders in CREATES ORDERS AND
+     * DECREMENTS STOCK, so as a GET it would be reachable by a prefetch, a crawler or an `<img
+     * src>`, and the consequence here is commercial records rather than a republished price.
+     *
+     * NO PERMISSION MIDDLEWARE, as in the group above: the gate is `MerchantChannelAccess` called
+     * by the handler, so the clause stays reachable by an HTTP test rather than being answered by
+     * an `abort()`ing middleware the handler never sees behind. The two POSTs additionally apply
+     * owner decision F206's catalogue-write clause; the GET does not, because F206 preserves the
+     * operator's READ of a merchant's catalogue in the same sentence that forbids the write, and
+     * diagnosing a stuck import is that case.
+     *
+     * The route NAME's first dot-segment is `merchant`, which `ContextualHelp` already carries, so
+     * `ContextualHelpPanelCoverageTest` needs no new help surface for these three.
+     */
+    Route::get('merchant-sales-channels/{channel}/imports', [\App\Http\Controllers\MerchantChannelController::class, 'imports'])
+        ->name('merchant.channels.imports');
+
+    Route::post('merchant-sales-channels/{channel}/imports', [\App\Http\Controllers\MerchantChannelController::class, 'fetchOrders'])
+        ->name('merchant.channels.imports.fetch');
+
+    Route::post('merchant-sales-channels/{channel}/imports/resolve', [\App\Http\Controllers\MerchantChannelController::class, 'resolveImportLine'])
+        ->name('merchant.channels.imports.resolve');
+
+    /*
      * P2-03-6. The product quick-preview fragment, read-only.
      *
      * Unlike the order preview, this needs NO entry in OrderDocumentAccessGuard -- that guard is

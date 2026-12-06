@@ -156,6 +156,97 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            The `users` table is not in `config/tenancy.php`'s `scoped_models` either, so there is
            no scope to be consistent with -- and `stores` is keyed on `created_by`, a user id, not
            on a `store_id` of its own. */
+        /* ---- `P04-P2-02` (2026-12-06): THE COUPON REDEMPTION CAPS. Seven statements across
+           `CouponRedemptionGuard` and `CouponRedemptionRecorder`, and ONE argument covers all
+           seven, so it is written once here and each entry below says only which statement it is.
+
+           **THE REASON IS NOT "THE CALLER CHECKS", WHICH IS WHY NO CALLER RATCHET IS ADDED.** This
+           assertion's own message asks for one when a store-less statement rests on an upstream
+           check, and it is right to -- an unratcheted caller is the whole shape of the risk. It
+           does not apply here, because the tenant predicate is written in these two classes
+           THEMSELVES, one statement above the ones declared below:
+
+               Coupon::findByExactCode($code, fn ($query) => $query->where('store_id', $store->id))
+
+           appears in `CouponRedemptionGuard::claim()` and again in
+           `CouponRedemptionRecorder::record()`, and every statement below is keyed on the
+           `$coupon->id` (or the `$order->id`) that resolution produced. So a caller cannot widen
+           these reads by failing to check anything: it can only hand in a `Store`, and the store it
+           hands in is the only store any of these statements can reach. A ratchet over the callers
+           would be asserting something the callers do not decide. What IS worth knowing about the
+           callers was established by an independent review at the 2026-12-06 integration and is
+           recorded on `GAP-1416`: all twelve take `$store` from `getStore($slug)` or, at the seven
+           gateway returns, from the SERVER-STORED checkout state, never from request input.
+
+           **AND TWO OF THE THREE TABLES HAVE NO `store_id` COLUMN AT ALL** -- `user_coupons` and
+           `order_coupon_details`, read in their migrations and confirmed from the live migrated
+           schema by `RawQueryTenancyInventoryTest`'s `$notDiscriminated` limb. There is no
+           predicate to write on either, so "scope it" is not one of this message's two options for
+           five of the seven; parent confinement is the only form available.
+
+           **WHY `DB::table()` AND NOT ELOQUENT, SINCE IT IS WHAT PUTS THEM IN THIS CENSUS.**
+           `Coupon`, `UserCoupon` and `OrderCouponDetail` are all `Cachable`. An Eloquent
+           `SELECT ... FOR UPDATE` that is answered from the model cache **takes no lock at all**,
+           silently, with no error and no sign in any test -- and under `CACHE_STORE=database` that
+           cache is shared between the very processes this guard exists to serialise. A raw builder
+           never reaches the model layer, so the statement is always issued. CLAUDE.md records the
+           opposite direction of the same fact (a raw WRITE leaves Eloquent reads stale); a raw
+           READ introduces no staleness, being the freshest answer there is.
+
+           **THE COUNTS ARE LOCKING READS AND THAT IS LOAD-BEARING, NOT DEFENSIVE.** Under InnoDB's
+           REPEATABLE READ a plain count answers the snapshot pinned at the transaction's FIRST
+           consistent read -- `findByExactCode()` above -- so a lock followed by plain counts wrote
+           EIGHT redemptions of a coupon capped at 1 on a real MariaDB, MORE than the unguarded code
+           wrote in the same run. The lock has to be on the counts the decision rests on. Both
+           broken shapes are kept as permanent controls in
+           `verify-coupon-redemption-cap-on-mysql.php`. */
+        "DB::table('coupons') ->where('id', \$coupon->id) ->lockForUpdate() ->first(['id', 'coupon_limit', 'coupon_limit_user'])" =>
+            'CouponRedemptionGuard::claim()\'s serialisation point: it locks the coupon row and '
+            . 'takes BOTH limits off the locked row rather than off the Cachable model, so a '
+            . 'merchant who has just lowered a cap is not decided against the old number. The row '
+            . 'was resolved one statement earlier WITH a store_id predicate; keyed on its primary '
+            . 'key, which is globally unique, so it bounds the row on its own.',
+
+        "DB::table('coupons')->where('id', \$coupon->id)->lockForUpdate()->value('id')" =>
+            'CouponRedemptionRecorder::record()\'s lock on the same coupon row, so the recorder '
+            . 'and the guard serialise on one row rather than on two. Same resolution, same '
+            . 'primary key. It reads nothing but the id it already holds -- its only purpose is '
+            . 'the lock -- so there is nothing it could disclose.',
+
+        "\$query = DB::table('user_coupons')->where('coupon_id', \$couponId)->lockForUpdate();" =>
+            'totalUses(): the TOTAL cap count. `user_coupons` has no store_id column, and the '
+            . 'coupon id it is keyed on was resolved with a store_id predicate. A locking read '
+            . 'because a plain one would answer a pre-queue snapshot; it also takes the gap lock '
+            . 'that refuses the phantom INSERT, which is a second independent reason.',
+
+        "DB::table('user_coupons') ->where('coupon_id', \$couponId) ->where('user_id', \$customerId) ->lockForUpdate()" =>
+            'userUses(): the per-user cap count by the server-derived user_coupons.user_id. Same '
+            . 'table with no store_id column, same confined coupon id, and the principal id comes '
+            . 'from the authenticated Customer, never from request input.',
+
+        "DB::table('user_coupons')->where('coupon_id', \$couponId)->lockForUpdate()->count();" =>
+            'userUses(): the lock for the e-mail limb, taken on user_coupons over coupon_id and '
+            . 'NOT on the join. Narrowed deliberately -- a locking read over the unindexed '
+            . 'order_billing_details locks every row it EXAMINES, i.e. every tenant\'s, measured '
+            . 'at 20,000 rows a table; the phantom this limb must refuse is a rival user_coupons '
+            . 'row, and a rival billing row cannot exist without one.',
+
+        "DB::table('user_coupons') ->join('order_billing_details', 'order_billing_details.order_id', '=', 'user_coupons.order_id')" =>
+            'userUses(): the legacy billing-e-mail attribution, read PLAIN beside the lock above. '
+            . 'Anchored on the confined coupon id, so in well-formed data every row is a '
+            . 'redemption of this store\'s coupon. The one case where the join key could '
+            . 'degenerate across tenants -- a user_coupons row carrying the default order_id = 0, '
+            . 'which matches every tenant\'s orphaned billing rows -- was found by the '
+            . 'independent review (F-1 on `GAP-1416`) and is now excluded by order_id > 0, with '
+            . 'the count made DISTINCT over user_coupons.id so a duplicate billing row cannot '
+            . 'multiply one redemption into a refusal.',
+
+        "\$already = DB::table('order_coupon_details') ->where('order_id', \$order->id) ->where('coupon_id', \$coupon->id)" =>
+            'CouponRedemptionRecorder: has this order already been recorded against this coupon. '
+            . '`order_coupon_details` has no store_id column either; the pair it is keyed on is '
+            . 'the order the caller is writing and the coupon resolved with a store_id predicate. '
+            . 'It can only produce an existing row for THAT pair or null.',
+
         "DB::table('stores')->where('created_by', \$user->id)" =>
             'The store-ownership half of the user-deletion guard. It must see EVERY store this '
             . 'user owns, because a store it fails to see is a store the delete destroys. The '
@@ -998,6 +1089,22 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
          * test_the_stage_is_filed_under_the_store_it_is_given_and_is_invisible_to_another` drives
          * the refusal rather than reading it.
          */
+        /* 202 -> 209 ON 2026-12-06 AT THE LANE-E INTEGRATION [`P04-P2-02`], AND THE BRANCH THAT
+         * CAUSED IT DECLARED NOTHING HERE -- the third census in one merge to be left red by the
+         * same slice, after `RawQueryTenancyInventoryTest` and `BuilderRawQueryVisibilityTest`.
+         * `tests/Feature/Tenancy` is in no lane's per-slice test set, which is the whole reason.
+         *
+         * SEVEN statements, FIVE in `CouponRedemptionGuard` and TWO in `CouponRedemptionRecorder`,
+         * **and ALL SEVEN ARE STORE-LESS**, so `$scoped` is UNCHANGED at 130 and `$storeLess`
+         * moves 72 -> 79. That split is the honest reading: a cap guard that reached the coupon
+         * tables WITH a predicate would have moved the other figure, and this total would have
+         * risen either way. Every one is declared by name in `STORE_LESS_BY_DESIGN` above, under a
+         * single argument written once -- two of the three tables have NO `store_id` column, and
+         * the tenant predicate is written in these two classes themselves one statement above the
+         * seven, not by a caller, which is why that block says explicitly that no caller ratchet
+         * is added and why. 130 + 79 = 209, so the split accounts for the whole total and no
+         * statement fell between the buckets.
+         */
         $this->assertSame(
                         /* 113 -> 120 on 2026-12-01 [OPS-001 / `GAP-368`, `wk/saas6`]: SEVEN more raw
              * statements, and **ONLY SIX OF THEM ARE MINE** -- which is the half worth reading,
@@ -1234,7 +1341,7 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                counted in the scoped half for that reason alone.
                `StockHoldLedgerTest::test_another_stores_product_cannot_be_held` drives the
                refusal rather than reading it. */
-            202,
+            209,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -1322,6 +1429,9 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                            and the total's own note says which four predicate on `store_id` and
                            which one merely selects it, because this figure cannot distinguish
                            them and the honest reading of the +5 is 4 + 1. */
+                        /* UNCHANGED at 130 on 2026-12-06 across the lane-E integration's +7, and
+                           the fact that it did not move is the figure to read. See the total's own
+                           note above. */
                         $this->assertSame(130, $scoped, 'statements naming store_id');
         /* 64 -> 70 ON 2026-12-05 [`SUPPORT-001`, lane B, measured at the lane B/G integration]:
            ALL SIX of that lane's new statements land here and `$scoped` did NOT move, which is
@@ -1336,7 +1446,13 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            which moved by five in the same pass: a reservation ledger that reached the holds table
            with no tenant predicate would have moved THIS figure by seven, and the total alone
            would have risen either way. 130 + 72 = 202. */
-        $this->assertCount(72, $storeLess, 'statements naming store_id nowhere');
+        /* 72 -> 79 ON 2026-12-06 [`P04-P2-02`]: all seven of the lane-E integration's new
+           statements land here and `$scoped` did NOT move. Five of the seven are on tables with no
+           `store_id` COLUMN, so for those "scope it" is not one of this census's two options at
+           all; the confinement is the coupon row the statements are keyed on, resolved with an
+           explicit `store_id` predicate one statement above them in the same two classes. Declared
+           as a block above with that argument written once. 130 + 79 = 209. */
+        $this->assertCount(79, $storeLess, 'statements naming store_id nowhere');
     }
 
     public function test_every_store_less_service_statement_is_declared_with_its_reason(): void

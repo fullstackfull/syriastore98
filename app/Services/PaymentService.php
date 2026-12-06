@@ -2762,6 +2762,33 @@ private function processPaymera00000($request, $slug)
                 }
             }
         }
+        /*
+         * `P04-P2-02`, SECOND SLICE -- **OBSERVE, BECAUSE THIS HANDLER'S RULE IS "REFUSE THE DISCOUNT, NOT
+         * THE ORDER", AND AN EXISTING TEST SAYS SO.**
+         *
+         * This site was classified PRE-capture and given a refusal, which was right about safety and wrong
+         * about the action. `WebCheckoutCouponRedemptionTest::
+         * test_a_one_per_shopper_coupon_cannot_be_used_twice_through_the_web_checkout` states the rule in
+         * its own premise: the second checkout *"wrote an order too -- this case is about the DISCOUNT being
+         * refused, not the order"*, with `orders.coupon_price` 0. A refusal here turned that into no order
+         * at all and the test went red, which is the kinder rule being broken by a stricter guard -- the
+         * exact hazard `CouponRedemptionGuard`'s own header warns about in the other direction.
+         *
+         * So the verdict is RECORDED and not acted on, which still buys the three things the comparison
+         * above does not do: the TOTAL cap (compared nowhere on this path), a signed-in shopper's cap (the
+         * wrapper above is guest-only), and a normalised e-mail. The discount itself is dropped downstream,
+         * where it already was.
+         */
+        if (!empty($store) && $request->coupon_code != null) {
+            app(\App\Services\CouponRedemptionGuard::class)->observe(
+                $store,
+                is_scalar($request->coupon_code) ? trim((string) $request->coupon_code) : null,
+                auth('customers')->id(),
+                is_array($request->billing_info) ? ($request->billing_info['email'] ?? null) : null,
+                null,
+                'PaymentService::getProductStatus'
+            );
+        }
         if (!auth('customers')->user()) {
             $rules = [
                 'billing_info' => 'required',

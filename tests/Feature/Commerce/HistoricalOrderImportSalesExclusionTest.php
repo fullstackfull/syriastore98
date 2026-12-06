@@ -377,7 +377,13 @@ final class HistoricalOrderImportSalesExclusionTest extends SecurityTestCase
            rather than in text: it said "if a historical-import value was added, DATA-007 is now
            live", which was a true statement about a tree in which `import` did not yet exist.
            Both halves are now live at once and the list says so. */
-        $this->assertSame(['pos', 'manual', 'phone', 'chat', 'storefront', 'import'], Order::SOURCES,
+        /* AND THE SEVENTH, `channel`, ARRIVED 2026-12-06 (`CHAN-004`) -- AND THIS PAIR DID ITS JOB
+           AGAIN: a sales-channel order is a LIVE sale, so it went into `SALE_SOURCES` and
+           `NON_SALE_SOURCES` is unchanged below. The near-miss worth recording is that `channel`
+           and `import` read as neighbours and the money rule treats them as opposites: putting a
+           channel order in `NON_SALE_SOURCES` would have deleted real trade from every sales
+           figure, and the deletion would grow as the channel sold more. */
+        $this->assertSame(['pos', 'manual', 'phone', 'chat', 'storefront', 'channel', 'import'], Order::SOURCES,
             'the order_source vocabulary has changed. A new member must be classified into exactly '
             . 'one of SALE_SOURCES and NON_SALE_SOURCES by the assertion below -- which is the '
             . 'point of this pair, since the money rule reads only the second set.');

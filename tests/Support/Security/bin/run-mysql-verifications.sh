@@ -1787,6 +1787,45 @@ run_one verify-return-window-boundary-on-mysql \
   "RETWIN_MYSQL_DATABASE=retwin_verify" "RETWIN_MYSQL_USERNAME=${USER_NAME}" \
   "RETWIN_MYSQL_PASSWORD=${PASS}"
 
+# CHAN-004. Two claims the SQLite suite is structurally unable to decide: that MySQL allows many
+# NULLs in a unique index (the migration header's whole reason for `external_line_ref` being
+# NOT NULL), and that the external-order import's idempotence is the INDEX plus a `FOR UPDATE`
+# re-check rather than luck -- `FOR UPDATE` is a no-op on SQLite, so no `:memory:` test can reach
+# the losing branch. It spawns eight real processes with a readiness handshake and carries its own
+# positive control: the same race against a twin table with NO unique index, which must produce
+# many winners or section [7] proves nothing. Its first run found a live reporting defect: the
+# safety property held (one order, stock once) while all eight children reported `imported`, so two
+# concurrent fetches told the merchant two orders had been imported when one had.
+#
+# It leaves its own database name unset so each run gets a fresh `chan004_verify_<random>`: two of
+# these processes are the parent and its children, and a fixed name would make two concurrent
+# ROSTER runs share one schema.
+run_one verify-chan004-import-idempotence-on-mysql \
+  "CHAN004_MYSQL_SOCKET=${SOCK}" "CHAN004_MYSQL_HOST=${HOST}" "CHAN004_MYSQL_PORT=${PORT}" \
+  "CHAN004_MYSQL_USERNAME=${USER_NAME}" "CHAN004_MYSQL_PASSWORD=${PASS}"
+
+# ---------------------------------------------------------------------------------------------
+# `P04-P2-02` -- THE COUPON CAP IS A READ-THEN-INSERT, and the engine is the only instrument.
+#
+# `coupons.coupon_limit` is compared with a COUNT on `user_coupons` by `apply_coupon()`; the row
+# that makes the count true is INSERTed later by `CouponRedemptionRecorder`. Neither
+# `user_coupons` nor `order_coupon_details` carries a unique index, so nothing but a lock can
+# decide it -- and SQLite is a single writer where `lockForUpdate()` compiles to nothing, so the
+# suite cannot see it in either direction.
+#
+# It spawns children, so its database name is left unset and each run gets a fresh
+# `couponcap_verify_<random>`; a fixed name would make two concurrent roster runs share a schema.
+#
+# THREE ARMS PER RACE, and the middle one is the reason this is on the roster rather than being a
+# one-off measurement: unguarded (overspends), LOCK WITH PLAIN READS (overspends too, because a
+# consistent read under REPEATABLE READ answers the pre-lock snapshot), and the real guard. The
+# middle arm is what stops somebody removing `lockForUpdate()` from a COUNT as redundant beside an
+# explicit row lock.
+# ---------------------------------------------------------------------------------------------
+run_one verify-coupon-redemption-cap-on-mysql \
+  "COUPONCAP_MYSQL_SOCKET=${SOCK}" "COUPONCAP_MYSQL_HOST=${HOST}" "COUPONCAP_MYSQL_PORT=${PORT}" \
+  "COUPONCAP_MYSQL_USERNAME=${USER_NAME}" "COUPONCAP_MYSQL_PASSWORD=${PASS}"
+
 
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"

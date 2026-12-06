@@ -35,8 +35,9 @@ use Tests\TestCase;
  * Every figure in it has moved; the measured ones are in the sentence below, and the integer
  * assertions in `test_the_totals_this_file_states_are_the_measured_ones` are the oracle for each.
  *
- * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,417 Blade
- * files of which 503 hold a raw print at all. (1,414 until the 2026-12-06 integration; the
+ * **2,005 of the 2,382 raw-print sites are safe by shape. 377 are named here**, out of 1,425 Blade
+ * files of which 505 hold a raw print at all. (1,414 and then 1,417 during the 2026-12-06
+ * integration, which took four merges to settle; the
  * integrator note beside the `bladeFiles` assertion records why a branch's own total is not the
  * merged one, and the other four figures did NOT move -- measured, not inferred.) That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
@@ -1265,15 +1266,46 @@ final class UnescapedOutputCensusTest extends TestCase
            THE RULE FOR THE NEXT MERGE: re-derive every literal in this file by running it. Do not
            add a branch's delta to another branch's total -- three lanes reported three different
            values for one census today, every one measured against a different tree. */
-        $this->assertSame(1417, count(Census::bladeFiles($this->root())),
+        /* 1411 -> 1412 on 2026-12-06 [`CHAN-004`]: `resources/views/channels/imports.blade.php`,
+           obligation 4's merchant screen. It prints a channel's own strings -- a SKU, a product
+           title, an order reference, a shop name -- which are THIRD-PARTY text, and every one of
+           them goes through Blade `{{ }}`. So `sites`, `unsafe` and `safe by shape` do NOT move
+           and the inventory below needs no entry: the file adds no raw print at all. */
+        /* 1,417 -> 1,425 ON 2026-12-06, AND +8 WHERE I EXPECTED +1 -- THE MISS IS THE LESSON.
+           The channels lane's note above accounts for ONE new view. The other SEVEN came in with the
+           marketing lane, whose merge I verified by running `tests/Feature/Tenancy` and
+           `tests/Unit/Governance` -- neither of which looks at a repo-wide Blade file count -- so
+           seven views landed uncounted and this figure was wrong on the integration head until the
+           NEXT merge happened to run this file. That is exactly the broadcast another lane made an
+           hour earlier after finding the same census red by three of its own views: ADDING A VIEW IS
+           CHEAP AND THIS CENSUS TAKES TWO SECONDS. It is now in my per-merge set, not just the
+           tenancy and governance gates. Measured, not summed: 1,425 is what
+           `Census::bladeFiles()` reports on this tree, and the other five figures were re-measured
+           in the same run rather than assumed to have held. */
+        $this->assertSame(1425, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
-        $this->assertSame(503, count(Census::scannableFiles($this->root())),
+        /* 503 -> 505 ON 2026-12-06 AT INTEGRATION, AND THIS ONE IS NOT ARITHMETIC. Two of the eight
+           new views DO hold a raw print, which is the question this census exists for, so both were
+           READ rather than inferred from the completeness limb being green:
+           `resources/views/emails/marketing-campaign.blade.php:32` and
+           `resources/views/marketing/campaigns/show.blade.php:53` each print
+           `{!! nl2br(e($body)) !!}`. That is SAFE BY SHAPE and safe for the right reason: `e()`
+           escapes the merchant's campaign text FIRST and `nl2br` then adds only `<br />` to an
+           already-escaped string. The order is the whole of it -- `e(nl2br($body))` would escape the
+           tags it had just inserted and print them, and `nl2br($body)` alone would be the defect
+           this file was written to find. So `unsafe` does NOT move, the inventory needs no entry,
+           and the completeness limb's green is corroboration rather than evidence. */
+        $this->assertSame(505, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
-        $this->assertSame(2380, count($sites),
+        /* 2,380 -> 2,382 ON 2026-12-06 AT INTEGRATION: exactly the two `{!! nl2br(e($body)) !!}`
+           sites named beside `scannableFiles` above. Both are safe BY SHAPE, so `unsafe` stays at
+           377 and safe-by-shape rises with them. */
+        $this->assertSame(2382, count($sites),
             'the number of raw-print sites changed. Update the docblock figure and read the new ones');
         $this->assertSame(377, count($unsafe),
             'the number of sites needing a disposition changed. Update the docblock figure');
-        $this->assertSame(2003, count($sites) - count($unsafe), 'safe-by-shape vs named');
+        // 2,003 -> 2,005: the two new sites, both safe by shape. `unsafe` is unmoved at 377.
+        $this->assertSame(2005, count($sites) - count($unsafe), 'safe-by-shape vs named');
 
         /*
          * And the one safe shape whose figure is quoted: `Form::`/`Html::`. It carries four fifths

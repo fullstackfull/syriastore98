@@ -4256,6 +4256,26 @@ public function handlePaymeraTrigger00($orderId)
                 }
             }
         }
+        /*
+         * `P04-P2-02`, SECOND SLICE. THE COMPARISON ABOVE IS GUEST-ONLY AND PER-USER-ONLY, AND BY
+         * THE TIME IT RUNS THE SHOPPER HAS ALREADY PAID -- so the correct addition here is a
+         * reading, not a refusal. {@see \App\Services\CouponRedemptionGuard::observe()} carries
+         * the whole reason, the three things this reports that the comparison above does not,
+         * and why refusing post-capture is the worst available outcome rather than the safe one.
+         *
+         * IT IS OUTSIDE THE `auth('customers')` WRAPPER ON PURPOSE: a signed-in shopper's cap is
+         * compared nowhere on this path today.
+         */
+        if (!empty($store) && $request->coupon_code != null) {
+            app(\App\Services\CouponRedemptionGuard::class)->observe(
+                $store,
+                is_scalar($request->coupon_code) ? trim((string) $request->coupon_code) : null,
+                auth('customers')->id(),
+                is_array($request->billing_info) ? ($request->billing_info['email'] ?? null) : null,
+                null,
+                'PaymentController::getProductStatus'
+            );
+        }
         if (!auth('customers')->user()) {
             $rules = [
                 'billing_info' => 'required',
@@ -5960,6 +5980,31 @@ $result = app(\App\Services\StoreNotificationService::class)
                     }
                 }
             }
+        }
+        /*
+         * `P04-P2-02`, SECOND SLICE -- **OBSERVE, AND FOR THE SAME REASON AS THE WEB CHECKOUT.**
+         *
+         * This site was classified PRE-capture and given a refusal, which was right about safety and wrong
+         * about the action. The rule in this application's order writers is **refuse the DISCOUNT, not the
+         * ORDER** -- `WebCheckoutCouponRedemptionTest::
+         * test_a_one_per_shopper_coupon_cannot_be_used_twice_through_the_web_checkout` states it in its own
+         * premise and went red against a refusal on the sibling path. No existing test pins it HERE, which
+         * is exactly why it is written down: diverging would mean a shopper ordering over WhatsApp or
+         * Telegram loses their order where a web shopper keeps theirs, decided by nothing but which
+         * handler a lane happened to have a red test for.
+         *
+         * So the verdict is RECORDED and not acted on, which still buys the TOTAL cap (compared nowhere on
+         * this path), a signed-in shopper's cap (the wrapper above is guest-only), and a normalised e-mail.
+         */
+        if (!empty($store) && $request->coupon_code != null) {
+            app(\App\Services\CouponRedemptionGuard::class)->observe(
+                $store,
+                is_scalar($request->coupon_code) ? trim((string) $request->coupon_code) : null,
+                auth('customers')->id(),
+                is_array($request->billing_info) ? ($request->billing_info['email'] ?? null) : null,
+                null,
+                'PaymentController::whatsapp'
+            );
         }
         if (!auth('customers')->user()) {
             $rules = [

@@ -131,6 +131,22 @@ while the raw table still held it. Assert through `withoutGlobalScopes()`.
   every disagreement; every `down()` is a documented no-op — two drafts dropped a column *because*
   it existed and a rollback destroyed 45 `cost_price` values. Proved on a real server by
   `verify-gate-f-migrations-on-mysql.php` (29 checks, 0 failed).
+- **A ROW LOCK TAKEN BEFORE A PLAIN `COUNT(*)` IS WORSE THAN NO LOCK, AND "PUT THE LOCK FIRST" IS
+  NOT THE CORRECTION** (2026-12-06, measured on MariaDB 10.11 by
+  `verify-coupon-redemption-cap-on-mysql.php`, 8 concurrent redemptions of a coupon capped at 1).
+  Under InnoDB's REPEATABLE READ a plain read answers the snapshot pinned at the transaction's
+  **first** consistent read; only a locking read (`FOR UPDATE`) sees the latest committed version.
+  So `lockForUpdate()` on the parent row followed by plain counts wrote **8** of 1 — more than the
+  unguarded code wrote in the same run (**5**) and more than the same guard with no transaction at
+  all (**3**) — because unlocked writers merely interleave and some lose by luck, while every
+  waiter on a lock wakes holding a pre-queue snapshot, which makes the duplicate *deterministic*.
+  **The lock goes on the COUNTS the decision rests on, and the snapshot is pinned by whatever the
+  caller read FIRST** (`Coupon::findByExactCode()` there), so re-ordering the lock cannot fix it.
+  Both broken shapes are kept as permanent controls in that harness. Two corollaries: a locking read
+  over a JOIN onto an **unindexed** table locks every row it EXAMINES — measured, the whole of
+  `order_billing_details`, i.e. every tenant's, so lock the side you have an index on and read the
+  join plain; and `lockForUpdate()` compiles to **nothing** on SQLite, which is single-writer, so no
+  Feature test in this repository can fail for any of the above.
 ---
 
 ## 2. Phase 02 — streamlined working rules (owner instruction, 2026-10-25)

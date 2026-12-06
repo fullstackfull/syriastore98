@@ -115,8 +115,26 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-<<<<<<< HEAD
-### `warning` — 414 lines
+### `warning` — 425 lines
+
+> **[2026-12-06, INTEGRATION, SECOND PASS] THE HEADING ENDED AT 425, NOT AT ANY LANE'S FIGURE —
+> FOUR LANES, ELEVEN LINES, AND THREE OF THEM ARRIVED UNDOCUMENTED.** The paragraph above records 412 -> 414 from two
+> lanes that both honestly said 412. A third lane then took the heading to 416 **without adding
+> a provenance paragraph for its two lines**, which is the one thing this document asks of a
+> change; its rows are in the table and their destination and reader are not written down, so
+> whoever owns those two lines should add them. A fourth lane's two `CHAN-004` lines are
+> described in the paragraph below. **AND I COMPOUNDED IT: the lane-G merge was committed with
+> this file's conflict markers still in it and pushed** — the merge resolved the census tests
+> and the catalogues and I ran the tenancy and governance gates, neither of which reads this
+> document, so nothing said so. Markers are now checked before every integration commit. The
+> heading is RE-DERIVED from the rows beneath it, as it was last time and as
+> `SecurityLogInventoryTest`'s own failure message prescribes; it is not any lane's figure plus
+> a difference. **IT TOOK FOUR RE-DERIVATIONS TO SETTLE — 414, 422, 423, 425 — and two of those
+> readings were wrong because of MY edit, not a lane's: I filed two `warning` rows above the
+> `warning` heading, which made `critical` read two high, and I very nearly recorded that as a
+> drift other lanes had caused. The rows are the measurement; the section a row sits in is part
+> of the row.** The three undocumented lines are described in the paragraph below.
+
 
 > **[2026-12-06, INTEGRATION] 412 -> 414, AND BOTH CONTRIBUTING BRANCHES HONESTLY SAID 412.**
 > Two lanes each took 410 -> 412 by TWO DIFFERENT LINES — `INV-002`'s stock-hold pair and
@@ -147,9 +165,40 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 > sale, and the screen's over-committed figure is the surface a merchant sees instead. Neither line
 > carries a customer name, an address or a price: the context is the store id, the product and
 > variant ids, the holder type and id, and the units.
-=======
-### `warning` — 416 lines
->>>>>>> claude/p-g-marketing
+
+
+> **[2026-12-06, INTEGRATION] THREE MORE LINES, FROM THE COUPON-CAP COMPENSATORS, AND THEY ARRIVED
+> UNDOCUMENTED — found by `SecurityLogInventoryTest`'s source limb, not by the heading count.**
+> `ApiController` — *a cart line could not be restored after a checkout refusal* — and
+> `ClaimsCheckoutIntake` — *storefront intake claim could not be released; it will expire on its own*
+> — and `CouponRedemptionGuard` — *coupon redemption cap overrun admitted post-capture*.
+>
+> **WHY THESE THREE EXIST IS THE REASON THEY MATTER.** They are the give-backs added when an
+> independent review found that a coupon-cap refusal left stock decremented, the cart row deleted and
+> a 120-second intake claim held, because the basket loop runs BEFORE `beginTransaction()` — so
+> `rollBack()` read as though it undid those and undid none of them. Each line therefore fires only
+> when a COMPENSATION itself fails, which is the one case where the shopper has been refused AND the
+> shop has been left inconsistent. The third is different in kind: it records a cap overrun that was
+> admitted after the capture, i.e. money already taken against a coupon that should have been
+> refused.
+>
+> **DESTINATION:** the single unrotated `storage/logs/laravel.log`, with no retention and no
+> alerting — §2's finding applies to these three exactly as to the others, and nothing in this fix
+> improves it. **READER: whoever reconciles a coupon's redemptions against what was charged.** The
+> third line is the only record that a cap was exceeded on a captured order, and the
+> `coupon:duplicate-redemptions` command is the tool that reads the consequence; the first two are
+> what explain a shopper's missing cart line or a shelf that is short. Context is the store id, the
+> coupon id, the cart line id and the counts — **no customer name, no address, no card detail.**
+>
+> **NONE OF THE THREE FIRES IN NORMAL USE**, which is the property that keeps them out of the noise
+> floor: a successful refusal gives everything back silently.
+
+> **[2026-12-06] 410 -> 412 with `CHAN-004` / `P04-CH-01` obligation 4, the external-order IMPORT.**
+> `ChannelOrderFetcher` — *a channel order fetch got no usable answer* — and `ChannelOrderImporter`
+> — *a channel order total disagreed with its own lines*. Both rows are below, and the section
+> "The two rows added 2026-12-06" carries their destination and reader. The importer's third line is
+> a `Log::error`, which this census does not scan (`LEVELS` is `critical` and `warning`), so it is
+> deliberately absent from the count and named in that section anyway.
 > **[2026-12-05] 386 -> 390. FOUR LINES, AND ONLY TWO OF THEM WERE NEW — THE OTHER TWO HAD ALREADY
 > MERGED AND THIS RATCHET WAS RED ON THE INTEGRATION HEAD.** Measured on `dfc8fc04e`:
 > `OrderFulfilment`'s *"Order fulfilment stages could not be read; they read as not started"* and
@@ -296,6 +345,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Api/ApiController.php` (1 of 2) | Storefront intake claim could not record the order id; a retry inside the window will be refused rather than answered. |
 | `app/Http/Controllers/Api/ApiController.php` (1 of 2) | Storefront intake claim could not be released; it will expire on its own. |
 | `app/Http/Controllers/Api/ApiController.php` | Coupon refused: the basket could not be priced |
+| `app/Http/Controllers/Api/ApiController.php` | A cart line could not be restored after a checkout refusal. |
 | `app/Http/Controllers/Api/ApiController.php` | Coupon refused: its stored maximum spend is not a usable limit |
 | `app/Http/Controllers/Api/ApiController.php` (2 of 3) | order: refused, basket holds a non-positive quantity |
 | `app/Http/Controllers/Api/ApiController.php` | place_order refused: basket names a product this store does not sell |
@@ -333,6 +383,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Concerns/AppliesCartStockChanges.php` | stock evidence incomplete: fewer movements recorded than stock decrements applied |
 | `app/Http/Controllers/Concerns/AppliesCartStockChanges.php` | stock evidence not attributed: stock moved for this request and no row now owns the order |
 | `app/Http/Controllers/Concerns/AppliesCartStockChanges.php` | stock evidence not attributed: the attempt threw |
+| `app/Http/Controllers/Concerns/ClaimsCheckoutIntake.php` | Storefront intake claim could not be released; it will expire on its own. |
 | `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: basket names a product from another store. |
 | `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: the gateway request could not be built. |
 | `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: basket holds a non-positive quantity. |
@@ -381,6 +432,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Api/CodCollectionRecordingController.php` | COD collection could not be written over the admin API although the event was verifiable |
 | `app/Http/Controllers/OrderController.php` | order packing list could not be rendered |
 | `app/Http/Controllers/OrderPickListController.php` | order pick list could not be built |
+| `app/Services/CouponRedemptionGuard.php` | coupon redemption cap overrun admitted post-capture |
 | `app/Support/Orders/BarcodeImage.php` | a pick list barcode could not be rendered |
 | `app/Http/Controllers/OrderController.php` | COD settlement refused: no authoritative cash-collection evidence |
 | `app/Http/Controllers/OrderController.php` | Return approval withheld a line from sale: its recorded condition is not resellable |
@@ -676,6 +728,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Channels/ExternalOrderImport.php` | a repeat channel order sighting was not timestamped |
 | `app/Support/Channels/ChannelOutboundSync.php` | a channel push was refused before anything was sent |
 | `app/Support/Channels/ChannelOutboundSync.php` | a channel push reached the provider and failed |
+| `app/Support/Channels/ChannelOrderFetcher.php` | a channel order fetch got no usable answer |
+| `app/Support/Channels/ChannelOrderImporter.php` | a channel order total disagreed with its own lines |
 | `app/Support/Commerce/CartLineProduct.php` | shipping quote refused a basket line naming another store |
 | `app/Support/Shipping/OrderShippingMethod.php` | order refused a shipping method belonging to another store |
 | `app/Support/Commerce/VerifiedPurchaseReversal.php` (1 of 2) | Verified-purchase withdrawal failed; a review may still claim a purchase that was undone. |
@@ -900,6 +954,48 @@ capability and is stated here rather than discovered.
 **Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). These are read
 when a channel push is investigated, alongside `tests/Unit/Commerce/ChannelOutboundSyncTest`, whose
 seventeen cases drive every outcome and assert that not one refusal dials anything.
+
+
+### The two rows added 2026-12-06 (`CHAN-004` obligation 4, the external-order IMPORT), with their destination and reader
+
+`app/Support/Channels/ChannelOrderFetcher.php` — *a channel order fetch got no usable answer*
+`app/Support/Channels/ChannelOrderImporter.php` — *a channel order total disagreed with its own
+lines*
+
+**Why they exist.** §04-G's fourth obligation is importing external orders without duplication, and
+until this change nothing imported one: `ExternalOrderImport` claimed an external order and recorded
+what local row it became, with no code that could make one. `ChannelOrderImporter` is that code and
+`ChannelOrderFetcher` is the one call that leaves the machine.
+
+**The first line is the one that must not be silent.** A channel that is asked for its orders and
+does not answer usably is indistinguishable, from the merchant's side, from a channel with nothing
+new — and *"you have no orders"* is the wrong sentence for a broken integration. The fetcher keeps
+the two apart in code (a `null` answer against an empty list) and this line is the operational half
+of that distinction.
+
+**The second is a money line and it does NOT stop the import.** The channel's claimed total and the
+sum of its own lines can disagree, and the likeliest cause is something the channel models and this
+platform does not: a channel-side discount, a gift card, a rounding rule, a fee. Refusing would drop
+an order the shopper has already paid for, so the COMPUTED total is stored — a figure derivable from
+the lines this platform holds — and the divergence is recorded with both numbers so somebody can
+read it. That is the same treatment `OrderController::store()` gives a merchant's own posted figure.
+
+**A THIRD LINE EXISTS AND IS NOT COUNTED HERE.** `ChannelOrderImporter` also writes
+`Log::error('a channel order could not be imported', …)` when the order write itself throws. This
+census scans `critical` and `warning` only, so it is outside the ratchet — named here rather than
+left for a reader to wonder about, which is the same reason the rows above state what they omit.
+
+**NO TOKEN, NO CUSTOMER NAME AND NO ADDRESS IS LOGGED.** The lines carry the store id, the channel
+code, the external order id, and for the money line the two totals and their difference. The Shopify
+token is read straight into the transport and never into a context array, and the shopper's details
+go to `order_billing_details` rather than to a log.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). These are read
+when an import is investigated, alongside `tests/Unit/Commerce/ChannelOrderImportTest` and
+`tests/Feature/Commerce/MerchantChannelImportScreenTest`, whose cases drive every outcome and assert
+that not one of them dials a provider.
 
 
 ### The row added 2026-12-02 (`CHAN-001`…`CHAN-004` obligation 2, the inbound sync guard), with its destination and reader
