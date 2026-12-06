@@ -115,7 +115,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 414 lines
+### `warning` — 416 lines
 > **[2026-12-06] 410 -> 414. FOUR LINES, FROM THE FIRST GATEWAY REFUND RAIL THIS PLATFORM HAS
 > (`P04-P6-05`).** Until this slice no refund request could leave this server:
 > `RefundDriverRegistry` was empty and carried the measurement that made it so. It now holds a
@@ -338,6 +338,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: already claimed. |
 | `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway reference exceeded the column and was recorded as a digest. |
 | `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: a durable reference for this capture is already recorded. |
+| `app/Http/Controllers/Concerns/ResolvesPendingPartialPayment.php` | Gateway capture not reconciled: the settled balance belongs to another store. |
 | `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: the durable reference is already recorded. |
 | `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: the payment identity is absent or unusable. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan purchase refused before any write: the provider has no usable credentials. |
@@ -526,6 +527,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/GatewayReference.php` | gateway reference not recorded: the store id or reference is unusable |
 | `app/Services/GatewayReference.php` | gateway capture replayed: the reference is already recorded |
 | `app/Services/GatewayReference.php` | gateway capture replayed (23000): the reference is already recorded |
+| `app/Services/GatewayReference.php` | Gateway capture not reconciled against a settled balance. |
 | `app/Services/Payments/Refunds/GatewayRefundExecutor.php` | Gateway refund not attempted: no provider capture reference is recorded for this order |
 | `app/Services/Payments/Refunds/GatewayRefundExecutor.php` | A settled gateway refund could not be recorded against its order |
 | `app/Services/Payments/Refunds/StripeCaptureHandoff.php` | Stripe capture reference not bound: it does not belong to this order |
@@ -1439,6 +1441,30 @@ guard itself could not finish:
   This one is not an error — it is the compensating action succeeding — and it is logged at
   `warning` rather than `info` on purpose, because a release is the only moment at which a
   money-moving event becomes repeatable, and the operator should be able to find every one of them.
+
+### The two rows added 2026-12-06 (`GAP-407` / `J67`, the part-payment capture reconciliation), with their destination and reader
+
+**Destination.** Both go to the application's default channel, so they reach the platform
+operator's log and nothing else. Neither is shown to a merchant or a shopper, and neither carries a
+reference, an amount or a customer identifier — only ids and a reason.
+
+**Reader, and what each one means.** They are the two fail-safe exits of the reconciliation that
+closes `GAP-407`: a capture claimed above a partial-payment settle branch is moved to
+`GatewayReference::SETTLED_BALANCE` by the branch that settled the balance, so the merchant's
+review queue stops listing a row they could never clear. Both lines mean *the reconciliation did
+not happen*, and in both cases the capture STAYS VISIBLE in that queue — which is the wrong-way-safe
+direction, and the reason neither is an `error`.
+
+| line | what it says, and what the reader does |
+|---|---|
+| `ResolvesPendingPartialPayment` — *Gateway capture not reconciled: the settled balance belongs to another store.* | The capture claim's store and the settled balance row's store disagree. Today they cannot — each handler settles the balance for the store it resolved the checkout state for — so this line means a genuine defect in a handler, not a merchant action. The operator reads it as *a code path has diverged*; the capture is left in the queue rather than reconciled across tenants. |
+| `GatewayReference` — *Gateway capture not reconciled against a settled balance.* | The UPDATE itself threw. The money has already arrived and the balance is already settled, so the only thing lost is the queue tidy-up; letting it throw would have turned a cosmetic row into a 500 after the charge. The operator reads it as *check the `order_gateway_references` table*, and the merchant sees the pre-existing behaviour — one unresolved capture to follow up. |
+
+**NEITHER LINE CAN REPORT A WRONG RECONCILIATION, which is the asymmetry worth stating.** The only
+thing a silent failure here can produce is a queue entry that did not need to be there. The
+opposite error — a capture reconciled when it should not be — is refused by the service rather than
+logged: a bound row, a `rejected` row and another store's row are all left exactly as they are, and
+`PartialPaymentCaptureQueueTest` asserts each of those three refusals.
 
 ### The three rows added 2026-12-03, with their destination and reader
 

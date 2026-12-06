@@ -442,7 +442,17 @@ class BuilderRawQueryVisibilityTest extends TestCase
                census, and the point of mirroring it is that both had to move together -- the six
                new statements are `SupportTicketAssignments`', and the live census's own note
                attributes them. `packages` is unchanged. */
-            ['app' => 404, 'packages' => 45],
+            /* 404 -> 409 in app/ on 2026-12-06 [the money lane]: the five `DB::table()`
+               statements itemised against `RawQueryTenancyInventoryTest`'s own per-directory
+               assertion -- one in `CodReconciliationReport`, one in `StripeRefundDriver`, three in
+               `GatewayReference`. THE CENSUS THAT MOVED IS THE LIVE ONE AND THE REASON IS KNOWN,
+               which is what this premise's message asks for.
+               RELEVANT TO THIS FILE'S OWN SUBJECT: four of the five are not builder-raw at all --
+               `where`/`update`/`insertOrIgnore` with bound parameters -- so they move no figure
+               below. The FIFTH is, and it is declared: `CodReconciliationReport` reaches
+               `DB::raw()` once, with a `private const` as its whole argument, which moves the
+               `app DB::raw` figure and adds one `DYNAMIC_RAW_FRAGMENTS` entry. */
+            ['app' => 409, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
@@ -623,7 +633,20 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    the tenant predicate is a bound `where('orders.store_id', $storeId)` on the
                    builder beside it, and the raw string names no value at all. */
                 'app builder-raw' => 87,
-                'app DB::raw' => 23,
+                /* 23 -> 24 ON 2026-12-06 [`P04-COD-01`]: ONE site, in
+                   `CodReconciliationReport::forStore()` --
+                   `->whereIn(DB::raw(self::PAYMENT_TYPE_SQL), PaymentVerificationService::COD_PAYMENT_TYPES)`.
+                   The whole argument is a `private const` holding `LOWER(TRIM(payment_type))`:
+                   no concatenation, no interpolation, and no caller input can reach the SQL
+                   text. Raw because the builder cannot normalise a column inside `whereIn`, and
+                   the normalisation is the point -- `payment_type` is stored with inconsistent
+                   case and padding, so a plain `whereIn` silently omits COD orders from a cash
+                   reconciliation, which is a WRONG FIGURE on a money screen rather than a style
+                   question. It is a conjunctive filter under the `store_id` predicate of the
+                   same statement, so it can only narrow. Declared in DYNAMIC_RAW_FRAGMENTS,
+                   because a class constant is not a compile-time literal to this file's
+                   whitelist -- conservative in the right direction. */
+                'app DB::raw' => 24,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
             ],
@@ -675,8 +698,11 @@ class BuilderRawQueryVisibilityTest extends TestCase
            map, so it is its sum and must never be reconciled on its own. */
         /* 130 -> 131 [2026-12-05, lane P-MKT2 / `MKT-001` (d)]: the one `CouponRedemptionsByCoupon`
            projection. DERIVED from the map, so it is its sum and must never be reconciled on its own. */
+        /* 131 -> 132 [2026-12-06, `P04-COD-01`]: the one `CodReconciliationReport` `DB::raw`
+           projection. DERIVED from the map, so it is its sum and must never be reconciled on its
+           own. */
         $this->assertSame(
-            131,
+            132,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -802,6 +828,31 @@ class BuilderRawQueryVisibilityTest extends TestCase
         'app/Services/ProductCollectionResolver.php' => [
             'count' => 2,
             'mechanism' => 'column taken from a closed map with a default denial, value bound',
+        ],
+
+        /* A `private const` AS THE WHOLE ARGUMENT, AND NOTHING ELSE REACHES THE SQL TEXT.
+           One fragment, in `CodReconciliationReport::forStore()`:
+
+               ->whereIn(DB::raw(self::PAYMENT_TYPE_SQL), PaymentVerificationService::COD_PAYMENT_TYPES)
+
+           `PAYMENT_TYPE_SQL` is `'LOWER(TRIM(payment_type))'` — a `private const` string with no
+           concatenation, no interpolation and no parameter. The detector calls the line dynamic
+           because a constant reference is not a compile-time literal to its whitelist, which is
+           the whitelist being conservative in the right direction; there is no value here for a
+           caller to supply.
+
+           WHY RAW AT ALL. `orders.payment_type` is stored with inconsistent case and padding
+           across the writers, so a plain `whereIn('payment_type', …)` silently OMITS COD orders
+           from a cash reconciliation — a wrong total on a money screen, which is worse than a raw
+           fragment. Laravel's builder cannot normalise the column inside `whereIn`.
+
+           AND IT NARROWS. It is conjunctive with the `->where('store_id', $storeId)` predicate of
+           the same statement — that read's only tenant predicate, taken from the caller's resolved
+           store and never from request input — so whatever it matches it cannot reach another
+           tenant's order. */
+        'app/Services/CodReconciliationReport.php' => [
+            'count' => 1,
+            'mechanism' => 'a private const is the whole argument; conjunctive under the store_id predicate',
         ],
 
         /* A TERNARY OVER TWO LITERALS, behind `in_array($items, ['one','several'], true)` on the
@@ -1232,7 +1283,11 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    the `app builder-raw` figure above, classified. `refusal`, `conjunctive filter`
                    and `can widen` did not move -- `can widen` being the only one of the four whose
                    movement would be a finding rather than bookkeeping. */
-                'projection' => 82,
+                /* 82 -> 83 ON 2026-12-06 [`P04-COD-01`]: the one
+                   `CodReconciliationReport` `DB::raw()` site above. `conjunctive filter`,
+                   `refusal` and `can widen` did NOT move, and `can widen` is the figure that
+                   would have needed an argument. */
+                'projection' => 83,
                 /* 20 WAS PROPOSED AND IS WITHDRAWN with the duplicate desk: see the note
                    above. `projection`, `conjunctive filter` and `can widen` never moved, at 112,
                    84 and 2. */

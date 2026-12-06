@@ -1174,7 +1174,21 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                (`test_every_support_assignment_caller_confines_the_ticket_first`), because this
                test's own failure message says an unratcheted caller is the whole shape of the
                risk and five of the six statements rest on exactly that reason. */
-            195,
+            /* 195 -> 199 ON 2026-12-06 [the money lane: `P04-COD-01`'s reconciliation read,
+               `P04-P6-05`'s refund rail and `GAP-407`'s capture reconciliation]. ALL FOUR NAME
+               `store_id`, so `$scoped` moves by four and `$storeLess` does not move at all --
+               which is the pair to read, and the only thing this census is for. One in
+               `CodReconciliationReport::forStore()` (`->where('store_id', $storeId)`, the single
+               tenant predicate of that whole read, taken from the caller's RESOLVED store and
+               never from request input) and three in `GatewayReference`:
+               `recordBoundCapture()` writes `store_id` in its insert payload, `referenceFor()`
+               and `settledAgainstBalance()` each predicate on it. None needs a
+               `STORE_LESS_BY_DESIGN` entry, and the `$undeclared` assertion is still empty.
+               FOUND BY A SIBLING LANE'S RUN AND NOT BY THE CHANGE, twice over: this file and the
+               two below were red from a commit two slices earlier, because
+               `tests/Feature/Tenancy` is in no lane's per-slice set -- the hazard CLAUDE.md
+               records, met exactly as described. */
+            199,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -1258,7 +1272,10 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                            `$undeclared` assertion below is empty on this tree, which is what makes
                            64 a roster rather than a tally. 125 + 64 = 189, so the split accounts
                            for the whole total and no statement fell between the two buckets. */
-                        $this->assertSame(125, $scoped, 'statements naming store_id');
+                        /* 125 -> 129 ON 2026-12-06: the money lane's four, every one of them
+                           predicating on or writing `store_id` -- see the total's own note. The
+                           figure to read beside it is `$storeLess`, which did NOT move. */
+                        $this->assertSame(129, $scoped, 'statements naming store_id');
         /* 64 -> 70 ON 2026-12-05 [`SUPPORT-001`, lane B, measured at the lane B/G integration]:
            ALL SIX of that lane's new statements land here and `$scoped` did NOT move, which is
            the pair to read. Five are store-less in fact, by CALLER OWNERSHIP, and the sixth only
@@ -1266,6 +1283,10 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            by name with its reason, and the five that rest on "the caller checks" are ratcheted by
            `test_every_support_assignment_caller_confines_the_ticket_first()`. 125 + 70 = 195, so
            the split still accounts for the whole total and no statement fell between the buckets. */
+        /* UNCHANGED AT 70 ON 2026-12-06 while the total moved 195 -> 199, and that is the whole
+           evidence: four raw statements were added to `app/Services` and not one of them can
+           reach another tenant's row. 129 + 70 = 199, so the split still accounts for the whole
+           total and nothing fell between the buckets. */
         $this->assertCount(70, $storeLess, 'statements naming store_id nowhere');
     }
 

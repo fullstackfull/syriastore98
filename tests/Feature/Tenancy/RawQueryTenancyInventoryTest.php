@@ -1197,7 +1197,16 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            (`order_refund_settings` 1 -> 2, `orders` 16 -> 17) moved their TOTAL and left their
            no-`store_id` count exactly where it was, at 0 and 2. So 36 new raw statements added
            ZERO new cross-tenant reach, which is the only thing this census is for. */
-        $this->assertSame(['app' => 404, 'packages' => 45], $perDir,
+        /* 404 -> 409 ON 2026-12-06 [the money lane, three slices]: ONE in
+           `CodReconciliationReport` (`DB::table('orders')`, `P04-COD-01`), ONE in
+           `StripeRefundDriver` (`P04-P6-05`'s refund rail, reading the capture's own row to
+           derive the credential) and THREE in `GatewayReference` (`recordBoundCapture()`,
+           `referenceFor()`, `settledAgainstBalance()`). **EVERY ONE PREDICATES ON `store_id` AND
+           THE PER-TABLE no-`store_id` COUNTS BELOW ARE UNCHANGED**, which is the only thing this
+           census asks: five new raw statements, zero new cross-tenant reach. The four in
+           `app/Services` are itemised with their predicates in
+           `ServiceLayerRawQueryInventoryTest`'s total. */
+        $this->assertSame(['app' => 409, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1422,7 +1431,9 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // 443 -> 449 [2026-12-05, `SUPPORT-001`, lane B, measured at the lane B/G integration]:
         // the six `SupportTicketAssignments` statements; this figure only follows the
         // per-directory map above and is its sum by this test's own construction.
-        $this->assertSame(449, array_sum($perDir));
+        /* 449 -> 454 [2026-12-06, the money lane's five]: DERIVED from the per-directory map
+           above, so it is its sum and must never be reconciled on its own. */
+        $this->assertSame(454, array_sum($perDir));
     }
 
     /**
@@ -1704,7 +1715,12 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             /* 14 -> 15 on 2026-12-03, unscoped UNCHANGED at 2: the `GAP-143` historical
                impact assessment's one read, which filters on `store_id` at the call site.
                See the note above the per-directory total. */
-            'orders' => [17, 2],    // 15 -> 16 [2026-12-05, `INV-002`]: `InventoryQuantities`'s read of the order lines that hold stock reserved, WITH a `store_id` predicate, so THE UNSCOPED HALF STAYS AT 2 -- which is the assertion that matters. `DeliveryDataEdit` also gained the string `DB::table('orders')` in the same lane and is NOT counted here, because it is inside a docblock arguing AGAINST writing one (`Order` is `Cachable`). The census strips comments, correctly; a reader attributing this +1 by grep would have found two sites and mis-stated which.
+            /* 17 -> 18 ON 2026-12-06: `CodReconciliationReport::forStore()`'s
+               `DB::table('orders')`, the COD reconciliation read. The second figure is the one
+               that matters and it is UNCHANGED at 2 -- that read's only tenant predicate is
+               `->where('store_id', $storeId)`, taken from the caller's RESOLVED store and never
+               from request input. */
+            'orders' => [18, 2],    // 15 -> 16 [2026-12-05, `INV-002`]: `InventoryQuantities`'s read of the order lines that hold stock reserved, WITH a `store_id` predicate, so THE UNSCOPED HALF STAYS AT 2 -- which is the assertion that matters. `DeliveryDataEdit` also gained the string `DB::table('orders')` in the same lane and is NOT counted here, because it is inside a docblock arguing AGAINST writing one (`Order` is `Cachable`). The census strips comments, correctly; a reader attributing this +1 by grep would have found two sites and mis-stated which.
             /* OPS-001: `otp_integrations` DOES carry a `store_id`, and both sites are deliberately
                platform-wide: the figures are how many stores have configured an SMS or WhatsApp
                provider and how many of those have it switched on, which is a statement about the
@@ -2231,7 +2247,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // 268 -> 269 [2026-12-05, `SUPPORT-001`]: ONE of lane B's six names its table by a
         // LITERAL (`support_conversions`) and so reaches this attributable subtotal; the five on
         // `support_ticket_assignments` name theirs through `self::TABLE` and do not.
-        $this->assertSame(269, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        /* 269 -> 270 [2026-12-06, `P04-COD-01`]: ONE of the money lane's five names its table by
+           a string literal (`DB::table('orders')`); the other four key on a class constant, so
+           they are outside this literal-table map by construction. DERIVED from the map above. */
+        $this->assertSame(270, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '

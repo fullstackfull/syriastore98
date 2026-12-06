@@ -3538,16 +3538,75 @@ because it changes what a merchant reads on a finance screen.
 
 **Blocks: NOTHING.** The balance settles correctly today; what is at issue is one line on a list.
 
+---
+
+**ANSWERED 2026-12-06 BY THE MONEY LANE, UNDER ITS DELEGATED DECISION AUTHORITY — AND NOT WITH ANY
+OF THE THREE OPTIONS ABOVE, INCLUDING THE INTEGRATOR'S RECOMMENDATION.** Recorded here rather than
+in an "already decided" section, because the owner has not answered and this is engineering
+deciding, not the owner: the directive this lane works under grants decision authority over
+business-rule defaults and instructs it not to leave an approved behaviour unbuilt on a pending
+question. **The answer to the question as asked — *should an online part payment appear on the
+merchant's follow-up list?* — is NO.**
+
+**THE FOURTH OPTION, which the table above does not contain.** The platform does not *tick the item
+off*; it *records why there is nothing to chase*. The same code that settles the balance, in the
+same request, from the gateway's own return, marks the payment record **"settled a balance on an
+order that already existed"** — and **leaves the order link EMPTY**, so the record still says, truly,
+that no order came of this payment. The follow-up list then skips it for the same reason it already
+skips a payment the gateway refused: there is nothing for a person to do.
+
+**WHY THIS IS NOT THE THING `D-29.4` FORBIDS.** That decision forbids the platform declaring money
+received without proof, releasing or restoring stock on a guess, and releasing the replay claim
+unsafely. None of the three happens here. No payment status changes, no stock moves, no claim is
+released, and — the point — **nobody attests to anything**: this is not a merchant saying "I
+received it", it is the server writing down what the server has just done. The ability `D-29.4`
+reserves, a way for a person to mark a payment settled, **still does not exist**, and the test that
+asserts its absence by name still passes.
+
+**WHY IT BEATS THE RECOMMENDATION ON THE RECOMMENDATION'S OWN TEST.** *"Leave it"* was recommended
+because it is *"the only one of the three that writes nothing untrue"*. This writes nothing untrue
+either — the order link stays empty, which is the exact falsehood option 2 would have introduced —
+**and** it avoids the cost the recommendation states about itself: *"the signal this screen exists
+to carry gets quieter over time"*. A list that grows with payment volume rather than with the
+number of problems stops being read, and then it is not protecting anything. Getting both halves is
+why this was built rather than deferred.
+
+**CHEAPLY REVERSIBLE, WHICH IS PART OF THE ARGUMENT FOR DECIDING NOW.** If the owner prefers option
+(a), removing one call from each settle branch restores today's behaviour exactly, and the test that
+asserts the new behaviour says to invert rather than delete it — the same instrument this entry's
+own pin used. Nothing in the database has to be migrated or undone: the payment records are
+unchanged apart from one state value.
+
+**ALSO DONE, from the "one thing engineering CAN do" paragraph above:** nothing. That offer was to
+re-word the follow-up row for an item that would still be listed. Under this answer the item is not
+listed at all, so there is no label to soften — and a row that says *"part payment settled online —
+no order to attach"* while still demanding a person's attention is the cost of option (a) with a
+politer voice.
+
+**Measured:** `PartialPaymentCaptureQueueTest` — 11 cases, the inverted pin plus the discriminating
+negative (**a REFUSED settlement still leaves the row on the list**, because then money may have
+arrived with nothing recorded against it, which is what the list is for), the three refusals the
+writer makes (a payment already linked to an order, one the gateway refused, one in another store),
+the cross-store guard driven directly, and a source census over `app/` asserting that **every**
+settle branch reconciles its payment so a ninth handler cannot re-open this silently. Four
+mutations driven, four caught.
+
 
 If yes, nothing changes and the answer is recorded. If no, the third option is what it takes, and
 that is an exception to D-29.4 that only you can grant.
 
 ---
 
-**The behaviour is PINNED while this is open** —
-`PartialPaymentCaptureQueueTest::test_pin_a_settled_partial_payment_leaves_an_unclearable_queue_row`
-— so it cannot change without this entry being answered. Answering it either way is a visible,
-tested change. Full measurement: `GAP-407` (renumbered from `GAP-403` at integration; another lane had already taken that id).
+**The behaviour WAS PINNED while this was open**, by a case then named
+`test_pin_a_settled_partial_payment_leaves_an_unclearable_queue_row` — written apart from its class
+here because it no longer exists under that name, and a citation of a method that does not exist is
+refused by `CitedTestMethodsExistTest`, rightly. It was INVERTED rather than deleted when the answer
+below was taken, which is what its own failure message asked for; the live case is
+`PartialPaymentCaptureQueueTest::test_a_settled_partial_payment_no_longer_leaves_an_unclearable_queue_row`,
+and the discriminating negative beside it is
+`PartialPaymentCaptureQueueTest::test_a_refused_settlement_leaves_the_capture_in_the_queue`. So
+answering this entry either way is still a visible, tested change, in both directions. Full
+measurement: `GAP-407` (renumbered from `GAP-403` at integration; another lane had already taken that id).
 
 ### J68 — `StorePolicy::administerIdentity` locks the platform operator out of the door it exists for
 
