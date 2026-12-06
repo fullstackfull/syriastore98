@@ -359,7 +359,7 @@ final class LoyaltyProgramme
 
             $before = self::balanceFor($storeId, $customerId);
 
-            LoyaltyLedger::observe(
+            $movement = LoyaltyLedger::observe(
                 storeId: $storeId,
                 customerId: $customerId,
                 kind: LoyaltyLedger::EARN,
@@ -370,6 +370,25 @@ final class LoyaltyProgramme
                 orderId: $orderId,
                 reason: 'Earned on a settled order',
             );
+
+            /*
+             * A MOVEMENT THAT WAS NOT WRITTEN IS NOT REPORTED AS POINTS EARNED.
+             *
+             * `observe()` is the ledger's "never throw" door: it swallows a failed write, reports
+             * it and answers `null`. This method used to return `$points` regardless -- and for
+             * THIS programme the ledger IS the balance (`balanceFor()` sums the rows), so a
+             * swallowed write means the shopper earned nothing while the caller was told a figure.
+             * The standing rule for an unreached send applies to an unwritten movement for the same
+             * reason: the unreached state must be honest and visible, not read as done.
+             *
+             * NO CALLER'S BEHAVIOUR CHANGES TODAY -- `OrderObserver` ignores the return, measured --
+             * which is exactly why it was worth fixing before one reads it. A merchant screen
+             * reporting "250 points awarded" for a movement that is not in the table would be a
+             * figure nobody could reconcile.
+             */
+            if ($movement === null) {
+                return 0.0;
+            }
 
             return $points;
         } catch (\Throwable $e) {
@@ -460,7 +479,7 @@ final class LoyaltyProgramme
 
             $shortfall = round($earned - $take, 2);
 
-            LoyaltyLedger::observe(
+            $movement = LoyaltyLedger::observe(
                 storeId: $storeId,
                 customerId: $customerId,
                 kind: LoyaltyLedger::ADJUST,
@@ -473,6 +492,16 @@ final class LoyaltyProgramme
                     ? $reason . ' (short by ' . $shortfall . ' points already spent)'
                     : $reason,
             );
+
+            /*
+             * AND THE SAME HERE: NOTHING TAKEN BACK IS REPORTED AS NOTHING TAKEN BACK.
+             * {@see self::earnForOrder()} carries the reasoning. A reversal whose row was not
+             * written left the points on the balance, so answering with the figure it meant to take
+             * would be a claim the table contradicts.
+             */
+            if ($movement === null) {
+                return 0.0;
+            }
 
             return round($take, 2);
         } catch (\Throwable $e) {

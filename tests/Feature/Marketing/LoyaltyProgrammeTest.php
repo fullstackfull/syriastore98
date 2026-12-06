@@ -623,6 +623,80 @@ final class LoyaltyProgrammeTest extends TestCase
         $this->assertSame(5.0, $summary['outstanding_value']);
     }
 
+    /**
+     * A MOVEMENT THAT WAS NOT WRITTEN IS NOT REPORTED AS ONE — both directions, both kinds.
+     *
+     * `LoyaltyLedger::observe()` is the ledger's "never throw" door: it swallows a failed write,
+     * reports it and answers `null`. Both of these methods used to return their intended figure
+     * regardless -- and for this programme THE LEDGER IS THE BALANCE, since `balanceFor()` sums the
+     * rows, so a swallowed write means nothing happened while the caller was handed a number.
+     *
+     * FOUND WHILE DRIVING THE REFUND REVERSAL'S FAILURE PATH, not by a failing test: no caller
+     * reads either return value today (`OrderObserver` ignores both, measured), which is precisely
+     * why it was worth correcting before one does. A merchant screen reporting "250 points awarded"
+     * against a table with no such row is a figure nobody can reconcile.
+     *
+     * THE WRITE IS BROKEN BY RENAMING THE LEDGER'S `reason` COLUMN, which leaves
+     * `LoyaltyLedger::available()` true -- it asks `Schema::hasTable` -- so the methods run in full
+     * and the INSERT is what fails. The column is renamed back before the assertions so a failure
+     * here cannot leave the schema broken for whatever runs next in the process.
+     */
+    public function test_a_movement_that_could_not_be_written_is_not_reported_as_one(): void
+    {
+        $this->rules(self::STORE);
+
+        $earnOrder = $this->order();
+        $reverseOrder = $this->order();
+
+        $this->assertSame(
+            100.0,
+            LoyaltyProgramme::earnForOrder(self::STORE, self::SHOPPER, $reverseOrder, 100.0),
+            'PREMISE FAILED: the control earn did not happen, so the reversal below has nothing to '
+            . 'take back and would answer 0.0 whatever this change did.'
+        );
+
+        DB::statement('ALTER TABLE loyalty_point_transactions RENAME COLUMN reason TO reason_broken');
+
+        try {
+            $earned = LoyaltyProgramme::earnForOrder(self::STORE, self::SHOPPER, $earnOrder, 250.0);
+            $reversed = LoyaltyProgramme::reverseForOrder(
+                self::STORE,
+                self::SHOPPER,
+                $reverseOrder,
+                'cancelled'
+            );
+        } finally {
+            DB::statement('ALTER TABLE loyalty_point_transactions RENAME COLUMN reason_broken TO reason');
+        }
+
+        $this->assertSame(
+            0.0,
+            $earned,
+            'an earn whose ledger row was not written must report nothing earned: the row IS the '
+            . 'balance, so the shopper has no points and the caller was told they had 250.'
+        );
+
+        $this->assertSame(
+            0.0,
+            $reversed,
+            'a reversal whose ledger row was not written must report nothing taken back: the '
+            . 'points are still on the balance.'
+        );
+
+        $this->assertSame(
+            100.0,
+            LoyaltyProgramme::balanceFor(self::STORE, self::SHOPPER),
+            'the balance must be exactly the one movement that really was written — neither the '
+            . 'earn that failed nor the reversal that failed may have moved it.'
+        );
+
+        $this->assertCount(
+            1,
+            $this->rows(self::STORE, self::SHOPPER),
+            'the table must hold the control movement alone.'
+        );
+    }
+
     public function test_an_absent_store_answers_nothing_rather_than_the_whole_platform(): void
     {
         $this->rules(self::STORE);
