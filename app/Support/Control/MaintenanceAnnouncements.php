@@ -215,10 +215,26 @@ final class MaintenanceAnnouncements
 
         $now = Carbon::now();
 
-        return PlatformMaintenanceAnnouncement::query()
+        $rows = PlatformMaintenanceAnnouncement::query()
             ->orderByDesc('id')
             ->limit(max(1, $limit))
-            ->get()
+            ->get();
+
+        /*
+         * `J45`. WHICH OF THESE HAVE EVER BEEN SENT, IN ONE QUERY RATHER THAN ONE PER ROW.
+         *
+         * The screen needs this for every row it prints -- the picker is disabled on a sent
+         * announcement and says why -- so asking `audienceIsFrozen()` inside the map would be
+         * fifty change-log queries to render one page. The per-row method exists for the WRITE
+         * path, which has one id; this is the same question asked of a page.
+         */
+        $everPublished = PlatformChangeLog::subjectsWithAction(
+            PlatformChangeLog::SUBJECT_ANNOUNCEMENT,
+            PlatformChangeLog::ACTION_PUBLISHED,
+            $rows->map(static fn (PlatformMaintenanceAnnouncement $row): string => (string) $row->getKey())->all()
+        );
+
+        return $rows
             ->map(fn (PlatformMaintenanceAnnouncement $row): array => [
                 'id' => (int) $row->getKey(),
                 'title_en' => (string) ($row->title_en ?? ''),
@@ -240,6 +256,15 @@ final class MaintenanceAnnouncements
                 'ends_at' => $row->ends_at,
                 'is_published' => (bool) $row->is_published,
                 /*
+                 * `J45`. SENT ONCE IS SENT: the audience of an announcement merchants have already
+                 * read is held, and the screen says so beside a disabled picker rather than
+                 * letting the operator meet the rule as a refusal. EVER published, not currently
+                 * published -- `withdraw()` is deliberately not a delete, so a withdrawn row has
+                 * still been read; `audienceIsFrozen()`'s docblock carries the reasoning.
+                 */
+                'audience_is_frozen' => (bool) $row->is_published
+                    || in_array((string) $row->getKey(), $everPublished, true),
+                /*
                  * THE COMPUTED STATE, so the operator does not have to hold a published flag, two
                  * nullable timestamps and the current time in their head and work out whether a
                  * merchant can see this. The screen prints this word; the window is printed beside
@@ -248,6 +273,89 @@ final class MaintenanceAnnouncements
                 'state' => self::stateOf($row, $now),
             ])
             ->all();
+    }
+
+    /**
+     * `J45` — HAS THIS ANNOUNCEMENT ALREADY BEEN SENT, so that its audience is now history?
+     *
+     * THE OWNER RULING THIS ANSWERS: *"an announcement already sent is not retargetable -- the
+     * setting governs admission, never retrospect."* A published announcement has already been
+     * READ. Changing its audience afterwards cannot un-tell the merchants who saw it, so the row
+     * would stop describing what the platform DID and start describing what it currently intends --
+     * and `platform_control_changes`, the record an operator consults when somebody asks *"who was
+     * told about the outage?"*, would then answer with an audience that was never the audience.
+     *
+     * "ALREADY SENT" MEANS *EVER PUBLISHED*, NOT *CURRENTLY PUBLISHED*, and that is the whole of
+     * the definition. `withdraw()` is deliberately not a delete -- it keeps the wording "so it can
+     * be published again" -- so a withdrawn row has still been read by its audience. Reading
+     * `is_published` alone would leave a one-step evasion: withdraw, retarget, republish.
+     *
+     * TWO SOURCES, AND NEITHER IS REDUNDANT. The append-only change log's `published` action is
+     * the one no withdrawal erases; the row's own `is_published` flag catches a row published out
+     * of band (a seeder, a database client, a migration) that the log never saw. The log read
+     * fails to "none of them" by design, so the flag is also what keeps the guard answering on a
+     * database whose change log cannot be read.
+     *
+     * THE FREEZE IS ON THE AUDIENCE AND ON NOTHING ELSE. Wording, severity and the window stay
+     * editable after publication, because an operator who cannot fix a typo in a live notice
+     * writes a SECOND announcement -- and then the audience is fragmented for a reason that has
+     * nothing to do with targeting.
+     */
+    public static function audienceIsFrozen(int $id): bool
+    {
+        if ($id <= 0 || ! self::tableExists()) {
+            return false;
+        }
+
+        $row = PlatformMaintenanceAnnouncement::query()->find($id);
+
+        if (! $row instanceof PlatformMaintenanceAnnouncement) {
+            return false;
+        }
+
+        if ((bool) $row->is_published) {
+            return true;
+        }
+
+        return PlatformChangeLog::subjectsWithAction(
+            PlatformChangeLog::SUBJECT_ANNOUNCEMENT,
+            PlatformChangeLog::ACTION_PUBLISHED,
+            [(string) $row->getKey()]
+        ) !== [];
+    }
+
+    /**
+     * `J45` — would this save CHANGE who an existing announcement reaches? False if it would not.
+     *
+     * THE COMPARISON LIVES HERE AND NOT IN THE CONTROLLER, for one reason: `cleanAudience()` is
+     * what the save would actually store, and a second copy of its rules in a handler is the
+     * duplicated-figure hazard in code -- a key emptied to `null`, a type downgraded to `everyone`
+     * because the key is blank, a slug normalised. A handler that re-derived those would refuse a
+     * save that changes nothing, or admit one that changes something, as soon as either copy moved.
+     *
+     * IT ANSWERS ABOUT THE CHANGE, NOT ABOUT THE PERMISSION. `audienceIsFrozen()` is the other
+     * half, and the controller asks both: a save that would not change the audience is allowed on
+     * a sent announcement, which is what keeps a typo fixable while it is live.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    public static function audienceWouldChange(array $attributes, int $id): bool
+    {
+        if ($id <= 0 || ! self::tableExists()) {
+            return false;
+        }
+
+        $row = PlatformMaintenanceAnnouncement::query()->find($id);
+
+        if (! $row instanceof PlatformMaintenanceAnnouncement) {
+            return false;
+        }
+
+        $posted = self::cleanAudience($attributes);
+        $storedKey = $row->resolvedAudienceKey();
+
+        return $posted['audience_type'] !== $row->resolvedAudienceType()
+            || (string) ($posted['audience_key'] ?? '') !== $storedKey;
     }
 
     /** Create or replace an announcement. Returns the row. A new one is a DRAFT. */
@@ -272,6 +380,26 @@ final class MaintenanceAnnouncements
             : PlatformMaintenanceAnnouncement::query()->find($id);
 
         if ($row instanceof PlatformMaintenanceAnnouncement) {
+            /*
+             * `J45`. THE AUDIENCE OF A SENT ANNOUNCEMENT IS KEPT, AND THIS IS THE SINGLE WRITER.
+             *
+             * `PlatformMaintenanceController::apply()` refuses the attempt and tells the operator
+             * why, which is what a person needs. This is the layer below it, and it is not
+             * redundant: this method is the only way an announcement is written, so a later caller
+             * -- a console command, a second screen, a seeder -- would otherwise bypass the rule
+             * entirely. CLAUDE.md's `GAP-307` is the same lesson from the other side: a check that
+             * lives only in a handler is a check that only that handler has.
+             *
+             * IT KEEPS THE STORED VALUES RATHER THAN THROWING. A caller that posts a whole row
+             * back must not be made to FAIL by a field it did not mean to change -- and a throw
+             * here would turn "fix a typo in a live notice" into an exception for any caller that
+             * resubmits the audience it read. The operator's screen is where the attempt is named.
+             */
+            if (self::audienceIsFrozen((int) $row->getKey())) {
+                $clean['audience_type'] = $row->resolvedAudienceType();
+                $clean['audience_key'] = $row->resolvedAudienceKey() === '' ? null : $row->resolvedAudienceKey();
+            }
+
             $before = self::snapshot($row);
             $row->fill($clean)->save();
             $after = self::snapshot($row);

@@ -138,6 +138,12 @@ class PlatformMaintenanceController extends Controller
                 return redirect()->route('platform.maintenance.index')->with('error', $audienceRefusal);
             }
 
+            $retargetRefusal = $this->refuseARetargetOfSomethingAlreadySent($request, $validated, $id);
+
+            if ($retargetRefusal !== null) {
+                return redirect()->route('platform.maintenance.index')->with('error', $retargetRefusal);
+            }
+
             MaintenanceAnnouncements::save($validated, $actor, $id);
 
             return redirect()->route('platform.maintenance.index')->with(
@@ -172,6 +178,55 @@ class PlatformMaintenanceController extends Controller
                 ? __('The announcement is withdrawn. Its wording and its dates are kept, so it can be published again.')
                 : __('That announcement no longer exists.')
         );
+    }
+
+    /**
+     * `J45`. Refuse a RETARGET of an announcement merchants have already read. Null when it is fine.
+     *
+     * THE OWNER RULING, verbatim: *"an announcement already sent is not retargetable -- the setting
+     * governs admission, never retrospect."* The reasoning is in
+     * `MaintenanceAnnouncements::audienceIsFrozen()`, where the predicate lives; this is the half
+     * the operator reads, and the half that exists because A RULE THE SCREEN ONLY ENFORCES IS A
+     * RULE THE OPERATOR MEETS AS A REFUSAL. The picker is rendered disabled with the reason beside
+     * it, so this message is the second line of defence for a form that was already open when the
+     * announcement went out, or a request that did not come from the form at all.
+     *
+     * IT IS NOT THE ONLY ENFORCEMENT, and that is deliberate. `MaintenanceAnnouncements::save()`
+     * keeps the stored audience whatever it is handed, so a caller that never reaches this handler
+     * cannot retarget either. CLAUDE.md's `GAP-307` records what a handler-only check is worth.
+     *
+     * A SAVE THAT SAYS NOTHING ABOUT THE AUDIENCE IS NOT AN ATTEMPT TO RETARGET, which is why the
+     * field's PRESENCE is tested before its value. An operator fixing a typo in a live notice, or
+     * a client posting only the fields it changed, must not be refused for a field it never sent --
+     * and silence is safe in both directions here, because the service keeps the stored audience
+     * rather than taking the absent value as `everyone`.
+     *
+     * THE REFUSAL NAMES WHAT IS STILL POSSIBLE. "You cannot do that" would leave the operator with
+     * a live notice aimed at the wrong audience and no idea what to do next; the sentence says the
+     * wording and the dates are still editable and that a different audience means a new
+     * announcement.
+     *
+     * @param  array<string, mixed>  $validated
+     */
+    private function refuseARetargetOfSomethingAlreadySent(Request $request, array $validated, ?int $id): ?string
+    {
+        if ($id === null) {
+            return null;        // a new announcement has reached nobody yet
+        }
+
+        if (trim((string) $request->input('audience_type', '')) === '') {
+            return null;        // the save says nothing about the audience; see the docblock
+        }
+
+        if (! MaintenanceAnnouncements::audienceIsFrozen($id)) {
+            return null;
+        }
+
+        if (! MaintenanceAnnouncements::audienceWouldChange($validated, $id)) {
+            return null;        // resubmitting the same audience changes nothing
+        }
+
+        return __('That announcement has already been sent, so who it reaches can no longer be changed. Its wording, its urgency and its dates can still be edited; to reach a different audience, write a new one.');
     }
 
     /**

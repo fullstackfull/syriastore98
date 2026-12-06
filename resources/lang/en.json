@@ -6889,5 +6889,7 @@
     "A withdrawal is approved inside the merchant's own store by someone holding that store's finance permissions. It is their decision, not yours.": "A withdrawal is approved inside the merchant's own store by someone holding that store's finance permissions. It is their decision, not yours.",
     ":count waiting for your decision": ":count waiting for your decision",
     "Open the queue": "Open the queue",
-    "Your subscription": "Your subscription"
+    "Your subscription": "Your subscription",
+    "That announcement has already been sent, so who it reaches can no longer be changed. Its wording, its urgency and its dates can still be edited; to reach a different audience, write a new one.": "That announcement has already been sent, so who it reaches can no longer be changed. Its wording, its urgency and its dates can still be edited; to reach a different audience, write a new one.",
+    "This announcement has already been sent, so who it reaches can no longer be changed. Its wording, its urgency and its dates are still editable; to reach a different audience, write a new one.": "This announcement has already been sent, so who it reaches can no longer be changed. Its wording, its urgency and its dates are still editable; to reach a different audience, write a new one."
 }

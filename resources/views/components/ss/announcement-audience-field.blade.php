@@ -39,12 +39,13 @@
     'pilotGroups' => [],       // slug => member count, from FeatureControl::pilotGroups()
     'selectedType' => 'everyone',
     'selectedKey' => '',
+    'frozen' => false,        // J45: this announcement has already been sent; the audience is history
 ])
 
 <div class="ss-field">
     <label class="ss-label" for="aud-type-{{ $id }}">{{ __('Who it is for') }}</label>
 
-    <select class="ss-select" id="aud-type-{{ $id }}" name="audience_type"
+    <select class="ss-select" id="aud-type-{{ $id }}" name="audience_type" @disabled($frozen)
             aria-describedby="aud-type-{{ $id }}-help">
         @foreach ($audiences as $audience)
             <option value="{{ $audience }}" @selected($audience === $selectedType)>
@@ -53,8 +54,28 @@
         @endforeach
     </select>
 
+    @if ($frozen)
+        {{-- THE FORM STILL POSTS THE AUDIENCE IT IS SHOWING, and that is not belt-and-braces.
+
+             A disabled control posts NOTHING, so without these the save would arrive carrying no
+             audience at all -- and a handler that read an absent field as "everyone" would then
+             widen a targeted announcement on a save that only fixed a typo. The handler is written
+             not to (`refuseARetargetOfSomethingAlreadySent()` tests the field's presence, and
+             `MaintenanceAnnouncements::save()` keeps the stored audience regardless), so this is
+             the third of three independent reasons the widening cannot happen -- stated here
+             because a reader of this form should not have to go and check the other two. --}}
+        <input type="hidden" name="audience_type" value="{{ $selectedType }}">
+        <input type="hidden" name="audience_key" value="{{ $selectedKey }}">
+    @endif
+
     <x-ss.field-help :for="'aud-type-' . $id">
-        {{ __('Every merchant sees a platform-wide announcement. A targeted one reaches only the merchants it names, and they are never told that it was targeted or how.') }}
+        @if ($frozen)
+            {{-- ONE LITERAL, NOT A SENTENCE ASSEMBLED FROM PARTS: the operator reading Arabic
+                 reads Arabic, and the whole sentence is one key a translator can find. --}}
+            {{ __('This announcement has already been sent, so who it reaches can no longer be changed. Its wording, its urgency and its dates are still editable; to reach a different audience, write a new one.') }}
+        @else
+            {{ __('Every merchant sees a platform-wide announcement. A targeted one reaches only the merchants it names, and they are never told that it was targeted or how.') }}
+        @endif
     </x-ss.field-help>
 </div>
 
@@ -68,7 +89,7 @@
          nobody saw. --}}
     <input class="ss-input" id="aud-key-{{ $id }}" type="text" name="audience_key" maxlength="191"
            value="{{ $selectedKey }}" aria-describedby="aud-key-{{ $id }}-help"
-           list="aud-groups-{{ $id }}">
+           list="aud-groups-{{ $id }}" @disabled($frozen)>
 
     @if ($pilotGroups !== [])
         {{-- A `datalist` RATHER THAN A SELECT, because the field also takes a plan or store number

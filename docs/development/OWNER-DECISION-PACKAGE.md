@@ -66,7 +66,7 @@ Engineering may not answer any of these, by the standing rule at the top of this
 | `J230` | **Should fifteen machine-translated locales ship at all, and will you commission translations?** The switcher offers 16 languages; Arabic and English are maintained and the other fourteen are not. | 72 labels in 15 files named a DIFFERENT action and are fixed; **the central noun `Order` still reads as a sequence, a military command or tidiness in 12 of the 15**, and 251 first-party strings render English on the Arabic page. Related: `D3` the Arabic catalogue, `H5` the storefront chrome. |
 | `J231` | **Which Spanish does the product speak — `Guardar` or `Salvar`?** Both are real Spanish for Save; the answer follows from the market, not from a dictionary. | `es.json` contradicts itself: `Save` = `Salvar`, `Save Changes` = `Guardar cambios`. Blocks nothing. |
 
-~~`J27` grace-period length~~ **DECIDED 2026-11-30 — 14 days; implemented, `SAAS-004` closed. The mechanism is no longer inert: the period ships 14 and day 15 restricts new selling** · `J33` the marketplace's commercial model — **not actionable by the plan's own words**, which make it conditional on an approval that is nowhere in the repository · `J34` the app review standard · `J37` activate the existing referral engine or leave referrals unbuilt · `J40` must a returned item be inspected before restock (mandating it would **stop every restock on day one**, since every store has zero verdicts) · `J19` must a product review require a purchase · `J14` may a basket holding another store's product complete without it · ~~`J35` must the platform dashboard carry operator decision queues~~ **DECIDED 2026-12-06 — yes, and wider than recommended: six by-construction populations in one read-and-route list, two measured exclusions; implemented** · `J45` may a maintenance announcement target a subset · `J47` may a merchant see which pilots they are in · `J170` what does an authorised warehouse override MEAN once a sale has already sourced the units · `H1` `H2` `H4` `D1` `D2`.
+~~`J27` grace-period length~~ **DECIDED 2026-11-30 — 14 days; implemented, `SAAS-004` closed. The mechanism is no longer inert: the period ships 14 and day 15 restricts new selling** · `J33` the marketplace's commercial model — **not actionable by the plan's own words**, which make it conditional on an approval that is nowhere in the repository · `J34` the app review standard · `J37` activate the existing referral engine or leave referrals unbuilt · `J40` must a returned item be inspected before restock (mandating it would **stop every restock on day one**, since every store has zero verdicts) · `J19` must a product review require a purchase · `J14` may a basket holding another store's product complete without it · ~~`J35` must the platform dashboard carry operator decision queues~~ **DECIDED 2026-12-06 — yes, and wider than recommended: six by-construction populations in one read-and-route list, two measured exclusions; implemented** · ~~`J45` may a maintenance announcement target a subset~~ **DECIDED 2026-12-06 — yes, with four conditions; three were already met and the fourth, no retrospect for an announcement already sent, is implemented** · `J47` may a merchant see which pilots they are in · `J170` what does an authorised warehouse override MEAN once a sale has already sourced the units · `H1` `H2` `H4` `D1` `D2`.
 
 ### 4. Text only the owner can write
 
@@ -2407,6 +2407,33 @@ copy.** The editor, the public page and the operator-only write guard all exist 
 package of a blank that only you can fill.
 
 ### J45 — `CTRL-003`: may a maintenance announcement be aimed at a subset of merchants?
+
+**DECIDED 2026-12-06 — YES, with four conditions, and the details were delegated to engineering:**
+*"targeting is permitted; use the EXISTING pilot-group mechanism, the default must be all, the
+operator's screen must say who will see it in both languages before it is sent, and an announcement
+already sent is not retargetable — the setting governs admission, never retrospect."*
+
+**Three of the four were already met by the 2026-12-02 audience work and are now asserted as
+PREMISES rather than re-implemented**, because a condition that holds by accident is one refactor
+from not holding: `AnnouncementAudience::AXES` **IS** `PlatformFeatureFlagTarget::TARGET_TYPES`, so a
+pilot audience resolves through `FeatureControl::pilotGroupMembers()` and `PlatformPilotGroupMember`
+and there is no second audience mechanism; the stored and resolved default is `everyone`; and the
+operator's picker names each audience in one translated literal in both languages.
+
+**THE FOURTH WAS NOT MET AT ALL, and it is the one with a consequence a merchant can observe.**
+`MaintenanceAnnouncements::save()` filled and saved an existing row with no publication check, so
+the audience of an announcement merchants had ALREADY READ could be changed — and
+`platform_control_changes`, the append-only record an operator consults when somebody asks *"who was
+told about the outage?"*, would then answer with an audience that was never the audience. Built
+2026-12-06: `MaintenanceAnnouncements::audienceIsFrozen()` (ever published, not currently published —
+`withdraw()` is deliberately not a delete, so reading `is_published` alone would leave a
+withdraw-retarget-republish evasion), a refusal the operator reads, a disabled picker that says why,
+and the service as the single-writer backstop. **The freeze is on the audience and on nothing else**:
+wording, severity and the window stay editable, because an operator who cannot fix a typo in a live
+notice writes a SECOND announcement and then the audience is fragmented for a reason that has nothing
+to do with targeting. Evidence: `tests/Feature/Control/SentAnnouncementIsNotRetargetableTest.php` —
+10 passed, 42 assertions; `tests/Support/bin/mutate-j45-sent-not-retargetable.py` — 8 mutations, all
+caught.
 
 Announcements are built and are **platform-wide with no audience targeting**, because `CTRL-001`
 names three axes and `CTRL-003` names none. The first thing an operator will ask for is "announce it
