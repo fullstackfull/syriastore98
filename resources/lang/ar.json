@@ -6719,5 +6719,7 @@
     "This screen answers how many units you have. For where those units sit, see your warehouses.": "تجيب هذه الشاشة عن عدد الوحدات التي تملكها. ولمعرفة أين توجد هذه الوحدات، راجع المستودعات.",
     "What you hold, what is already promised to orders, and what is actually left to sell. Nothing on this screen changes a stock figure.": "ما تملكه، وما هو محجوز لطلبات قائمة، وما تبقّى فعلًا للبيع. لا يغيّر أي شيء في هذه الشاشة أي رقم مخزون.",
     "You have chosen not to count this product's units, so there is no stock figure to show.": "اخترت عدم تتبّع وحدات هذا المنتج، لذلك لا يوجد رقم مخزون لعرضه.",
-    "Your recorded stock is below zero, so there is nothing available to sell until you receive more.": "مخزونك المسجّل أقل من صفر، لذلك لا يوجد ما هو متاح للبيع حتى تستلم المزيد."
+    "Your recorded stock is below zero, so there is nothing available to sell until you receive more.": "مخزونك المسجّل أقل من صفر، لذلك لا يوجد ما هو متاح للبيع حتى تستلم المزيد.",
+    "Not provided": "غير متوفر",
+    "Not enabled": "غير مُفعَّل"
 }

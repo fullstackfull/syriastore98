@@ -6754,5 +6754,7 @@
     "This screen answers how many units you have. For where those units sit, see your warehouses.": "This screen answers how many units you have. For where those units sit, see your warehouses.",
     "What you hold, what is already promised to orders, and what is actually left to sell. Nothing on this screen changes a stock figure.": "What you hold, what is already promised to orders, and what is actually left to sell. Nothing on this screen changes a stock figure.",
     "You have chosen not to count this product's units, so there is no stock figure to show.": "You have chosen not to count this product's units, so there is no stock figure to show.",
-    "Your recorded stock is below zero, so there is nothing available to sell until you receive more.": "Your recorded stock is below zero, so there is nothing available to sell until you receive more."
+    "Your recorded stock is below zero, so there is nothing available to sell until you receive more.": "Your recorded stock is below zero, so there is nothing available to sell until you receive more.",
+    "Not provided": "Not provided",
+    "Not enabled": "Not enabled"
 }
