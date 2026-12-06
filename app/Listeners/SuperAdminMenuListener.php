@@ -466,6 +466,50 @@ class SuperAdminMenuListener
             'permission' => ''
         ]);
 
+        /*
+         * `P01-F7` — THE SECURITY LOG READER.
+         *
+         * AGAIN NOT OPTIONAL, and again the test is not mine:
+         * `OperatorPlatformNavigationTest::test_every_platform_wide_operator_screen_is_in_the_operators_navigation`
+         * computes its subject set from the route table — every parameterless `platform/<x>` GET
+         * route an anonymous visitor cannot open — so declaring `platform/security-log` without
+         * this entry would redden a census in a file the route change does not touch. That is the
+         * eleventh-instance mechanism the release-notes note above records, and it is cheaper to
+         * discharge it in the same slice than to be named by it.
+         *
+         * `ORDER 150`, the next free value after 140 here. The renumbering `NAV-004` performed on
+         * another branch took these to 10..100, so 150 is free in both and the two compose as a
+         * union rather than collide.
+         *
+         * `shield-lock` IS THE SUBJECT AND NOT A STATE, which is the rule `certificate` above and
+         * `alert-triangle` on the incident log were both chosen by: this screen lists lines that
+         * may include real refusals and real failures, so a glyph reading "you are secure" would
+         * assert the opposite of what the rows can say, and a warning triangle would assert there
+         * is something wrong when the usual answer is an empty list. A shield with a lock is the
+         * subject — the security log — and the label carries the meaning. Grepped out of
+         * `public/assets/fonts/tabler-icons.min.css`, the one icon sheet the layout loads, because
+         * `NavigationIconGlyphsResolveTest` asks that pinned build and not Tabler's website: the
+         * two have disagreed, and two of this group's names were absent from the build while the
+         * site listed them.
+         *
+         * `__('Security log')` is the screen's own title, declared in BOTH catalogues by this
+         * slice (`سجل الأمان`), so the sidebar and the page a click lands on read the same words
+         * in Arabic — `OperatorPlatformGroupLabelsTest` needs a real Arabic value rather than an
+         * English key rendering by accident.
+         */
+        $menu->add([
+            'title' => __('Security log'),
+            'icon' => 'shield-lock',
+            'name' => 'platform-security-log',
+            'parent' => 'platform-command',
+            'order' => 150,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'platform.security-log.index',
+            'module' => $module,
+            'permission' => ''
+        ]);
+
         $menu->add([
             'title' => __('Users'),
             'icon' => 'user',

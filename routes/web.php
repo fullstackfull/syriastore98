@@ -1578,6 +1578,28 @@ Route::get(
         ->name('platform.host-claims.release');
 
     /*
+     * `P01-F7` — THE OPERATOR'S SECURITY LOG, the reader half.
+     *
+     * The inventory (`docs/security/P01-OBSERVABILITY-INVENTORY.md`) enumerates the security-
+     * relevant log lines, `config/logging.php` floors the level so they cannot be configured into
+     * silence, and `ObservabilityReachesTheChannelTest` proves a record arrives. This is the only
+     * part of that chain that was still missing: somewhere an operator can READ them without
+     * opening a file over SSH. It is deliberately NOT an alert — notifying anybody needs an
+     * address, a channel or a provider account, which is owner decision `J42`.
+     *
+     * GET ONLY, and there is no writer: nothing on this screen changes anything, which is why one
+     * declaration is the whole surface.
+     *
+     * `PlatformOperatorOnly` here AND the same identity test inside the action — not belt-and-
+     * braces: a later declaration of this method+URI would silently replace this line and drop its
+     * middleware (`GAP-268` found a real duplicate in this file), and what is behind this door is
+     * every tenant's log lines in one file.
+     */
+    Route::get('platform/security-log', [\App\Http\Controllers\SuperAdminSecurityLogController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.security-log.index');
+
+    /*
      * `P01-LEDGER-SEC-32` (c) — THE MERCHANT'S DNS-CONTROL CHALLENGE, owner decision `D-07`.
      *
      * A FIRST-PARTY SCREEN because the Domain tab that saves `domains`/`enable_domain` is in the

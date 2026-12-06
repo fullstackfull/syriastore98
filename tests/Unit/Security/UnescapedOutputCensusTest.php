@@ -35,7 +35,7 @@ use Tests\TestCase;
  * Every figure in it has moved; the measured ones are in the sentence below, and the integer
  * assertions in `test_the_totals_this_file_states_are_the_measured_ones` are the oracle for each.
  *
- * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,411 Blade
+ * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,414 Blade
  * files of which 503 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
@@ -1206,7 +1206,22 @@ final class UnescapedOutputCensusTest extends TestCase
            and the inventory below needs no entry. The composer's two forms are written as plain
            `<form method="POST">` rather than `Form::open()`, which is why the `Form::`/`Html::`
            figure is unchanged where the complementary-products screen beside it moved it. */
-        $this->assertSame(1411, count(Census::bladeFiles($this->root())),
+        /* 1,411 -> 1,414 ON 2026-12-06 [`P01-LEDGER-SEC-32` and `P01-F7`]: THREE new views, and
+           ALL THREE WERE THE SAME LANE'S -- `resources/views/domain_verification/index.blade.php`
+           and `resources/views/superadmin/host_claims.blade.php` arrived with the host-claim slice
+           and LEFT THIS CENSUS RED, found two commits later by the lane that had broken it while
+           checking its NEXT change. That is the census-breaks-in-somebody-else's-file shape
+           `CLAUDE.md` records, caught here only because the third view
+           (`resources/views/superadmin/security_log.blade.php`, the operator's security log) was
+           checked against this file before being committed. The lesson is the one the Blade total
+           exists to teach: a view is not a self-contained addition.
+           ALL THREE HOLD ZERO RAW PRINTS -- checked rather than assumed, and `scannableFiles`
+           standing still at 503 is this census's own confirmation of it, so `sites`, `unsafe`,
+           `safe by shape` and the `Form::`/`Html::` figure did NOT move and the inventory below
+           needs no entry. All three print through `{{ }}` only; the security log prints log
+           messages and JSON context, which is the content most tempting to render raw and is
+           deliberately escaped. */
+        $this->assertSame(1414, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         $this->assertSame(503, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');

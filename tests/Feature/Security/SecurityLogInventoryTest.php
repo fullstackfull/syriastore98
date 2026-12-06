@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Security;
 
+use App\Support\Logging\SecurityLogLevel;
 use Illuminate\Support\Facades\Log;
 use LaraBug\Fakes\LaraBugFake;
 use LaraBug\Logger\LaraBugHandler;
@@ -353,26 +354,57 @@ class SecurityLogInventoryTest extends SecurityTestCase
      * test failing is how the document gets updated to say so, instead of continuing to describe
      * a deployment that no longer exists.
      */
+    /**
+     * REWRITTEN 2026-12-06 (`P01-F7`), BECAUSE THE DEPLOYMENT IT DESCRIBED WAS A DEFECT.
+     *
+     * The previous version asserted the stack resolved to `single`, that `single` had NO retention,
+     * and that `daily` existed and was unused. All three held, and together they said: every
+     * security line in this document lands in ONE FILE THAT GROWS FOREVER on a production disk,
+     * while a correctly configured rotating channel sits unused three lines below it in the same
+     * config file. Its own failure messages anticipated this change -- *"That is an improvement and
+     * section 2 must be updated to stop calling it unbounded"* -- which is what happened.
+     *
+     * The assertions are not weakened, they are inverted: what was "no retention" is now "a
+     * declared retention of exactly 30 days", and a NEW one is added that the old shape could not
+     * express -- that the destination's level runs through the floor, so `LOG_LEVEL` cannot discard
+     * the `warning` rows this document is almost entirely made of.
+     *
+     * `ObservabilityReachesTheChannelTest` is the other half and the more important one: this case
+     * compares a document with a configuration, and that pair can agree while the application
+     * writes nothing. That class drives a record and reads it back out of the file.
+     */
     public function test_the_documented_channel_and_retention_still_describe_the_config(): void
     {
         $stack = config('logging.channels.stack.channels');
 
         $this->assertIsArray($stack);
-        $this->assertContains('single', $stack,
-            'The document says the stack resolves to the `single` channel. It no longer does, so '
-            . 'section 2 of ' . self::DOC . ' is describing a deployment that has changed.');
+        $this->assertContains('daily', $stack,
+            'Section 2 of ' . self::DOC . ' says the stack resolves to the ROTATING `daily` channel. '
+            . 'It no longer does. If the destination moved deliberately, move the table with it -- and '
+            . 'if it moved back to `single`, the security log grows without limit again, which is the '
+            . 'defect this assertion was rewritten to prevent.');
 
-        $single = config('logging.channels.single');
+        $destination = config('logging.channels.daily');
 
-        $this->assertArrayNotHasKey('days', $single,
-            'The `single` channel has acquired a retention. That is an improvement and section 2 '
-            . 'of ' . self::DOC . ' must be updated to stop calling it unbounded.');
-        $this->assertStringEndsWith('laravel.log', (string) ($single['path'] ?? ''),
-            'The document names storage/logs/laravel.log as the one destination.');
+        $this->assertSame('daily', $destination['driver'] ?? null,
+            'The destination channel no longer uses the rotating driver.');
+        $this->assertSame(30, (int) ($destination['days'] ?? 0),
+            'Section 2 records a retention of 30 days -- the longest window the product itself gives a '
+            . 'question about one of these lines. Change the number and the table together, and say why.');
+        $this->assertStringEndsWith('laravel.log', (string) ($destination['path'] ?? ''),
+            'The document names storage/logs/laravel.log as the destination; the `daily` driver writes '
+            . 'laravel-YYYY-MM-DD.log beside it, which is why an operator still looks in one place.');
 
-        $this->assertNotNull(config('logging.channels.daily'),
-            'The document says a rotating `daily` channel exists and is unused. If it has been '
-            . 'removed, the recommendation in section 2 has to change.');
+        // THE FLOOR. Every row in section 1 is `warning` or `critical`, so a destination that does
+        // not admit `warning` silences this entire document with both ratchets green.
+        $this->assertTrue(SecurityLogLevel::admitsTheInventory($destination['level'] ?? null),
+            'The destination channel would discard a `warning`, which is the level of all but 40 rows '
+            . 'in this inventory. config/logging.php must run its level through '
+            . 'SecurityLogLevel::clamped().');
+
+        $this->assertTrue(SecurityLogLevel::admitsTheInventory(config('logging.channels.single.level')),
+            'The `single` channel is still defined and still reachable through LOG_CHANNEL, and it would '
+            . 'discard a `warning`.');
     }
 
     /**

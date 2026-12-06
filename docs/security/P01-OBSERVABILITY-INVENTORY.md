@@ -2232,6 +2232,88 @@ payload gets, and this line is written. It goes where every row in this table go
 
 ## 2. Where these lines actually go
 
+**A rotating file, 30 days, floored at `warning`. Mixed with everything else. Still nothing alerts.**
+
+**CORRECTED 2026-12-06 (`P01-F7`). Everything in this section up to that date described a different
+configuration, and the three sentences that mattered most were: one file, unrotated, and a level
+that could silence this whole document.** The table below is the configuration as it now is; the
+previous one is kept underneath it, because the change is the evidence.
+
+| setting | value | consequence |
+|---|---|---|
+| `LOG_CHANNEL` | `stack` | the stack is the only channel in play |
+| `stack` | `['daily', 'larabug']`, **a literal in `config/logging.php`** | the destination is the rotating channel. `LOG_STACK` in `.env.example` is **INERT** here — the config hard-codes this array and never reads that variable, so the old row implying otherwise was describing Laravel's default file and not this one |
+| `daily` | `storage_path('logs/laravel.log')`, driver `daily` | `laravel-YYYY-MM-DD.log` beside the path the rest of this document names, so an operator looking in the same place still finds today's lines |
+| `days` | **30** | the longest window the product itself gives a question about one of these lines — the order-document token's 30 days, the return window — so a line is kept for as long as the thing it explains can still be asked about, and no longer. It was 14 on the unused channel, which is shorter than those windows |
+| `level` | `SecurityLogLevel::clamped(env('LOG_LEVEL', 'debug'))` | **the floor.** Every row in section 1 is `warning` or `critical`; the level now resolves to the MORE VERBOSE of `LOG_LEVEL` and `warning`, so `LOG_LEVEL=error` can no longer discard them. It only ever makes a channel more verbose, never less |
+| `single` | still defined, no longer the default | kept because `emergency` and other callers name it; its level is floored too |
+| `slack` | `critical`, **no webhook configured** | an alert channel that is inert; its volume is `J42`'s to decide |
+| `API_log` | `daily`, 15 days | used by the API paths only |
+| `PayTabs` | `single`, own file | one gateway has its own file; the other fifty do not |
+
+**WHAT THAT CHANGED AND WHAT IT DID NOT.** A `Log::critical('Order write failed and was rolled back;
+stock decrements were given back')` still lands in the same file as every `debug` line the framework
+emits, and is still found only by a human who goes looking — but the file now rotates, it is bounded
+at 30 days, and no environment variable can make the line vanish. **There is still no alerting for
+any of the lines in section 1**, and that part is owner decision `J42` (thresholds, recipients,
+response targets, merchant visibility, retention):
+`PlatformIncidentPolicy::isAlertingConfigured()` returns **false** and `IncidentStateMachineTest`
+pins it so it cannot be switched on silently.
+
+**THE READER THAT DOES NOT NEED AN ADDRESS.** Since 2026-12-06 an operator-only screen inside the
+platform — *Security log*, `GET platform/security-log`, under **Platform command** in the operator's
+sidebar — reads these files and lists the `warning` and `critical` records newest-first with their
+level, time, message, pretty-printed context and stack frames, filterable by day, by severity and by
+a substring of the message or context. It needs no email address, no webhook and no provider
+account, so it is not part of `J42`; what it replaces is the step where an operator has to know to
+open a file over SSH. **It is a READER, not an alert: nobody is notified by it, and the screen says
+so in both languages above the list** — an operator must not read an empty list as confirmation that
+somebody would have been paged.
+
+**WHAT IT IS CAREFUL ABOUT**, each for a reason recorded in `App\Services\Observability\SecurityLogReader`:
+the files come from the destination channel's own configured path, never from request input, and a
+`file` parameter is a SELECTOR compared against the basenames the reader itself found — so a
+traversal selects nothing rather than being refused by a special case; each file is read **backwards
+from its end in bounded chunks**, because a day of `debug` logging on a busy store is hundreds of
+megabytes and `file_get_contents` on it is an out-of-memory 500 on the one screen that must not fall
+over; a cut list and a cut stack trace both SAY they were cut; and the screen reports whether the
+configured level still admits a `warning` at all, so it can tell an operator that the list they are
+reading cannot be complete.
+
+**IT IS PLATFORM-GLOBAL AND THEREFORE OPERATOR-ONLY.** These lines name store ids, gateways, order
+ids and refusal reasons across every tenant, in one file; there is no honest per-tenant view of it,
+so there is no merchant-visible version. The gate is `users.type`, not a permission — a merchant
+creates their own roles through the product, and Laratrust has no super-admin bypass here, so a
+permission gate would be wrong in both directions at once — and it is applied on the route **and**
+again inside the handler, because a later declaration of the same method+URI silently replaces the
+route's middleware.
+
+**Asserted, not described, and the door is driven directly:**
+`tests/Feature/Security/SecurityLogScreenDoorTest` calls the handler on a bare instance as well as
+over HTTP, because a handler-level check behind an `abort()`ing middleware is invisible to an HTTP
+test; `tests/Unit/Observability/SecurityLogReaderTest` drives the traversal, the tail bound and the
+truncation markers in both directions; `tests/Feature/Security/SecurityLogScreenBilingualTest`
+renders it in Arabic and English and asserts the machine text stays `dir="ltr"` on an RTL page.
+
+**WHAT STILL STOPS, AND WHY IT IS NOT A CHOICE ANYBODY HERE CAN MAKE.** Everything in `J42` that is
+a *mechanism* is now closed: the lines are enumerated, the level is floored, the destination rotates
+with a chosen retention, a record provably arrives, and an operator can read it. What remains is
+**where an alert goes** — an email address or distribution list, a webhook URL, or a provider account
+for SMS or paging — together with the thresholds and response targets that are stated relative to it,
+and whether any of it is surfaced to merchants. None of those can be invented: a fabricated
+destination is worse than none, because it reads as alerting while delivering nowhere. That half of
+`J42` therefore stops here and says so, and `PlatformIncidentPolicy::isAlertingConfigured()` stays
+**false** with `IncidentStateMachineTest` pinning it, so it cannot be switched on silently in the
+meantime.
+
+**Asserted, not described:** `SecurityLogInventoryTest::test_the_documented_channel_and_retention_still_describe_the_config`
+holds this table against `config/logging.php`, and
+`tests/Feature/Security/ObservabilityReachesTheChannelTest` drives a real record and reads it back
+out of the destination — because every other ratchet in this area compares one document with
+another, and two documents can agree while nothing is written at all.
+
+<details><summary>The pre-2026-12-06 configuration, kept verbatim as the evidence of what changed</summary>
+
 **One file. Unrotated. Mixed with everything else. Nothing alerts.**
 
 Traced through `.env.example` and `config/logging.php` rather than assumed:
@@ -2250,6 +2332,8 @@ So a `Log::critical('Order write failed and was rolled back; stock decrements we
 lands in the same unrotated file as every `debug` line the framework emits, and is found only by a
 human who already knows to go looking. **There is no channel, no retention policy and no alerting
 for any of the lines in section 1.**
+
+</details>
 
 ### The five rows added or changed 2026-11-02 (P1-SEC-55), with their destination and reader
 
