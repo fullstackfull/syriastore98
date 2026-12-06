@@ -222,7 +222,7 @@ The `setting/` directory itself — 34 of the area's 52 files — is **clean on 
 
 **What a merchant sees change:** the biggest settings screen gets panel titles that read as headings; the theme customiser stops offering a second icon family and stops outlining every block in near-white on dark; the Themes screen distinguishes "no themes" from "your plan hid them"; the menu builder shows a drop target on a new menu.
 
-**Two structural defects in the same files, not design rows:** `email_templates/index.blade.php` opens `@if`/`@elseif` at 61–63 and closes with `@endcan` at 65, and its `@can('On-Off Email Template')` guard at 15 is always false in this codebase (Laratrust, `permissions_as_gates => false`), so the toggle never renders while the `<th>` still announces an On/Off column. `theme_customize/index.blade.php:59-67` ships a search handler bound to `#theme-search` / `#theme-list .theme-item` / `.theme-card-lable` — none of which exists in the view (its cards are `.business-view-card`) — copied from `plans/create.blade.php:293`: filter machinery wired to nothing, and no empty state. `menu/script.blade.php:253` targets `.menu-item-bar`, an element rendered nowhere, so renaming a custom link silently updates nothing. `theme_customize/order.blade.php:89` loads jquery-ui from `https://demo.workdo.io/vcardgo-saas/…` — a vendor demo host; if unreachable the sortable silently stops initialising. `language/index.blade.php:68` and `email_templates/show.blade.php:19/26` force-uppercase language names with no `__()`, so the Arabic admin's language rail reads "ARABIC", "ENGLISH" in Latin caps. The 17 `text-right`/`pull-right` sites in the area are dead classes in Bootstrap 5 — not RTL defects, but a real layout defect in both languages (the nine placeholder tokens on `email_templates/show.blade.php:67-83` run together with their labels, and `menu/edit` carries **seven** `pull-right` "Add to Menu" buttons, of which **four** are on the live path — 154, 191, 230, 263 — and those four are inside `@permission('Create Menu')`, so an edit-only merchant sees **zero**; the three at 296, 335, 368 and the `text-right` at 392 are inside dead branches, so the repair is four buttons, not five or seven. Re-measured 2026-12-06).
+**Two structural defects in the same files, not design rows:** `email_templates/index.blade.php` opens `@if`/`@elseif` at 61–63 and closes with `@endcan` at 65, and its `@can('On-Off Email Template')` guard at 15 is always false in this codebase (Laratrust, `permissions_as_gates => false`), so the toggle never renders while the `<th>` still announces an On/Off column. `theme_customize/index.blade.php:59-67` ships a search handler bound to `#theme-search` / `#theme-list .theme-item` / `.theme-card-lable` — none of which exists in the view (its cards are `.business-view-card`) — copied from `plans/create.blade.php:293`: filter machinery wired to nothing, and no empty state. `menu/script.blade.php:253` targets `.menu-item-bar`, an element rendered nowhere, so renaming a custom link silently updates nothing. ~~`theme_customize/order.blade.php:89` loads jquery-ui from a vendor demo host~~ — **CLOSED, verified 2026-12-06.** Phase 03 M4-9 replaced it with the local copy that already ships at `public/js/jquery-ui.min.js`; the view now loads `asset('js/jquery-ui.min.js')` and carries a comment recording what it used to do. Cited by line here, and the line had drifted to the comment rather than the load — which is why the convention is to cite the symbol. Confirmed by censusing `(?:src|href)="https?://` across all 683 first-party Blade views: **no view references any `*.demo.*` or `demo.workdo.io` host.** `language/index.blade.php:68` and `email_templates/show.blade.php:19/26` force-uppercase language names with no `__()`, so the Arabic admin's language rail reads "ARABIC", "ENGLISH" in Latin caps. The 17 `text-right`/`pull-right` sites in the area are dead classes in Bootstrap 5 — not RTL defects, but a real layout defect in both languages (the nine placeholder tokens on `email_templates/show.blade.php:67-83` run together with their labels, and `menu/edit` carries **seven** `pull-right` "Add to Menu" buttons, of which **four** are on the live path — 154, 191, 230, 263 — and those four are inside `@permission('Create Menu')`, so an edit-only merchant sees **zero**; the three at 296, 335, 368 and the `text-right` at 392 are inside dead branches, so the repair is four buttons, not five or seven. Re-measured 2026-12-06).
 
 ### WAVE-9 — Staff, roles and auth (15 findings, 5 auth screens + 7 merchant surfaces)
 
@@ -337,6 +337,34 @@ Counted as first-party files that would have to change, in the ten audited areas
 **Finally, the cost of mixing is purely visual today.** All four families load successfully on every merchant page, so no off-family glyph fails to render — except Line Awesome, which loads nowhere. The five icon-coherence findings in settings and the six in orders cost nothing but coherence; the two Line Awesome sites cost the control its icon.
 
 ---
+
+## 4.9 Off-origin assets, censused 2026-12-06 — and why this is NOT a slice
+
+`PHASE-06-SUPER-ADMIN-UX.md` §17 records that the admin chrome "reaches off-origin on every page"
+(366–367 aborted requests per browser pass) and concludes the operator admin "is not self-contained".
+Censused from source instead — `(?:src|href)="https?://` over all 683 first-party Blade views, Blade
+comments stripped — that splits into three groups that want three different decisions, so **the single
+finding is not actionable as one repair**:
+
+* **Cannot be made self-contained, by design.** The payment SDKs: `js.stripe.com`,
+  `checkout.razorpay.com`, `js.paystack.co` / `checkout.paystack.com`, `js.braintreegateway.com`,
+  `api.ravepay.co`, `api.paymentwall.com`, `app.midtrans.com` / `app.sandbox.midtrans.com`,
+  `secure.networkmerchants.com`, `www.paytr.com`, `khalti.s3.ap-south-1.amazonaws.com`. Serving these
+  locally breaks them and generally breaches the providers' terms. **37 references.**
+* **A policy decision, not an engineering one.** The library and font CDNs: `fonts.googleapis.com`
+  (21), `cdnjs.cloudflare.com` (14), `cdn.jsdelivr.net` (5), `code.jquery.com` (5),
+  `ajax.googleapis.com` (2), `unpkg.com` (3), `fonts.bunny.net` (2), `www.googletagmanager.com` (2).
+  Vendoring these is a reliability and privacy improvement and an asset-pipeline change; it touches
+  the shared chrome every merchant sees, which is the same scope boundary that reserves `D-25`.
+* **Marketing links and logos, arguably intended.** `workdo.io` (14 references in 4 files — the
+  Add-on Manager and module pages, operator-facing: three `href`s plus an `<img>` logo), plus the
+  Laravel-ecosystem links in the stock welcome view.
+
+**So the honest form of §17's note is narrower than it reads:** most of the off-origin surface cannot
+be removed, the part that can is an owner-level asset-policy decision on shared chrome, and the one
+genuinely indefensible instance — a vendor's **public demo site** serving executable JavaScript into an
+authenticated merchant's page — was already closed by Phase 03 M4-9 and is struck through above. No
+view references a demo host today.
 
 ## 5. Refuted findings
 
