@@ -3313,8 +3313,21 @@ $products_weight_array[] = [
                 $slug,
                 [
                     'tax_price' => $tax_price,
+                    /* `P01-C2` ITEM (d): THE DEPOSIT'S COUPON COMPONENT IS THE APPLIED MONETARY
+                       DISCOUNT, NOT `$coupon_price`. On this handler's live branch that local is
+                       `coupon_info.coupon_discount_amount` -- on a percentage coupon the configured
+                       RATE (10.00 beside 22.00 really taken off) and request-writable (`GAP-413`).
+                       `ManageDeposit()` subtracts it from the money a shopper is asked for, so the
+                       deposit CHARGED disagreed with the deposit QUOTED by `cart_list()`, which uses
+                       the allocator's figure: measured 55.00 against 43.00 on the cash-on-delivery
+                       rail, a 12.00 overcharge per order. Nothing else moves --
+                       PartialPaymentDepositCoupon::componentFor() states why the correction is here
+                       and not at `processCoupon()`, which an independent financial review refused. */
+                    'coupon_price' => \App\Support\Commerce\PartialPaymentDepositCoupon::componentFor(
+                        $ssAppliedCouponDiscount ?? null,
+                        $coupon_price
+                    ),
                     'shipping_price' => $delivery_price,
-                    'coupon_price' => $coupon_price,
                     'total_sub_price' => $total_sub_price,
                 ],
                 $total_sub_price

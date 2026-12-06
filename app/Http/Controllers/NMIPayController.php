@@ -793,7 +793,17 @@ class NMIPayController extends Controller
                     [
                         'tax_price' => $tax_price,
                         'shipping_price' => $delivery_price,
-                        'coupon_price' => $coupon_price,
+                        /* `P01-C2` ITEM (d), the same correction as `PaymentService::getProductStatus()`
+                           and for the same measured reason: on the branch this handler takes when a
+                           `coupon_info` is already present, `$coupon_price` is
+                           `coupon_info.coupon_discount_amount` -- the configured RATE on a percentage
+                           coupon, and request-writable (`GAP-413`). `ManageDeposit()` subtracts it from
+                           the money the card is charged. The applied figure is the one `cart_list()`
+                           quoted. See PartialPaymentDepositCoupon::componentFor(). */
+                        'coupon_price' => \App\Support\Commerce\PartialPaymentDepositCoupon::componentFor(
+                            $ssAppliedCouponDiscount ?? null,
+                            $coupon_price
+                        ),
                         'total_sub_price' => $total_sub_price,
                     ],
                     $total_sub_price
