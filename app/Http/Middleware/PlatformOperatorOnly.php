@@ -99,7 +99,7 @@ class PlatformOperatorOnly
          *
          * THIS SENTENCE SAID 57 UNTIL 2026-12-01, and an independent review of `P05-18` noticed it
          * in passing. The partition table below and
-         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_the_declared_one`
+         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_matches_the_recorded_partition`
          * both said 62 and agreed with each other; this one prose sentence was the only thing
          * behind, which is why nothing caught it -- the ratchet asserts the TABLE, not the sentence
          * above it. The two absolute line citations that stood here
@@ -128,7 +128,7 @@ class PlatformOperatorOnly
          * conflicting. The ratchet measured 45 and refused it. The number is written out as a partition
          * because a count living only in prose is exactly what went stale here -- measured from
          * the booted route table, and asserted in both directions by
-         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_the_declared_one`,
+         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_matches_the_recorded_partition`,
          * so the next route that joins the
          * gate reddens a test instead of quietly making this comment wrong again:
          *

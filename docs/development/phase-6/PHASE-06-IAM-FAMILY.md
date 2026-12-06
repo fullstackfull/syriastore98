@@ -38,7 +38,7 @@ Operator IDENTITY is still a string comparison and nothing grants a subset of it
 divisible is the operator SURFACE, by area, which is a different thing and is why the two halves
 below are still true as written. **Its blast radius is 67 routes, re-measured 2026-12-06 by
 running
-`PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_the_declared_one` against the
+`PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_matches_the_recorded_partition` against the
 booted route table (1 passed, 2 assertions).** This document said **40**, then **57**, and both went
 stale, which is the drift a count in prose always has: each was true when it was written, and
 workstreams keep adding to the same gate independently. The number lives in that test's METHOD NAME

@@ -65,7 +65,7 @@ use PHPUnit\Framework\Attributes\Test;
  * `DocumentationEditorialAccessOnly`, so that `I19`'s delegated reviewer is not refused before any
  * handler runs. That is the first subtraction this figure has ever recorded. Nothing behaved wrongly at 14; a reader's threat model was
  * understated by 43 routes, which is why
- * `test_premise_the_measured_blast_radius_is_still_the_declared_one`
+ * `test_premise_the_measured_blast_radius_matches_the_recorded_partition`
  * asserts the partition instead of leaving the number in prose where it went stale once already.
  *
  * AND THE RATCHET DID ITS JOB AGAIN: the `CTRL` change did not have to remember this file. It
@@ -279,7 +279,7 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
      * citing a method rather than a line -- a key must not be a value.
      */
     #[Test]
-    public function test_premise_the_measured_blast_radius_is_still_the_declared_one(): void
+    public function test_premise_the_measured_blast_radius_matches_the_recorded_partition(): void
     {
         $measured = $this->measuredGroups();
 
