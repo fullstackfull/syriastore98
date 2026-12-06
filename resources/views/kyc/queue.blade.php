@@ -66,6 +66,66 @@
     </div>
 </div>
 
+{{--
+    RENEWALS - KYC-002's «التجديد» CLAUSE, ON THE OPERATOR'S SIDE.
+
+    The list above is `submitted` + `in_review`, which is correct for REVIEWING and meant that a
+    verification which LAPSED appeared on nobody's screen: the merchant's own page painted the
+    stored `approved` status green, and this page never loaded the record at all. An operator who
+    cannot see what is expiring cannot manage renewal.
+
+    THE STANDING, NOT THE STATUS. Each row is classified by `KycStanding::of()` -- the same single
+    decision point the merchant's page uses -- so the two sides of a renewal conversation never
+    disagree about whether a verification is still good.
+
+    `KycRenewal::lapsingForPlatform()` TAKES NO STORE. This page is the platform operator's, and a
+    reader with no store parameter cannot be handed one from the request.
+--}}
+@if ($lapsing->isNotEmpty())
+    <div class="row mb-4">
+        <div class="col-12">
+            <x-ss.card :title="__('Renewals')">
+                <p class="ss-muted">
+                    {{ __('Approved verifications that have run out, or will within the notice period. The longest overdue is first.') }}
+                </p>
+
+                <div class="table-responsive">
+                    <table class="table ss-table">
+                        <caption class="visually-hidden">{{ __('Renewals') }}</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">{{ __('Store') }}</th>
+                                <th scope="col">{{ __('Kind of verification') }}</th>
+                                <th scope="col">{{ __('State') }}</th>
+                                <th scope="col">{{ __('Expires on') }}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($lapsing as $row)
+                                @php
+                                    $rowStanding = \App\Services\Kyc\KycStanding::of($row);
+                                @endphp
+                                <tr>
+                                    <th scope="row">
+                                        {{ $lapsingStores[$row->store_id] ?? __('Store :id', ['id' => $row->store_id]) }}
+                                    </th>
+                                    <td>{{ $authorityLabels[$row->authority] ?? $row->authority }}</td>
+                                    <td>
+                                        <x-ss.status-badge
+                                            :tone="\App\Services\Kyc\KycStanding::tone($rowStanding)"
+                                            :label="\App\Services\Kyc\KycStanding::hasRunOut($rowStanding) ? __('Renewal needed') : __('Approved')" />
+                                    </td>
+                                    <td>{{ optional($row->expires_on)->toDateString() }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </x-ss.card>
+        </div>
+    </div>
+@endif
+
 @if ($records->isEmpty())
     <x-ss.empty
         :title="__('Nothing is waiting for review')"

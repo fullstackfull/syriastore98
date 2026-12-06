@@ -6906,5 +6906,9 @@
     "Your product limit applies to each storefront on its own.": "Your product limit applies to each storefront on its own.",
     "How the product limit is counted": "How the product limit is counted",
     "Maximum Products": "Maximum Products",
-    "Maximum Staff Accounts (whole account)": "Maximum Staff Accounts (whole account)"
+    "Maximum Staff Accounts (whole account)": "Maximum Staff Accounts (whole account)",
+    "Expired on :date": "Expired on :date",
+    "Renewals": "Renewals",
+    "Renewal needed": "Renewal needed",
+    "Approved verifications that have run out, or will within the notice period. The longest overdue is first.": "Approved verifications that have run out, or will within the notice period. The longest overdue is first."
 }

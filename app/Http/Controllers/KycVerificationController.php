@@ -129,8 +129,11 @@ class KycVerificationController extends Controller
      *
      * The authority and the subject type are validated against the closed vocabularies, and the
      * store is the principal's. `document_kind` is checked by `KycDocumentStore` against
-     * `config('kyc.document_kinds')`, which ships EMPTY — so with no owner decision in place this
-     * door refuses every upload, which is the correct default for sensitive personal data.
+     * `config('kyc.document_kinds')`, whose two `store_syria` cells carry the owner's nine kinds
+     * since `J31` (2026-11-30) and whose four other cells are deliberately `[]` — so this door
+     * accepts a Store Syria paper and still refuses every payment-provider and government-licence
+     * upload, which is the correct default for sensitive personal data nobody has asked for.
+     * (Read *"ships EMPTY"* until 2026-12-06; the config was filled a week earlier.)
      */
     public function store(Request $request)
     {
@@ -288,7 +291,26 @@ class KycVerificationController extends Controller
 
         $records = $query->limit(200)->get();
 
+        /*
+            THE RENEWALS LIST IS A SECOND, SEPARATE READ AND NOT A WIDENING OF THE QUEUE.
+            ----------------------------------------------------------------------------
+            The queue above is `submitted` + `in_review`, which is what REVIEWING means, and
+            widening it to include lapsed approvals would put records with no pending decision in
+            front of a reviewer. KYC-002's renewal clause needs the other list: what has run out, or
+            is about to. `KycRenewal::lapsingForPlatform()` takes NO store id -- see its docblock --
+            so there is no parameter on this path a request value could reach.
+
+            The `authority` filter is deliberately NOT applied to it. That select is the review
+            queue's filter, and silently narrowing a safety list with it would hide lapses an
+            operator did not know they had excluded.
+        */
+        $lapsing = KycRenewal::lapsingForPlatform();
+
         return view('kyc.queue', [
+            'lapsing' => $lapsing,
+            'lapsingStores' => Store::query()
+                ->whereIn('id', $lapsing->pluck('store_id')->unique()->all() ?: [0])
+                ->pluck('name', 'id'),
             'records' => $records,
             'stores' => Store::query()
                 ->whereIn('id', $records->pluck('store_id')->unique()->all())

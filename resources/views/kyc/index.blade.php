@@ -25,9 +25,14 @@
     repository root and the deny rules are not active. Nothing here renders `$document->storage_name`
     and `KycPrivateStorageTest` censuses this directory for any code that could reach the disk.
 
-    AND NO DOCUMENT LIST IS INVENTED. `config('kyc.document_kinds')` ships EMPTY because which
-    papers are required is an owner decision (`D-P6-46`); with none configured the upload form says
-    so plainly instead of offering a guess.
+    AND NO DOCUMENT LIST IS INVENTED. Which papers are required is an owner decision (`D-P6-46` /
+    `J31`), ANSWERED HALFWAY ON 2026-11-30 -- *"Store Syria cells only, for now."* Two of the six
+    subject x authority cells of `config('kyc.document_kinds')` carry the owner's nine kinds and the
+    four `payment_provider` / `government_licence` cells are deliberately `[]`, so those cards offer
+    no upload form and say so plainly instead of guessing at a contractual or a legal fact. (This
+    docblock said the config *"ships EMPTY"* until 2026-12-06, which the traceability row had
+    already recorded as a self-certifying stale claim; it is corrected here rather than re-asserted
+    because an empty cell and an empty FILE are opposite facts to a reader.)
 --}}
 @extends('layouts.app')
 
@@ -43,14 +48,23 @@
 
 @section('content')
 @php
-    $toneOf = [
-        \App\Models\KycVerification::APPROVED => 'success',
-        \App\Models\KycVerification::REJECTED => 'danger',
-        \App\Models\KycVerification::EXPIRED => 'warning',
-        \App\Models\KycVerification::SUBMITTED => 'info',
-        \App\Models\KycVerification::IN_REVIEW => 'info',
-        \App\Models\KycVerification::UNSUBMITTED => 'neutral',
-    ];
+    /*
+        NO TONE MAP KEYED ON THE STORED STATUS, AND THE REMOVAL IS THE FIX.
+        ------------------------------------------------------------------
+        This page used to paint `$record->status`: a green **Approved** badge, with
+        *"Valid until <a date in the past>"* in muted grey underneath it, on a record
+        `KycVerification::isCurrent()` already treated as lapsed. `status` is written by
+        `KycRenewal`'s daily sweep and `expires_on` is read live by every gate, so the two
+        disagree between a lapse and the next sweep -- and the merchant was told they were
+        verified when they were not.
+
+        `App\Services\Kyc\KycStanding` is now the one place that turns those two columns into
+        a verdict, and it reaches it by asking `isCurrent()`, so the screen cannot drift from the
+        gate. A date comparison written back into this view would be the shape CLAUDE.md records
+        as two guards making each other untestable, so
+        `LapsedVerificationNeverReadsAsApprovedTest::test_the_screen_asks_the_standing_rather_than_comparing_dates`
+        forbids one here rather than trusting a convention.
+    */
 
     $authorityLabels = [
         \App\Services\Kyc\KycAuthority::STORE_SYRIA => __('Store Syria verification'),
@@ -122,19 +136,34 @@
             $record = $records[$authority] ?? null;
             $ownDocuments = $documents[$authority] ?? collect();
             $status = $record ? (string) $record->status : \App\Models\KycVerification::UNSUBMITTED;
+
+            /*
+                The verdict. `$statusLabels` still supplies the wording for every state the status
+                column can express -- Submitted and In review are different things to a merchant
+                waiting -- and the standing OVERRIDES it only for `lapsed`, which is the one state
+                no column holds: the status says approved and the date says otherwise.
+            */
+            $standing = \App\Services\Kyc\KycStanding::of($record);
+            $standingLabel = $standing === \App\Services\Kyc\KycStanding::LAPSED
+                ? __('Renewal needed')
+                : ($statusLabels[$status] ?? $status);
         @endphp
 
         <div class="col-xl-4 col-lg-6 col-12 mb-4">
             <x-ss.card :title="$authorityLabels[$authority] ?? $authority">
                 <p>
                     <x-ss.status-badge
-                        :tone="$toneOf[$status] ?? 'neutral'"
-                        :label="$statusLabels[$status] ?? $status" />
+                        :tone="\App\Services\Kyc\KycStanding::tone($standing)"
+                        :label="$standingLabel" />
                 </p>
 
                 @if ($record && $record->expires_on)
                     <p class="ss-muted">
-                        {{ __('Valid until :date', ['date' => $record->expires_on->toDateString()]) }}
+                        @if (\App\Services\Kyc\KycStanding::hasRunOut($standing))
+                            {{ __('Expired on :date', ['date' => $record->expires_on->toDateString()]) }}
+                        @else
+                            {{ __('Valid until :date', ['date' => $record->expires_on->toDateString()]) }}
+                        @endif
                     </p>
                 @endif
 

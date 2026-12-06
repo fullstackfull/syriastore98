@@ -6871,5 +6871,9 @@
     "Your product limit applies to each storefront on its own.": "ينطبق حد المنتجات الخاص بك على كل متجر على حدة.",
     "How the product limit is counted": "كيف يُحتسب حد المنتجات",
     "Maximum Products": "الحد الأقصى للمنتجات",
-    "Maximum Staff Accounts (whole account)": "الحد الأقصى لحسابات الموظفين (على مستوى الحساب)"
+    "Maximum Staff Accounts (whole account)": "الحد الأقصى لحسابات الموظفين (على مستوى الحساب)",
+    "Expired on :date": "انتهت في :date",
+    "Renewals": "التجديدات",
+    "Renewal needed": "يلزم التجديد",
+    "Approved verifications that have run out, or will within the notice period. The longest overdue is first.": "التوثيقات المعتمدة التي انتهت صلاحيتها أو ستنتهي خلال مدة الإشعار. الأكثر تأخرًا أولًا."
 }
