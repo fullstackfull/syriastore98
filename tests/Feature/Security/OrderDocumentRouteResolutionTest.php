@@ -574,9 +574,15 @@ class OrderDocumentRouteResolutionTest extends TestCase
     }
 
     /**
-     * TRIPWIRE. The guard matches on verb + uri, and nine of its seventeen target uris are
+     * TRIPWIRE. The guard matches on verb + uri, and FOURTEEN of its TWENTY-TWO target uris are
      * module-owned strings in code CI forbids editing. An upstream rename would silently
      * unhook the guard, so the uris are pinned here against the route table itself.
+     *
+     * (Was "nine of its seventeen" until 2026-12-06. Both halves were stale and nothing asserted
+     * either, which is this project's duplicated-figure rule arriving in a docblock about pinning
+     * things. Re-measured in THIS method's environment -- 22 targets, 14 module-owned, 8 absent
+     * from the GET table of which 7 are excused below -- and deliberately not re-stated anywhere
+     * else.)
      */
     public function test_every_guard_target_uri_still_exists_in_the_route_table(): void
     {
@@ -604,6 +610,28 @@ class OrderDocumentRouteResolutionTest extends TestCase
             // packages/workdo/PartialPayments/src/routes/web.php:27. Module-only for the same
             // reason as the six above, and the tripwire below still proves it is really declared.
             '{storeSlug?}/customerpayment/{id}',
+            // `ORD-09`, added 2026-12-06. The host-side rewrite of the vendored modules' emailed
+            // order links put this uri in TARGETS -- correctly, since that is the whole point of
+            // controlling those links from the host -- and did not add it here, so this tripwire
+            // reddened reporting an "upstream rename has unhooked the guard". IT HAD NOT: the
+            // route is declared at AuctionProduct's src/routes/web.php as
+            // `auction.order.details`, and the guard target is right. What was missing was the
+            // statement that it is module-only, like the six AuctionProduct/Lottery uris above it.
+            //
+            // THE FAILURE MESSAGE NAMED THE WRONG CAUSE, which is worth recording in the file that
+            // produced it: "a rename has unhooked the guard" and "a target was added without its
+            // module exclusion" are opposite facts -- a security hole against a bookkeeping
+            // omission -- and this assertion cannot tell them apart, because it only knows the uri
+            // is not in the table. The loop above, which requires every excused uri to still be
+            // declared in some module route file, is what distinguishes them, and it is the reason
+            // adding a name here is safe rather than a way of silencing the tripwire.
+            //
+            // AND THE LOOP REPORTS ONE AT A TIME. `assertContains` inside a foreach stops at the
+            // first missing uri, so a change adding three module-only targets costs three red
+            // runs to discover. Measured in one pass instead, in this method's own environment
+            // (which matters: it enables AutomaticOrderPrinting, so a probe that does not shows
+            // three further uris as missing that are not) -- exactly one target was unexcused.
+            '{storeSlug}/auction-order/{id}',
         ];
 
         // Every excluded uri must still be a real declaration somewhere, or the exclusion is
