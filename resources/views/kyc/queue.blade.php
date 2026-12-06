@@ -201,8 +201,12 @@
             </table>
         </div>
 
+        {{-- D-29, ruled 2026-12-06. This paragraph said "nothing happens to a store when its
+             verification lapses", which was TRUE and is now false. A stated gap that has been
+             filled and still says it is a gap is worse than no sentence, so it moved with the
+             ruling rather than being left to be discovered. --}}
         <p class="ss-muted">
-            {{ __('Nothing happens to a store when its verification lapses: no suspension, no change to its plan, no message. This page reports the state and takes no action.') }}
+            {{ __('When a verification lapses, withdrawals from that store\'s balance are paused until a current document is approved. The store keeps selling, its orders are unaffected, and payments into its balance carry on. Nothing else changes: no suspension, and no change to its plan.') }}
         </p>
 
         @if ($roster['lapsed_documents'] > 0)

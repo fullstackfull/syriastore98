@@ -15,8 +15,9 @@ operator screen LIE rather than break:
   M5  stops allowlisting the authority filter, so request input becomes a predicate.
   M6  humanises the untranslated status, which is invisible to an English reader.
   M7  prints the machine status on the page again.
-  M8  removes the sentence saying a lapse costs nothing — the one thing on this screen that keeps
-      an unanswered owner decision from reading as a decided one.
+  M8  removes the sentence saying what a lapse costs. Until `D-29` that sentence said a lapse cost
+      NOTHING and this mutation guarded an unanswered owner decision from reading as a decided one;
+      the ruling landed on 2026-12-06 and the sentence, the assertion and this anchor moved with it.
   M9  drops a verification with no expiry date out of the verified list.
   M10 ignores the notice window, so everything approved reads as expiring soon.
 """
@@ -92,9 +93,9 @@ MUTATIONS = [
         filter='test_a_document_status_is_never_printed_raw_on_the_queue',
     ),
     Mutation(
-        name='M8 the screen stops saying that a lapse costs nothing',
+        name='M8 the screen stops saying what a lapse costs',
         path=VIEW,
-        old="            {{ __('Nothing happens to a store when its verification lapses: no suspension, no change to its plan, no message. This page reports the state and takes no action.') }}",
+        old="            {{ __('When a verification lapses, withdrawals from that store\\'s balance are paused until a current document is approved. The store keeps selling, its orders are unaffected, and payments into its balance carry on. Nothing else changes: no suspension, and no change to its plan.') }}",
         new="            {{ __('Verification across the platform') }}",
         test_file=TEST,
         filter='test_the_lapsed_record_is_on_the_screen_in_both_languages',

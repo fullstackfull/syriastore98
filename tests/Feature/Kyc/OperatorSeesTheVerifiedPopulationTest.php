@@ -356,12 +356,38 @@ class OperatorSeesTheVerifiedPopulationTest extends SecurityTestCase
             . 'the stored status is'
         );
 
-        $noConsequence = $locale === 'ar' ? 'لا يحدث شيء للمتجر' : 'Nothing happens to a store';
+        /*
+         * UPDATED 2026-12-06 WITH `D-29`, AND THE UPDATE IS THE POINT. This asserted the page said
+         * a lapse costs NOTHING, which was true and is now false: the ruling is that a lapse pauses
+         * WITHDRAWALS and nothing else. A test pinning a sentence that has stopped being true is
+         * how a screen keeps telling an operator the opposite of what the product does, so the
+         * assertion moved WITH the ruling — and it still names the two limits, because "withdrawals
+         * are paused" without "the store keeps selling" is the misreading an operator would act on.
+         */
+        /*
+         * Read the DECODED page for these two. The English sentence carries an apostrophe, and
+         * Blade escapes it to `&#039;` — correctly, which is exactly why the needle must not depend
+         * on the escaping: a test keyed on the raw bytes fails against a page that says the right
+         * thing, and "fixing" it by trimming the needle to a fragment without the apostrophe would
+         * stop asserting whose balance is paused.
+         */
+        $text = html_entity_decode($html, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        $cost = $locale === 'ar' ? 'تُوقف عمليات السحب من رصيد ذلك المتجر' : 'withdrawals from that store\'s balance are paused';
         $this->assertStringContainsString(
-            $noConsequence,
-            $html,
-            'the page must say a lapse costs nothing. What it costs is an unanswered owner decision '
-            . '(D-P6-46), and a screen implying a consequence would be a business rule nobody approved.'
+            $cost,
+            $text,
+            'the page must say what a lapse COSTS. D-29 ruled it: withdrawals are paused until a '
+            . 'current document is approved.'
+        );
+
+        $keepsSelling = $locale === 'ar' ? 'يستمر المتجر في البيع' : 'The store keeps selling';
+        $this->assertStringContainsString(
+            $keepsSelling,
+            $text,
+            'and it must say what a lapse does NOT cost. The ruling restricts withdrawals and '
+            . 'nothing else, so a screen that named only the restriction would imply a suspension '
+            . 'the product does not perform.'
         );
     }
 

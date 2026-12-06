@@ -185,4 +185,56 @@ return [
 
     'renewal_notice_days' => 30,
 
+    /*
+    |--------------------------------------------------------------------------
+    | What a lapse costs — `D-29`, ruled 2026-12-06
+    |--------------------------------------------------------------------------
+    |
+    | THE RULING, verbatim in its load-bearing part: *a lapsed or expired KYC
+    | verification restricts WITHDRAWALS, not selling. Per-authority,
+    | configurable, with notice and a grace period.*
+    |
+    | So a store with a lapsed verification KEEPS TRADING and keeps accruing;
+    | money cannot LEAVE the platform until it re-verifies. The reasoning is
+    | recorded with the decision: financial correctness is the interest KYC
+    | actually serves, while blocking selling would punish the merchant's
+    | shoppers for a date on a document.
+    |
+    | TRUE MEANS RESTRICT, AND ALL THREE SHIP TRUE, WHICH IS THE RULED DEFAULT.
+    | A default of "a lapse costs nothing" is the state this feature was found
+    | in, and it is the one that makes the operator's roster decoration.
+    |
+    | **AND THE RESTRICTION BITES ON A LAPSE, NEVER ON AN ABSENCE — without
+    | that clause these three `true`s would block EVERY withdrawal on the
+    | platform the day they shipped.** Four of the six `document_kinds` cells
+    | above are deliberately EMPTY, so no store can ever be verified for
+    | `payment_provider` or `government_licence`; if "not verified" counted as
+    | a lapse, every merchant would lose withdrawals for a verification nobody
+    | has decided to collect. A lapse is a verification that WAS valid and
+    | stopped being: `approved` past its expiry, or `expired`. A store with no
+    | record, or an `unsubmitted`, `submitted` or `in_review` one, is NOT
+    | restricted, because the platform never told it that document was
+    | required. `KycWithdrawalRestriction` states this as its central rule and
+    | `WithdrawalIsRefusedAfterAVerificationLapsesTest` drives both halves.
+    |
+    | THE GRACE PERIOD AND THE NOTICE ARE THE TWO SETTINGS BELOW, REUSED AND
+    | NOT DUPLICATED. `expiry_grace_days` is the same window the gate
+    | (`KycVerification::isCurrent()`) and the operator's roster already read,
+    | so the merchant's restriction, the operator's figure and the renewal
+    | sweep cannot disagree about which day a verification stopped counting.
+    | `renewal_notice_days` is how far ahead the merchant is warned — the
+    | ruling's *"notice before the cliff, not at it"*.
+    |
+    */
+
+    'restrictions' => [
+
+        'withdrawals' => [
+            'store_syria' => true,
+            'payment_provider' => true,
+            'government_licence' => true,
+        ],
+
+    ],
+
 ];

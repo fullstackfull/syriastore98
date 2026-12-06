@@ -14,6 +14,7 @@ use App\Services\Kyc\KycRefusal;
 use App\Services\Kyc\KycRenewal;
 use App\Services\Kyc\KycReview;
 use App\Services\Kyc\KycRoster;
+use App\Services\Kyc\KycWithdrawalRestriction;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -122,6 +123,16 @@ class KycVerificationController extends Controller
             'documents' => $documents,
             'dueForRenewal' => KycRenewal::dueForRenewal($storeId),
             'subjectTypes' => KycVerification::SUBJECT_TYPES,
+            /*
+             * `D-29`. The merchant reads the refusal on the screen that can CLEAR it, not only on
+             * the money screen that refused. `$storeId` is `KycAccess::ownStore()`, resolved from
+             * the principal above — the operator gets null there rather than the fabricated store 1
+             * `getCurrentStore()` would hand them.
+             */
+            'kycWithdrawalsBlocked' => KycWithdrawalRestriction::blocks((int) $storeId),
+            'kycWithdrawalRefusal' => KycWithdrawalRestriction::blocks((int) $storeId)
+                ? KycWithdrawalRestriction::refusalMessage((int) $storeId)
+                : '',
         ]);
     }
 

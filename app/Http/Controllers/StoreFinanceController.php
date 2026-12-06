@@ -6,6 +6,7 @@ use App\Models\Setting;
 use App\Models\StoreWallet;
 use App\Models\StoreWalletTransaction;
 use App\Models\StoreWithdrawal;
+use App\Services\Kyc\KycWithdrawalRestriction;
 use App\Services\OrderFinancialService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -1157,9 +1158,26 @@ class StoreFinanceController extends Controller
          */
         $walletFigure = \App\Support\Metrics\WalletEntitlementFigure::forStore((int) $storeId, (string) $currencyCode);
 
+        /*
+         | `D-29`, ruled 2026-12-06. The merchant's own view of what a lapsed verification costs:
+         | `$kycWithdrawalsBlocked` hides the withdrawal form (the door refuses a POST anyway), and
+         | `$kycWithdrawalNotices` is the ruling's *"notice before the cliff, not at it"* — records
+         | that are STILL VALID today and stop being inside the renewal-notice window. Both come
+         | from `KycWithdrawalRestriction`, which reads the GATE's own `isCurrent()` rather than a
+         | second date arithmetic, and `$storeId` is the principal's own store resolved above.
+         */
+        $kycWithdrawalsBlocked = KycWithdrawalRestriction::blocks((int) $storeId);
+        $kycWithdrawalRefusal = $kycWithdrawalsBlocked
+            ? KycWithdrawalRestriction::refusalMessage((int) $storeId)
+            : '';
+        $kycWithdrawalNotices = KycWithdrawalRestriction::lapsingSoonFor((int) $storeId);
+
         return view(
             'finance.index',
             compact(
+                'kycWithdrawalsBlocked',
+                'kycWithdrawalRefusal',
+                'kycWithdrawalNotices',
                 'ledgerFigures',
                 'walletFigure',
                 'wallet',
@@ -1503,6 +1521,29 @@ class StoreFinanceController extends Controller
                 'requestWithdrawal',
                 redirect()->route('finance.index')
             );
+        }
+
+        /*
+         * `D-29`, ruled 2026-12-06: A LAPSED VERIFICATION RESTRICTS WITHDRAWALS AND NOTHING ELSE.
+         *
+         * The store keeps trading and keeps accruing; money cannot LEAVE until it re-verifies.
+         * `KycWithdrawalRestriction`'s docblock carries the ruling, the per-authority configuration
+         * and the rule that makes it shippable — a lapse is a verification that WAS valid and
+         * stopped being, never the ABSENCE of one, because four of the six document-kind cells are
+         * deliberately empty and "not verified" counting as a lapse would block every withdrawal
+         * on the platform.
+         *
+         * REFUSED AT THE DOOR AND NOT ONLY IN THE UI, which is the ruling's own instruction: the
+         * screen hides the form, and this is what happens to a POST that arrives anyway.
+         *
+         * `$storeId` IS `getCurrentStore()`, resolved above from the authenticated principal's own
+         * `current_store` and already refused when empty — never a request value. The refusal sits
+         * ABOVE the transaction, so nothing is moved, locked or written on this path.
+         */
+        if (KycWithdrawalRestriction::blocks((int) $storeId)) {
+            return redirect()
+                ->route('finance.index')
+                ->with('error', KycWithdrawalRestriction::refusalMessage((int) $storeId));
         }
 
         try {
@@ -2114,6 +2155,31 @@ class StoreFinanceController extends Controller
                 'payWithdrawal',
                 redirect()->back()
             );
+        }
+
+        /*
+         * `D-29` AGAIN, AND THIS IS THE HALF THAT MAKES THE CONTROL REAL RATHER THAN COSMETIC.
+         *
+         * Blocking only the merchant's REQUEST is bypassed by timing: a request made the day before
+         * an expiry would pay out the day after it, and this handler is where money actually leaves
+         * (`withdrawal_pending_balance` drawn down, `withdrawal_paid` written). The ruling says a
+         * store with a lapsed verification *"cannot withdraw until it re-verifies"*, so the refusal
+         * belongs at the moment of payment too.
+         *
+         * `approveWithdrawal` and `rejectWithdrawal` are deliberately NOT restricted. Neither moves
+         * money out: approval is a review step, and REJECTION returns the held amount to the
+         * merchant's available balance — restricting that would strand the merchant's own money
+         * inside a control meant to protect it, which is the opposite of `D-29`'s purpose. So a
+         * pending request on a lapsed store can always be unwound, and the restriction is
+         * self-clearing the moment a current document is approved.
+         *
+         * `$storeId` is `financeStoreId()`, derived from the principal, and the withdrawal row is
+         * loaded under that same predicate inside the transaction below.
+         */
+        if (KycWithdrawalRestriction::blocks((int) $storeId)) {
+            return redirect()
+                ->back()
+                ->with('error', KycWithdrawalRestriction::refusalMessage((int) $storeId));
         }
 
         try {

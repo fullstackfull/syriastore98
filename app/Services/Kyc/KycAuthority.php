@@ -120,6 +120,29 @@ final class KycAuthority
      * translator puts the Arabic — and otherwise the machine name is humanised. The fallback is
      * never pretty prose; it is readable, and it never leaks a dotted key.
      */
+    /**
+     * THE HUMAN NAME OF AN AUTHORITY, in the reader's language.
+     *
+     * Added 2026-12-06 with `D-29`, because the withdrawal refusal has to NAME which verification
+     * lapsed and a money refusal's wording must not be a second copy of a view's inline array.
+     * Three views (`kyc/queue`, `kyc/index`, the finance screen) each built their own map of these
+     * same three strings; this is the one place to read them from now. The existing maps are left
+     * alone deliberately — re-pointing three views is a separate change from answering `D-29`, and
+     * widening a money slice to tidy views is how a review loses the money.
+     *
+     * The three literals are the ones already shipped in `resources/lang/{en,ar}.json`, so this
+     * introduces no new key and cannot render a raw one.
+     */
+    public static function label(string $authority): string
+    {
+        return match (self::isKnown($authority) ? self::normalise($authority) : '') {
+            self::STORE_SYRIA => __('Store Syria verification'),
+            self::PAYMENT_PROVIDER => __('Payment provider verification'),
+            self::GOVERNMENT_LICENCE => __('Government licence'),
+            default => $authority,
+        };
+    }
+
     public static function kindLabel(string $kind): string
     {
         $key = 'kyc.kind.' . $kind;

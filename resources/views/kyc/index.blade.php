@@ -93,8 +93,27 @@
         <p class="ss-muted">
             {{ __('Documents you upload here are private. They are never published at a web address, and every time anyone opens one it is recorded in that document\'s access log.') }}
         </p>
+        {{-- D-29, ruled 2026-12-06. What a lapse costs, stated BEFORE it happens and in full: the
+             restriction and its two limits. Saying only what stops working invites the fear that
+             the balance itself is at risk, which is the misreading a money message has to close. --}}
+        <p class="ss-muted">
+            {{ __('If a verification expires, withdrawals from your balance are paused until a current document is approved. Your store keeps selling, your orders are unaffected, and payments into your balance carry on as normal.') }}
+        </p>
     </div>
 </div>
+
+{{-- D-29. The merchant's own copy of the refusal, so the reason is on the screen that can fix it
+     and not only on the money screen that refused. The sentence comes from the service for the
+     reason its docblock gives. --}}
+@if ($kycWithdrawalsBlocked ?? false)
+    <div class="row mb-4">
+        <div class="col-12">
+            <x-ss.card :title="__('Withdrawals are paused')">
+                <p class="mb-0">{{ $kycWithdrawalRefusal }}</p>
+            </x-ss.card>
+        </div>
+    </div>
+@endif
 
 @if ($dueForRenewal->isNotEmpty())
     <div class="row mb-4">
