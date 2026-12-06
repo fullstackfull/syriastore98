@@ -6794,5 +6794,6 @@
     "This report is not saved yet, so it cannot be scheduled. Save it first.": "This report is not saved yet, so it cannot be scheduled. Save it first.",
     "Scheduled sends with no report": "Scheduled sends with no report",
     "These scheduled sends name a report that is no longer saved, so nothing is being sent. Save a report under the same name again, or stop the send.": "These scheduled sends name a report that is no longer saved, so nothing is being sent. Save a report under the same name again, or stop the send.",
-    "Report: :name": "Report: :name"
+    "Report: :name": "Report: :name",
+    "Cancelled orders, replacement orders and imported history are left out of this ranking. Unpaid orders are still counted.": "Cancelled orders, replacement orders and imported history are left out of this ranking. Unpaid orders are still counted."
 }

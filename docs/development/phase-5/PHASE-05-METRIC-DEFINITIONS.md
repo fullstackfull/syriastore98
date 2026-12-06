@@ -1835,16 +1835,32 @@ store predicates, same per-line revenue rule, same currency rule, same caveat se
 > rather than resolving it, which is how a contradiction becomes a silent disposition. This section
 > is the half of it that is documentation. It specifies what is there and decides nothing new.
 >
-> **THE OWNER HAS NOT RULED ON THIS RANKING, AND THIS SECTION IS NOT THAT RULING.** The ranking
-> counts **every** order line in the window whatever its payment or cancellation state — measured
-> with comments stripped by PHP's own tokenizer: `revenueByProduct()` carries **0** occurrences of
-> `payment_status`, `order_status`, `delivered_status` or `status`. That is **broader than `J48`**,
-> the only ranking rule the owner has approved, which excludes cancelled plan purchases and names
-> only the operator's two cards. `J81` is open against exactly this and is lodged in
-> `OWNER-DECISION-PACKAGE.md` §5. Narrowing the figure here would be engineering inventing a rule
-> by extending a decision to a figure it does not name — the move `J48`'s own register entry
-> records four earlier slices declining to make. Documenting a shipped figure is `ANA-008`; it does
-> not make the figure approved.
+> **`J81` IS DECIDED AS OF 2026-12-06, AND THE PARAGRAPH THAT STOOD HERE IS KEPT BELOW BECAUSE IT
+> IS THE MEASUREMENT THE DECISION WAS MADE FROM.** It read: *"THE OWNER HAS NOT RULED ON THIS
+> RANKING... The ranking counts **every** order line in the window whatever its payment or
+> cancellation state — measured with comments stripped by PHP's own tokenizer:
+> `revenueByProduct()` carries **0** occurrences of `payment_status`, `order_status`,
+> `delivered_status` or `status`. That is **broader than `J48`**, the only ranking rule the owner
+> has approved... Narrowing the figure here would be engineering inventing a rule by extending a
+> decision to a figure it does not name."*
+>
+> **THE DECISION, and the ground it rests on.** `J48` ("Approve Mirror `F257`") approves
+> *"exclude cancelled orders while retaining valid orders regardless of payment status"*. Applying
+> it here is **not** extending a decision to a figure it does not name in the sense that paragraph
+> was guarding against — the thing it refused to invent was a **payment** predicate, and this is
+> not one. Payment status remains irrelevant to the ranking, which is the explicit second half of
+> `J48`. What changes is the cancellation exclusion, plus `DATA-007`'s population, whose own
+> contract already says it is applied by *"every figure that reports what a store SOLD"* and which
+> this method had simply been missed by. Decided under the standing authority over reporting
+> definitions, on three grounds in the tie-break order: a merchant's ranking of what sold must not
+> be led by goods that were ordered and cancelled (merchant interest); the operator's equivalent
+> two cards already exclude exactly that, and one product must not hold two answers to "what is a
+> top seller" (consistency and financial correctness); and a reissue counted twice inflates a
+> ranking every time an address is corrected.
+>
+> **WHAT A MERCHANT SEES.** Three of the four changes make figures SMALLER, so the card now
+> discloses its own population — see *The caveat* below. A figure that falls with no explanation
+> costs confidence in the new number and the old one alike.
 
 **Definition.** For one store and one window, the revenue of every order **line** summed per
 product, re-attributed to that product's category (or brand), ranked descending on the store's own
@@ -1876,10 +1892,27 @@ orders, silently. `TopSellersByRevenue`'s own docblock carries that census; the 
 restated here, because a figure duplicated in two places drifts in one of them.
 
 **Inclusion.** Every order of the store whose `created_at` falls in the half-open window
-`[from, to)`, **whatever its payment, cancellation, refund or delivery state**. Every readable line
-of each such order that names a product of this store with a positive amount.
+`[from, to)` that is **not cancelled** and **is a new sale**, **whatever its payment or refund
+state**. Every readable line of each such order that names a product of this store with a positive
+amount.
 
-**Exclusion.** Order-level money: **shipping, tax and coupon discounts belong to no category** and
+**The row predicate, in full, and what each half is for.**
+
+| predicate | spelling | rule it implements |
+|---|---|---|
+| not cancelled | `(orders.delivered_status IS NULL OR orders.delivered_status != 2)` | `J48` / `F257`. Identical to `GrossMerchandiseValue(includeCancelled: false)`, spelt with the NULL limb because a bare `!= 2` is NULL — not true — for a row with no state and would drop it |
+| a new sale | `Order::onlyNewSales()` — `replaced_order_id IS NULL` and `order_source IS NULL OR NOT IN (NON_SALE_SOURCES)` | `DATA-007`. A reissue copies every economic value from the order it replaces, so the pair is one sale in two rows; imported history is not a new sale |
+| payment | **none, deliberately** | `J48`'s second half. An **unpaid** order still counts. Owner Option A makes this permanent rather than merely unapproved: `orders.payment_status` is the customer's settlement record and a cancellation does not rewrite it, so no predicate on `orders` could turn this into collected money |
+| returns (state 3) | **none, deliberately** | `F257` and `J48` name cancelled orders and nothing else. Widening here would invent the next decision; `HomeController`'s order-value tile keeps returns for the same reason |
+
+**The NULL limb cannot be driven by a test, and that is recorded rather than dressed up.**
+`2024_01_23_061635_create_orders_table` declares `integer('delivered_status')->default(0)` — NOT
+NULL with a default — so a null row cannot be constructed and the limb is defensive consistency
+with the metric layer. What IS driven is that the DEFAULT state (`0`, pending) is counted: an
+exclusion keyed on the wrong comparison would empty both cards for most real stores.
+
+**Exclusion.** Cancelled orders, replacement orders and imported historical orders, per the table
+above. Order-level money: **shipping, tax and coupon discounts belong to no category** and
 are not attributed, so the rows do **not** sum to `SUM(orders.final_price)` and are not meant to. A
 line naming another store's product, an unparseable `product_json`, a line with no numeric
 `product_id` or a non-positive amount, and a dimension whose label this store does not own.
@@ -1914,13 +1947,21 @@ needed is gone.
 **The caveat is built with the row, not in the view.** Every row carries
 `ReportFigureNote::orderValue()` — *"The total value of items ordered. This is not payments
 received, and not profit."* — which is §11's single source for that sentence, so the card, the
-report screens and the exports cannot drift apart. Both cards are headed `By order value`, in both
+report screens and the exports cannot drift apart. Since `J81` it carries a second sentence,
+*"Cancelled orders, replacement orders and imported history are left out of this ranking. Unpaid
+orders are still counted."* The last clause is not padding: "cancelled orders are out" invites a
+reader to assume payment was filtered too, and it was not. Both cards are headed `By order value`, in both
 languages; a card headed *"By Sales"* would claim money received, and that heading is what a
 merchant reads first.
 
-**Verification test.** `TopSellersRevenueAccuracyTest` (27 cases — among them
-`::test_an_unpaid_cancelled_order_still_counts_which_is_why_the_disclosure_matters`, which is this
-section's inclusion rule driven rather than asserted; `::test_every_row_states_that_this_is_order_value_and_not_money_received`;
+**Verification test.** `TopSellersRevenueAccuracyTest` (30 cases — among them the four that
+drive `J81`'s population one claim at a time, because three of them move the figure in the same
+direction and a single total could be satisfied by the wrong one:
+`::test_a_cancelled_order_is_out_of_the_ranking_and_an_unpaid_one_is_not`,
+`::test_a_reissue_is_not_counted_twice_and_the_order_it_replaced_is_kept`,
+`::test_an_imported_historical_order_is_not_in_the_ranking` and
+`::test_a_pending_order_is_counted_and_the_schema_cannot_hold_a_null_state`;
+`::test_every_row_states_that_this_is_order_value_and_not_money_received`;
 `::test_the_two_cards_are_labelled_order_value_and_not_sales` in both languages;
 `::test_a_row_with_no_order_date_is_still_counted_by_this_card` with
 `::test_every_order_writer_records_an_order_date` as its premise; the one-, two-, three- and

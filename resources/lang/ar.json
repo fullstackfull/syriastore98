@@ -6759,5 +6759,6 @@
     "This report is not saved yet, so it cannot be scheduled. Save it first.": "هذا التقرير غير محفوظ بعد، فلا يمكن جدولته. احفظه أوّلاً.",
     "Scheduled sends with no report": "إرساليات مُجدوَلة بلا تقرير",
     "These scheduled sends name a report that is no longer saved, so nothing is being sent. Save a report under the same name again, or stop the send.": "هذه الإرساليات المُجدوَلة تُشير إلى تقرير لم يبقَ محفوظًا، فلا يُرسَل شيء. احفظ تقريرًا بالاسم نفسه مرة أخرى، أو أوقِف الإرسال.",
-    "Report: :name": "التقرير: :name"
+    "Report: :name": "التقرير: :name",
+    "Cancelled orders, replacement orders and imported history are left out of this ranking. Unpaid orders are still counted.": "الطلبات الملغاة وطلبات الاستبدال والسجل المستورد مستثناة من هذا الترتيب. أمّا الطلبات غير المدفوعة فتُحتسب."
 }
