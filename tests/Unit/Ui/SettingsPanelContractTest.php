@@ -133,6 +133,12 @@ class SettingsPanelContractTest extends TestCase
         'loyality_pro_setting' => ['loyality.program.settings', [
             'loyality_program_enabled', 'reward_point',
         ]],
+        /* `CUST-005` / owner question `J19`, 2026-12-06. ONE switch, and it is declared here in the
+           same change for the reason this file's own message gives: `ReviewSettings()` writes a
+           `settings` row for the caller's store, so the posted name is a schema decision. It is
+           also the field whose ABSENCE would be silent -- an unchecked switch posts nothing, so a
+           rename leaves the handler writing `off` forever and the panel still rendering. */
+        'review_setting' => ['review.settings', ['review_requires_purchase']],
     ];
 
     /**

@@ -35,7 +35,7 @@ use Tests\TestCase;
  * Every figure in it has moved; the measured ones are in the sentence below, and the integer
  * assertions in `test_the_totals_this_file_states_are_the_measured_ones` are the oracle for each.
  *
- * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,411 Blade
+ * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,412 Blade
  * files of which 503 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
@@ -1206,7 +1206,26 @@ final class UnescapedOutputCensusTest extends TestCase
            and the inventory below needs no entry. The composer's two forms are written as plain
            `<form method="POST">` rather than `Form::open()`, which is why the `Form::`/`Html::`
            figure is unchanged where the complementary-products screen beside it moved it. */
-        $this->assertSame(1411, count(Census::bladeFiles($this->root())),
+        /* 1,411 -> 1,412 ON 2026-12-06 [`CUST-005` / owner question `J19`]: ONE new view,
+           `resources/views/setting/review_setting.blade.php`, the merchant's switch for whether a
+           product review requires a completed purchase. MEASURED IN ONE PASS with this test's own
+           readers, by a throwaway probe calling `Census::bladeFiles()`, `scannableFiles()`,
+           `sites()` and `unsafeByShape()` once and then deleted -- NOT read off a failing run, and
+           not inferred from "it is only one file", both of which this cell records going wrong:
+
+                bladeFiles      1,411 -> 1,412
+                scannableFiles    503 ->   503   UNCHANGED
+                sites           2,380 -> 2,380   UNCHANGED
+                unsafe            377 ->   377   UNCHANGED
+                safe by shape   2,003 -> 2,003   UNCHANGED
+                Form::/Html::   1,907 -> 1,907   UNCHANGED
+
+           `scannableFiles` standing still at 503 is this census's own answer to "does the new view
+           print raw at all": it does not -- every echo on it is `{{ }}`, and its `Form::model()`
+           and `Form::close()` are inside escaped echoes like the sibling panels', which is why the
+           `Form::`/`Html::` figure is unchanged where a panel written with raw prints would have
+           moved it. So `self::INVENTORY` needs no entry. */
+        $this->assertSame(1412, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         $this->assertSame(503, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');

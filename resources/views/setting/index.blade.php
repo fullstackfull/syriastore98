@@ -199,6 +199,15 @@ $activeTab = session()->get('setting_tab') ?? 'email_setting';
                             {{ __('Stock Settings') }}
                             </button>
                         </li>
+                        {{-- `CUST-005` / owner question `J19`: who may review a product. Same
+                             shape as the discount tab below -- its pane is fetched into
+                             `.tab-content` by `data-url`, so there is no second settings screen
+                             and no new GET route in the panel. --}}
+                        <li class="nav-item col-xxl-2 col-xl-3 col-md-4 col-sm-6  col-12 text-center" role="presentation">
+                            <button class="nav-link btn-sm f-w-600 {{ $activeTab == 'review_setting' ? 'active' : '' }}" data-url="{{ route('setting.form') }}" data-tab="review_setting" id="pills-review-tab" data-bs-toggle="pill" data-bs-target="#eco-review" type="button" role="tab" aria-controls="pills-review" aria-selected="{{ $activeTab == 'review_setting' ? 'true' : 'false' }}">
+                            {{ __('Review Settings') }}
+                            </button>
+                        </li>
                         {{-- `PRICE-004` / `PRICE-005` / owner ruling `J18`: the discount-stacking
                              rule. Its pane is fetched into `.tab-content` by `data-url`, like
                              every sibling tab, so there is no second settings screen. --}}

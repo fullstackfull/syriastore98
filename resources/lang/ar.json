@@ -6687,5 +6687,11 @@
     "In stock only": "المتوفّر فقط",
     "Clear all filters": "إزالة كل عوامل التصفية",
     "1 star": "نجمة واحدة",
-    ":count stars": ":count نجوم"
+    ":count stars": ":count نجوم",
+    "Review Settings": "إعدادات التقييمات",
+    "Who can review a product": "من يمكنه تقييم المنتج",
+    "Only customers who bought the product can review it": "يقتصر التقييم على العملاء الذين اشتروا المنتج",
+    "While this is off, any signed-in customer can review any product in your store. While it is on, a customer must have an order containing the product that has not been cancelled or returned. Reviews already published are not affected either way, and every review keeps showing whether the reviewer bought the product.": "عندما يكون هذا الخيار متوقّفاً، يستطيع أيّ عميل مسجَّل الدخول تقييم أيّ منتج في متجرك. وعندما يكون مفعّلاً، يجب أن يكون للعميل طلب يحتوي هذا المنتج ولم يُلغَ ولم يُرجَع. التقييمات المنشورة سابقاً لا تتأثر في كلتا الحالتين، ويظلّ كلّ تقييم يوضّح ما إذا كان صاحبه قد اشترى المنتج.",
+    "Review setting successfully updated.": "تم تحديث إعداد التقييمات بنجاح.",
+    "Only customers who have bought this product can review it.": "يقتصر تقييم هذا المنتج على العملاء الذين اشتروه."
 }

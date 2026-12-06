@@ -1362,6 +1362,63 @@ $u->save();
         }
     }
 
+    /**
+     * `CUST-005` / owner question `J19` — WHO MAY REVIEW A PRODUCT IN THIS STORE.
+     *
+     * One switch, written exactly as `StockSettings()` writes `stock_management`, and for the same
+     * reasons at each step:
+     *
+     *   - **The permission check is first and it is `StoreSettingsAccess::permits()`.** `P1-SEC-27`
+     *     records what this family cost without it: `settingForm()` refused a user without
+     *     `Manage Setting` while the POST target it renders had no check at all, so a merchant's
+     *     staff reached every tab by URL. There is no super-admin bypass in this codebase
+     *     (`CLAUDE.md` §1) and that helper is where the operator-first ordering lives, so this must
+     *     not be rewritten as an `isAbleTo()` call.
+     *   - **A refusal is a redirect with an error, never a 401**, because the shipped Flutter app
+     *     forces a logout on any 401 — the rule the sibling handlers all state.
+     *   - **`Setting::putForStore()`, not `updateOrCreate()`.** `P1-PLT-07`: with `created_by` in
+     *     the match key a staff save inserted a SECOND row for the same name in the same store
+     *     instead of updating the owner's, and the readers then served whichever row came first.
+     *     `ReviewEligibility::requiresPurchase()` reads the (name, store) pair, so it has to be
+     *     written as the same pair.
+     *   - **An unchecked switch posts nothing**, so the absent key is written as the explicit
+     *     string `off` rather than left alone. Without that the merchant could turn the gate on and
+     *     never turn it off again: `off` and "no row" mean the same thing to the reader, but only a
+     *     write can change a row that already says `on`. This is the one clause of
+     *     `StockSettings()`'s shape that is load-bearing here rather than copied.
+     *
+     * NO VALIDATOR, DELIBERATELY. `StockSettings()` validates three fields and `GAP-060` records
+     * what that cost when one of them was an unchecked checkbox: the whole panel refused to save
+     * and took two unrelated figures down with it. This panel's only input is a switch whose two
+     * states are both meaningful, so there is nothing a browser can post that needs refusing, and
+     * the value stored is this handler's own literal rather than the request's.
+     */
+    public function ReviewSettings(Request $request)
+    {
+        if (! \App\Services\StoreSettingsAccess::permits(auth()->user())) {
+            return redirect()->back()->with('error', __('Permission denied.'));
+        }
+
+        session()->put(['setting_tab' => 'review_setting']);
+
+        $value = $request->has(\App\Support\Commerce\ReviewEligibility::SETTING)
+            ? \App\Support\Commerce\ReviewEligibility::ON
+            : \App\Support\Commerce\ReviewEligibility::OFF;
+
+        $status = Setting::putForStore(
+            \App\Support\Commerce\ReviewEligibility::SETTING,
+            $value,
+            getCurrentStore(),
+            auth()->user()->id
+        );
+
+        if (isset($status)) {
+            return redirect()->back()->with('success', __('Review setting successfully updated.'));
+        }
+
+        return redirect()->back()->with('error', __('Something is wrong'));
+    }
+
     public function WhatsappSettings(Request $request)
     {
         // P1-SEC-30: a fixed-name credential writer. The menu hides this tab from a user without the Settings permission; the route did not,
@@ -2059,6 +2116,11 @@ $post['defult_currancy_symbol'] = $post['CURRENCY'] = $decision['symbol'];
                 'loyality_pro_setting' => 'setting.loyality_pro_setting',
                 'shopify_setting' => 'setting.shopify_setting',
                 'stock_setting' => 'setting.stock_setting',
+                /* `CUST-005` / `J19`. A TAB OF THIS SCREEN AND NOT A NEW ROUTE: the pane is fetched
+                   by `data-url="{{ route('setting.form') }}"` with `data-tab`, like every sibling,
+                   so the merchant reaches it through the Settings screen they already know and no
+                   second settings surface exists to drift from this one. */
+                'review_setting' => 'setting.review_setting',
                 'twilio_setting' => 'setting.twilio_setting',
                 'whatsapp_notify_setting' => 'setting.whatsapp_notify_setting',
                 'whatsapp_setting' => 'setting.whatsapp_setting',
