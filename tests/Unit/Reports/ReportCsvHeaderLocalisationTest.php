@@ -416,18 +416,46 @@ class ReportCsvHeaderLocalisationTest extends TestCase
         $this->assertStringContainsString('@json(__(\'Period\'))', $code);
 
         /*
-         * It joins WITHOUT quoting, and that is correct for it: none of its five terms carries a
-         * comma in any locale file. Widening the diff to "fix" it would be unevidenced.
+         * ITS HEADER JOINS WITHOUT QUOTING, and that is still correct for it: not one of its terms
+         * carries a comma in any locale file. Widening the diff to "fix" it would be unevidenced.
+         *
+         * 5 -> 6 TERMS ON 2026-12-06 (`P05-15`(a) / `D-N38`), and this case is why the sixth is
+         * worded as it is. The disclosure column's label was first written *"What these figures
+         * count, and the rows they leave out"* -- with a comma -- which would have forced the
+         * quoting helper into this file and destroyed the only unquoted exemplar the suite has.
+         * This case refused it, the label was re-worded comma-free in BOTH language files, and the
+         * header stayed as it was. That is the control working in the direction nobody plans for:
+         * it protected a property of the file against a change that had a good reason of its own.
          */
-        $this->assertStringNotContainsString('replace(/"/g', $code, sprintf(
-            '%s has been given the quoting helper. It was already correct -- its five terms are '
-            . 'comma-free in all 16 locale files -- so this widens the diff without evidence.',
+        $this->assertStringNotContainsString("].map(function(h) {", $code, sprintf(
+            '%s has been given the HEADER quoting helper. Its terms are comma-free in all 16 '
+            . 'locale files, so this widens the diff without evidence.',
             self::EXEMPLAR
         ));
 
         foreach ($this->renderedHeaderTerms(self::EXEMPLAR, 'en') as $term) {
             $this->assertStringNotContainsString(',', $term);
         }
+
+        foreach ($this->renderedHeaderTerms(self::EXEMPLAR, 'ar') as $term) {
+            $this->assertStringNotContainsString(',', $term,
+                'an Arabic header term carries an ASCII comma, so the unquoted join above now '
+                . 'misaligns the Arabic file while the English one is fine -- the asymmetry this '
+                . 'suite has already measured once, in the other direction.');
+        }
+
+        /*
+         * AND THE ONE FIELD THAT MUST BE QUOTED IS. `P05-15`(a) gave this file a PROSE column --
+         * the sentences its screen prints -- and prose carries commas in both language files. The
+         * header needing no quoting and the cell needing it are not a contradiction: they are two
+         * different kinds of value in one file, and asserting only the first would have let the
+         * disclosure column split every row.
+         */
+        $this->assertStringContainsString('csvField(note)', $code, sprintf(
+            '%s writes its disclosure column unquoted. encodeURI does not escape a comma and those '
+            . 'sentences carry them, so every row after that cell is misaligned.',
+            self::EXEMPLAR
+        ));
     }
 
     public function test_the_json_payload_guards_are_untouched(): void

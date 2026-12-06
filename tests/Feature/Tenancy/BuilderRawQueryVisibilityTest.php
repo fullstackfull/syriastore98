@@ -186,6 +186,19 @@ class BuilderRawQueryVisibilityTest extends TestCase
         $census = $this->census();
 
         $this->assertSame(
+            /* 404 -> 427 in app/ on 2026-12-06 [`SUPPORT-001` / `IAM-001`, lane I]: seventeen
+               `DB::table()` statements in `app/Services/SupportTeams.php` and six in
+               `app/Support/Iam/OperatorDelegations.php`. THE CENSUS THAT MOVED IS THE LIVE ONE AND
+               THE REASON IS KNOWN, which is what this premise's own message asks for: the
+               attribution is recorded against `RawQueryTenancyInventoryTest`'s own assertion, with
+               the note that both censuses had been red for two commits before anybody ran this
+               directory.
+               RELEVANT TO THIS FILE'S OWN SUBJECT: not one of the twenty-three is builder-raw.
+               They are `where`/`whereIn`/`insert`/`update`/`delete`/`insertGetId` with bound
+               parameters, and neither file contains `DB::raw`, `selectRaw`, `whereRaw`,
+               `havingRaw` or `orderByRaw` anywhere -- so the invisible-site count below does not
+               move and neither file needs a dynamic-fragment declaration. The one new declaration
+               in this file comes from `P05-14` instead, and is `PlatformAnalyticsFigures`'. */
             /* 326 -> 327 in app/ on 2026-12-02 [`PRD-005` / `GAP-184`]: ONE `DB::table()`
                statement in `App\View\Composers\BundleProductStorefrontScope::ownRowMembers()`,
                which re-resolves a `bundle_products` row with the `store_id` the vendored reader
@@ -442,7 +455,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                census, and the point of mirroring it is that both had to move together -- the six
                new statements are `SupportTicketAssignments`', and the live census's own note
                attributes them. `packages` is unchanged. */
-            ['app' => 404, 'packages' => 45],
+            ['app' => 427, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
@@ -817,6 +830,24 @@ class BuilderRawQueryVisibilityTest extends TestCase
            column not in `GROUPABLE_VISIT_COLUMNS` with an InvalidArgumentException, and its
            docblock says why: "a name from a request would be an injection point". */
         'app/Support/Metrics/MerchantAnalyticsFigures.php' => [
+            'count' => 1,
+            'mechanism' => 'column checked against a closed list (in_array + throw) before use',
+        ],
+
+        /* THE SAME ALLOWLIST, ON THE OPERATOR SIDE [`P05-14`, 2026-12-06]. `PlatformAnalyticsFigures
+           ::groupedVisits()` is the merchant reader's twin: four visit breakdowns on the cross-tenant
+           screen go through it, every grouped column is checked against this class's own
+           `GROUPABLE_VISIT_COLUMNS` with an `InvalidArgumentException` on anything else, and no
+           caller passes anything but a literal. Its one difference from the merchant twin is that
+           an optional `LIKE` pre-filter names the column it applies to explicitly, which must also
+           be one of the grouped columns -- so the second argument cannot widen the allowlist either.
+
+           The screen it serves takes NO request input at all (`PlatformAnalyticsController::index()`
+           has no store, date or filter parameter, by the design its docblock states), so there is no
+           request text in the process that could reach this fragment even if the allowlist were
+           removed. The allowlist is still the control, because that property is a fact about today's
+           one caller and the list is a fact about the method. */
+        'app/Support/Metrics/PlatformAnalyticsFigures.php' => [
             'count' => 1,
             'mechanism' => 'column checked against a closed list (in_array + throw) before use',
         ],

@@ -375,6 +375,7 @@
                         <form method="POST" action="{{ route('platform.staff.restore', $member->id) }}" class="d-inline mt-3">
                             @csrf
                             <button type="submit" class="ss-btn ss-btn--secondary show_confirm"
+                                    data-confirm="{{ __('Give this member every platform capability again?') }}"
                                     data-ss-operator-staff-restore="{{ $member->id }}">
                                 {{ __('Give them full platform access') }}
                             </button>

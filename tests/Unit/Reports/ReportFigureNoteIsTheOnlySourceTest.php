@@ -53,6 +53,18 @@ final class ReportFigureNoteIsTheOnlySourceTest extends TestCase
      */
     private const PLURAL_FAMILY = ['moneyRowHint', 'salesRowHint'];
 
+    /**
+     * THE THIRD FAMILY: a hint for a row with NO money column at all.
+     *
+     * `P05-15`(a) / `D-N38`. The customer report writes five columns and every one is a COUNT --
+     * orders by their `is_guest` flag, customers by a registration date -- so there is no float to
+     * be imprecise and neither precision sentence is true of it. It is excluded from both censuses
+     * above for that reason and, per this file's own rule, excluding a hint does NOT exempt it:
+     * `test_the_count_only_hint_carries_what_it_counts_and_no_precision_caveat()` holds it to the
+     * claim that IS true of it, and asserts the absence of the two that are not.
+     */
+    private const COUNTS_FAMILY = ['customerRowHint'];
+
     /** The sentences that must have exactly one home, and the file that is allowed to be it. */
     private const HOME = 'app/Support/Reports/ReportFigureNote.php';
 
@@ -235,9 +247,15 @@ final class ReportFigureNoteIsTheOnlySourceTest extends TestCase
          */
         $plural = self::PLURAL_FAMILY;
 
+        /* P05-15(a): and the count-only family, which carries no precision caveat because it
+           carries no money. Classified, not exempted -- see COUNTS_FAMILY's own case below. */
+        $counts = self::COUNTS_FAMILY;
+
         $declared = array_filter(
             get_class_methods(ReportFigureNote::class),
-            static fn (string $m): bool => str_ends_with($m, 'Hint') && ! in_array($m, $plural, true)
+            static fn (string $m): bool => str_ends_with($m, 'Hint')
+                && ! in_array($m, $plural, true)
+                && ! in_array($m, $counts, true)
         );
 
         sort($declared);
@@ -259,6 +277,49 @@ final class ReportFigureNoteIsTheOnlySourceTest extends TestCase
                 $name
             ));
         }
+    }
+
+    /**
+     * `P05-15`(a) / `D-N38`. THE COUNT-ONLY HINT: WHAT IT COUNTS, AND NO PRECISION CLAIM.
+     *
+     * The customer export's five columns are counts, so this hint is excluded from both censuses
+     * above -- and this case is what stops that exclusion from being an exemption, the same
+     * argument that case's own docblock records for `moneyRowHint`.
+     *
+     * THE ABSENCES ARE ASSERTED, because an absence nothing asserts is an absence that drifts back:
+     * a precision caveat here would state a limitation that does not apply, and the plural one
+     * would imply money columns that are not there.
+     *
+     * The conditional omission line is asserted in BOTH directions. A hint that states "rows
+     * excluded: 0" on a clean store reads as a defect report about nothing, and one that never
+     * states it drops the only sentence saying the sign-ups figure is incomplete.
+     */
+    public function test_the_count_only_hint_carries_what_it_counts_and_no_precision_caveat(): void
+    {
+        $this->assertSame(['customerRowHint'], self::COUNTS_FAMILY,
+            'the count-only family has changed; this case covers one member by name.');
+
+        $clean = ReportFigureNote::customerRowHint(0);
+        $withOmission = ReportFigureNote::customerRowHint(3);
+
+        foreach ([MetricCaveat::FLOAT_PRECISION, MetricCaveat::MONEY_FLOAT_PRECISION] as $caveat) {
+            $this->assertStringNotContainsString(MetricCaveat::message($caveat), $clean, sprintf(
+                'ReportFigureNote::customerRowHint() carries %s although not one of the five '
+                . 'columns it describes is money.',
+                $caveat
+            ));
+        }
+
+        foreach ([ReportFigureNote::ordersPlaced(), ReportFigureNote::guestFlagSplit(), ReportFigureNote::signUpsCounted()] as $sentence) {
+            $this->assertStringContainsString($sentence, $clean,
+                'customerRowHint() dropped a sentence its screen prints: ' . $sentence);
+        }
+
+        $this->assertStringNotContainsString('excluded', $clean,
+            'with nothing omitted the hint still claimed rows were left out.');
+        $this->assertStringContainsString(ReportFigureNote::undatedCustomersExcluded(3), $withOmission,
+            'with three rows omitted the hint does not say so, which is the one sentence that '
+            . 'tells a reader the sign-ups figure is incomplete.');
     }
 
     public function test_every_plural_money_hint_carries_the_plural_precision_caveat(): void

@@ -57,6 +57,19 @@ final class ReportExportsCarryTheScreensCaveatTest extends SecurityTestCase
         'product' => ['/product-order-export', 'single'],
         'order line chart' => ['/order-report-export', 'multi'],
         'order bar chart' => ['/order-barchart-report-export', 'multi'],
+        /*
+         * P05-15(a) / D-N38, 2026-12-06: THE SIXTH, AND ITS SHAPE IS NEITHER OF THE OTHER TWO.
+         *
+         * The customer file writes five columns and not one of them is money -- they are order
+         * counts off `orders.is_guest` and customer registration counts -- so it carries NO
+         * precision caveat, and the two cases below that branch on money would make a false claim
+         * about it under either existing shape. `counts` is the third kind: a file whose
+         * disclosure is entirely about what its numbers COUNT and which rows they leave out.
+         * `test_the_multi_money_exports_use_the_plural_statement_and_the_others_do_not` still
+         * covers it through its `else` arm, which asserts the plural money statement is absent --
+         * and here that is not a weaker claim than the evidence supports, it is the truth.
+         */
+        'customer' => ['/report-export', 'counts'],
     ];
 
     protected function setUp(): void
@@ -89,7 +102,7 @@ final class ReportExportsCarryTheScreensCaveatTest extends SecurityTestCase
             $response = $this->actingAs($merchant->fresh())->get($uri);
 
             $this->assertNotSame(500, $response->status(),
-                "The {$name} export answered 500, so this file proves nothing about it. These five "
+                "The {$name} export answered 500, so this file proves nothing about it. These "
                 . "handlers only read the caller's own session and run no dated SQL, so a 500 here "
                 . "is a real regression rather than the MySQL-only-construct problem that keeps "
                 . "most of ReportController out of the suite.");
@@ -158,6 +171,11 @@ final class ReportExportsCarryTheScreensCaveatTest extends SecurityTestCase
             'product' => ReportFigureNote::productRowHint(),
             'order line chart' => ReportFigureNote::salesRowHint(null),
             'order bar chart' => ReportFigureNote::salesRowHint(null),
+            /* P05-15(a): five count columns, no money, and the omission line absent because this
+               file drives the export with an EMPTY session -- so the undated count defaults to
+               zero and the sentence is correctly not stated. Its conditional half is measured in
+               `CustomerExportCarriesItsCountQualifiersTest`, which writes the session first. */
+            'customer' => ReportFigureNote::customerRowHint(0),
         ];
 
         foreach (self::EXPORTS as $name => [$uri, $shape]) {
@@ -168,7 +186,12 @@ final class ReportExportsCarryTheScreensCaveatTest extends SecurityTestCase
                 . 'has been copied into the controller it will drift from the screen; if the wrong '
                 . 'composition is being sent, a %s-money row is being described as the other kind.',
                 $name,
-                $shape === 'single' ? ($name === 'product' ? 'productRowHint' : 'orderValueHint') : 'salesRowHint',
+                match (true) {
+                    $shape === 'counts' => 'customerRowHint',
+                    $shape === 'multi' => 'salesRowHint',
+                    $name === 'product' => 'productRowHint',
+                    default => 'orderValueHint',
+                },
                 $shape
             ));
         }
@@ -330,10 +353,20 @@ final class ReportExportsCarryTheScreensCaveatTest extends SecurityTestCase
          * and the file carried only the money one. Measured, and `order_product_reports()` holds
          * zero MySQL-only constructs so it is suite-reachable like the other two.
          */
+        /*
+         * THE CUSTOMER PAIR IS IN HERE SINCE P05-15(a), and it is the pair that carried NOTHING:
+         * its screen prints three qualifying sentences on its four count tiles and its file had no
+         * disclosure column at all. Its screen request is also what WRITES the session its export
+         * reads, so the order of the two calls in this loop is load-bearing for that pair and for
+         * no other -- which is why the undated-customers sentence is absent from both sides here
+         * (no customer fixture, so the count is zero and the screen omits it too) and is measured
+         * in both directions by `CustomerExportCarriesItsCountQualifiersTest`.
+         */
         $pairs = [
             'category' => ['/category-order-reports', '/category-order-export'],
             'brand' => ['/brand-order-reports', '/brand-order-export'],
             'product' => ['/product-order-reports', '/product-order-export'],
+            'customer' => ['/reports-chart', '/report-export'],
         ];
 
         foreach ($pairs as $name => [$screenUri, $exportUri]) {

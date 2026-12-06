@@ -1539,10 +1539,18 @@ final class PlatformAnalyticsScreenTest extends SecurityTestCase
      * ---------------------------------------------------------------------------------------------
      * PAGE VIEWS, ACROSS TENANTS -- GAP-162 / P05-14, the third counterpart.
      *
-     * A COUNT IS NOT THE CONTESTED RATIO. `conversion` is blocked on `D-N32` because the owner has
-     * never ruled on its basis and withdrawing the tile is a registered option; the page-view
-     * COUNT it would divide by is not in question and is what the merchant screen already shows.
-     * So this builds the count and not the rate.
+     * A COUNT IS NOT THE CONTESTED RATIO. `conversion` was held back here because `D-N32` has
+     * never been ruled on and withdrawing the tile is a registered option; the page-view COUNT it
+     * would divide by is not in question and is what the merchant screen already shows. So this
+     * case builds the count and not the rate, and that is still what IT measures.
+     *
+     * THE RATE ITSELF SHIPPED ON 2026-12-06 (`P05-14`, the parity close) and `D-N32` IS STILL NOT
+     * ANSWERED -- which is not a contradiction. The operator tile reuses the basis the merchant
+     * screen has shown since `P5-4b` rather than inventing a second one, so `D-N32` now governs
+     * TWO tiles that withdraw together instead of one. Its cross-tenant half -- a store with no
+     * recorded page views contributes no denominator, so the numerator is restricted to the stores
+     * that have one and the rest are counted and disclosed -- is a coverage question `D-N32` does
+     * not ask, and is measured in `PlatformCrossTenantBreakdownTest`.
      *
      * TWO COVERAGE QUESTIONS, BOTH OF THEM NEW ON THIS SIDE. Visit rows carried no `store_id` at
      * all until the attribution fix of 2026-11-20 and nothing backfills them, so each store has

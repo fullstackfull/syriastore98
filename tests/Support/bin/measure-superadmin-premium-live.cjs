@@ -237,6 +237,25 @@ const TIER_A = [
    * is the whole argument of the note above.
    */
   ['/platform/release-notes', 'resources/views/platform/release_notes.blade.php'],
+  /*
+   * `IAM-001` -- THE TWELFTH, AND THE CENSUS CAUGHT IT TOO, WHICH IS NOW THE SECOND IN A ROW.
+   *
+   * `/platform/staff` (`PlatformStaffController::index`) is a `PlatformOperatorOnly` page-rendering
+   * GET in the admin chrome: one card per Super Admin staff member, each with a capability
+   * checklist, role-template buttons and the two access-withdrawal forms. It meets this list's
+   * derivation rule and arrived with `18846e008` without being added here.
+   *
+   * NEITHER EXEMPTION IS TRUE: it is not `NOT_A_SURFACE` -- it is the densest operator form on
+   * this list, and the one whose checkbox groups and quiet-danger buttons are most likely to carry
+   * a contrast finding -- and it is not `NOT_THE_ADMIN_CHROME`, because it `@extends`
+   * `layouts/app.blade.php` like every surface above it.
+   *
+   * THE CAPTURE HAS NOT BEEN TAKEN, on the same terms as `/platform/release-notes` above: this
+   * declaration makes the instrument aware of the surface, and the four-combination
+   * (AR/EN x light/dark) run is the contrast workstream's. A declared surface with no capture is a
+   * known gap; an undeclared one is invisible, which is the argument of both notes above.
+   */
+  ['/platform/staff', 'resources/views/superadmin/operator_staff.blade.php'],
 ];
 
 const TIER_B = [

@@ -36,14 +36,23 @@ use Tests\Support\StripsSourceComments;
  * (3) NOTHING SAID WHAT THE FIGURE COUNTS. It sums every order ever placed, cancelled and unpaid
  *     included, under the title "Top Selling Store".
  *
- * WHAT THIS DOES NOT DO, deliberately. It does not decide that cancelled orders should be
- * excluded. The merchant dashboard's own order-value figure excludes them by owner decision F257,
- * and there is a case for the operator's ranking to follow — but F257 names the merchant's
- * figure, and extending it here would be inventing the next decision rather than implementing
- * that one. So the basis is kept exactly as shipped and STATED, which is what
- * `GrossMerchandiseValue`'s own definition requires: "The report must label which it used. Never
- * silently pick one." `test_a_cancelled_order_is_still_counted…` pins that, so changing it is a
- * deliberate act with an owner decision behind it, not a side effect.
+ * WHAT THIS DID NOT DO IN 2026-11-22, AND WHAT WAS DONE ON 2026-12-06. The original change kept
+ * cancelled orders in the ranking and only STATED it, because F257 -- which excludes them from the
+ * MERCHANT dashboard's order value -- names that figure and not this one, and extending a decision
+ * to a figure it does not name is how a rule gets invented. It registered the question as `D-N31`
+ * and pinned the basis so that changing it would be a deliberate act rather than a side effect.
+ *
+ * THAT PIN HAS NOW DONE ITS JOB IN THE OTHER DIRECTION. `D-N31` is answered as its own register
+ * entry recommended: the panel is titled *Top Selling Store*, a cancelled order is not a sale, and
+ * one figure name carrying two meanings on two dashboards is the defect this panel was rewritten to
+ * avoid. So the basis EXCLUDES cancellations, by `new GrossMerchandiseValue(false)` -- the metric's
+ * own flag, which travels in `notes()['cancellations']` -- and the panel states the new basis.
+ * `test_a_cancelled_order_is_not_counted…` pins it, in both directions: a cancelled order must be
+ * absent from the total AND a kept one must be present, so a mutation that drops every order from
+ * the ranking cannot pass as the exclusion working.
+ *
+ * `GrossMerchandiseValue`'s definition requires the same thing either way: "The report must label
+ * which it used. Never silently pick one."
  *
  * Within ONE currency the ranking is unchanged: same basis, same order, same top five.
  */
@@ -181,11 +190,14 @@ class OperatorDashboardTopStoresTest extends SecurityTestCase
     }
 
     /**
-     * THE BASIS IS UNCHANGED AND IS NOW STATED. Cancelled orders are counted, as they always were
-     * here; whether the operator's ranking should follow the merchant figure's F257 exclusion is
-     * an owner decision this change does not take.
+     * `D-N31`, ANSWERED 2026-12-06: A CANCELLED ORDER IS NOT A SALE AND IS NOT IN THE RANKING.
+     *
+     * BOTH DIRECTIONS IN ONE CASE, which is what the previous version of it could not do. Asserting
+     * only that `500.00` is absent would pass just as well if the ranking had lost every order --
+     * so the kept order's own total must be PRESENT and the cancelled one's must not, and the
+     * amounts are chosen so that no arithmetic produces one from the other.
      */
-    public function test_a_cancelled_order_is_still_counted_and_the_panel_says_what_it_counts(): void
+    public function test_a_cancelled_order_is_not_counted_and_the_panel_says_what_it_counts(): void
     {
         $operator = $this->makePlatformAdmin();
         [, $store] = $this->makeTenant();
@@ -197,15 +209,20 @@ class OperatorDashboardTopStoresTest extends SecurityTestCase
         $response = $this->dashboard($operator);
         $body = $this->plain((string) $response->getContent());
 
-        $this->assertStringContainsString('500.00 USD', $body,
-            'The cancelled order is no longer counted. That changes what an operator-facing figure '
-            . 'means, and it needs an owner decision: F257 covers the MERCHANT dashboard\'s figure.');
+        $this->assertStringContainsString('100.00 USD', $body,
+            'the kept order is missing too, so the ranking has lost orders rather than excluded '
+            . 'cancelled ones -- the half of this assertion that stops an empty panel passing');
+
+        $this->assertStringNotContainsString('500.00 USD', $body,
+            'the cancelled order is still counted. `D-N31` is answered: the panel is titled Top '
+            . 'Selling Store, and F257 already settled that a cancelled order is not part of an '
+            . 'order-value figure for a merchant.');
 
         $this->assertStringContainsString(
-            $this->plain(__('Order value: every order placed, including unpaid and cancelled orders. Stores are ranked only against stores in the same currency.')),
+            $this->plain(__('Order value: every order placed and not cancelled, including unpaid orders. Stores are ranked only against stores in the same currency.')),
             $body,
-            'The panel does not say what its figure counts, so a ranking that includes cancelled '
-            . 'and unpaid orders reads as a ranking of sales.'
+            'the panel does not say what its figure counts. The basis changed, so the sentence has '
+            . 'to change with it: a stated basis that is no longer the basis is worse than none.'
         );
     }
 

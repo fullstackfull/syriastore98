@@ -362,7 +362,7 @@
                                 --}}
                                 @if (count($topStoresByCurrency) > 0)
                                     <p class="ss-field__hint">
-                                        {{ __('Order value: every order placed, including unpaid and cancelled orders. Stores are ranked only against stores in the same currency.') }}
+                                        {{ __('Order value: every order placed and not cancelled, including unpaid orders. Stores are ranked only against stores in the same currency.') }}
                                     </p>
                                     @foreach ($topStoresByCurrency as $currency => $rows)
                                         @if (count($topStoresByCurrency) > 1)

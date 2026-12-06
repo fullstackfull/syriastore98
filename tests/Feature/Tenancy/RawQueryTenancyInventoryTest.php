@@ -1197,7 +1197,30 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            (`order_refund_settings` 1 -> 2, `orders` 16 -> 17) moved their TOTAL and left their
            no-`store_id` count exactly where it was, at 0 and 2. So 36 new raw statements added
            ZERO new cross-tenant reach, which is the only thing this census is for. */
-        $this->assertSame(['app' => 404, 'packages' => 45], $perDir,
+        /* 404 -> 427 ON 2026-12-06 [`SUPPORT-001` and `IAM-001`, lane I], AND IT WAS RED FOR TWO
+           COMMITS BEFORE ANYBODY LOOKED. Fully attributed, measured with comments stripped by
+           `token_get_all()` because both files' docblocks quote `DB::table()` in prose and a naive
+           grep reads 24: `app/Services/SupportTeams.php` +17 (the support TEAM desk -- three
+           tables with no `store_id` column, whose tenant is the OWNER, each statement declared by
+           table with its predicate shape in `ServiceLayerRawQueryInventoryTest`'s
+           `STORE_LESS_BY_DESIGN`) and `app/Support/Iam/OperatorDelegations.php` +6 (the
+           operator-capability delegation store, which is PLATFORM data by definition -- a
+           delegation is made by the operator to their own staff and no store is party to it).
+           `packages` is UNCHANGED at 45, the half that says no lane reached into vendored code.
+
+           THE PER-TABLE MAP BELOW IS CORRECTLY UNCHANGED, which is the figure to read beside this
+           one: all 23 are `DB::table(self::CONSTANT)`, so they fall under this class's LIMIT 2 --
+           not attributable to a literal table name, counted in this total only -- and
+           `test_only_these_tables_are_both_tenant_discriminated_and_rawly_unscoped` does not move
+           either, because none of the five tables involved carries a `store_id` to be unscoped
+           against.
+
+           THE LATENESS IS THE LESSON AND IT IS NOT A NEW ONE. `tests/Feature/Tenancy` is in no
+           lane's per-slice set, so a lane can ship a green slice twice over while three censuses
+           in this directory are red; CLAUDE.md records the same shape costing a day when
+           `ReportController`'s raw projections left. This was found by running the directory for
+           an unrelated slice, two commits after the first of the two that moved it. */
+        $this->assertSame(['app' => 427, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1422,7 +1445,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // 443 -> 449 [2026-12-05, `SUPPORT-001`, lane B, measured at the lane B/G integration]:
         // the six `SupportTicketAssignments` statements; this figure only follows the
         // per-directory map above and is its sum by this test's own construction.
-        $this->assertSame(449, array_sum($perDir));
+        // 449 -> 472 [2026-12-06, `SUPPORT-001` and `IAM-001`, lane I]: the twenty-three
+        // statements attributed file by file on the per-directory assertion above; this figure
+        // only follows that map and is its sum by this test's own construction.
+        $this->assertSame(472, array_sum($perDir));
     }
 
     /**

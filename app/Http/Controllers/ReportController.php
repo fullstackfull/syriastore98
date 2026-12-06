@@ -478,6 +478,14 @@ class ReportController extends Controller
         $return['guest'] = $guest;
         $return['newguestTotal'] = $newguestTotal ?? [];
 
+        /* `P05-15`(a). THE COUNT THE EXPORT'S DISCLOSURE NEEDS, carried rather than recomputed.
+           `ReportController::export()` composes the file's cell from
+           `ReportFigureNote::customerRowHint()`, whose undated-customers line is conditional on
+           this number -- exactly as `chart_data.blade.php`'s fourth tile is. Recomputing it there
+           would be a second expression for one figure over a window the export no longer has, which
+           is the divergence routing both through one method exists to prevent. */
+        $return['undatedCustomerTotal'] = $undatedCustomerTotal;
+
         Session::put('return', $return);
 
 
@@ -840,6 +848,29 @@ class ReportController extends Controller
         $return['registerTotal'] = $requests_data['registerTotal'] ?? [];
         $return['guest'] = $requests_data['guestTotal'] ?? [];
         $return['newguestTotal'] = $requests_data['newguestTotal'] ?? [];
+
+        /*
+         * `P05-15`(a) / `D-N38`, DECIDED 2026-12-06 AS (a). THE SIXTH AND LAST EXPORT TO CARRY ITS
+         * SCREEN'S SENTENCES.
+         *
+         * This file was called "correctly caveat-free" because every column is a COUNT, and that
+         * was true only if a caveat must be about money -- which nothing rules. Its screen prints
+         * three qualifying sentences (what `Orders` counts, what the guest/registered split really
+         * splits on, and what the sign-ups figure leaves out) and the file carried none of them.
+         *
+         * ONE METHOD, THE SAME ONE THE SCREEN'S `:hint` CALLS, so the file and the screen cannot
+         * state different sentences; `ReportExportsCarryTheScreensCaveatTest` asserts set equality
+         * between them in both directions. The undated count comes out of the session the chart
+         * handler wrote, so the conditional fourth sentence appears in the file exactly when it
+         * appears on the screen.
+         *
+         * A SESSION WRITTEN BEFORE THIS CHANGE carries no `undatedCustomerTotal`, and the default
+         * is the honest reading: the sentence is omitted rather than asserted of an invented zero.
+         */
+        $return['figureNote'] = ReportFigureNote::customerRowHint(
+            (int) ($requests_data['undatedCustomerTotal'] ?? 0)
+        );
+
         return response()->json($return);
     }
 

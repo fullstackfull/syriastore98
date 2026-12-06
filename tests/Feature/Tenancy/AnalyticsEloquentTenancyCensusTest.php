@@ -76,7 +76,13 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
         /* 14 -> 15 [2026-11-29]: `P05-11` / §17 added `LoyaltyPointActivity::logged()`, one
            builder factory whose `whereIn(store_id, $storeIds)` comes from its `MetricScope`
            parameter -- the same shape as the two `MerchantAnalyticsFigures` rows above it. */
-        'parameter' => 15,
+        /* 15 -> 16 [2026-12-06, `P05-14`]: the cross-tenant conversion rate's order count in
+           `PlatformAnalyticsFigures::conversion()`, whose `whereIn(store_id, ...)` is the subset
+           of the operator's own store list that has logged a page view -- derived from the screen's
+           own read of the visit log, never from a request. The visit-log sites did NOT move: the
+           three new visit breakdowns all go through one extracted reader (`groupedVisits()`) and
+           `devices()` was converted onto it in the same change, so one site left and one arrived. */
+        'parameter' => 16,
         'no_store_column' => 6,
         /* 11 -> 13 [2026-12-04, `DATA-007`]: the two `Api/DashboardController` wrappers. Same
            two statements, same request-sourced `$storeId`, and BOTH handlers call
@@ -111,7 +117,12 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
         'none' => 76,
     ];
 
-    private const TOTAL_SITES = 353;   // 352 -> 353 [2026-12-05, `INV-008`]: shipmentGate()'s
+    private const TOTAL_SITES = 354;   // 353 -> 354 [2026-12-06, `P05-14`]: the one new
+                                       // `parameter` site above -- the cross-tenant conversion
+                                       // rate's order count. The three new visit breakdowns added
+                                       // NO site, because one extracted reader serves all four and
+                                       // `devices()` moved onto it in the same change.
+                                       // 352 -> 353 [2026-12-05, `INV-008`]: shipmentGate()'s
                                        // one `Order::find()`, dispositioned above with the
                                        // reading that preceded the bump.
                                        // 360 -> 352 [2026-12-05]: the eight deleted sites above
@@ -313,8 +324,14 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
             'DATA-007, 2026-12-04. Metric::newSales() is `Order::onlyNewSales($this->orders($scope))` -- the ONE place every GMV entry point inherits the new-sale exclusion from, which is why it is in the metric base class rather than copied into each figure. The verdict is `none` because the static call carries no store predicate IN ITS OWN EXPRESSION, and that is the honest reading: the containment is the ARGUMENT. Order::orders($scope) is the scope-derived builder this whole file is built on, already counted as a `parameter` site in both figures classes, and onlyNewSales() only adds `replaced_order_id IS NULL` and an order_source predicate -- it can narrow a row set and cannot widen one, so it cannot reach a tenant the passed builder did not already allow'],
         'app/Support/Metrics/PlatformAnalyticsFigures.php|Order::orderSourceLabel|none' => [1,
             'not a query: a static label helper on the model class'],
-        'app/Support/Metrics/PlatformAnalyticsFigures.php|Order::query|parameter' => [1,
-            'whereIn(store_id, $storeIds) from the operator scope; MetricScope refuses an empty list'],
+        'app/Support/Metrics/PlatformAnalyticsFigures.php|Order::query|parameter' => [2,
+            'whereIn(store_id, $storeIds) from the operator scope; MetricScope refuses an empty '
+            . 'list. 1 -> 2 on 2026-12-06 (`P05-14`): the conversion rate\'s order count, whose '
+            . 'store list is the ATTRIBUTED subset -- the stores the visit log has rows for, read '
+            . 'by this class itself. It is narrower than the operator scope and comes from the '
+            . 'same screen, so it is the same verdict for a stricter predicate; a non-attributed '
+            . 'store would contribute a numerator with no denominator, which is why the subset '
+            . 'exists at all'],
         'app/Support/Metrics/PlatformAnalyticsFigures.php|Store::query|none' => [3,
             'deliberately cross-tenant: the operator screen, whose measurement IS every tenant'],
         'app/Support/Metrics/PlatformAnalyticsFigures.php|Visit::query|parameter' => [4,
@@ -868,7 +885,12 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            unvouched was reclassified. The reconciliation below is what makes these three figures
            un-moveable independently, and it is the reason this slice had to touch all of them:
            352 - 183 = 109 + 60. */
-        $this->assertSame(109, $vouched, 'the vouched-for count moved');
+        /* 109 -> 110 [2026-12-06, `P05-14`]: the conversion rate's order count, VOUCHED -- its
+           `whereIn(store_id, ...)` is in the same expression that names the table and the id list
+           is read from the visit log by this same class, never from a request. `declared` stays at
+           61: this slice vouched for what it added and reclassified nothing. The reconciliation
+           below is what stops these three figures moving independently: 354 - 183 = 110 + 61. */
+        $this->assertSame(110, $vouched, 'the vouched-for count moved');
         /* 60 -> 61 on 2026-12-05 [`INV-008`]: `shipmentGate()`'s site, and it lands in DECLARED
            rather than VOUCHED because `Gate::forUser(` is not a token this census recognises --
            so the reconciliation below still closes: 353 - 183 = 109 + 61. The vouched count does

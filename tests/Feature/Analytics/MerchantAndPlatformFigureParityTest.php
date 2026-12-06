@@ -67,35 +67,60 @@ class MerchantAndPlatformFigureParityTest extends SecurityTestCase
         'devices' => 'devices',
         'sources' => 'sources',
         'loyalty' => 'loyalty',
+        /*
+         * THE LAST FIVE, ADDED 2026-12-06, WHICH EMPTIES `BLOCKED`. Three were held by
+         * `D-N41`/`D-N42` and are released by the session decision recorded above
+         * `PlatformAnalyticsFigures::MAX_REFERER_ROWS` and on `campaigns()`; one was held by
+         * `D-N32`, which is not answered -- the basis the merchant tile already ships is reused,
+         * invents no definition and is withdrawn with its twin; and `redemptions` was held by a
+         * DATA GATE THAT WAS THE WRONG FACT (see the schema premise below).
+         */
+        'conversion' => 'conversion',
+        'channels' => 'channels',
+        'deviceChannels' => 'deviceChannels',
+        'campaigns' => 'campaigns',
+        'redemptions' => 'redemptions',
     ];
 
     /**
      * MERCHANT FIGURE GROUP => WHAT BLOCKS ITS CROSS-TENANT COUNTERPART.
      *
-     * Verbatim from `P05-14`'s `Gap`, which measured the split as 4 buildable / 3 owner-decision /
-     * 1 data-gated and shipped all four buildable ones.
+     * **EMPTY AS OF 2026-12-06, AND THE EMPTINESS IS THE CLAIM RATHER THAN AN ABSENCE OF ONE.**
+     * Every one of the five entries this list carried now has a counterpart on the operator
+     * screen, so `P05-14`'s *"the SAME metrics across tenants"* is met for all thirteen merchant
+     * figure groups. What each entry said, and what happened to it:
+     *
+     *   - `conversion` => `D-N32`. **Not answered, and not needed.** That decision is open on
+     *     whether a rate divided by PAGE VIEWS is acceptable at all, with withdrawal one of its
+     *     three registered options -- a product judgement, and `PHASE-05-METRIC-DEFINITIONS.md`
+     *     §13 is where the basis lives. The counterpart reuses the basis the merchant screen has
+     *     shipped since P5-4b rather than inventing one, so a withdrawal under `D-N32`(c) removes
+     *     both tiles together. What engineering had to solve was the half `D-N32` says nothing
+     *     about: a store that never logged a page view contributes no denominator, so its orders
+     *     are excluded from the numerator and counted in the disclosure.
+     *   - `channels` and `deviceChannels` => `D-N41`, `campaigns` => `D-N42`. **DECIDED under this
+     *     session's authority to settle a product default rather than leave an approved
+     *     requirement unbuilt**, and recorded where the code is: a GLOBAL ranking with the
+     *     remainder carried in an *All other* row, so the column still adds up to the page-view
+     *     total and a crowded-out store is counted rather than silently absent; and campaign
+     *     traffic AGGREGATED by label with the number of stores behind each label printed beside
+     *     it, so `D-N42`'s own hazard -- one label merging unrelated campaigns across tenants --
+     *     is visible instead of hidden.
+     *   - `redemptions` => a data gate. **REFUTED.** The gate was *"`order_coupon_details` carries
+     *     no `store_id`"*, which is true and is not a gate: `CouponRedemption::for()` has never
+     *     queried that table directly -- it joins from `orders` and takes its tenant predicate
+     *     from the order, which its own docblock states, and `windowIsFullyRecorded()` already
+     *     decided coverage per store and ANDed the answers for exactly this case. The column is
+     *     still asserted below, now as the premise of that join rather than as an excuse.
+     *
+     * **AN EMPTY SET IS NOT A LICENCE TO PARK THE NEXT ONE HERE.** A figure group may return to
+     * this list only with a blocker that `test_each_blocker_names_a_registered_owner_decision_or_a_measurable_data_gate`
+     * can verify, and `test_no_merchant_figure_group_is_declared_blocked` records the emptiness
+     * itself so a new entry is a deliberate, reviewed edit rather than a quiet one.
+     *
+     * @var array<string, string>
      */
-    private const BLOCKED = [
-        'conversion' => 'D-N32',
-        'channels' => 'D-N41',
-        /*
-         * `ANA-004`(f)'s cross-tab, added 2026-12-05 and therefore not in the 4 / 3 / 1 split
-         * above -- the same position `loyalty` was in, and the reason this list is asserted
-         * against the live figure array rather than against that measurement.
-         *
-         * IT IS BLOCKED BY THE SAME DECISION AS `channels` AND FOR THE SAME REASON, not by
-         * analogy: one of its two axes IS `channels`' axis. The pair is folded on the referring
-         * host, which is visitor-authored and unbounded, so the per-store row cap `channels`
-         * carries is carried here too (`MerchantAnalyticsFigures::MAX_DEVICE_CHANNEL_ROWS`) and
-         * what that cap MEANS when every tenant's tail arrives on one screen is exactly the
-         * question `D-N41` holds unanswered. Pairing it with the device axis makes the bucket
-         * count larger, never smaller, so the cross-tab cannot be buildable while `channels`
-         * is not.
-         */
-        'deviceChannels' => 'D-N41',
-        'campaigns' => 'D-N42',
-        'redemptions' => 'data gate',
-    ];
+    private const BLOCKED = [];
 
     /**
      * KEYS OF `forStore()` THAT ARE NOT FIGURE GROUPS.
@@ -145,7 +170,14 @@ class MerchantAndPlatformFigureParityTest extends SecurityTestCase
         $this->assertNotEmpty($platform, 'premise: the operator screen produced no figures at all');
 
         $this->assertArrayHasKey('orders', $merchant, 'premise: a counterpart key is reached');
-        $this->assertArrayHasKey('conversion', $merchant, 'premise: a blocked key is reached');
+        /*
+         * `conversion` STOOD HERE AS "a blocked key is reached" UNTIL 2026-12-06 and it is now a
+         * counterpart, so the premise it served has nothing left to reach -- `BLOCKED` is empty.
+         * It is kept as a counterpart premise rather than deleted, because it is the figure whose
+         * absence was the longest-standing of the five and the one a reader is most likely to
+         * expect to find missing.
+         */
+        $this->assertArrayHasKey('conversion', $merchant, 'premise: the last counterpart added is reached');
         $this->assertArrayHasKey('coverage', $merchant, 'premise: a non-figure key is reached');
         $this->assertArrayHasKey('stores', $platform, 'premise: a platform-only key is reached');
     }
@@ -219,13 +251,66 @@ class MerchantAndPlatformFigureParityTest extends SecurityTestCase
     }
 
     /**
+     * THE EMPTINESS IS ASSERTED AS A FACT, so the two loops below cannot become vacuous in silence.
+     *
+     * Every assertion keyed on `BLOCKED` iterates a list that is now empty, and an empty loop
+     * passes whatever the code does -- which is exactly the shape this project calls a test that
+     * passes for the wrong reason. So the state itself is the assertion: `P05-14` has no merchant
+     * figure group without a cross-tenant counterpart, and an edit that puts one back here fails
+     * this method and has to say why in the same breath as the blocker it adds.
+     *
+     * IT IS NOT A LICENCE TO PARK A RED FIGURE HERE. The entry would also have to satisfy
+     * `test_each_blocker_names_a_registered_owner_decision_or_a_measurable_data_gate`, which
+     * refuses a blocker that is not a registered decision or a measurable fact about the schema.
+     */
+    public function test_no_merchant_figure_group_is_declared_blocked(): void
+    {
+        $this->assertSame([], self::BLOCKED,
+            'a merchant figure group is declared to have no cross-tenant counterpart. That was '
+            .'true of five groups until 2026-12-06 and is now true of none: three were released '
+            .'by a recorded product decision, one reuses the basis its merchant twin already '
+            .'ships, and one was blocked by a measurement that turned out to be the wrong fact. '
+            .'If a new group genuinely cannot cross tenants, say so on `P05-14` as well as here.');
+
+        $merchant = $this->merchantFigures();
+
+        foreach (array_keys($merchant) as $key) {
+            if (in_array($key, self::NOT_A_FIGURE_GROUP, true)) {
+                continue;
+            }
+
+            $this->assertArrayHasKey($key, self::COUNTERPART,
+                "`{$key}` has no operator counterpart and nothing declares why. With `BLOCKED` "
+                .'empty, every merchant figure group must be delivered across tenants.');
+        }
+    }
+
+    /**
      * THE OTHER DIRECTION, which is what stops the declaration becoming an excuse that outlives
      * its reason. A blocked figure that has quietly gained a counterpart fails here, so the row
      * carrying "every one is blocked" gets re-read instead of ageing.
+     *
+     * IT IS A LOOP OVER AN EMPTY LIST TODAY -- see
+     * `test_no_merchant_figure_group_is_declared_blocked`, which asserts that emptiness so this
+     * method's silence is a measured state rather than an unnoticed one. It is kept because the
+     * next entry added to `BLOCKED` needs it on the day it is added, and a reviewer re-deriving it
+     * then would have to rediscover why both directions are needed.
      */
     public function test_a_blocked_figure_that_gains_a_counterpart_fails_rather_than_staying_declared(): void
     {
         $platform = $this->platformFigures();
+
+        /*
+         * THE PREMISE IS ALSO WHAT KEEPS THIS METHOD FROM BEING *RISKY* RATHER THAN MERELY
+         * VACUOUS. With `BLOCKED` empty the loop makes no assertion at all, and PHPUnit reports a
+         * method with none as risky -- a warning in every run of the Feature suite, which trains a
+         * reader to ignore warnings. So the operator screen's own non-emptiness is asserted here:
+         * it is the fact the loop would stand on, it is cheap, and it fails if `forPlatform()`
+         * stops producing figures, which is the one way this method could be lying.
+         */
+        $this->assertNotEmpty($platform,
+            'premise: the operator screen produced no figures at all, so a "blocked figure has no '
+            .'counterpart" check would pass for every key whatever the code does.');
 
         foreach (array_keys(self::BLOCKED) as $key) {
             $this->assertArrayNotHasKey($key, $platform,
@@ -275,16 +360,22 @@ class MerchantAndPlatformFigureParityTest extends SecurityTestCase
         }
 
         /*
-         * `redemptions` IS THE DATA-GATED ONE, and the gate is a missing column rather than a
-         * sentence: a cross-tenant redemption figure has to attribute each redemption to a store,
-         * and `order_coupon_details` carries no `store_id`. Asserted against the live schema so the
-         * day the column arrives this test says the gate is gone.
+         * THE SCHEMA FACT THAT USED TO BE `redemptions`' BLOCKER, KEPT AND RE-AIMED.
+         *
+         * `P05-14` declared the cross-tenant redemption figure blocked because a redemption has to
+         * be attributed to a store and `order_coupon_details` carries no `store_id`. The column
+         * really is absent -- that half was measured correctly -- and it was never the gate:
+         * `CouponRedemption::for()` joins from `orders` and takes its tenant predicate from the
+         * order. So the measurement is retained as the PREMISE OF THAT JOIN. If the column ever
+         * arrives, the join is no longer the only way to attribute a redemption and this says so,
+         * which is the same service the assertion gave in its old role.
          */
         $this->assertTrue(Schema::hasTable('order_coupon_details'),
             'premise: the redemption table exists, so its columns are worth asking about');
 
         $this->assertFalse(Schema::hasColumn('order_coupon_details', 'store_id'),
-            '`order_coupon_details` now carries a `store_id`, so `redemptions` is no longer blocked '
-            .'by the data gate `P05-14` names. Re-read that row before leaving it declared.');
+            '`order_coupon_details` now carries a `store_id`. `CouponRedemption::for()` attributes '
+            .'a redemption by joining from `orders` BECAUSE that column does not exist; re-read '
+            .'that metric and `P05-14` now that it does.');
     }
 }

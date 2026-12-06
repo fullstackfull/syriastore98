@@ -133,6 +133,33 @@ final class SupportTeams
      *
      * @return list<object{id:int,name:string,member_ids:list<int>,kinds:list<string>}>
      */
+    /**
+     * A SUB-SELECT OF THIS OWNER'S TEAM IDS, so a statement against a table with NO `owner_id`
+     * COLUMN carries the tenant predicate in its own SQL.
+     *
+     * `support_team_members` is keyed on `support_team_id` alone -- the team is what owns the row,
+     * and duplicating the owner onto it would be a second copy of one fact that could disagree
+     * with the first. The consequence is that a member statement has no tenant predicate to write,
+     * so until this helper existed the three member statements were confined only by the fact that
+     * every caller resolves its team through `find($ownerId, $teamId)` first.
+     *
+     * THAT IS THE SHAPE `ServiceLayerRawQueryInventoryTest` REFUSES TO TAKE ON TRUST, in its own
+     * words: *"if the reason is 'the caller checks', add a caller ratchet ... because an
+     * unratcheted caller is the whole shape of this risk."* Making the predicate part of the
+     * statement is the stronger answer than ratcheting the callers: a future caller that forgets
+     * to resolve the team still cannot read, delete or move another tenant's membership, because
+     * the `support_team_id` has to be one of this owner's teams for the row to match at all.
+     *
+     * AN INSERT CANNOT CARRY A PREDICATE, so the one member INSERT still rests on its caller
+     * having resolved the team; it is declared on exactly those terms in that census.
+     */
+    private static function ownedTeamIds(int $ownerId): \Closure
+    {
+        return static function ($query) use ($ownerId) {
+            $query->select('id')->from(self::TABLE_TEAMS)->where('owner_id', $ownerId);
+        };
+    }
+
     public static function forOwner(int $ownerId): array
     {
         if ($ownerId <= 0 || ! self::available()) {
@@ -151,10 +178,13 @@ final class SupportTeams
         $ids = $teams->pluck('id')->map(fn ($id) => (int) $id)->all();
 
         /* ONE QUERY EACH FOR MEMBERS AND ROUTES, confined by the TEAM ids this owner has — so the
-           second query cannot return another tenant's rows even if a team id were wrong. */
+           second query cannot return another tenant's rows even if a team id were wrong. The
+           member read names the owner through `ownedTeamIds()` rather than through `$ids`: the two
+           sets are the same rows, and the sub-select puts the tenant predicate in the SQL instead
+           of in this method's control flow. */
         $members = [];
 
-        foreach (DB::table(self::TABLE_MEMBERS)->whereIn('support_team_id', $ids)->orderBy('id')->get() as $row) {
+        foreach (DB::table(self::TABLE_MEMBERS)->whereIn('support_team_id', self::ownedTeamIds($ownerId))->orderBy('id')->get() as $row) {
             $members[(int) $row->support_team_id][] = (int) $row->user_id;
         }
 
@@ -286,7 +316,9 @@ final class SupportTeams
 
         DB::transaction(static function () use ($ownerId, $teamId) {
             DB::table(self::TABLE_ROUTES)->where('owner_id', $ownerId)->where('support_team_id', $teamId)->delete();
-            DB::table(self::TABLE_MEMBERS)->where('support_team_id', $teamId)->delete();
+            // The membership table has no owner column, so the owner is named by sub-select: a
+            // team id that is not this owner's matches no row rather than deleting one.
+            DB::table(self::TABLE_MEMBERS)->where('support_team_id', $teamId)->whereIn('support_team_id', self::ownedTeamIds($ownerId))->delete();
             DB::table(self::TABLE_TEAMS)->where('owner_id', $ownerId)->where('id', $teamId)->delete();
         });
 
@@ -351,8 +383,9 @@ final class SupportTeams
 
         $now = now();
 
-        DB::transaction(static function () use ($teamId, $wanted, $actorId, $now) {
-            DB::table(self::TABLE_MEMBERS)->where('support_team_id', $teamId)->delete();
+        DB::transaction(static function () use ($ownerId, $teamId, $wanted, $actorId, $now) {
+            // Owner-predicated by sub-select, as `delete()` is and for the same reason.
+            DB::table(self::TABLE_MEMBERS)->where('support_team_id', $teamId)->whereIn('support_team_id', self::ownedTeamIds($ownerId))->delete();
 
             foreach ($wanted as $id) {
                 DB::table(self::TABLE_MEMBERS)->insert([

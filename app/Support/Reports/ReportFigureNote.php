@@ -187,6 +187,56 @@ final class ReportFigureNote
     }
 
     /**
+     * `P05-15`(a) / `D-N38`, DECIDED 2026-12-06: THE CUSTOMER FILE'S COUNT QUALIFIERS TRAVEL WITH IT.
+     * =============================================================================================
+     *
+     * `D-N38` asked whether a qualifier on a COUNT is a caveat that an export must carry. **Taken as
+     * (a) -- yes, every qualifying sentence on a screen travels with its figure** -- by the
+     * engineering lane under Phase-wide autonomous decision authority, which is this register row's
+     * own engineering recommendation and its stated reason: *a count read apart from what it counts
+     * misleads as easily as a sum does, and the mechanism that carries one sentence carries
+     * another*. The customer file was the last export carrying none; the mechanism it needed is the
+     * one the other five already use.
+     *
+     * NO MONEY, SO NO PRECISION CAVEAT -- and that absence is the point rather than an omission.
+     * `ReportController::export()` writes `monthList`, `userTotal`, `guest`, `registerTotal` and
+     * `newguestTotal`: five columns, every one a COUNT off `orders.is_guest` or a customer
+     * registration date. There is no float to be imprecise, so this composition attaches no
+     * caveat at all and `ReportExportsCarryTheScreensCaveatTest` asserts the plural money statement
+     * is ABSENT from it. What it carries is the three sentences the screen's own tiles carry.
+     *
+     * NO LABEL PREFIX, unlike `salesCardDefinitions()`, and the reason is measurable rather than
+     * stylistic: each of these sentences NAMES ITS OWN SUBJECT (*"Orders placed in this period…"*,
+     * *"Split by the flag the order carries from checkout…"*, *"Counts customer accounts whose
+     * registration date…"*), so a prefix would add nothing a reader needs -- and it would break the
+     * set equality `ReportExportsCarryTheScreensCaveatTest` asserts between the screen's sentences
+     * and the file's, because the screen renders them bare. The column HEADERS carry the labels,
+     * which is the same division the nine-column sales row uses.
+     *
+     * THE UNDATED LINE IS CONDITIONAL IN BOTH PLACES OR IN NEITHER. `chart_data.blade.php` appends
+     * `undatedCustomersExcluded()` only when the count is above zero, for the house reason that an
+     * "excluded: 0" reads as a defect report about nothing. The file must make the same choice with
+     * the same number, so the count is carried in the session the screen writes and read back here
+     * -- not recomputed, which would be a second expression for one figure.
+     */
+    public static function customerCountFigures(int $undatedCustomerTotal = 0): CaveatedFigure
+    {
+        $meaning = [self::ordersPlaced(), self::guestFlagSplit(), self::signUpsCounted()];
+
+        if ($undatedCustomerTotal > 0) {
+            $meaning[] = self::undatedCustomersExcluded($undatedCustomerTotal);
+        }
+
+        return CaveatedFigure::forFigures('', [], $meaning);
+    }
+
+    /** The customer export's cell: the same sentences its screen prints, in the screen's order. */
+    public static function customerRowHint(int $undatedCustomerTotal = 0): string
+    {
+        return self::customerCountFigures($undatedCustomerTotal)->hint();
+    }
+
+    /**
      * What "Shipping charged" is. GAP-217.
      *
      * Measured: `$TotalShippingCharge += (float) $order->delivery_price` over the orders in the

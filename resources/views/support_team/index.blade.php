@@ -42,7 +42,7 @@
 @endsection
 
 @section('breadcrumb')
-    <li class="ss-breadcrumb__item"><a class="ss-breadcrumb__link" href="{{ route('dashboard') }}">{{ __('Dashboard') }}</a></li>
+    {{-- No Home item here: the breadcrumb component supplies it, so it cannot drift per screen. --}}
     <li class="ss-breadcrumb__item"><a class="ss-breadcrumb__link" href="{{ route('support_ticket.index') }}">{{ __('Support Ticket') }}</a></li>
     <li class="ss-breadcrumb__item ss-breadcrumb__item--current" aria-current="page">{{ __('Support Teams') }}</li>
 @endsection

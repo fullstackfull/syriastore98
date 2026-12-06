@@ -77,6 +77,16 @@
                  the stores that have logged one and counts the stores that never have. --}}
             <x-ss.figure :label="__('Page views')" :figure="$figures['visits']" />
 
+            {{-- P05-14, 2026-12-06. IT SITS BETWEEN THE TWO TILES IT DIVIDES, and the comment
+                 above used to say this screen must not divide them because `D-N32` leaves the
+                 basis unruled. That reading is corrected rather than reversed: the basis is not
+                 decided here either, it is the basis the merchant screen has already shipped and
+                 §13 already defines, and if `D-N32` withdraws the tile it withdraws both. What the
+                 producer had to solve is the half `D-N32` says nothing about -- a store that has
+                 never logged a page view contributes no denominator, so its orders are left out of
+                 the numerator too and the tile counts the stores it left out. --}}
+            <x-ss.figure :label="__('Conversion')" :figure="$figures['conversion']" />
+
             <x-ss.figure :label="__('Buyers')" :figure="$figures['buyers']" />
 
             {{-- P5-R13. The first of the nine figures the merchant screen had and this one did not.
@@ -177,6 +187,61 @@
 </div>
 
 {{--
+    COUPON DISCOUNTS GIVEN, ACROSS TENANTS -- P05-14, 2026-12-06.
+
+    THE BLOCKER THIS FIGURE WAS DECLARED UNDER WAS THE WRONG FACT. The row recorded it as blocked
+    because `order_coupon_details` carries no `store_id`; the column really is absent, and it is not
+    the gate -- `CouponRedemption::for()` joins from `orders` and takes its tenant predicate from
+    the order, which its own docblock states, and its coverage test already had a cross-tenant
+    branch. See the producer for the whole correction.
+
+    A TABLE AND NOT A TILE, unlike its merchant twin, for the reason the payments block above gives:
+    a cross-tenant money figure is a set of per-currency amounts and never a total.
+
+    THE WITHHELD STATE IS THE COMMON ONE AND IS NOT AN ERROR. One store still carrying pre-fix
+    redemption history makes a summed figure carry its errors, so the honest answer across many
+    tenants is usually "we cannot say" -- printed as the words rather than as an empty table, with
+    the reason and the number of stores behind it in the hint.
+--}}
+<div class="row mb-4">
+    <div class="col-12">
+        <h2 class="h5 mb-1">{{ __('Coupon discounts given') }}</h2>
+
+        <p class="ss-muted mb-3">
+            {{ __('Period') }}: {{ $figures['redemptions']['period'] }}
+        </p>
+
+        @if ($figures['redemptions']['rows'] === [])
+            <p>{{ __('Not available') }}</p>
+        @else
+            <div class="table-responsive">
+                <table class="table">
+                    <caption class="ss-visually-hidden">
+                        {{ __('Coupon discounts given across all stores, one row per currency. The rows are not added together.') }}
+                    </caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">{{ __('Currency') }}</th>
+                            <th scope="col">{{ __('Discounted') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($figures['redemptions']['rows'] as $row)
+                            <tr>
+                                <th scope="row">{{ $row['currency'] }}</th>
+                                <td>{{ $row['amount'] }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
+
+        <p class="ss-stat__hint">{{ $figures['redemptions']['hint'] }}</p>
+    </div>
+</div>
+
+{{--
     ORDERS BY CHANNEL, ACROSS TENANTS -- GAP-162 / P05-14.
 
     IT SITS AFTER THE VISIT BREAKDOWN DELIBERATELY, and its disclosure says why: there is no link
@@ -268,6 +333,149 @@
         @endif
 
         <p class="ss-stat__hint">{{ $figures['devices']['hint'] }}</p>
+    </div>
+</div>
+
+{{--
+    REFERRING PAGES AND THE DEVICE-BY-REFERRING-PAGE CROSS-TAB, ACROSS TENANTS -- P05-14, released
+    by the D-N41 decision recorded above the cap constants in PlatformAnalyticsFigures.
+
+    ONE RANKING FOR THE WHOLE PLATFORM, with everything below the cap carried in a remainder row so
+    the column still adds up to the Page views tile. The sentence saying the list is a platform
+    ranking and not a per-store one is in the hint, because that is the part a reader would
+    otherwise assume either way.
+
+    SAME MARKUP AS THE DEVICES BLOCK, deliberately: this page has one rows-shaped pattern and a
+    second shape would be a second thing to keep accessible in four locale and theme combinations.
+--}}
+<div class="row mb-4">
+    <div class="col-12">
+        <h2 class="h5 mb-1">{{ __('Referring pages') }}</h2>
+
+        <p class="ss-muted mb-3">
+            {{ __('Period') }}: {{ $figures['channels']['period'] }}
+        </p>
+
+        @if ($figures['channels']['rows'] === [])
+            <p>{{ __('Not available') }}</p>
+        @else
+            <div class="table-responsive">
+                <table class="table">
+                    <caption class="ss-visually-hidden">
+                        {{ __('Page views across all stores, one row per referring page host, ranked across every store.') }}
+                    </caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">{{ __('Referring page') }}</th>
+                            <th scope="col">{{ __('Page views') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($figures['channels']['rows'] as $row)
+                            <tr>
+                                <th scope="row">{{ $row['label'] }}</th>
+                                <td>{{ $row['count'] }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
+
+        <p class="ss-stat__hint">{{ $figures['channels']['hint'] }}</p>
+    </div>
+</div>
+
+<div class="row mb-4">
+    <div class="col-12">
+        <h2 class="h5 mb-1">{{ __('Devices by referring page') }}</h2>
+
+        <p class="ss-muted mb-3">
+            {{ __('Period') }}: {{ $figures['deviceChannels']['period'] }}
+        </p>
+
+        @if ($figures['deviceChannels']['rows'] === [])
+            <p>{{ __('Not available') }}</p>
+        @else
+            <div class="table-responsive">
+                <table class="table">
+                    <caption class="ss-visually-hidden">
+                        {{ __('Page views across all stores, one row per device and referring page pair.') }}
+                    </caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">{{ __('Device') }}</th>
+                            <th scope="col">{{ __('Referring page') }}</th>
+                            <th scope="col">{{ __('Page views') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($figures['deviceChannels']['rows'] as $row)
+                            <tr>
+                                <th scope="row">{{ $row['device'] }}</th>
+                                <td>{{ $row['channel'] }}</td>
+                                <td>{{ $row['count'] }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
+
+        <p class="ss-stat__hint">{{ $figures['deviceChannels']['hint'] }}</p>
+    </div>
+</div>
+
+{{--
+    CAMPAIGN TRAFFIC, ACROSS TENANTS -- P05-14, released by the D-N42 decision recorded on the
+    producer.
+
+    THE THIRD COLUMN IS THE DECISION. A campaign tag is visitor-authored and tenant-scoped, so the
+    same label can occur in many stores and mean different things; the figure is aggregated by label
+    to stay the same figure as the merchant tile, and the number of stores behind each label is
+    printed beside it so the merge is visible rather than hidden. A line whose Stores figure is
+    above one is not one campaign, and the hint says so in those words.
+
+    NO STORE IS NAMED, which is deliberate: pairing a merchant's campaign vocabulary with their
+    identity on a shared screen would publish it for no reporting gain.
+--}}
+<div class="row mb-4">
+    <div class="col-12">
+        <h2 class="h5 mb-1">{{ __('Campaign traffic') }}</h2>
+
+        <p class="ss-muted mb-3">
+            {{ __('Period') }}: {{ $figures['campaigns']['period'] }}
+        </p>
+
+        @if ($figures['campaigns']['rows'] === [])
+            <p>{{ __('Not available') }}</p>
+        @else
+            <div class="table-responsive">
+                <table class="table">
+                    <caption class="ss-visually-hidden">
+                        {{ __('Landings across all stores on links carrying campaign tags, one row per tag, with the number of stores that used it.') }}
+                    </caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">{{ __('Campaign') }}</th>
+                            <th scope="col">{{ __('Stores') }}</th>
+                            <th scope="col">{{ __('Landings') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($figures['campaigns']['rows'] as $row)
+                            <tr>
+                                <th scope="row">{{ $row['label'] }}</th>
+                                <td>{{ $row['stores'] }}</td>
+                                <td>{{ $row['count'] }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
+
+        <p class="ss-stat__hint">{{ $figures['campaigns']['hint'] }}</p>
     </div>
 </div>
 

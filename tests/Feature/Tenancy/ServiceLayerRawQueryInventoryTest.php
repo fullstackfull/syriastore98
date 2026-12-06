@@ -639,6 +639,59 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
             . 'caller has confined the ticket, and `support_conversions.store_id` held the ACTOR\'s '
             . 'store on rows written before `conversion_store()` was fixed, so a predicate on it '
             . 'would understate the response and report a breach against a merchant who answered.',
+        /* ---- `SUPPORT-001` (2026-12-06, lane I): the SUPPORT TEAM DESK. Seventeen statements
+           across three tables, declared BY TABLE rather than one by one, because the reason is a
+           property of the SCHEMA and not of any individual statement: `support_teams`,
+           `support_team_members` and `support_team_routes` carry NO `store_id` COLUMN AT ALL.
+
+           THE DESK'S TENANT IS THE OWNER, NOT THE STORE, and that is inherited from the feature it
+           extends rather than invented here. `SupportTicketController` resolves the acting tenant
+           as a type-`admin` USER (`ResolvesActingTenantRoot::actingTenantRoot()`), the assignable
+           staff set is that user's, and `SupportTicketAssignments` -- declared a few entries above
+           -- keys on the same thing. A merchant may hold several stores; their support desk is one
+           desk. A `store_id` column here would have no value to write for a merchant whose ticket
+           queues span two stores, and the migration's own header records that choice.
+
+           SO `owner_id` IS THE PREDICATE, and every statement carries it in one of three shapes.
+           The shapes are what a reader should check, and they are exhaustive:
+
+             (a) `owner_id` WRITTEN IN THE STATEMENT -- every read, update and delete against
+                 `support_teams` and `support_team_routes`. Both tables have the column and both
+                 use it; a team or route id alone never finds a row.
+             (b) AN OWNER SUB-SELECT -- the three statements against `support_team_members`, which
+                 has no owner column because the TEAM owns the row. `SupportTeams::ownedTeamIds()`
+                 puts the owner in the SQL (`support_team_id in (select id from support_teams
+                 where owner_id = ?)`), so a caller that forgot to resolve the team first still
+                 reads and deletes nothing. They were confined only by caller discipline until this
+                 census asked, which is the shape its own message refuses to take on trust.
+             (c) IN AN INSERT PAYLOAD -- the three INSERTs. An INSERT has no predicate to carry: the
+                 teams and routes inserts write `owner_id` as a value, and the one membership
+                 insert writes a `support_team_id` the same method has already resolved through
+                 `find($ownerId, $teamId)`. That last one is the only statement in the group that
+                 rests on its caller, and `SupportTeamRoutingTest` drives the cross-tenant case
+                 (another owner's team id is refused before any write) rather than reading it.
+
+           NOTHING HERE IS PLATFORM-WIDE. Every one of the seventeen resolves rows belonging to one
+           owner, so the population an operator could reach through this service is one merchant's
+           desk, which is also what the screen behind it shows. */
+        'DB::table(self::TABLE_TEAMS)' =>
+            'The support team rows of ONE owner. `support_teams` has no `store_id` column -- the '
+            . 'desk belongs to the tenant root user, as the ticket surface it extends does -- and '
+            . 'every read, update and delete names `owner_id`; the insert writes it as a value.',
+
+        'DB::table(self::TABLE_MEMBERS)' =>
+            'The membership rows of one owner\'s teams. The table is keyed on the team, which is '
+            . 'what owns the row, so there is no owner column to predicate on: the owner is named '
+            . 'by sub-select through `SupportTeams::ownedTeamIds()` on all three predicated '
+            . 'statements. The one INSERT writes a team id the same method resolved through '
+            . '`find($ownerId, $teamId)`, and `SupportTeamRoutingTest` drives that refusal.',
+
+        'DB::table(self::TABLE_ROUTES)' =>
+            'The routing rows of ONE owner -- which subject kind each of their teams answers. '
+            . '`support_team_routes` carries `owner_id` and every read, update and delete names '
+            . 'it; the insert writes it as a value. A unique key on (owner_id, subject_kind) is '
+            . 'what makes a kind answerable by exactly one team per owner.',
+
     ];
 
     /**
@@ -1173,8 +1226,24 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                figure moved with is paired with a CALLER RATCHET
                (`test_every_support_assignment_caller_confines_the_ticket_first`), because this
                test's own failure message says an unratcheted caller is the whole shape of the
-               risk and five of the six statements rest on exactly that reason. */
-            195,
+               risk and five of the six statements rest on exactly that reason.
+
+               195 -> 212 ON 2026-12-06 [`SUPPORT-001`, lane I -- the support TEAM desk, a
+               different slice from lane B's assignment service above]: all seventeen are
+               `App\Services\SupportTeams`', every one store-less and every one declared BY TABLE
+               in `STORE_LESS_BY_DESIGN`, because the reason is the schema's rather than any
+               statement's -- the three support-team tables carry no `store_id` column and the
+               desk's tenant is the OWNER, exactly as lane B's assignment rows are.
+
+               AND THE SAME LATENESS, IN THE SAME DIRECTORY, TWO DAYS LATER. This figure moved
+               with the commit that added the service and that commit did not touch this file, so
+               this census and `RawQueryTenancyInventoryTest`'s were both red for two commits on
+               the lane branch. The paragraph above says why -- `tests/Feature/Tenancy` is in no
+               lane's per-slice set -- and it happened again to the lane that had just read it.
+               The practical remedy is in the entry rather than in a figure: three statements that
+               would have needed a caller ratchet now carry an owner sub-select in their own SQL,
+               so the risk this census names is closed at the statement and not at the call. */
+            212,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -1264,9 +1333,25 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            the pair to read. Five are store-less in fact, by CALLER OWNERSHIP, and the sixth only
            looks store-less because its predicate is in an insert payload. Every one is declared
            by name with its reason, and the five that rest on "the caller checks" are ratcheted by
-           `test_every_support_assignment_caller_confines_the_ticket_first()`. 125 + 70 = 195, so
+           `test_every_support_assignment_caller_confines_the_ticket_first()`. 125 + 70 = 195, so (212 and 87 after the team desk below)
            the split still accounts for the whole total and no statement fell between the buckets. */
-        $this->assertCount(70, $storeLess, 'statements naming store_id nowhere');
+        /* 70 -> 87 ON 2026-12-06 [`SUPPORT-001`, lane I -- the support TEAM desk, which is a
+           different slice from lane B's assignment service a few entries above]: ALL SEVENTEEN of
+           its statements land here and `$scoped` did NOT move, which is the pair to read -- a
+           support-desk feature that had reached a tenant-discriminated table without a predicate
+           would have moved the other figure instead. Every one is declared by table in
+           `STORE_LESS_BY_DESIGN` with the schema reason and the three predicate shapes, and the
+           three that rested on caller discipline now carry an owner sub-select in their own SQL
+           rather than a caller ratchet. 125 + 87 = 212, so the split still accounts for the whole
+           total and no statement fell between the buckets.
+
+           AND IT WAS RED BEFORE THIS EDIT, which is worth recording rather than smoothing over:
+           the figure moved with the commit that added the service on 2026-12-06 and that commit
+           did not move it here, so this census and its sibling in
+           `RawQueryTenancyInventoryTest` were both failing for two commits. CLAUDE.md names
+           exactly this -- a census red that lands on the integrator two merges later -- and it was
+           found by running the tenancy suites for an unrelated slice. */
+        $this->assertCount(87, $storeLess, 'statements naming store_id nowhere');
     }
 
     public function test_every_store_less_service_statement_is_declared_with_its_reason(): void

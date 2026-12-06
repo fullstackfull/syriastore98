@@ -128,6 +128,7 @@ class HostUtilityCensusPopulationTest extends TestCase
         'platform.stores.index' => 'ADM-002 Store 360 index (3d72820e6)',
         'platform.stores.show' => 'ADM-002 Store 360 for one store, parameterised (3d72820e6)',
         'platform.support_access.index' => "SUPPORT-004 (b) / SUPPORT-005 operator support-access request and approval queue -- the half both requirement rows name as missing and put on Phase 06",
+        'platform.staff.index' => 'IAM-001 the operator delegates fine-grained platform capabilities to Super Admin staff (18846e008)',
         'platform.release_notes.index' => 'J46 the operator writes the merchant-readable release notes (2026-12-02); the same change left it out of the operator sidebar and out of the contrast harness, both named by their own censuses',
     ];
 
