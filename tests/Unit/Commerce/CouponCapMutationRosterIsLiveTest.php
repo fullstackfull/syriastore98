@@ -96,9 +96,14 @@ PY;
         }
 
         $this->assertGreaterThanOrEqual(
-            15,
+            20,
             (int) $size[1],
-            'the coupon-cap roster has shrunk to ' . $size[1] . ' mutations. It covered fifteen '
+            'the coupon-cap roster has shrunk to ' . $size[1] . ' mutations. It covered twenty: '
+            . 'the original fifteen, plus the five added when an independent review found F1 and '
+            . 'F2 -- the stock give-back, the cart give-back and the intake-claim release each '
+            . 'removed from the refusal\'s compensation, the per-user e-mail limb\'s lock put back '
+            . 'over its JOIN, and the two cap thresholds read off the Cachable model again. '
+            . 'The original fifteen were '
             . 'when it was written: the claim removed from each of the two API order writers, '
             . '"refuse unless OK" on each of them, the lock dropped from each of the four locking '
             . 'reads, the recorder reverting to a Cachable Eloquent read, the total cap off by one, '

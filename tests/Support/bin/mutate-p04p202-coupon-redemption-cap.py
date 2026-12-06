@@ -37,6 +37,22 @@ named case to say so.
        allowance is told the whole promotion is gone.
 
 All fifteen are expected to be CAUGHT.
+  M16  the stock give-back removed from the cap refusal's compensation: a refused shopper keeps a
+       decrement nobody will release. F1, found by independent review -- `DB::rollBack()` does not
+       reach it, because the basket loop runs in autocommit before the transaction opens.
+  M17  the cart give-back removed: the shopper loses their basket as well as their checkout.
+  M18  the intake-claim release removed: the claim stays at 'writing' for 120 seconds and the
+       shopper's retry -- with or without the coupon, because the fingerprint excludes it -- is
+       refused as a duplicate. Only a cache-reading assertion catches this; a retry-shaped probe
+       does NOT, because the cart give-back re-inserts the line with a NEW id and so changes the
+       fingerprint (measured: 26 assertions, 0 failures against a leaking claim).
+  M19  the e-mail limb's lock put back over the JOIN. F2: InnoDB locks every row a locking read
+       EXAMINES and `order_billing_details` has no index, so the lock set becomes every tenant's
+       billing rows -- measured on MariaDB, and structural here because no SQLite test can see a
+       lock set.
+  M20  `claim()` reads its two limits off the Cachable Eloquent model again rather than off the
+       locked row, so the counts are the locked row's while the thresholds may be a cached row's.
+
 """
 
 import os
@@ -100,12 +116,14 @@ MUTATIONS = [
         path=API,
         old="""            if ($ssCapVerdict === \\App\\Services\\CouponRedemptionGuard::TOTAL_SPENT) {
                 DB::rollBack();
+                $this->ssCompensateCouponCapRefusal($ssIntakeClaim ?? null, $appliedStockChanges ?? [], $ssRemovedCartLines ?? []);
 
                 return $this->error(['message' => __('This coupon has been fully redeemed.')]);
             }
 
             if ($ssCapVerdict === \\App\\Services\\CouponRedemptionGuard::USER_SPENT) {
                 DB::rollBack();
+                $this->ssCompensateCouponCapRefusal($ssIntakeClaim ?? null, $appliedStockChanges ?? [], $ssRemovedCartLines ?? []);
 
                 return $this->error(['message' => __("Sorry, you've exceeded the usage limit for this coupon. Please choose another coupon or proceed without applying one.")]);
             }
@@ -117,6 +135,7 @@ MUTATIONS = [
          * RECONCILE THE STORED TOTAL AGAINST ITS OWN COMPONENTS.  P1-ORD-02 criterion 3.""",
         new="""            if ($ssCapVerdict !== \\App\\Services\\CouponRedemptionGuard::OK) {
                 DB::rollBack();
+                $this->ssCompensateCouponCapRefusal($ssIntakeClaim ?? null, $appliedStockChanges ?? [], $ssRemovedCartLines ?? []);
 
                 return $this->error(['message' => __('This coupon has been fully redeemed.')]);
             }
@@ -134,6 +153,7 @@ MUTATIONS = [
         path=API,
         old="""            if ($ssCapVerdict === \\App\\Services\\CouponRedemptionGuard::USER_SPENT) {
                 DB::rollBack();
+                $this->ssCompensateCouponCapRefusal($ssIntakeClaim ?? null, $appliedStockChanges ?? [], $ssRemovedCartLines ?? []);
 
                 return $this->error(['message' => __("Sorry, you've exceeded the usage limit for this coupon. Please choose another coupon or proceed without applying one.")]);
             }
@@ -143,6 +163,7 @@ MUTATIONS = [
         $order->save();""",
         new="""            if ($ssCapVerdict !== \\App\\Services\\CouponRedemptionGuard::OK) {
                 DB::rollBack();
+                $this->ssCompensateCouponCapRefusal($ssIntakeClaim ?? null, $appliedStockChanges ?? [], $ssRemovedCartLines ?? []);
 
                 return $this->error(['message' => __('This coupon has been fully redeemed.')]);
             }
@@ -252,10 +273,13 @@ MUTATIONS = [
     Mutation(
         name='M13 the serialisation statement is removed from claim()',
         path=GUARD,
-        old="""        DB::table('coupons')->where('id', $coupon->id)->lockForUpdate()->value('id');
-
-        $totalLimit""",
-        new="""        $totalLimit""",
+        old="""        $ssLocked = DB::table('coupons')
+            ->where('id', $coupon->id)
+            ->lockForUpdate()
+            ->first(['id', 'coupon_limit', 'coupon_limit_user']);""",
+        new="""        $ssLocked = DB::table('coupons')
+            ->where('id', $coupon->id)
+            ->first(['id', 'coupon_limit', 'coupon_limit_user']);""",
         test_file=FEAT,
         filter='test_every_read_the_cap_decision_rests_on_is_a_locking_read',
     ),
@@ -276,6 +300,7 @@ MUTATIONS = [
         path=API,
         old="""            if ($ssCapVerdict === \\App\\Services\\CouponRedemptionGuard::USER_SPENT) {
                 DB::rollBack();
+                $this->ssCompensateCouponCapRefusal($ssIntakeClaim ?? null, $appliedStockChanges ?? [], $ssRemovedCartLines ?? []);
 
                 return $this->error(['message' => __("Sorry, you've exceeded the usage limit for this coupon. Please choose another coupon or proceed without applying one.")]);
             }
@@ -287,6 +312,7 @@ MUTATIONS = [
          * RECONCILE THE STORED TOTAL AGAINST ITS OWN COMPONENTS.  P1-ORD-02 criterion 3.""",
         new="""            if ($ssCapVerdict === \\App\\Services\\CouponRedemptionGuard::USER_SPENT) {
                 DB::rollBack();
+                $this->ssCompensateCouponCapRefusal($ssIntakeClaim ?? null, $appliedStockChanges ?? [], $ssRemovedCartLines ?? []);
 
                 return $this->error(['message' => __('This coupon has been fully redeemed.')]);
             }
@@ -298,6 +324,58 @@ MUTATIONS = [
          * RECONCILE THE STORED TOTAL AGAINST ITS OWN COMPONENTS.  P1-ORD-02 criterion 3.""",
         test_file=FEAT,
         filter='test_the_per_user_refusal_names_the_per_user_cap',
+    ),
+    Mutation(
+        name='M16 the stock give-back is removed from the cap refusal compensation',
+        path=API,
+        old="""        $this->restoreStockDecrements($appliedStockChanges);
+        $this->restoreRemovedCartLines($removedCartLines);""",
+        new="""        $this->restoreRemovedCartLines($removedCartLines);""",
+        test_file=FEAT,
+        filter='test_a_refused_claim_writes_no_order_at_all',
+    ),
+    Mutation(
+        name='M17 the cart give-back is removed, so a refused shopper loses their basket',
+        path=API,
+        old="""        $this->restoreStockDecrements($appliedStockChanges);
+        $this->restoreRemovedCartLines($removedCartLines);""",
+        new="""        $this->restoreStockDecrements($appliedStockChanges);""",
+        test_file=FEAT,
+        filter='test_a_refused_claim_writes_no_order_at_all',
+    ),
+    Mutation(
+        name='M18 the intake claim is left at writing, refusing the shopper own retry',
+        path=API,
+        old="""        $this->releaseStorefrontIntakeClaim($intakeClaim);
+        $this->restoreStockDecrements($appliedStockChanges);""",
+        new="""        $this->restoreStockDecrements($appliedStockChanges);""",
+        test_file=FEAT,
+        filter='test_a_refused_claim_writes_no_order_at_all',
+    ),
+    Mutation(
+        name='M19 the e-mail limb locks the JOIN again, so the lock set spans every tenant',
+        path=GUARD,
+        old="""            DB::table('user_coupons')->where('coupon_id', $couponId)->lockForUpdate()->count();
+
+            $query = DB::table('user_coupons')
+                ->join('order_billing_details', 'order_billing_details.order_id', '=', 'user_coupons.order_id')
+                ->where('user_coupons.coupon_id', $couponId)
+                ->whereRaw('LOWER(TRIM(order_billing_details.email)) = ?', [$normalised]);""",
+        new="""            $query = DB::table('user_coupons')
+                ->join('order_billing_details', 'order_billing_details.order_id', '=', 'user_coupons.order_id')
+                ->where('user_coupons.coupon_id', $couponId)
+                ->whereRaw('LOWER(TRIM(order_billing_details.email)) = ?', [$normalised])
+                ->lockForUpdate();""",
+        test_file=FEAT,
+        filter='test_no_lock_sits_on_a_join_and_the_limits_come_off_the_locked_row',
+    ),
+    Mutation(
+        name='M20 the two limits are read off the Cachable model rather than the locked row',
+        path=GUARD,
+        old="""        $totalLimit = $ssLocked->coupon_limit === null ? 0 : (int) $ssLocked->coupon_limit;""",
+        new="""        $totalLimit = $coupon->coupon_limit === null ? 0 : (int) $coupon->coupon_limit;""",
+        test_file=FEAT,
+        filter='test_no_lock_sits_on_a_join_and_the_limits_come_off_the_locked_row',
     ),
 ]
 

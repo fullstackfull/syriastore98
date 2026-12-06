@@ -124,4 +124,45 @@ trait ClaimsCheckoutIntake
             'lines' => $lines,
         ]));
     }
+
+    /**
+     * RELEASE THE CLAIM ON AN EARLY REFUSAL, AND NEVER LET THE RELEASE ITSELF REFUSE A SHOPPER.
+     *
+     * F1 (independent review, 2026-12-06). The claim is taken immediately before the basket loop
+     * and, until this method existed, released in exactly one place: the `catch` in each writer.
+     * So a refusal that returns BEFORE the `try` -- which is where the coupon-cap guard sits, and
+     * where it must sit to hold its row lock -- left the claim at `'writing'` for the full
+     * {@see STOREFRONT_INTAKE_CLAIM_SECONDS}. And because
+     * {@see storefrontIntakeFingerprint()} is keyed on the products, the store, the customer and
+     * the payment type **with the coupon excluded**, the shopper's immediate retry WITHOUT the
+     * coupon was refused as a duplicate submission. That is F276's own defect arriving through
+     * F276's own mechanism: a guard that made the shopper's checkout unusable with no attacker
+     * involved.
+     *
+     * The compare-then-forget is deliberately not atomic and that is correct here: the only value
+     * this key ever holds is `'writing'`, and the comparison exists so a release cannot delete a
+     * claim some LATER request has taken after this one's expired -- the window for that is the
+     * few microseconds between the `get` and the `forget`, against 120 seconds of holding a claim
+     * that refuses a real shopper.
+     *
+     * The swallow is the `catch`'s own argument, kept verbatim in effect: a claim that cannot be
+     * released expires on its own, whereas an exception thrown out of a release turns a clean
+     * refusal into a 500.
+     */
+    private function releaseStorefrontIntakeClaim(?string $claim): void
+    {
+        if ($claim === null || $claim === '') {
+            return;
+        }
+
+        try {
+            if (\Illuminate\Support\Facades\Cache::get($claim) === self::STOREFRONT_INTAKE_WRITING) {
+                \Illuminate\Support\Facades\Cache::forget($claim);
+            }
+        } catch (\Throwable $ssClaimReleaseFailure) {
+            \Illuminate\Support\Facades\Log::warning('Storefront intake claim could not be released; it will expire on its own.', [
+                'error' => $ssClaimReleaseFailure->getMessage(),
+            ]);
+        }
+    }
 }

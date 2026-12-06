@@ -41,8 +41,14 @@ use Illuminate\Support\Facades\DB;
  *
  * ── WHAT THIS CLASS DOES ────────────────────────────────────────────────────────────────────────
  *
- * {@see claim()} is called **inside the order writer's own transaction, before anything is
- * written**. It takes `lockForUpdate()` on the `coupons` row, so every concurrent redemption of
+ * {@see claim()} is called **inside the order writer's own transaction, before the ORDER is
+ * written** -- and that qualifier is load-bearing, because the first version of this sentence said
+ * "before anything is written" and a reviewer found three give-backs missing behind it (F1,
+ * 2026-12-06). The storefront writers decrement stock, delete the shopper's cart lines and take a
+ * 120-second duplicate-submission claim **before** they open the transaction, all in autocommit,
+ * so a caller refusing on this guard's verdict must compensate those three itself:
+ * `DB::rollBack()` is correct and reaches none of them. See
+ * `Api\ApiController::ssCompensateCouponCapRefusal()`. It takes `lockForUpdate()` on the `coupons` row, so every concurrent redemption of
  * ONE coupon is serialised behind the first one to arrive, re-counts the caps inside that window,
  * and answers a verdict. The lock is released when the caller's transaction ends, which is after
  * the redemption row is inserted -- so the next caller counts a table that already holds it.
@@ -155,6 +161,18 @@ class CouponRedemptionGuard
         ?string $email = null,
         ?int $excludeOrderId = null,
     ): string {
+        /*
+         * `activeOnly: false` IS DELIBERATE AND IT IS NOT A RELAXATION -- F3, independent review.
+         *
+         * `findByExactCode()`'s own docblock says it exists for one caller. This is the second,
+         * and the reason is that this guard must cap the row `CouponRedemptionRecorder` will
+         * RECORD, and the recorder opts out of the active filter for its own documented reason. If
+         * a later change "restores the invariant" by passing `true` here, a coupon deactivated
+         * between preview and write resolves to NULL, `claim()` answers `NO_COUPON`, **neither
+         * call site branches on `NO_COUPON`** -- so no cap check runs at all while the recorder
+         * still writes the redemption. That is a silent cap bypass, which is why the two must stay
+         * in step.
+         */
         $coupon = Coupon::findByExactCode(
             $code === null ? null : trim($code),
             fn ($query) => $query->where('store_id', $store->id),
@@ -170,12 +188,26 @@ class CouponRedemptionGuard
          * when the CALLER's transaction ends -- i.e. after the caller has written its own
          * redemption row, which is what makes the next caller's count include it.
          *
-         * `value('id')` rather than `first()`: the row's contents are already in `$coupon` and the
-         * only purpose of this statement is the lock.
+         * **AND THE TWO LIMITS COME OFF THIS LOCKED ROW, NOT OFF THE ELOQUENT MODEL.** The earlier
+         * version selected `value('id')` and then read `$coupon->coupon_limit`, which is a
+         * `Cachable` model's attribute: the COUNTS were the locked row's and the THRESHOLDS they
+         * were compared against could be a cached row's, so a merchant who had just lowered a cap
+         * would have been decided against the old number. Independent review, 2026-12-06 -- it is
+         * this class's own argument about `DB::table()` versus Eloquent, not carried through to the
+         * limits. The lock statement already touches the row, so selecting the two columns from it
+         * costs nothing.
          */
-        DB::table('coupons')->where('id', $coupon->id)->lockForUpdate()->value('id');
+        $ssLocked = DB::table('coupons')
+            ->where('id', $coupon->id)
+            ->lockForUpdate()
+            ->first(['id', 'coupon_limit', 'coupon_limit_user']);
 
-        $totalLimit = $coupon->coupon_limit === null ? 0 : (int) $coupon->coupon_limit;
+        if ($ssLocked === null) {
+            /* Deleted between the resolve and the lock. Nothing to cap and nothing to record. */
+            return self::NO_COUPON;
+        }
+
+        $totalLimit = $ssLocked->coupon_limit === null ? 0 : (int) $ssLocked->coupon_limit;
 
         if ($totalLimit > 0) {
             /*
@@ -190,13 +222,85 @@ class CouponRedemptionGuard
             }
         }
 
-        $userLimit = (int) ($coupon->coupon_limit_user ?: 0);
+        $userLimit = (int) ($ssLocked->coupon_limit_user ?: 0);
 
         if ($userLimit > 0 && $this->userUses($coupon->id, $customerId, $email, $excludeOrderId) >= $userLimit) {
             return self::USER_SPENT;
         }
 
         return self::OK;
+    }
+
+    /**
+     * THE SAME VERDICT, AT A SITE WHERE REFUSING WOULD TAKE MONEY AND CREATE NOTHING.
+     * ---------------------------------------------------------------------------------------------
+     *
+     * `P04-P2-02`, second slice. Ten further sites compare `coupon_limit_user` by hand:
+     * {@see \App\Services\PaymentService::getProductStatus()}, {@see
+     * \App\Http\Controllers\PaymentController::getProductStatus()} and ::whatsapp(), and one
+     * method each in `PayUPaymentController`, `NMIPayController`, `KhaltiPaymnetController`,
+     * `EasebuzzController`, `CinetPayController`, `PaiementProPaymentController` and
+     * `AuthorizeNetPaymnetController`. **EIGHT OF THE TEN ARE GATEWAY RETURNS, so by the time the
+     * comparison runs the shopper has already paid** -- measured, not inferred: the shopper reaches
+     * seven of them by coming back from the provider's own page, and the eighth
+     * (`NMIPayController::getNMIProductStatus()`) charges the card ITSELF, through
+     * `NmiService::chargeSale()`, roughly 140 lines ABOVE its cap comparison, under a docblock whose
+     * own words are *"everything above this line can refuse WITHOUT taking money"*.
+     *
+     * So at those eight a refusal is not a safe default. It is the worst available outcome: the card
+     * is charged, the order is not written, and the shopper has paid for nothing. **This method
+     * therefore NEVER REFUSES.** It answers the verdict {@see claim()} would have answered and, when
+     * a cap is already spent, records it where an operator can see it. The decision is deliberate
+     * and it is recorded here rather than in a document: at a post-capture site the correct
+     * behaviour is to honour the order and surface the overrun, and the correct FIX is to move the
+     * comparison above the capture, which is a restructuring of four-figure-line money handlers and
+     * a separate slice.
+     *
+     * WHAT IT IS GOOD FOR TODAY. Three things the hand-rolled comparison does not do, all of which
+     * this reports without changing a single refusal:
+     *
+     *   - the **total** cap (`coupon_limit`) is compared at NONE of the ten sites, only
+     *     `coupon_limit_user`; so a coupon limited to 50 redemptions in total is unchecked on every
+     *     gateway path;
+     *   - the per-user cap is compared only inside `if (! auth('customers')->user())`, i.e. **for
+     *     guests only**, so a signed-in shopper's cap is unchecked on every gateway path;
+     *   - the guest comparison matches a posted `billing_info.email` against
+     *     `Coupon::PerUsesCouponCount()` with no normalisation, where {@see claim()} compares
+     *     `LOWER(TRIM(...))`.
+     *
+     * The `$site` string names the call site in the log record. It is not used for control flow.
+     */
+    public function observe(
+        Store $store,
+        ?string $code,
+        ?int $customerId = null,
+        ?string $email = null,
+        ?int $excludeOrderId = null,
+        string $site = 'unknown'
+    ): string {
+        $verdict = $this->claim($store, $code, $customerId, $email, $excludeOrderId);
+
+        if ($verdict === self::OK || $verdict === self::NO_COUPON) {
+            return $verdict;
+        }
+
+        /*
+         * `\Log::warning` and not an exception, and not a flash message: the shopper has paid and
+         * must get their order. This is the merchant's and the operator's signal, and it is the
+         * signature the tests key reachability on -- a status code cannot distinguish this branch
+         * from the handler's six other redirects.
+         */
+        \Illuminate\Support\Facades\Log::warning('coupon redemption cap overrun admitted post-capture', [
+            'site' => $site,
+            'verdict' => $verdict,
+            'store_id' => $store->id,
+            'coupon_code' => $code,
+            'customer_id' => $customerId,
+            'email' => $email,
+            'order_id' => $excludeOrderId,
+        ]);
+
+        return $verdict;
     }
 
     /**
@@ -252,17 +356,64 @@ class CouponRedemptionGuard
 
         if ($normalised !== '') {
             /*
-             * THE LEGACY ATTRIBUTION, and `order_billing_details.email` is written straight from
-             * the request -- so this limb cannot be the only one and cannot be trusted upward. It
-             * is counted because rows written before `P1-ORD-01` carry no usable `user_id`.
-             * Normalised on BOTH sides, which is the asymmetry `usesByCustomer()` already fixed in
-             * PHP; done in SQL here because the count must happen inside the lock window.
+             * THE LEGACY ATTRIBUTION. It is counted because rows written before `P1-ORD-01` carry
+             * no usable `user_id`. Normalised on BOTH sides, which is the asymmetry
+             * `usesByCustomer()` already fixed in PHP; done in SQL here because the count must
+             * happen inside the lock window.
+             *
+             * `order_billing_details.email` IS WRITTEN STRAIGHT FROM THE REQUEST, so a shopper can
+             * post a victim's address and drive the VICTIM's count up. That is pre-existing and
+             * deliberate -- `Coupon::usesByCustomer()` has the identical `max()` and the preview
+             * already refuses on it, and a guard laxer than the preview is the worse error (F4,
+             * independent review: this sentence previously said the limb "cannot be trusted
+             * upward", which is backwards -- raising the count is precisely what `max()` lets a
+             * posted address do; what it cannot do is LOWER anyone's count).
+             *
+             * ── THE LOCK IS ON THE `user_coupons` SIDE AND THE JOIN IS READ PLAIN ──────────────
+             *
+             * F2, independent review, and MEASURED on MariaDB 10.11 rather than reasoned. The
+             * first version took `FOR UPDATE` over the JOIN. `order_billing_details` has **no
+             * index of any kind** -- its only migration declares
+             * `$table->integer('order_id')->default(0)` and nothing else -- and no index can serve
+             * a `LOWER(TRIM(email))` predicate, so `EXPLAIN` gave `type: ALL` on BOTH tables with
+             * `Using join buffer (flat, BNL join)`, i.e. the BNL join discarded even
+             * `user_coupons`'s own `coupon_id` index. InnoDB locks every row a locking read
+             * EXAMINES, not only those it matches, so the lock set spanned the unindexed table
+             * entirely. Held to the caller's `commit()`, **a concurrent INSERT into
+             * `order_billing_details` for ANOTHER TENANT's order was blocked**, as was one for a
+             * brand-new order id: a coupon checkout in one store stalled every other tenant's.
+             *
+             * THE FIRST PROBE OVERSTATED IT AND THE CORRECTED READING IS THE ONE TO CARRY. At 50
+             * rows a table all four concurrent writes blocked, including a DIFFERENT coupon's
+             * redemption, because the optimiser scans a toy table. Re-measured at 20,000 rows a
+             * table, which is the size the harness now seeds: the old shape blocks TWO of three,
+             * because `user_coupons` is reached by `k_coupon` even inside the join and is locked by
+             * RANGE in both shapes. So the precise harm is "all of `order_billing_details`, which
+             * is every tenant's", not "everything" -- and a harness that seeds a toy table measures
+             * the optimiser rather than the lock.
+             *
+             * NARROWED, NOT INDEXED: an index on a production table is a persistent migration and
+             * an escalation, and it is not needed. The phantom this limb must refuse is a rival
+             * `user_coupons` row, and a rival's billing row cannot exist without one -- so the
+             * locking read goes on `user_coupons` over `coupon_id`, and the e-mail comparison is
+             * read plain. Re-measured at 20,000 rows a table so the optimiser behaves as it would
+             * in production: `EXPLAIN` gives `type: ref`, `key: user_coupons_coupon_id_foreign`,
+             * `rows: 100`, and of the same three concurrent writes **only the one that is the
+             * phantom is blocked** -- `order_billing_details` is free for every tenant, a different
+             * coupon's redemption is free, and a rival redemption of THIS coupon waits. Both shapes
+             * are kept in `verify-coupon-redemption-cap-on-mysql.php` section [6], the old one as a
+             * control, so this negative cannot decay into a belief.
+             *
+             * IT CANNOT BE FOLDED INTO `totalUses()`, which takes the same locking read: that
+             * method only runs when `coupon_limit > 0`, and 0 is the schema default. The lock has
+             * to be taken here or a coupon with a per-user cap and no total cap would have none.
              */
+            DB::table('user_coupons')->where('coupon_id', $couponId)->lockForUpdate()->count();
+
             $query = DB::table('user_coupons')
                 ->join('order_billing_details', 'order_billing_details.order_id', '=', 'user_coupons.order_id')
                 ->where('user_coupons.coupon_id', $couponId)
-                ->whereRaw('LOWER(TRIM(order_billing_details.email)) = ?', [$normalised])
-                ->lockForUpdate();
+                ->whereRaw('LOWER(TRIM(order_billing_details.email)) = ?', [$normalised]);
 
             if ($excludeOrderId !== null) {
                 $query->where('user_coupons.order_id', '!=', $excludeOrderId);

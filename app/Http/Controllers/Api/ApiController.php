@@ -3777,6 +3777,94 @@ public function saveStoreFcmToken(Request $request)
         }
     }
 
+    /**
+     * PUT BACK WHAT A POST-LOOP COUPON-CAP REFUSAL WOULD OTHERWISE THROW AWAY.
+     *
+     * F1 (independent review, 2026-12-06), and the correction of a comment that was wrong in the
+     * only way that mattered. The guard's call site said *"Nothing of this order exists yet, so a
+     * refusal is a plain `rollBack()` -- no stock to return, no intake claim to release"*. That is
+     * true of the ORDER and false of everything else: in both writers the stock decrements, the
+     * per-line cart deletes and the 120-second intake claim all happen **outside and before** the
+     * transaction the guard runs in, so at the moment of a refusal the transaction holds no writes
+     * at all and `DB::rollBack()` is correct and undoes nothing.
+     *
+     * Three things therefore survived a refusal: the stock stayed decremented, the basket stayed
+     * deleted, and the intake claim stayed at `'writing'`. The third is the one that hurt most --
+     * the fingerprint excludes the coupon, so the shopper's immediate retry *without* the coupon
+     * was refused as a duplicate submission for up to two minutes.
+     * **MEASURED FREQUENCY: 7 of 8 concurrent children are refused** by this guard in
+     * `verify-coupon-redemption-cap-on-mysql.php` section [3]'s guarded arm, so seven of eight
+     * leaked a decrement and lost a basket.
+     *
+     * THE GUARD STAYS WHERE IT IS. Moving it above the basket loop would put it outside the
+     * transaction, which costs it the row lock that is the entire fix, and would re-open F276.
+     * The answer is to compensate, which is what every other post-loop early return in these two
+     * methods already does for the stock -- these refusals were the only ones in either method
+     * that compensated nothing.
+     *
+     * `orderRowSurvived()` is NOT consulted, unlike the `catch`'s give-back: this runs before the
+     * `try`, so no `$order` has been saved and no observer has run. There is nothing that could
+     * claim the stock.
+     */
+    private function ssCompensateCouponCapRefusal(?string $intakeClaim, array $appliedStockChanges, array $removedCartLines): void
+    {
+        $this->releaseStorefrontIntakeClaim($intakeClaim);
+        $this->restoreStockDecrements($appliedStockChanges);
+        $this->restoreRemovedCartLines($removedCartLines);
+    }
+
+    /**
+     * PUT THE SHOPPER'S BASKET BACK WHEN A POST-LOOP REFUSAL THROWS THEIR CHECKOUT AWAY.
+     *
+     * **THIS IS THE FIRST CART GIVE-BACK IN EITHER WRITER AND IT IS DELIBERATELY NARROW.** Every
+     * other post-loop early return -- `Please fill proper product json field .`,
+     * `Product not found .`, the out-of-stock refusals -- still compensates the stock and not the
+     * cart. That asymmetry is PRE-EXISTING and is not fixed here; it is recorded rather than
+     * quietly inherited, because the honest statement is "the refusal introduced by `P04-P2-02`
+     * gives the basket back; the ones that were already here do not".
+     *
+     * Re-inserted WITHOUT the original ids. A cart row's id is referenced by nothing that outlives
+     * the request -- {@see \App\Http\Controllers\Concerns\ClaimsCheckoutIntake::storefrontIntakeFingerprint()}
+     * reads `cart_id` from the REQUEST and never from the table -- so a fresh id is correct, and
+     * reusing a deleted one would be a guess about a sequence this code does not own.
+     *
+     * The existence check makes it idempotent: a line the shopper has meanwhile re-added is left
+     * alone rather than duplicated.
+     */
+    private function restoreRemovedCartLines(array $removed): void
+    {
+        foreach ($removed as $line) {
+            if (! is_array($line) || empty($line['store_id']) || ! isset($line['product_id'])) {
+                continue;
+            }
+
+            $exists = Cart::withoutGlobalScopes()
+                ->where('store_id', $line['store_id'])
+                ->where('customer_id', $line['customer_id'] ?? null)
+                ->where('product_id', $line['product_id'])
+                ->where('variant_id', $line['variant_id'] ?? null)
+                ->exists();
+
+            if ($exists) {
+                continue;
+            }
+
+            try {
+                $cart = new Cart();
+                $cart->forceFill(collect($line)->except(['id'])->all());
+                $cart->save();
+            } catch (\Throwable $ssCartRestoreFailure) {
+                /* A basket that could not be restored is a shopper who re-adds a product. An
+                   exception here would turn a clean refusal into a 500, which is strictly worse. */
+                \Illuminate\Support\Facades\Log::warning('A cart line could not be restored after a checkout refusal.', [
+                    'store_id' => $line['store_id'] ?? null,
+                    'product_id' => $line['product_id'] ?? null,
+                    'error' => $ssCartRestoreFailure->getMessage(),
+                ]);
+            }
+        }
+    }
+
     public function place_order(Request $request, $slug = '')
     {
         $ssOrderWritten = false;
@@ -4405,6 +4493,27 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                         return $this->error(['message' => __('Please fill proper product json field .')]);
                     }
                 }
+                /*
+                 * F1 (independent review, 2026-12-06). THE CART LINE IS CAPTURED BEFORE IT IS
+                 * DELETED, so the coupon-cap refusal below can give it back.
+                 *
+                 * This delete runs in AUTOCOMMIT -- the basket loop closes before
+                 * `DB::beginTransaction()` -- so `DB::rollBack()` in a refusal branch undoes
+                 * nothing of it. Until this capture existed, a refused shopper lost their basket
+                 * as well as their checkout. `withoutGlobalScopes()` is deliberate: `Cart` is one
+                 * of the eleven models `config/tenancy.php` really scopes, and the four predicates
+                 * here already name the tenant, so the scope can only hide rows this code has
+                 * just decided belong to the order.
+                 */
+                $ssRemovedCartLines = array_merge($ssRemovedCartLines ?? [], Cart::withoutGlobalScopes()
+                    ->where('customer_id', $customerId)
+                    ->where('product_id', $product_id)
+                    ->where('variant_id', $variant_id)
+                    ->where('store_id', $store->id)
+                    ->get()
+                    ->map(fn ($row) => collect($row->getAttributes())->except(['id'])->all())
+                    ->all());
+
                 // remove from cart
                 Cart::where( 'customer_id', $customerId )->where( 'product_id', $product_id )->where( 'variant_id', $variant_id )->where( 'store_id', $store->id )->delete();
             }
@@ -4609,11 +4718,19 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
          * coupon -- and re-counts. The lock is released when this transaction ends, which is after
          * the redemption row is written, so the next caller counts a table that holds it.
          *
-         * PLACED BEFORE THE `try`, AND BEFORE ANY WRITE, deliberately. Nothing of this order exists
-         * yet, so a refusal is a plain `rollBack()` and a refusal response -- no stock to return,
-         * no intake claim to release, and no need to throw through the catch below, which rethrows
-         * and would answer the shopper 500. `place_order` writes `payment_status = 'Unpaid'` and
-         * takes no money, so a refusal here cannot strand a payment.
+         * PLACED BEFORE THE `try`, AND BEFORE ANY ORDER WRITE, deliberately: there is no need to
+         * throw through the catch below, which rethrows and would answer the shopper 500.
+         * `place_order` writes `payment_status = 'Unpaid'` and takes no money, so a refusal here
+         * cannot strand a payment.
+         *
+         * **THIS PARAGRAPH USED TO SAY "no stock to return, no intake claim to release" AND THAT
+         * WAS THE DEFECT.** It is true of the ORDER and false of everything else: the stock
+         * decrements, the per-line cart deletes and the 120-second intake claim all happen OUTSIDE
+         * and BEFORE this transaction, so `DB::rollBack()` here is correct and undoes none of them.
+         * F1, found by independent review of this very change. The compensation is
+         * {@see ssCompensateCouponCapRefusal()}, which carries the measured frequency; the comment
+         * is corrected here rather than deleted because a comment that reasoned its way to "there
+         * is nothing to give back" is why three give-backs were missing.
          *
          * THE COMPARISONS ARE `apply_coupon()`'s OWN, unchanged: a guard stricter than the preview
          * would tell the shopper "applied successfully" and then refuse the order. The per-user
@@ -4634,12 +4751,14 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
 
             if ($ssCapVerdict === \App\Services\CouponRedemptionGuard::TOTAL_SPENT) {
                 DB::rollBack();
+                $this->ssCompensateCouponCapRefusal($ssIntakeClaim ?? null, $appliedStockChanges ?? [], $ssRemovedCartLines ?? []);
 
                 return $this->error(['message' => __('This coupon has been fully redeemed.')]);
             }
 
             if ($ssCapVerdict === \App\Services\CouponRedemptionGuard::USER_SPENT) {
                 DB::rollBack();
+                $this->ssCompensateCouponCapRefusal($ssIntakeClaim ?? null, $appliedStockChanges ?? [], $ssRemovedCartLines ?? []);
 
                 return $this->error(['message' => __("Sorry, you've exceeded the usage limit for this coupon. Please choose another coupon or proceed without applying one.")]);
             }
@@ -11337,6 +11456,18 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                     }
                 }
                 // remove from cart
+                /* F1: captured before the delete so the coupon-cap refusal below can give it
+                   back. Same reasoning as `place_order()`'s copy -- the delete is in autocommit
+                   and no rollback reaches it. */
+                $ssRemovedCartLines = array_merge($ssRemovedCartLines ?? [], Cart::withoutGlobalScopes()
+                    ->where('customer_id', $customer_id)
+                    ->where('product_id', $product_id)
+                    ->where('variant_id', $variant_id)
+                    ->where('store_id', $store->id)
+                    ->get()
+                    ->map(fn ($row) => collect($row->getAttributes())->except(['id'])->all())
+                    ->all());
+
                 Cart::where('customer_id', $customer_id)->where('product_id', $product_id)->where('variant_id', $variant_id)->where('store_id', $store->id)->delete();
             }
             // Order stock decrease end
@@ -11692,10 +11823,14 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
          * -- the exact pair the recorder below is gated on, so the guard and the writer cannot
          * disagree about whether there is a redemption to cap.
          *
-         * BEFORE `$order->save()` AND BEFORE THE `try`: nothing of this order exists yet, so the
-         * refusal is a `rollBack()` and a response rather than a throw through a catch that
-         * rethrows. `ApiResponser::error()` answers HTTP 200 with `status: 0`, so no client is
-         * handed a new 401 or a new 500 on a path it already calls.
+         * BEFORE `$order->save()` AND BEFORE THE `try`: no ORDER exists yet, so the refusal is a
+         * `rollBack()` and a response rather than a throw through a catch that rethrows.
+         * `ApiResponser::error()` answers HTTP 200 with `status: 0`, so no client is handed a new
+         * 401 or a new 500 on a path it already calls.
+         *
+         * BUT "NOTHING EXISTS YET" IS FALSE OF THE STOCK, THE CART AND THE INTAKE CLAIM, which are
+         * written before this transaction opens and which `rollBack()` therefore does not reach.
+         * F1. {@see ssCompensateCouponCapRefusal()} gives all three back in each refusal branch.
          */
         if (!empty($verified_coupon) && $ssCouponChargedDiscount > 0) {
             $ssCapVerdict = app(\App\Services\CouponRedemptionGuard::class)->claim(
@@ -11709,12 +11844,14 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
 
             if ($ssCapVerdict === \App\Services\CouponRedemptionGuard::TOTAL_SPENT) {
                 DB::rollBack();
+                $this->ssCompensateCouponCapRefusal($ssIntakeClaim ?? null, $appliedStockChanges ?? [], $ssRemovedCartLines ?? []);
 
                 return $this->error(['message' => __('This coupon has been fully redeemed.')]);
             }
 
             if ($ssCapVerdict === \App\Services\CouponRedemptionGuard::USER_SPENT) {
                 DB::rollBack();
+                $this->ssCompensateCouponCapRefusal($ssIntakeClaim ?? null, $appliedStockChanges ?? [], $ssRemovedCartLines ?? []);
 
                 return $this->error(['message' => __("Sorry, you've exceeded the usage limit for this coupon. Please choose another coupon or proceed without applying one.")]);
             }

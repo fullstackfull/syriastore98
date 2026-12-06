@@ -2762,6 +2762,37 @@ private function processPaymera00000($request, $slug)
                 }
             }
         }
+        /*
+         * `P04-P2-02`, SECOND SLICE. THIS SITE IS **PRE-CAPTURE** -- it is the checkout submit, so no
+         * provider has been called and no card has been charged when this line runs. Here the cap CAN
+         * refuse, and the two cases the arm above misses are closed rather than merely reported: the
+         * TOTAL cap (`coupon_limit`), compared nowhere on this path, and a SIGNED-IN shopper, whose cap
+         * the guest-only wrapper above never reaches.
+         *
+         * THE LOCK IS A NO-OP AT THIS POSITION AND THAT IS KNOWN, NOT OVERLOOKED: this method opens its
+         * transaction roughly 700 lines below, so `claim()` here is a correctness widening and not a
+         * race fix. {@see \App\Services\CouponRedemptionGuard::takesLockInside()} is how a caller can
+         * tell the difference, and the named residual is recorded in `observe()`'s docblock.
+         *
+         * The eight gateway-return siblings get {@see \App\Services\CouponRedemptionGuard::observe()}
+         * instead, for the reason recorded there.
+         */
+        if (!empty($store) && $request->coupon_code != null) {
+            $ssCapVerdict = app(\App\Services\CouponRedemptionGuard::class)->claim(
+                $store,
+                is_scalar($request->coupon_code) ? trim((string) $request->coupon_code) : null,
+                auth('customers')->id(),
+                is_array($request->billing_info) ? ($request->billing_info['email'] ?? null) : null,
+            );
+        
+            if ($ssCapVerdict === \App\Services\CouponRedemptionGuard::TOTAL_SPENT) {
+                return redirect()->back()->with('error', __('This coupon has been fully redeemed.'));
+            }
+        
+            if ($ssCapVerdict === \App\Services\CouponRedemptionGuard::USER_SPENT) {
+                return redirect()->back()->with('error', __('This coupon has expired.'));
+            }
+        }
         if (!auth('customers')->user()) {
             $rules = [
                 'billing_info' => 'required',

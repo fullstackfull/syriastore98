@@ -886,6 +886,144 @@ check('GUARDED: every call returned a verdict rather than throwing',
     count(array_filter($guardedIdemAnswers, fn ($a) => $a !== 'recorded')) === 0,
     'answers: '.json_encode($tally($guardedIdemAnswers)));
 
+echo "\n".str_repeat('=', 99)."\n";
+echo "[6] THE PER-USER CAP'S LEGACY E-MAIL LIMB LOCKS THE `user_coupons` SIDE AND NOT THE JOIN\n";
+echo str_repeat('=', 99)."\n";
+/*
+ * F2, INDEPENDENT REVIEW, 2026-12-06 -- AND THIS SECTION IS HERE BECAUSE THE OTHER FIVE CANNOT SEE
+ * IT. Sections [3] and [4] race eight redemptions of ONE coupon in ONE store, and those serialise on
+ * the `coupons` row whatever the e-mail limb locks, so the whole of this hazard is invisible to
+ * them. It needs a second tenant and a concurrent write that is NOT a redemption of the same
+ * coupon.
+ *
+ * WHAT WAS WRONG. `CouponRedemptionGuard::userUses()`'s legacy limb took `FOR UPDATE` over a JOIN
+ * onto `order_billing_details`, a table whose only migration declares
+ * `$table->integer('order_id')->default(0)` and NO INDEX, with a `LOWER(TRIM(email))` predicate no
+ * index can serve. InnoDB locks every row a locking read EXAMINES, so the lock set was both whole
+ * tables, held to the caller's commit.
+ *
+ * BOTH SHAPES ARE MEASURED HERE AND THE OLD ONE IS KEPT AS A CONTROL, for the same reason the
+ * half-locked arms in [3] and [5] are kept: if the control ever stops blocking, the engine's
+ * behaviour has changed and the narrowing may no longer be the right fix -- and a negative that
+ * nothing re-measures decays into a belief.
+ */
+config(['database.connections.'.CONN.'_rival' => $base + ['database' => $database]]);
+
+DB::connection(CONN)->statement('DROP TABLE IF EXISTS f2_billing');
+DB::connection(CONN)->statement('DROP TABLE IF EXISTS f2_redemptions');
+DB::connection(CONN)->statement(
+    'CREATE TABLE f2_redemptions (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, '
+    .'user_id BIGINT UNSIGNED DEFAULT 0, coupon_id BIGINT UNSIGNED DEFAULT 0, '
+    .'order_id BIGINT UNSIGNED DEFAULT 0, KEY k_coupon (coupon_id)) ENGINE=InnoDB'
+);
+DB::connection(CONN)->statement(
+    'CREATE TABLE f2_billing (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, '
+    .'order_id INT DEFAULT 0, email VARCHAR(255) NULL) ENGINE=InnoDB'
+);
+
+/*
+ * 20,000 rows a table, and the SIZE IS LOAD-BEARING. At 50 rows the optimiser picks a full scan for
+ * the narrowed read too, so the narrowed shape ALSO blocks a different coupon's redemption and the
+ * measurement reads as "narrowing achieves nothing". Measured both ways on 2026-12-06. A harness
+ * that seeds a toy table answers a question about the optimiser, not about the lock.
+ */
+$seedRows = 20000;
+$values = [];
+for ($i = 1; $i <= $seedRows; $i++) {
+    $values[] = '('.$i.', '.(($i % 200) + 1).', '.$i.')';
+    if (count($values) === 1000) {
+        DB::connection(CONN)->statement('INSERT INTO f2_redemptions (user_id, coupon_id, order_id) VALUES '.implode(',', $values));
+        $values = [];
+    }
+}
+$values = [];
+for ($i = 1; $i <= $seedRows; $i++) {
+    $values[] = '('.$i.", 'shopper".$i."@example.test')";
+    if (count($values) === 1000) {
+        DB::connection(CONN)->statement('INSERT INTO f2_billing (order_id, email) VALUES '.implode(',', $values));
+        $values = [];
+    }
+}
+DB::connection(CONN)->select('ANALYZE TABLE f2_redemptions');
+DB::connection(CONN)->select('ANALYZE TABLE f2_billing');
+echo "    {$seedRows} redemption rows over 200 coupons, {$seedRows} billing rows, no index on f2_billing\n";
+
+$joinLock = 'SELECT COUNT(*) AS c FROM f2_redemptions '
+    .'INNER JOIN f2_billing ON f2_billing.order_id = f2_redemptions.order_id '
+    ."WHERE f2_redemptions.coupon_id = 7 AND LOWER(TRIM(f2_billing.email)) = 'shopper7@example.test' FOR UPDATE";
+$sideLock = 'SELECT COUNT(*) AS c FROM f2_redemptions WHERE coupon_id = 7 FOR UPDATE';
+$plainJoin = str_replace(' FOR UPDATE', '', $joinLock);
+
+$plan = DB::connection(CONN)->select('EXPLAIN '.$sideLock);
+echo '    EXPLAIN narrowed locking read: type='.$plan[0]->type.' key='.var_export($plan[0]->key, true).' rows='.$plan[0]->rows."\n";
+
+check('the narrowed locking read uses the coupon_id index rather than scanning the table',
+    $plan[0]->type === 'ref' && $plan[0]->key === 'k_coupon',
+    'type='.$plan[0]->type.' key='.var_export($plan[0]->key, true));
+
+/** Hold $reads inside one transaction, then see which of $writes another session can complete. */
+$lockSet = function (array $reads, array $writes) {
+    DB::connection(CONN)->statement('SET SESSION innodb_lock_wait_timeout = 2');
+    DB::connection(CONN)->beginTransaction();
+
+    foreach ($reads as $read) {
+        DB::connection(CONN)->select($read);
+    }
+
+    DB::connection(CONN.'_rival')->statement('SET SESSION innodb_lock_wait_timeout = 2');
+    $blocked = [];
+
+    foreach ($writes as $label => $write) {
+        try {
+            DB::connection(CONN.'_rival')->statement($write);
+        } catch (\Throwable $e) {
+            $blocked[] = $label;
+        }
+    }
+
+    DB::connection(CONN)->rollBack();
+    DB::connection(CONN.'_rival')->disconnect();
+
+    return $blocked;
+};
+
+$rivalWrites = fn (int $n) => [
+    'another tenant\'s billing row' => "INSERT INTO f2_billing (order_id, email) VALUES (90{$n}, 'rival{$n}@example.test')",
+    'a DIFFERENT coupon\'s redemption' => "INSERT INTO f2_redemptions (user_id, coupon_id, order_id) VALUES (90{$n}, 42, 90{$n})",
+    'a redemption of THIS coupon (the phantom)' => "INSERT INTO f2_redemptions (user_id, coupon_id, order_id) VALUES (91{$n}, 7, 91{$n})",
+];
+
+$old = $lockSet([$joinLock], $rivalWrites(1));
+echo '    CONTROL (FOR UPDATE over the join) blocked: '.json_encode($old)."\n";
+
+/*
+ * AND THE CONTROL'S OWN READING WAS SHARPENED BY RUNNING IT AT SCALE, which is worth recording
+ * because the first measurement overstated the harm. At 50 rows a table the old shape blocks ALL
+ * THREE rival writes, including a different coupon's redemption. At 20,000 -- the realistic size,
+ * and the one this section seeds -- it blocks TWO: the optimiser uses `k_coupon` on the
+ * `f2_redemptions` side even inside the join, so that side is locked by RANGE in both shapes, and
+ * the cross-tenant damage is specifically the UNINDEXED table, which is scanned and therefore
+ * locked whole.
+ *
+ * So the precise claim is not "the old shape locks everything" but "the old shape locks all of
+ * `order_billing_details`, which is every tenant's". That is the claim asserted, and it is narrower
+ * than the one the first probe supported.
+ */
+check('CONTROL: locking the join blocks another tenant\'s billing row -- the whole unindexed table is locked',
+    in_array('another tenant\'s billing row', $old, true), 'blocked: '.json_encode($old));
+check('CONTROL: and it blocks the phantom too, so the narrowing loses nothing the old shape had',
+    in_array('a redemption of THIS coupon (the phantom)', $old, true), 'blocked: '.json_encode($old));
+
+$new = $lockSet([$sideLock, $plainJoin], $rivalWrites(2));
+echo '    NARROWED (lock on f2_redemptions, join read plain) blocked: '.json_encode($new)."\n";
+
+check('NARROWED: another tenant can still write a billing row while a coupon checkout holds its lock',
+    ! in_array('another tenant\'s billing row', $new, true), 'blocked: '.json_encode($new));
+check('NARROWED: a different coupon\'s redemption is not blocked either',
+    ! in_array('a DIFFERENT coupon\'s redemption', $new, true), 'blocked: '.json_encode($new));
+check('NARROWED: and the one write that IS the phantom still waits, so the cap is still serialised',
+    in_array('a redemption of THIS coupon (the phantom)', $new, true), 'blocked: '.json_encode($new));
+
 echo "\n".str_repeat('-', 99)."\n";
 echo "{$checks} checks, {$failed} failed\n";
 

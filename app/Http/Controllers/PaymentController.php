@@ -4256,6 +4256,26 @@ public function handlePaymeraTrigger00($orderId)
                 }
             }
         }
+        /*
+         * `P04-P2-02`, SECOND SLICE. THE COMPARISON ABOVE IS GUEST-ONLY AND PER-USER-ONLY, AND BY
+         * THE TIME IT RUNS THE SHOPPER HAS ALREADY PAID -- so the correct addition here is a
+         * reading, not a refusal. {@see \App\Services\CouponRedemptionGuard::observe()} carries
+         * the whole reason, the three things this reports that the comparison above does not,
+         * and why refusing post-capture is the worst available outcome rather than the safe one.
+         *
+         * IT IS OUTSIDE THE `auth('customers')` WRAPPER ON PURPOSE: a signed-in shopper's cap is
+         * compared nowhere on this path today.
+         */
+        if (!empty($store) && $request->coupon_code != null) {
+            app(\App\Services\CouponRedemptionGuard::class)->observe(
+                $store,
+                is_scalar($request->coupon_code) ? trim((string) $request->coupon_code) : null,
+                auth('customers')->id(),
+                is_array($request->billing_info) ? ($request->billing_info['email'] ?? null) : null,
+                null,
+                'PaymentController::getProductStatus'
+            );
+        }
         if (!auth('customers')->user()) {
             $rules = [
                 'billing_info' => 'required',
@@ -5959,6 +5979,32 @@ $result = app(\App\Services\StoreNotificationService::class)
                         return $this->error(['message' => 'This coupon has expired.']);
                     }
                 }
+            }
+        }
+        /*
+         * `P04-P2-02`, SECOND SLICE. THIS SITE IS **PRE-CAPTURE** -- no provider has been called
+         * and no card has been charged when this line runs -- so here the cap CAN refuse, and
+         * the two cases the comparison above misses are closed rather than merely reported:
+         * the TOTAL cap (`coupon_limit`), compared nowhere on this path, and a SIGNED-IN
+         * shopper, whose cap the guest-only wrapper above never reaches.
+         *
+         * The eight gateway-return siblings get {@see
+         * \App\Services\CouponRedemptionGuard::observe()} instead, for the reason recorded there.
+         */
+        if (!empty($store) && $request->coupon_code != null) {
+            $ssCapVerdict = app(\App\Services\CouponRedemptionGuard::class)->claim(
+                $store,
+                is_scalar($request->coupon_code) ? trim((string) $request->coupon_code) : null,
+                auth('customers')->id(),
+                is_array($request->billing_info) ? ($request->billing_info['email'] ?? null) : null,
+            );
+        
+            if ($ssCapVerdict === \App\Services\CouponRedemptionGuard::TOTAL_SPENT) {
+                return $this->error(['message' => __('This coupon has been fully redeemed.')]);
+            }
+        
+            if ($ssCapVerdict === \App\Services\CouponRedemptionGuard::USER_SPENT) {
+                return $this->error(['message' => __('This coupon has expired.')]);
             }
         }
         if (!auth('customers')->user()) {

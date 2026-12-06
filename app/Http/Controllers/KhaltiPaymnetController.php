@@ -450,6 +450,26 @@ class KhaltiPaymnetController extends Controller
                 }
             }
         }
+        /*
+         * `P04-P2-02`, SECOND SLICE. THE COMPARISON ABOVE IS GUEST-ONLY AND PER-USER-ONLY, AND BY
+         * THE TIME IT RUNS THE SHOPPER HAS ALREADY PAID -- so the correct addition here is a
+         * reading, not a refusal. {@see \App\Services\CouponRedemptionGuard::observe()} carries
+         * the whole reason, the three things this reports that the comparison above does not,
+         * and why refusing post-capture is the worst available outcome rather than the safe one.
+         *
+         * IT IS OUTSIDE THE `auth('customers')` WRAPPER ON PURPOSE: a signed-in shopper's cap is
+         * compared nowhere on this path today.
+         */
+        if (!empty($store) && $request->coupon_code != null) {
+            app(\App\Services\CouponRedemptionGuard::class)->observe(
+                $store,
+                is_scalar($request->coupon_code) ? trim((string) $request->coupon_code) : null,
+                auth('customers')->id(),
+                is_array($request->billing_info) ? ($request->billing_info['email'] ?? null) : null,
+                null,
+                'KhaltiPaymnetController::getOrderPaymentStatus'
+            );
+        }
         if (!auth('customers')->user()) {
             $rules = [
                 'billing_info' => 'required',

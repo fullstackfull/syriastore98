@@ -438,9 +438,16 @@ final class CouponRedemptionCapTest extends SecurityTestCase
          * every test in a transaction of its own, so `DB::transactionLevel()` is already 1 before
          * the first line of a test body runs and nothing a test can do short of rolling the
          * fixture back brings it to 0. The first draft of this case asserted `assertFalse(...)` and
-         * failed against CORRECT code, which is the useful half of the reading. So what is asserted
-         * is that the method reports the REAL level in both directions of nesting rather than a
-         * constant -- a method returning `true` unconditionally fails the nested comparison below.
+         * failed against CORRECT code, which is the useful half of the reading.
+         *
+         * **AND THE DOCBLOCK USED TO CLAIM MORE THAN THE CASE HELD** (independent review,
+         * 2026-12-06): it said *"a method returning `true` unconditionally fails the nested
+         * comparison below"*, and it does not. Under `RefreshDatabase` all three assertions below
+         * reduce to `true`, so `takesLockInside() { return true; }` passes every one of them. What
+         * the three assertions genuinely hold is that the guard AGREES WITH THE CONNECTION at both
+         * nesting depths this suite can produce -- which is worth asserting and is not the same
+         * claim. The constant is excluded by the fourth assertion instead, which reads the method's
+         * own body: a structural check, stated as one rather than dressed as a behavioural one.
          */
         $guard = new CouponRedemptionGuard();
 
@@ -452,6 +459,17 @@ final class CouponRedemptionCapTest extends SecurityTestCase
             DB::transaction(fn () => $guard->takesLockInside()),
             'the guard did not see the transaction it was called inside'
         );
+
+        $bodies = [];
+
+        foreach ($this->methodsIn('app/Services/CouponRedemptionGuard.php') as $method) {
+            $bodies[$method['name']] = $this->codeOnly($method['body']);
+        }
+
+        $this->assertArrayHasKey('takesLockInside', $bodies,
+            'the guard no longer declares takesLockInside(), so this premise is measuring nothing');
+        $this->assertStringContainsString('DB::transactionLevel()', $bodies['takesLockInside'],
+            'takesLockInside() no longer asks the connection, so the three assertions above are satisfied by a constant');
     }
 
     /*
@@ -505,6 +523,80 @@ final class CouponRedemptionCapTest extends SecurityTestCase
             'the refusal did not use the error envelope the clients read');
         $this->assertStringContainsString('fully redeemed', (string) $response->json('data.message'),
             'the refusal did not name the exhausted cap');
+
+        /*
+         * ── F1. THE THREE THINGS A REFUSAL USED TO KEEP ─────────────────────────────────────────
+         *
+         * Independent review, 2026-12-06. This case used to end at the line above, and that made it
+         * **blind to the defect it looks like it covers**: with `stock_management = 'on'`,
+         * `product_stock = 50` and `qty = 1` every assertion above passes identically with the
+         * product left at 49, the cart row gone and the intake claim still held. The stock
+         * decrements, the per-line cart delete and the 120-second claim all happen OUTSIDE and
+         * BEFORE the transaction the guard runs in, so `DB::rollBack()` reaches none of them.
+         *
+         * Each of the three is asserted against its own figure, and the third is asserted by
+         * DRIVING A SECOND REQUEST -- the only way to see a cache claim from outside.
+         */
+        $this->assertSame(50, (int) DB::table('products')->where('store_id', $store->id)->value('product_stock'),
+            'the refusal left the shopper\'s stock decremented: `restoreStockDecrements()` did not run');
+
+        $this->assertSame(1, (int) DB::table('carts')->where('store_id', $store->id)->where('customer_id', $customer->id)->count(),
+            'the refusal left the shopper with an empty basket as well as no order');
+        $this->assertSame(1, (int) DB::table('carts')->where('store_id', $store->id)->where('customer_id', $customer->id)->value('qty'),
+            'the basket was restored with the wrong quantity');
+
+        /*
+         * THE CLAIM, AND IT IS THE PART THAT HURT MOST: `storefrontIntakeFingerprint()` excludes the
+         * coupon, so a claim left at `'writing'` refuses the shopper's next attempt WITH OR WITHOUT
+         * the coupon for the full 120 seconds -- F276's own defect arriving through F276's own
+         * mechanism.
+         *
+         * **AND IT IS ASSERTED ON THE CACHE AND NOT BY DRIVING A RETRY, BECAUSE THE RETRY CANNOT
+         * SEE IT.** Measured: with the release removed and the two other give-backs in place, a
+         * second identical request SUCCEEDS -- 26 assertions, 0 failures against a leaking claim.
+         * The reason is that the fingerprint's per-line `cart` key is the CART ROW's id, and the
+         * cart give-back re-inserts the line with a NEW id, so the retry hashes to a different key
+         * and never meets the stale claim. The cart fix therefore hides the claim fix from any
+         * retry-shaped probe, and a probe that passes for that reason is exactly the "green for the
+         * wrong reason" shape this project treats as the dangerous one. So the claim is read
+         * directly out of the array store.
+         */
+        $this->assertSame([], $this->heldIntakeClaims(),
+            'the refusal left a storefront intake claim at \'writing\', so this shopper\'s next '
+            . 'checkout is refused as a duplicate for up to 120 seconds -- with or without the coupon');
+    }
+
+    /**
+     * Every cache entry still holding the storefront intake claim's `'writing'` marker.
+     *
+     * Reflection into `ArrayStore::$storage`, deliberately, and only in a test: the claim is a cache
+     * key computed from a private trait method, so there is no public way to name it, and the
+     * alternative -- re-deriving the fingerprint here -- would assert a copy of the implementation
+     * rather than the implementation. Keyed on the VALUE (`'writing'`), which is the safe-set
+     * direction: it catches a leaked claim under any key, including one whose shape changes.
+     */
+    private function heldIntakeClaims(): array
+    {
+        $store = Cache::store()->getStore();
+
+        if (! $store instanceof \Illuminate\Cache\ArrayStore) {
+            $this->fail('CACHE_STORE is no longer the array store, so this assertion cannot read the claim');
+        }
+
+        $property = new \ReflectionProperty(\Illuminate\Cache\ArrayStore::class, 'storage');
+        $property->setAccessible(true);
+
+        $held = [];
+
+        foreach ((array) $property->getValue($store) as $key => $entry) {
+            $value = is_array($entry) ? ($entry['value'] ?? null) : $entry;
+
+            if ($value === 'writing') {
+                $held[] = (string) $key;
+            }
+        }
+
+        return $held;
     }
 
     /** @dataProvider writers */
@@ -702,6 +794,62 @@ final class CouponRedemptionCapTest extends SecurityTestCase
      * `SELECT ... FOR UPDATE` served from a cache takes NO LOCK, silently. Under
      * `CACHE_STORE=database` that cache is shared between the very processes the lock serialises.
      */
+    /**
+     * TWO THINGS THE OCCURRENCE COUNT ABOVE CANNOT SEE, both found by independent review.
+     *
+     * The ratchet above counts `lockForUpdate(` per method, so it is satisfied by a lock in the
+     * WRONG PLACE as long as the number is right — and both of these are exactly that:
+     *
+     *   - **F2.** Moving `userUses()`'s lock back onto the JOIN keeps the count at two and turns the
+     *     lock set into every tenant's `order_billing_details` rows, because that table has no index
+     *     and InnoDB locks every row a locking read EXAMINES. Measured on MariaDB; invisible to
+     *     SQLite, which has no lock sets to inspect.
+     *   - **the Cachable thresholds.** Reading `coupon_limit` back off the Eloquent model keeps
+     *     every lock exactly where it is and makes the decision compare the locked row's COUNTS
+     *     against a possibly cached row's LIMITS.
+     *
+     * Both are asserted on the source because neither has a behavioural signature this engine can
+     * produce, and both are stated as structural rather than dressed as behavioural.
+     */
+    public function test_no_lock_sits_on_a_join_and_the_limits_come_off_the_locked_row(): void
+    {
+        $bodies = [];
+
+        foreach ($this->methodsIn('app/Services/CouponRedemptionGuard.php') as $method) {
+            $bodies[$method['name']] = $this->codeOnly($method['body']);
+        }
+
+        /*
+         * Per STATEMENT, not per method: a method may legitimately hold a locking read AND a join,
+         * as `userUses()` now does. What must never happen is both in ONE statement.
+         */
+        foreach ($bodies as $name => $body) {
+            foreach (explode(';', $body) as $statement) {
+                if (! str_contains($statement, 'lockForUpdate')) {
+                    continue;
+                }
+
+                $this->assertStringNotContainsString('->join(', $statement,
+                    "CouponRedemptionGuard::{$name}() takes a locking read over a JOIN. "
+                    . '`order_billing_details` carries no index and no index can serve '
+                    . '`LOWER(TRIM(email))`, so InnoDB examines and therefore LOCKS the whole '
+                    . "table -- every tenant's billing rows, held to the caller's commit. Measured "
+                    . 'on MariaDB 10.11: the old shape blocked another tenant\'s INSERT, the '
+                    . 'narrowed one does not, and both still block the phantom.');
+            }
+        }
+
+        $this->assertArrayHasKey('claim', $bodies);
+        $this->assertStringNotContainsString('$coupon->coupon_limit', $bodies['claim'],
+            'claim() reads a cap threshold off the Cachable `Coupon` model again, so its counts are '
+            . 'the locked row\'s while its limits may be a cached row\'s. Read both columns from '
+            . 'the `DB::table(\'coupons\')` chain that already takes the lock.');
+        $this->assertStringContainsString('$ssLocked->coupon_limit', $bodies['claim'],
+            'claim() no longer reads its total cap off the locked row');
+        $this->assertStringContainsString('$ssLocked->coupon_limit_user', $bodies['claim'],
+            'claim() no longer reads its per-user cap off the locked row');
+    }
+
     public function test_the_locking_reads_bypass_the_model_cache(): void
     {
         foreach ([
