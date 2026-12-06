@@ -1249,15 +1249,31 @@ public function saveStoreFcmToken(Request $request)
          * shape and the arithmetic is the shared helper's.
          */
         $ssEligiblePairs = [];
+        $ssUnitTriples = [];
 
         foreach ($coupon_lines as $ssLine) {
             $ssEligiblePairs[] = [$ssLine['product_id'] ?? null, $ssLine['final_price'] ?? 0];
+            $ssUnitTriples[] = [
+                $ssLine['product_id'] ?? null,
+                $ssLine['qty'] ?? 0,
+                $ssLine['category_id'] ?? null,
+            ];
         }
 
         $allocator = \App\Services\Commerce\CouponBasketAllocator::forBasket(
             $coupon,
             (float) $cart_final_price,
-            \App\Support\Commerce\FlashSaleExemption::eligibleSubtotal($coupon, $ssEligiblePairs)
+            \App\Support\Commerce\FlashSaleExemption::eligibleSubtotal($coupon, $ssEligiblePairs),
+            /*
+             * `P4-F153`: `coupon_limit_x_item` was enforced by the preview and IGNORED here, where
+             * the money is -- this file held ZERO occurrences of the column before this line. The
+             * units are counted by the shared predicate over the lines the coupon may discount, so
+             * an unrelated product in the basket cannot move the merchant's limit.
+             */
+            \App\Support\Commerce\FixedProductDiscountScope::qualifyingUnits(
+                $coupon,
+                $ssUnitTriples
+            )
         );
 
         /*
@@ -5625,6 +5641,8 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
 
                             $saleproduct = \App\Support\Commerce\FlashSaleExemption::excludedProductIds($coupon, $store->id);
 
+                            $ssUnitTriples = [];
+
                             foreach ($response->data->product_list as $item) {
                                 $quty[] = $item->qty;
 
@@ -5640,6 +5658,9 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                     $saleproduct
                                 );
 
+                                // `P4-F153`: the same line, in the shape the shared unit count reads.
+                                $ssUnitTriples[] = [$item->product_id, $item->qty, $cat];
+
                                 $total_price[] = $ssInScope
                                     ? \App\Support\Commerce\FixedProductDiscountScope::lineTotalAfter(
                                         $coupon,
@@ -5651,18 +5672,31 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                             $price = array_sum($total_price);
                             $discount_amounts = $final_sub_total_sum - $price;
 
-                            if ($coupon->coupon_limit_x_item != null) {
-                                $intArray = array_map('intval', $quty);
-                                $sum = array_sum($intArray);
-                                $total_amount  = $discount_amounts / $sum;
-                                if ($sum  >= $coupon->coupon_limit_x_item) {
-
-                                    $discount_amounts =  $total_amount * $coupon->coupon_limit_x_item;
-                                } else {
-
-                                    $discount_amounts =  $total_amount *  $sum;
-                                }
-                            }
+                            /*
+                             * `P4-F153` -- `coupon_limit_x_item`, THE MERCHANT'S PER-ITEM LIMIT, NOW ASKED OF THE SAME
+                             * EXPRESSION THE CHARGE ASKS.
+                             *
+                             * WHAT STOOD HERE divided the discount by `array_sum($quty)` -- the quantity of the WHOLE
+                             * BASKET, qualifying or not -- and multiplied by the limit. Two consequences, both measured
+                             * 2026-12-06 on a 10.00 coupon naming one line with the limit set to 1: adding an UNRELATED
+                             * product to the cart moved the figure 5.00 -> 3.33, so the shopper's other purchases shrank
+                             * the merchant's own allowance; and that 3.33 is indistinguishable from the 3.33 a qty-2
+                             * QUALIFYING line gives, so the old divisor was not asking about the coupon at all.
+                             *
+                             * AND THE CHARGE IGNORED THE LIMIT ENTIRELY -- `Cart`, `CouponBasketAllocator` and
+                             * `PaymentService` held zero occurrences of the column -- so the shopper was shown 5.00 and
+                             * the basket lost 10.00. The limit was enforced where a figure is DISPLAYED and inert where
+                             * money moves, which is `P4-F151`'s shape in a second limb of the same family.
+                             */
+                            $ssLimitUnits = \App\Support\Commerce\FixedProductDiscountScope::qualifyingUnits(
+                                $coupon,
+                                $ssUnitTriples,
+                                $saleproduct
+                            );
+                            $discount_amounts = $discount_amounts * \App\Support\Commerce\FixedProductDiscountScope::itemLimitFactor(
+                                $coupon,
+                                $ssLimitUnits
+                            );
                             if ($coupon->discount_amount != 0 && $discount_amounts == 0) {
                                 return $this->error(['message' => __(' Sorry, this coupon is not applicable to selected products.')]);
                             }
@@ -5912,6 +5946,8 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                                there is no static memo. */
                                             $saleproduct = \App\Support\Commerce\FlashSaleExemption::excludedProductIds($coupon, $store->id);
 
+                                            $ssUnitTriples = [];
+
                                             foreach ($response->data->product_list as $item) {
                                                 $quty[] = $item->qty;
 
@@ -5927,6 +5963,9 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                                     $saleproduct
                                                 );
 
+                                                // `P4-F153`: the same line, in the shape the shared unit count reads.
+                                                $ssUnitTriples[] = [$item->product_id, $item->qty, $cat];
+
                                                 $total_price[] = $ssInScope
                                                     ? \App\Support\Commerce\FixedProductDiscountScope::lineTotalAfter(
                                                         $coupon,
@@ -5938,18 +5977,31 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                             $price = array_sum($total_price);
                                             $discount_amounts = $final_sub_total_sum - $price;
 
-                                            if ($coupon->coupon_limit_x_item != null) {
-                                                $intArray = array_map('intval', $quty);
-                                                $sum = array_sum($intArray);
-                                                $total_amount  = $discount_amounts / $sum;
-                                                if ($sum  >= $coupon->coupon_limit_x_item) {
-
-                                                    $discount_amounts =  $total_amount * $coupon->coupon_limit_x_item;
-                                                } else {
-
-                                                    $discount_amounts =  $total_amount *  $sum;
-                                                }
-                                            }
+                                            /*
+                                             * `P4-F153` -- `coupon_limit_x_item`, THE MERCHANT'S PER-ITEM LIMIT, NOW ASKED OF THE SAME
+                                             * EXPRESSION THE CHARGE ASKS.
+                                             *
+                                             * WHAT STOOD HERE divided the discount by `array_sum($quty)` -- the quantity of the WHOLE
+                                             * BASKET, qualifying or not -- and multiplied by the limit. Two consequences, both measured
+                                             * 2026-12-06 on a 10.00 coupon naming one line with the limit set to 1: adding an UNRELATED
+                                             * product to the cart moved the figure 5.00 -> 3.33, so the shopper's other purchases shrank
+                                             * the merchant's own allowance; and that 3.33 is indistinguishable from the 3.33 a qty-2
+                                             * QUALIFYING line gives, so the old divisor was not asking about the coupon at all.
+                                             *
+                                             * AND THE CHARGE IGNORED THE LIMIT ENTIRELY -- `Cart`, `CouponBasketAllocator` and
+                                             * `PaymentService` held zero occurrences of the column -- so the shopper was shown 5.00 and
+                                             * the basket lost 10.00. The limit was enforced where a figure is DISPLAYED and inert where
+                                             * money moves, which is `P4-F151`'s shape in a second limb of the same family.
+                                             */
+                                            $ssLimitUnits = \App\Support\Commerce\FixedProductDiscountScope::qualifyingUnits(
+                                                $coupon,
+                                                $ssUnitTriples,
+                                                $saleproduct
+                                            );
+                                            $discount_amounts = $discount_amounts * \App\Support\Commerce\FixedProductDiscountScope::itemLimitFactor(
+                                                $coupon,
+                                                $ssLimitUnits
+                                            );
                                             if ($coupon->discount_amount != 0 && $discount_amounts == 0) {
                                                 return $this->error(['message' => __(' Sorry, this coupon is not applicable to selected products.')]);
                                             }

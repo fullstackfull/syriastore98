@@ -295,6 +295,233 @@ class PreviewAndChargeAgreePerCouponTypeTest extends SecurityTestCase
         ]);
     }
 
+    /**
+     * `P4-F153` — `coupon_limit_x_item`, THE MERCHANT'S PER-ITEM LIMIT: ENFORCED WHERE THE SHOPPER
+     * IS SHOWN A FIGURE, INERT WHERE THEY ARE CHARGED.
+     *
+     * The field is fully configurable — the control is on `coupon/create.blade.php` and
+     * `edit.blade.php`, labelled *"Limit usage to X items"* in both catalogues, and
+     * `CouponController` writes it on store and on update — and `apply_coupon()` honoured it while
+     * `Cart`, `CouponBasketAllocator` and `PaymentService` held **ZERO** occurrences of the column.
+     * A merchant could therefore set a limit, read it back on the edit screen, watch the storefront
+     * quote it, and still be charged as though they had set nothing. Measured before the fix, on a
+     * 10.00 `fixed product discount` naming one line with the limit set to 1:
+     *
+     *     basket                               charge     preview
+     *     two qty-1 lines, one named            10.00       5.00
+     *     the named line at qty 2               10.00       3.33
+     *     two qty-1 lines plus a third          10.00       3.33
+     *
+     * THREE THINGS IN ONE TABLE. (a) The charge never moves: the limit is inert where the money is,
+     * and the merchant pays twice what they allowed. (b) The third row shows the shopper's OTHER
+     * purchase shrinking the merchant's allowance, because the shipped clause divided by
+     * `array_sum($quty)` — the whole basket's quantity, qualifying or not. (c) Rows two and three
+     * are the SAME figure from different causes, which is the proof that the old divisor was not
+     * asking about the coupon at all.
+     *
+     * AFTER: one expression, `FixedProductDiscountScope::itemLimitFactor()` over
+     * `::qualifyingUnits()`, asked by the charge's allocator and by both preview arms —
+     * **10.00 / 5.00 / 10.00**, the two sides agreeing on every row.
+     */
+    public function test_the_per_item_limit_binds_on_the_charge_and_not_only_on_the_preview(): void
+    {
+        $this->limitedCoupon(1);
+
+        $charge = $this->charge('SWXITEM');
+        $preview = $this->preview('SWXITEM');
+
+        $this->assertSame(1, $preview['status'] ?? 0,
+            'premise: a limited coupon is still ACCEPTED. A limit narrows what the coupon is worth; '
+            . 'it does not refuse it — the same ruling as `sale_items`. It answered: '
+            . json_encode($preview['data']['message'] ?? null));
+
+        $this->assertSame(10.0, round((float) ($charge['total_coupon_price'] ?? -1), 2),
+            'ONE qualifying unit against a limit of 1, so the limit does not bind and the charge is '
+            . 'the undiscounted 10.00. If this reads 5.00 the factor is being applied when units '
+            . 'equal the limit, which takes money from the merchant that their own limit allows.');
+
+        $this->assertSame(
+            round((float) ($charge['total_coupon_price'] ?? -1), 2),
+            round((float) ($preview['data']['amount'] ?? -2), 2),
+            'and the preview agrees. It said 5.00 before this fix — half, because it divided the '
+            . 'discount by the WHOLE basket quantity (2) and multiplied by the limit (1).'
+        );
+    }
+
+    /**
+     * WHERE THE LIMIT REALLY BINDS, AND THE ONE CHARGE FIGURE THIS SLICE MOVES.
+     *
+     * The qualifying line holds TWO units against a limit of one, so the coupon keeps half: charge
+     * **10.00 -> 5.00**. That is a real re-pricing of a live basket and it is the merchant's own
+     * limit taking effect for the first time, which is why it is asserted with the before figure in
+     * the message rather than only the after.
+     */
+    public function test_two_qualifying_units_against_a_limit_of_one_halves_the_discount(): void
+    {
+        $this->limitedCoupon(1);
+        DB::table('carts')->where('product_id', $this->second->id)->update(['qty' => 2]);
+        (new Cart)->flushCache();
+
+        $charge = (array) ($this->withHeaders(['Authorization' => 'Bearer ' . $this->token()])
+            ->postJson('/api/' . $this->ssStore->slug . '/cart-list', [
+                'customer_id' => $this->ssShopper->id, 'coupon_code' => 'SWXITEM',
+            ])->json('data') ?? []);
+        $preview = $this->preview('SWXITEM');
+
+        $this->assertSame(5.0, round((float) ($charge['total_coupon_price'] ?? -1), 2),
+            'TWO qualifying units, limit one: the coupon keeps half. The charge gave the full 10.00 '
+            . 'before this slice, ignoring the column entirely — this 5.00 is the only charge '
+            . 'figure the limit moves, and it moves it toward what the merchant configured.');
+
+        $this->assertSame(
+            round((float) ($charge['total_coupon_price'] ?? -1), 2),
+            round((float) ($preview['data']['amount'] ?? -2), 2),
+            'and the preview agrees, from the same expression. It said 3.33 before — the discount '
+            . 'over THREE basket units rather than two qualifying ones.'
+        );
+    }
+
+    /**
+     * THE DEFECT IN THE OLD DIVISOR, WHICH IS A DIFFERENT DEFECT FROM THE MISSING ENFORCEMENT.
+     *
+     * A product the coupon does not name is added to the basket, and nothing about the coupon or
+     * its limit has changed. Before: the preview fell **5.00 -> 3.33**, because the divisor was the
+     * whole basket's quantity — so a shopper's unrelated purchase consumed the merchant's per-item
+     * allowance. After: 10.00, unchanged by the third line, because the units are counted over the
+     * lines the coupon may actually discount.
+     */
+    public function test_an_unrelated_product_in_the_basket_cannot_move_the_merchants_limit(): void
+    {
+        $this->limitedCoupon(1);
+
+        $third = Product::forceCreate([
+            'name' => 'Sweep third', 'slug' => 'sweep-third-' . uniqid(),
+            'price' => self::UNIT, 'sale_price' => self::UNIT, 'product_stock' => 500,
+            'track_stock' => 1, 'variant_product' => 0, 'status' => 1, 'stock_status' => 'in_stock',
+            'store_id' => $this->ssStore->id, 'created_by' => $this->ssStore->created_by,
+            'tax_id' => (string) $this->ssTax->id,
+        ]);
+        Cart::forceCreate([
+            'customer_id' => $this->ssShopper->id, 'product_id' => $third->id,
+            'variant_id' => 0, 'qty' => 1, 'price' => self::UNIT, 'store_id' => $this->ssStore->id,
+        ]);
+        (new Cart)->flushCache();
+
+        $charge = (array) ($this->withHeaders(['Authorization' => 'Bearer ' . $this->token()])
+            ->postJson('/api/' . $this->ssStore->slug . '/cart-list', [
+                'customer_id' => $this->ssShopper->id, 'coupon_code' => 'SWXITEM',
+            ])->json('data') ?? []);
+        $preview = $this->preview('SWXITEM');
+
+        $this->assertSame(10.0, round((float) ($preview['data']['amount'] ?? -1), 2),
+            'A THIRD PRODUCT THE COUPON DOES NOT NAME MUST NOT MOVE THE FIGURE. 3.33 here is the '
+            . 'pre-fix reading, in which the shopper buying something else shrank the discount the '
+            . 'merchant had authorised on a different product.');
+
+        $this->assertSame(
+            round((float) ($charge['total_coupon_price'] ?? -1), 2),
+            round((float) ($preview['data']['amount'] ?? -2), 2),
+            'and the two sides still agree with a non-qualifying line present'
+        );
+    }
+
+    /**
+     * A LIMIT LARGER THAN THE BASKET MUST NOT INFLATE THE DISCOUNT — THE CASE THAT MAKES THE CAP
+     * ONE ASSERTABLE DECISION INSTEAD OF TWO THAT COVER FOR EACH OTHER.
+     *
+     * `itemLimitFactor()` first read `if ($qualifyingUnits <= $limit) { return 1.0; }` and then
+     * divided, which is the same rule twice: mutating that comparison from `<=` to `<` reddened
+     * **nothing**, because at units equal to the limit the division returns 1.0 anyway. The
+     * comparison is now gone and the ratio is clamped with `min(1.0, ...)`, and this case is what
+     * holds the clamp: ONE qualifying unit against a limit of TWO, where the unclamped ratio is
+     * **2.0** and would turn the merchant's limit into a DOUBLING — 20.00 taken off a 10.00
+     * coupon. Replacing `min` with `max`, or dropping the clamp, reddens this and nothing else.
+     *
+     * A limit the basket cannot reach is also the common configuration — a merchant who writes
+     * "limit 5" on a coupon most shoppers use once — so this is the arithmetic most baskets with a
+     * limit set actually take.
+     */
+    public function test_a_limit_larger_than_the_basket_cannot_inflate_the_discount(): void
+    {
+        $this->limitedCoupon(2);
+
+        $charge = (array) ($this->withHeaders(['Authorization' => 'Bearer ' . $this->token()])
+            ->postJson('/api/' . $this->ssStore->slug . '/cart-list', [
+                'customer_id' => $this->ssShopper->id, 'coupon_code' => 'SWXITEM',
+            ])->json('data') ?? []);
+        $preview = $this->preview('SWXITEM');
+
+        $this->assertSame(10.0, round((float) ($charge['total_coupon_price'] ?? -1), 2),
+            'ONE QUALIFYING UNIT AGAINST A LIMIT OF TWO IS THE WHOLE COUPON, NOT DOUBLE IT. '
+            . '20.00 here is the unclamped ratio 2/1, i.e. a per-item LIMIT paying out as a '
+            . 'per-item BONUS, which is the direction a merchant would never discover from the '
+            . 'form.');
+
+        $this->assertSame(10.0, round((float) ($preview['data']['amount'] ?? -1), 2),
+            'and the preview takes the same clamp from the same expression');
+    }
+
+    /**
+     * THE NO-LIMIT PATH IS UNTOUCHED, which is the control for every figure above: the factor is
+     * 1.0 for a coupon with no limit set, so the agreement this file already pinned at 10.00 cannot
+     * have been bought by the new expression.
+     */
+    public function test_a_coupon_with_no_item_limit_is_priced_exactly_as_before(): void
+    {
+        $this->coupon('fixed product discount', 'SWNOLIM', 10.0, [
+            'applied_product' => (string) $this->second->id,
+            'exclude_product' => '', 'applied_categories' => '', 'exclude_categories' => '',
+        ]);
+
+        $this->assertNull(
+            Coupon::withoutGlobalScopes()->where('coupon_code', 'SWNOLIM')->firstOrFail()->coupon_limit_x_item,
+            'premise: the control coupon really has no limit. `coupon_limit_x_item` is NOT in '
+            . '`Coupon::$fillable`, so a value handed to a mass-assigning fixture would be dropped '
+            . 'and this control would pass for the wrong reason — the fixture inserts raw.'
+        );
+
+        $this->assertSame(10.0, round((float) ($this->charge('SWNOLIM')['total_coupon_price'] ?? -1), 2),
+            'an unlimited coupon still takes its 10.00');
+
+        $this->assertSame(10.0, round((float) ($this->preview('SWNOLIM')['data']['amount'] ?? -1), 2),
+            'and the preview still agrees');
+    }
+
+    /**
+     * THE LIMIT IS READ FROM THE PRODUCT AND IS NOT A SECOND ENGINE: a census, because the way this
+     * family's defects arrived was one arm of a rule being rewritten and another left behind — four
+     * copies of a flash-sale collector with three unguarded (`P4-F152`), three copies of a scope
+     * rule with two signs (`P4-F118`).
+     */
+    public function test_the_item_limit_has_one_implementation_and_every_side_asks_it(): void
+    {
+        $owners = [];
+
+        foreach ($this->phpFilesUnder(base_path('app')) as $file) {
+            if (str_contains($this->withoutPhpComments((string) file_get_contents($file)), 'coupon_limit_x_item')) {
+                $owners[] = basename($file);
+            }
+        }
+
+        sort($owners);
+
+        $this->assertSame(['CouponController.php', 'FixedProductDiscountScope.php'], $owners,
+            'ONLY THE WRITER AND THE PREDICATE MAY NAME THE COLUMN. `apply_coupon()` named it '
+            . 'directly and `Cart` never did, which is precisely how one side enforced a limit the '
+            . 'other ignored. A third file here is a second reading of the merchant\'s limit; if it '
+            . 'is the fix, move the rule into the predicate instead.');
+    }
+
+    /** A `fixed product discount` of 10.00 naming the second line, limited to `$x` items. */
+    private function limitedCoupon(int $x): void
+    {
+        $this->coupon('fixed product discount', 'SWXITEM', 10.0, [
+            'applied_product' => (string) $this->second->id,
+            'exclude_product' => '', 'applied_categories' => '', 'exclude_categories' => '',
+            'coupon_limit_x_item' => $x,
+        ]);
+    }
+
     private function assertAgreement(string $type, array $extra = []): void
     {
         $case = self::CASES[$type];
@@ -774,12 +1001,17 @@ class PreviewAndChargeAgreePerCouponTypeTest extends SecurityTestCase
             'app/Http/Controllers/Api/ApiController.php',
             'app/Models/Cart.php',
             'app/Services/Commerce/CouponBasketAllocator.php',
+            // `P4-F153`: `FixedProductDiscountScope::qualifyingUnits()` counts the units the coupon
+            // may discount, so it has to ASK which lines are excluded. It is a consumer of the
+            // predicate, not a second copy of the flag's meaning -- it names no column itself,
+            // which is why the census above still reads exactly two writers.
+            'app/Support/Commerce/FixedProductDiscountScope.php',
             'app/Support/Commerce/FlashSaleExemption.php',
         ], $asking,
             'A SIDE HAS STOPPED ASKING THE SHARED PREDICATE. The preview (`ApiController`), the '
-            . 'charge\'s per-line function (`Cart`) and the charge\'s basket allocator must all go '
-            . 'through `FlashSaleExemption`, or the flag has two meanings again. Found: '
-            . implode(', ', $asking));
+            . 'charge\'s per-line function (`Cart`), the charge\'s basket allocator and the '
+            . 'per-item limit\'s unit count must all go through `FlashSaleExemption`, or the flag '
+            . 'has two meanings again. Found: ' . implode(', ', $asking));
     }
 
     public function test_the_new_refusal_is_translated_in_both_catalogues(): void

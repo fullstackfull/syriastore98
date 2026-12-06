@@ -100,6 +100,16 @@ final class CouponBasketAllocator
     private float $flatBase;
 
     /**
+     * WHAT FRACTION OF ITS DISCOUNT A `fixed product discount` COUPON KEEPS UNDER
+     * `coupon_limit_x_item` -- 1.0 for every other type and for every coupon with no limit set, so
+     * no existing figure moves. `P4-F153`: the merchant's limit was honoured by the PREVIEW and
+     * ignored by the CHARGE, which contained zero occurrences of the column. Computed once, from
+     * the basket's qualifying units, by `FixedProductDiscountScope::itemLimitFactor()` -- the same
+     * expression the preview arms call, so the two sides cannot drift apart again.
+     */
+    private float $itemLimitFactor;
+
+    /**
      * What is left of `$flatDiscount`. For a well-formed basket the pro-rata shares already sum to
      * exactly `$flatDiscount`, so this never binds and allocation stays order-free. It exists for
      * the malformed case -- see `discountForLine()`.
@@ -111,7 +121,8 @@ final class CouponBasketAllocator
         bool $inert,
         float $basketSubtotal,
         float $flatDiscount,
-        ?float $flatBase = null
+        ?float $flatBase = null,
+        float $itemLimitFactor = 1.0
     ) {
         $this->coupon = $coupon;
         $this->inert = $inert;
@@ -120,6 +131,7 @@ final class CouponBasketAllocator
         $this->flatDiscount = $flatDiscount;
         $this->flatRemaining = $flatDiscount;
         $this->flatBase = $flatBase ?? $basketSubtotal;
+        $this->itemLimitFactor = $itemLimitFactor;
     }
 
     /**
@@ -131,7 +143,12 @@ final class CouponBasketAllocator
      *                                        until a merchant sets `sale_items`, so every existing
      *                                        caller and figure is unchanged.
      */
-    public static function forBasket($coupon, float $basketSubtotal, ?float $eligibleSubtotal = null): self
+    public static function forBasket(
+        $coupon,
+        float $basketSubtotal,
+        ?float $eligibleSubtotal = null,
+        ?int $qualifyingUnits = null
+    ): self
     {
         if (empty($coupon)) {
             return new self(null, true, 0.0, 0.0);
@@ -147,6 +164,16 @@ final class CouponBasketAllocator
         }
 
         $flatBase = $eligibleSubtotal ?? $basketSubtotal;
+
+        /*
+         * `P4-F153`. A caller that does not know the basket's qualifying units passes none and gets
+         * 1.0, i.e. exactly the behaviour every caller had before this parameter existed -- so an
+         * un-updated call site cannot silently start capping, and cannot silently stop either,
+         * because the two readers that DO pass it are pinned by name.
+         */
+        $itemLimitFactor = $qualifyingUnits === null
+            ? 1.0
+            : \App\Support\Commerce\FixedProductDiscountScope::itemLimitFactor($coupon, $qualifyingUnits);
 
         $flatDiscount = 0.0;
 
@@ -171,7 +198,7 @@ final class CouponBasketAllocator
             $flatDiscount = self::basketDiscountFor($coupon, max(0.0, $flatBase));
         }
 
-        return new self($coupon, false, max(0.0, $basketSubtotal), $flatDiscount, max(0.0, $flatBase));
+        return new self($coupon, false, max(0.0, $basketSubtotal), $flatDiscount, max(0.0, $flatBase), $itemLimitFactor);
     }
 
     /**
@@ -341,7 +368,15 @@ final class CouponBasketAllocator
 
         $after = (float) Cart::getCouponTotalAmount($this->coupon, $lineTotal, $productId, $categoryId);
 
-        return max(0.0, $lineTotal - $after);
+        /*
+         * `P4-F153` -- `coupon_limit_x_item`. The factor is 1.0 for every type but
+         * `fixed product discount` and for every coupon with no limit set, so this multiplication
+         * is a no-op on every basket the product priced before it existed. Scaling each line by the
+         * same factor scales their sum by it, which is what a BASKET-level limit on a PER-LINE
+         * discount means; the factor is derived once in `forBasket()` because a per-line call
+         * cannot see the basket's quantities.
+         */
+        return max(0.0, $lineTotal - $after) * $this->itemLimitFactor;
     }
 
     /**

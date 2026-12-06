@@ -1936,6 +1936,132 @@ was added to drive it directly (110.00 for the excluded line against 80.00 for t
 then mutation A reddened exactly that case. A guard whose mutation is green is either dead or
 shadowed, and finding out which is the point.
 
+### P4-F153 — `coupon_limit_x_item`, the merchant's per-item limit, is enforced where the shopper is SHOWN a figure and inert where they are CHARGED
+
+**Found by building, not by reading:** `P04-P2-03`'s residual named `coupon_limit_x_item` as *"out of
+scope in `FixedProductDiscountScope`'s docblock"*, which is an **engineering note and not an owner
+decision** — so the owner's 2026-12-06 instruction was to measure whether the field is configurable
+before accepting that reading.
+
+**IT IS FULLY CONFIGURABLE.** The control is on `coupon/create.blade.php` and `coupon/edit.blade.php`,
+labelled *"Limit usage to X items"* with translations in **both** catalogues, and
+`CouponController` writes it on store **and** on update. A merchant can set a limit, reopen the edit
+screen and read it back, and watch the storefront quote it. **And `Cart`,
+`CouponBasketAllocator` and `PaymentService` held ZERO occurrences of the column**, so the limit was
+honoured by `apply_coupon()` alone. MEASURED on a 10.00 `fixed product discount` naming one line,
+limit 1:
+
+| basket | charge | preview |
+|---|---|---|
+| two qty-1 lines, one named | **10.00** | 5.00 |
+| the **named** line at qty 2 | **10.00** | 3.33 |
+| two qty-1 lines **plus a third unrelated** | **10.00** | 3.33 |
+
+**THREE DEFECTS IN ONE TABLE, AND ONLY THE FIRST IS THE ONE THE RESIDUAL NAMED.** (a) The charge
+column never moves: the limit is inert exactly where money is, so the merchant pays for two items
+having allowed one — `P4-F151`'s direction, in a second limb of the same family, and the second time
+in one day that a limb which looked like it was already guarding turned out to guard only the
+display. (b) Row three shows the **shopper's unrelated purchase shrinking the merchant's allowance**
+(5.00 → 3.33), because the shipped clause divided by `array_sum($quty)`, the whole basket's quantity,
+qualifying or not. (c) Rows two and three are **the same figure from different causes**, which is the
+proof that the old divisor was not asking about the coupon at all.
+
+**FIXED, through the existing pricing path and as one expression**, per the instruction *"never as a
+second engine"*: `FixedProductDiscountScope::qualifyingUnits()` counts the units the coupon may
+discount (asking `appliesTo()` and `FlashSaleExemption::excludesLine()`, so the rule is not copied)
+and `::itemLimitFactor()` answers what fraction the coupon keeps. The charge's allocator takes it as
+`CouponBasketAllocator::$itemLimitFactor`, derived once in `forBasket()` because a per-line call
+cannot see the basket's quantities; both preview arms call the same two functions. AFTER:
+**10.00 / 5.00 / 10.00**, the two sides agreeing on every row.
+
+**THE ONLY CHARGE FIGURE THAT MOVES is 10.00 → 5.00 on a qualifying line of two units against a
+limit of one** — the merchant's own limit binding for the first time. Every basket with no limit set
+is untouched by construction: the factor is **1.0** for a null or non-positive limit and for every
+coupon type but `fixed product discount`, and a caller that passes no unit count gets 1.0, so an
+un-updated call site cannot start capping silently either.
+
+**ONLY `fixed product discount` IS AFFECTED, and that is a reasoned scope rather than caution.** A
+`flat` coupon is one amount per basket and a `percentage` is a proportion of one; neither has a
+per-item quantity for a per-item limit to bind on, and the shipped clause sat in the fixed-product
+arm alone. Scaling those two would re-price every such coupon on an unruled reading of a field that
+means nothing to them.
+
+#### Two things escalated rather than guessed
+
+**(1) THE UNIT OF THE LIMIT — AND THIS FIXTURE CANNOT SETTLE IT.** The column is
+`coupon_limit_x_item`, the label says *items*, and the only shipped implementation summed
+`$item->qty`, so **units** is what the product says and that is what is implemented. But the owner's
+amount ruling made the discount **per LINE**, not per unit — so the two readings diverge on a
+qualifying line of quantity 2 with a limit of 1:
+
+```
+reading "units":  2 qualifying units > 1  ->  the coupon keeps 1/2  ->  5.00
+reading "lines":  1 qualifying line  <= 1  ->  no cap at all        -> 10.00
+```
+
+Both are defensible and they differ by the whole of the cap. A ruling flips one expression
+(`itemLimitFactor()`'s denominator) and one test expectation. **Noted with the figures because a
+basket of qty-1 lines makes the two readings coincide**, which is this family's standing lesson: a
+fixture whose two candidate bases agree cannot test which one a call site uses.
+
+**(2) THE `D-18` BOGO ORDERING, AND THE ENGINE IT NAMES IS VENDORED.** There is no buy-X-get-Y
+feature of this project's own; the engine is **`packages/workdo/ProductPricing`**, whose rules carry
+`buy_quantity` / `get_quantity`, and it is the same module `P4-F069` is about. It rewrites the LINE
+PRICE inside both cart readers and leaves the cart row's `qty` unchanged, so a unit it has made free
+is still a unit. With the limit counted in units, **a free unit consumes part of the merchant's
+per-item coupon allowance**:
+
+```
+one qualifying line, qty 2, BOGO makes the 2nd unit free, coupon limit 1 item
+  units counted  = 2  (the free unit included)  -> the coupon keeps 1/2
+  units "bought" = 1                            -> the coupon keeps all of it
+```
+
+So `coupon_limit_x_item` and *"BOGO resolves BEFORE a coupon"* can disagree on a real basket.
+**NOT DRIVEN, BUT READ-VERIFIED AT BOTH ENDS BY CENSUS, WHICH IS STRONGER THAN THE "REASONED FROM
+THE MECHANISM" THIS ENTRY FIRST CLAIMED.** Over the comment-stripped vendored
+`ProductPricingRule.php`, `productPricingApply()` assigns exactly **two** keys — `final_price` and
+`product_discount_price` — and writes a quantity **nowhere**: zero occurrences of `$item->qty =`,
+`$cart_value->qty =`, any `$product_list_values['...qty...']` target, and zero `->update(`. At the
+other end, `ApiController::cart_list()` consumes only `product_discount_price`, `final_price`,
+`sale_price`, `apply_conditions`, `qty_json` (published to the client as display metadata) and
+`totalQtyDiscount` — **never the line's `qty`** — and `qualifyingUnits()` reads `qty` off the cart
+line. So a unit the engine has made free is still a unit to the limit, by reading, at both ends.
+**AND IT IS DRIVABLE, CONTRARY TO WHAT THIS ENTRY FIRST SAID:** `loadAddons()` loads the module and
+a sibling test already drives it (see the `P4-F069` premise section), so whoever rules on this can
+have it measured rather than read. It is flagged rather than resolved because the ruling is the
+owner's, not because the measurement is out of reach.
+
+**Pinned by** `PreviewAndChargeAgreePerCouponTypeTest` — six new cases: the limit binding on the
+charge, the halving on two qualifying units, the unrelated product that must not move the figure, the
+**doubling** a limit larger than the basket would produce without the clamp, a **no-limit control**
+proving the new expression bought nothing, and a comment-stripped census asserting that only
+`CouponController` and `FixedProductDiscountScope` may name the column. The
+`sale_items` referrer census moved 4 → 5 files **and said so**, which is the guard working:
+`FixedProductDiscountScope` now asks the exclusion predicate, as a consumer rather than a second
+copy — it names no column of its own, so the writer census still reads exactly two.
+
+**Mutations, and the no-op one CHANGED THE CODE.** Removing the unit count from the signed-in charge
+reader reddens the halving case (*"10.0 is identical to 5.0"*); making `qualifyingUnits()` stop
+filtering to qualifying lines reddens **four** cases at once; inverting the ratio reddens with
+*"20.0 is identical to 5.0"*. **But changing `<=` to `<` at the boundary reddened NOTHING** — with
+units equal to the limit the fall-through returns `limit / units` = 1.0. **THAT IS NOT A DEFENSIVE
+GUARD, IT IS THE CAP WRITTEN TWICE**, and the standing rule is that two guards covering for each
+other are one assertable decision and one decoration. So the comparison was **deleted** and the
+ratio is now clamped once, `min(1.0, (int) $limit / $qualifyingUnits)`. **Behaviour is identical in
+all three regions** — units below, at and above the limit — so no figure moved; what moved is that
+the cap is now assertable, and a new case holds it: ONE qualifying unit against a limit of TWO,
+where the unclamped ratio is **2.0** and would turn the merchant's limit into a **doubling**, 20.00
+off a 10.00 coupon. Re-measured after the collapse: `min` → `max` reddens **two** cases (the
+doubling and the halving), dropping the clamp reddens **one** (the doubling, exactly and only).
+That is the second time in two days a mutation which cannot fail read as a caught mutant — the first
+was `(array) $decoded` — and the first time the response was to remove the thing that could not
+fail rather than to find a sharper mutation.
+
+**One honest coverage limit:** the test drives the **signed-in** reader
+(`ApiController::cart_list()`), so the guest twin in `Cart::cart_list_cookie()` is wired identically
+and is **not** driven by these cases — mutating the guest call site alone reddens nothing here.
+
 ### P4-F152 — the first `sale_items` arm still spreads an unguarded `array_merge`
 
 `apply_coupon()`'s earliest flash-sale block builds `array_merge(...$saleEnableArray)` from
@@ -1959,10 +2085,74 @@ as a mutation. Restoring the real pre-fix expression, `array_merge($ids, ...[$de
 row, reddens that case with a `TypeError`. **A mutation that does not redden is not evidence until
 you have checked it is actually a mutation.**
 
-**Pinned by** `tests/Feature/Commerce/PreviewAndChargeAgreePerCouponTypeTest` — **13 cases / 112
-assertions** (8 / 71 when the three divergences were still measurements): the type enumeration, the
+**Pinned by** `tests/Feature/Commerce/PreviewAndChargeAgreePerCouponTypeTest` — **20 cases / 167
+assertions** (13 / 112 before `P4-F153` and `D-28`; 8 / 71 when the three divergences were still
+measurements): the type enumeration, the
 three agreements, the `sale_items` two-file census, the three ruled cases above with their post-fix
 figures, and the two mutation-exposed cases the live paths shadow. Every divergence case stated
 *"MEASURED, NOT WANTED"* and named the figure a fix would produce — which is what made closing each
 one a one-line expectation change with the ruling in hand, rather than a re-derivation. `P4-F150` is
 the only row still in that form, because it is the only one not ruled on the code.
+
+---
+
+## `P4-F069`'s premise — built 2026-12-06, and it is a disposition on the PREMISE, not on the finding
+
+`P4-F069` says the two vendored pricing modules rewrite the cart line price in both readers with
+**zero test coverage**. The owner's instruction was to build the premise a real pricing test needs,
+because CLAUDE.md records the trap in the abstract — *"`ActivatedModule()` answers a dashboard
+redirect at HTTP 200"* — and nothing in this repository had measured it on the **storefront slug**
+path the cart readers actually use. `tests/Feature/Commerce/PricingModulePremiseTest` is that
+measurement. **Its own docblock says plainly that it is not coverage of the arithmetic `P4-F069`
+names**, so nobody can read it as closing the finding.
+
+**FIVE LEGS, and three of them are not what CLAUDE.md describes for this path.**
+
+1. **`Module::has()` is TRUE with no activation rows at all**, because it reads the filesystem. A
+   test that asks "is the module there" gets yes and learns nothing about reachability.
+2. **The row count and the gate's own lookup disagree inside one process.** With both rows inserted,
+   `Module::getByStatus(1)` answers **2** while `Module::find('ProductPricing')->isEnabled()`
+   answers **false** — `find()` is `Cache::rememberForever`, so the gate reads a value memoised
+   before the insert. `Cache::flush()` reconciles them. This is the sibling hazard the instruction
+   named, measured in both directions rather than quoted.
+3. **A storefront slug route never consults the activation table.** `module_is_active()` has two
+   resolution paths: with a `storeSlug`/`slug` route parameter it resolves the **store owner** and
+   reads **`plans.modules`**; only with no slug does it fall through to `Auth::check()` and
+   `ActivatedModule()`. On the seeded fixture `plans.modules` is **NULL**, so with both rows
+   inserted and the cache flushed the cart still answers **HTTP 200 with 110.00** — the
+   module-absent arithmetic wearing a success code. **This is the trap CLAUDE.md records arriving
+   through a mechanism CLAUDE.md does not mention**, and it is why the case asserts the landed
+   figure rather than the status.
+4. **Satisfying every leg reaches a class the row does not load.** With the rows in, the cache
+   flushed and the plan column populated, the reader answers `Class
+   "Workdo\WholesaleProduct\app\Models\WholesaleProduct" not found` — a measured **HTTP 500** in a
+   clean process. So the `add_on_managers` row is **reachability** and the provider/autoloader is
+   **loading**, independently. **ASSERTED AS AN INVARIANCE, NOT AS `false`, AND THE REASON IS THE
+   MOST USEFUL THING THIS SLICE FOUND:** the first version asserted `class_exists(...) === false`,
+   **passed alone, and FAILED in a run of the whole `tests/Feature/Commerce` directory** (1 failed,
+   3,888 passed) — because the sibling test in leg 5 loads the module by reflection and a Composer
+   `ClassLoader` registered that way is **process-global**. A premise harness that is itself
+   order-dependent is worse than none, so the case now asserts that the rows, the plan column and a
+   flushed cache change **nothing** about whether the class resolves, which holds whichever state
+   the process starts in. The 500 is recorded in the docblock rather than asserted, precisely
+   because it is reachable only in a process nothing has polluted.
+
+5. **AND THE CLASS DOES LOAD, BY A DIFFERENT MECHANISM, SO `P4-F069` IS WRITABLE TODAY.** This is
+   the leg the first version lacked, and its absence is what let an earlier draft of this very entry
+   claim *"the module cannot be driven here"* — **which is false.**
+   `PackageServiceProvider::loadAddons()` resolves the provider and the class, and
+   `tests/Feature/Commerce/Price002WholesaleTierLayerMeasurementTest` **already drives the loaded
+   module end to end**, its own migration included, and its helper's docblock already states the
+   reachability-versus-loading distinction in those terms. So this premise work's real deliverable
+   is a CITATION: the recipe exists next door and should be copied rather than re-derived.
+
+**DISPOSITION, AND IT IS BETTER THAN THE ONE THIS SECTION FIRST CARRIED.** `P4-F069` stays
+**CONFIRMED and uncovered**, and the remedy is still a test, because the code is vendored. What
+changed is that **nothing structural is in the way**: the five legs are named and asserted in both
+directions, and the loading obstacle — the one every reader reaches for first — is already solved in
+this same directory. An earlier draft of this entry said the opposite, that the arithmetic could not
+be driven here at all; it was refuted by running the directory rather than the file, and the
+refutation is kept because a disposition that overstates an obstacle parks a buildable requirement.
+
+**5 cases / 20 assertions.** Built with `SecurityTestCase` for `satisfyUpdaterGate()`, per the
+instruction.
