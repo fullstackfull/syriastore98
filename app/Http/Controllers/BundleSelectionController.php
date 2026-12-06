@@ -98,6 +98,17 @@ use Illuminate\Support\Facades\Log;
  */
 class BundleSelectionController extends Controller
 {
+    /**
+     * HOW MANY MEMBER QUANTITIES ARE FLASHED BACK AFTER A REFUSAL.
+     *
+     * A bundle definition's member list is written by a merchant and the largest this project has
+     * ever rendered is a handful; this is a ceiling on a caller-supplied map, not a product rule,
+     * and `selectionForRedisplay()` says why it exists. The refusal itself is NOT bounded by this
+     * -- `ProductBundle::refusalForSelection()` sees every posted key -- so a payload above the
+     * ceiling is still refused for its real reason and merely comes back with fewer boxes filled.
+     */
+    public const REDISPLAY_MAX_MEMBERS = 50;
+
     public function __construct(private ?BundleBasket $basket = null)
     {
         $this->basket = $basket ?: new BundleBasket();
@@ -315,9 +326,58 @@ class BundleSelectionController extends Controller
         array $selection = [],
         array $names = []
     ): RedirectResponse {
-        return redirect()->back()->with(
-            'error',
-            BundleRefusalMessages::forReason($reason, $bundle, $selection, $names)
-        );
+        return redirect()->back()
+            ->withInput(['selection' => $this->selectionForRedisplay($selection)])
+            ->with('error', BundleRefusalMessages::forReason($reason, $bundle, $selection, $names));
+    }
+
+    /**
+     * THE SHOPPER'S OWN QUANTITIES, FLASHED BACK SO A REFUSAL DOES NOT ERASE THEM.
+     *
+     * MEASURED BEFORE THIS CHANGE: `refuse()` carried no input, so a shopper who filled two of the
+     * three items a flexible bundle asks for, was refused by
+     * `ProductBundle::refusalForSelection()`, and landed back on the product page saw every
+     * quantity at its `min` again -- usually zero -- and the server-rendered "Items chosen" readout
+     * back at zero with it. The sentence said what was wrong and the form said nothing had been
+     * typed, which is the same defect shape as a filter panel that applies a filter and then
+     * renders its own boxes unticked: the shopper cannot tell what the refusal was ABOUT.
+     *
+     * WHY THE WHOLE INPUT IS NOT FLASHED. `withInput()` with no argument flashes the entire body,
+     * and nothing on this path needs any key but `selection`. So the one key is named, which also
+     * means a future field cannot start being re-displayed by accident.
+     *
+     * The map is normalised rather than echoed verbatim: keys to positive ints, values to ints,
+     * anything else dropped, and the whole thing capped. The session is a cookie-backed store in
+     * this application, and a posted `selection` is caller-supplied and unbounded in both key count
+     * and value length. A quantity ABOVE the member's `max` is deliberately kept -- the refusal the
+     * shopper just read is about that number, so showing it is the point -- and
+     * `bundle-selector.blade.php` only ever reads back the ids of members it rendered itself.
+     *
+     * @param  array<int|string, mixed>  $selection
+     * @return array<int, int>
+     */
+    private function selectionForRedisplay(array $selection): array
+    {
+        $clean = [];
+
+        foreach ($selection as $productId => $quantity) {
+            if (count($clean) >= self::REDISPLAY_MAX_MEMBERS) {
+                break;
+            }
+
+            if (! is_scalar($quantity) || ! is_numeric($quantity)) {
+                continue;
+            }
+
+            $id = (int) $productId;
+
+            if ((string) $id !== trim((string) $productId) || $id <= 0) {
+                continue;
+            }
+
+            $clean[$id] = (int) $quantity;
+        }
+
+        return $clean;
     }
 }

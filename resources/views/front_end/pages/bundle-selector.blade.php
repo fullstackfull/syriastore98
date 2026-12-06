@@ -107,6 +107,47 @@
                             </p>
                         @endif
 
+                        @php
+                            /*
+                             * THE EFFECTIVE QUANTITY OF EVERY MEMBER, COMPUTED ONCE.
+                             *
+                             * `BundleSelectionController::refuse()` flashes the shopper's own
+                             * quantities back, so a refused selection re-renders filled in rather
+                             * than reset to `min`. This map is the ONE source both the number
+                             * inputs and the "Items chosen" readout below read, because a readout
+                             * computed separately from the controls it describes is free to
+                             * disagree with them -- and after a refusal is exactly when a shopper
+                             * is reading it.
+                             *
+                             * A FIXED member is not read back: its quantity is the merchant's,
+                             * stated and posted rather than chosen, so there is nothing of the
+                             * shopper's to restore. An unofferable member has no control at all
+                             * and counts as zero.
+                             */
+                            $ssFlexibleOffer = $ssBundleOffer['kind'] === \App\Support\Commerce\ProductBundle::FLEXIBLE;
+                            $ssChosenQuantities = [];
+
+                            foreach ($ssBundleOffer['members'] as $ssCountMember) {
+                                $ssCountId = (int) $ssCountMember['product_id'];
+
+                                if (! $ssCountMember['offerable']) {
+                                    $ssChosenQuantities[$ssCountId] = 0;
+                                    continue;
+                                }
+
+                                $ssChosenQuantities[$ssCountId] = $ssFlexibleOffer
+                                    ? (int) old('selection.' . $ssCountId, $ssCountMember['min'])
+                                    : (int) $ssCountMember['min'];
+                            }
+
+                            $ssChosenCount = count(array_filter(
+                                $ssChosenQuantities,
+                                function ($ssQuantity) {
+                                    return $ssQuantity > 0;
+                                }
+                            ));
+                        @endphp
+
                         <ul class="list-none p-0 m-0 space-y-3">
                             @foreach ($ssBundleOffer['members'] as $ssMember)
                                 @php
@@ -149,7 +190,18 @@
                                                  carries it and the badge says what it is, which is
                                                  the pair a shopper can check. --}}
                                             <span class="ss-badge ss-badge--info">{{ __('Quantity: :count', ['count' => $ssMember['min']]) }}</span>
-                                            <input type="hidden" name="selection[{{ $ssMember['product_id'] }}]" value="{{ $ssMember['min'] }}">
+                                            {{-- READ FROM THE SAME MAP THE NUMBER INPUTS READ, so
+                                                 that EVERY control on this form has one source and
+                                                 the kind decision lives in exactly one place. The
+                                                 map holds the merchant's quantity for a fixed
+                                                 member by construction; reading `$ssMember['min']`
+                                                 here instead would be a second spelling of the
+                                                 same fact, and it would make that decision
+                                                 unobservable -- measured: a mutation that restores
+                                                 a fixed member SURVIVED while this input read the
+                                                 member directly, because nothing then depended on
+                                                 the gate. --}}
+                                            <input type="hidden" name="selection[{{ $ssMember['product_id'] }}]" value="{{ $ssChosenQuantities[(int) $ssMember['product_id']] ?? $ssMember['min'] }}">
                                         @else
                                             <label for="{{ $ssInputId }}" class="text-sm text-gray-700 block mb-1">
                                                 {{ __('Quantity of :name', ['name' => $ssMemberName]) }}
@@ -168,7 +220,7 @@
                                             <input type="number" id="{{ $ssInputId }}"
                                                    class="form-input w-20 text-center ss-bundle-qty"
                                                    name="selection[{{ $ssMember['product_id'] }}]"
-                                                   value="{{ $ssMember['min'] }}"
+                                                   value="{{ $ssChosenQuantities[(int) $ssMember['product_id']] ?? $ssMember['min'] }}"
                                                    min="{{ $ssMember['min'] }}" max="{{ $ssMember['max'] }}" step="1"
                                                    inputmode="numeric"
                                                    aria-describedby="ss-bundle-rule-{{ $product->id }}">
@@ -189,7 +241,7 @@
                             <p class="text-sm text-gray-700 mt-4 mb-0" role="status" aria-live="polite"
                                data-ss-bundle-count="{{ $product->id }}"
                                data-ss-bundle-count-text="{{ __('Items chosen: :count', ['count' => ':count']) }}">
-                                {{ __('Items chosen: :count', ['count' => collect($ssBundleOffer['members'])->where('offerable', true)->where('min', '>', 0)->count()]) }}
+                                {{ __('Items chosen: :count', ['count' => $ssChosenCount]) }}
                             </p>
                         @endif
 

@@ -1480,4 +1480,235 @@ class ShopperBundleSelectorTest extends TestCase
             $this->assertSame(['POST'], array_values(array_diff($route->methods(), ['HEAD'])));
         }
     }
+
+    // ---------------------------------------------------------------------------------------------
+    // a refusal does not erase what the shopper chose -- PRD-005's partially-filled selection
+    // ---------------------------------------------------------------------------------------------
+
+    /**
+     * A REFUSED PARTIAL SELECTION COMES BACK FILLED IN.
+     *
+     * MEASURED BEFORE `BundleSelectionController::refuse()` CARRIED INPUT: a shopper who filled two
+     * of the three items a flexible bundle asks for got the right sentence and a form in which
+     * every quantity had gone back to its `min` -- zero, here -- so the page said nothing had been
+     * typed while the toast said "choose more". That is the shape of the defect this lane closed on
+     * the catalogue filter panel, where the filters applied and the boxes rendered unticked: a
+     * refusal a shopper cannot locate is a refusal they have to start over from.
+     *
+     * The GET after the refused POST is the whole point: `old()` reads flashed input, so this is
+     * the request a redirected shopper really makes.
+     */
+    #[Test]
+    public function test_a_refused_partial_selection_comes_back_with_the_shoppers_own_quantities(): void
+    {
+        $this->rememberFlexible([
+            ['product_id' => $this->mug->id, 'min' => 0, 'max' => 4],
+            ['product_id' => $this->tin->id, 'min' => 0, 'max' => 4],
+            ['product_id' => $this->pot->id, 'min' => 0, 'max' => 4],
+        ], 3, 3);
+
+        $bundle = (new ProductBundleDefinitions())->forProduct($this->storeA->id, $this->parent->id);
+        $this->assertNotNull($bundle, 'premise: the definition did not read back');
+
+        $selection = [$this->mug->id => 2, $this->tin->id => 1];
+
+        $this->assertSame(
+            ProductBundle::BELOW_SELECT_MINIMUM,
+            $bundle->refusalForSelection($selection),
+            'premise: the engine accepts this selection, so there is no refusal to come back from'
+        );
+
+        $this->assertRefused(
+            $this->addResponse($this->storeA, $this->parent, $selection),
+            ProductBundle::BELOW_SELECT_MINIMUM,
+            $bundle
+        );
+
+        $html = $this->detailHtml($this->storeA, $this->parent);
+
+        $this->assertSame([
+            'selection[' . $this->mug->id . ']=2|min:0|max:4',
+            'selection[' . $this->tin->id . ']=1|min:0|max:4',
+            'selection[' . $this->pot->id . ']=0|min:0|max:4',
+        ], $this->selectionInputs($html), 'the shopper\'s own quantities did not come back');
+
+        /*
+         * AND THE READOUT AGREES WITH THE CONTROLS. It is computed from the same map the inputs
+         * are, because a count that disagrees with the boxes under it is worse after a refusal than
+         * before one -- and a readout left on the definition's defaults would still have said
+         * "Items chosen: 0" over two filled boxes.
+         */
+        $this->assertStringContainsString(
+            __('Items chosen: :count', ['count' => 2]),
+            $html,
+            'the live count did not follow the restored quantities'
+        );
+        $this->assertStringNotContainsString(__('Items chosen: :count', ['count' => 0]), $html);
+
+        $this->assertTheSameFixtureAccepts([
+            $this->mug->id => 2,
+            $this->tin->id => 1,
+            $this->pot->id => 1,
+        ]);
+    }
+
+    /**
+     * AND IT IS A RESTORE, NOT A STICKY STATE.
+     *
+     * The flashed input lives for exactly one request, so the NEXT visit to the product page is
+     * the definition's own defaults again. Without this half, a view that cached the shopper's
+     * numbers -- or a controller that stored them -- would satisfy the case above and quietly offer
+     * every later visitor a pre-filled bundle they did not choose.
+     */
+    #[Test]
+    public function test_a_later_visit_shows_the_definitions_own_defaults_again(): void
+    {
+        $this->rememberFlexible([
+            ['product_id' => $this->mug->id, 'min' => 0, 'max' => 4],
+            ['product_id' => $this->tin->id, 'min' => 0, 'max' => 4],
+        ], 2, 2);
+
+        $this->addResponse($this->storeA, $this->parent, [$this->mug->id => 3]);
+
+        $restored = $this->detailHtml($this->storeA, $this->parent);
+        $this->assertStringContainsString('selection[' . $this->mug->id . ']', $restored);
+        $this->assertSame([
+            'selection[' . $this->mug->id . ']=3|min:0|max:4',
+            'selection[' . $this->tin->id . ']=0|min:0|max:4',
+        ], $this->selectionInputs($restored), 'premise: nothing was restored, so the second read '
+            . 'below would pass whatever the view does');
+
+        $again = $this->detailHtml($this->storeA, $this->parent);
+
+        $this->assertSame([
+            'selection[' . $this->mug->id . ']=0|min:0|max:4',
+            'selection[' . $this->tin->id . ']=0|min:0|max:4',
+        ], $this->selectionInputs($again), 'a later visitor was offered the previous shopper\'s '
+            . 'quantities');
+
+        $this->assertStringContainsString(__('Items chosen: :count', ['count' => 0]), $again);
+    }
+
+    /**
+     * A FIXED MEMBER'S QUANTITY IS THE MERCHANT'S, AND A REFUSAL DOES NOT MOVE IT.
+     *
+     * The hidden input is "stated and posted, not chosen" -- the badge beside it says what the
+     * bundle contains. Echoing a posted quantity back into it would make the page state a bundle
+     * the merchant never defined, and the badge and the input would then disagree: the shopper
+     * reads 2 and submits 7. So the restore is deliberately flexible-only, and this is the case
+     * that holds it that way.
+     */
+    #[Test]
+    public function test_a_refusal_does_not_move_a_fixed_members_stated_quantity(): void
+    {
+        $this->rememberFixed([
+            ['product_id' => $this->mug->id, 'quantity' => 2],
+        ]);
+
+        $bundle = (new ProductBundleDefinitions())->forProduct($this->storeA->id, $this->parent->id);
+        $this->assertNotNull($bundle, 'premise: the definition did not read back');
+
+        $selection = [$this->mug->id => 7];
+
+        $this->assertSame(
+            ProductBundle::ABOVE_MEMBER_MAXIMUM,
+            $bundle->refusalForSelection($selection),
+            'premise: a fixed member accepts 7, so there is no refusal to re-render from'
+        );
+
+        $this->addResponse($this->storeA, $this->parent, $selection);
+
+        $html = $this->detailHtml($this->storeA, $this->parent);
+
+        $this->assertSame(
+            ['selection[' . $this->mug->id . ']=2|min:|max:'],
+            $this->selectionInputs($html),
+            'the fixed member came back at the quantity the shopper posted rather than the one the '
+            . 'merchant defined'
+        );
+
+        $this->assertStringContainsString(
+            __('Quantity: :count', ['count' => 2]),
+            $html,
+            'the badge no longer states the merchant\'s quantity'
+        );
+    }
+
+    /**
+     * A KEY THAT IS NOT A PRODUCT ID FILLS NOTHING IN.
+     *
+     * `selection` is caller-supplied on both axes, and PHP's own int cast is lossy in the direction
+     * that matters here: `(int) "7abc"` is `7`, so a map posted under a mangled key would come back
+     * in the box belonging to product 7. `selectionForRedisplay()` requires the key to BE its own
+     * int spelling, and this is what holds that -- the refusal itself is unaffected, because
+     * `ProductBundle::refusalForSelection()` sees the posted map and not this one.
+     */
+    #[Test]
+    public function test_a_selection_key_that_is_not_a_product_id_restores_nothing(): void
+    {
+        $this->rememberFlexible([
+            ['product_id' => $this->mug->id, 'min' => 0, 'max' => 4],
+            ['product_id' => $this->tin->id, 'min' => 0, 'max' => 4],
+        ], 2, 2);
+
+        $response = $this->addResponse($this->storeA, $this->parent, [
+            $this->mug->id . 'abc' => 3,
+        ]);
+
+        $response->assertSessionHas('error');
+        $this->assertSame([], $this->cartRows(), 'a mangled key wrote basket rows');
+
+        $this->assertSame([
+            'selection[' . $this->mug->id . ']=0|min:0|max:4',
+            'selection[' . $this->tin->id . ']=0|min:0|max:4',
+        ], $this->selectionInputs($this->detailHtml($this->storeA, $this->parent)));
+    }
+
+    /**
+     * THE RESTORED PAGE IS ARABIC TOO, COUNT INCLUDED.
+     *
+     * The count is a translated sentence with a number in it, and an Arabic store rendering the
+     * English one is the half-translated surface the refusal cases above exist to catch. Driven on
+     * the Arabic tenant's own products, because the locale comes off the STORE.
+     */
+    #[Test]
+    public function test_an_arabic_store_restores_the_selection_in_arabic(): void
+    {
+        $parent = $this->product($this->storeB, 'طقم شاي');
+        $cup = $this->product($this->storeB, 'كوب');
+        $pot = $this->product($this->storeB, 'إبريق');
+
+        $outcome = (new ProductBundleDefinitions())->remember(
+            $this->storeB->id,
+            $parent->id,
+            [
+                'kind' => ProductBundle::FLEXIBLE,
+                'eligible' => [
+                    ['product_id' => $cup->id, 'min' => 0, 'max' => 3],
+                    ['product_id' => $pot->id, 'min' => 0, 'max' => 3],
+                ],
+                'select_min' => 2,
+                'select_max' => 2,
+            ],
+            $this->storeB->created_by
+        );
+        $this->assertSame('', $outcome, 'premise: the Arabic store\'s definition was refused');
+
+        $this->browser()
+            ->from('/' . $this->storeB->slug . '/product/' . $parent->slug)
+            ->post('/' . $this->storeB->slug . '/bundle/' . $parent->id . '/add', [
+                'selection' => [$cup->id => 2],
+            ]);
+
+        $html = $this->detailHtml($this->storeB, $parent);
+
+        $this->assertSame([
+            'selection[' . $cup->id . ']=2|min:0|max:3',
+            'selection[' . $pot->id . ']=0|min:0|max:3',
+        ], $this->selectionInputs($html));
+
+        $this->assertStringContainsString('العناصر المختارة: 1', $html, 'the restored count is not '
+            . 'the Arabic sentence');
+        $this->assertStringNotContainsString('Items chosen:', $html);
+    }
 }
