@@ -646,6 +646,259 @@ class MerchantAnalyticsController extends Controller
     }
 
     /**
+     * ANA-003(b) — THE CUSTOM REPORT SCREEN: define a report, keep it, run it over any window.
+     * =============================================================================================
+     *
+     * `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`'s `ANA-003` cell has carried this gap unchanged
+     * since 2026-11-22: *"NOT IMPLEMENTED — custom reports. A merchant cannot define a report:
+     * choose columns, measures or groupings, anywhere. The only schedulable artefact is the fixed
+     * analytics export. This is what keeps the row PARTIAL."* It is the requirement's core, and it
+     * is ordinary engineering rather than an owner decision — so it is built.
+     *
+     * ONE SCREEN, THREE STATES, AND NO SECOND PAGE. The list of saved reports, the form that
+     * defines one, and the result of running one all live here, because a merchant defining a
+     * report wants to see what it produces immediately and a separate "run" page would make the
+     * definition a thing you submit and hope for. `?report=<name>` selects which to run; with no
+     * such parameter the screen is the list and the form.
+     *
+     * THE PERIOD IS `chosenPeriod()`'s, SHARED WITH `/analytics` AND ITS EXPORT. That is why a
+     * definition stores no window: the same report reads any period, the period is in the URL so
+     * it can be bookmarked and sent, a saved period applies to it, and the clamp disclosure comes
+     * through unchanged. One resolver means this screen cannot disagree with the analytics screen
+     * about which days a figure covers.
+     *
+     * THE REPORT NAME IS NOT A TENANT PREDICATE AND IS NOT TRUSTED AS AN IDENTIFIER. It is resolved
+     * through `CustomReportDefinitions::find()`, which reads THIS STORE'S OWN document — so a name
+     * naming another store's report resolves to nothing rather than to their report. That is the
+     * difference CLAUDE.md records as the most productive defect class here: the predicate is the
+     * store resolved from the session, and the request only chooses among rows already inside it.
+     */
+    public function customReports(Request $request)
+    {
+        $resolved = $this->resolveStore();
+
+        if (! is_array($resolved)) {
+            return $resolved;
+        }
+
+        [$storeId, $currencyCode] = $resolved;
+
+        [$period, ] = $this->chosenPeriod($request);
+
+        $definitions = app(\App\Services\Reports\CustomReportDefinitions::class)->forStore($storeId);
+
+        $selected = null;
+        $run = null;
+
+        $asked = \App\Support\Reports\CustomReportDefinition::cleanName($request->query('report'));
+
+        if ($asked !== '' && array_key_exists($asked, $definitions)) {
+            $selected = $definitions[$asked];
+            $run = \App\Support\Reports\CustomReportRun::compute($storeId, $currencyCode, $selected, $period);
+        }
+
+        return view('analytics.custom-reports', [
+            'definitions' => $definitions,
+            'selected' => $selected,
+            'run' => $run,
+            'dimensions' => \App\Support\Reports\CustomReportDefinition::dimensions(),
+            'measures' => \App\Support\Reports\CustomReportDefinition::measures(),
+            'orderStates' => \App\Support\Reports\CustomReportDefinition::orderStates(),
+            'maxReports' => \App\Services\Reports\CustomReportDefinitions::MAX_REPORTS,
+            'maxMeasures' => \App\Support\Reports\CustomReportDefinition::MAX_MEASURES,
+            'periodOptions' => \App\Support\Analytics\AnalyticsPeriod::options(),
+            'periodKey' => $period->key(),
+            'periodFrom' => $period->from()->toDateString(),
+            'periodTo' => $period->to()->toDateString(),
+            'periodLabel' => $period->label(),
+            'periodToday' => \Carbon\CarbonImmutable::now()->toDateString(),
+            'currencyCode' => $currencyCode,
+            'exportQuery' => $this->periodAsAsked($request) + ($selected === null ? [] : ['report' => $selected->name()]),
+        ]);
+    }
+
+    /**
+     * ANA-003(b) — SAVE OR REPLACE A DEFINITION.
+     *
+     * THE VALIDATION IS THE VOCABULARY'S, NOT A SECOND COPY OF IT.
+     * `CustomReportDefinition::fromArray()` is the one place a grouping or a measure is recognised,
+     * and it drops anything outside its closed sets. So this handler's job is to report WHY a
+     * refusal happened in words a merchant can act on — "choose at least one column" is useful,
+     * "the request was invalid" is not — and never to re-derive what is acceptable. A second list
+     * here is how the form comes to offer an option the store refuses, or accept one it does not
+     * offer.
+     *
+     * A NAME IS REQUIRED AND RE-SAVING ONE REPLACES IT, which is the contract the sibling writes on
+     * `/analytics` already have (`SavedView`, `AnalyticsReportSchedule`): the merchant's intent is
+     * "this is what that report means now". The screen says so beside the name field, because a
+     * silent replacement of somebody else's shared definition would be a surprise.
+     */
+    public function storeCustomReport(Request $request)
+    {
+        $resolved = $this->resolveStore();
+
+        if (! is_array($resolved)) {
+            return $resolved;
+        }
+
+        [$storeId] = $resolved;
+
+        $user = auth('web')->user();
+
+        if ($user === null) {
+            return redirect()->route('analytics.reports')->with('error', __('Permission denied.'));
+        }
+
+        $definition = \App\Support\Reports\CustomReportDefinition::fromArray([
+            'name' => $request->input('name'),
+            'dimension' => $request->input('dimension'),
+            'measures' => $request->input('measures'),
+            'order_state' => $request->input('order_state'),
+        ]);
+
+        if ($definition === null) {
+            /*
+             * THREE CAUSES, NAMED SEPARATELY, because a merchant can only fix the one that applies.
+             * `fromArray()` deliberately answers a single null — it is the reader's contract too,
+             * and a reader wants one answer — so the distinction is drawn here, from the raw input,
+             * rather than by giving the value object a second return shape nobody else needs.
+             */
+            if (\App\Support\Reports\CustomReportDefinition::cleanName($request->input('name')) === '') {
+                return redirect()->route('analytics.reports')
+                    ->with('error', __('Give the report a name so you can find it again.'));
+            }
+
+            if (! array_key_exists((string) $request->input('dimension'), \App\Support\Reports\CustomReportDefinition::dimensions())) {
+                return redirect()->route('analytics.reports')
+                    ->with('error', __('Choose what each row of the report should be.'));
+            }
+
+            return redirect()->route('analytics.reports')
+                ->with('error', __('Choose at least one column for the report.'));
+        }
+
+        $reason = app(\App\Services\Reports\CustomReportDefinitions::class)
+            ->remember($storeId, $definition, $user->id);
+
+        if ($reason === \App\Services\Reports\CustomReportDefinitions::TOO_MANY) {
+            return redirect()->route('analytics.reports')->with('error', __(
+                'This store already has :count saved reports, which is the most it can keep. Delete one you no longer use.',
+                ['count' => \App\Services\Reports\CustomReportDefinitions::MAX_REPORTS]
+            ));
+        }
+
+        if ($reason !== '') {
+            return redirect()->route('analytics.reports')->with('error', __('The report could not be saved.'));
+        }
+
+        /*
+         * STRAIGHT TO THE RESULT, carrying the period that was on screen. Saving a report and then
+         * being returned to an empty form is the interaction that makes a merchant press Save
+         * twice; what they asked for is the report.
+         */
+        return redirect()->route('analytics.reports', $this->periodAsAsked($request) + ['report' => $definition->name()])
+            ->with('success', __('Report saved.'));
+    }
+
+    /**
+     * ANA-003(b) — DELETE A DEFINITION.
+     *
+     * THE NAME TRAVELS IN THE BODY AND NOT IN THE PATH, which is a deliberate difference from
+     * `destroySchedule()`'s `{id}`. The identifier here is text a merchant typed — it can contain a
+     * slash, a question mark, or Arabic letters — and a path segment is the one place those three
+     * are each a separate encoding problem. A body field has no such edges, and there is no id to
+     * guess in the first place: `CustomReportDefinitions::forget()` reads THIS store's document, so
+     * a name belonging to another store's report deletes nothing.
+     *
+     * `$request->input('name')` IS READ ONCE AND NOTHING ELSE IS. This route takes no route
+     * parameter at all, so the `Request::__get` ordering trap CLAUDE.md records — `all()` before
+     * route parameters — has nothing to confuse here.
+     */
+    public function destroyCustomReport(Request $request)
+    {
+        $resolved = $this->resolveStore();
+
+        if (! is_array($resolved)) {
+            return $resolved;
+        }
+
+        [$storeId] = $resolved;
+
+        $user = auth('web')->user();
+
+        if ($user === null) {
+            return redirect()->route('analytics.reports')->with('error', __('Permission denied.'));
+        }
+
+        $service = app(\App\Services\Reports\CustomReportDefinitions::class);
+        $name = \App\Support\Reports\CustomReportDefinition::cleanName($request->input('name'));
+
+        if ($name === '' || $service->find($storeId, $name) === null) {
+            return redirect()->route('analytics.reports')->with('error', __('That report no longer exists.'));
+        }
+
+        $service->forget($storeId, $name, $user->id);
+
+        return redirect()->route('analytics.reports')->with('success', __('Report deleted.'));
+    }
+
+    /**
+     * ANA-003(b) + P5-8 — THE SAME REPORT AS A FILE, WITH EVERY DISCLOSURE IN IT.
+     *
+     * Phase 05's export rule is that a file carries the same caveats as the screen and that an
+     * export dropping one is a defect. This runs the SAME definition through the SAME
+     * `CustomReportRun` with the SAME period resolver as `customReports()` — one computation, so
+     * there is no second definition of what the file contains — and then writes, in order: the
+     * report's name, the period, the population rule, the row filter, every column's own
+     * definition, the rows, the total row with what each total MEANS, and the caveats and counts.
+     *
+     * THE DISCLOSURES ARE ROWS, NOT A FOOTNOTE, for `FigureCsv`'s own reason: a spreadsheet is
+     * sorted, filtered and copied out of, and anything that is not a cell beside the number does
+     * not survive that. The partial-bucket flag is a CELL on its own row for the same reason — a
+     * merchant who sorts this file by order value must still be able to see that the first month is
+     * half a month.
+     *
+     * SAME GATE AS THE SCREEN, by sharing `resolveStore()`. An export route with a weaker guard
+     * than the surface it exports is how a control gets lost.
+     */
+    public function exportCustomReport(Request $request)
+    {
+        $resolved = $this->resolveStore();
+
+        if (! is_array($resolved)) {
+            return $resolved;
+        }
+
+        [$storeId, $currencyCode] = $resolved;
+
+        $definition = app(\App\Services\Reports\CustomReportDefinitions::class)
+            ->find($storeId, $request->query('report'));
+
+        if ($definition === null) {
+            return redirect()->route('analytics.reports')->with('error', __('That report no longer exists.'));
+        }
+
+        [$period, ] = $this->chosenPeriod($request);
+
+        $run = \App\Support\Reports\CustomReportRun::compute($storeId, $currencyCode, $definition, $period);
+
+        return response(
+            \App\Support\Metrics\FigureCsv::render(\App\Support\Reports\CustomReportCsv::rows($run)),
+            200,
+            [
+                'Content-Type' => 'text/csv; charset=UTF-8',
+                /*
+                 * A FIXED FILENAME, and the report's own name is the FIRST CELL of the file
+                 * instead. A merchant-typed name in a `Content-Disposition` header is a header
+                 * injection surface and a cross-browser encoding problem at once, and neither is
+                 * worth solving to save a reader one glance at row 1.
+                 */
+                'Content-Disposition' => 'attachment; filename="custom-report.csv"',
+            ]
+        );
+    }
+
+    /**
      * The screen's two refusals, in one place so `index()` and `export()` cannot diverge.
      *
      * @return array{0: int, 1: string}|\Illuminate\Http\RedirectResponse

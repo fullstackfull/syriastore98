@@ -684,6 +684,25 @@ $menu->add([
         ]);
 
         /*
+         * `ANA-003`(b) — CUSTOM REPORTS, directly under Analytics because it is the same figures
+         * the merchant has chosen to cut differently. `Manage Reports` MATCHES THE ROUTE'S OWN
+         * GATE, for the reason the note above gives: naming a different permission here would hide
+         * the screen from people who may open it, which is P1-SEC-09 seen from the other side.
+         */
+        $menu->add([
+            'title' => __('Custom Reports'),
+            'icon' => 'home',
+            'name' => '',
+            'parent' => 'reports',
+            'order' => 1,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'analytics.reports',
+            'module' => $module,
+            'permission' => 'Manage Reports'
+        ]);
+
+        /*
          * ANA-001. The permission named here is the one the ROUTE enforces -- `View Finance Dashboard`
          * -- because naming a different one would either hide the screen from people who may open it
          * or advertise it to people who may not, and this file's own note above says so.

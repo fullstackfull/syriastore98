@@ -67,6 +67,17 @@ class ReportPermission
         'setScheduleActive' => self::REPORTS,
         'storeThresholds' => self::REPORTS, 'storeMovementSettings' => self::REPORTS,
 
+        /* `ANA-003`(b)'s custom reports. All four named EXPLICITLY, for the reason the entries
+           above give: the fallback would answer `Manage Reports` anyway, so an implicit gate here
+           and a decided one are indistinguishable from behaviour — only an explicit entry lets
+           `AnalyticsRouteAuthorizationCensusTest` tell them apart. The permission is the same one
+           `/analytics` takes because a custom report reads the SAME order rows that screen reads,
+           grouped differently: a narrower name would hide a merchant's own reports from them, and
+           a wider one would be a second, weaker door onto figures `Manage Reports` already
+           governs. */
+        'customReports' => self::REPORTS, 'exportCustomReport' => self::REPORTS,
+        'storeCustomReport' => self::REPORTS, 'destroyCustomReport' => self::REPORTS,
+
         'OrderReport' => self::ORDERS, 'order_reports_chart' => self::ORDERS, 'order_report_export' => self::ORDERS,
         'order_bar_report_export' => self::ORDERS, 'BarChartOrderReport' => self::ORDERS, 'order_reports_chart_data' => self::ORDERS,
         'OrderSaleProductReport' => self::ORDERS, 'order_product_reports' => self::ORDERS, 'product_order_export' => self::ORDERS,
