@@ -600,6 +600,25 @@
     font-weight: var(--ss-weight-medium);
 }
 
+/* SUPPORT-001's video limb (2026-12-06). A WALKTHROUGH PLAYER THAT CANNOT OVERFLOW ITS COLUMN.
+   A `<video>` element's intrinsic size is the FILE's, so a 1920-wide recording in a 700-wide
+   column overflows the page and, in RTL, overflows it to the left where a merchant does not
+   even see the scrollbar. `max-width` with `height: auto` is the whole fix.
+
+   NO COLOUR OF ITS OWN BEYOND THE CHROME TOKENS: the picture is the file's, and a border or a
+   background drawn from a hard-coded value would be the one thing on this page that does not
+   follow the theme. Nothing here is direction-dependent, so it mirrors with the page. */
+.ss-ps-video {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    margin-block: var(--ss-space-3);
+    border-radius: var(--ss-radius-sm);
+    border: 1px solid var(--ss-border);
+    background: var(--ss-surface-sunken);
+}
+
 .ss-ps-after {
     margin-block-start: var(--ss-space-6);
     margin-block-end: 0;

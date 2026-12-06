@@ -6805,5 +6805,11 @@
     "Landings across all stores on links carrying campaign tags, one row per tag, with the number of stores that used it.": "عمليات الوصول في كل المتاجر عبر روابط تحمل وسوم حملات، سطر لكل وسم، مع عدد المتاجر التي استخدمته.",
     "Order value: every order placed and not cancelled, including unpaid orders. Stores are ranked only against stores in the same currency.": "قيمة الطلبات: كل طلب تم تقديمه ولم يُلغَ، بما في ذلك الطلبات غير المدفوعة. وتُرتَّب المتاجر مقابل المتاجر التي تستخدم العملة نفسها فقط.",
     "Give this member every platform capability again?": "هل تريد منح هذا العضو جميع صلاحيات المنصة مرة أخرى؟",
-    "What these figures count and which rows they leave out": "ما تحسبه هذه الأرقام والصفوف التي تستثنيها"
+    "What these figures count and which rows they leave out": "ما تحسبه هذه الأرقام والصفوف التي تستثنيها",
+    "Video walkthrough": "شرح بالفيديو",
+    "Walkthrough": "شرح بالفيديو",
+    "Download the video": "تنزيل الفيديو",
+    "Watch this walkthrough on :host": "شاهد هذا الشرح على :host",
+    "Opens in a new tab on another website.": "يُفتح في تبويب جديد على موقع آخر.",
+    "Everything in the video is also written below.": "كل ما في الفيديو مكتوب أيضاً في الأسفل."
 }

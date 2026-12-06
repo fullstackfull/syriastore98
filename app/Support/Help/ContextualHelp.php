@@ -3,6 +3,7 @@
 namespace App\Support\Help;
 
 use App\Support\Docs\DocumentationLibrary;
+use App\Support\Docs\DocumentationVideo;
 
 /**
  * PHASE 06 `SUPPORT-002` — «مساعدة سياقية» : THE HELP FOR THE SCREEN THE MERCHANT IS ON.
@@ -738,6 +739,38 @@ final class ContextualHelp
         }
 
         return $resolved;
+    }
+
+    /**
+     * `SUPPORT-001`'s VIDEO LIMB, ASKED PER ARTICLE — AND DELIBERATELY NOT A NEW KEY IN THE ARRAY
+     * ABOVE.
+     * =============================================================================================
+     *
+     * `articlesForSurface()`'s row is the shape the FLUTTER APP reads: `SupportHelpEndpointContract
+     * Test` asserts its key list with `assertSame`, and the admin app compiles the names in. Adding
+     * `has_video` there would be a change to a shipped API contract for a badge only the web panel
+     * can draw today, and this project's rules put a material API-compatibility change to the
+     * owner. So the web surfaces ASK, the contract does not move, and the key goes into the
+     * endpoint on the day the app has a screen that reads it — a parity item, recorded rather than
+     * taken.
+     *
+     * The id is the corpus id (`category/slug`), which that row already carries, so this adds one
+     * library lookup and no second source of truth. The locale question is the same one the row
+     * answers: a reader asking for Arabic gets the Arabic article's video, and the English one when
+     * Arabic does not exist, because `DocumentationLibrary::article()` already applies the
+     * fallback — a badge that disagreed with the page it links to would be worse than no badge.
+     */
+    public static function hasVideo(string $id, ?string $locale = null): bool
+    {
+        [$category, $slug] = array_pad(explode('/', $id, 2), 2, '');
+
+        if ($category === '' || $slug === '') {
+            return false;
+        }
+
+        $article = DocumentationLibrary::article(self::normaliseLocale($locale), $category, $slug);
+
+        return $article !== null && DocumentationVideo::isPresent($article['video'] ?? []);
     }
 
     /**

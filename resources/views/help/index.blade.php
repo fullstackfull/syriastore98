@@ -85,6 +85,18 @@
                             <li class="mb-3">
                                 <a href="{{ $article['url'] }}" class="ss-link">{{ $article['title'] }}</a>
 
+                                {{-- SUPPORT-001's video limb, 2026-12-06. The same one word the
+                                     documentation centre's own listings use, so it means one thing
+                                     wherever a merchant meets it. ASKED PER ARTICLE rather than read
+                                     off the row: that row is the shape the Flutter app's help
+                                     endpoint returns and its key list is asserted by a contract
+                                     test, so the badge is drawn without moving a shipped contract --
+                                     see `ContextualHelp::hasVideo()` for why that is a recorded
+                                     parity item rather than a convenience. --}}
+                                @if (\App\Support\Help\ContextualHelp::hasVideo($article['id']))
+                                    <span class="ss-badge ss-badge--info">{{ __('Walkthrough') }}</span>
+                                @endif
+
                                 @if ($article['summary'] !== '')
                                     <p class="ss-muted mb-0">{{ $article['summary'] }}</p>
                                 @endif
@@ -124,6 +136,10 @@
                         @foreach ($entry['articles'] as $article)
                             <li class="mb-2">
                                 <a href="{{ $article['url'] }}" class="ss-link">{{ $article['title'] }}</a>
+
+                                @if (\App\Support\Help\ContextualHelp::hasVideo($article['id']))
+                                    <span class="ss-badge ss-badge--info">{{ __('Walkthrough') }}</span>
+                                @endif
                             </li>
                         @endforeach
                     </ul>

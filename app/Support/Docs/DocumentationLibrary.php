@@ -51,8 +51,9 @@ final class DocumentationLibrary
        index is cached for an hour, so a deploy that adds a key leaves the PREVIOUS shape in the
        cache store for up to an hour afterwards — and the view reads `$article['status']` without a
        `??`, so the old shape is a warning on a live page rather than a missing label. `v2` adds
-       `status` and `version`. */
-    private const CACHE_KEY = 'platform.docs.index.v2';
+       `status` and `version`; `v3` adds `video` (`SUPPORT-001`'s video limb), and bumping it is
+       what stops an hour of cached `v2` articles reaching a view that reads `$article['video']`. */
+    private const CACHE_KEY = 'platform.docs.index.v3';
 
     /** @var array<string, array>|null  In-process memo; the request may ask several times. */
     private static ?array $memo = null;
@@ -71,6 +72,7 @@ final class DocumentationLibrary
      *   ['id','slug','category','title','summary','order','related' => [...ids],
      *    'updated' => ISO date or '', 'version' => release label or '',
      *    'status' => a DocumentationStatus value, 'audience' => a DocumentationAudience value,
+     *    'video' => a DocumentationVideo array or [],
      *    'body' => raw markdown,
      *    'locale' => the locale it was actually READ from]
      *
@@ -513,6 +515,12 @@ final class DocumentationLibrary
                status field's: audience decides only which badge is drawn, so an unreadable value
                must not hide a working help page. Nothing in this class filters a read by it. */
             'audience' => DocumentationAudience::of($meta),
+            /* `SUPPORT-001`'s VIDEO LIMB. `DocumentationVideo` owns the two accepted forms, the
+               refusals and the reason an unusable value yields no video rather than hiding a
+               working article -- including the privacy decision that an external video is a NAMED
+               LINK and never an embedded third-party player. `[]` for an article that declares
+               none, so a view can ask `isPresent()` without a `??` on the key itself. */
+            'video'    => DocumentationVideo::of($meta),
             'body'     => $meta['__body'],
         ];
     }
