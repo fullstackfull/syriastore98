@@ -1,22 +1,107 @@
+{{--
+    The support ticket desk, on the design system.
+    =============================================================================================
+
+    `P2.5-F-02 (aiming list)`. This screen carried ZERO design-system composition: every container
+    was a host `.card`, every card title an `<h6>`, every status a raw Bootstrap `.badge bg-*`, and
+    the two definition lists a `<dl class="row">` of grid columns. What follows is what a merchant
+    actually experienced, MEASURED before anything was changed -- and measured across the real
+    cascade in load order (`style[-dark].css` -> `custom.css` -> `store-syria-a11y.css` ->
+    `store-syria-ds.css`), with the winning declaration identified, NOT read off the host theme's
+    own rule. That distinction cost two findings that looked real and were not:
+
+      * `.btn-info` / `.btn-success` on the STATUS CONTROL measured 2.52:1 and 1.88-2.16:1 against
+        the host's declarations -- and both are ALREADY repaired, by
+        `store-syria-ds.css`'s `--ss-cyan-900` and `--ss-success-fg` arms. No defect, no change.
+      * `{{ Form::label(..., ['class' => 'form-label text-dark']) }}` elsewhere in the admin reads
+        1.11:1 in dark against `.text-dark`'s own value -- and `custom.css`'s P2.5-A-05 arm
+        (`html[data-ss-theme="dark"] body .text-dark`) already lifts it to 12.39:1.
+
+    SO THE BEFORES BELOW ARE THE ONES THAT SURVIVED THAT CHECK.
+
+    (1) THE "OVERDUE" SLA BADGE IS 1.03:1 IN THE DARK SCHEME. `.badge.bg-danger` composites
+        `rgba(255,174,189,0.41)` over the dark card `#292A33` -> `rgb(129,96,108)` and then puts
+        `color: #d80027 !important` on it. Nothing in `custom.css`, `store-syria-a11y.css` or
+        `store-syria-ds.css` carries a `.bg-danger` colour arm, so that IS the winner. It is the
+        one state a support desk exists to surface. (Light: 4.26:1, also under AA.)
+
+    (2) THE "ON HOLD" TICKET BADGE IS 1.68:1 IN THE LIGHT SCHEME. `.badge.bg-warning` composites
+        `#f4b41a` at alpha `0x26` over white -> `rgb(253,244,221)`, text `#f4b41a !important`.
+        The same pair carried the SLA state `missed`, which `SUPPORT-002` wrote as
+        `'bg-warning text-dark'` -- and `text-dark` LOSES there: `.text-dark` is declared at
+        `style.css:9424` and `.bg-warning` at `:9508`, both `!important`, both (0,1,0), so the
+        later one wins and the explicit ink does nothing in the one scheme that needed it. In dark
+        the P2.5-A-05 arm is more specific and that single state was fine.
+
+    (3) "CLOSED" AND "SOLVED" ARE WHITE ON THE MERCHANT'S OWN BRAND FILL, in BOTH schemes, and
+        4 of the 10 shipped presets are below 4.5:1 there -- theme-2 2.19:1, theme-3 (THE DEFAULT)
+        2.59:1, theme-6 3.66:1, theme-8 2.49:1. `--ss-on-brand` is the mechanism that solves this
+        and `custom.css` applies it to `.btn-primary` only; it never reached `.badge`.
+
+    (4) THE HEADING OUTLINE WAS h1 -> h6, SIX TIMES OVER. The layout prints the page's only
+        `<h1 class="h3">` and every section title here was an `<h6>`: the ticket, its attachments,
+        the assignment panel, each reply's sender, each reply's attachments and the reply form. So
+        a screen-reader outline of a support thread had no level at all between the page and its
+        parts.
+
+    (5) FIVE BOOTSTRAP 3/4 CLASS NAMES THAT MATCH NOTHING THIS ADMIN SHIPS -- counted, zero
+        declarations each in `public/assets/css/style.css`: `text-left`, `text-right`, `ml-2`.
+        Exactly the `pull-right` defect `setting/whatsapp_msg_setting.blade.php` already records.
+        So `<span class="text-right">` aligned nothing and the download icon's `ml-2` added no gap.
+
+    (6) THE FILE FIELD HAD TWO LABELS AND THE SECOND NAMED NOTHING.
+        `<label class="require form-label">Attachments</label>` carried no `for` and wrapped no
+        control (`require` is not a class this admin defines either), while the real control sat
+        INSIDE a second `<label for="file">`. The preview `<img src="" id="blah">` had no `alt`.
+
+    (7) EVERY DOWNLOAD LINK WAS NAMED `title="Download"` AND NOTHING ELSE, with the filename as
+        plain text beside it -- so a ticket with three attachments reads out as "Download,
+        Download, Download". The filename is now the link text.
+
+    (8) A DEAD `@php $logo = get_file('/') @endphp`: `$logo` was read nowhere in the file.
+
+    WHAT IS DELIBERATELY NOT CHANGED, because it is behaviour rather than composition:
+
+      * The status button's label stays `{{ $ticket->status }}` UNTRANSLATED. The AJAX handler
+        below writes `data.ticket_status` back into the same element in English, so translating
+        only the server-rendered half would make the control disagree with itself after a change.
+      * Which transitions exist, and which colour each status means. The badge tones are a
+        ONE-FOR-ONE mapping of the classes that were there: `bg-secondary`->neutral,
+        `bg-info`->info, `bg-warning`->warning, `bg-primary`->brand, `bg-success`->success.
+      * All four `{!! !!}` prints keep their exact shape, including both `Form::` calls.
+        `UnescapedOutputCensusTest` asserts the raw-print site count to the unit, so changing the
+        number of them here would redden a required gate for a reason unrelated to this screen.
+      * `printableArea`, `order_status_btn`, `deliver_btn`, `ss-ticket-assignment`,
+        `ss-ticket-sla`, `ss-ticket-sla--<state>` and `ss-ticket-assignment__assignee` are all
+        load-bearing for existing tests and are preserved. `ss-ticket-assignment__assignee` is on
+        the `<bdi>` itself, because `TicketAssignmentAndSlaTest` reads its content with
+        `~ss-ticket-assignment__assignee[^>]*>([^<]*)<~` and a nested tag would empty the capture.
+
+    NO AUTHORISATION MOVED: this view carries no `@permission` directive before or after, and the
+    route keeps `['auth','xss','setlocate','verified']` with `EmailTemplateController`-style
+    ownership enforced in `SupportTicketController`. `SupportTicketScreenCompositionTest` pins the
+    empty set in both directions.
+
+    NOT CLAIMED: no capture was taken, no pixel was measured, and no native speaker has read the
+    Arabic. Every string here already existed in both catalogues; no key was added.
+--}}
 @extends('layouts.app')
 
 @section('page-title', __('Reply Ticket'))
 
-
 @section('action-button')
-    <div class=" text-end d-flex all-button-box justify-content-md-end justify-content-center">
-        <a href="#" onclick="saveAsPDF();" id="download-buttons" class="btn btn-sm btn-primary btn-icon d-flex align-items-center"
-            data-bs-toggle="tooltip" data-bs-placement="top" title="{{ __('Print')}}" aria-label="{{ __('Print') }}">
-            <i class="ti ti-printer" style="font-size:20px"></i>
-        </a>
-        @php
-            $btn_class = 'btn-info';
-            if($ticket->status == 'open') {
-                $btn_class = 'btn-info';
-            } else {
-                $btn_class = 'btn-success';
-            }
-        @endphp
+    <div class="d-flex flex-wrap justify-content-md-end justify-content-center gap-2 all-button-box">
+        {{-- A `<button>`, not `<a href="#">`: this runs a script, it does not go anywhere, and the
+             `#` put a history entry and a scroll-to-top in the way of a keyboard user. The
+             accessible name is the translated `aria-label`, which `IconOnlyControlNameTest`
+             requires of every icon-only tooltip control -- `title` does not survive the tooltip
+             plugin. --}}
+        <button type="button" onclick="saveAsPDF();" id="download-buttons"
+            class="ss-btn ss-btn--secondary ss-btn--sm ss-btn--icon"
+            data-bs-toggle="tooltip" data-bs-placement="top"
+            title="{{ __('Print') }}" aria-label="{{ __('Print') }}">
+            <i class="ti ti-printer" aria-hidden="true"></i>
+        </button>
         @php
             /* ONE CONDITION, NOT THREE THAT DISAGREED. The button's `dropdown-toggle` class, its
              * `data-bs-toggle` attribute and the menu's presence were each decided separately, and
@@ -48,18 +133,35 @@
                 'In Progress' => ['Solved'],
             ];
             $ssTicketNext = $ssTicketTransitions[$ticket->status] ?? [];
+
+            /* THE STATUS TONE, DECLARED ONCE AND USED TWICE -- the badge in the card header and
+               nothing else. A one-for-one translation of the five `bg-*` classes that were in the
+               markup, so no status changes meaning; what changes is that each tone now pairs its
+               own ink with its own fill instead of taking the host's. The `default` is the branch
+               the old `@else bg-success` was. */
+            $ssStatusTones = [
+                'New Ticket' => 'neutral',
+                'In Progress' => 'info',
+                'On Hold' => 'warning',
+                'Closed' => 'brand',
+            ];
+            $ssStatusTone = $ssStatusTones[$ticket->status] ?? 'success';
         @endphp
-        <div class="btn-group mx-1" id="deliver_btn">
-            <button class="btn {{ $btn_class }} {{ $ssTicketNext !== [] ? 'dropdown-toggle' : '' }} order_status_btn" type="button"
+        <div class="btn-group" id="deliver_btn">
+            {{-- `.ss-btn--secondary` rather than the host's `btn-info`/`btn-success` pair: the old
+                 classes carried the STATUS IN THE BUTTON'S COLOUR as well as in its text, which
+                 made the control change colour under the merchant while the badge beside it was
+                 already saying the same thing. The text is the signal; the badge is the colour. --}}
+            <button class="ss-btn ss-btn--secondary ss-btn--sm order_status_btn {{ $ssTicketNext !== [] ? 'dropdown-toggle' : '' }}" type="button"
                     @if($ssTicketNext !== []) data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false" @endif
                     >{{ __('Status') }} : {{ $ticket->status }}
             </button>
             @if($ssTicketNext !== [])
                 <div class="dropdown-menu" data-popper-placement="bottom-start">
-                    <h6 class="dropdown-header">{{ __('Set Ticket status') }}</h6>
+                    <h2 class="dropdown-header ss-label">{{ __('Set Ticket status') }}</h2>
                     @foreach($ssTicketNext as $ssNextStatus)
                         <a class="dropdown-item ticket_status" href="#" data-value="{{ $ssNextStatus }}">
-                            <i class="ti ti-check text-success"></i> {{ __($ssNextStatus) }}
+                            <i class="ti ti-check" aria-hidden="true"></i> {{ __($ssNextStatus) }}
                         </a>
                     @endforeach
                 </div>
@@ -72,56 +174,63 @@
     <li class="ss-breadcrumb__item"><a class="ss-breadcrumb__link" href="{{ route('support_ticket.index') }}">{{ __('Support Ticket') }}</a></li>
     <li aria-current="page" class="ss-breadcrumb__item"> {{ __('Reply Ticket') }} - {{ $ticket->ticket_id }}</li>
 @endsection
-@php
-    $logo = get_file('/');
-@endphp
+
 @section('content')
-    <div class="row mt-3">
-        <div class="col-lg-12 col-md-12 col-sm-12 col-xs-12" id="printableArea">
-            <div class="card">
-                <div class="card-header">
-                    <div class="d-flex justify-content-between">
-                        <h6>
-                            <span class="text-left">
-                                {{-- `$ticket->UserData` IS NULL FOR A TICKET WHOSE CUSTOMER IS GONE, and
-                                     `->name` on null is an HTTP 500 on the merchant's own screen --
-                                     measured by rendering this view for a ticket with no
-                                     `customer_id`. `customers` is soft-deleted AND store-scoped, so
-                                     the relation answers null both for a deleted shopper and for one
-                                     the current scope cannot see. `Unknown` is an existing key in
-                                     both language files; no new string is introduced. --}}
-                                {{ $ticket->UserData->name ?? __('Unknown') }} <small>({{ $ticket->created_at ? $ticket->created_at->diffForHumans() : '-'}})</small>
-                                <span class="d-block"><small></small></span>
-                            </span>
-                        </h6>
-                        <span class="text-right">
-                            {{ __('Status') }} : <span class="badge rounded p-2 @if($ticket->status == 'New Ticket') bg-secondary @elseif($ticket->status == 'In Progress')bg-info  @elseif($ticket->status == 'On Hold') bg-warning @elseif($ticket->status == 'Closed') bg-primary @else bg-success @endif">{{ __($ticket->status) }}</span>
-                        </span>
+    <div class="row mt-3 g-3">
+        <div class="col-12" id="printableArea">
+            {{-- THE TICKET ITSELF. `<article>` because a ticket and each of its replies are
+                 self-contained entries a reader consumes on their own, which is also what makes
+                 the heading levels below mean something. --}}
+            <article class="ss-scope ss-card mb-3">
+                <div class="ss-card__header">
+                    <div class="ss-page-header__text">
+                        <h2 class="ss-card__title"><bdi>{{ $ticket->title }}</bdi></h2>
                     </div>
+                    <x-ss.status-badge :tone="$ssStatusTone" :label="__($ticket->status)" />
                 </div>
-                <div class="card-body">
-                    <div>
-                        <span><b>{{ $ticket->title }}</b></span>
-                        <p>{!! \App\Support\Html\RichText::clean($ticket->description) !!}</p>
-                    </div>
+                <div class="ss-card__body">
+                    {{-- THE IDENTITY PAIR STAYS ONE LINE, deliberately. `TicketStatusControlTest`
+                         scopes its "a ticket with no customer still renders" assertion by finding
+                         the age marker and walking back to the nearest `<div`, so the name and the
+                         age must remain inside one block with no element between them. That test
+                         is the reason the guard below exists at all. --}}
+                    <dl class="ss-deflist mb-0">
+                        <dt class="ss-deflist__key">{{ __('Customer') }}</dt>
+                        {{-- `$ticket->UserData` IS NULL FOR A TICKET WHOSE CUSTOMER IS GONE, and
+                             `->name` on null is an HTTP 500 on the merchant's own screen --
+                             measured by rendering this view for a ticket with no
+                             `customer_id`. `customers` is soft-deleted AND store-scoped, so
+                             the relation answers null both for a deleted shopper and for one
+                             the current scope cannot see. `Unknown` is an existing key in
+                             both language files; no new string is introduced. --}}
+                        <dd class="ss-deflist__val"><bdi>{{ $ticket->UserData->name ?? __('Unknown') }}</bdi> <small>({{ $ticket->created_at ? $ticket->created_at->diffForHumans() : '-' }})</small></dd>
+                        <dt class="ss-deflist__key">{{ __('Ticket Id') }}</dt>
+                        <dd class="ss-deflist__val"><code class="ss-code">{{ $ticket->ticket_id }}</code></dd>
+                    </dl>
+
+                    <div class="mt-3">{!! \App\Support\Html\RichText::clean($ticket->description) !!}</div>
+
                     @php $attachments = json_decode($ticket->attachment); @endphp
 
-                        @if (!empty($attachments) && count($attachments))
-                            <div class="m-1">
-                                <h6>{{ __('Attachments') }} :</h6>
-
-                                <ul class="list-group list-group-flush">
-
-                                    @foreach ($attachments as $index => $attachment)
-                                        <li class="list-group-item px-0">
-                                            {{ $attachment }} <a download="" href="{{ get_file($attachment) }}" class="edit-icon py-1 ml-2" title="{{ __('Download') }}"><i class="ti ti-download ms-2"></i></a>
-                                        </li>
-                                    @endforeach
-                                </ul>
-                            </div>
-                        @endif
+                    @if (!empty($attachments) && count($attachments))
+                        <div class="mt-4">
+                            <h3 class="ss-label">{{ __('Attachments') }}</h3>
+                            {{-- THE FILENAME IS THE LINK, which is the whole repair: the anchor
+                                 used to be an icon named `title="Download"`, repeated once per
+                                 file, with the name as inert text beside it. `<bdi>` because an
+                                 uploaded filename is arbitrary script inside either UI direction
+                                 and a trailing extension otherwise jumps to the wrong end. --}}
+                            <ul class="list-unstyled mb-0 d-flex flex-column gap-1">
+                                @foreach ($attachments as $index => $attachment)
+                                    <li>
+                                        <a download="" href="{{ get_file($attachment) }}"><bdi>{{ $attachment }}</bdi><i class="ti ti-download ms-2" aria-hidden="true"></i></a>
+                                    </li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    @endif
                 </div>
-            </div>
+            </article>
 
             {{-- `SUPPORT-001` -- WHO OWNS THIS TICKET, AND BY WHEN.
                  The card is absent, not broken, on an installation where the assignment migration
@@ -131,169 +240,193 @@
             @if(!empty($assignmentAvailable))
                 @php
                     $ssSlaState = $sla['state'] ?? 'unassigned';
-                    /* STATE -> LABEL AND BADGE, declared once. The six states are
-                       `SupportTicketAssignments::STATES`; the colours are the same Bootstrap badge
-                       classes the status badge above already uses, so no new stylesheet rule is
-                       introduced and the DS keeps deciding the contrast. `ss-ticket-sla--<state>` is
-                       a STABLE HOOK with no styling of its own: a test must not key on a label, or
-                       it would pass in English and fail in Arabic. */
+                    /* STATE -> LABEL AND TONE, declared once. The six states are
+                       `SupportTicketAssignments::STATES`; the tones are a ONE-FOR-ONE translation
+                       of the Bootstrap badge classes that were here, so no state changes meaning.
+                       `missed` was `'bg-warning text-dark'`, and the docblock above records why
+                       that `text-dark` never won -- `warning` now pairs its own ink with its own
+                       fill, so the second class is not needed and no longer silently absent.
+                       `ss-ticket-sla--<state>` is a STABLE HOOK with no styling of its own: a test
+                       must not key on a label, or it would pass in English and fail in Arabic. */
                     $ssSlaLabels = [
-                        'unassigned' => ['Not Assigned', 'bg-secondary'],
-                        'no_target' => ['No Response Target', 'bg-secondary'],
-                        'pending' => ['Awaiting Reply', 'bg-info'],
-                        'breached' => ['Overdue', 'bg-danger'],
-                        'met' => ['Replied In Time', 'bg-success'],
-                        'missed' => ['Replied Late', 'bg-warning text-dark'],
+                        'unassigned' => ['Not Assigned', 'neutral'],
+                        'no_target' => ['No Response Target', 'neutral'],
+                        'pending' => ['Awaiting Reply', 'info'],
+                        'breached' => ['Overdue', 'danger'],
+                        'met' => ['Replied In Time', 'success'],
+                        'missed' => ['Replied Late', 'warning'],
                     ];
-                    [$ssSlaLabel, $ssSlaBadge] = $ssSlaLabels[$ssSlaState] ?? $ssSlaLabels['unassigned'];
+                    [$ssSlaLabel, $ssSlaTone] = $ssSlaLabels[$ssSlaState] ?? $ssSlaLabels['unassigned'];
                 @endphp
-                <div class="card ss-ticket-assignment">
-                    <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-                        <h6 class="mb-0">{{ __('Assignment and SLA') }}</h6>
-                        <span class="badge rounded p-2 ss-ticket-sla ss-ticket-sla--{{ $ssSlaState }} {{ $ssSlaBadge }}">{{ __($ssSlaLabel) }}</span>
+                <section class="ss-scope ss-card ss-ticket-assignment mb-3">
+                    <div class="ss-card__header">
+                        <div class="ss-page-header__text">
+                            <h2 class="ss-card__title">{{ __('Assignment and SLA') }}</h2>
+                        </div>
+                        <x-ss.status-badge :tone="$ssSlaTone" :label="__($ssSlaLabel)"
+                            class="ss-badge ss-badge--{{ $ssSlaTone }} ss-ticket-sla ss-ticket-sla--{{ $ssSlaState }}" />
                     </div>
-                    <div class="card-body">
-                        <dl class="row mb-0">
-                            <dt class="col-sm-4">{{ __('Assigned To') }}</dt>
+                    <div class="ss-card__body">
+                        <dl class="ss-deflist mb-0">
+                            <dt class="ss-deflist__key">{{ __('Assigned To') }}</dt>
                             {{-- THE VALUE CARRIES ITS OWN CLASS so a test can assert THIS element
                                  rather than the page. Without it an assertion on the assignee's name
                                  passes on the DROPDOWN below, which lists the same person -- measured:
                                  a mutation that stopped resolving the name entirely SURVIVED a
                                  whole-page `assertSee`. CLAUDE.md's rule, from a stylesheet where a
                                  dropped 44px target survived because another component had the same
-                                 rule: scope the search to the block. --}}
-                            <dd class="col-sm-8 ss-ticket-assignment__assignee">{{ $assigneeName ?? __('Not Assigned') }}</dd>
+                                 rule: scope the search to the block.
+                                 THE CLASS IS ON THE `<bdi>` ITSELF, not on the `<dd>`, because
+                                 `TicketAssignmentAndSlaTest` reads the value with
+                                 `~ss-ticket-assignment__assignee[^>]*>([^<]*)<~` and a nested
+                                 element would make that capture empty. --}}
+                            <dd class="ss-deflist__val"><bdi class="ss-ticket-assignment__assignee">{{ $assigneeName ?? __('Not Assigned') }}</bdi></dd>
 
                             @if(!empty($assignment) && !empty($assignment->response_due_at))
-                                <dt class="col-sm-4">{{ __('Respond By') }}</dt>
+                                <dt class="ss-deflist__key">{{ __('Respond By') }}</dt>
                                 {{-- Formatted through the application's own helper so the date reads
                                      the same here as everywhere else on the desk. --}}
-                                <dd class="col-sm-8">{{ \Illuminate\Support\Carbon::parse($assignment->response_due_at)->format('Y-m-d H:i') }}</dd>
+                                <dd class="ss-deflist__val">{{ \Illuminate\Support\Carbon::parse($assignment->response_due_at)->format('Y-m-d H:i') }}</dd>
                             @endif
 
                             @if(!empty($sla['first_response_at']))
-                                <dt class="col-sm-4">{{ __('First Reply') }}</dt>
-                                <dd class="col-sm-8">{{ $sla['first_response_at']->format('Y-m-d H:i') }}</dd>
+                                <dt class="ss-deflist__key">{{ __('First Reply') }}</dt>
+                                <dd class="ss-deflist__val">{{ $sla['first_response_at']->format('Y-m-d H:i') }}</dd>
                             @endif
                         </dl>
 
                         @if(!empty($canAssign) && $assignableUsers->isNotEmpty())
-                            <form method="post" action="{{ route('support_ticket.assign', $ticket->id) }}" class="row g-2 mt-3 align-items-end">
+                            <form method="post" action="{{ route('support_ticket.assign', $ticket->id) }}" class="row g-3 mt-3 align-items-end">
                                 @csrf
-                                <div class="form-group col-md-5">
-                                    {{-- THE DESIGN SYSTEM'S REQUIRED MARKER, which `RequiredFieldMarkerTest`
-                                         requires beside any control carrying the `required` attribute: a
-                                         browser's own untranslated refusal is the only other notice an
-                                         Arabic merchant would get. `aria-hidden` because the `required`
-                                         attribute is what announces the constraint to assistive
-                                         technology; the asterisk is for sighted readers. --}}
-                                    <label class="form-label" for="assigned_to">{{ __('Assigned To') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                                    <select name="assigned_to" id="assigned_to" class="form-control" required>
-                                        <option value="">{{ __('Select Staff Member') }}</option>
-                                        @foreach($assignableUsers as $ssCandidate)
-                                            <option value="{{ $ssCandidate->id }}" @if(!empty($assignment) && (int) $assignment->assigned_to === (int) $ssCandidate->id) selected @endif>{{ $ssCandidate->name }}</option>
-                                        @endforeach
-                                    </select>
+                                <div class="col-md-5">
+                                    <div class="ss-field">
+                                        {{-- THE DESIGN SYSTEM'S REQUIRED MARKER, which `RequiredFieldMarkerTest`
+                                             requires beside any control carrying the `required` attribute: a
+                                             browser's own untranslated refusal is the only other notice an
+                                             Arabic merchant would get. `aria-hidden` because the `required`
+                                             attribute is what announces the constraint to assistive
+                                             technology; the asterisk is for sighted readers.
+                                             `.ss-label-line` wraps BOTH, because `.ss-field` is a column
+                                             flex container and a bare sibling span would take a row of its
+                                             own -- the measurement in `store-syria-ds.css`'s own note. --}}
+                                        <span class="ss-label-line"><label class="ss-label" for="assigned_to">{{ __('Assigned To') }}</label><span class="ss-label__required" aria-hidden="true">*</span></span>
+                                        <select name="assigned_to" id="assigned_to" class="ss-input" required>
+                                            <option value="">{{ __('Select Staff Member') }}</option>
+                                            @foreach($assignableUsers as $ssCandidate)
+                                                <option value="{{ $ssCandidate->id }}" @if(!empty($assignment) && (int) $assignment->assigned_to === (int) $ssCandidate->id) selected @endif>{{ $ssCandidate->name }}</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
                                 </div>
-                                <div class="form-group col-md-4">
-                                    <label class="form-label" for="response_due_hours">{{ __('Respond Within') }}</label>
-                                    {{-- The SAME safe set the door validates against, so the control
-                                         cannot offer a window the handler refuses. --}}
-                                    <select name="response_due_hours" id="response_due_hours" class="form-control">
-                                        @foreach($dueWindows as $ssWindow)
-                                            <option value="{{ $ssWindow }}" @if((int) $ssWindow === (int) $defaultDueWindow) selected @endif>{{ __('Within :hours hours', ['hours' => $ssWindow]) }}</option>
-                                        @endforeach
-                                    </select>
+                                <div class="col-md-4">
+                                    <div class="ss-field">
+                                        <label class="ss-label" for="response_due_hours">{{ __('Respond Within') }}</label>
+                                        {{-- The SAME safe set the door validates against, so the control
+                                             cannot offer a window the handler refuses. --}}
+                                        <select name="response_due_hours" id="response_due_hours" class="ss-input">
+                                            @foreach($dueWindows as $ssWindow)
+                                                <option value="{{ $ssWindow }}" @if((int) $ssWindow === (int) $defaultDueWindow) selected @endif>{{ __('Within :hours hours', ['hours' => $ssWindow]) }}</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
                                 </div>
-                                <div class="col-md-3 text-end">
-                                    <button type="submit" class="btn btn-primary btn-badge">{{ __('Assign') }}</button>
+                                <div class="col-md-3">
+                                    <button type="submit" class="ss-btn ss-btn--primary">{{ __('Assign') }}</button>
                                 </div>
                             </form>
                         @endif
                     </div>
-                </div>
+                </section>
             @endif
 
             @foreach ($ticket->conversions as $conversion)
-                <div class="card">
-                    <div class="card-header">
-                        {{-- `SupportConversion::replyBy()` ends in `->first()`, so it returns NULL
-                             when the sender's row is gone -- and it is called once per reply, so a
-                             single orphaned reply made the whole conversation a 500 rather than
-                             hiding one name. Null-safe rather than re-shaped: turning it into a real
-                             relation is a wider change than this screen's repair, and it is recorded
-                             in the evidence document as the N+1 it also is. --}}
-                        <h6>{{ $conversion->replyBy()?->name ?? __('Unknown') }}
-                            <small>({{-- GUARDED LIKE THE TICKET'S OWN, which already was. `support_conversions.created_at`
-                             is nullable, so an imported or legacy reply made the whole conversation a 500 --
-                             the same shape as the two name reads above, one line apart from them. --}}
-                        {{ $conversion->created_at ? $conversion->created_at->diffForHumans() : '-' }})</small>
-                        </h6>
+                <article class="ss-scope ss-card mb-3">
+                    <div class="ss-card__header">
+                        <div class="ss-page-header__text">
+                            {{-- `SupportConversion::replyBy()` ends in `->first()`, so it returns NULL
+                                 when the sender's row is gone -- and it is called once per reply, so a
+                                 single orphaned reply made the whole conversation a 500 rather than
+                                 hiding one name. Null-safe rather than re-shaped: turning it into a real
+                                 relation is a wider change than this screen's repair, and it is recorded
+                                 in the evidence document as the N+1 it also is. --}}
+                            <h2 class="ss-card__title"><bdi>{{ $conversion->replyBy()?->name ?? __('Unknown') }}</bdi></h2>
+                            {{-- GUARDED LIKE THE TICKET'S OWN, which already was. `support_conversions.created_at`
+                                 is nullable, so an imported or legacy reply made the whole conversation a 500 --
+                                 the same shape as the two name reads above, one line apart from them. --}}
+                            <p class="ss-page-header__subtitle mb-0">{{ $conversion->created_at ? $conversion->created_at->diffForHumans() : '-' }}</p>
+                        </div>
                     </div>
-                    <div class="card-body">
+                    <div class="ss-card__body">
                         <div>{!! \App\Support\Html\RichText::clean($conversion->description) !!}</div>
                         @php $attachments = json_decode($conversion->attachments); @endphp
                         @if (!empty($attachments) && count($attachments))
-                            <div class="m-1">
-                                <h6>{{ __('Attachments') }} :</h6>
-                                <ul class="list-group list-group-flush">
+                            <div class="mt-4">
+                                <h3 class="ss-label">{{ __('Attachments') }}</h3>
+                                <ul class="list-unstyled mb-0 d-flex flex-column gap-1">
                                     @foreach ($attachments as $index => $attachment)
-                                    <li class="list-group-item px-0">
-                                        {{ $attachment }}<a download="" href="{{ get_file($attachment) }}" class="edit-icon py-1 ml-2" title="{{ __('Download') }}"><i class="ti ti-download ms-2"></i></a>
-                                    </li>
+                                        <li>
+                                            <a download="" href="{{ get_file($attachment) }}"><bdi>{{ $attachment }}</bdi><i class="ti ti-download ms-2" aria-hidden="true"></i></a>
+                                        </li>
                                     @endforeach
                                 </ul>
                             </div>
                         @endif
                     </div>
-                </div>
+                </article>
             @endforeach
         </div>
-        <div class="col-lg-12 col-md-12 col-sm-12 col-xs-12">
-            <div class="row">
-                <div class="col-lg-12 col-md-12 col-sm-12 col-xs-12">
-                    @if($ticket->status != 'Closed')
-                    <div class="card">
-                        <div class="card-header row">
-                            <div class="col-md-4">
-                                <h6>{{ __('Add Reply') }}</h6>
+
+        <div class="col-12">
+            @if($ticket->status != 'Closed')
+                <form method="post" action="{{ route('conversion.store', $ticket->id) }}"
+                    enctype="multipart/form-data">
+                    @csrf
+                    <section class="ss-scope ss-card">
+                        <div class="ss-card__header">
+                            <div class="ss-page-header__text">
+                                <h2 class="ss-card__title">{{ __('Add Reply') }}</h2>
                             </div>
                         </div>
-
-                        <form method="post" action="{{ route('conversion.store', $ticket->id) }}"
-                            enctype="multipart/form-data">
-                            @csrf
-                            <div class="card-body">
-                                <div class="form-group col-md-7">
-                                    {!! Form::label('description', __('Description'), ['class' => 'form-label']) !!}
-                                    {!! Form::textarea('reply_description', old('reply_description'), ['class' => 'form-control  summernote-simple-product', 'rows' => 1, 'id' => 'description']) !!}
-                                </div>
-                                <div class="form-group file-group mb-5 col-md-7">
-                                    <label class="require form-label">{{ __('Attachments') }}</label>
-                                    <label class="form-label"><small>({{ __('You can select multiple files') }})</small></label>
-                                    <div class="choose-file form-group">
-                                        <label for="file" class="form-label d-block">
-                                            <div>{{ __('Choose File Here') }}</div>
-
-                                            <input type="file" name="reply_attachments[]" id="file" class="form-control mb-2 {{ $errors->has('reply_attachments') ? ' is-invalid' : '' }}" multiple=""  data-filename="multiple_reply_file_selection" onchange="document.getElementById('blah').src = window.URL.createObjectURL(this.files[0])">
-                                            <img src="" id="blah" width="20%"/>
-                                            <div class="invalid-feedback">
-                                                {{ $errors->first('reply_attachments.*') }}
-                                            </div>
-                                        </label>
+                        <div class="ss-card__body">
+                            <div class="row g-3">
+                                <div class="col-md-7">
+                                    <div class="ss-field">
+                                        {!! Form::label('description', __('Description'), ['class' => 'ss-label']) !!}
+                                        {!! Form::textarea('reply_description', old('reply_description'), ['class' => 'ss-input summernote-simple-product', 'rows' => 1, 'id' => 'description']) !!}
                                     </div>
                                 </div>
-                                <p class="multiple_reply_file_selection"></p>
-                                <div class="text-end">
-                                    <button class="btn btn-primary btn-block mt-2 btn-submit btn-badge" type="submit">{{ __('Submit') }}</button>
+                                <div class="col-md-7">
+                                    {{-- ONE LABEL FOR ONE CONTROL. There were two: a
+                                         `<label class="require form-label">` with no `for` and no
+                                         control inside it, and a second `<label for="file">` that
+                                         WRAPPED the input. The hint is a `<span>` the control
+                                         points at with `aria-describedby` -- `x-ss.field-help`,
+                                         whose id `ContextualFieldHelpTest` requires the control to
+                                         reference -- which is what a hint is;
+                                         `require` was not a class this admin defines. --}}
+                                    <div class="ss-field file-group">
+                                        <label class="ss-label" for="file">{{ __('Attachments') }}</label>
+                                        <x-ss.field-help for="file">{{ __('You can select multiple files') }}</x-ss.field-help>
+                                        <input type="file" name="reply_attachments[]" id="file" class="ss-input {{ $errors->has('reply_attachments') ? ' is-invalid' : '' }}" multiple="" data-filename="multiple_reply_file_selection" aria-describedby="file-help" onchange="document.getElementById('blah').src = window.URL.createObjectURL(this.files[0])">
+                                        {{-- `alt=""` and `aria-hidden`: it is a preview of a file the
+                                             merchant has just chosen themselves, so it carries no
+                                             information a name could add, and an empty `src` was
+                                             otherwise announced as an unnamed image. --}}
+                                        <img src="" id="blah" width="20%" alt="" aria-hidden="true"/>
+                                        <div class="invalid-feedback">
+                                            {{ $errors->first('reply_attachments.*') }}
+                                        </div>
+                                        <p class="multiple_reply_file_selection mb-0"></p>
+                                    </div>
                                 </div>
                             </div>
-
-                        </form>
-                    </div>
-                    @endif
-                </div>
-            </div>
+                        </div>
+                        <div class="ss-card__footer ss-card__footer--end">
+                            <button class="ss-btn ss-btn--primary btn-submit" type="submit">{{ __('Submit') }}</button>
+                        </div>
+                    </section>
+                </form>
+            @endif
         </div>
     </div>
 @endsection
