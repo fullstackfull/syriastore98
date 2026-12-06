@@ -55,6 +55,18 @@
             'storefront' => __('Your storefront'),
             'staff' => __('Staff and permissions'),
             'plan' => __('Your plan'),
+            /* `subscription` is a different heading from `plan` on purpose: `plan` is the
+               catalogue a merchant could buy from, `subscription` is the one they are on. A
+               missing heading renders as the raw key `subscription` at a merchant rather than
+               failing, which is why the census that found this reads the view's source. A BLADE
+               COMMENT CANNOT BE USED HERE: this map is inside a `@php` block, so Blade's comment
+               delimiters are a syntax error in the compiled PHP and take the whole screen down --
+               measured, 7 red tests. AND THE DELIMITERS ARE NOT WRITTEN OUT IN THIS SENTENCE
+               EITHER: the census strips the opening delimiter to the next closing one with a
+               non-greedy pattern, so naming it here deleted the entry below from what the census
+               reads and the entry looked missing -- CLAUDE.md's comments-read-by-a-census trap,
+               arriving in the comment that was explaining it. */
+            'subscription' => __('Your subscription'),
             'account' => __('Your account'),
         ];
     @endphp

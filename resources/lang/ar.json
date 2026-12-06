@@ -6853,5 +6853,6 @@
     "Withdrawal requests": "طلبات السحب",
     "A withdrawal is approved inside the merchant's own store by someone holding that store's finance permissions. It is their decision, not yours.": "تُعتمد عمليّة السحب داخل متجر التاجر نفسه، بواسطة من يحمل صلاحيّات ماليّة في ذلك المتجر. فهو قراره لا قرارك.",
     ":count waiting for your decision": ":count ينتظر قرارك",
-    "Open the queue": "افتح القائمة"
+    "Open the queue": "افتح القائمة",
+    "Your subscription": "اشتراكك"
 }

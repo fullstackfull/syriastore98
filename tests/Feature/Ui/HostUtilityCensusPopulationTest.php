@@ -129,6 +129,7 @@ class HostUtilityCensusPopulationTest extends TestCase
         'platform.stores.show' => 'ADM-002 Store 360 for one store, parameterised (3d72820e6)',
         'platform.support_access.index' => "SUPPORT-004 (b) / SUPPORT-005 operator support-access request and approval queue -- the half both requirement rows name as missing and put on Phase 06",
         'platform.release_notes.index' => 'J46 the operator writes the merchant-readable release notes (2026-12-02); the same change left it out of the operator sidebar and out of the contrast harness, both named by their own censuses',
+        'platform.decisions.index' => 'J35 the operator decision queue (2026-12-06): everything awaiting an operator decision, drawn from six existing records, read-and-route with no writer of its own -- declared here, in the operator sidebar and in the contrast harness by the slice that added it rather than by three censuses afterwards',
     ];
 
     /**

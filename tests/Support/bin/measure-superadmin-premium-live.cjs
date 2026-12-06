@@ -237,6 +237,34 @@ const TIER_A = [
    * is the whole argument of the note above.
    */
   ['/platform/release-notes', 'resources/views/platform/release_notes.blade.php'],
+
+  /*
+   * `J35` -- THE OPERATOR DECISION QUEUE, DECLARED BY THE SLICE THAT ADDED IT (2026-12-06).
+   *
+   * `/platform/decisions` (`OperatorDecisionQueueController::index`) is a `PlatformOperatorOnly`
+   * page-rendering GET in the admin chrome: a summary block, one card per waiting source and a
+   * table of everything awaiting an operator decision. It meets this list's own derivation rule,
+   * so neither exemption is available -- `NOT_A_SURFACE` means there is nothing to look at and
+   * this is a table, `NOT_THE_ADMIN_CHROME` means it is drawn elsewhere and it
+   * `@extends('layouts.app')`.
+   *
+   * ADDED IN THE SAME COMMIT AS THE SCREEN, which is the point: eleven screens before it arrived
+   * undeclared across eight workstreams, and `OperatorContrastSurfaceCensusTest` named this one in
+   * the slice's own run rather than weeks later. It uses only design-system components already
+   * measured on other surfaces (`ss.page-header` via the layout's sections, `ss.card`,
+   * `ss.attention`, `ss.chip`, `ss.empty`, `.ss-table-wrap`, `.ss-deflist`) and introduces no new
+   * colour pair -- but that is an argument about its inputs, NOT a measurement of the rendered
+   * page. **THE CAPTURE HAS NOT BEEN TAKEN**: the four-combination (AR/EN x light/dark) run is the
+   * contrast workstream's and is unrun as of 2026-12-06. A declared surface with no capture is a
+   * known gap; an undeclared one is invisible.
+   *
+   * ITS GRID IS EMPTY ON A STOCK FIXTURE, which §15 of `PHASE-06-SUPER-ADMIN-UX.md` records as the
+   * way a defect hides identically to a missing list entry: with no pending approval, KYC record,
+   * plan request or module review, the screen renders its `ss.empty` state and the table that
+   * carries the colour is never drawn. Whoever takes the capture must seed one waiting item of at
+   * least one source first, or the run measures the empty state and reports it clean.
+   */
+  ['/platform/decisions', 'resources/views/superadmin/decisions.blade.php'],
 ];
 
 const TIER_B = [

@@ -344,10 +344,16 @@ class OperatorContrastSurfaceCensusTest extends TestCase
 
         /* 37 -> 38 on 2026-12-02: `/platform/release-notes` (`J46`), the eleventh operator screen
            to ship unmeasured, named by this census rather than found by accident. The entry in the
-           harness says the capture itself has not been taken. */
-        $this->assertSame(38, count($declared),
+           harness says the capture itself has not been taken.
+           38 -> 39 on 2026-12-06: `/platform/decisions` (`J35`, the operator decision queue) —
+           and this one was declared by the slice that ADDED the screen, in the same commit, rather
+           than by this census weeks later, which is the first time that has happened. Its harness
+           entry records two things a capture needs: no capture has been taken, and the grid is
+           EMPTY on a stock fixture, so a run that seeds no waiting item measures the empty state
+           and reports it clean. */
+        $this->assertSame(39, count($declared),
             'the parse of ' . self::HARNESS . " read " . count($declared) . ' surfaces where node '
-            . "reads 38 for its own `ALL`. Either the list grew (update this figure and say which\n"
+            . "reads 39 for its own `ALL`. Either the list grew (update this figure and say which\n"
             . "surface), or it is no longer three literal arrays and this census needs re-deriving\n"
             . 'rather than re-counting. Read: ' . implode(' ', $declared));
 
