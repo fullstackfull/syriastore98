@@ -54,13 +54,20 @@ use Symfony\Component\HttpFoundation\Response;
  * **48 times** in `PaymentService`. It is the generic storefront return. Do not gate it. If the
  * owner later wants belt-and-braces there, it is a separate decision with a refund story attached.
  *
- * AND FOUR MERCHANT-SIDE WRITERS ARE UNGATED PENDING AN OWNER RULING, not by omission:
- * `OrderController::store`, `DashboardController::createOrderViaApi`, `PosController::store` and
- * `OrderReplacement::cancelAndReplace` create orders with no shopper checking out. Whether that is
- * "new selling" is a commercial question —
- * `docs/development/phase-6/PHASE-06-SAAS-004-SELLING-POLICY-QUESTION.md` states it and
- * `LapsedSubscriptionSellingGuardTest::test_the_unresolved_selling_policy_question_is_stated()`
- * keeps it from being answered quietly in either direction.
+ * AND THE FOUR MERCHANT-SIDE WRITERS ARE NO LONGER AN OPEN QUESTION — DECIDED 2026-12-06. This
+ * paragraph read *"FOUR MERCHANT-SIDE WRITERS ARE UNGATED PENDING AN OWNER RULING"* for nine days.
+ * `OrderController::store`, `DashboardController::createOrderViaApi` and `PosController::store`
+ * create orders with no shopper checking out and ARE new selling: they carry
+ * `App\Http\Middleware\LapsedSubscriptionMerchantSellingGuard`, which is a SEPARATE middleware
+ * from this one because the principal and the message differ — this guard refuses a shopper at a
+ * storefront door and says the shop is not accepting orders; that one refuses the MERCHANT in
+ * their own panel and says the subscription ended and how to restore it.
+ * `OrderReplacement::cancelAndReplace` is deliberately still ungated: it replaces an order the
+ * merchant already sold, which `SAAS-004`'s own text protects («مع الحفاظ على الطلبات القائمة»).
+ * `docs/development/phase-6/PHASE-06-SAAS-004-SELLING-POLICY-QUESTION.md` §3a states the ruling
+ * and its reasons, and
+ * `LapsedSubscriptionSellingGuardTest::test_the_decided_merchant_side_selling_policy_is_enforced()`
+ * asserts it in both directions, so neither half can be undone quietly.
  *
  * THIS GUARD IS LIVE, AND THIS PARAGRAPH SAID IT WAS INERT UNTIL 2026-12-04. It read *"INERT UNTIL
  * THE OWNER SETS THE GRACE PERIOD. `config('saas.grace_period_days')` ships NULL ... attaching this

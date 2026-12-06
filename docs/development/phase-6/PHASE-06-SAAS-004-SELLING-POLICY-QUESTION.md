@@ -178,7 +178,7 @@ It is a commercial question, and each candidate answer harms someone:
 ## 4. What the ruling changed, and what it did not
 
 - Three doors now refuse past the grace period; the exchange path does not. §3a states which and why.
-- `LapsedSubscriptionSellingGuardTest::test_the_unresolved_selling_policy_question_is_stated()` is
+- `LapsedSubscriptionSellingGuardTest::test_the_decided_merchant_side_selling_policy_is_enforced()` is
   replaced by `::test_the_decided_merchant_side_selling_policy_is_enforced()`, which asserts the
   DECISION in both directions: each writer states its disposition in the decided vocabulary, the
   three new-sale doors carry the merchant guard, none of them carries the shopper-facing one, and
