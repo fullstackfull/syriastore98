@@ -331,7 +331,15 @@
                                         </div>
                                     </div>
                                 </div>
-                            </div>
+                            {{-- `P2.5-F-02`. A STRAY `</div>` STOOD HERE AND IT IS WHY TWO LIVE
+                                 CLOSERS WERE ONCE REMOVED FROM THE FOOT OF THIS SECTION. Measured
+                                 by a stack walk of this dead branch: it over-closed by exactly two,
+                                 here and before its `@endif`, which made the FILE's source count
+                                 balance at 66/66 while the RENDERED page was short two closers.
+                                 `P2.5-WAVE-17` read the file count, removed two closers that were
+                                 doing real work on the live path, and recorded that the change
+                                 "changed no pixel" -- true of the four other views it touched and
+                                 not of this one. The real over-closing was always in here. --}}
                             <div class="accordion accordion-flush">
                                 <div class="accordion-item card">
                                     <h2 class="accordion-header" id="COD">
@@ -403,7 +411,10 @@
                                     </div>
                                 </div>
                             </div>
-                        </div>
+                        {{-- `P2.5-F-02`. The dead branch's second stray `</div>` was here; see the
+                             note above. Removing both leaves this branch balanced at 20/20, the
+                             file at 66/66 and the rendered page at 0 -- all three at once, which
+                             no single-document census could have reported. --}}
                         @endif
 
                         {{-- `P2.5-F-02`. `col-sm-9` ALONE IS NOT THE COMPLEMENT OF THE PICKER

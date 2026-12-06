@@ -156,6 +156,35 @@ const VIEWPORT_WIDTH = Number(WIDTH) || 1440;
     const record = { label: LABEL, claimedState: claimed, base: BASE, route: ROUTE, viewportWidth: VIEWPORT_WIDTH, status, landed, premises, facts };
     fs.writeFileSync(path.join(OUT, `${LABEL}.json`), JSON.stringify(record, null, 2));
 
+    /* AND THE DIRECTORY'S OWN `measurements.json`, WRITTEN IN THE SAME RUN AS THE CAPTURES, which
+       is what `EvidenceDirectoriesRecordWhatTheyVouchForTest` requires and why: a directory holding
+       captures and no machine-readable record can only ATTEST its findings, and "0 findings"
+       attested rather than evidenced is the defect `P2.5-G-03` exists for. It is MERGED rather than
+       overwritten, because the test's sibling case catches the opposite failure -- a filtered
+       re-run overwriting earlier surfaces' entries, so the file on disk records a subset of what the
+       directory vouches for. Surfaces are keyed exactly as the census derives them, on the part of
+       the capture name before `__`. */
+    const ledgerPath = path.join(OUT, 'measurements.json');
+    const ledger = fs.existsSync(ledgerPath)
+        ? JSON.parse(fs.readFileSync(ledgerPath, 'utf8'))
+        : { tool: 'measure-menu-editor-grid.cjs', surfaces: {} };
+    const surface = LABEL.split('__')[0];
+    const leg = LABEL.includes('__') ? LABEL.split('__').slice(1).join('__') : 'default';
+    ledger.surfaces[surface] = ledger.surfaces[surface] || {};
+    ledger.surfaces[surface][`${leg}@${VIEWPORT_WIDTH}`] = {
+        measuredAt: new Date().toISOString(),
+        route: ROUTE, status, premises,
+        stylesheets: facts.adminStylesheets.map((h) => h.split('?')[0].split('/').slice(-2).join('/')),
+        htmlLang: facts.htmlLang, dir: facts.bodyDir,
+        debugBarPresent: facts.debugBarPresent,
+        mainRowChildren: facts.mainRowChildren ? facts.mainRowChildren.length : null,
+        nestedCatViews: facts.nestedCatViews,
+        documentOverflowsViewport: facts.documentOverflowsViewport,
+        catViews: facts.catViews.map((c) => ({ cls: c.cls, box: c.box, childCount: c.childCount })),
+        pickerColumn: facts.pickerColumn,
+    };
+    fs.writeFileSync(ledgerPath, JSON.stringify(ledger, null, 2) + '\n');
+
     console.log(`${LABEL}: w=${VIEWPORT_WIDTH} http=${status} premises=${premises.length ? premises.join('; ') : 'ok'}`);
     console.log(`  stylesheets=${facts.adminStylesheets.join(',')} htmlDir=${facts.htmlDir || '(unset)'} bodyDir=${facts.bodyDir}`);
     console.log(`  #main-row children=${facts.mainRowChildren ? facts.mainRowChildren.length : 'n/a'} nestedCatViews=${facts.nestedCatViews} overflow=${facts.documentOverflowsViewport}`);

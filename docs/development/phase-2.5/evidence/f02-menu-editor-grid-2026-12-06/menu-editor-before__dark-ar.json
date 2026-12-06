@@ -18,8 +18,8 @@
     "adminStylesheets": [
       "http://127.0.0.1:8217/assets/css/plugins/style.css",
       "http://127.0.0.1:8217/assets/css/rtl-style-dark.css",
-      "http://127.0.0.1:8217/css/rtl-custom.css?v=1796556313",
-      "http://127.0.0.1:8217/css/rtl-loader.css?v=1796556313"
+      "http://127.0.0.1:8217/css/rtl-custom.css?v=1796557676",
+      "http://127.0.0.1:8217/css/rtl-loader.css?v=1796557676"
     ],
     "debugBarPresent": false,
     "h1": "القوائم",

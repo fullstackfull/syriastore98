@@ -88,3 +88,41 @@ nobody here is entitled to make.
   declared survivor). Three are new: re-orphaning the column, removing the two closers, and
   reverting the content column to `col-sm-9` — the last being precisely the "balanced and still
   wrong" case the superseded comment warned about.
+
+## Addendum, same day — the required gate caught a third thing, and it rewrites the history
+
+`BladeDivBalanceTest` ("no merchant view closes a `<div>` it did not open") went **RED** on this
+repair: the view's SOURCE now emitted two more `</div>` than `<div>`. Its docblock names the reason
+in one line — *"FIVE WERE REMOVED: coupon/index, faq/create, blog/create, blog-category/index (one
+each) and **menu/edit (two)**"*. `P2.5-WAVE-17` removed exactly the two closers this repair put
+back.
+
+**Measured instead of argued, by a stack walk of each conditional region:** the big dead
+`@if ($menu == '')` branch over-closes by **exactly two** — 20 opens against 22 closes, one stray
+closer in its copied picker markup and one before its `@endif`. The live path was short two. **The
+file count balanced at 66/66 because the two errors cancelled**, and `WAVE-17` read that file count,
+removed two closers that were doing real work, and recorded that the change *"changed no pixel"* —
+true of the four other views it touched, and **not true of this one**, where it left `col-xl-12` and
+the section's own `row` open so the LAYOUT's closers were consumed closing them.
+
+So the correction is not "add two closers": it is **remove the two strays from the dead branch and
+keep the two live ones**. That leaves the dead branch balanced at 20/20, the file at 66/66 and the
+rendered page at 0 — all three at once, which is the state no single-document census could have
+reported, and the reason both censuses now agree instead of trading places.
+
+**This is the clearest instance on this branch of a census measuring a different document than the
+reader gets.** `BladeDivBalanceTest` was GREEN on the broken page and RED on the fixed one, and
+acting on it is what broke the page in the first place. Neither census is wrong; each answers its own
+question, and only the two together locate the defect. Both are kept, and the dead branch's internal
+balance is now what reconciles them.
+
+`EvidenceDirectoriesRecordWhatTheyVouchForTest` also refused this directory, for holding captures
+and **no machine-readable record at all** — findings that *"can only be attested"*, which is the
+`P2.5-G-03` defect. The harness now writes `measurements.json` **in the same run as the captures**,
+merging rather than overwriting, since that test's sibling case catches a filtered re-run recording a
+subset of what a directory vouches for. Both capture sets were re-shot on the final source so the
+record and the pictures come from one tree.
+
+Required gates after the correction: `tests/Unit/Governance`, `tests/Unit/Security`,
+`tests/Unit/Ci`, `tests/Unit/Ui`, `tests/Feature/Tenancy` — **3,789 passed, 1 skipped, 0 failed**
+(75,458 assertions). Mutation roster: **15, ALL AS DECLARED.**
