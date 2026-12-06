@@ -7194,12 +7194,18 @@ public function DeleteReview($id)
             // only tenant control on the read.
             $post['stripe_secret'] = \App\Support\SecretSetting::resolve(
                 $request->stripe_secret,
-                // `settings` has NO unique key on (name, store_id) (P1-SEC-27): these writers APPEND
-                // a row on every save, and the readers (GetStripePayment's `pluck`) see the NEWEST,
-                // i.e. the highest id. Read the current value the SAME way -- an unordered read could
-                // return a stale earlier row, and an empty save would then resurrect it as the new
-                // newest, silently rotating the live key backwards.
-                Setting::where('store_id', $store->id)->where('name', 'stripe_secret')
+                // Read the CURRENT secret off the TABLE, not through the `Setting` model.
+                // Two reasons, both of which have to hold or an empty save rotates the live key
+                // backwards:
+                //   (1) `settings` has NO unique key on (name, store_id) (P1-SEC-27), so these
+                //       writers APPEND a row on every save and the readers see the NEWEST -- hence
+                //       `orderByDesc('id')`.
+                //   (2) `Setting` is `Cachable`, and this handler persists with a RAW `DB::insert`
+                //       (below) that fires no model event and never flushes that cache. A model
+                //       read here would serve a stale value and resurrect it as the new newest.
+                //       `StoreSettingsAccess::storedRows()` reads this same table with `DB::table`
+                //       for exactly this reason; match it.
+                \DB::table('settings')->where('store_id', $store->id)->where('name', 'stripe_secret')
                     ->orderByDesc('id')->value('value'),
             );
 
@@ -7258,7 +7264,14 @@ public function DeleteReview($id)
             // so a typed client does not null-deref; the writer (StripePayment) keeps the stored
             // value when this masked field posts empty, so the two halves move together.
             $stripedata['stripe_secret'] = \App\Support\SecretSetting::display();
-            $stripedata['stripe_secret_set'] = \App\Support\SecretSetting::isSet($settings['stripe_secret'] ?? null);
+            // Derive the "is a secret stored" flag off the TABLE (newest row), not the `Setting`
+            // model `pluck` above: the model is `Cachable` and the raw-insert writers never flush
+            // it, so a model read can report a stale boolean. Same precedent as the writer and
+            // StoreSettingsAccess::storedRows(). Still only existence -- never the value.
+            $stripedata['stripe_secret_set'] = \App\Support\SecretSetting::isSet(
+                \DB::table('settings')->where('store_id', $store->id)->where('name', 'stripe_secret')
+                    ->orderByDesc('id')->value('value'),
+            );
             $stripedata['stripe_unfo'] = !empty($settings['stripe_unfo']) ? $settings['stripe_unfo'] : '';
             $stripedata['stripe_image'] = !empty($settings['stripe_image']) ? $settings['stripe_image'] : '';
 

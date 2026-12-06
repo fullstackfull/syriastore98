@@ -226,6 +226,21 @@ try {
     is_same(200, $r2->getStatusCode(), 'scenario 2: the save was admitted (200)');
     is_same(TYPED_SECRET, $storedSecret(), 'scenario 2: a typed secret replaced the stored one');
 
+    // ------- Scenario 2b: ENABLED, empty box AGAIN right after a rotation -> keep the ROTATED
+    // value, not a stale earlier one. THIS IS THE CACHE VECTOR (review Finding 1): the preserve
+    // read must come off the table, because the raw-insert writers never flush the Cachable
+    // `Setting` model. With a model read, scenario 2's own preserve-read cached the pre-rotation
+    // secret under that query key, and this empty save would resolve('', <stale STORED>) and
+    // resurrect the OLD key as the new newest. These drives share one process, so the array cache
+    // persists across them exactly as `CACHE_STORE=database` persists across requests in prod.
+    $r2b = $drive('/api/admin/stripe-payment', 'POST', $base + [
+        'is_stripe_enabled' => 'on', 'publishable_key' => STORED_PUB,
+        'stripe_secret' => '', 'stripe_unfo' => 'Pay by card or wallet',
+    ]);
+    is_same(200, $r2b->getStatusCode(), 'scenario 2b: the save was admitted (200)');
+    is_same(TYPED_SECRET, $storedSecret(),
+        'scenario 2b: an empty save right after a rotation KEPT the rotated secret, not a stale earlier one (cache vector)');
+
     // ------- Scenario 3: gateway switched OFF -> explicit clear -------
     $r3 = $drive('/api/admin/stripe-payment', 'POST', $base + [
         'is_stripe_enabled' => 'off', 'publishable_key' => STORED_PUB,
