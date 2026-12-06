@@ -509,4 +509,136 @@ final class CustomReportSurfaceTest extends SecurityTestCase
             'the custom report screen has no contextual help surface'
         );
     }
+
+    /*
+     * ---------------------------------------------------------------------------------------------
+     * `ANA-002`(e) ON THIS SCREEN — save a filtered view, then reuse it
+     * ---------------------------------------------------------------------------------------------
+     */
+
+    /**
+     * THE SAVED-PERIOD JOURNEY, END TO END AND THROUGH THE REAL DOORS.
+     *
+     * A custom report deliberately does NOT remember a period — it runs over whichever window the
+     * filter is set to, so the same report answers "this week" and "last year" without being
+     * defined twice. That makes the WINDOW the thing worth saving, and `SavedView` already is
+     * that: this screen offers the same rows `/analytics` does, under the same screen key, because
+     * a saved period is a window rather than a window belonging to one screen.
+     *
+     * WHAT THIS DRIVES, and why each half is here. The save goes through
+     * `SavedViewController::store()` — not a fixture row — so the `filters[...]` shape the form
+     * posts is asserted against the vocabulary that really sanitises it; a flat `ss_period` would
+     * sanitise to `[]` and the controller would refuse. The reuse goes through `?ss_view=`, so
+     * `chosenPeriod()`'s resolution is exercised rather than assumed. And the link is asserted to
+     * CARRY THE REPORT: applying a saved period that dropped the report would read as the screen
+     * throwing the merchant's work away.
+     */
+    public function test_a_merchant_saves_the_period_and_reuses_it_without_losing_the_report(): void
+    {
+        [$merchant, $store] = $this->makeTenant();
+
+        $this->actingAs($merchant->fresh())->post(self::SCREEN, $this->body())
+            ->assertSessionHas('success', __('Report saved.'));
+
+        // Saved through the real door, with the period that is on screen.
+        $this->actingAs($merchant->fresh())->post(route('saved-views.store'), [
+            'screen' => \App\Http\Controllers\MerchantAnalyticsController::SCREEN,
+            'name' => 'Launch window',
+            'filters' => [
+                'ss_period' => \App\Support\Analytics\AnalyticsPeriod::CUSTOM,
+                'ss_from' => '2026-03-01',
+                'ss_to' => '2026-03-31',
+            ],
+        ]);
+
+        $saved = \App\Models\SavedView::withoutGlobalScopes()->where('name', 'Launch window')->first();
+
+        $this->assertNotNull($saved,
+            'the form\'s own `filters[...]` shape was refused by the controller that receives it');
+        $this->assertSame(
+            ['ss_period' => 'custom', 'ss_from' => '2026-03-01', 'ss_to' => '2026-03-31'],
+            $saved->appliedFilters(),
+            'the saved window did not survive the screen\'s vocabulary, so reusing it would widen '
+            . 'or empty the period silently'
+        );
+
+        $html = $this->actingAs($merchant->fresh())
+            ->get(self::SCREEN . '?report=' . urlencode('Weekly sales'))
+            ->assertStatus(200)
+            ->getContent();
+
+        $this->assertStringContainsString(__('Saved periods'), $html);
+
+        /*
+         * THE FORM'S OWN FIELD NAMES, READ OFF THE RENDERED PAGE. Posting the right shape from a
+         * test proves the controller accepts it; it does not prove the SCREEN sends it. A mutation
+         * that changed `filters[ss_period]` to a flat `ss_period` survived until this assertion
+         * existed -- and that defect is invisible, because `SavedViewController::store()` would
+         * sanitise the flat key to `[]` and refuse with "select at least one filter" on a screen
+         * where a period is always selected.
+         */
+        foreach (['filters[ss_period]', 'filters[ss_from]', 'filters[ss_to]'] as $field) {
+            $this->assertStringContainsString('name="' . $field . '"', $html,
+                'the save form does not post the period under the key the vocabulary reads: ' . $field);
+        }
+        // `e()` because Blade escapes the `&` between the two query parameters; asserting the raw
+        // URL would fail against correct markup.
+        $this->assertStringContainsString(
+            e(route('analytics.reports', ['ss_view' => $saved->id, 'report' => 'Weekly sales'])),
+            $html,
+            'the saved-period link drops the report, so applying a window would lose the report '
+            . 'the merchant is reading'
+        );
+
+        // And reusing it really applies the window, on this screen.
+        $applied = $this->actingAs($merchant->fresh())
+            ->get(self::SCREEN . '?ss_view=' . $saved->id . '&report=' . urlencode('Weekly sales'))
+            ->assertStatus(200)
+            ->getContent();
+
+        $this->assertStringContainsString('2026-03-01', $applied);
+        $this->assertStringContainsString('2026-03-31', $applied);
+        $this->assertStringContainsString('Weekly sales', $applied);
+    }
+
+    /**
+     * ANOTHER EMPLOYEE'S SAVED PERIOD IS NOT REUSABLE HERE, which is not a tidiness point:
+     * `SavedView` is in no `config/tenancy.php` `scoped_models` allowlist, so NO global scope adds
+     * a predicate for anybody and a bare `find($id)` on `ss_view` would read another employee's —
+     * or another store's — saved filters. The screen resolves through `forCurrentPrincipal()`, so
+     * a foreign id falls back to the default period instead of applying.
+     */
+    public function test_another_employees_saved_period_cannot_be_applied_on_this_screen(): void
+    {
+        [$other, $otherStore] = $this->makeTenant();
+
+        $this->actingAs($other->fresh())->post(route('saved-views.store'), [
+            'screen' => \App\Http\Controllers\MerchantAnalyticsController::SCREEN,
+            'name' => 'Theirs',
+            'filters' => [
+                'ss_period' => \App\Support\Analytics\AnalyticsPeriod::CUSTOM,
+                'ss_from' => '2019-01-01',
+                'ss_to' => '2019-01-31',
+            ],
+        ]);
+
+        $foreign = \App\Models\SavedView::withoutGlobalScopes()->where('name', 'Theirs')->first();
+
+        $this->assertNotNull($foreign, 'the premise: the other employee really saved a period');
+
+        [$merchant, $store] = $this->makeTenant();
+
+        $this->actingAs($merchant->fresh())->post(self::SCREEN, $this->body());
+
+        $html = $this->actingAs($merchant->fresh())
+            ->get(self::SCREEN . '?ss_view=' . $foreign->id . '&report=' . urlencode('Weekly sales'))
+            ->assertStatus(200)
+            ->getContent();
+
+        $this->assertStringNotContainsString('2019-01-01', $html,
+            'one employee applied another\'s saved period, so `ss_view` is resolved by id rather '
+            . 'than through the ownership predicate'
+        );
+        $this->assertStringNotContainsString('Theirs', $html);
+    }
 }

@@ -86,6 +86,57 @@
                     </p>
                 </div>
             </form>
+
+            {{-- `ANA-002`(e) — REUSE A WINDOW YOU ALREADY NAMED, AND NAME A NEW ONE.
+
+                 These are the SAME rows `/analytics` lists, under the same screen key: a saved
+                 period is a window, not a window belonging to one screen, and both screens share
+                 `AnalyticsPeriod` and the `Manage Reports` door. The controller's note records why
+                 a second key was rejected.
+
+                 THE LINK CARRIES THE REPORT. Applying a saved period must not drop the report the
+                 merchant is reading -- that would read as the screen having thrown their work
+                 away, which is the same defect the schedule form's return target had. --}}
+            @if (! empty($savedPeriods) && count($savedPeriods) > 0)
+                <div class="mt-3">
+                    <h2 class="h6 mb-2">{{ __('Saved periods') }}</h2>
+                    <ul class="list-unstyled d-flex flex-wrap gap-2 mb-0">
+                        @foreach ($savedPeriods as $saved)
+                            <li>
+                                <a class="ss-btn ss-btn--secondary ss-btn--sm"
+                                   href="{{ route('analytics.reports', ['ss_view' => $saved->id] + ($selected === null ? [] : ['report' => $selected->name()])) }}">{{ $saved->name }}</a>
+                            </li>
+                        @endforeach
+                    </ul>
+                </div>
+            @endif
+
+            {{-- SAVING IS A WRITE, so it is a POST with a token, and it posts the period that is
+                 CURRENTLY ON SCREEN rather than whatever is in the select -- the two differ after
+                 a clamp, and saving the un-clamped request would store a period the merchant has
+                 never actually seen.
+
+                 `filters[...]`, NOT flat keys: `SavedViewController::store()` reads
+                 `$request->input('filters')` and runs it through the screen's vocabulary, so flat
+                 `ss_period` would sanitise to `[]` and the controller would refuse with "select at
+                 least one filter" on a screen where one is always selected. --}}
+            <form method="POST" action="{{ route('saved-views.store') }}" class="row g-2 align-items-end mt-2">
+                @csrf
+                <input type="hidden" name="screen" value="{{ \App\Http\Controllers\MerchantAnalyticsController::SCREEN }}">
+                <input type="hidden" name="filters[ss_period]" value="{{ $periodKey }}">
+                <input type="hidden" name="filters[ss_from]" value="{{ $periodFrom }}">
+                <input type="hidden" name="filters[ss_to]" value="{{ $periodTo }}">
+
+                <div class="col-sm-6">
+                    <label class="ss-field__label" for="saved_period_name">{{ __('Save this period as') }}</label>
+                    <input class="form-control" type="text" id="saved_period_name" name="name" maxlength="60"
+                           placeholder="{{ __('e.g. Ramadan campaign') }}">
+                </div>
+
+                <div class="col-sm-3">
+                    <button type="submit" class="ss-btn ss-btn--secondary w-100">{{ __('Save') }}</button>
+                </div>
+            </form>
         </div>
     </div>
 </div>

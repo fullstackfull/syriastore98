@@ -826,6 +826,24 @@ class MerchantAnalyticsController extends Controller
             'maxReports' => \App\Services\Reports\CustomReportDefinitions::MAX_REPORTS,
             'maxMeasures' => \App\Support\Reports\CustomReportDefinition::MAX_MEASURES,
             'periodOptions' => \App\Support\Analytics\AnalyticsPeriod::options(),
+            /*
+             * `ANA-002`(e) / `ANA-003`(b) — THE SAME SAVED PERIODS AS `/analytics`, UNDER THE SAME
+             * SCREEN KEY, AND THAT IS A DECISION RATHER THAN A SHORTCUT.
+             *
+             * A saved period is a window ("Ramadan campaign", "the 2026 launch"), not a window
+             * bound to one screen: the two screens share `AnalyticsPeriod` exactly, share the
+             * `Manage Reports` door exactly, and `chosenPeriod()` already resolves `ss_view`
+             * against `self::SCREEN` on BOTH of them, so the rows were usable here by URL before
+             * this slice offered them. Minting a second screen key would have split one merchant's
+             * windows into two lists that cannot see each other, and would have needed matching
+             * entries in `ReportSavedPeriod::SCREENS`, `SavedViewPolicy::SCREEN_PERMISSION` and
+             * `TableFilterMemory::VOCABULARY` -- three shared maps -- to express nothing new.
+             *
+             * `forCurrentPrincipal()` and never `find()`: `SavedView` is in no `scoped_models`
+             * allowlist, so no global scope adds a predicate for anybody and a bare lookup by id
+             * would read another employee's saved filters.
+             */
+            'savedPeriods' => \App\Models\SavedView::forCurrentPrincipal(self::SCREEN)->get(),
             'periodKey' => $period->key(),
             'periodFrom' => $period->from()->toDateString(),
             'periodTo' => $period->to()->toDateString(),
