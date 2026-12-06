@@ -25,8 +25,8 @@ Measured 2026-12-05 against the register's own confirmed sections.
 | disposition | count | what it means |
 |---|---|---|
 | **undisposed** | **0** | named nowhere but the findings register — no test, no matrix row, no gap row |
-| driven by a test | 46 | at least one file under `tests/` names the id |
-| written disposition | 45 | named in the traceability matrix |
+| driven by a test | 47 | at least one file under `tests/` names the id |
+| written disposition | 44 | named in the traceability matrix |
 | registered | 3 | named in the gap register |
 | **total confirmed** | **94** | the register's confirmed sections |
 
@@ -79,7 +79,7 @@ None. Every confirmed finding is named by a test, the traceability matrix or the
 | `P4-F061` | pricing-discounts | test | 1 file: `tests/Feature/Commerce/CouponListShowsItsStatusTest.php` |
 | `P4-F064` | pricing-discounts | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F065` | pricing-discounts | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
-| `P4-F069` | pricing-discounts | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
+| `P4-F069` | pricing-discounts | test | 1 file: `tests/Feature/Commerce/PricingModulePremiseTest.php` |
 | `P4-F074` | tax-shipping | test | 3 files: `tests/Feature/Commerce/TaxBandPriorityOrderingTest.php`, `tests/Support/Security/bin/run-mysql-verifications.sh`, `tests/Support/Security/bin/verify-tax-band-priority-ordering-on-mysql.php` |
 | `P4-F075` | tax-shipping | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F076` | tax-shipping | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |

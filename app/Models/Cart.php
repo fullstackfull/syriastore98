@@ -931,15 +931,31 @@ class Cart extends Model
          * arithmetic is the shared helper's.
          */
         $ssEligiblePairs = [];
+        $ssUnitTriples = [];
 
         foreach ($coupon_lines as $ssLine) {
             $ssEligiblePairs[] = [$ssLine['product_id'] ?? null, $ssLine['final_price'] ?? 0];
+            $ssUnitTriples[] = [
+                $ssLine['product_id'] ?? null,
+                $ssLine['qty'] ?? 0,
+                $ssLine['category_id'] ?? null,
+            ];
         }
 
         $allocator = \App\Services\Commerce\CouponBasketAllocator::forBasket(
             $coupon,
             (float) $cart_final_price,
-            \App\Support\Commerce\FlashSaleExemption::eligibleSubtotal($coupon, $ssEligiblePairs)
+            \App\Support\Commerce\FlashSaleExemption::eligibleSubtotal($coupon, $ssEligiblePairs),
+            /*
+             * `P4-F153`: `coupon_limit_x_item` was enforced by the preview and IGNORED here, where
+             * the money is -- this file held ZERO occurrences of the column before this line. The
+             * units are counted by the shared predicate over the lines the coupon may discount, so
+             * an unrelated product in the basket cannot move the merchant's limit.
+             */
+            \App\Support\Commerce\FixedProductDiscountScope::qualifyingUnits(
+                $coupon,
+                $ssUnitTriples
+            )
         );
 
         /*

@@ -186,4 +186,124 @@ class FixedProductDiscountScope
     {
         return max(0.0, (float) $lineTotal - (float) ($coupon->discount_amount ?? 0));
     }
+
+    /**
+     * HOW MANY UNITS IN THIS BASKET THE COUPON MAY ACTUALLY DISCOUNT.
+     *
+     * The denominator `coupon_limit_x_item` has to be measured against, and the whole reason this
+     * method exists rather than a `array_sum($quty)` at each call site: **the shipped clause summed
+     * the quantity of the WHOLE BASKET, qualifying or not**, so adding an unrelated product to the
+     * cart shrank the merchant's own per-item allowance. Measured 2026-12-06 on a `fixed product
+     * discount` of 10.00 naming one line, `coupon_limit_x_item = 1`:
+     *
+     *     two qty-1 lines, one named          preview 5.00
+     *     the SAME, plus a third unrelated    preview 3.33   <- the shopper's other purchase
+     *     the named line at qty 2             preview 3.33   <- indistinguishable from the above
+     *
+     * The second and third rows are the same figure from different causes, which is the proof that
+     * the old divisor was not asking about the coupon at all. Counted here over the lines the
+     * coupon may discount -- `appliesTo()` and not excluded by `FlashSaleExemption` -- so the two
+     * causes separate and basket composition cannot move the limit.
+     *
+     * @param  mixed  $coupon  the resolved Coupon
+     * @param  array<int, array{0: mixed, 1: mixed, 2: mixed}>  $lines  `[productId, qty, categoryId]`
+     * @param  array<int, string>|null  $excludedIds  the flash-sale set, when the caller holds it
+     */
+    public static function qualifyingUnits($coupon, array $lines, ?array $excludedIds = null): int
+    {
+        if (empty($coupon)) {
+            return 0;
+        }
+
+        $units = 0;
+
+        foreach ($lines as $line) {
+            $productId = $line[0] ?? null;
+
+            if (! self::appliesTo($coupon, $productId, $line[2] ?? null)) {
+                continue;
+            }
+
+            if (FlashSaleExemption::excludesLine($coupon, $productId, $excludedIds)) {
+                continue;
+            }
+
+            $units += max(0, (int) ($line[1] ?? 0));
+        }
+
+        return $units;
+    }
+
+    /**
+     * WHAT FRACTION OF ITS DISCOUNT A COUPON KEEPS UNDER `coupon_limit_x_item`. ONE EXPRESSION,
+     * ASKED BY THE PREVIEW AND BY THE CHARGE.
+     *
+     * **THE DEFECT THIS CLOSES: the merchant's limit was enforced where the shopper was SHOWN a
+     * figure and ignored where they were CHARGED.** `coupon_limit_x_item` is configurable --
+     * `coupon/create.blade.php` and `edit.blade.php` carry the control, labelled *"Limit usage to X
+     * items"* in both catalogues, and `CouponController` writes it on store and on update -- and
+     * `apply_coupon()` honoured it while `Cart`, `CouponBasketAllocator` and `PaymentService`
+     * contained **ZERO** occurrences of the column. Measured on the fixture above with the limit
+     * set to 1: **preview 5.00, charge 10.00**, so a merchant who limited their coupon to one item
+     * paid for two. That is the same direction as `P4-F151` -- the merchant pays a discount their
+     * own coupon excluded -- and it is the second limb in this family found to be inert exactly
+     * where the money is.
+     *
+     * THE UNIT OF THE LIMIT IS READ FROM THE PRODUCT, NOT CHOSEN: the column is
+     * `coupon_limit_x_item`, the label says *items*, and the only shipped implementation summed
+     * `$item->qty`. So the limit counts UNITS. **There is a fork here that this fixture cannot
+     * settle and that is escalated rather than guessed** -- see the note in
+     * `PHASE-04-FINDINGS-REGISTER.md` under `P4-F153`: the owner's amount ruling made the discount
+     * **per LINE**, so on a qualifying line of qty 2 with a limit of 1 the units reading gives 5.00
+     * and a lines reading gives 10.00, and the two cannot both be right.
+     *
+     * ONLY `fixed product discount` IS AFFECTED, deliberately. A `flat` coupon is one amount per
+     * basket and a `percentage` is a proportion of it; neither has a per-item quantity for a
+     * per-item limit to bind on, and the shipped clause sat in the fixed-product arm alone. Scaling
+     * those two here would re-price every such coupon on an unruled reading of a field that means
+     * nothing to them.
+     *
+     * @param  mixed  $coupon  the resolved Coupon
+     * @param  int  $qualifyingUnits  from `qualifyingUnits()`
+     */
+    public static function itemLimitFactor($coupon, int $qualifyingUnits): float
+    {
+        if (empty($coupon) || ($coupon->coupon_type ?? null) !== 'fixed product discount') {
+            return 1.0;
+        }
+
+        $limit = $coupon->coupon_limit_x_item;
+
+        if ($limit === null || $limit === '' || (int) $limit <= 0) {
+            return 1.0;
+        }
+
+        /*
+         * `$qualifyingUnits <= 0` RETURNS 1.0 RATHER THAN DIVIDING. The shipped clause computed
+         * `$discount_amounts / $sum` with no guard at all, so a basket summing to zero quantity
+         * would have divided by zero. Nothing here measured that basket -- the arm may be
+         * unreachable with an empty cart -- so this is stated as a guard and not as a closed
+         * defect. Returning 1.0 leaves the uncapped figure, which is what every basket got before
+         * this method existed.
+         */
+        if ($qualifyingUnits <= 0) {
+            return 1.0;
+        }
+
+        /*
+         * ONE DECISION POINT, AND THE FIRST VERSION HAD TWO THAT COVERED FOR EACH OTHER.
+         *
+         * It read `if ($qualifyingUnits <= (int) $limit) { return 1.0; }` and then divided. That
+         * comparison and this clamp are the same rule written twice, and the measurement proved
+         * it: mutating the comparison from `<=` to `<` reddened **nothing**, because at units
+         * equal to the limit the division returns 1.0 anyway. A guard whose mutation cannot fail
+         * is not a guard, and a pair of them is not twice as safe -- it is one assertable decision
+         * and one decoration. The comparison is gone and the clamp is asserted:
+         * `::test_a_limit_larger_than_the_basket_cannot_inflate_the_discount` drives one
+         * qualifying unit against a limit of two, where the unclamped ratio is 2.0 and would turn
+         * the merchant's LIMIT into a DOUBLING -- 20.00 off a 10.00 coupon. Replacing `min` with
+         * `max`, or dropping the clamp, reddens that case.
+         */
+        return min(1.0, (int) $limit / $qualifyingUnits);
+    }
 }
