@@ -8139,3 +8139,100 @@ td.dataTables-empty:has(.ss-empty) {
 .ss-announcement__body {
     white-space: pre-line;
 }
+
+/* ==============================================================================================
+   ICON BADGE — `P2.5-C-01` (D-41), the decorative tinted tiles on the order screens
+   ==============================================================================================
+
+   `/order/view` and `/order/refund_details` each open two sections with a tinted square holding a
+   glyph: an address pin and a payment card. Four hard-coded colours between them, no token in
+   sight, and the pair had drifted into two different implementations of one design:
+
+       order/view            a tinted <div> WRAPS the svg -- `#E8F8FF` and
+                             `rgba(255, 174, 189, 0.41)` -- and the <circle> inside is a SECOND
+                             tint of the same colour
+       order/refund_details  no tile at all; the <circle> IS the tint -- `#E8F8FF` and
+                             `#FFAEBD` at `fill-opacity="0.31"`
+
+   AND ONE OF THOSE SPELLINGS NEVER PAINTED. `order/view`'s danger circle reads
+   `fill="rgba(255, 174, 189, 0.41) !important"` -- `!important` is a CSS declaration keyword and
+   is NOT part of the `<color>` grammar an SVG PRESENTATION ATTRIBUTE accepts, so the whole value
+   is invalid, the attribute is dropped and the circle is painted with the initial `fill: black`...
+   except that the parent `<svg fill="none">` cascades, so it paints nothing at all. Its sibling
+   on `refund_details` spells the same colour validly and DOES paint. Two screens, one design, one
+   of them broken for however long it has been there, and no test anywhere looks at an SVG: the
+   project's contrast instrument is a text-node compositing walk, which cannot see a glyph. That
+   is the second defect of this class this lane has found, after the header glyphs at 1.42:1.
+
+   WHY A TOKEN RATHER THAN A CORRECTED HEX. `#E8F8FF` is a pale cyan and `#FFAEBD` a pink; both are
+   fixed light-mode values, so in DARK mode they stayed pale and the screen showed two light tiles
+   on a `#262b33` surface. Self-backgrounded, so nothing failed a contrast check -- the glyph was
+   dark on its own light tile -- which is exactly why this survived a dark-mode sweep. The
+   semantic pairs already exist, with values declared in BOTH dark scopes (`[data-ss-theme=dark]`
+   and the `prefers-color-scheme` block for `auto`), so the tile follows the scheme for free.
+
+   THE GLYPH TAKES `currentColor` THROUGH CSS, NOT THROUGH THE ATTRIBUTE, for the reason slice
+   `P02-B4` measured in the app bar: a CSS declaration beats a presentation attribute, so a path
+   carrying `fill="#D80027"` in its markup is still repainted by a rule of any specificity. The
+   markup is changed as well -- an attribute saying `#D80027` while the pixel is
+   `var(--ss-danger-fg)` is a lie left for the next reader -- but the CSS is what makes it true.
+   ============================================================================================== */
+.ss-iconbadge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: var(--ss-radius-sm);
+}
+
+/* 2.25rem = the 36px the two `<svg>`s declared as attributes before this component existed. The
+   attributes are removed (a fixed `width` on the element would beat nothing here, but it would
+   pin the glyph while the tile is in `rem`), and the number is carried over deliberately: the
+   decorative `<circle>` that used to fill the 36px box is gone, so the glyph inside it -- which
+   occupies rather less than the box -- keeps its previous apparent size only if the box does.
+   A 1.5rem svg was the first draft and renders the address pin at about ten pixels. */
+.ss-iconbadge svg {
+    width: 2.25rem;
+    height: 2.25rem;
+}
+
+/* Every paintable child, because these glyphs mix `path`, `circle` and `rect` and a list that
+   names only `path` leaves one of them on its hard-coded hex -- the `polyline` the host's own
+   rescue rule forgot, in the app bar, one slice ago.
+
+   `fill` has to be set on the ELEMENTS and not inherited: both `<svg>`s carry `fill="none"` on
+   the root, `fill` is an inherited CSS property, and a presentation attribute is a declaration of
+   zero specificity -- so a child that declares no fill of its own inherits `none` and paints
+   nothing. That is the mechanism that made the broken `!important` circle invisible rather than
+   black. */
+.ss-iconbadge svg path,
+.ss-iconbadge svg circle,
+.ss-iconbadge svg rect,
+.ss-iconbadge svg polyline,
+.ss-iconbadge svg polygon,
+.ss-iconbadge svg line {
+    fill: currentColor;
+}
+
+/* STROKE IS NARROWED TO THE ELEMENTS THAT ASK FOR ONE, and the narrowing is a correction rather
+   than tidiness. The first draft set `stroke: currentColor` beside the fill on the whole list.
+   The payment-card glyph declares `stroke` on every path (at `stroke-width="0.04"`, so it barely
+   shows), but the address pin declares NONE and is a pure fill -- giving it a stroke at the
+   initial `stroke-width: 1` thickens a 36px glyph by a visible amount, in a direction no test in
+   this repository can see. `[stroke]` repaints a stroke exactly where the markup already has one,
+   and a CSS declaration beats the presentation attribute, so the hard-coded value loses. */
+.ss-iconbadge svg [stroke] {
+    stroke: currentColor;
+}
+
+.ss-iconbadge--info {
+    background: var(--ss-info-bg);
+    color: var(--ss-info-fg);
+}
+
+.ss-iconbadge--danger {
+    background: var(--ss-danger-bg);
+    color: var(--ss-danger-fg);
+}

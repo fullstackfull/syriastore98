@@ -279,8 +279,31 @@ class RequiredFieldMarkerTest extends TestCase
            this file records that happening (see the notes above). They now carry the marker AND
            `aria-required="true"`, because the marker is `aria-hidden` and the constraint has to be
            announced as well as drawn. */
-        $this->assertSame(190, $withMarker + count($without), sprintf(
-            'The detector now finds %d required merchant fields; it measured 190 after '
+        /* 190 -> 182 ON 2026-12-06 [`GAP-523`, lane K]: MINUS EIGHT, AND A DROP IS THE DIRECTION
+           THE MESSAGE BELOW CALLS VACUITY -- so it is accounted for field by field rather than
+           just lowered.
+
+           `resources/views/order/create.blade.php` and `order/edit.blade.php` were DELETED. They
+           were stale copies of the coupon form (they posted to `coupon.store` / `coupon.update`)
+           rendered by nothing; the decision is recorded in
+           `Tests\Unit\Ui\MerchantChoiceInstructionResidualTest::DEAD_VIEWS`, which asserts both
+           that nothing renders those view NAMES and that the files stay absent.
+
+           The eight are FOUR PER FILE, the same four in each, and every one of them is a COUPON
+           field sitting in the `order/` directory -- `name`, `discount`, `limit` and
+           `coupon_expiry_date`, each with `<span class="ss-label__required" aria-hidden="true">*`.
+           That is the whole of the drop: 4 + 4 = 8, and no surviving view lost a marker.
+
+           AND THE EIGHT ARE AN ARGUMENT FOR THE DELETION RATHER THAN A COST OF IT. Those markers
+           were added by an earlier sweep of this very census -- effort spent making a screen
+           announce its constraints correctly on a screen that no route can reach. A census over
+           the view tree cannot tell the difference between a surface and a file, which is why
+           `MerchantChoiceInstructionResidualTest`'s reachability limb exists; this entry is what
+           it looks like from the other end. */
+        $this->assertSame(182, $withMarker + count($without), sprintf(
+            'The detector now finds %d required merchant fields; it measured 182 after '
+            . '`GAP-523` DELETED two unreachable coupon-form copies in `order/` (minus eight: '
+            . '`name`, `discount`, `limit` and `coupon_expiry_date` in each) on top of '
             . '`SUPPORT-001` added one (the assignee picker on the ticket reply screen, '
             . 'support/edit.blade.php -- the ticket\'s owner, beside its SLA deadline) on top of '
             . '`PRD-005` adding one (the complementary-product picker on '

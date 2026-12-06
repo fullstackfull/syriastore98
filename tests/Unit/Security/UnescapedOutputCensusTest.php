@@ -35,8 +35,8 @@ use Tests\TestCase;
  * Every figure in it has moved; the measured ones are in the sentence below, and the integer
  * assertions in `test_the_totals_this_file_states_are_the_measured_ones` are the oracle for each.
  *
- * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,411 Blade
- * files of which 503 hold a raw print at all. That is the same order as the two earlier partial
+ * **1,993 of the 2,370 raw-print sites are safe by shape. 377 are named here**, out of 1,409 Blade
+ * files of which 501 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
  * dropped"*. This one differs from both in being executable, in covering all three rendered view
@@ -1206,15 +1206,50 @@ final class UnescapedOutputCensusTest extends TestCase
            and the inventory below needs no entry. The composer's two forms are written as plain
            `<form method="POST">` rather than `Form::open()`, which is why the `Form::`/`Html::`
            figure is unchanged where the complementary-products screen beside it moved it. */
-        $this->assertSame(1411, count(Census::bladeFiles($this->root())),
+        /* 1,411 -> 1,409 ON 2026-12-06 [`GAP-523`, lane K]: TWO views DELETED, the first time
+           this figure has moved DOWNWARD -- and FOUR of the six figures moved with it, which is
+           the opposite of what I first wrote here.
+
+           `resources/views/order/create.blade.php` and `order/edit.blade.php` were stale copies of
+           the coupon form -- they posted to `coupon.store` / `coupon.update` -- rendered by
+           nothing; the decision and its grounds are in
+           `Tests\Unit\Ui\MerchantChoiceInstructionResidualTest::DEAD_VIEWS`, which now asserts
+           they stay absent.
+
+                bladeFiles      1,411 -> 1,409
+                scannableFiles    503 ->   501
+                sites           2,380 -> 2,370
+                unsafe            377 ->   377   UNCHANGED
+                safe by shape   2,003 -> 1,993
+                Form::/Html::   1,907 -> 1,897
+
+           THE TEN SITES ARE ACCOUNTED FOR INDIVIDUALLY, which is what makes `unsafe` standing
+           still a fact rather than a hope: five per file, identical in both, every one of them a
+           `Form::`/`Html::` call -- `{!! Form::label !!}` twice, `{!! Form::select !!}`,
+           `{!! Form::checkbox !!}` and `{!! Form::close !!}`. All safe by shape, so no
+           `self::INVENTORY` row is lost and the equality below holds for the right reason. The
+           `Form::`/`Html::` figure falling by exactly ten says the same thing a second way.
+
+           AND THE FIRST DRAFT OF THIS NOTE CLAIMED *"NO OTHER FIGURE MOVED"*, ON THE EVIDENCE OF
+           A RUN THAT HAD STOPPED AT THE FIRST FAILING ASSERTION. `assertSame` is fatal to its
+           case: once `bladeFiles` failed, the five assertions below it never executed, and their
+           literals standing unchallenged looked exactly like five figures that had not moved.
+           They had. The ratchet caught it on the next run, one figure at a time, which is the slow
+           way -- the figures above were then taken in ONE pass by a throwaway probe calling
+           `Census::sites()`, `unsafeByShape()`, `bladeFiles()` and `scannableFiles()` with this
+           test's own reader, the method three entries above this one records as the right one.
+           `CLAUDE.md` §3's symmetric trap is a REMOVAL reddening three line-keyed censuses because
+           a removal reads as a tidy-up; this is the sibling trap, where the removal IS recognised
+           as a census edit and its size is read off the wrong instrument. */
+        $this->assertSame(1409, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
-        $this->assertSame(503, count(Census::scannableFiles($this->root())),
+        $this->assertSame(501, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
-        $this->assertSame(2380, count($sites),
+        $this->assertSame(2370, count($sites),
             'the number of raw-print sites changed. Update the docblock figure and read the new ones');
         $this->assertSame(377, count($unsafe),
             'the number of sites needing a disposition changed. Update the docblock figure');
-        $this->assertSame(2003, count($sites) - count($unsafe), 'safe-by-shape vs named');
+        $this->assertSame(1993, count($sites) - count($unsafe), 'safe-by-shape vs named');
 
         /*
          * And the one safe shape whose figure is quoted: `Form::`/`Html::`. It carries four fifths
@@ -1230,7 +1265,7 @@ final class UnescapedOutputCensusTest extends TestCase
             }
         }
 
-        $this->assertSame(1907, $byForm, 'the Form::/Html:: figure quoted in the docblock has drifted');
+        $this->assertSame(1897, $byForm, 'the Form::/Html:: figure quoted in the docblock has drifted');
         $this->assertSame(count($unsafe), count(self::INVENTORY), 'inventory size vs measured size');
 
         /*

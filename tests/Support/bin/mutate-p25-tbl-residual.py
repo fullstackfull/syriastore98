@@ -71,11 +71,21 @@ MUTATIONS = [
         test_file=TEST,
         filter='test_every_merchant_table_is_in_one_of_the_two_systems_or_declared',
     ),
+    # RETARGETED 2026-12-06 (`P05-17`, lane K). This pointed at `resources/views/order/show.blade.php`
+    # and its anchor `<table class="table datatable">`. That view is no longer a declared exception
+    # and no longer holds a table at all: it is a `<dl class="ss-deflist">` now, which is the
+    # remediation the exception entry itself had prescribed. The anchor was dead, so `--check` would
+    # have reported a survivor on a green test -- the mutation moves to another entry that is still
+    # in the list and still renders one -- and the FIRST retarget, at `country/index.blade.php`,
+    # SURVIVED: that file holds three tables, so turning one into a `<div>` left two and the
+    # "renders no table any more" assertion was still satisfied. The replacement holds exactly one.
+    # A mutation aimed at a file rather than at the only instance in it is a mutation that proves
+    # nothing, which is the same error in miniature as a whole-file assertion.
     Mutation(
         name='4. a declared exception stops rendering a table and the list goes on excusing it',
-        path='resources/views/order/show.blade.php',
-        old='<table class="table datatable">',
-        new='<div class="table datatable">',
+        path='resources/views/country/filter.blade.php',
+        old='<table class="table mb-0  dataTable">',
+        new='<div class="table mb-0  dataTable">',
         test_file=TEST,
         filter='test_the_exception_list_does_not_rot',
     ),

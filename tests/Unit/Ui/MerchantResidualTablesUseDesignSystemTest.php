@@ -296,12 +296,31 @@ class MerchantResidualTablesUseDesignSystemTest extends TestCase
         'resources/views/roles/create.blade.php',
         'resources/views/roles/edit.blade.php',
 
-        // Operator-only surfaces inside merchant directories, so Phase 06 and not this slice.
-        // `order/show` is the bank-transfer approval modal behind PlatformOperatorOnly (and is a
-        // key/value table with no thead, so `.ss-deflist` is its shape, not `.ss-table`);
-        // `module/review` is gated `can:manage-platform-addons`.
-        'resources/views/order/show.blade.php',
-        'resources/views/module/review.blade.php',
+        /*
+          * TWO ENTRIES LEFT THIS LIST ON 2026-12-06 (`P05-17`, lane K) BY BEING FIXED, and the
+          * entry's own prose is what said how. It read: *"`order/show` is the bank-transfer
+          * approval modal behind PlatformOperatorOnly (and is a key/value table with no thead, so
+          * `.ss-deflist` is its shape, not `.ss-table`); `module/review` is gated
+          * `can:manage-platform-addons`"* -- i.e. an exception that already carried its own
+          * remediation, which is the opposite of a rubber stamp and the reason it was cheap to
+          * close.
+          *
+          *   `order/show` holds NO TABLE at all now. It is a `<dl class="ss-deflist">`, exactly as
+          *   the note above prescribed: a key/value table with no `<thead>` is a description list
+          *   wearing table markup, and `.ss-deflist` collapses to one column below the breakpoint
+          *   with no JavaScript -- which matters because the view is fetched into a MODAL after
+          *   page load, where `observeStackedTables()` has already run and `--stack` would strip
+          *   the table semantics without relabelling anything.
+          *
+          *   `module/review` is on `ss-table ss-table--stack`. It is a COLUMN table on a full page
+          *   (`@extends('layouts.app')`), so the stacking treatment is simply correct, and
+          *   "operator-only, therefore Phase 06" never justified a 1,200px sideways scroll for an
+          *   operator reading six columns on a phone.
+          *
+          * Both also carried `class="table datatable"`, LOWER-CASE `t`, which NO selector in
+          * `public/` matches -- so they were on neither table system while reading as though they
+          * were on the datatable one. Those were the only two occurrences in the tree.
+          */
         'resources/views/country/index.blade.php',
 
         // Fragments included by a screen that is itself wrapped, so the ancestor is in the host.

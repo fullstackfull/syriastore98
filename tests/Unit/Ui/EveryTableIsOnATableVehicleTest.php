@@ -100,9 +100,19 @@ class EveryTableIsOnATableVehicleTest extends TestCase
         'resources/views/front_end/sections/order_view.blade.php' => 'storefront (Phase 03); the theme stylesheet renders it, not the admin design system',
         'resources/views/front_end/sections/reward_list.blade.php' => 'storefront (Phase 03); the theme stylesheet renders it, not the admin design system',
 
-        // AJAX FRAGMENTS returned into an existing page. They carry no layout, no `<head>` and no
-        // stylesheet link of their own, and they are operator reference data rather than a
-        // dashboard figure.
+        // AJAX FRAGMENTS returned into an existing page -- AND THE REASON FIRST WRITTEN HERE WAS
+        // FALSE, which `order/show` below is how I found out. It said these "carry no layout, no
+        // `<head>` and no stylesheet link of their own", so the classes would be inert. They are
+        // injected into an admin page that HAS the design system stylesheet, so `.ss-table` would
+        // in fact apply. The real reason is the JAVASCRIPT half: `observeStackedTables()` runs once
+        // from `init()` on `DOMContentLoaded`, queries `.ss-table--stack` at that moment and
+        // observes only the subtrees of the tables it then finds. There is no document-level
+        // observer, so a table injected afterwards is never labelled and never gets its `role`
+        // attributes -- and `--stack` on an injected table is WORSE than leaving it alone, because
+        // `display: block` destroys the implicit table semantics with nothing to restore them.
+        // `.ss-table` alone (typography, no JS) WOULD be safe on these three; they stay exempt
+        // because they are operator reference data rather than a dashboard figure, which is the
+        // half of the original reason that survives.
         'resources/views/country/filter.blade.php' => 'AJAX fragment returned into an existing page',
         'resources/views/country/tab.blade.php' => 'AJAX fragment returned into an existing page',
         'resources/views/state/filter.blade.php' => 'AJAX fragment returned into an existing page',
@@ -112,15 +122,42 @@ class EveryTableIsOnATableVehicleTest extends TestCase
         'resources/views/pos/create.blade.php' => 'live POS cart; fixed two-pane touch layout',
         'resources/views/pos/index.blade.php' => 'live POS cart; same reason',
 
-        // OPERATOR ADD-ON REVIEW, behind `can:manage-platform-addons`. Not a dashboard; carried
-        // over from `P2.5-TBL-RESIDUAL`'s own declared exceptions for the same reason.
-        'resources/views/module/review.blade.php' => 'operator add-on review screen, not a dashboard',
+        /*
+         * TWO ENTRIES LEFT THIS LIST ON 2026-12-06, AND ONE OF THEM WAS MY OWN FALSE EXEMPTION.
+         *
+         * `resources/views/order/show.blade.php` was exempted here as *"dead view: no route
+         * renders it (GAP-523)"*. BOTH HALVES WERE WRONG. It is rendered --
+         * `BankTransferController::show()` returns `view('order.show', ...)` behind the
+         * `plan.order.show` route, and `plans/action.blade.php` fetches it into a modal -- and
+         * `GAP-523` is about `order/create` and `order/edit`, so the citation was for a different
+         * pair of views. Two errors in one line, in a census whose whole value is that an
+         * exemption carries a reason somebody can check. Nothing in the suite would have caught
+         * it: an exemption only has to name a file that still holds a table, which this one did.
+         * It holds NO TABLE AT ALL now, so it needs neither an exemption nor a vehicle. The
+         * fix went further than `.ss-table` because `.ss-table` could not have fixed it: the view
+         * is fetched into a MODAL after page load, and `observeStackedTables()` runs once on
+         * `DOMContentLoaded` and observes only the tables present then -- so `--stack` on an
+         * injected table strips the implicit semantics and relabels nothing, and `.ss-table`
+         * alone is typography on a two-column grid that still does not reflow at 390px. It is a
+         * `<dl class="ss-deflist">` now, which is what the content is and what
+         * `MerchantResidualTablesUseDesignSystemTest`'s exception entry had already prescribed.
+         *
+         * `resources/views/module/review.blade.php` left as a plain FIX: a COLUMN table on a full
+         * page, so `--stack` is simply correct, and "not a dashboard" never justified a 1,200px
+         * sideways scroll for an operator reading six columns on a phone.
+         *
+         * WHAT CHECKING THEM TURNED UP, and it is the same defect on both: each carried
+         * `class="table datatable"`, LOWER-CASE `t`. `public/js/custom.js` selects `.dataTable`,
+         * and no selector anywhere in `public/` matches `.datatable` -- verified, both
+         * directions -- so those two tables were on neither vehicle while reading, to anyone
+         * skimming, as though they were on the datatable one. Those were the only two occurrences
+         * in the tree. In both cases the token is REMOVED rather than case-corrected, because
+         * correcting the case would hand simple-datatables a table it should not rebuild.
+         */
 
-        // DEAD VIEWS. No route renders either; `GAP-523` records the first and
-        // `P2.5-TBL-RESIDUAL` the second. Styling a view nobody can reach is waste, and the
-        // disposition of `order/show` is tracked on that gap rather than decided here.
-        'resources/views/order/show.blade.php' => 'dead view: no route renders it (GAP-523)',
-        'resources/views/product/sku_combinations_edit.blade.php' => 'dead view: no route renders it',
+        // DEAD VIEW. No route renders it; `P2.5-TBL-RESIDUAL` recorded it. Styling a view nobody
+        // can reach is waste.
+        'resources/views/product/sku_combinations_edit.blade.php' => 'dead view: no route renders it, recorded by `P2.5-TBL-RESIDUAL`',
     ];
 
     private static function root(): string

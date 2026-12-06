@@ -226,9 +226,23 @@ nobody re-reads. Logical properties — `margin-inline-start`, Bootstrap 5's `ms
 | view | hit | count | reason |
 |---|---|---|---|
 | `resources/views/analytics/index.blade.php` | `dir="ltr"` | 1 | **correct bidi, not a defect.** The scheduled-export clock time (`H:i`) must not reorder inside an Arabic sentence. An isolated LTR run for a time is the right markup, and removing it would be the bug |
-| `resources/views/dashboard.blade.php` | `text-right` | 1 | **a finding, not an exemption with a reason.** Bootstrap 4's `text-right` does NOT flip; the column header it sits on stays right-aligned in Arabic. The file is Phase 02's merchant dashboard and went through Phase 2.5 owner visual acceptance, so it is recorded here and left to its owner rather than changed inside a Phase 05 gate task. The fix is one word: `text-end` |
 
 <!-- /GATE-TABLE -->
+
+**ONE ROW LEFT THIS TABLE ON 2026-12-06 BECAUSE THE FINDING WAS FIXED, AND THE GATE HAD BEEN RED
+FOR IT.** The row read: *"`resources/views/dashboard.blade.php` | `text-right` | 1 | a finding, not
+an exemption with a reason. … The fix is one word: `text-end`"*. The heading no longer carries it
+at all — it is `class="sort ss-dt-num"`, a logical numeric treatment, which is better than the
+`text-end` the row prescribed. The only `text-right` left in that view is inside a Blade comment
+explaining the change, and this gate strips comments before it counts, so it correctly saw none.
+
+The row's own paragraph above says a declared hit the view no longer carries **fails**, *"because a
+stale exception is a claim nobody re-reads"* — and that is exactly what happened: whichever slice
+fixed the heading did not delete the row, so `test_no_registered_surface_pins_a_side_except_where_
+the_register_says_why` was red in the required Unit suite, naming the remedy in its own failure
+message. Found 2026-12-06 by lane K running `tests/Unit/Governance` for an unrelated slice, which is
+the third time `CLAUDE.md` §3's register-decay hazard has been found by a lane that did not cause
+it. The deletion is the whole fix; no view changed.
 
 ---
 

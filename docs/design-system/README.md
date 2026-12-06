@@ -351,3 +351,86 @@ paragraph colour and its runtime toggle, and a before/after comparison against t
 2. Add the new foreground/background pair to the contrast checker and re-run it.
 3. Use logical properties only. If you type `left` or `right`, stop.
 4. Render it in the gallery in all four combinations (LTR/RTL × light/dark) before committing.
+
+---
+
+## `.ss-iconbadge` — a decorative tinted tile for a section glyph (`P2.5-C-01`, 2026-12-06)
+
+```html
+<div class="ss-iconbadge ss-iconbadge--info" aria-hidden="true">
+    <svg viewBox="0 0 36 36" fill="none">…</svg>
+</div>
+<h5 class="mb-0">{{ __('Shipping Information') }}</h5>
+```
+
+A 2.75rem square, `border-radius: var(--ss-radius-sm)`, holding a 2.25rem inline `<svg>`. Two
+variants, `--info` and `--danger`, which take their tint from `--ss-*-bg` and their ink from
+`--ss-*-fg`; both pairs have values in `:root`, `[data-ss-theme="dark"]` and the
+`prefers-color-scheme: dark` block, so the tile follows the scheme with nothing per-screen.
+
+**Three rules, each of which exists because its absence shipped.**
+
+1. **`aria-hidden="true"` on the tile.** The glyph is decorative; the section name is in the
+   heading beside it. Without it a screen reader announces an unnamed graphic.
+2. **The ink comes from CSS, not from the markup's paint attribute.** A CSS declaration beats an
+   SVG presentation attribute at any specificity, so the component sets `fill: currentColor` on
+   every paintable child (`path`, `circle`, `rect`, `polyline`, `polygon`, `line`) and `stroke:
+   currentColor` only on `[stroke]`. The narrowing is deliberate: a filled glyph that declares no
+   stroke gains one at the initial `stroke-width: 1` and visibly thickens. Change the attribute in
+   the markup as well, so it does not name a colour it no longer paints — but the CSS is what makes
+   it true.
+3. **`fill` must be set on the elements, not inherited.** An `<svg fill="none">` root sets an
+   inherited CSS property at zero specificity, so a child that declares no fill of its own inherits
+   `none` and paints nothing.
+
+**NEVER PUT `!important` IN A PRESENTATION ATTRIBUTE.** `/order/view` carried
+`fill="rgba(255, 174, 189, 0.41) !important"` on a `<circle>`. `!important` is a CSS *declaration*
+keyword and is not part of the `<color>` grammar an attribute accepts, so the whole value is
+invalid, the attribute is dropped, and — by rule 3 — the element paints nothing at all rather than
+falling back to black. One tag away, in the `style` ATTRIBUTE of the wrapping `<div>`, the same two
+words are valid and that tile did paint, so a reader "fixing" the obvious one would have changed
+the one that worked. Nothing in the suite could see it: this project's contrast instrument is a
+text-node compositing walk, and a glyph has no text node.
+`OrderScreenIconBadgeTest::test_no_view_voids_an_svg_presentation_attribute_with_important` is now a
+default-deny census over every Blade file in `resources/views`, in all six SVG paint attributes.
+
+Measured ink-on-tile, computed from the declared tokens by that test rather than quoted:
+
+| | light | dark |
+|---|---|---|
+| `--info` | `#3f3a8f` on `#f0eefb` — **8.28:1** | `#b6b1ef` on `#1d1b3d` — **8.25:1** |
+| `--danger` | `#8c1d17` on `#fdeeee` — **8.09:1** | `#f3a9a4` on `#2c1413` — **9.06:1** |
+
+WCAG 1.4.11 does **not** apply to these glyphs — they are `aria-hidden` and carry no information —
+so the figures are a design floor rather than a success criterion. They are computed anyway because
+a tile whose ink does not follow the scheme is a visible defect whether or not a criterion names it,
+and because a number nobody computes is how a hard-coded `#E8F8FF` survived a dark-mode sweep: the
+tile is its own background, so the glyph on it never failed a check while the pale square sat on a
+`#262b33` surface. The tile against the page surface is deliberately 1.15:1 to 1.21:1 — it is a
+tint, not a boundary.
+
+**Not measured in a browser.** Both screens were checked by source census and by arithmetic over the
+stylesheet. No capture was taken and no human has looked at them; visual acceptance is outstanding.
+
+### Choosing between the two table systems, and the third option
+
+`docs/design-system/README.md` already records `.ss-dt-card-body table.dataTable` versus
+`.ss-table` / `.ss-table--stack`, and the COLUMN-vs-LABEL/VALUE rule for which takes `--stack`.
+Two further facts, both measured on 2026-12-06:
+
+- **`.ss-table--stack` needs the table to be in the document at `DOMContentLoaded`.**
+  `observeStackedTables()` runs once from `init()`, queries `.ss-table--stack` at that moment and
+  observes only the subtrees of the tables it finds; there is no document-level observer. So a
+  table injected later — an AJAX fragment loaded into a modal — is never labelled and never gets
+  its `role` attributes, and `--stack` on one is **worse** than leaving it alone, because
+  `display: block` destroys the implicit table semantics with nothing to restore them.
+- **A label/value table in a narrow container wants `<dl class="ss-deflist">`, not a table class.**
+  `.ss-deflist` is a two-column grid that collapses to one column below the breakpoint in pure CSS,
+  so it reflows where a two-column table cannot, and `<dt>`/`<dd>` give the pairing that a `<th>`
+  without `scope` did not. `/order/show` (the operator's bank-transfer approval modal) was
+  converted on exactly these two grounds.
+
+And a token that matches **no** selector is not a vehicle: `class="table datatable"` with a
+lower-case `t` appeared on two views and nothing in `public/` matches `.datatable` — `custom.js`
+selects `.dataTable`. Remove such a token rather than correcting its case, or simple-datatables
+rebuilds a label/value table as a sortable column grid.
