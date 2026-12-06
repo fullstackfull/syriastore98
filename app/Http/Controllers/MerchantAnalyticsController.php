@@ -295,6 +295,52 @@ class MerchantAnalyticsController extends Controller
             return redirect()->route('analytics.index')->with('error', __('Permission denied.'));
         }
 
+        /*
+         * `ANA-003`(b) — A SCHEDULE MAY NOW NAME A CUSTOM REPORT, AND THE RESOLUTION IS THE WHOLE
+         * OF THE SAFETY ARGUMENT.
+         *
+         * `custom_report` is OPTIONAL and its absence is the fixed analytics export — which is what
+         * every schedule created before this meant and still means, so nothing about those rows
+         * changes. When it IS present it is resolved through `CustomReportDefinitions::find()`,
+         * i.e. against THIS store's own stored document, so a name belonging to another store's
+         * report resolves to nothing and is refused rather than scheduled. A lookup by the posted
+         * name alone would be the caller-supplied-identifier shape CLAUDE.md names as the most
+         * productive defect class in this codebase.
+         *
+         * THE RETURN TARGET FOLLOWS THE SCREEN THE MERCHANT IS ON. A merchant scheduling a custom
+         * report from `/analytics/reports` must land back on it with that report still selected;
+         * sending them to `/analytics` would read as the form having lost their work.
+         */
+        $customReport = \App\Support\Reports\CustomReportDefinition::cleanName($request->input('custom_report'));
+
+        /*
+         * THE PERIOD IS RESOLVED BEFORE THE RETURN TARGET IS BUILT, AND FROM `chosenPeriod()`
+         * RATHER THAN FROM `periodAsAsked()`. The latter reads `query()` only -- correct for the GET
+         * screens that build their own links with it, and wrong here, because this form posts the
+         * three period fields in the BODY. Measured: the merchant was sent back to an unfiltered
+         * screen, so the window they had chosen looked lost the moment they scheduled it.
+         *
+         * Taking it from the RESOLVED period rather than from the raw input also means the screen
+         * they land on shows the window that was actually STORED -- clamps included. Echoing the
+         * request would send them to a window the row does not hold.
+         */
+        [$period] = $this->chosenPeriod($request);
+
+        $back = $customReport === ''
+            ? route('analytics.index')
+            : route('analytics.reports', [
+                \App\Support\Analytics\AnalyticsPeriod::KEY_PERIOD => $period->key(),
+                \App\Support\Analytics\AnalyticsPeriod::KEY_FROM => $period->from()->toDateString(),
+                \App\Support\Analytics\AnalyticsPeriod::KEY_TO => $period->to()->toDateString(),
+                'report' => $customReport,
+            ]);
+
+        if ($customReport !== ''
+            && app(\App\Services\Reports\CustomReportDefinitions::class)->find($storeId, $customReport) === null) {
+            return redirect()->route('analytics.reports')
+                ->with('error', __('This report is not saved yet, so it cannot be scheduled. Save it first.'));
+        }
+
         $validator = \Validator::make($request->all(), [
             // 60 is the column width. A name is a label, not a note.
             'name' => 'required|string|max:60',
@@ -304,21 +350,21 @@ class MerchantAnalyticsController extends Controller
         ]);
 
         if ($validator->fails()) {
-            return redirect()->route('analytics.index')
+            return redirect()->to($back)
                 ->with('error', $validator->getMessageBag()->first());
         }
 
         $recipient = trim((string) $user->email);
 
         if ($recipient === '') {
-            return redirect()->route('analytics.index')
+            return redirect()->to($back)
                 ->with('error', __('Your account has no e-mail address, so a report cannot be sent to you.'));
         }
 
-        // The flag is discarded here on purpose: `analytics_report_schedules.period_key` is NOT
-        // NULL, so the row cannot record "nothing was chosen" and the runner must decide for
-        // itself what a stored period means for money (P5-R15).
-        [$period] = $this->chosenPeriod($request);
+        // The period was resolved above, where the return target needed it. The flag
+        // `chosenPeriod()` also returns is discarded on purpose: `period_key` is NOT NULL, so the
+        // row cannot record "nothing was chosen" and the runner must decide for itself what a
+        // stored period means for money (P5-R15).
         $name = trim((string) $request->input('name'));
 
         $existing = \App\Models\AnalyticsReportSchedule::forCurrentPrincipal()
@@ -328,6 +374,14 @@ class MerchantAnalyticsController extends Controller
         $schedule = $existing ?? new \App\Models\AnalyticsReportSchedule();
 
         $schedule->name = $name;
+        /*
+         * WRITTEN AS `null` AND NOT AS `''` WHEN THERE IS NO CUSTOM REPORT. The runner branches on
+         * a non-empty string, so either would work today — and the COLUMN's meaning is "null is the
+         * fixed export", which is what every pre-existing row holds. Writing an empty string would
+         * put a second spelling of the same state in the table, and the next reader to compare
+         * `=== null` would be wrong about half the rows.
+         */
+        $schedule->custom_report_name = $customReport === '' ? null : $customReport;
         $schedule->period_key = $period->key();
         $schedule->period_from = $period->from()->toDateString();
         $schedule->period_to = $period->to()->toDateString();
@@ -357,7 +411,7 @@ class MerchantAnalyticsController extends Controller
 
         $schedule->save();
 
-        return redirect()->route('analytics.index')->with(
+        return redirect()->to($back)->with(
             'success',
             $existing === null ? __('Scheduled report created.') : __('Scheduled report updated.')
         );
@@ -609,7 +663,7 @@ class MerchantAnalyticsController extends Controller
         $schedule->is_active = $active;
         $schedule->save();
 
-        return redirect()->route('analytics.index')->with(
+        return redirect()->to($this->scheduleScreen($schedule))->with(
             'success',
             $active ? __('Scheduled report resumed.') : __('Scheduled report paused.')
         );
@@ -640,9 +694,30 @@ class MerchantAnalyticsController extends Controller
             return redirect()->route('analytics.index')->with('error', __('Scheduled report not found.'));
         }
 
+        $screen = $this->scheduleScreen($schedule);
+
         $schedule->delete();
 
-        return redirect()->route('analytics.index')->with('success', __('Scheduled report stopped.'));
+        return redirect()->to($screen)->with('success', __('Scheduled report stopped.'));
+    }
+
+    /**
+     * `ANA-003`(b) — WHICH SCREEN A SCHEDULE BELONGS TO, taken from the SCHEDULE and not the request.
+     *
+     * A merchant who pauses or stops a schedule from the custom-report screen must land back on it;
+     * being thrown to `/analytics` reads as the control having done something else. The obvious
+     * implementation is a `back` or `redirect` field in the form, and that is an open-redirect
+     * surface for the sake of one hop — so the destination is DERIVED from the row that was just
+     * changed, which the handler has already resolved through `forCurrentPrincipal()`. There is
+     * nothing for a caller to supply and nothing to validate.
+     */
+    private function scheduleScreen(\App\Models\AnalyticsReportSchedule $schedule): string
+    {
+        $report = trim((string) ($schedule->custom_report_name ?? ''));
+
+        return $report === ''
+            ? route('analytics.index')
+            : route('analytics.reports', ['report' => $report]);
     }
 
     /**
@@ -697,7 +772,51 @@ class MerchantAnalyticsController extends Controller
             $run = \App\Support\Reports\CustomReportRun::compute($storeId, $currencyCode, $selected, $period);
         }
 
+        /*
+         * THE SCHEDULES FOR THE REPORT ON SCREEN, so "schedule a report, see what was sent" is one
+         * screen rather than two. `forCurrentPrincipal()` scopes to this store AND this employee and
+         * fails closed when either is absent -- a schedule is one person's standing request, and the
+         * filter is applied in PHP because `custom_report_name` is not indexed and a merchant holds
+         * a handful of rows.
+         */
+        $schedules = [];
+
+        /*
+         * AND THE SCHEDULES WHOSE REPORT IS GONE, which is the other half of "see what was sent".
+         *
+         * A merchant may delete a definition a schedule names -- nothing stops them, and the runner
+         * answers `OUTCOME_SKIPPED_NO_REPORT` from then on. If the list of schedules were only ever
+         * drawn INSIDE the result card, such a schedule would be invisible on every screen in the
+         * product: there is no report to select, so the card never renders, and a standing request
+         * that silently sends nothing is exactly the "fails silently" shape this surface exists to
+         * prevent. They are collected separately so the screen can name them and offer Stop.
+         */
+        $orphanSchedules = [];
+
+        foreach (\App\Models\AnalyticsReportSchedule::forCurrentPrincipal()->get() as $row) {
+            $named = trim((string) ($row->custom_report_name ?? ''));
+
+            if ($named === '') {
+                // A schedule for the fixed export. It belongs to `/analytics`, not to this screen.
+                continue;
+            }
+
+            if ($selected !== null && $named === $selected->name()) {
+                $schedules[] = $row;
+
+                continue;
+            }
+
+            if (! array_key_exists($named, $definitions)) {
+                $orphanSchedules[] = $row;
+            }
+        }
+
         return view('analytics.custom-reports', [
+            'schedules' => $schedules,
+            'orphanSchedules' => $orphanSchedules,
+            'scheduleFrequencies' => \App\Models\AnalyticsReportSchedule::frequencies(),
+            'scheduleOutcomes' => \App\Models\AnalyticsReportSchedule::outcomes(),
             'definitions' => $definitions,
             'selected' => $selected,
             'run' => $run,

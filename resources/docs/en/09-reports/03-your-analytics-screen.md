@@ -67,6 +67,25 @@ Money columns are in your shop's own currency only. An order taken in another cu
 of them and counted separately below the table, because nothing in the shop converts one currency
 into another and a total of two currencies is not an amount of anything.
 
+### Having one sent to you
+
+A report you look at every Monday can be sent instead. Open the report, choose how often, and press
+Start sending: the file arrives as a CSV attachment, exactly the file the Download button on that
+screen produces.
+
+It goes to your own account address and to nobody else, and there is no field to change that. The
+address is read again each time the report is sent, so changing it in your profile changes where the
+report goes.
+
+The table above the form says when each one was last sent. A send that has never happened says so,
+which matters more than it sounds: the sending is done by the shop's server on a timer, so "never
+sent yet" on a schedule you created days ago means the timer is not running and is worth asking
+about. Pause keeps the name, the period and how often; Stop deletes them.
+
+Deleting a report does not delete a schedule that names it. The schedule stops sending — there is
+nothing to send — and appears under "Scheduled sends with no report" beside the saved list, where
+you can stop it or save a report under that name again.
+
 ### What it is not
 
 It counts orders, not money received. An order that was placed and never paid for is in these

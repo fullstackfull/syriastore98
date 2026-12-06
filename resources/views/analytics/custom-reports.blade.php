@@ -144,6 +144,43 @@
                     {{ __('A store can keep :count reports.', ['count' => $maxReports]) }}
                 </p>
             @endif
+
+            {{-- A STANDING REQUEST FOR A REPORT THAT NO LONGER EXISTS.
+
+                 This block is the ONLY place in the product such a schedule can be seen. The list
+                 beside a report is drawn inside the result card, and a deleted report cannot be
+                 selected, so without this the schedule would send nothing, for ever, invisibly --
+                 the "fails silently" shape the scheduling surface exists to prevent. The merchant
+                 is told which report is missing and offered the two honest answers: save a report
+                 under that name again, or stop the schedule. --}}
+            @if ($orphanSchedules !== [])
+                <x-ss.attention :title="__('Scheduled sends with no report')" severity="warning" class="mt-3">
+                    <p class="mb-2">
+                        {{ __('These scheduled sends name a report that is no longer saved, so nothing is being sent. Save a report under the same name again, or stop the send.') }}
+                    </p>
+
+                    <ul class="list-unstyled mb-0">
+                        @foreach ($orphanSchedules as $schedule)
+                            <li class="d-flex flex-wrap align-items-center justify-content-between gap-2 py-2">
+                                <div>
+                                    <span class="fw-bold">{{ $schedule->name }}</span>
+
+                                    <p class="ss-field__hint mb-0">
+                                        {{ __('Report: :name', ['name' => $schedule->custom_report_name]) }}
+                                    </p>
+                                </div>
+
+                                <form method="POST"
+                                      action="{{ route('analytics.schedules.destroy', $schedule->id) }}">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" class="ss-btn ss-btn--ghost ss-btn--sm">{{ __('Stop') }}</button>
+                                </form>
+                            </li>
+                        @endforeach
+                    </ul>
+                </x-ss.attention>
+            @endif
         </div>
     </div>
 
@@ -361,6 +398,138 @@
                             </tfoot>
                         </table>
                     </div>
+
+                {{-- `ANA-003`(b) — SCHEDULE THIS REPORT, AND SEE WHAT WAS SENT.
+
+                     INSIDE THE RESULT CARD AND NOT IN A SECTION OF ITS OWN, because what gets
+                     scheduled is THIS report with THIS period: a scheduling form that was not
+                     beside the report it schedules is a form a merchant has to guess the subject
+                     of. The period travels as hidden fields exactly as the analytics screen's own
+                     schedule form sends it — clamps included, since storing the un-clamped request
+                     would save a window the merchant has never seen.
+
+                     THE RECIPIENT IS NOT A FIELD. It is the signed-in employee's own account
+                     address, shown so they know where the file goes. An e-mail input here would
+                     make this an authenticated mail relay: store figures to any address on the
+                     internet, on a timer.
+
+                     THE "LAST SENT" COLUMN IS THE POINT OF THE TABLE. Delivery depends on the
+                     server running `php artisan schedule:run`, which the project's own readiness
+                     notes record as unverified for production — so a schedule that has never fired
+                     must look different from one that is working, or its absence looks like
+                     success. --}}
+                <div class="mt-4 pt-3 border-top">
+                    <h3 class="h6 mb-1">{{ __('Scheduled sends of this report') }}</h3>
+
+                    <p class="ss-muted">
+                        {{ __('Sent to your own account address, :email, and to nobody else.', ['email' => auth('web')->user()?->email]) }}
+                    </p>
+
+                    @if ($schedules !== [])
+                        <div class="table-responsive">
+                            <table class="table">
+                                <caption class="ss-visually-hidden">
+                                    {{ __('Scheduled sends of this report') }} — {{ $selected->name() }}
+                                </caption>
+                                <thead>
+                                    <tr>
+                                        <th scope="col">{{ __('Name') }}</th>
+                                        <th scope="col">{{ __('How often') }}</th>
+                                        <th scope="col">{{ __('Last sent') }}</th>
+                                        <th scope="col">{{ __('Action') }}</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach ($schedules as $schedule)
+                                        <tr>
+                                            <th scope="row">{{ $schedule->name }}</th>
+                                            <td>{{ $scheduleFrequencies[$schedule->frequency] ?? $schedule->frequency }}</td>
+                                            <td>
+                                                {{-- A PAUSED SCHEDULE MUST NOT READ AS A LIVE ONE, and this
+                                                     sentence sits FIRST because it governs what follows: a
+                                                     date below it is the last send, never evidence that
+                                                     sending continues. --}}
+                                                @if (! $schedule->is_active)
+                                                    <span class="ss-stat__hint d-block">{{ __('Paused — not being sent') }}</span>
+                                                @endif
+
+                                                @if ($schedule->hasEverRun())
+                                                    <span class="ss-num">{{ \App\Models\Utility::dateFormat($schedule->last_run_at) }}</span>
+                                                    {{-- `dir="ltr"`: a clock is read left to right in both
+                                                         languages, and the pattern is the merchant's own
+                                                         `site_time_format` rather than a literal. --}}
+                                                    <span class="ss-num" dir="ltr">{{ \App\Models\Utility::timeFormat($schedule->last_run_at) }}</span>
+                                                    @if ($schedule->last_outcome !== \App\Models\AnalyticsReportSchedule::OUTCOME_SENT)
+                                                        <span class="ss-stat__hint">{{ $scheduleOutcomes[$schedule->last_outcome] ?? $schedule->last_outcome }}</span>
+                                                    @endif
+                                                @else
+                                                    {{ __('Never sent yet') }}
+                                                @endif
+                                            </td>
+                                            <td>
+                                                {{-- THE DESIRED STATE IS POSTED, NOT TOGGLED: a toggle
+                                                     applied twice — a double submit, a back button, two
+                                                     tabs — lands on the opposite of what was pressed. --}}
+                                                <form method="POST"
+                                                      action="{{ route('analytics.schedules.active', $schedule->id) }}"
+                                                      class="d-inline">
+                                                    @csrf
+                                                    <input type="hidden" name="active" value="{{ $schedule->is_active ? 0 : 1 }}">
+                                                    <button type="submit" class="ss-btn ss-btn--secondary ss-btn--sm">
+                                                        {{ $schedule->is_active ? __('Pause') : __('Resume') }}
+                                                    </button>
+                                                </form>
+
+                                                <form method="POST"
+                                                      action="{{ route('analytics.schedules.destroy', $schedule->id) }}"
+                                                      class="d-inline">
+                                                    @csrf
+                                                    @method('DELETE')
+                                                    <button type="submit" class="ss-btn ss-btn--secondary ss-btn--sm">{{ __('Stop') }}</button>
+                                                </form>
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <p class="ss-stat__hint">
+                            {{ __('A scheduled export is sent by the server, not by your browser. If a report says it has never been sent, the server\'s scheduler may not be running — ask whoever administers it.') }}
+                        </p>
+
+                        <p class="ss-stat__hint">
+                            {{ __('Pausing keeps the name, the period and the cadence; stopping deletes them.') }}
+                        </p>
+                    @endif
+
+                    <form method="POST" action="{{ route('analytics.schedules.store') }}" class="row g-2 align-items-end mt-2">
+                        @csrf
+                        <input type="hidden" name="custom_report" value="{{ $selected->name() }}">
+                        <input type="hidden" name="ss_period" value="{{ $periodKey }}">
+                        <input type="hidden" name="ss_from" value="{{ $periodFrom }}">
+                        <input type="hidden" name="ss_to" value="{{ $periodTo }}">
+
+                        <div class="col-sm-5">
+                            <label class="ss-field__label" for="schedule_name">{{ __('E-mail me this report') }}</label>
+                            <input class="form-control" type="text" id="schedule_name" name="name" maxlength="60"
+                                   value="{{ $selected->name() }}" required>
+                        </div>
+
+                        <div class="col-sm-4">
+                            <label class="ss-field__label" for="schedule_frequency">{{ __('How often') }}</label>
+                            <select class="form-control" id="schedule_frequency" name="frequency">
+                                @foreach ($scheduleFrequencies as $value => $words)
+                                    <option value="{{ $value }}">{{ $words }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div class="col-sm-3">
+                            <button type="submit" class="ss-btn ss-btn--secondary w-100">{{ __('Start sending') }}</button>
+                        </div>
+                    </form>
+                </div>
 
                     {{-- WHAT EACH TOTAL MEANS. Two of the five are NOT the column added up, and a
                          merchant who adds the column themselves and gets a different number will

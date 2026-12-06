@@ -6785,5 +6785,14 @@
     "Rows": "Rows",
     "Which orders": "Which orders",
     "Column": "Column",
-    "What it counts": "What it counts"
+    "What it counts": "What it counts",
+    "Skipped: the custom report this was scheduled for has been deleted. Choose another report or stop this schedule.": "Skipped: the custom report this was scheduled for has been deleted. Choose another report or stop this schedule.",
+    "E-mail me this report": "E-mail me this report",
+    "Start sending": "Start sending",
+    "Sent to your own account address, :email, and to nobody else.": "Sent to your own account address, :email, and to nobody else.",
+    "Scheduled sends of this report": "Scheduled sends of this report",
+    "This report is not saved yet, so it cannot be scheduled. Save it first.": "This report is not saved yet, so it cannot be scheduled. Save it first.",
+    "Scheduled sends with no report": "Scheduled sends with no report",
+    "These scheduled sends name a report that is no longer saved, so nothing is being sent. Save a report under the same name again, or stop the send.": "These scheduled sends name a report that is no longer saved, so nothing is being sent. Save a report under the same name again, or stop the send.",
+    "Report: :name": "Report: :name"
 }

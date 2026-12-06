@@ -32,6 +32,18 @@ class AnalyticsReportSchedule extends Model
     /** @see the class docblock for the columns deliberately absent. */
     protected $fillable = [
         'name',
+        /*
+         * `ANA-003`(b). WHICH custom report this schedule sends, or null for the fixed analytics
+         * export — the file every row sent before this column existed.
+         *
+         * FILLABLE, unlike the five columns above, and the asymmetry is deliberate: this is a
+         * PREFERENCE (which of my own reports do I want posted to me), not ownership, not the
+         * destination and not the runner's claim. Mass-assigning it can only change which of the
+         * acting store's own definitions is rendered, and the runner resolves the name through that
+         * store's own document — so the worst a forged value can do is name a report that does not
+         * exist, which is `OUTCOME_SKIPPED_NO_REPORT` and nothing else.
+         */
+        'custom_report_name',
         'period_key',
         'period_from',
         'period_to',
@@ -60,6 +72,16 @@ class AnalyticsReportSchedule extends Model
     public const OUTCOME_SKIPPED_NO_STORE = 'skipped_no_store';
 
     public const OUTCOME_SKIPPED_NO_OWNER = 'skipped_no_owner';
+
+    /**
+     * `ANA-003`(b). The schedule names a custom report this store no longer holds.
+     *
+     * A DESIGNED STATE AND NOT AN INTEGRITY FAULT: a merchant may delete a definition a schedule
+     * points at, and a delete control that refused with a reason about a row they cannot see would
+     * be the worse answer. So the send is skipped, the merchant's own list says why in words, and
+     * the schedule survives to be re-pointed at another report.
+     */
+    public const OUTCOME_SKIPPED_NO_REPORT = 'skipped_no_report';
 
     /**
      * The cadences a merchant may choose, as key => the words for it.
@@ -101,6 +123,7 @@ class AnalyticsReportSchedule extends Model
             self::OUTCOME_FAILED => __('The last attempt failed: the file could not be built or sent.', [], $locale),
             self::OUTCOME_SKIPPED_NO_STORE => __('Skipped: the store this was scheduled for no longer exists.', [], $locale),
             self::OUTCOME_SKIPPED_NO_OWNER => __('Skipped: the person who scheduled it can no longer receive it. Their account is gone, has no e-mail address, or may no longer read reports.', [], $locale),
+            self::OUTCOME_SKIPPED_NO_REPORT => __('Skipped: the custom report this was scheduled for has been deleted. Choose another report or stop this schedule.', [], $locale),
         ];
     }
 

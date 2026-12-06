@@ -12,6 +12,8 @@ use App\Support\Analytics\AnalyticsExportRows;
 use App\Support\Analytics\AnalyticsPeriod;
 use App\Support\Metrics\FigureCsv;
 use App\Support\Metrics\MerchantAnalyticsFigures;
+use App\Support\Reports\CustomReportCsv;
+use App\Support\Reports\CustomReportRun;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -225,6 +227,54 @@ final class ScheduledReportRunner
              * question means giving the table a column, which is a migration and an owner
              * decision, not a side effect of this slice.
              */
+            /*
+             * `ANA-003`(b) — TWO KINDS OF SCHEDULE, DECIDED BY THE ROW AND NOWHERE ELSE.
+             *
+             * `custom_report_name` is NULL for every schedule that existed before that column, and
+             * NULL means the fixed analytics export — byte for byte the file this runner has always
+             * sent, because the branch is the only thing added and the else arm is untouched.
+             *
+             * THE DEFINITION IS RESOLVED THROUGH THE SCHEDULE'S OWN STORE and never by name alone.
+             * There is no session on this path at all, so `getCurrentStore()` is null and, with
+             * `null_tenant => 'open'`, a scope would add no predicate — a lookup that trusted the
+             * name would mail one store's report built from... whichever store's document the query
+             * happened to find first. `CustomReportDefinitions::find()` takes the store id, so the
+             * only document consulted is the one this schedule belongs to.
+             *
+             * A DELETED DEFINITION IS A SKIP WITH A SENTENCE, not a failure and not a silent
+             * nothing: the merchant deleted it, the schedule is still theirs, and the list on
+             * `/analytics/reports` tells them which of the two to do about it.
+             */
+            $customReport = trim((string) ($schedule->custom_report_name ?? ''));
+
+            if ($customReport !== '') {
+                $definition = app(CustomReportDefinitions::class)->find($storeId, $customReport);
+
+                if ($definition === null) {
+                    return AnalyticsReportSchedule::OUTCOME_SKIPPED_NO_REPORT;
+                }
+
+                /*
+                 * THE SAME COMPUTATION AND THE SAME ROW SET AS THE SCREEN'S OWN DOWNLOAD --
+                 * `CustomReportRun` and `CustomReportCsv`, with no second query and no second
+                 * definition of what the file contains. That is the rule `AnalyticsExportRows`
+                 * exists to enforce for the fixed export, applied to this one: a merchant's
+                 * scheduled file and their clicked file cannot disagree about a number.
+                 */
+                $run = CustomReportRun::compute($storeId, $currency, $definition, $period);
+
+                Mail::to($recipient)->send(new ScheduledAnalyticsReport(
+                    storeName: (string) ($store->name ?? ''),
+                    scheduleName: (string) $schedule->name,
+                    periodLabel: $period->label(),
+                    runAtLabel: $now->toDayDateTimeString(),
+                    csv: FigureCsv::render(CustomReportCsv::rows($run)),
+                    filename: 'custom-report-' . $now->toDateString() . '.csv',
+                ));
+
+                return AnalyticsReportSchedule::OUTCOME_SENT;
+            }
+
             $figures = MerchantAnalyticsFigures::forStore($storeId, $currency, $now, $period, false);
             $csv = FigureCsv::render(AnalyticsExportRows::build($figures));
 

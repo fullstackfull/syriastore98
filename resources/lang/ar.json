@@ -6750,5 +6750,14 @@
     "Rows": "الأسطر",
     "Which orders": "أيّ الطلبات",
     "Column": "العمود",
-    "What it counts": "ما يحسبه"
+    "What it counts": "ما يحسبه",
+    "Skipped: the custom report this was scheduled for has been deleted. Choose another report or stop this schedule.": "تمّ التخطّي: التقرير المخصّص الذي جُدول له حُذف. اختر تقريراً آخر أو أوقف هذه الجدولة.",
+    "E-mail me this report": "أرسل لي هذا التقرير بالبريد",
+    "Start sending": "ابدأ الإرسال",
+    "Sent to your own account address, :email, and to nobody else.": "يُرسل إلى عنوان حسابك، :email، ولا إلى أيّ عنوان غيره.",
+    "Scheduled sends of this report": "الإرسالات المجدولة لهذا التقرير",
+    "This report is not saved yet, so it cannot be scheduled. Save it first.": "هذا التقرير غير محفوظ بعد، فلا يمكن جدولته. احفظه أوّلاً.",
+    "Scheduled sends with no report": "إرساليات مُجدوَلة بلا تقرير",
+    "These scheduled sends name a report that is no longer saved, so nothing is being sent. Save a report under the same name again, or stop the send.": "هذه الإرساليات المُجدوَلة تُشير إلى تقرير لم يبقَ محفوظًا، فلا يُرسَل شيء. احفظ تقريرًا بالاسم نفسه مرة أخرى، أو أوقِف الإرسال.",
+    "Report: :name": "التقرير: :name"
 }
