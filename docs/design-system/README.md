@@ -434,3 +434,21 @@ And a token that matches **no** selector is not a vehicle: `class="table datatab
 lower-case `t` appeared on two views and nothing in `public/` matches `.datatable` — `custom.js`
 selects `.dataTable`. Remove such a token rather than correcting its case, or simple-datatables
 rebuilds a label/value table as a sortable column grid.
+
+## The primary action is a different hue in each theme, on purpose (P2.5-C-03)
+
+`--ss-brand` resolves to the logo's blue `#335da8` in light and to the cyan `#2ac3e5` in dark. That
+is a **recorded disposition**, not a drift, and the two ends are the brand mark's own anchors: the
+gradient's stops measure **218.5°** and **190.7°**, and the dark brand sits at **190.9° — within
+0.2°** of the logo's cyan. Do not "fix" it by pinning one value:
+
+- Pinning the light blue into dark measures **2.01:1 to 2.58:1** against the five dark grounds, so
+  the button's boundary fails WCAG 1.4.11 on every one of them.
+- The same-hue alternative is reachable only at `--ss-blue-400` or lighter — two steps lighter than
+  the logo's blue, a **tint**, which cannot carry white ink (2.84:1) and has less margin than the
+  cyan on both axes (4.53 / 5.83 against **6.15 / 7.92**).
+
+So each theme takes the anchor its ground can carry. The pair, the refusal arithmetic and both
+premises are ratcheted by `tests/Unit/Ui/BrandHuePairAcrossThemesTest`; the full costing is
+`docs/development/phase-2.5/PHASE-2.5-C-03-BRAND-HUE-DISPOSITION-2026-12-06.md`. If you lighten a
+dark surface token, that test tells you whether the disposition still holds.

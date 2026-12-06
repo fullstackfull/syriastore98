@@ -194,6 +194,56 @@ final class NoEmojiAsInterfaceIconTest extends TestCase
         );
 
         /*
+         * CONDITION 1, SECOND HALF -- AND THE ATTRIBUTE ABOVE DOES NOT COVER THE GLYPH.
+         *
+         * `PHASE-2.5-F-03-EMOJI-DISPOSITION-2026-12-03.md` §6 records that condition 1's
+         * enforcement was imprecise: the assertion above is about `#map`, while the flag emoji is
+         * drawn in the TOOLTIP. Read from the vendored library rather than assumed, the tooltip is
+         * `createElement("div", "svgMap-tooltip", document.getElementsByTagName("body")[0])` -- a
+         * BODY-LEVEL node. It is not a descendant of `#map`, so `aria-hidden="true"` on the map
+         * cannot reach it, and the thing that keeps the emoji out of both the render and the
+         * accessibility tree is the stylesheet: `.svgMap-tooltip { display: none }`, lifted only by
+         * `.svgMap-tooltip.svgMap-active { display: block }` while a pointer is on a country.
+         * `display: none` removes a subtree from the accessibility tree; `opacity: 0` or
+         * `visibility` games would not, and the disposition names that substitution as the change
+         * this assertion exists to catch.
+         *
+         * This is the one bounded engineering item §6 left open for P2.5-F-03. Added 2026-12-06;
+         * no requirement row's status was promoted by it.
+         */
+        $library = (string) file_get_contents(base_path('public/assets/js/svgMap.min.js'));
+
+        $this->assertStringContainsString(
+            'svgMap-tooltip",document.getElementsByTagName("body")[0]',
+            $library,
+            'svgMap no longer appends its tooltip to `body`. If the tooltip is now built INSIDE the '
+            . 'map element, `aria-hidden="true"` covers it and the stylesheet assertion below is no '
+            . 'longer the enforcement point -- but check which way round it is before deleting '
+            . 'either, because the other possibility is that the tooltip moved somewhere nothing '
+            . 'hides it at all.'
+        );
+
+        $tooltipCss = (string) file_get_contents(base_path('public/assets/css/svgMap.min.css'));
+
+        $this->assertMatchesRegularExpression(
+            '/\.svgMap-tooltip\s*\{[^}]*\bdisplay\s*:\s*none\b/s',
+            $tooltipCss,
+            'The `.svgMap-tooltip` rule in `public/assets/css/svgMap.min.css` no longer carries '
+            . '`display: none`, so the country report\'s flag emoji is now rendered and offered to '
+            . 'assistive technology outside the `aria-hidden` map. The P2.5-F-03 exception covers a '
+            . 'DECORATION that is hidden until hovered; this is the substitution (for example '
+            . '`opacity: 0`) that the disposition names as the one to catch.'
+        );
+
+        $this->assertMatchesRegularExpression(
+            '/\.svgMap-tooltip\.svgMap-active\s*\{\s*display\s*:\s*block\s*\}/s',
+            $tooltipCss,
+            'The tooltip is no longer revealed by `.svgMap-active`, so either the reveal mechanism '
+            . 'changed or the tooltip is permanently hidden. Both make the recorded judgement for '
+            . 'P2.5-F-03 describe code that is no longer there.'
+        );
+
+        /*
          * CONDITION 2: the readable equivalent is still there. A picture that is the ONLY
          * representation of its data is not decoration, whatever it is marked.
          *
@@ -224,11 +274,11 @@ final class NoEmojiAsInterfaceIconTest extends TestCase
            cost is that a merchant report would fetch decoration from a third party at render time,
            and every capture harness blocks off-origin assets, so every future contrast run would
            photograph a map with no flags on it. */
-        $library = base_path('public/assets/js/svgMap.min.js');
+        $libraryPath = base_path('public/assets/js/svgMap.min.js');
 
-        $this->assertFileExists($library);
+        $this->assertFileExists($libraryPath);
         $this->assertStringContainsString('cdn.jsdelivr.net/gh/hjnilsson/country-flags',
-            (string) file_get_contents($library),
+            (string) file_get_contents($libraryPath),
             'svgMap no longer names the flag CDN, so the measured cost of the `flagType: image` '
             . 'alternative recorded against P2.5-F-03 has changed and the disposition should be '
             . 're-read rather than assumed.');

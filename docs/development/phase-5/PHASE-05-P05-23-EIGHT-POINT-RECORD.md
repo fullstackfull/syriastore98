@@ -166,6 +166,7 @@ the cell asks whether there is something to run, not for a bibliography.
   - `tests/Support/bin/mutate-j39-batch-five.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-p01-c5-restoration-bound.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-p01-g3-journey-sweep.py` (mapped by `refund`)
+  - `tests/Support/bin/mutate-p25c01-order-icon-badges.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-p4f093-refund-notification.py` (mapped by `refund`)
 - **`P5-15`** — D8 first-party consent store — **BUILT LOCALLY, UNWIRED, GAP-200 STAYS OPEN**
   - `tests/Support/bin/mutate-d1-recovery-activation.py` (mapped by `ConsentLedgerCensusTest`)
