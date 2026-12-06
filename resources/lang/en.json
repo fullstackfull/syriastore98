@@ -7810,5 +7810,17 @@
     "Collected by": "Collected by",
     "Nobody yet": "Nobody yet",
     "As reported by whoever recorded it": "As reported by whoever recorded it",
-    "Nothing recorded": "Nothing recorded"
+    "Nothing recorded": "Nothing recorded",
+    "Points are taken back automatically if the order they came from is cancelled, returned, refunded, stops being paid for, or has part of it exchanged for something cheaper. A customer who has already spent them keeps the difference.": "Points are taken back automatically if the order they came from is cancelled, returned, refunded, stops being paid for, or has part of it exchanged for something cheaper. A customer who has already spent them keeps the difference.",
+    "Points taken back after a cancellation, a return, a refund, an exchange or an unpaid order: :points.": "Points taken back after a cancellation, a return, a refund, an exchange or an unpaid order: :points.",
+    "Points are taken back if an order is cancelled, returned, refunded, stops being paid for, or if part of it is exchanged for something cheaper. Points never expire.": "Points are taken back if an order is cancelled, returned, refunded, stops being paid for, or if part of it is exchanged for something cheaper. Points never expire.",
+    "Adjusted for an exchange": "Adjusted for an exchange",
+    "What the balance is worth": "What the balance is worth",
+    "These points are the movements below added up, so the balance and the history cannot disagree.": "These points are the movements below added up, so the balance and the history cannot disagree.",
+    "The loyalty points programme is switched off for this store, so no new points are being earned.": "The loyalty points programme is switched off for this store, so no new points are being earned.",
+    "Loyalty points settings": "Loyalty points settings",
+    "Taken back because this order was refunded": "Taken back because this order was refunded",
+    "Taken back because this order was cancelled": "Taken back because this order was cancelled",
+    "Taken back because this order was returned": "Taken back because this order was returned",
+    "Taken back because the payment is no longer settled": "Taken back because the payment is no longer settled"
 }

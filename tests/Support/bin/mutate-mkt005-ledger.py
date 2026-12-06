@@ -340,7 +340,7 @@ MUTATIONS = [
         old='{{ __(\'The loyalty points programme is not installed on this store, so there are no points and no history to show.\') }}',
         new='{{ __(\'No points movements recorded yet\') }}',
         test_file=T_SCREEN,
-        filter='test_without_the_module_the_screen_says_the_programme_is_not_installed',
+        filter='test_with_neither_programme_the_screen_says_the_programme_is_not_installed',
     ),
     Mutation(
         name='23. <bdi> is dropped from the signed figure',

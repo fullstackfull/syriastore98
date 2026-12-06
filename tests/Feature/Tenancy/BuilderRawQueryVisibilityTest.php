@@ -729,7 +729,16 @@ class BuilderRawQueryVisibilityTest extends TestCase
             /* INTEGRATION 2026-12-06 (lane p-d-money): RE-MEASURED to app=541 on the
                merged tree (HEAD-alone 536, its 496 stale; p-d-money adds its money reads).
                Matches the live census's perDir. */
-            ['app' => 541, 'packages' => 45],
+            /* 432 -> 433 in `app/` on 2026-12-06 [`GAP-964`, lane G]: ONE
+               `DB::table('loyalty_point_transactions')` read in
+               `LoyaltyProgramme::alreadyReversedForExchange()`. THE CENSUS THAT MOVED IS THE LIVE
+               ONE and the reason is known; the sibling's own provenance note carries the reasoning,
+               and this figure is here only to prove the two instruments still agree. */
+            /* INTEGRATION 2026-12-06 (lane p-g-marketing): RE-MEASURED to app=542 on the
+               merged tree. p-d-money left it at 541; lane G's one GAP-964
+               `loyalty_point_transactions` read (above) adds the entry point. Both
+               branches' provenance is kept; the value is the measurement, not 541+1. */
+            ['app' => 542, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
@@ -1022,7 +1031,19 @@ class BuilderRawQueryVisibilityTest extends TestCase
                 /* INTEGRATION 2026-12-06 (lane p-d-money): RE-MEASURED app builder-raw=99,
                    app DB::raw=30. HEAD-alone was 99/29 (its 98 stale); p-d-money adds one
                    `DB::raw` projection (CodReconciliationReport), removes no builder-raw. */
-                'app builder-raw' => 99,
+                /* 87 -> 88 [2026-12-06, lane G / `GAP-966`]: the one `havingRaw()` of
+                   `SegmentDefinition::applyLoyaltyPoints()`, which is how the VIP tier reads the
+                   FIRST-PARTY loyalty balance -- a balance that is stored nowhere and is the sum of
+                   its own log, so the threshold is an aggregate comparison and `having()` names a
+                   column. It is a CONJUNCTIVE FILTER inside a `whereIn` subquery and cannot widen
+                   any result: the string is the constant `SUM(points_delta) >= ?`, the threshold is
+                   bound (and coerced by `nonNegativeInt` before it gets there), and the subquery's
+                   own tenant and source predicates are bound `where()` calls beside it. */
+                /* INTEGRATION 2026-12-06 (lane p-g-marketing): RE-MEASURED app builder-raw=100,
+                   app DB::raw=30. p-d-money was 99/30; lane G's GAP-966
+                   `SegmentDefinition::applyLoyaltyPoints()` `havingRaw()` adds one builder-raw,
+                   and no DB::raw. */
+                'app builder-raw' => 100,
                 'app DB::raw' => 30,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
@@ -1101,10 +1122,14 @@ class BuilderRawQueryVisibilityTest extends TestCase
         /* 131 -> 132 [2026-12-06, `P04-COD-01`]: the one `CodReconciliationReport` `DB::raw`
            projection. DERIVED from the map, so it is its sum and must never be reconciled on its
            own. */
-        /* INTEGRATION 2026-12-06 (lane p-d-money): DERIVED, RE-MEASURED 150 = 99 app
-           builder-raw + 30 app DB::raw + 17 + 4 packages. */
+        /* DERIVED, RE-MEASURED on each merge; the current value and its arithmetic are in
+           the lane p-g-marketing note just below. (p-d-money read 150 = 99+30+17+4.) */
         $this->assertSame(
-            150,
+        /* 131 -> 132 [2026-12-06, lane G / `GAP-966`]: the one `SegmentDefinition::applyLoyaltyPoints()`
+           `havingRaw()`, itemised at the per-directory figure above. */
+            /* INTEGRATION 2026-12-06 (lane p-g-marketing): DERIVED, RE-MEASURED 151 =
+               100 app builder-raw + 30 app DB::raw + 17 + 4 packages. */
+            151,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -1845,7 +1870,14 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    93; p-d-money's GAP-446 removed FIVE MySQL-only `whereRaw('BINARY code =
                    ?')` coupon lookups (Sspay/Toyyibpay/PaymentWall -> GuardsPlanActivation),
                    so 93 -> 88. `can widen` stays at 2. */
-                'conjunctive filter' => 88,
+                /* 85 -> 86 [2026-12-06, lane G / `GAP-966`]: the `havingRaw()` itemised at the
+                   `app builder-raw` figure above. It NARROWS the customer set a VIP segment
+                   resolves to and names no value of its own, so `can widen` is unmoved at 2 --
+                   which is the key that matters here, by the paragraph above. */
+                /* INTEGRATION 2026-12-06 (lane p-g-marketing): RE-MEASURED 89. p-d-money was
+                   88; lane G's one GAP-966 `havingRaw` is a conjunctive filter, so 88 -> 89.
+                   `can widen` holds at 2. */
+                'conjunctive filter' => 89,
                 'can widen' => 2,
             ],
             $counts,

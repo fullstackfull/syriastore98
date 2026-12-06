@@ -47,6 +47,19 @@
     $ssLoyaltyHistory = $loyalty['history'] ?? collect();
     $ssLoyaltyVerdict = $loyalty['verdict'] ?? null;
 
+    /*
+     * `GAP-965`. WHICH PROGRAMME THE FIGURES BELONG TO. `programme` is the first-party ledger,
+     * `vendored` the `RewardClubPoint` column, `none` neither -- and the three are a statement
+     * each. The default is `vendored` rather than `programme`, because that is what every caller
+     * of this partial meant before the key existed: a reader that defaulted the other way would
+     * claim a derived balance for a column it had not read.
+     */
+    $ssLoyaltyAuthority = (string) ($loyalty['authority'] ?? ($ssLoyaltyAvailable ? 'vendored' : 'none'));
+    $ssLoyaltyWorth = $loyalty['worth'] ?? null;
+    $ssLoyaltyRewarding = (bool) ($loyalty['rewarding'] ?? false);
+    $ssLoyaltyStoreId = (int) ($loyalty['store_id'] ?? 0);
+    $ssLoyaltyMayConfigure = (bool) ($loyalty['may_configure'] ?? false);
+
     $ssPointKindLabels = [
         'earn' => __('Earned'),
         'redeem' => __('Redeemed'),
@@ -100,6 +113,24 @@
                             </span>
                         </div>
 
+                        @if ($ssLoyaltyWorth !== null)
+                            {{--
+                                 WHAT THE BALANCE IS WORTH IN MONEY, which is the figure a merchant
+                                 is actually asked about -- "how much is this customer holding?" --
+                                 and the one neither side of the product showed. Only the
+                                 first-party programme owns a point value, so the controller hands
+                                 a null for the vendored module rather than this screen inventing
+                                 one for it.
+                            --}}
+                            <div>
+                                <span class="d-block ss-muted">{{ __('What the balance is worth') }}</span>
+                                <span class="d-block h4 mb-0">
+                                    <bdi>{{ currency_format_with_sym($ssLoyaltyWorth, $ssLoyaltyStoreId) }}</bdi>
+                                </span>
+                                <span class="d-block ss-muted">{{ __('In your shop currency.') }}</span>
+                            </div>
+                        @endif
+
                         @if ($ssLoyaltyVerdict !== null)
                             <div>
                                 <span class="d-block ss-muted">{{ __('Reconciliation') }}</span>
@@ -152,6 +183,40 @@
                         </p>
                     @endif
 
+                    @if ($ssLoyaltyAuthority === 'programme')
+                        {{--
+                             WHAT REPLACES THE RECONCILIATION, and it is a stronger statement than
+                             the one it replaces. `LoyaltyProgramme::balanceFor()` sums this
+                             source's own signed deltas, so the balance IS the log: it cannot drift
+                             from it the way a stored column can. Saying so is the honest answer to
+                             the question the vendored branch answers with a badge.
+                        --}}
+                        <p class="ss-muted">
+                            {{ __('These points are the movements below added up, so the balance and the history cannot disagree.') }}
+
+                            @if ($ssLoyaltyMayConfigure)
+                                {{-- THE WAY OUT OF THE SCREEN, in whichever state the programme is
+                                     in: a merchant reading one customer's points is one question
+                                     away from the rule that produced them. Gated on the SAME
+                                     predicate as the screen it points at, so the product never
+                                     offers a door it will then refuse. --}}
+                                <a href="{{ route('marketing.loyalty.index') }}">{{ __('Loyalty points settings') }}</a>
+                            @endif
+                        </p>
+
+                        @if (! $ssLoyaltyRewarding)
+                            {{--
+                                 SWITCHED OFF IS A THIRD FACT, not "no points" and not "not
+                                 installed". A merchant whose programme is off still has customers
+                                 holding points they can spend, and the first question after
+                                 reading this balance is why nothing new is being earned.
+                            --}}
+                            <div class="alert alert-warning" role="status">
+                                {{ __('The loyalty points programme is switched off for this store, so no new points are being earned.') }}
+                            </div>
+                        @endif
+                    @endif
+
                     @if ($ssLoyaltyHistory->isEmpty())
                         <x-ss.empty
                             icon="history"
@@ -182,6 +247,39 @@
                                                 <x-ss.status-badge
                                                     :tone="$ssPointKindTones[$ssMovement->kind] ?? 'neutral'"
                                                     :label="$ssPointKindLabels[$ssMovement->kind] ?? __('Adjustment')" />
+
+                                                @if ($ssMovement->kind === 'adjust')
+                                                    {{--
+                                                         WHY THESE POINTS WENT. Every reversal in
+                                                         this programme is an adjusting row with a
+                                                         negative delta, so the badge above says
+                                                         "Adjustment" for a refund, a cancellation,
+                                                         a return and an exchange alike -- and
+                                                         telling them apart is the whole question a
+                                                         merchant opens this screen with.
+                                                         `movementCause()` reads the stored machine
+                                                         reason; the sentence is chosen here,
+                                                         because a stored English sentence cannot
+                                                         be translated after the fact.
+                                                    --}}
+                                                    @switch(\App\Support\Loyalty\LoyaltyProgramme::movementCause($ssMovement->reason))
+                                                        @case(\App\Support\Loyalty\LoyaltyProgramme::CAUSE_EXCHANGE)
+                                                            <span class="d-block ss-muted">{{ __('Adjusted for an exchange') }}</span>
+                                                            @break
+                                                        @case(\App\Support\Loyalty\LoyaltyProgramme::CAUSE_REFUNDED)
+                                                            <span class="d-block ss-muted">{{ __('Taken back because this order was refunded') }}</span>
+                                                            @break
+                                                        @case(\App\Support\Loyalty\LoyaltyProgramme::CAUSE_CANCELLED)
+                                                            <span class="d-block ss-muted">{{ __('Taken back because this order was cancelled') }}</span>
+                                                            @break
+                                                        @case(\App\Support\Loyalty\LoyaltyProgramme::CAUSE_RETURNED)
+                                                            <span class="d-block ss-muted">{{ __('Taken back because this order was returned') }}</span>
+                                                            @break
+                                                        @case(\App\Support\Loyalty\LoyaltyProgramme::CAUSE_UNSETTLED)
+                                                            <span class="d-block ss-muted">{{ __('Taken back because the payment is no longer settled') }}</span>
+                                                            @break
+                                                    @endswitch
+                                                @endif
 
                                                 @if ($ssMovement->redemption_claimed && $ssMovement->kind !== 'redeem')
                                                     {{--

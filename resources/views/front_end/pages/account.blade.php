@@ -205,6 +205,11 @@
                                                        {{ __('Turned into a discount code') }}
                                                    @elseif ($movement->kind === \App\Support\Loyalty\LoyaltyLedger::EXPIRE)
                                                        {{ __('Expired') }}
+                                                   @elseif (\App\Support\Loyalty\LoyaltyProgramme::isExchangeReversal($movement->reason))
+                                                       {{-- GAP-964: an exchange's settled refund difference, told apart from a
+                                                            whole-order reversal by the marker the programme wrote. The reason
+                                                            column itself is machine English and is never printed. --}}
+                                                       {{ __('Adjusted for an exchange') }}
                                                    @else
                                                        {{ __('Taken back') }}
                                                    @endif
@@ -225,7 +230,7 @@
                        @endif
 
                        <p class="text-sm text-gray-500 mt-4">
-                           {{ __('Points are taken back if an order is cancelled, returned, refunded, or stops being paid for. Points never expire.') }}
+                           {{ __('Points are taken back if an order is cancelled, returned, refunded, stops being paid for, or if part of it is exchanged for something cheaper. Points never expire.') }}
                        </p>
                    </div>
                     @endif

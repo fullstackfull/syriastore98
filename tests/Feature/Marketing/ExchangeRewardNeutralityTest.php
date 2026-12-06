@@ -3,10 +3,6 @@
 namespace Tests\Feature\Marketing;
 
 use App\Models\AuditLog;
-use App\Models\Customer;
-use App\Models\Order;
-use App\Models\Product;
-use App\Models\User;
 use App\Services\OrderExchange;
 use App\Support\Loyalty\LoyaltyLedger;
 use App\Support\Loyalty\LoyaltyProgramme;
@@ -14,19 +10,26 @@ use App\Support\Referrals\ReferralRewards;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Str;
 use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\Marketing\BuildsARewardedDeliveredOrder;
 use Tests\Support\StripsSourceComments;
 
 /**
- * `MKT-006` / `RET-003` — AN EXCHANGE IS THE THIRD WAY AN ORDER'S MONEY MOVES, AND NO REWARD LIMB
- * WATCHES IT. THIS FILE SAYS WHY THAT IS CURRENTLY RIGHT, AND EXACTLY WHERE IT IS NOT.
+ * `MKT-006` / `RET-003` — RECORDING AN EXCHANGE MOVES NO REWARD, AND THIS FILE SAYS WHY THAT IS
+ * RIGHT. SETTLING ITS REFUND DIFFERENCE DOES, AND THAT LIVES NEXT DOOR.
  * =================================================================================================
  *
+ * **READ THIS FIRST, BECAUSE THE FILE'S SUBJECT NARROWED ON 2026-12-06.** It was written when
+ * nothing in the reward path could see an exchange AT ALL, to answer whether that was a defect. The
+ * answer had three parts, and the part that was a defect is now built: `GAP-964` and
+ * {@see ExchangeDifferenceLoyaltyReversalTest} take loyalty points back when a provider genuinely
+ * settles a refund-direction difference. What this file still owns is everything that must NOT
+ * move — which is most of it, and which is now MORE load-bearing than before, because a reward limb
+ * exists in that service and the next one could be attached anywhere.
+ *
  * A cancellation, a return and a refund each take a reward back; the refund half was closed by
- * `LoyaltyReversalReachesTheRefundChainTest`. **An exchange is a fourth event and nothing in the
- * reward path can see it.** This file was written to answer whether that is a defect, by reading the
- * settlement rather than guessing, and the answer has three parts.
+ * `LoyaltyReversalReachesTheRefundChainTest`. An exchange is a fourth event, and the three parts of
+ * the answer were:
  *
  * -------------------------------------------------------------------------------------------------
  * WHAT THE EXCHANGE SETTLEMENT ACTUALLY DOES TO THE MONEY — measured, not inferred
@@ -96,15 +99,19 @@ use Tests\Support\StripsSourceComments;
  * the order earned, so the adjustment must not exceed what that order actually earned), and that is
  * the same shape as the clamp `reverseForOrder()` already applies at the balance.
  *
- * **WHAT IS MISSING IS A SEAM, NOT A RULE AND NOT A FIGURE.** The figure is already computed and
- * stored — {@see test_the_figure_a_points_adjustment_would_need_is_already_stored} asserts every
- * column of it, so the gap cannot be mistaken for missing data. There is simply nowhere a reward
- * limb may attach: `order_exchanges` has no model (and `CLAUDE.md` forbids this workstream adding
- * one), the service dispatches no event, and the only call sites are inside
- * `app/Services/OrderExchange.php`, which another workstream owns. **The one-line seam that would
- * close it is an event — or a direct call — at the point `OrderExchange::storeSettlement()` writes
- * `SETTLEMENT_SETTLED` for `DIRECTION_REFUND`**, carrying the store, the original order id and the
- * settled `difference`. Given that, the limb is `LoyaltyProgramme`-side and small.
+ * **WHAT WAS MISSING WAS A SEAM, NOT A RULE AND NOT A FIGURE — AND IT IS NOW BUILT (`GAP-964`).**
+ * The figure was already computed and stored; {@see test_the_figure_a_points_adjustment_would_need_is_already_stored}
+ * still asserts every column of it, because the limb now reads those columns and a change to any of
+ * them is a change to a money path. **THE ATTACHMENT POINT THIS FILE ORIGINALLY NAMED WAS WRONG,
+ * and the correction is kept here because it is the useful part:** it said
+ * `OrderExchange::storeSettlement()`, which is the SHARED writer — no direction, no difference and
+ * no order id in its signature, serving `SETTLEMENT_NOT_REQUIRED`, `SETTLEMENT_AWAITING_PROVIDER`
+ * and `SETTLEMENT_REFUND_REJECTED` as well as settled, so a limb there OVER-fires on three states
+ * where no money moved; and the collect-settled path writes its own guarded update without going
+ * through it, so it would UNDER-fire as well. The one expression meaning *refund direction,
+ * genuinely settled, and nothing else* is `settleRefundDifference()`'s `isGenuineSettlement()` arm,
+ * and that is where the one statement went. `order_exchanges` still has no model and the service
+ * still dispatches no event — both asserted below, and both still the right shape.
  *
  * -------------------------------------------------------------------------------------------------
  * AND THE CASE THAT EARNS THIS FILE'S KEEP: A LATENT OVER-REVERSAL
@@ -121,6 +128,7 @@ use Tests\Support\StripsSourceComments;
  */
 final class ExchangeRewardNeutralityTest extends SecurityTestCase
 {
+    use BuildsARewardedDeliveredOrder;
     use RefreshDatabase;
     use StripsSourceComments;
 
@@ -174,9 +182,11 @@ final class ExchangeRewardNeutralityTest extends SecurityTestCase
         $this->assertSame(
             $pointsBefore,
             LoyaltyProgramme::balanceFor($f['store_id'], (int) $f['shopper']->id),
-            'an exchange moved the loyalty balance. Nothing in the exchange settlement can reach a '
-            . 'reward limb, so a movement here means a limb was added without this file being '
-            . 'read — or the exchange has started writing `orders` or `order_refunds`.'
+            'RECORDING an exchange moved the loyalty balance. `GAP-964`\'s limb answers to a '
+            . 'provider\'s genuine settlement, and no driver is registered in this case, so the '
+            . 'refund rail cannot settle at all: a movement here means a limb fires on the ROW '
+            . 'rather than on the money — or the exchange has started writing `orders` or '
+            . '`order_refunds`. See ExchangeDifferenceLoyaltyReversalTest for the settled case.'
         );
 
         $this->assertSame(
@@ -342,10 +352,12 @@ final class ExchangeRewardNeutralityTest extends SecurityTestCase
         $this->assertSame(
             0,
             substr_count($source, 'event(') + substr_count($source, 'dispatch('),
-            'the exchange service now dispatches something. That is the seam this file names as '
-            . 'missing, so this is good news rather than a regression — but the reward limbs must '
-            . 'be considered in the same change, because a settled refund-direction difference is '
-            . 'the event the loyalty adjustment has been waiting for.'
+            'the exchange service now dispatches something. `GAP-964` attached the loyalty limb '
+            . 'as a direct CALL inside `settleRefundDifference()`\'s genuine-settlement arm, which '
+            . 'is the only expression in this file meaning "refund direction, settled, and nothing '
+            . 'else". An EVENT is a different shape: every listener fires for every state the '
+            . 'dispatch site reaches, so whoever added one has to say which states, and the reward '
+            . 'limbs must be re-read in the same change.'
         );
 
         /*
@@ -374,7 +386,13 @@ final class ExchangeRewardNeutralityTest extends SecurityTestCase
         );
     }
 
-    /** THE FIGURE A POINTS ADJUSTMENT WOULD NEED IS ALREADY STORED, so the gap is a seam only. */
+    /**
+     * THE FIGURE THE POINTS ADJUSTMENT READS IS STORED, AND EVERY COLUMN OF IT IS ASSERTED.
+     *
+     * Written when the adjustment did not exist, to prove the gap was a seam rather than missing
+     * data. It is kept now that `GAP-964` is built, with a sharper purpose: these five columns are
+     * a money path's inputs, and a change to any of them changes what a shopper's balance does.
+     */
     public function test_the_figure_a_points_adjustment_would_need_is_already_stored(): void
     {
         $f = $this->deliveredOrderThatPaidBothRewards();
@@ -456,177 +474,4 @@ final class ExchangeRewardNeutralityTest extends SecurityTestCase
         );
     }
 
-    /*
-     * =============================================================================================
-     * Fixture — the J41 delivered order, plus the two rewards it has already paid
-     * =============================================================================================
-     */
-
-    /**
-     * A DELIVERED, PAID order with one line returned, whose shopper has EARNED POINTS and whose
-     * referrer has been PAID A COMMISSION.
-     *
-     * The order shape is `J41OrderExchangeTest::delivered()`'s, because that is the shape the
-     * exchange engine is known to accept and a fixture of my own would be a second answer to
-     * "what does a recordable exchange look like": two lines so the return stays PARTIAL (a
-     * one-line view is a whole-order return and the engine then adds shipping and tax), 200.00
-     * returned, 50.00 untouched, 20.00 delivery, 10.00 tax, `final_price` 280.00 and a
-     * `store_order_financials` row carrying the paid-amount bound.
-     *
-     * @return array{merchant: User, store_id: int, order: Order, returned: Product, replacement: Product, shopper: Customer, referrer: Customer}
-     */
-    private function deliveredOrderThatPaidBothRewards(): array
-    {
-        [$merchant, $store] = $this->makeTenant();
-        $merchant = User::find($merchant->id);
-        $this->grantPermission($merchant, 'Manage Order');
-
-        $storeId = (int) $store->id;
-
-        $returned = $this->product($storeId, (int) $merchant->id, 'Returned scarf', 100, 7);
-        $replacement = $this->product($storeId, (int) $merchant->id, 'Replacement scarf', 130, 5);
-        $other = $this->product($storeId, (int) $merchant->id, 'Untouched hat', 50, 7);
-
-        $referrerCode = random_int(100000, 999999);
-        $referrer = $this->customer($storeId, $referrerCode, 0);
-        $shopper = $this->customer($storeId, random_int(100000, 999999), $referrerCode);
-
-        $order = new Order();
-        $order->store_id = $storeId;
-        $order->customer_id = $shopper->id;
-        $order->delivered_status = 1;
-        $order->payment_type = 'stripe';
-        $order->payment_status = 'Paid';
-        $order->delivery_price = 20;
-        $order->tax_price = 10;
-        $order->final_price = 280;
-        $order->product_json = json_encode([
-            [
-                'product_id' => $returned->id, 'variant_id' => 0, 'qty' => 2,
-                'final_price' => 200, 'name' => 'Returned scarf', 'return' => 1,
-            ],
-            [
-                'product_id' => $other->id, 'variant_id' => 0, 'qty' => 1,
-                'final_price' => 50, 'name' => 'Untouched hat',
-            ],
-        ]);
-        $order->save();
-
-        $this->assertTrue(
-            Schema::hasTable('store_order_financials'),
-            'PREMISE FAILED: the GATE F ledger table is missing, so the entitlement bound falls '
-            . 'back to `orders.final_price` and the exchange credit measures a different arm.'
-        );
-
-        DB::table('store_order_financials')->updateOrInsert(['order_id' => $order->id], [
-            'paid_amount' => 280,
-            'customer_total' => 280,
-            'currency_code' => 'USD',
-            'payment_status' => 'paid',
-            'updated_at' => now(),
-        ]);
-
-        /* THE TWO REWARDS, GRANTED THROUGH THE REAL SERVICES so that "it did not move" is a
-           statement about a reward that exists. */
-        DB::table('affiliate_settings')->insertOrIgnore([
-            'percentage' => 10, 'minimum_threshold_amount' => 0, 'is_enable' => 1,
-            'store_id' => $storeId, 'created_by' => $merchant->id,
-            'created_at' => now(), 'updated_at' => now(),
-        ]);
-
-        $this->assertSame(
-            28.0,
-            ReferralRewards::grantFor(
-                DB::table('orders')->where('id', $order->id)->first(),
-                $shopper
-            ),
-            'PREMISE FAILED: no commission was granted, so every "the commission did not move" '
-            . 'assertion is satisfied by a balance that was always zero.'
-        );
-
-        LoyaltyProgramme::saveFor($storeId, (int) $merchant->id, true, 1.0, 0.01, 100, 50, 90);
-
-        $this->assertSame(
-            280.0,
-            LoyaltyProgramme::earnForOrder($storeId, (int) $shopper->id, (int) $order->id, 280.0),
-            'PREMISE FAILED: the order earned no points.'
-        );
-
-        /*
-         * THE MERCHANT IS SIGNED IN ON THE `web` GUARD. `OrderPolicy::allow()` falls through to
-         * `sameStore()`, which reads `getCurrentStore()` — the DEFAULT guard — so a direct-call
-         * test with nobody signed in has every exchange refused as `not_authorised`.
-         * `J41OrderExchangeTest`'s own fixture records measuring exactly that.
-         */
-        $merchant->current_store = $storeId;
-        $merchant->save();
-        $this->actingAs($merchant->fresh());
-
-        return [
-            'merchant' => $merchant->fresh(),
-            'store_id' => $storeId,
-            'order' => $order,
-            'returned' => $returned,
-            'replacement' => $replacement,
-            'shopper' => $shopper,
-            'referrer' => $referrer,
-        ];
-    }
-
-    /** @return array{0: string, 1: mixed, 2: string|null} */
-    private function recordExchange(array $f, string $replacementPrice): array
-    {
-        return OrderExchange::record($f['order'], [
-            'product_id' => $f['returned']->id,
-            'variant_id' => 0,
-            'replacement_product_id' => $f['replacement']->id,
-            'replacement_variant_id' => 0,
-            'replacement_price' => $replacementPrice,
-            'units' => 2,
-        ], $f['merchant']);
-    }
-
-    private function customer(int $storeId, int $code, int $usedCode): Customer
-    {
-        return Customer::withoutGlobalScopes()->forceCreate([
-            'email' => 'exch-' . uniqid('', true) . '@example.test',
-            'password' => 'x',
-            'store_id' => $storeId,
-            'created_by' => 1,
-            'status' => 1,
-            'affiliate_code' => $code,
-            'used_affiliate_code' => $usedCode,
-            'commission_amount' => 0,
-        ]);
-    }
-
-    private function product(int $storeId, int $createdBy, string $name, $price, int $stock): Product
-    {
-        return Product::forceCreate([
-            'name' => $name,
-            'slug' => Str::slug($name) . '-' . uniqid(),
-            'description' => 'x',
-            'price' => $price,
-            'track_stock' => 1,
-            'trending' => 0,
-            'stock_status' => 'in_stock',
-            'product_stock' => $stock,
-            'status' => 1,
-            'variant_product' => 0,
-            'stock_order_status' => \App\Support\Commerce\BackorderPolicy::NOT_ALLOW,
-            'store_id' => $storeId,
-            'created_by' => $createdBy,
-        ]);
-    }
-
-    private function commissionOf(Customer $customer): float
-    {
-        return (float) DB::table('customers')->where('id', $customer->id)->value('commission_amount');
-    }
-
-    /** The whole row, so a column this file does not know about is compared too. */
-    private function rawOrder(int $orderId): array
-    {
-        return (array) DB::table('orders')->where('id', $orderId)->first();
-    }
 }

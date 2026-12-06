@@ -7775,5 +7775,17 @@
     "Collected by": "حصّله",
     "Nobody yet": "لا أحد بعد",
     "As reported by whoever recorded it": "بحسب ما أفاد به مَن سجّله",
-    "Nothing recorded": "لا شيء مسجَّل"
+    "Nothing recorded": "لا شيء مسجَّل",
+    "Points are taken back automatically if the order they came from is cancelled, returned, refunded, stops being paid for, or has part of it exchanged for something cheaper. A customer who has already spent them keeps the difference.": "تُسترجع النقاط تلقائياً إذا أُلغي الطلب الذي جاءت منه أو أُعيد أو استُرد ثمنه أو لم تبقَ قيمته مدفوعة أو استُبدل جزءٌ منه بشيء أرخص. والزبون الذي صرفها قبل ذلك يبقى له الفرق.",
+    "Points taken back after a cancellation, a return, a refund, an exchange or an unpaid order: :points.": "النقاط المسترجَعة بعد إلغاءٍ أو إعادةٍ أو استرداد ثمنٍ أو استبدالٍ أو طلبٍ غير مدفوع: :points.",
+    "Points are taken back if an order is cancelled, returned, refunded, stops being paid for, or if part of it is exchanged for something cheaper. Points never expire.": "تُسترجع النقاط إذا أُلغي طلبٌ أو أُعيد أو استُرد ثمنه أو لم تبقَ قيمته مدفوعة، أو إذا استُبدل جزءٌ منه بشيء أرخص. والنقاط لا تنتهي صلاحيتها أبداً.",
+    "Adjusted for an exchange": "تعديل بسبب استبدال",
+    "What the balance is worth": "قيمة الرصيد",
+    "These points are the movements below added up, so the balance and the history cannot disagree.": "هذه النقاط هي مجموع الحركات أدناه، لذلك لا يمكن أن يختلف الرصيد عن السجل.",
+    "The loyalty points programme is switched off for this store, so no new points are being earned.": "برنامج نقاط الولاء مُعطَّل في هذا المتجر، لذلك لا تُكتسب نقاط جديدة.",
+    "Loyalty points settings": "إعدادات نقاط الولاء",
+    "Taken back because this order was refunded": "استُرجعت لأن هذا الطلب تم استرداد مبلغه",
+    "Taken back because this order was cancelled": "استُرجعت لأن هذا الطلب أُلغي",
+    "Taken back because this order was returned": "استُرجعت لأن هذا الطلب أُعيد",
+    "Taken back because the payment is no longer settled": "استُرجعت لأن الدفع لم يعد مُسوّى"
 }

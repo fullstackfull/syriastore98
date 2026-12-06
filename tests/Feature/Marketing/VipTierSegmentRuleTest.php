@@ -58,12 +58,31 @@ use Tests\Feature\Security\SecurityTestCase;
  *
  * So the rule is CAPABILITY-GATED, in the shape `PlanPurchaseIntent::available()` already uses here
  * ("tests the TABLE, not the columns"), and when the capability is absent it **matches NOTHING**.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * `GAP-966` — THE CAPABILITY WAS THE WRONG ONE, AND THIS FILE HELD IT THERE
+ * -------------------------------------------------------------------------------------------------
+ *
+ * Everything above stands. What was wrong is which balance the gate asked about: it asked for the
+ * VENDORED COLUMN, and `LoyaltyProgramme::substrateAvailable()` is
+ * `LoyaltyLedger::available() && ! LoyaltyBalance::available()` — so the state measured above, in
+ * which the column is absent, is precisely the state in which the FIRST-PARTY loyalty programme is
+ * the authority and shoppers hold real balances. The only expression of «VIP» in the product was
+ * therefore withheld from every store running the programme that works, and the three cases of
+ * section 1 asserted that as correct behaviour.
+ *
+ * They are RE-POINTED rather than deleted: each now removes BOTH substrates (see
+ * {@see self::withNeitherLoyaltyProgramme()}), which is the one state their claim is true in, and
+ * the claim itself — an unevaluable rule is not offered and narrows to nothing — is unchanged. The
+ * first-party branch is held by `VipLoyaltySegmentFirstPartyTest`, and the cases below that ADD the
+ * vendored column still measure the vendored branch, which remains the authority wherever that
+ * column exists.
  * That direction is not a coin toss: `SegmentDefinition`'s own doctrine is *"AN EMPTY DEFINITION
  * MATCHES NOTHING, not everything… the dangerous reading — no filter, so all customers — would
  * silently address a store's entire customer base."* Ignoring an unevaluable rule would widen the
  * segment past what the merchant asked for, which is that same defect wearing a different hat.
  *
- * {@see self::test_the_loyalty_rule_is_not_offered_where_the_vendored_column_does_not_exist} is the
+ * {@see self::test_the_loyalty_rule_is_not_offered_where_neither_programme_is_observable} is the
  * REACHABILITY PREMISE for this whole file, and it is the case that would have caught a naive
  * implementation.
  *
@@ -142,6 +161,41 @@ final class VipTierSegmentRuleTest extends SecurityTestCase
         }
     }
 
+    /**
+     * REMOVE THE FIRST-PARTY SUBSTRATE AS WELL, for the cases about an ABSENT capability.
+     *
+     * **`GAP-966`: THE THREE CASES BELOW USED TO DROP THE VENDORED COLUMN ALONE, AND THAT STATE IS
+     * NOW THE STATE IN WHICH THE RULE MUST WORK.** `LoyaltyProgramme::substrateAvailable()` is
+     * `LoyaltyLedger::available() && ! LoyaltyBalance::available()`, so "no vendored column" is
+     * exactly when the FIRST-PARTY programme is the authority — and the rule was withheld from
+     * every store running it, which is every store that has not installed `RewardClubPoint`. The
+     * claim these cases make is still worth holding, in the one state it is true in: where there is
+     * NEITHER programme, the rule is not offered and a stored threshold narrows to nothing rather
+     * than being ignored.
+     *
+     * The table is renamed rather than dropped so the schema comes back for the rest of the case,
+     * and the rename is undone in a `finally` so a failing assertion cannot leave the connection in
+     * a state later cases inherit.
+     *
+     * @param  callable():void  $body
+     */
+    private function withNeitherLoyaltyProgramme(callable $body): void
+    {
+        $this->assertFalse(Schema::hasColumn('customers', 'total_club_point'),
+            'premise: the vendored column is absent before the first-party substrate is removed.');
+
+        Schema::rename('loyalty_point_transactions', 'loyalty_point_transactions_absent');
+
+        try {
+            $this->assertFalse(\App\Support\Loyalty\LoyaltyProgramme::substrateAvailable(),
+                'premise: neither programme is observable, which is what these cases are about.');
+
+            $body();
+        } finally {
+            Schema::rename('loyalty_point_transactions_absent', 'loyalty_point_transactions');
+        }
+    }
+
     /*
     |--------------------------------------------------------------------------
     | 1 — the reachability premise: the capability gate
@@ -155,28 +209,23 @@ final class VipTierSegmentRuleTest extends SecurityTestCase
      * from what a form may offer, and the five currency-free rules must still be offered — a
      * capability gate that took the whole vocabulary down with it would be worse than no gate.
      */
-    public function test_the_loyalty_rule_is_not_offered_where_the_vendored_column_does_not_exist(): void
+    public function test_the_loyalty_rule_is_not_offered_where_neither_programme_is_observable(): void
     {
-        $this->assertFalse(
-            Schema::hasColumn('customers', 'total_club_point'),
-            'PREMISE: the suite\'s schema has no `customers.total_club_point`, because the column '
-            . 'is declared by a VENDORED module migration under packages/workdo/RewardClubPoint. '
-            . 'If this ever becomes true, this case is measuring nothing and the gate is untested.'
-        );
+        $this->withNeitherLoyaltyProgramme(function (): void {
+            $this->assertArrayNotHasKey(
+                'min_loyalty_points',
+                SegmentDefinition::availableRules(),
+                'a rule whose capability is absent must not be offered: a merchant would save a '
+                . 'segment that silently matches nobody and have no way to find out why.'
+            );
 
-        $this->assertArrayNotHasKey(
-            'min_loyalty_points',
-            SegmentDefinition::availableRules(),
-            'a rule whose column does not exist must not be offered: a merchant would save a '
-            . 'segment that silently matches nobody and have no way to find out why.'
-        );
-
-        foreach (['min_orders', 'max_orders', 'ordered_since', 'not_ordered_since', 'has_abandoned_cart'] as $unaffected) {
-            $this->assertArrayHasKey($unaffected, SegmentDefinition::availableRules(), sprintf(
-                'the capability gate must not take `%s` down with it — those five rules are '
-                . 'currency-free and depend on no module.', $unaffected
-            ));
-        }
+            foreach (['min_orders', 'max_orders', 'ordered_since', 'not_ordered_since', 'has_abandoned_cart'] as $unaffected) {
+                $this->assertArrayHasKey($unaffected, SegmentDefinition::availableRules(), sprintf(
+                    'the capability gate must not take `%s` down with it — those five rules are '
+                    . 'currency-free and depend on no module.', $unaffected
+                ));
+            }
+        });
     }
 
     /** It IS in the full vocabulary, so a stored rule survives until the module arrives. */
@@ -204,38 +253,39 @@ final class VipTierSegmentRuleTest extends SecurityTestCase
      * the other rules allow: a merchant who asked for "at least 2 orders AND at least 500 points"
      * would be shown, and could message, every two-order customer in the store.
      */
-    public function test_with_the_column_absent_the_rule_matches_nobody_rather_than_everybody(): void
+    public function test_with_no_capability_at_all_the_rule_matches_nobody_rather_than_everybody(): void
     {
         [, $store] = $this->makeTenant();
-
-        $this->assertFalse(Schema::hasColumn('customers', 'total_club_point'),
-            'premise: the capability really is absent in this case.');
 
         $a = $this->customer($store, 'vip-absent-a-' . uniqid() . '@e.test');
         $b = $this->customer($store, 'vip-absent-b-' . uniqid() . '@e.test');
 
-        $this->assertNotSame([], Customer::withoutGlobalScopes()
-            ->where('store_id', $store->id)->pluck('id')->all(),
-            'premise: the store HAS customers, so an empty result is the gate and not an empty table.');
-
-        $this->assertSame([], $this->idsIn($this->dynamic($store, ['min_loyalty_points' => 500])),
-            'an unevaluable rule must narrow to nothing.');
-
-        /* AND IN COMBINATION, which is where "ignore it" would do the damage. */
+        /* The orders are placed BEFORE the substrate is removed: `makeOrder` reaches the loyalty
+           observer, and this case is about the segment rule rather than about the earn path. */
         $this->makeOrder($store, ['customer_id' => $a->id, 'is_guest' => 0]);
         $this->makeOrder($store, ['customer_id' => $a->id, 'is_guest' => 0]);
 
-        $this->assertSame(
-            [(int) $a->id],
-            $this->idsIn($this->dynamic($store, ['min_orders' => 2])),
-            'premise: `min_orders => 2` on its own really does select customer A.'
-        );
-        $this->assertSame(
-            [],
-            $this->idsIn($this->dynamic($store, ['min_orders' => 2, 'min_loyalty_points' => 500])),
-            'adding an unevaluable rule must NARROW the result, not leave it as it was. Ignoring it '
-            . 'would hand the merchant A as a VIP on no evidence at all.'
-        );
+        $this->withNeitherLoyaltyProgramme(function () use ($store, $a): void {
+            $this->assertNotSame([], Customer::withoutGlobalScopes()
+                ->where('store_id', $store->id)->pluck('id')->all(),
+                'premise: the store HAS customers, so an empty result is the gate and not an empty table.');
+
+            $this->assertSame([], $this->idsIn($this->dynamic($store, ['min_loyalty_points' => 500])),
+                'an unevaluable rule must narrow to nothing.');
+
+            /* AND IN COMBINATION, which is where "ignore it" would do the damage. */
+            $this->assertSame(
+                [(int) $a->id],
+                $this->idsIn($this->dynamic($store, ['min_orders' => 2])),
+                'premise: `min_orders => 2` on its own really does select customer A.'
+            );
+            $this->assertSame(
+                [],
+                $this->idsIn($this->dynamic($store, ['min_orders' => 2, 'min_loyalty_points' => 500])),
+                'adding an unevaluable rule must NARROW the result, not leave it as it was. Ignoring it '
+                . 'would hand the merchant A as a VIP on no evidence at all.'
+            );
+        });
 
         unset($b);
     }
@@ -361,18 +411,19 @@ final class VipTierSegmentRuleTest extends SecurityTestCase
      * uses. `Manage Customer` is the controller's permission and is seeded; `current_store` is set
      * because `getCurrentStore()` reads the DEFAULT guard and the handler scopes on it.
      */
-    public function test_the_segment_screen_does_not_offer_a_rule_whose_column_is_absent(): void
+    public function test_the_segment_screen_does_not_offer_a_rule_whose_capability_is_absent(): void
     {
-        $this->assertFalse(Schema::hasColumn('customers', 'total_club_point'),
-            'premise: the capability is absent, so the screen has something to hide.');
-
         [$merchant, $store] = $this->makeTenant();
         $this->grantPermission($merchant, 'Manage Customer');
 
         $merchant->current_store = $store->id;
         $merchant->save();
 
-        $response = $this->actingAs($merchant->fresh())->get('/customer-segments');
+        $response = null;
+
+        $this->withNeitherLoyaltyProgramme(function () use ($merchant, &$response): void {
+            $response = $this->actingAs($merchant->fresh())->get('/customer-segments');
+        });
 
         $response->assertOk();
 

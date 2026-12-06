@@ -49,8 +49,10 @@ final class SegmentDefinition
      *            — 'date' a calendar date the merchant picks
      *            — null   the rule takes no value
      *
-     *   `needs`  — OPTIONAL. A `customers` column the rule cannot be evaluated without, because a
-     *              VENDORED module declares it. Absent for a rule that depends on nothing.
+     *   `needs_capability`
+     *            — OPTIONAL. A named capability the rule cannot be evaluated without — a substrate
+     *              a vendored module or a first-party programme may or may not have brought with
+     *              it. Absent for a rule that depends on nothing.
      *              {@see self::availableRules()} and {@see self::capabilityMet()}.
      */
     public const RULES = [
@@ -72,16 +74,30 @@ final class SegmentDefinition
          * the way the metric layer does, so it would silently exclude customers whose orders are in
          * another currency. Points carry no denomination, so none of that applies.
          *
-         * `needs` IS LOAD-BEARING. `customers.total_club_point` is declared by
+         * `needs_capability` IS LOAD-BEARING, AND `GAP-966` IS WHY IT IS A CAPABILITY RATHER THAN A
+         * COLUMN. This entry read `'needs' => 'total_club_point'` — the column declared by
          * `packages/workdo/RewardClubPoint/src/database/migrations/2024_04_17_105551_…`, a VENDORED
-         * module migration that only runs when the module is installed. Measured: the column is
-         * ABSENT from this application's own schema, so naming it unconditionally would throw
-         * `no such column` wherever `RewardClubPoint` is not installed.
+         * module migration that only runs when that module is installed, and which is ABSENT from
+         * this application's own schema. Naming a missing column unconditionally would throw
+         * `no such column`, so the gate itself was right.
+         *
+         * WHAT WAS WRONG WAS WHICH BALANCE IT ASKED ABOUT. `LoyaltyProgramme::substrateAvailable()`
+         * is `LoyaltyLedger::available() && ! LoyaltyBalance::available()`, so the state in which
+         * that column is absent is precisely the state in which the FIRST-PARTY programme is the
+         * authority and shoppers hold real balances. The only expression of «VIP» in the product
+         * was therefore unavailable on every store running the programme that works — the same
+         * one-of-two-readers fault `GAP-965` fixed one surface along.
+         *
+         * So the question is *"is ANY loyalty balance observable here"*, which is a capability and
+         * not a column, and {@see self::applyLoyaltyPoints()} answers it against whichever
+         * programme is in force. The column branch of `capabilityMet()` is gone with its last user
+         * rather than left dead: a rule that needs a column can declare a capability that asks for
+         * one, and an unused branch in a gate is a loaded gun this project has records of.
          */
         'min_loyalty_points' => [
             'value' => 'int',
             'label' => 'Has at least this many loyalty points',
-            'needs' => 'total_club_point',
+            'needs_capability' => self::CAPABILITY_LOYALTY_BALANCE,
         ],
     ];
 
@@ -115,21 +131,38 @@ final class SegmentDefinition
         );
     }
 
+    /**
+     * IS A LOYALTY BALANCE OBSERVABLE AT ALL — by either programme?
+     *
+     * Named rather than spelled at the two call sites, because the question is asked by the form
+     * gate and by the evaluator and they must not be able to disagree.
+     */
+    public const CAPABILITY_LOYALTY_BALANCE = 'loyalty_balance';
+
     /** @param array<string, mixed> $spec */
     private static function capabilityMet(array $spec): bool
     {
-        if (! isset($spec['needs'])) {
+        if (! isset($spec['needs_capability'])) {
             return true;
         }
 
         /*
-         * `hasColumn()` HITS THE SCHEMA, so it is asked once per rule per evaluation rather than per
-         * customer row — the callers are a form render and `applyTo()`, both of which run it a fixed
-         * number of times. Not memoised on purpose: a static cache would survive `RefreshDatabase`
-         * between tests in one process and make the capability answer for the previous test's
-         * schema, which is this project's `Cachable` trap in another costume.
+         * EACH CAPABILITY HITS THE SCHEMA, so it is asked once per rule per evaluation rather than
+         * per customer row — the callers are a form render and `applyTo()`, both of which run it a
+         * fixed number of times. Not memoised on purpose: a static cache would survive
+         * `RefreshDatabase` between tests in one process and make the capability answer for the
+         * previous test's schema, which is this project's `Cachable` trap in another costume.
+         *
+         * AN UNKNOWN CAPABILITY IS NOT MET. A rule added later with a capability nobody taught this
+         * method is then withheld from the form and narrows to nothing, which is the safe direction
+         * — the other way round, a typo in a capability name would make a rule unconditionally
+         * available and silently unevaluable.
          */
-        return \Illuminate\Support\Facades\Schema::hasColumn('customers', (string) $spec['needs']);
+        return match ((string) $spec['needs_capability']) {
+            self::CAPABILITY_LOYALTY_BALANCE => \App\Support\Loyalty\LoyaltyBalance::available()
+                || \App\Support\Loyalty\LoyaltyProgramme::substrateAvailable(),
+            default => false,
+        };
     }
 
     /** @var array<string, int|string> rule key => the merchant's value (absent for a valueless rule) */
@@ -255,7 +288,7 @@ final class SegmentDefinition
                 'ordered_since' => $this->applyOrderedSince($query, $storeId, (string) $value, true),
                 'not_ordered_since' => $this->applyOrderedSince($query, $storeId, (string) $value, false),
                 'has_abandoned_cart' => $this->applyAbandonedCart($query, $storeId),
-                'min_loyalty_points' => $this->applyLoyaltyPoints($query, (int) $value),
+                'min_loyalty_points' => $this->applyLoyaltyPoints($query, $storeId, (int) $value),
                 default => null,
             };
         }
@@ -283,7 +316,7 @@ final class SegmentDefinition
      *    the same way: explicitly, at the one threshold where it can matter. `orWhereNull` rather
      *    than a `COALESCE` fragment, because this class takes no SQL text from anywhere.
      */
-    private function applyLoyaltyPoints(Builder $query, int $points): void
+    private function applyLoyaltyPoints(Builder $query, int $storeId, int $points): void
     {
         if (! self::capabilityMet(self::RULES['min_loyalty_points'])) {
             $query->whereRaw('1 = 0');
@@ -291,12 +324,61 @@ final class SegmentDefinition
             return;
         }
 
-        $query->where(function ($inner) use ($points): void {
-            $inner->where('customers.total_club_point', '>=', $points);
+        if (\App\Support\Loyalty\LoyaltyBalance::available()) {
+            $query->where(function ($inner) use ($points): void {
+                $inner->where('customers.total_club_point', '>=', $points);
 
-            if ($points <= 0) {
-                $inner->orWhereNull('customers.total_club_point');
-            }
+                if ($points <= 0) {
+                    $inner->orWhereNull('customers.total_club_point');
+                }
+            });
+
+            return;
+        }
+
+        /*
+         * `GAP-966` — THE FIRST-PARTY TIER, OVER A BALANCE THAT IS NOT STORED ANYWHERE.
+         *
+         * `LoyaltyProgramme::balanceFor()` is the sum of this source's own signed deltas, by the
+         * one-authority invariant: there is no first-party balance column to compare with, so the
+         * predicate is an aggregate over the log. That has the property a stored tier column could
+         * not have — membership follows a reversal with nothing to recompute, which
+         * `VipLoyaltySegmentFirstPartyTest` drives through a real exchange.
+         *
+         * THREE PREDICATES, EACH ONE LOAD-BEARING AND EACH THE SAME AS `balanceFor()`'s, so the
+         * tier and the figure on the merchant's screen cannot disagree:
+         *
+         *   `store_id`  — this model is absent from `config/tenancy.php`'s `scoped_models`, so NO
+         *                 global scope filters it for ANY principal, and `customers.id` values
+         *                 repeat across tenants in a shared database. The store is `applyTo()`'s
+         *                 parameter and never `getCurrentStore()`.
+         *   `source`    — the same table holds the VENDORED observer's rows, whose deltas describe
+         *                 the OTHER balance. Summing both would invent a third figure that belongs
+         *                 to neither programme.
+         *   the SUM     — the threshold is a balance, not a number of movements.
+         *
+         * A ZERO THRESHOLD NARROWS NOTHING, which is the vendored branch's `orWhereNull` in the
+         * shape this branch has. A customer who never earned contributes no group to the aggregate,
+         * so the subquery would omit precisely the customers "at least zero points" plainly
+         * includes — the `max_orders` lesson a third time.
+         *
+         * THE ONE RAW FRAGMENT IS A CONSTANT WITH A BOUND PARAMETER, and it is here because an
+         * aggregate comparison has no builder spelling: `having()` names a column. Nothing from the
+         * stored definition reaches it — `$points` is coerced by `nonNegativeInt` and bound, never
+         * interpolated — so the statement is static for the raw-SQL census, which is the property
+         * that census asks about.
+         */
+        if ($points <= 0) {
+            return;
+        }
+
+        $query->whereIn('customers.id', function ($sub) use ($storeId, $points): void {
+            $sub->from('loyalty_point_transactions')
+                ->where('store_id', $storeId)
+                ->where('source', \App\Support\Loyalty\LoyaltyProgramme::SOURCE)
+                ->groupBy('customer_id')
+                ->havingRaw('SUM(points_delta) >= ?', [$points])
+                ->select('customer_id');
         });
     }
 
