@@ -35,7 +35,7 @@ use Tests\TestCase;
  * Every figure in it has moved; the measured ones are in the sentence below, and the integer
  * assertions in `test_the_totals_this_file_states_are_the_measured_ones` are the oracle for each.
  *
- * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,414 Blade
+ * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,415 Blade
  * files of which 503 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
@@ -1223,7 +1223,24 @@ final class UnescapedOutputCensusTest extends TestCase
            documentation change, which is the same way the Setting.php citations and the gateway
            table's keys were found. A view is cheap to add and this census is cheap to run; the
            asymmetry is the whole hazard. */
-        $this->assertSame(1414, count(Census::bladeFiles($this->root())),
+        /* 1,414 -> 1,415 ON 2026-12-06 [`IAM-001` operator access]: ONE new view,
+           `resources/views/iam/operator-access.blade.php`, where an unrestricted operator scopes a
+           Super Admin staff account to named areas. IT HOLDS ZERO RAW PRINTS -- checked directly,
+           not inferred: every print on it is `{{ }}`, the labels come from `__()` and the checkbox
+           state from `@checked`, and `scannableFiles` standing still at 503 is this census's own
+           confirmation. So `sites`, `unsafe`, `safe by shape` and the `Form::`/`Html::` figure did
+           NOT move and the inventory below needs no entry. Its two forms are plain
+           `<form method="POST">` rather than `Form::open()`, which is why the `Form::`/`Html::`
+           figure is unchanged.
+
+           AND THE PARAGRAPH ABOVE IS WHY THIS ONE EXISTS: that lane's three views sat red because a
+           lane runs only its own new test files. This census is now in this lane's
+           before-you-report set for exactly that reason, and it caught this view on the first run
+           after the view was written. NOTE FOR THE INTEGRATOR: the integration head was measured at
+           **1,429** on 2026-12-06 while this branch's own tree is at 1,415, so this number is this
+           TREE's and the merge will need the integrated one -- it is not a disagreement about the
+           rule. */
+        $this->assertSame(1415, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         $this->assertSame(503, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');

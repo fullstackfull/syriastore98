@@ -12,27 +12,43 @@ use PHPUnit\Framework\Attributes\Test;
 /**
  * `IAM-001` — "صلاحيات دقيقة لموظفي Super Admin": FINE-GRAINED PERMISSIONS FOR SUPER ADMIN STAFF.
  *
- * Recovered decision text: `docs/development/master-plan/DECISION-ID-REGISTER.md:237`. The id
- * appears in `MASTER-PLAN-GAP-REGISTER.md` only; it is absent from
- * `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` — measured by grep over both.
+ * Recovered decision text: `docs/development/master-plan/DECISION-ID-REGISTER.md` §2, the IAM
+ * table, row 1. (That citation was `DECISION-ID-REGISTER.md:237` until 2026-12-06 — a LINE, which
+ * CLAUDE.md §3 says never to write: an insertion above it makes it wrong silently and no test
+ * reads a docblock citation.)
  *
  * ══════════════════════════════════════════════════════════════════════════════════════════════
- *  THIS FILE DOES NOT IMPLEMENT `IAM-001`. IT MEASURES WHY IT IS NOT IMPLEMENTED, IN BOTH
- *  DIRECTIONS, SO THE GAP IS AN ASSERTED PROPERTY RATHER THAN AN ASSUMPTION.
+ *  THIS FILE STILL DOES NOT IMPLEMENT `IAM-001`, AND AS OF 2026-12-06 IT NO LONGER MEASURES AN
+ *  UNIMPLEMENTED REQUIREMENT EITHER. WHAT IT MEASURES IS THE HALF THAT IS STILL TRUE, AND THAT
+ *  HALF IS WHY THE IMPLEMENTATION LOOKS NOTHING LIKE A PERMISSION.
  * ══════════════════════════════════════════════════════════════════════════════════════════════
  *
- * **OPERATOR ACCESS IS BINARY.** `users.type` decides it by string comparison, and nothing grants a
- * SUBSET of it. The cases below assert that from both sides, because a gap stated only in prose is
- * how a reader's threat model goes stale — the same failure that left `PlatformOperatorOnly`'s own
- * blast radius recorded as 14 when it was 37:
+ * **WHAT CHANGED, AND THIS FILE'S OWN PROSE WAS THE THING THAT WENT STALE.** It read *"OPERATOR
+ * ACCESS IS BINARY … there is no third state"* and *"`IAM-001` would need a capability namespace a
+ * tenant cannot reach at all … reported to the owner rather than guessed at here"*. The third state
+ * now exists: `App\Support\Iam\OperatorAreaAccess` scopes an operator account to named AREAS of
+ * the operator surface, stored in a `settings` row with a NULL `store_id` — which is exactly the
+ * namespace this file said was needed and said no `permissions` row could be, because that table is
+ * shared with every tenant's own role editor. The five cases below are UNCHANGED and all still
+ * pass, which is the useful part: nothing about permissions moved.
+ *
+ * **SO THE CLAIM THIS FILE NOW ASSERTS IS NARROWER AND STILL LOAD-BEARING: PERMISSIONS NEITHER
+ * GRANT NOR WITHHOLD OPERATOR POWERS.** `users.type` decides operator status by string comparison
+ * and no `permissions` row moves it in either direction. The cases assert that from both sides,
+ * because a claim stated only in prose is how a reader's threat model goes stale — the same failure
+ * that left `PlatformOperatorOnly`'s own blast radius recorded as 14 when it was 37, and the same
+ * failure as the two sentences corrected in this paragraph:
  *
  *   - a `User` holding **EVERY** `Permission` row in the database, who is not type `super admin`,
  *     is refused on every operator route group. So permissions cannot grant operator powers;
  *   - a `User` of type `super admin` holding **NO ROLE AND NO PERMISSION AT ALL** is admitted to
  *     every one of them. So permissions cannot withhold operator powers either.
  *
- * Those two together are the whole of `IAM-001`'s gap: there is no third state. An operator
- * assistant who should see the revenue screen but must not disable plans cannot be expressed.
+ * Those two were the whole of `IAM-001`'s gap. The operator assistant who should see the revenue
+ * screen but must not disable plans IS now expressible — by area, not by permission — and the
+ * second case above passes because the fixture operator is UNRESTRICTED, which is the shipped
+ * default and the reason installing that control changed nothing for anybody. Driven in
+ * `tests/Feature/Iam/`.
  *
  * **WHY IT CANNOT SIMPLY BE BUILT ON LARATRUST PERMISSIONS**, which is the part a reader needs
  * most, and the codebase already states it beside its own operator routes (`routes/web.php`, the
@@ -49,10 +65,16 @@ use PHPUnit\Framework\Attributes\Test;
  * is a GRANTABILITY denylist and not an operator capability set, and a case below asserts the
  * difference by measuring that the operator does not hold those permissions.
  *
- * **WHAT `IAM-001` WOULD NEED** is therefore a capability namespace a tenant cannot reach at all —
- * not a `permissions` row, because that table is shared with every tenant's own role editor. That
- * is a design with a policy question inside it (which subsets exist, and who may grant them), and
- * it is reported to the owner rather than guessed at here.
+ * **WHAT `IAM-001` NEEDED** was therefore a capability namespace a tenant cannot reach at all — not
+ * a `permissions` row, because that table is shared with every tenant's own role editor. **THAT IS
+ * WHAT WAS BUILT ON 2026-12-06**, and this paragraph's two policy questions were answered rather
+ * than left open, under the Phase 06 delegated authority over administrative controls: *which
+ * subsets exist* is the first path segment of the operator surface itself, censused against the
+ * booted router in both directions so a new operator route cannot be silently ungoverned; and *who
+ * may grant them* is an UNRESTRICTED operator and nobody else, with the managing area itself
+ * un-grantable so a scoped account cannot widen itself, and self-restriction refused so one
+ * unrestricted operator always survives. `App\Support\Iam\OperatorAreas`,
+ * `App\Support\Iam\OperatorAreaAccess` and `tests/Feature/Iam/` carry the whole of it.
  */
 class OperatorStaffPermissionGranularityTest extends SecurityTestCase
 {

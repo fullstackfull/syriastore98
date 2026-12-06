@@ -458,6 +458,40 @@ class SuperAdminMenuListener
             'permission' => ''
         ]);
 
+        /*
+         * `IAM-001` — OPERATOR ACCESS. «صلاحيات دقيقة لموظفي Super Admin.»
+         *
+         * LAST IN THE GROUP, at order 140, because it is the one entry that governs the other
+         * fifteen rather than being one of them: a reader scanning the group finds the platform's
+         * work first and the staff-scoping screen at the end, which is also where the vendored
+         * theme puts administrative settings.
+         *
+         * NO `permission` KEY, like every sibling here, and that is deliberate rather than
+         * forgotten: this group is gated by `users.type` through `PlatformOperatorOnly`, never by a
+         * permission name, because a merchant creates their own roles and a permission is therefore
+         * substantially self-assignable. The route's own middleware also refuses every RESTRICTED
+         * operator — `operator-access` is the one area `OperatorAreas` will not make grantable — so
+         * a scoped staff account that is shown this entry still cannot open it. Showing it is the
+         * lesser evil: hiding it here would need a second copy of that reservation in the menu, and
+         * CLAUDE.md records a second copy of a rule as its own hazard.
+         *
+         * `__('Operator access')` is the screen's own title, declared in both catalogues
+         * (`وصول المشغّلين`) by the slice that built it, so the sidebar and the page read the same
+         * words in both languages and `OperatorPlatformGroupLabelsTest` has an Arabic value to find.
+         */
+        $menu->add([
+            'title' => __('Operator access'),
+            'icon' => 'shield-lock',
+            'name' => 'platform-operator-access',
+            'parent' => 'platform-command',
+            'order' => 140,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'platform.operator-access.index',
+            'module' => $module,
+            'permission' => ''
+        ]);
+
         $menu->add([
             'title' => __('Users'),
             'icon' => 'user',

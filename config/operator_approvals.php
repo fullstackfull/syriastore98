@@ -411,6 +411,37 @@ return [
                 'Reads only: this mechanism\'s own queue.',
             'App\\Http\\Controllers\\OperatorApprovalController@reject' =>
                 'Refuses an effect rather than producing one.',
+            /*
+             * `IAM-001`, 2026-12-06. THE THREE OPERATOR-ACCESS ROUTES, AND `@restrict` IS THE ONE
+             * WITH A REAL ARGUMENT ON BOTH SIDES, SO IT IS WRITTEN OUT RATHER THAN ASSERTED.
+             *
+             * THE CASE FOR GOVERNING IT: one unrestricted operator could restrict every OTHER
+             * operator and become the only unrestricted one, which is a concentration of privilege
+             * and is recoverable by that attacker alone.
+             *
+             * THE CASE FOR `safe`, WHICH IS WHY IT IS HERE: the principal who can do this ALREADY
+             * HOLDS EVERY OPERATOR CAPABILITY ON THE PLATFORM -- deleting users and stores
+             * included -- because only an UNRESTRICTED operator may call it. So it grants its
+             * caller nothing they did not already have; it only DENIES peers. By the two criteria
+             * this bucket is chosen on, it withdraws no product any merchant buys, and it is
+             * reversible by `@lift` (if that method is ever removed, this entry has become wrong,
+             * which is this bucket's own standing warning). It is attributable -- the row records
+             * `created_by` -- and visible, because every remaining unrestricted operator reads the
+             * whole list on the screen.
+             *
+             * THE RESIDUAL, STATED: if the caller is the LAST unrestricted operator, recovery is at
+             * the database. `OperatorAreaAccess` refuses self-restriction precisely so that the
+             * actor always remains unrestricted and that state cannot be reached by accident.
+             */
+            'App\\Http\\Controllers\\OperatorAccessController@index' =>
+                'Reads only: the list of operator accounts and the areas each may reach.',
+            'App\\Http\\Controllers\\OperatorAccessController@lift' =>
+                'Returns one operator account to the shipped default, which is the access every '
+                . 'operator has today. It can only widen, and only back to that default.',
+            'App\\Http\\Controllers\\OperatorAccessController@restrict' =>
+                'Limits one OTHER operator account to named areas. See the note above: it grants '
+                . 'its caller nothing, withdraws no merchant product, is reversible by @lift, and '
+                . 'records its author.',
             'App\\Http\\Controllers\\PlanCouponController@create' => 'Reads only: the create form.',
             'App\\Http\\Controllers\\PlanCouponController@destroy' =>
                 'Removes a discount. Re-creatable, and no merchant loses a plan they are paying for.',

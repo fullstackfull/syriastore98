@@ -923,7 +923,7 @@ class OperatorPlanDeletionApprovalTest extends SecurityTestCase
 
            THIS IS ONE OF THREE RELATED FIGURES AND THEY DO NOT COUNT THE SAME THING. Measured
            2026-12-02 on the booted route table: `PlatformOperatorOnly`'s own docblock partition and
-           `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_64`
+           `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_the_declared_one`
            count **ROUTES** (63, of which 35 are under `platform/`); this counts **DISTINCT
            HANDLERS** (62). The gap is exactly one and is not drift: the only handler serving more
            than one gated route is the `Closure` key, which the two `zid/{storeId}/*` diagnostics
@@ -935,7 +935,13 @@ class OperatorPlanDeletionApprovalTest extends SecurityTestCase
            2026-12-01 note above records going wrong. The new handler is a pure read whose
            read-only-ness is itself asserted against the route table, so the disposition rests on a
            test and not on a sentence. Re-measured by running this test, not added up. */
-        $this->assertSame(63, count($gated),
+        /* 63 -> 66 on 2026-12-06: `IAM-001`'s three `OperatorAccessController` handlers -- `index`,
+           `restrict` and `lift` -- all classified `route_dispositions.safe` in the same change that
+           added the routes, with the argument on both sides written out in that config rather than
+           asserted, because `@restrict` is the first gated handler whose SUBJECT is another
+           operator. This census was RUN on that change rather than skipped. Re-measured by running
+           this test, not added up. */
+        $this->assertSame(66, count($gated),
             'the count of distinct handlers behind `PlatformOperatorOnly` has changed. That is not '
             . 'a defect by itself, but re-measure it here and classify any new handler in '
             . '`config/operator_approvals.php`\'s `route_dispositions`.');

@@ -99,7 +99,7 @@ class PlatformOperatorOnly
          *
          * THIS SENTENCE SAID 57 UNTIL 2026-12-01, and an independent review of `P05-18` noticed it
          * in passing. The partition table below and
-         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_64`
+         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_the_declared_one`
          * both said 62 and agreed with each other; this one prose sentence was the only thing
          * behind, which is why nothing caught it -- the ratchet asserts the TABLE, not the sentence
          * above it. The two absolute line citations that stood here
@@ -128,7 +128,7 @@ class PlatformOperatorOnly
          * conflicting. The ratchet measured 45 and refused it. The number is written out as a partition
          * because a count living only in prose is exactly what went stale here -- measured from
          * the booted route table, and asserted in both directions by
-         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_64`,
+         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_the_declared_one`,
          * so the next route that joins the
          * gate reddens a test instead of quietly making this comment wrong again:
          *
@@ -251,6 +251,37 @@ class PlatformOperatorOnly
          * off a non-`User` at all.
          */
         if ($user instanceof \App\Models\User && \App\Policies\UserPolicy::isOperator($user)) {
+            /*
+             * `IAM-001` -- FINE-GRAINED AREAS FOR SUPER ADMIN STAFF, AND IT ONLY EVER SUBTRACTS.
+             *
+             * The identity test above is unchanged and still owns the question "is this the
+             * platform operator". This clause asks a second, narrower one: of the operator
+             * surface, may THIS account reach THIS area? An account with no restriction row --
+             * every operator today -- is permitted, so installing this changed nothing for
+             * anybody until somebody deliberately scopes a staff account.
+             *
+             * THE AREA COMES FROM THE ROUTE PATH AND FROM NOTHING ELSE. Not a query value, not a
+             * header, not a form field: CLAUDE.md records a predicate built from caller-supplied
+             * input as four separate defects, and `OperatorAreas::forPath()` reads
+             * `$request->path()`, which the router matched.
+             *
+             * A PATH THIS CONTROL DOES NOT GOVERN ANSWERS `null` AND IS PERMITTED HERE, not
+             * refused -- the operator-gated routes outside `platform/` (the Lynomia integration
+             * family, two `zid/*` routes) are a STATED residual, declared in
+             * `OperatorAreas::RESIDUAL_PREFIXES` and censused in both directions, because a
+             * control whose reach is unstated is the second-door shape `GAP-198` paid for.
+             */
+            if (! \App\Support\Iam\OperatorAreaAccess::permits($user, \App\Support\Iam\OperatorAreas::forPath($request->path()))) {
+                if ($request->expectsJson()) {
+                    return response()->json([
+                        'status' => 0,
+                        'message' => __('You do not have access to this part of the platform.'),
+                    ], 403);
+                }
+
+                abort(403);
+            }
+
             return $next($request);
         }
 

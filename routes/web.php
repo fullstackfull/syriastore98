@@ -1595,6 +1595,37 @@ Route::get(
         ->name('platform.revenue');
 
     /*
+     * `IAM-001` — FINE-GRAINED AREAS FOR SUPER ADMIN STAFF.
+     *
+     * «صلاحيات دقيقة لموظفي Super Admin.» Operator access was BINARY until this landed: every
+     * operator-gated route's only test is `UserPolicy::isOperator()`, so an account that can read
+     * platform revenue could also decommission a Lynomia link. These three routes are where an
+     * UNRESTRICTED operator scopes a staff account to named areas of the `platform/*` surface.
+     *
+     * SAME GATE AS EVERY NEIGHBOUR AND FOR THE SAME REASON — `PlatformOperatorOnly`, never a
+     * permission name, because a merchant creates their own roles and a permission is therefore
+     * substantially self-assignable while `users.type` is not. And `operator-access` is the ONE
+     * area `OperatorAreas` refuses to make grantable, so the middleware already turns away every
+     * RESTRICTED operator here: a scoped account cannot widen itself. Each handler asks the same
+     * question again from the principal, because a later declaration for the same method+URI
+     * replaces this one and silently drops the middleware.
+     *
+     * The subject is a ROUTE PARAMETER. There is no `user_id` form field on the screen, so there
+     * is nothing for a caller to put a different id into after the page was rendered.
+     */
+    Route::get('platform/operator-access', [\App\Http\Controllers\OperatorAccessController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.operator-access.index');
+
+    Route::post('platform/operator-access/{user}/restrict', [\App\Http\Controllers\OperatorAccessController::class, 'restrict'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.operator-access.restrict');
+
+    Route::post('platform/operator-access/{user}/lift', [\App\Http\Controllers\OperatorAccessController::class, 'lift'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.operator-access.lift');
+
+    /*
      * GAP-232 / ADM-002 — STORE 360°: EVERY STORE'S STATE, AND ONE STORE'S, FOR THE OPERATOR.
      *
      * The recovered decision is `مساحة Store 360° لمراجعة حالة كل متجر وإدارته من أنظمته الأصلية`

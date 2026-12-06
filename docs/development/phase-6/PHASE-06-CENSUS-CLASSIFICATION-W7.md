@@ -106,7 +106,7 @@ breakdown by group. The gate carries **63** routes (**62** distinct handlers; th
 place to the measured **50 routes — 35 operator-only, 12 public, 3 behind the named editorial
 rule**, and the third limb is explained. The **table** is left as written, with a note saying it is
 stale and naming the two ratcheted authorities
-(`PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_64` for routes,
+(`PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_the_declared_one` for routes,
 `OperatorPlanDeletionApprovalTest::test_every_operator_reachable_handler_carries_a_disposition` for
 handlers and dispositions). Its value to `D-P6-36` is the **breakdown**, and twenty-six routes from
 several workstreams have joined the gate since it was written, so re-deriving it is a measurement

@@ -41,10 +41,30 @@ TEST = 'tests/Feature/Security/OperatorStaffPermissionGranularityTest.php'
 
 MUTATIONS = [
     Mutation(
+        # REWRITTEN 2026-12-06, AND THE REASON IS A SURVIVOR RATHER THAN A PREFERENCE.
+        #
+        # This mutation used to widen the gate's own identity limb --
+        # `isOperator($user) || $user->isAbleTo('Create Plan')` -- and after `IAM-001` landed it
+        # SURVIVED. Not because the property stopped being asserted, but because
+        # `OperatorAreaAccess::permits()` now sits immediately inside that branch and begins with
+        # its OWN `instanceof User && isOperator()` test, so the widened limb admitted the
+        # permission holder into the branch and the area predicate refused them with the same 403.
+        # The test could no longer tell the two readings apart: a dead instrument reading as a pass.
+        #
+        # So it now mutates the FINAL REFUSAL instead, which is downstream of both checks: a
+        # permission holder is admitted past everything. That measures the same property --
+        # "permissions cannot grant operator powers" -- through the composed gate rather than
+        # through one limb of it, which is what the gate now is.
+        #
+        # The area predicate's own identity test is not left unmeasured: it is mutation 3 of
+        # `mutate-iam001-operator-areas.py` ("GENEROUS: a non-operator passes the area predicate"),
+        # killed by `OperatorAreaAccessTest::test_a_non_operator_is_refused_every_area`. Two
+        # independent refusals, two independent instruments -- which is the distinction between
+        # defence in depth and two guards that make each other untestable.
         name='1. the gate also admits a permission holder (IAM-001 half-built)',
         path=GATE,
-        old="        if ($user instanceof \\App\\Models\\User && \\App\\Policies\\UserPolicy::isOperator($user)) {",
-        new="        if ($user instanceof \\App\\Models\\User && (\\App\\Policies\\UserPolicy::isOperator($user) || $user->isAbleTo('Create Plan'))) {",
+        old="        abort(403, __('Permission denied.'));",
+        new="        if ($user instanceof \\App\\Models\\User && $user->isAbleTo('Create Plan')) {\n            return $next($request);\n        }\n\n        abort(403, __('Permission denied.'));",
         test_file=TEST,
         filter='test_a_user_holding_every_permission_is_still_refused_every_operator_route',
     ),
