@@ -91,24 +91,26 @@ most remaining requirements are owner-dependent.* Measured over all **387** requ
 
 | status | rows |
 |---|---|
-| VERIFIED COMPLETE | **207** |
-| PARTIALLY IMPLEMENTED | 111 |
-| IMPLEMENTED — VERIFICATION INCOMPLETE | 22 |
+| VERIFIED COMPLETE | **208** |
+| PARTIALLY IMPLEMENTED | 109 |
+| IMPLEMENTED — VERIFICATION INCOMPLETE | 23 |
 | OWNER-APPROVED DEFERRED *(closed, with a decision behind it)* | 18 |
-| OWNER DECISION REQUIRED | 11 |
+| OWNER DECISION REQUIRED | 15 |
 | EXTERNALLY BLOCKED | 9 |
-| NOT IMPLEMENTED | 7 |
+| NOT IMPLEMENTED | 2 |
 | ACCEPTED OUT OF SCOPE *(closed)* | 2 |
 | MEASURED, NONE VERIFIED COMPLETE | 1 |
 
-Setting aside the 20 that are closed, **160** are open. **CORRECTED 2026-12-05 — 161 → 160, and the blocker table below moves with it rather than being left to add up to the old figure.** `P04-P1-05` (cart and GUEST checkout) was promoted to `VERIFIED COMPLETE` by the integrator on 2026-12-05, so it left the open set. Its blocker in this brief was **owner decision** — the oversell default, raised as `GAP-500` on 2026-12-01 with the row's own words *"it is NOT engineering's to take unasked"* — and the owner answered it as `J74` the next day, which is what let the engineering half finish. So that bucket is **59 → 58** and nothing else in the table changes; the new sum is 160. The row's one residual, `J331`, is `INV-004`'s and is counted there, not here. Classifying those by what blocks them, with
+<!-- RE-MEASURED 2026-12-06 by the same scan the gate uses (`OwnerDecisionBriefQuotesMeasuredFiguresTest::requirementStatuses()`), over the same 387 rows. SIX of the nine figures had drifted and only ONE of the six was this day's work, which is why the whole column was re-measured rather than the one cell edited: VERIFIED COMPLETE 207 -> 208 (`PRD-002`, promoted when its business-type taxonomy was supplied), PARTIALLY IMPLEMENTED 111 -> 109, IMPLEMENTED - VERIFICATION INCOMPLETE 22 -> 23, OWNER DECISION REQUIRED 11 -> 15, NOT IMPLEMENTED 7 -> 2. The gate asserts only the total, the VERIFIED COMPLETE count and the open count, so the other four had drifted silently -- the duplicated-figure hazard in the document whose whole purpose is to give the owner measured figures. -->
+
+Setting aside the 20 that are closed, **159** are open. **CORRECTED 2026-12-06 — 160 → 159, and the blocker table below moves with it rather than being left to add up to the old figure.** `PRD-002` (attributes and templates by business type) was promoted to `VERIFIED COMPLETE` on 2026-12-06, so it left the open set. **Its blocker in this brief was `owner decision` — the business-type taxonomy, which the row's own `Next action` had put to the owner — and the thing that discharged it was a DELEGATION rather than an owner answer:** the Phase 04 lane coordinator supplied the taxonomy under the owner's directive of that date §2, and `config/business_types.php` records that the owner did not supply it. So that bucket is **58 → 57** and nothing else in the table changes; the new sum is 159. **PREVIOUS CORRECTION, 2026-12-05 — 161 → 160.** `P04-P1-05` (cart and GUEST checkout) was promoted to `VERIFIED COMPLETE` by the integrator on 2026-12-05, so it left the open set. Its blocker in this brief was **owner decision** — the oversell default, raised as `GAP-500` on 2026-12-01 with the row's own words *"it is NOT engineering's to take unasked"* — and the owner answered it as `J74` the next day, which is what let the engineering half finish. So that bucket is **59 → 58** and nothing else in the table changes; the new sum is 160. The row's one residual, `J331`, is `INV-004`'s and is counted there, not here. Classifying those by what blocks them, with
 **ENGINEERING as the default bucket** — the safe-set inversion, so a row whose blocker is spelled in
 a way nobody anticipated lands in the bucket that gets *worked* rather than the one that gets
 *excused*:
 
 | blocker | rows |
 |---|---|
-| owner decision | 58 |
+| owner decision | 57 |
 | owner decision **+** external dependency | 25 |
 | owner decision **+** human acceptance | 23 |
 | external dependency | 13 |
