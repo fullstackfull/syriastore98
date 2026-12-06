@@ -29,7 +29,7 @@
 
             <!-- Search Bar -->
             @if(isset($themeSettings['header_search_status']) && $themeSettings['header_search_status'] == 1)
-                <div class="hidden lg:flex flex-1 xl:max-w-sm max-w-[250px]" id="desktop-search-form">
+                <form class="hidden lg:flex flex-1 xl:max-w-sm max-w-[250px]" id="desktop-search-form" method="GET" action="{{ route('page.product-list', $slug) }}">
                     <div class="relative w-full">
                         <input type="search" placeholder="Search products..." class="form-input pe-10 search_input"
                             list="products" name="search_product" id="product">
@@ -45,7 +45,7 @@
                             <i class="fas fa-search"></i>
                         </button>
                     </div>
-                </div>
+                </form>
             @endif
 
             <!-- Cart and Mobile Menu Button -->

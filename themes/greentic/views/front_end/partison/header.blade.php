@@ -16,7 +16,7 @@
         @if(isset($themeSettings['header_search_status']) && $themeSettings['header_search_status'] == 1)
         <!-- Search Bar (Hidden on Mobile) -->
         <div class="hidden md:block mx-4 flex-1 max-w-[400px] w-full">
-          <form id="desktop-search-form">
+          <form id="desktop-search-form" method="GET" action="{{ route('page.product-list', $slug) }}">
           <div class="search-bar">
             <input type="text" placeholder="{{ __('Search...') }}" id="desktop-search-input" aria-label="{{ __('Search') }}" list="products" name="search_product" id="product" class="ltr:pl-4 rtl:pr-4 rtl:text-left">
             <datalist id="products">

@@ -78,6 +78,28 @@
                         </a>
                         @endif
 
+                        {{-- `CUST-005` -- REMOVING A FAVOURITE WITHOUT SCRIPT, beside the button
+                             that does it with script. The button below is kept exactly as it was:
+                             it posts through the shipped handler and re-renders this table in
+                             place, which is the better experience when script is available. This
+                             form is the fallback, and it goes to `favourite.toggle` -- the same
+                             writer the product page's control uses -- rather than to the shipped
+                             `delete-wishlist` GET, because a form submission is a POST with a
+                             token and that route is a state-changing GET already declared in
+                             `StateChangingGetInventoryTest`. It is keyed on the PRODUCT, not on
+                             the row id, so the writer's own predicates decide ownership instead
+                             of a row id travelling through the page. --}}
+                        <form method="POST" action="{{ route('favourite.toggle', $store->slug) }}" class="inline-flex">
+                            @csrf
+                            <input type="hidden" name="product_id" value="{{ $wishlist->product_id }}">
+                            <input type="hidden" name="wishlist_type" value="remove">
+                            <button type="submit"
+                                    class="inline-flex gap-1 items-center justify-center text-gray-700 px-3 py-2 rounded-md text-sm font-medium"
+                                    data-ss-favourite-remove="{{ $wishlist->product_id }}">
+                                {{ __('Remove :name from your favourites', ['name' => !empty($wishlist->ProductData) ? $wishlist->ProductData->name : '']) }}
+                            </button>
+                        </form>
+
                         <button
                             class="inline-flex gap-1 items-center justify-center text-red-500 hover:text-red-700 px-3 py-2 rounded-md transition-all duration-300 text-sm font-medium delete_wishlist" data-id="{{ $wishlist->id }}">
                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"

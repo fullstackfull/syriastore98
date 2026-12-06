@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Middleware\ActiveTheme;
 use App\Http\Controllers\ProductQuestionController;
 use App\Http\Controllers\AccountProfileController;
+use App\Http\Controllers\FavouriteController;
 use App\Http\Controllers\WishlistController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\OrderController;
@@ -311,6 +312,30 @@ Route::post(
     Route::post('{slug}/product-wishlist', [WishlistController::class, 'product_wishlist'])->name('product.wishlist');
     Route::post('{storeSlug?}/wish-list-count', [WishlistController::class, 'wishlistCount'])->name('wish.list.count');
     Route::post('{storeSlug?}/wish-list', [WishlistController::class, 'wishlist'])->name('wish.list');
+
+    /* ================= `CUST-005` — favourites without JavaScript ================= */
+    /*
+     * ONE MORE DOOR ON THE SAME WRITER, not a second writer. `product.wishlist` above answers the
+     * JSON envelope `front-theme.js` reads, so a plain HTML form pointed at it would land a
+     * shopper on a page of JSON — which is why the shipped storefront can only save a favourite
+     * with scripting on. This door forwards to that same handler and converts its answer into a
+     * flash and a redirect back, exactly as `complement.add` does for the basket.
+     *
+     * `{storeSlug?}` and not `{slug}`, matching the two routes above it and every other shopper
+     * door in this group; `FavouriteController::toggle()` takes it as a METHOD ARGUMENT, because
+     * `Request::__get` reads `all()` before route parameters and a posted field of the same name
+     * would otherwise decide the store.
+     *
+     * NO authentication middleware, deliberately and like its twin: the writer merges
+     * `customer_id` from `auth('customers')` over anything posted and refuses a request with no
+     * shopper in its own words (HTTP 401, *"You must be logged in to add items to your
+     * wishlist."*), which this door flashes verbatim. Adding a middleware redirect here would
+     * replace that sentence with a login page and give the two doors different behaviour for the
+     * same refusal.
+     */
+    Route::post('{storeSlug?}/favourite/toggle', [FavouriteController::class, 'toggle'])
+        ->name('favourite.toggle');
+    /* ================= end of the `CUST-005` favourites block ================= */
 
     /*
      * SAAS-004. THE SHIPPED CHECKOUT'S ONLY SUBMISSION, so this is where "no new selling after the

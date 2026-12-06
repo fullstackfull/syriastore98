@@ -6765,5 +6765,10 @@
     "Complete your order": "Complete your order",
     "This store suggests these to go with what is in your basket.": "This store suggests these to go with what is in your basket.",
     "Goes with your :name": "Goes with your :name",
-    "Add :name to basket": "Add :name to basket"
+    "Add :name to basket": "Add :name to basket",
+    "Sign in to save :name to your favourites": "Sign in to save :name to your favourites",
+    "Save :name to your favourites": "Save :name to your favourites",
+    "Remove :name from your favourites": "Remove :name from your favourites",
+    "Search this store": "Search this store",
+    "Show the whole catalogue instead of :term": "Show the whole catalogue instead of :term"
 }

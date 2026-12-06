@@ -99,7 +99,11 @@
                             <i class="fa-solid fa-filter"></i>
                         </button>
 
-                        <h2 class="font-bold text-xl md:text-2xl">{{ __('All Products')}} (<span class="product_count">0</span>)</h2>
+                        {{-- `CUST-003` -- the count was the literal 0 until the script answered, so a
+                             shopper with scripting off read "All Products (0)" over a full catalogue.
+                             It is the SERVER's count now; the script replaces this span with the same
+                             number on its first request. --}}
+                        <h2 class="font-bold text-xl md:text-2xl">{{ __('All Products')}} (<span class="product_count">{{ $ssGridCount ?? 0 }}</span>)</h2>
                     </div>
 
                     <div class="flex flex-1 gap-3 sm:justify-end w-full">
@@ -136,10 +140,86 @@
                     </div>
                 </div>
 
+                {{-- `CUST-003` «بحث ذكي» -- SEARCHING THIS CATALOGUE WITHOUT JAVASCRIPT.
+                     =====================================================================
+                     MEASURED: the header's search form carries NO `action` and NO `method` in all
+                     three themes, and the script that drives it calls `preventDefault()`, so with
+                     scripting off submitting it reloaded the same page. The shipped script does not
+                     search either -- it asks `search-product` for the first match and sends the
+                     browser to THAT PRODUCT, or to the 404 page; there is no results surface at all.
+                     This is one, on the page that already owns the catalogue's filters, so the term
+                     travels in the URL and the server answers it through the same predicate the
+                     three shipped doors use (`ProductNameIndex::applyNameFilter()` -- the shared
+                     Arabic fold, not a second one).
+
+                     A plain `method="GET"` form: no token, nothing written, and a result a shopper
+                     can bookmark, send, or reload. The hidden field below it keeps the term in the
+                     script's own filter requests, which rebuild the query string from scratch. --}}
+                <form method="GET" action="{{ route('page.product-list', $slug) }}"
+                      class="flex flex-wrap items-end gap-3 mb-6" data-ss-section="catalogue-search">
+                    <div class="flex-1 min-w-[200px]">
+                        <label for="ss-catalogue-search" class="block text-sm font-medium text-gray-700 mb-1">
+                            {{ __('Search this store') }}
+                        </label>
+                        <input type="search" id="ss-catalogue-search" name="search_product"
+                               value="{{ $ssSearchTerm ?? '' }}"
+                               class="w-full border border-gray-300 rounded-md px-3 py-2 text-gray-900"
+                               data-ss-catalogue-search="1">
+                    </div>
+                    <button type="submit"
+                            class="inline-flex items-center gap-2 border border-gray-200 bg-white text-gray-700 rounded-md px-3 py-2 text-sm font-medium"
+                            data-ss-catalogue-search-submit="1">
+                        {{ __('Search this store') }}
+                    </button>
+                    @if (!empty($ssSearchTerm))
+                        <a href="{{ route('page.product-list', $slug) }}"
+                           class="inline-flex items-center gap-2 text-sm font-medium text-gray-700"
+                           data-ss-catalogue-search-clear="1">
+                            {{ __('Show the whole catalogue instead of :term', ['term' => $ssSearchTerm]) }}
+                        </a>
+                    @endif
+                </form>
+
+                <input type="hidden" id="ss_search_term" value="{{ $ssSearchTerm ?? '' }}">
+
+                {{-- `CUST-003` -- THE GRID IS SERVER-RENDERED and the script still replaces it with
+                     the same markup; `HomeController::product_page()` records why the fragment comes
+                     from `product_page_filter()` rather than from a second query here. The class
+                     stays, because the script keys on it. --}}
                 <!-- Products List - Grid View by default -->
                 <div class="product_filter">
-                
+                    {!! $ssGridHtml ?? '' !!}
                 </div>
+
+                @if (($ssGridPages ?? 0) > 1)
+                    {{-- `CUST-003` -- PAGING WITHOUT JAVASCRIPT.
+                         The fragment's own paginator is `<button onclick="product_page_filter(n)">`,
+                         so with scripting off page 2 was unreachable from the page even though the
+                         handler honours `?page=`. These are plain links, inside `<noscript>` so a
+                         shopper WITH script keeps exactly the paginator they have today and never
+                         sees two. `fullUrlWithQuery` carries the search term and every filter
+                         already in the URL, so a narrowed result set stays narrowed across pages. --}}
+                    <noscript>
+                        <nav class="flex justify-center items-center gap-3 md:mt-8 mt-5"
+                             aria-label="{{ __('Pagination Navigation') }}" data-ss-section="catalogue-pages">
+                            @if (($ssGridPage ?? 1) > 1)
+                                <a href="{{ request()->fullUrlWithQuery(['page' => ($ssGridPage ?? 1) - 1]) }}"
+                                   class="border border-gray-200 bg-white text-gray-700 rounded-md px-3 py-2 text-sm font-medium"
+                                   data-ss-catalogue-page="previous">{{ __('Previous') }}</a>
+                            @endif
+
+                            <span class="text-sm text-gray-700" data-ss-catalogue-page="current">
+                                {{ __('Page') }} {{ $ssGridPage ?? 1 }} / {{ $ssGridPages }}
+                            </span>
+
+                            @if (($ssGridPage ?? 1) < $ssGridPages)
+                                <a href="{{ request()->fullUrlWithQuery(['page' => ($ssGridPage ?? 1) + 1]) }}"
+                                   class="border border-gray-200 bg-white text-gray-700 rounded-md px-3 py-2 text-sm font-medium"
+                                   data-ss-catalogue-page="next">{{ __('Next') }}</a>
+                            @endif
+                        </nav>
+                    </noscript>
+                @endif
                 
             </div>
         </div>
@@ -236,6 +316,11 @@ function product_page_filter(page) {
     let max_price = $('#priceRangeSlider').val() || '';
     let filter_product = $('#filter_product').val() || 'all';
 
+    // `CUST-003`: the server answered this page with a search term, and this function rebuilds the
+    // query string from scratch -- so without this line the first filter request would silently
+    // drop the term and replace a result set with the whole catalogue.
+    let search_product = $('#ss_search_term').val() || '';
+
     let queryParams = new URLSearchParams({
         page,
         product_tag: product_tag.join(','),
@@ -243,6 +328,7 @@ function product_page_filter(page) {
         min_price,
         max_price,
         filter_product: filter_product,
+        search_product,
     });
 
     let queryString = queryParams.toString();

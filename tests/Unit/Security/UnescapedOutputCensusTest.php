@@ -35,8 +35,8 @@ use Tests\TestCase;
  * Every figure in it has moved; the measured ones are in the sentence below, and the integer
  * assertions in `test_the_totals_this_file_states_are_the_measured_ones` are the oracle for each.
  *
- * **2,003 of the 2,381 raw-print sites are safe by shape. 378 are named here**, out of 1,415 Blade
- * files of which 504 hold a raw print at all. That is the same order as the two earlier partial
+ * **2,003 of the 2,383 raw-print sites are safe by shape. 380 are named here**, out of 1,416 Blade
+ * files of which 506 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
  * dropped"*. This one differs from both in being executable, in covering all three rendered view
@@ -114,6 +114,10 @@ final class UnescapedOutputCensusTest extends TestCase
 
     /** A sentence for the entries that need one beyond their disposition. */
     private const NOTES = [
+        'resources/views/front_end/pages/product-list.blade.php :: $ssGridHtml ?? \'\''
+            => '`CUST-003`. The catalogue GRID, rendered by `HomeController::product_page_filter()` -- the same handler the page\'s script fetches it from -- and handed in by `HomeController::product_page()`; before that this method passed no products at all and the grid needed JavaScript to appear. `V` for the same reason the price helpers are: the markup is `front_end/pages/product_list_filter.blade.php` rendered through `x-product-card`, and those views\' own prints are sites in this census. `product_page()` substitutes `\'\'` for anything that is not a string, so no request byte reaches this print that the fragment did not already escape. ShopperCatalogueSearchWithoutJavascriptTest',
+        'resources/views/front_end/pages/wishlist.blade.php :: $ssFavouritesHtml ?? \'\''
+            => '`CUST-005`. The favourites TABLE, rendered by `WishlistController::wishlist()` -- the same handler the script fetches it from -- and handed in by `HomeController::wishlist()`; before that this container was empty and a shopper with scripting off saw no list at all. `V` for the same reason the price helpers are `V`: the markup is a rendered Blade view, and that view is `front_end/common/wish_list.blade.php`, whose own prints are sites in this census (it holds none, measured). The only thing this print can contain is that view\'s output or the empty string -- `HomeController::wishlist()` substitutes `\'\'` for anything that is not a string -- so no request byte reaches it that the fragment did not already escape. ShopperFavouritesWithoutJavascriptTest',
         'resources/views/front_end/pages/cart-list.blade.php :: \\App\\Models\\ProductVariant::variantlist($product->variant_id)'
             => 'one of the eight sites that print variantlist(). `E` because the helper now escapes the attribute name and the variant value -- the only fix that reaches the two vendored SkipCart views. StorefrontFreeTextEscapingTest',
         'packages/workdo/ProductBarCode/src/resources/views/pages/qrcode.blade.php :: DNS1D::getBarcodeHTML($code, $barcode_type, 1, 30, $barcode_color)'
@@ -367,11 +371,13 @@ final class UnescapedOutputCensusTest extends TestCase
         'resources/views/front_end/pages/product-detail.blade.php :: storefront_webp_source($item->image_path, \\App\\Support\\Storefront\\StorefrontImageSizes::PRODUCT_THUMBNAIL, $product->store_id)' => 'E',
         'resources/views/front_end/pages/product-detail.blade.php :: storefront_webp_source($product->cover_image_path, \\App\\Support\\Storefront\\StorefrontImageSizes::PRODUCT_MAIN, $product->store_id)' => 'E',
         'resources/views/front_end/pages/product-detail.blade.php :: storefront_webp_source($product->cover_image_path, \\App\\Support\\Storefront\\StorefrontImageSizes::PRODUCT_THUMBNAIL, $product->store_id)' => 'E',
+        'resources/views/front_end/pages/product-list.blade.php :: $ssGridHtml ?? \'\'' => 'V',
         'resources/views/front_end/pages/refund_order.blade.php :: \\App\\Models\\Product::ManageProductPrice($item, $store)' => 'V',
         'resources/views/front_end/pages/refund_order.blade.php :: \\App\\Models\\ProductVariant::variantlist($item[\'variant_id\'])' => 'E',
         'resources/views/front_end/pages/terms-condition.blade.php :: $item->summernote ?? \'\'' => 'R',
         'resources/views/front_end/pages/track-order.blade.php :: $themeSettings[\'track_form_description\'] ?? \'\'' => 'T',
         'resources/views/front_end/partials/complement-rail.blade.php :: \\App\\Models\\Product::getProductPrice($ssSuggestedProduct, $store)' => 'V',
+        'resources/views/front_end/pages/wishlist.blade.php :: $ssFavouritesHtml ?? \'\'' => 'V',
         'resources/views/front_end/sections/order_detail.blade.php :: \\App\\Models\\Product::ManageProductPrice($item, $store)' => 'V',
         'resources/views/front_end/sections/order_view.blade.php :: json_encode($order[\'product\'])' => 'J',
         'resources/views/front_end/theme_common_table.blade.php :: $product->detail' => 'R',
@@ -1220,13 +1226,34 @@ final class UnescapedOutputCensusTest extends TestCase
            and the `Form::`/`Html::` figure do NOT move, which is this census's own confirmation
            that the other three views print nothing raw. Measured, not inferred: the first run of
            this file on the branch named the site and the count in two separate failures. */
-        $this->assertSame(1415, count(Census::bladeFiles($this->root())),
+        /* 1,415 -> 1,416 ON 2026-12-06 [`CUST-005` shopper favourites without script]: ONE new
+           view, `front_end/partials/favourite-toggle.blade.php`, WHICH HOLDS ZERO RAW PRINTS --
+           but four figures move all the same, from a DIFFERENT file: `front_end/pages/`
+           `wishlist.blade.php` had an EMPTY table container and now prints the favourites
+           fragment, so `scannableFiles` 504 -> 505, `sites` 2,381 -> 2,382 and `unsafe` 378 -> 379
+           move by that one site, and `V` 35 -> 36 with them. The fragment is
+           `front_end/common/wish_list.blade.php` rendered by `WishlistController::wishlist()`, the
+           same handler the script fetches it from, so it is `V` for the same reason the price
+           helpers are; that view's own prints are sites in this census and it holds none. Safe by
+           shape and the `Form::`/`Html::` figure do NOT move, which is this census's own
+           confirmation that the new partial's form prints nothing raw -- it is a plain
+           `<form method="POST">`, not `Form::open()`. Measured one assertion at a time, not
+           inferred. */
+        /* NO NEW VIEW, FOUR FIGURES MOVED, 2026-12-06 [`CUST-003` no-script catalogue search]:
+           `front_end/pages/product-list.blade.php` already existed and now prints the catalogue
+           grid its handler renders, so `bladeFiles` stands still at 1,416 while `scannableFiles`
+           505 -> 506, `sites` 2,382 -> 2,383, `unsafe` 379 -> 380 and `V` 36 -> 37 all move by
+           that one site. Worth reading beside the two entries above it: a slice can add views and
+           move nothing, or add no view and move four figures. The fragment is
+           `front_end/pages/product_list_filter.blade.php` through `x-product-card`, whose own
+           prints are sites in this census. */
+        $this->assertSame(1416, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
-        $this->assertSame(504, count(Census::scannableFiles($this->root())),
+        $this->assertSame(506, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
-        $this->assertSame(2381, count($sites),
+        $this->assertSame(2383, count($sites),
             'the number of raw-print sites changed. Update the docblock figure and read the new ones');
-        $this->assertSame(378, count($unsafe),
+        $this->assertSame(380, count($unsafe),
             'the number of sites needing a disposition changed. Update the docblock figure');
         $this->assertSame(2003, count($sites) - count($unsafe), 'safe-by-shape vs named');
 
@@ -1303,7 +1330,7 @@ final class UnescapedOutputCensusTest extends TestCase
         ksort($byCode);
 
         $this->assertSame(
-            ['C' => 59, 'E' => 46, 'F' => 10, 'J' => 30, 'L' => 30, 'M' => 63, 'R' => 19, 'S' => 15, 'T' => 71, 'V' => 35],
+            ['C' => 59, 'E' => 46, 'F' => 10, 'J' => 30, 'L' => 30, 'M' => 63, 'R' => 19, 'S' => 15, 'T' => 71, 'V' => 37],
             $byCode,
             'the disposition distribution changed. If a site was re-dispositioned, say why in the '
             . 'entry or in NOTES and update the J43 report, which quotes these figures'

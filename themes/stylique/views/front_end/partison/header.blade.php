@@ -16,7 +16,7 @@
             @if(isset($themeSettings['header_search_status']) && $themeSettings['header_search_status'] == 1)
               <!-- Search Bar (Hidden on mobile) -->
               <div class="hidden lg:flex flex-1 max-w-xl mx-4">
-                <form class="w-full flex" id="desktop-search-form">
+                <form class="w-full flex" id="desktop-search-form" method="GET" action="{{ route('page.product-list', $slug) }}">
                     <div class="relative">
                             {{-- M2-E a11y: the search filter had no accessible name (axe select-name). `Select Category`
                                  is already translated in every locale, so this works in Arabic too. --}}

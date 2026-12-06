@@ -252,6 +252,14 @@
                           
                                 {!! \App\Models\Product::ProductcardButton($slug, $product) !!}
                             @endif
+                            {{-- `CUST-005` «المفضلة» -- saving the product, with or without script.
+                                 OUTSIDE the sellable branch above on purpose: wanting to be told
+                                 about something that is out of stock is exactly when a shopper
+                                 saves it, so the control is offered whether or not the product can
+                                 be bought today. The include renders a form for a signed-in
+                                 shopper and a link to the store's own login for everybody else;
+                                 the page had no favourite control of any kind before this. --}}
+                            @include('front_end.partials.favourite-toggle')
                         </div>
                         {{-- `J62` / `PRD-005` clause (ii) -- the shopper's bundle selector, placed
                              where the shopper decides: directly under the add-to-cart for the

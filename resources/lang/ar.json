@@ -6730,5 +6730,10 @@
     "Complete your order": "أكمل طلبك",
     "This store suggests these to go with what is in your basket.": "يقترح هذا المتجر هذه العناصر لتُكمل ما في سلّتك.",
     "Goes with your :name": "يُكمل :name الذي اخترته",
-    "Add :name to basket": "أضف :name إلى السلّة"
+    "Add :name to basket": "أضف :name إلى السلّة",
+    "Sign in to save :name to your favourites": "سجّل الدخول لحفظ :name في مفضّلتك",
+    "Save :name to your favourites": "احفظ :name في مفضّلتك",
+    "Remove :name from your favourites": "أزل :name من مفضّلتك",
+    "Search this store": "ابحث في هذا المتجر",
+    "Show the whole catalogue instead of :term": "اعرض كل المنتجات بدلاً من :term"
 }

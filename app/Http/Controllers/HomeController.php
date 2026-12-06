@@ -32,6 +32,17 @@ use App\Support\Search\ProductNameIndex;
 
 class HomeController extends Controller
 {
+    /**
+     * The catalogue grid's page size. `CUST-003`.
+     *
+     * Named because TWO halves of one surface now read it: `product_page_filter()` paginates with
+     * it, and `product_page()` divides the handler's own `product_count` by it to offer a
+     * no-script shopper a next page. A second literal `12` would be the duplicated-figure hazard
+     * `CLAUDE.md` records, in the one place where the two copies decide different things -- how
+     * many products are rendered, and how many pages the shopper is told there are.
+     */
+    public const PRODUCT_GRID_PER_PAGE = 12;
+
     public function __construct(Request $request)
     {
 
@@ -1359,7 +1370,56 @@ class HomeController extends Controller
         $product_brand = implode(',', $brand_ids);
         $filter_tag = $MainCategoryList;
 
-        $compact = ['slug', 'MainCategoryList', 'filter_tag', 'min_price', 'max_price', 'brands', 'brand_select', 'product_tag', 'product_brand', 'store', 'category_ids', 'filter_product'];
+        /*
+         * `CUST-003` — THE GRID IS RENDERED BY THE SERVER, and the script still replaces it.
+         *
+         * MEASURED BEFORE THIS WAS WRITTEN: this method passed NO products to its view. The grid
+         * was fetched by `product_page_filter()` from the page's own `$(document).ready`, so with
+         * scripting off `{slug}/product-list` showed an empty `div.product_filter` and the heading
+         * "All Products (0)" -- a catalogue page listing nothing, on the one surface a shopper
+         * browses and searches from. A search was worse still: the header form had no `action`, so
+         * submitting it reloaded the same empty page.
+         *
+         * THE FRAGMENT COMES FROM THE HANDLER THAT ALREADY RENDERS IT. `product_page_filter()`
+         * holds every predicate this surface needs -- `store_id`, `status = 1`, the category,
+         * brand, price and sort filters, the shared Arabic name fold and the paginator -- so the
+         * server-rendered first page and the one the script fetches are the SAME markup by
+         * construction, and the script replacing it is a refresh rather than the only way to see
+         * products. Re-querying here would be a second copy of a filter set that has already
+         * drifted once (`GAP-351`: four search doors missing the `status` predicate that this one
+         * had).
+         *
+         * The view's own filter inputs are merged in so the first render matches what the script
+         * would ask for with nothing touched, and a failure to decode leaves the container empty --
+         * exactly today's behaviour, so this cannot be worse than what it replaces.
+         */
+        $ssSearchTerm = trim((string) ($request->get('search_product') ?? $request->get('search') ?? ''));
+
+        $request->merge([
+            'product_tag' => $request->get('product_tag', $product_tag),
+            'product_brand' => $request->get('product_brand', $product_brand),
+            'filter_product' => $request->get('filter_product', $filter_product),
+            'search_product' => $ssSearchTerm,
+        ]);
+
+        $ssGridHtml = '';
+        $ssGridCount = 0;
+
+        $rendered = $this->product_page_filter($request, $storeSlug);
+
+        if ($rendered instanceof \Illuminate\Http\JsonResponse) {
+            $body = $rendered->getData(true);
+
+            if (is_array($body)) {
+                $ssGridHtml = is_string($body['html'] ?? null) ? $body['html'] : '';
+                $ssGridCount = (int) ($body['product_count'] ?? 0);
+            }
+        }
+
+        $ssGridPages = (int) ceil($ssGridCount / self::PRODUCT_GRID_PER_PAGE);
+        $ssGridPage = max(1, (int) $request->get('page', 1));
+
+        $compact = ['slug', 'MainCategoryList', 'filter_tag', 'min_price', 'max_price', 'brands', 'brand_select', 'product_tag', 'product_brand', 'store', 'category_ids', 'filter_product', 'ssGridHtml', 'ssGridCount', 'ssSearchTerm', 'ssGridPages', 'ssGridPage'];
 
         return view('front_end.pages.product-list', compact($compact));
     }
@@ -1403,6 +1463,27 @@ class HomeController extends Controller
             $products_query->whereIn('brand_id', $product_brand);
         }
 
+        /*
+         * `CUST-003` — THE CATALOGUE HONOURS A SEARCH TERM, through the SHARED fold and not a new
+         * one. `ProductNameIndex::applyNameFilter()` is the predicate the three shipped name-search
+         * doors already use: the raw `name LIKE` limb first and authoritative, the stored
+         * `name_normalised` limb added only when the column exists, both inside ONE group because
+         * `Product` is absent from `config/tenancy.php`'s `scoped_models` and the `store_id` above
+         * is the whole isolation (`GAP-341` is the measured precedent for an ungrouped `orWhere`
+         * here). An empty term is "no name filter", which is that helper's own rule.
+         *
+         * NO NEW SEARCH SEMANTICS ARE INVENTED: «مرادفات» as a curated synonym dictionary and
+         * «فلاتر ديناميكية» are owner decision `J38` and are untouched. What this adds is that the
+         * catalogue page can answer a search WITHOUT JAVASCRIPT -- see `product_page()`.
+         *
+         * `search_product` is the name the header's own input already carries; `search` is the key
+         * the shipped script puts in a URL on its no-results path. Both are read so a shopper who
+         * arrives by either lands on results rather than on the whole catalogue.
+         */
+        $search_term = $request->get('search_product') ?? $request->get('search');
+
+        ProductNameIndex::applyNameFilter($products_query, $search_term);
+
         if (!empty($max_price)) {
             $products_query->where(function ($query) use ($min_price, $max_price) {
                 $query->whereBetween('price', [$min_price, $max_price]);
@@ -1435,7 +1516,7 @@ class HomeController extends Controller
             }
         }
         $product_count = $products_query->count();
-        $products = $products_query->paginate(12);
+        $products = $products_query->paginate(self::PRODUCT_GRID_PER_PAGE);
 
        
         $currentDateTime = now()->format('Y-m-d H:i:s A');
@@ -2549,10 +2630,51 @@ class HomeController extends Controller
      * was the READ: an unbounded, unauthenticated, platform-wide query with an eager load, on a URL
      * anyone can request as often as they like, growing with every wishlist ever saved. Removing it
      * costs nothing a visitor can see, because nothing a visitor sees came from it.
+     *
+     * ---------------------------------------------------------------------------------------------
+     * `CUST-005`, 2026-12-06 — THE SHOPPER'S OWN FAVOURITES PAGE IS NOW RENDERED BY THE SERVER.
+     *
+     * TWO SENTENCES ABOVE ARE NO LONGER TRUE OF THIS METHOD, and they are corrected here rather
+     * than edited away, because the reasoning they carry is still the reason the route stays
+     * public. "Its `.wishlist-table-section` div is empty" and "nothing a visitor sees came from
+     * it" described the shell this method used to return; the container is now filled before the
+     * response leaves, by the handler the script calls. Everything else above still holds: the
+     * route is public by design, an anonymous visitor gets the page and an empty list, and no
+     * platform-wide query was reintroduced.
+     *
+     * MEASURED: this method returned the view and the view rendered an EMPTY
+     * `div.wishlist-table-section`. The table was injected by a second request
+     * (`front-theme.js` posting `wish.list`), so with scripting off a shopper's favourites page
+     * showed no products, no empty-state row and no explanation — the page's only content was its
+     * banner and a "Continue Shopping" link. That is the whole of the defect; the data and its
+     * predicates were already there.
+     *
+     * THE FRAGMENT IS RENDERED THROUGH THE HANDLER THAT ALREADY RENDERS IT, not re-queried here.
+     * `WishlistController::wishlist()` holds the predicates this surface needs — the shopper from
+     * `auth('customers')`, the store from the route, `wishlists.store_id`, and the count taken
+     * from the collection it just fetched rather than from a second query that could drift — and
+     * it returns `front_end.common.wish_list` already rendered inside a JSON envelope. Calling it
+     * means the server-rendered table and the one the script fetches are the SAME markup by
+     * construction: the script replaces the container with an identical table, so scripting is a
+     * refresh mechanism rather than the only way to see the list.
+     *
+     * A failure to decode is a blank container, which is exactly today's behaviour — so this
+     * cannot be worse than what it replaces.
      */
     public function wishlist(Request $request)
     {
-        return view('front_end.pages.wishlist');
+        $ssFavouritesHtml = '';
+
+        $rendered = app(\App\Http\Controllers\WishlistController::class)->wishlist($request);
+
+        if ($rendered instanceof \Illuminate\Http\JsonResponse) {
+            $body = $rendered->getData(true);
+            $ssFavouritesHtml = is_array($body) && is_string($body['html'] ?? null)
+                ? $body['html']
+                : '';
+        }
+
+        return view('front_end.pages.wishlist', compact('ssFavouritesHtml'));
     }
 
     public function showCategory(Request $request, $slug)
