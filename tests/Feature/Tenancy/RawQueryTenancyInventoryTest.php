@@ -1198,7 +1198,16 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            no-`store_id` count exactly where it was, at 0 and 2. So 36 new raw statements added
            ZERO new cross-tenant reach, which is the only thing this census is for. */
         /* 408 -> 424 on 2026-12-06 [`P01-LEDGER-SEC-32` (c)/(d), lane M]: sixteen statements on `settings` across the two new services and the merchant screen that close P1-SEC-32's remaining halves. TWELVE name `store_id`, FOUR are primary-key writes keyed on a row the same method just read under a `store_id` predicate, and all four are declared with their reason in `ServiceLayerRawQueryInventoryTest::STORE_LESS_BY_DESIGN`. */ 
-        $this->assertSame(['app' => 424, 'packages' => 45], $perDir,
+        /* 424 -> 426 on 2026-12-06 [`P01-LEDGER-ORD-09` residual, lane M]: TWO statements in
+           `App\Services\Orders\StampOrderDocumentCredentialOnMail::storeOwnsOrder()`, which is the
+           host-side rewrite of the vendored modules' emailed order links. They are the ownership
+           proof the stamper must pass before it mints a credential: a `stores` lookup by SLUG (the
+           tenant resolution itself, so store-less by definition) and an `exists()` on the orders
+           table the URL's path names, carrying `where('store_id', <the slug store>)`. The second is
+           deliberately a scoped `exists()` rather than "read the store_id and compare in PHP", for
+           the reason `ModuleStorefrontInputGuard::orderReview()` records: the read form would be
+           counted as scoped by this very census while carrying no predicate. */ 
+        $this->assertSame(['app' => 426, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1427,7 +1436,16 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // `ModuleStorefrontInputGuard::orderReview()`, both attributed in the per-table rows below
         // (`stores` 33 -> 34, `orders` 17 -> 18).
         /* 453 -> 469 with the sixteen above; the directory split is where the reasoning is. */
-        $this->assertSame(469, array_sum($perDir));
+        /* 469 -> 471 [2026-12-06, `P01-LEDGER-ORD-09` residual]: the two statements of
+           `StampOrderDocumentCredentialOnMail::storeOwnsOrder()`. Only ONE of them reaches the
+           per-table census below (`stores` 34 -> 35); the other names its table through a variable
+           -- `self::DOCUMENTS[$pathSegment]`, a class-constant whitelist of three -- so it joins
+           the unattributable remainder for the same reason this file records for
+           `StockMovement::attributionStateFor()`. What covers it instead is direct, and in both
+           directions: `OrderDocumentMailLinkTest` asserts a credential IS minted for an order the
+           slug's store owns and is NOT minted for one it does not, nor for an id that exists only
+           in the other orders table. */
+        $this->assertSame(471, array_sum($perDir));
     }
 
     /**
@@ -1903,7 +1921,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                predicate would compare the column with itself, exactly as the P1-SEC-69 pair below
                records; what makes it safe is that it returns a boolean to a `PlatformOperatorOnly`
                screen and that the READ side, not this, decides who an announcement reaches. */
-            'stores' => [34, 33],    // 33 -> 34 and the unscoped half 32 -> 33 [2026-12-06, `P01-B1`/`P01-B2`]: `ModuleStorefrontInputGuard::orderReview()`'s slug lookup, which DERIVES the tenant for `orderreview.store` -- the handler took it from `$request->store_id` instead, so an anonymous caller planted a review row on any merchant's screen. UNSCOPED BY DESIGN, like every other entry in this row: the row IS the store, so a `store_id` predicate would compare the column with itself. What makes it safe is that the value is then WRITTEN OVER the body's `store_id` rather than compared with it -- a comparison would have left the handler's own `?? 0` default in place when the body sends none, orphaning the row in store 0, which is its own measured test case. // 31 -> 33 and the unscoped half 30 -> 32 [2026-12-04, `P04-CH-01`]: `MerchantChannelAccess`'s two `stores` reads -- the principal's OWNED SET by `created_by` (from `creatorId()`, with the tenant root required to be a type-`admin` row per P1-SEC-67b) and the existence check on an operator's `current_store` pointer. UNSCOPED BY DESIGN, like every other entry in this row: the row IS the store, so a `store_id` predicate would compare the column with itself. What makes them safe is the comparison that follows -- the `created_by` value comes from the authenticated principal's own `creatorId()`, never from the request, and the pointer is used only to CHOOSE WITHIN the owned set, never to widen it. `users.type` is read separately (that row moves too) precisely so a self-demoted merchant cannot resolve the operator's stores. // 29 -> 31 and the unscoped half 28 -> 30 [2026-12-03, P1-SEC-97/99]: ModuleAdministrativeRouteGuard's two `stores` reads BY SLUG -- the stored-slug SHAPE check and the `tenant-store-slug:` ownership read. Unscoped BY DESIGN: the row IS the store. See OwnedPathRawQueryInventoryTest's 47 -> 49 note. // P1-SEC-10 (DeliverySyriaCredential: stores created by a matched owner), P1-SEC-04 (Duo setting rule) and the P0 deletion guard; the Zid controller's own stores read is gone. 24 -> 26, AND THE UNSCOPED HALF 23 -> 25 [2026-11-22, P1-SEC-69 b and c]: the two ownership reads that fetch the `created_by` of the store a caller NAMED, so that it can be compared with their merchant tenant root and the request refused -- ModuleAdministrativeRouteGuard's `tenant-store:` rule and CampaignIntentOwnershipGuard. Neither can carry a `store_id` predicate, because the row IS the store; a predicate would compare the column with itself. The thing that makes them safe is not a predicate but the comparison that follows, and the value compared against comes from UserPolicy::merchantTenantRoot(), never from the request. This is the one direction this ratchet is designed to make somebody read, so it is spelled out rather than absorbed.
+            'stores' => [35, 34],    // 34 -> 35 and the unscoped half 33 -> 34 [2026-12-06, `P01-LEDGER-ORD-09` residual]: `StampOrderDocumentCredentialOnMail::storeOwnsOrder()`'s lookup of the store the emailed URL's SLUG names, before it will mint an order-document credential for a link in an outbound mail. UNSCOPED BY DESIGN, like every entry in this row: the row IS the store, so a `store_id` predicate would compare the column with itself. What makes it safe is what the value is then USED FOR -- it is the predicate of the `exists()` on the orders table the URL's path names, so a credential is minted only for an order that store owns; the id in the URL is never trusted on its own, which matters because the two orders tables have independent id spaces and a vendored module mails an auction order's id into the core order route. // 33 -> 34 and the unscoped half 32 -> 33 [2026-12-06, `P01-B1`/`P01-B2`]: `ModuleStorefrontInputGuard::orderReview()`'s slug lookup, which DERIVES the tenant for `orderreview.store` -- the handler took it from `$request->store_id` instead, so an anonymous caller planted a review row on any merchant's screen. UNSCOPED BY DESIGN, like every other entry in this row: the row IS the store, so a `store_id` predicate would compare the column with itself. What makes it safe is that the value is then WRITTEN OVER the body's `store_id` rather than compared with it -- a comparison would have left the handler's own `?? 0` default in place when the body sends none, orphaning the row in store 0, which is its own measured test case. // 31 -> 33 and the unscoped half 30 -> 32 [2026-12-04, `P04-CH-01`]: `MerchantChannelAccess`'s two `stores` reads -- the principal's OWNED SET by `created_by` (from `creatorId()`, with the tenant root required to be a type-`admin` row per P1-SEC-67b) and the existence check on an operator's `current_store` pointer. UNSCOPED BY DESIGN, like every other entry in this row: the row IS the store, so a `store_id` predicate would compare the column with itself. What makes them safe is the comparison that follows -- the `created_by` value comes from the authenticated principal's own `creatorId()`, never from the request, and the pointer is used only to CHOOSE WITHIN the owned set, never to widen it. `users.type` is read separately (that row moves too) precisely so a self-demoted merchant cannot resolve the operator's stores. // 29 -> 31 and the unscoped half 28 -> 30 [2026-12-03, P1-SEC-97/99]: ModuleAdministrativeRouteGuard's two `stores` reads BY SLUG -- the stored-slug SHAPE check and the `tenant-store-slug:` ownership read. Unscoped BY DESIGN: the row IS the store. See OwnedPathRawQueryInventoryTest's 47 -> 49 note. // P1-SEC-10 (DeliverySyriaCredential: stores created by a matched owner), P1-SEC-04 (Duo setting rule) and the P0 deletion guard; the Zid controller's own stores read is gone. 24 -> 26, AND THE UNSCOPED HALF 23 -> 25 [2026-11-22, P1-SEC-69 b and c]: the two ownership reads that fetch the `created_by` of the store a caller NAMED, so that it can be compared with their merchant tenant root and the request refused -- ModuleAdministrativeRouteGuard's `tenant-store:` rule and CampaignIntentOwnershipGuard. Neither can carry a `store_id` predicate, because the row IS the store; a predicate would compare the column with itself. The thing that makes them safe is not a predicate but the comparison that follows, and the value compared against comes from UserPolicy::merchantTenantRoot(), never from the request. This is the one direction this ratchet is designed to make somebody read, so it is spelled out rather than absorbed.
                                      // 20 -> 23 and 20 -> 22 with ModuleStorefrontInputGuard: two slug resolutions (no store_id to predicate on yet) and the thread read's by-id lookup, whose statement names `store_id` because the id comes from the body and is compared, not trusted
             // [1, 0], DOWN FROM [2, 0]. The remaining raw statement is the READ at
             // Api/DashboardController::extractSocialMediaLinks(), which constrains store_id,
@@ -2240,7 +2258,11 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // `ModuleStorefrontInputGuard::orderReview()`'s reads name their table as a literal, so BOTH
         // land here -- `stores` and `orders`, each attributed in its own row above.
         /* 273 -> 289 with the sixteen `settings` statements above. */
-        $this->assertSame(289, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        /* 289 -> 290 [2026-12-06, `P01-LEDGER-ORD-09` residual]: ONE of the stamper's two reads --
+           the `stores` lookup by slug. Its sibling names the orders table through a class-constant
+           whitelist and so is in the unattributable remainder; the note on the total above says so
+           and names what covers it. */
+        $this->assertSame(290, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '
@@ -2443,7 +2465,12 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            OTHER twelve of the sixteen carry `store_id`, which is why this figure moved by four
            rather than sixteen -- and it is the figure that would have moved by sixteen if the
            feature had reached another tenant's settings without a predicate. */
-        $this->assertSame(127, array_sum(array_map(fn ($r) => $r[1], $actual)));
+        /* 127 -> 128 [2026-12-06, `P01-LEDGER-ORD-09` residual]: the stamper's `stores` lookup by
+           slug, unscoped BY DESIGN because the row IS the store. Its sibling -- the `exists()` on
+           the orders table -- is not in this column OR in the one above, because it names its table
+           through a class-constant whitelist; it does carry a real `store_id` predicate, built from
+           the store this lookup resolved. */
+        $this->assertSame(128, array_sum(array_map(fn ($r) => $r[1], $actual)));
     }
 
     /**

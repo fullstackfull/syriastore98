@@ -14,6 +14,7 @@ use App\Services\Marketing\EnforceMarketingConsentOnMail;
 use App\Services\Marketing\StampUnsubscribeLinkOnMail;
 use App\Support\Audit\RecordImpersonation;
 use Illuminate\Mail\Events\MessageSending;
+use App\Services\Orders\StampOrderDocumentCredentialOnMail;
 use Lab404\Impersonate\Events\LeaveImpersonation;
 use Lab404\Impersonate\Events\TakeImpersonation;
 
@@ -52,9 +53,15 @@ class EventServiceProvider extends ServiceProvider
     // response, so the enforcer being FIRST means a message it holds (`false`) never reaches the stamper and never has a token
     // issued for an email that is not going to be sent. When the enforcer drops SOME recipients it returns null, and the stamper
     // then sees the survivors -- which is the behaviour wanted, not an accident of ordering.
+    // `StampOrderDocumentCredentialOnMail` is THIRD and that is load-bearing for the same reason: it must never mint a credential
+    // for a message the consent gate has held. It returns null unconditionally so the chain is not halted -- a non-null here would
+    // stop the unsubscribe stamper from ever running. `P01-LEDGER-ORD-09`: it is the host-side rewrite of the vendored modules'
+    // outbound order links, which `packages/workdo/` cannot be edited to mint. Its class lives OUTSIDE `app/Listeners/` for the
+    // discovery reason recorded below -- running twice would append a second `doc=` to a URL that already carries one.
     MessageSending::class => [
         EnforceMarketingConsentOnMail::class,
         StampUnsubscribeLinkOnMail::class,
+        StampOrderDocumentCredentialOnMail::class,
     ],
 
     // THE AUDIT TRAIL FOR "LOG IN AS". The operator could become any merchant and nothing recorded

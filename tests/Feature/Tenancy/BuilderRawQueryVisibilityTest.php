@@ -445,7 +445,11 @@ class BuilderRawQueryVisibilityTest extends TestCase
             /* 408 -> 424 on 2026-12-06 [`P01-LEDGER-SEC-32` (c)/(d), lane M] -- the sixteen
                `settings` statements of the DNS-control challenge and the operator release path.
                The per-table row in `RawQueryTenancyInventoryTest` carries the full reasoning. */
-            ['app' => 424, 'packages' => 45],
+            /* 424 -> 426 on 2026-12-06 [`P01-LEDGER-ORD-09` residual, lane M] -- the two
+               ownership-proof statements in `StampOrderDocumentCredentialOnMail::storeOwnsOrder()`,
+               which the host-side rewrite of the vendored modules' emailed order links must pass
+               before it mints a credential. The live census's own note carries the reasoning. */
+            ['app' => 426, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

@@ -135,18 +135,36 @@ final class UnsubscribeLinkInMailTest extends SecurityTestCase
     // ------------------------------------------------------------------ premises
 
     /**
-     * EXACTLY TWO LISTENERS, IN THIS ORDER. Both facts are load-bearing and neither is visible at the
-     * call site. A third registration means the stamper was moved into `app/Listeners/`, which this
-     * application auto-discovers ON TOP of the explicit mapping -- it would then run twice, issuing two
-     * token rows and stamping two links per marketing email. And the enforcer must come FIRST: the event
-     * is dispatched with `until()`, which halts on the first non-null response, so a message the enforcer
-     * HOLDS must never reach the stamper and have a token issued for a send that is not happening.
+     * THE WHOLE REGISTRATION, IN ORDER, EACH CLASS EXACTLY ONCE. Both facts are load-bearing and neither
+     * is visible at the call site. A REPEATED registration means a listener was moved into
+     * `app/Listeners/`, which this application auto-discovers ON TOP of the explicit mapping -- it would
+     * then run twice, issuing two token rows and stamping two links per marketing email. And the
+     * enforcer must come FIRST: the event is dispatched with `until()`, which halts on the first
+     * non-null response, so a message the enforcer HOLDS must never reach a stamper and have a token
+     * issued for a send that is not happening.
+     *
+     * -------------------------------------------------------------------------------------------------
+     * `P01-LEDGER-ORD-09`, 2026-12-06 -- A THIRD LISTENER IS NOW REGISTERED, AND THE COUNT MOVED 2 -> 3.
+     * -------------------------------------------------------------------------------------------------
+     *
+     * This case was named `..._the_two_mail_listeners_...` and asserted `assertCount(2, ...)`; the name
+     * and the number were a KEY, and a key rots. Both of its CLAIMS are unchanged and neither is
+     * weakened: the `assertSame` below still compares the WHOLE sequence, so a duplicate registration
+     * of any of the three still fails it, and the enforcer is still pinned first.
+     *
+     * The third is `StampOrderDocumentCredentialOnMail`, which puts the order-document credential on an
+     * emailed order link -- the host-side rewrite of the vendored modules' links that
+     * `P01-LEDGER-ORD-09` left open, since `packages/workdo/` cannot be edited to mint one. It sits
+     * AFTER the enforcer for this case's own reason (a held message must not have a credential minted
+     * for it) and it returns `null` unconditionally, so it cannot halt the chain and stop this file's
+     * stamper from running. `OrderDocumentMailLinkTest` asserts the same three properties from its own
+     * side; this case stays the one that owns the SEQUENCE.
      */
-    public function test_premise_the_two_mail_listeners_are_registered_once_each_and_in_order(): void
+    public function test_premise_the_mail_listeners_are_registered_once_each_and_in_order(): void
     {
         $listeners = Event::getListeners(\Illuminate\Mail\Events\MessageSending::class);
 
-        $this->assertCount(2, $listeners, 'MessageSending has '.count($listeners).' listeners, not 2');
+        $this->assertCount(3, $listeners, 'MessageSending has '.count($listeners).' listeners, not 3');
 
         $owners = array_map(function ($listener) {
             $reflection = new \ReflectionFunction($listener);
@@ -154,9 +172,14 @@ final class UnsubscribeLinkInMailTest extends SecurityTestCase
             return (string) ($reflection->getStaticVariables()['listener'] ?? '');
         }, array_values($listeners));
 
-        $this->assertSame([EnforceMarketingConsentOnMail::class, StampUnsubscribeLinkOnMail::class], $owners,
-            'the enforcer must be registered before the stamper: until() halts on the first non-null '
-            .'response, so a held message must not reach the stamper');
+        $this->assertSame([
+            EnforceMarketingConsentOnMail::class,
+            StampUnsubscribeLinkOnMail::class,
+            \App\Services\Orders\StampOrderDocumentCredentialOnMail::class,
+        ], $owners,
+            'the enforcer must be registered before either stamper: until() halts on the first non-null '
+            .'response, so a held message must not reach a stamper. A name appearing twice here is the '
+            .'auto-discovery double registration this case exists to catch.');
     }
 
     /** The stamper is NOT in the auto-discovered directory, stated as a property and not a habit. */
