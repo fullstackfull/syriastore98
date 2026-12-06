@@ -186,6 +186,21 @@ class BuilderRawQueryVisibilityTest extends TestCase
         $census = $this->census();
 
         $this->assertSame(
+            /* 404 -> 417 in app/ on 2026-12-06 [lane P-H-SAAS, `SAAS-001` / `SAAS-002`], AND THIS
+               FILE'S OWN RULE WAS FOLLOWED RATHER THAN QUOTED: the message below says "do NOT
+               adjust this to match: find out which census changed", so the thirteen statements were
+               located and read BEFORE this figure moved. They are `plan_invoices` +8 and
+               `plan_orders` +1 in `App\Support\Saas\SubscriptionInvoices` and
+               `subscription_cancellations` +4 in `App\Support\Saas\SubscriptionCancellations`,
+               named per statement with their predicates beside `RawQueryTenancyInventoryTest`'s own
+               per-directory assertion -- including why the ownership dimension there is `user_id`
+               rather than `store_id`. The codebase changed; this instrument did not.
+               RELEVANT TO THIS FILE'S OWN SUBJECT: none of the thirteen is builder-raw. Measured --
+               `DB::raw`, `selectRaw`, `whereRaw`, `havingRaw`, `orderByRaw` and `groupByRaw` occur
+               ZERO times in either file. The one subquery (`forMerchant()`'s `whereNotIn('id', fn
+               ($q) => ...)`) is a closure the builder compiles itself, not a raw fragment, so the
+               invisible-site count below does not move and no new dynamic fragment needs
+               declaring. */
             /* 326 -> 327 in app/ on 2026-12-02 [`PRD-005` / `GAP-184`]: ONE `DB::table()`
                statement in `App\View\Composers\BundleProductStorefrontScope::ownRowMembers()`,
                which re-resolves a `bundle_products` row with the `store_id` the vendored reader
@@ -442,7 +457,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                census, and the point of mirroring it is that both had to move together -- the six
                new statements are `SupportTicketAssignments`', and the live census's own note
                attributes them. `packages` is unchanged. */
-            ['app' => 404, 'packages' => 45],
+            ['app' => 417, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

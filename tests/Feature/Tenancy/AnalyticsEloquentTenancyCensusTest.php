@@ -71,7 +71,25 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            (+8 conversions, -1 deletion), ReportController total 128 -> 120 -- so the whole movement
            is the eight deletions and NO SURVIVING READ BECAME INVISIBLE. */
         'principal' => 183,
-        'ownership_checked' => 50,
+        /* 50 -> 47 [2026-12-06, `GAP-1415` / the admin app's plan screen]: THREE call sites
+           DELETED, not re-keyed and not newly unvouched, all in `Api\DashboardController`'s
+           `indexAllPlan()`. That handler counted products, storefronts and staff seats with its own
+           three `where('created_by', $user->id)` queries, and they disagreed with every door that
+           enforces those caps -- products counted the whole tenant where the doors count one
+           storefront, and the staff count excluded only the operator where the seat door excludes
+           tenant roots as well. The handler now reads `PlanEntitlements`, so the three statements
+           are gone and the figures come from the same place the doors take them from.
+
+           ALL THREE WERE `ownership_checked` AND NOTHING SURVIVING BECAME INVISIBLE: the counting
+           they did is now inside `PlanEntitlements::usedInStore()`, whose own site this census
+           already carries, and that one predicates on the tenant root resolved from the
+           principal rather than on `$user->id`. So the disposition did not move -- the three
+           sites simply stopped existing.
+
+           FOUND BY RUNNING THIS DIRECTORY, NOT BY THE COMMIT THAT MOVED IT. CLAUDE.md §1 records
+           that `tests/Feature/Tenancy` is in no lane's per-slice set, so this red waited here for
+           the integrator exactly as the `ReportController` sweep's did two merges earlier. */
+        'ownership_checked' => 47,
         'route_store' => 10,
         /* 14 -> 15 [2026-11-29]: `P05-11` / §17 added `LoyaltyPointActivity::logged()`, one
            builder factory whose `whereIn(store_id, $storeIds)` comes from its `MetricScope`
@@ -111,7 +129,14 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
         'none' => 76,
     ];
 
-    private const TOTAL_SITES = 353;   // 352 -> 353 [2026-12-05, `INV-008`]: shipmentGate()'s
+    private const TOTAL_SITES = 350;   // 353 -> 350 [2026-12-06, `GAP-1415`]: THREE sites
+                                       // deleted, not re-keyed -- `indexAllPlan()`'s own product,
+                                       // storefront and staff counts, which disagreed with the
+                                       // doors that enforce those caps. The verdict did not move:
+                                       // all three were `ownership_checked` and the counting they
+                                       // did now happens in `PlanEntitlements`, whose own site
+                                       // this census already carries.
+                                       // 352 -> 353 [2026-12-05, `INV-008`]: shipmentGate()'s
                                        // one `Order::find()`, dispositioned above with the
                                        // reading that preceded the bump.
                                        // 360 -> 352 [2026-12-05]: the eight deleted sites above
@@ -193,8 +218,12 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
             'DeleteOrder:4348, where(order_id, $order->id)->delete() inside one transaction. No store_id column exists on order_tax_details, so the tenancy is the ORDER: resolveOwnedStore($request->store_id) gates the handler and the order is resolved through that owned store BEFORE the child deletes, which the handler own comment records was once a live platform-wide defect -- any admin token deleted any order and its tax, coupon and billing rows by sending one integer'],
         'app/Http/Controllers/Api/DashboardController.php|Product::Sub_image|ownership_checked' => [1,
             'resolveOwnedStore()/resolveChangeableOrder() gate present in the handler'],
-        'app/Http/Controllers/Api/DashboardController.php|Product::where|ownership_checked' => [1,
-            'resolveOwnedStore()/resolveChangeableOrder() gate present in the handler'],
+        /* `Api\DashboardController|Product::where|ownership_checked` WAS HERE AND IS GONE
+           [2026-12-06, `GAP-1415`]: its one site was `indexAllPlan()`'s own product count, which
+           reported the whole tenant's catalogue where every product-creation door counts one
+           storefront. The handler now reads `PlanEntitlements`. The entry is REMOVED rather than
+           set to 0, because this map is compared as a SET and a zero would be a key the census
+           never produces. */
         'app/Http/Controllers/Api/DashboardController.php|Product::where|request' => [1,
             'NOT VOUCHED FOR: request-sourced at the predicate itself with no gate in the same expression; a gate ELSEWHERE in the handler is NOT established either way'],
         'app/Http/Controllers/Api/DashboardController.php|ProductBrand::slugs|ownership_checked' => [1,
@@ -217,7 +246,10 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
             'resolveOwnedStore()/resolveChangeableOrder() gate present in the handler'],
         'app/Http/Controllers/Api/DashboardController.php|Store::where|none' => [3,
             'NOT VOUCHED FOR: no store predicate in the window and no gate token in the handler'],
-        'app/Http/Controllers/Api/DashboardController.php|Store::where|ownership_checked' => [3,
+        'app/Http/Controllers/Api/DashboardController.php|Store::where|ownership_checked' => [2,
+            // 2026-12-06, `GAP-1415`: one site fewer. `indexAllPlan()` counted this
+            // quota itself and disagreed with the door that enforces it; it now reads
+            // `PlanEntitlements`. See the `ownership_checked` note in TOTALS.
             'resolveOwnedStore()/resolveChangeableOrder() gate present in the handler'],
         'app/Http/Controllers/Api/DashboardController.php|Testimonial::AvregeRating|ownership_checked' => [2,
             'resolveOwnedStore()/resolveChangeableOrder() gate present in the handler'],
@@ -229,7 +261,10 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
             'resolveOwnedStore()/resolveChangeableOrder() gate present in the handler'],
         'app/Http/Controllers/Api/DashboardController.php|User::slugs|none' => [1,
             'NOT VOUCHED FOR: no store predicate in the window and no gate token in the handler'],
-        'app/Http/Controllers/Api/DashboardController.php|User::where|ownership_checked' => [2,
+        'app/Http/Controllers/Api/DashboardController.php|User::where|ownership_checked' => [1,
+            // 2026-12-06, `GAP-1415`: one site fewer. `indexAllPlan()` counted this
+            // quota itself and disagreed with the door that enforces it; it now reads
+            // `PlanEntitlements`. See the `ownership_checked` note in TOTALS.
             'resolveOwnedStore()/resolveChangeableOrder() gate present in the handler'],
         'app/Http/Controllers/Api/DashboardController.php|Wishlist::where|ownership_checked' => [1,
             'resolveOwnedStore()/resolveChangeableOrder() gate present in the handler'],
@@ -868,7 +903,11 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            unvouched was reclassified. The reconciliation below is what makes these three figures
            un-moveable independently, and it is the reason this slice had to touch all of them:
            352 - 183 = 109 + 60. */
-        $this->assertSame(109, $vouched, 'the vouched-for count moved');
+        /* 109 -> 106 on 2026-12-06 [`GAP-1415`]: the three deleted sites above were all
+           `ownership_checked`, i.e. all three were VOUCHED, so this figure moves by exactly three
+           and `declared` does not move at all. The reconciliation closes again at
+           350 - 183 = 106 + 61. */
+        $this->assertSame(106, $vouched, 'the vouched-for count moved');
         /* 60 -> 61 on 2026-12-05 [`INV-008`]: `shipmentGate()`'s site, and it lands in DECLARED
            rather than VOUCHED because `Gate::forUser(` is not a token this census recognises --
            so the reconciliation below still closes: 353 - 183 = 109 + 61. The vouched count does
