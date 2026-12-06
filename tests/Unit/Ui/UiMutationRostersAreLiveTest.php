@@ -6,7 +6,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
- * `P2.5-F-02` — THE MENU EDITOR'S MUTATION ROSTER STILL MEASURES SOMETHING.
+ * `P2.5-F-02` / `P06-06` — THIS LANE'S MUTATION ROSTERS STILL MEASURE SOMETHING.
  * =================================================================================================
  *
  * `tests/Support/bin/mutate-p25-f02-menu-editor.py` inverts every claim the two menu-editor
@@ -30,12 +30,23 @@ use PHPUnit\Framework\TestCase;
  * stopped proving anything. Re-point it at the code as it stands and re-run the roster. Do not
  * delete the entry — that is how a guard disappears quietly.
  */
-final class MenuEditorMutationRosterIsLiveTest extends TestCase
+final class UiMutationRostersAreLiveTest extends TestCase
 {
-    private const ROSTER = 'tests/Support/bin/mutate-p25-f02-menu-editor.py';
+    /**
+     * Roster => the smallest size that still covers the slice it was written for.
+     *
+     * A FLOOR PER ROSTER, not an exact count: an exact figure duplicated here would have to move
+     * with every entry added, and a figure nothing forces you to update is the drift this
+     * repository records everywhere. A floor only fires when entries DISAPPEAR, which is the
+     * failure worth catching -- a slice quietly stopping being mutation-proved.
+     */
+    private const ROSTERS = [
+        'tests/Support/bin/mutate-p25-f02-menu-editor.py' => 12,
+        'tests/Support/bin/mutate-p06-06-coupon-pdf.py' => 7,
+    ];
 
     /** @return array{0: int, 1: string} exit status and combined output */
-    private function runChecker(): array
+    private function runChecker(string $roster): array
     {
         $root = dirname(__DIR__, 3);
 
@@ -55,7 +66,7 @@ sys.exit(check(roster.MUTATIONS))
 PY;
 
         $command = 'cd ' . escapeshellarg($root) . ' && python3 -c ' . escapeshellarg($program)
-            . ' ' . escapeshellarg($root . '/' . self::ROSTER) . ' 2>&1';
+            . ' ' . escapeshellarg($root . '/' . $roster) . ' 2>&1';
 
         exec($command, $lines, $status);
 
@@ -63,18 +74,28 @@ PY;
     }
 
     #[Test]
-    public function test_the_roster_file_is_where_this_test_says_it_is(): void
+    public function test_every_roster_file_is_where_this_test_says_it_is(): void
     {
-        $this->assertFileExists(dirname(__DIR__, 3) . '/' . self::ROSTER,
-            'the menu-editor roster has moved or been deleted. If it was deleted, say in the '
-            . 'commit which of the ten inversions stopped being proved; do not delete this test '
-            . 'with it.');
+        foreach (array_keys(self::ROSTERS) as $roster) {
+            $this->assertFileExists(dirname(__DIR__, 3) . '/' . $roster, sprintf(
+                '%s has moved or been deleted. If it was deleted, say in the commit which '
+                . 'inversions stopped being proved; do not delete this test with it.',
+                $roster,
+            ));
+        }
     }
 
     #[Test]
-    public function test_every_anchor_and_filter_in_the_menu_editor_roster_is_live(): void
+    public function test_every_anchor_and_filter_in_every_roster_is_live(): void
     {
-        [$status, $output] = $this->runChecker();
+        foreach (self::ROSTERS as $roster => $floor) {
+            $this->assertRosterIsLive($roster, $floor);
+        }
+    }
+
+    private function assertRosterIsLive(string $roster, int $floor): void
+    {
+        [$status, $output] = $this->runChecker($roster);
 
         /*
          * THE SIZE LINE IS THE PREMISE. `check()` prints `roster=<n> dead_anchors=<a>
@@ -83,28 +104,20 @@ PY;
          * refuses that before it looks at the status.
          */
         if (! preg_match('/roster=(\d+)\b/', $output, $size)) {
-            $this->fail('the checker reported no roster size, so its exit status says nothing '
-                . "about this slice's mutations. Output:\n" . $output);
+            $this->fail(sprintf('%s reported no roster size, so its exit status says nothing '
+                . "about that slice's mutations. Output:\n%s", $roster, $output));
         }
 
-        $this->assertGreaterThanOrEqual(12, (int) $size[1], sprintf(
-            'the menu-editor roster has shrunk to %s mutations. It covered twelve when the '
-            . '`Create Menu` gate was built — ten measurement inversions plus the gate narrowed '
-            . 'back to `Edit Menu`, the read-only state deleted, and one DELIBERATELY EQUIVALENT '
-            . 'entry recording that the four inner button gates are redundant on purpose. Before '
-            . 'the gate it covered ten: '
-            . '— the three hard-coded light-mode literals going live, the accordion id tidied away '
-            . '(asked of the census AND of the render, because only the response can say whether '
-            . 'Blade normalises an attribute), `custom-control-label` swept with the two genuinely '
-            . 'dead classes, a fifth live `data-bs-parent`, the design system\'s unqualified '
-            . 'required-marker rule renamed, a required marker dropped, the dead branch inverted, '
-            . 'the `Create Menu` gate removed from a button, and the drop target emitted '
-            . 'unconditionally. Entries disappearing is how a slice quietly stops being '
-            . "mutation-proved.\n%s",
-            $size[1], $output,
+        $this->assertGreaterThanOrEqual($floor, (int) $size[1], sprintf(
+            '%s has shrunk to %s mutations, below the %d it covered when it was written. Entries '
+            . 'disappearing is how a slice quietly stops being mutation-proved, and it does not '
+            . 'show up anywhere else: a roster with fewer entries still exits 0. Read the roster\'s '
+            . 'own docstring for what each entry was for before lowering this floor -- several of '
+            . "them exist BECAUSE they survived once and improved the test.\n%s",
+            $roster, $size[1], $floor, $output,
         ));
 
-        $this->assertSame(0, $status, 'A mutation in ' . self::ROSTER . " no longer measures "
+        $this->assertSame(0, $status, 'A mutation in ' . $roster . " no longer measures "
             . "anything.\n\nThis is NOT a product failure. An anchor that occurs zero times "
             . "changes nothing when applied, so its test passes and the entry reads as "
             . "'survived'; a --filter naming no method makes PHPUnit exit 0 over an empty "
