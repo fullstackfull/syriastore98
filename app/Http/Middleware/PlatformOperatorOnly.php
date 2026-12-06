@@ -95,11 +95,11 @@ class PlatformOperatorOnly
          * `UserPolicy::isOperator()` takes an UNTYPED `$actor` and reads `$actor->type` -- and
          * `customers` HAS a `type` column, with `'type'` in `Customer::$fillable`. So a `Customer`
          * row whose `type` read `super admin` passed this middleware, which is the ONLY check on
-         * **63** routes.
+         * **64** routes.
          *
          * THIS SENTENCE SAID 57 UNTIL 2026-12-01, and an independent review of `P05-18` noticed it
          * in passing. The partition table below and
-         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_63`
+         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_64`
          * both said 62 and agreed with each other; this one prose sentence was the only thing
          * behind, which is why nothing caught it -- the ratchet asserts the TABLE, not the sentence
          * above it. The two absolute line citations that stood here
@@ -128,7 +128,7 @@ class PlatformOperatorOnly
          * conflicting. The ratchet measured 45 and refused it. The number is written out as a partition
          * because a count living only in prose is exactly what went stale here -- measured from
          * the booted route table, and asserted in both directions by
-         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_63`,
+         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_64`,
          * so the next route that joins the
          * gate reddens a test instead of quietly making this comment wrong again:
          *
@@ -137,12 +137,20 @@ class PlatformOperatorOnly
          *       revenue, site-content x3, stores x2, approvals x3,
          *       verification x3, operations, incidents x5, feature-control x4,
          *       maintenance x2, release-notes x2, documentation/delegate,
-         *       support-access x5)                                               35
+         *       support-access x5, decisions)                                    36
          *     plan-coupon                                                         7
          *     plan.order.refund, plan.disable, order.approve, order.reject        4
          *     zid/{storeId}/*                                                     2
          *                                                                       ---
-         *                                                                        63
+         *                                                                        64
+         *
+         * 2026-12-06 -- 63 -> 64, by ONE movement and the only kind that does not widen what this
+         * gate protects: `platform/decisions`, the operator's decision queue (`ADM-001`, owner
+         * decision `J35`), is a GET that WRITES NOTHING and routes every item to the screen that
+         * already owns its decision. So the blast radius grows by one disclosure and by no new
+         * authority — worth stating because the previous movement's five routes included four
+         * writers, and a reader judging "how much rests on one `instanceof` clause" should be able
+         * to tell the two kinds apart.
          *
          * 2026-12-02 -- 62 -> 63, AND IT IS THE FIRST TIME ROUTES LEFT THIS GATE. Three movements,
          * written out because the net +1 hides them:

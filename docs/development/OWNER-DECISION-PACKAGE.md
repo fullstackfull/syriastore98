@@ -66,7 +66,7 @@ Engineering may not answer any of these, by the standing rule at the top of this
 | `J230` | **Should fifteen machine-translated locales ship at all, and will you commission translations?** The switcher offers 16 languages; Arabic and English are maintained and the other fourteen are not. | 72 labels in 15 files named a DIFFERENT action and are fixed; **the central noun `Order` still reads as a sequence, a military command or tidiness in 12 of the 15**, and 251 first-party strings render English on the Arabic page. Related: `D3` the Arabic catalogue, `H5` the storefront chrome. |
 | `J231` | **Which Spanish does the product speak — `Guardar` or `Salvar`?** Both are real Spanish for Save; the answer follows from the market, not from a dictionary. | `es.json` contradicts itself: `Save` = `Salvar`, `Save Changes` = `Guardar cambios`. Blocks nothing. |
 
-~~`J27` grace-period length~~ **DECIDED 2026-11-30 — 14 days; implemented, `SAAS-004` closed. The mechanism is no longer inert: the period ships 14 and day 15 restricts new selling** · `J33` the marketplace's commercial model — **not actionable by the plan's own words**, which make it conditional on an approval that is nowhere in the repository · `J34` the app review standard · `J37` activate the existing referral engine or leave referrals unbuilt · `J40` must a returned item be inspected before restock (mandating it would **stop every restock on day one**, since every store has zero verdicts) · `J19` must a product review require a purchase · `J14` may a basket holding another store's product complete without it · `J35` must the platform dashboard carry operator decision queues · `J45` may a maintenance announcement target a subset · `J47` may a merchant see which pilots they are in · `J170` what does an authorised warehouse override MEAN once a sale has already sourced the units · `H1` `H2` `H4` `D1` `D2`.
+~~`J27` grace-period length~~ **DECIDED 2026-11-30 — 14 days; implemented, `SAAS-004` closed. The mechanism is no longer inert: the period ships 14 and day 15 restricts new selling** · `J33` the marketplace's commercial model — **not actionable by the plan's own words**, which make it conditional on an approval that is nowhere in the repository · `J34` the app review standard · `J37` activate the existing referral engine or leave referrals unbuilt · `J40` must a returned item be inspected before restock (mandating it would **stop every restock on day one**, since every store has zero verdicts) · `J19` must a product review require a purchase · `J14` may a basket holding another store's product complete without it · ~~`J35` must the platform dashboard carry operator decision queues~~ **DECIDED 2026-12-06 — yes, and wider than recommended: six by-construction populations in one read-and-route list, two measured exclusions; implemented** · `J45` may a maintenance announcement target a subset · `J47` may a merchant see which pilots they are in · `J170` what does an authorised warehouse override MEAN once a sale has already sourced the units · `H1` `H2` `H4` `D1` `D2`.
 
 ### 4. Text only the owner can write
 
@@ -1584,6 +1584,28 @@ pending plan orders is **not** a count of operator decisions, and separating the
 operator workflow the one-line recovered text does not state.
 
 **Recommendation.** **Yes, the dashboard should carry decision queues — but add no queue derived from `plan_orders.payment_status`, and surface the one queue whose rows are the operator's by construction.** The entry's own measurement rules out the obvious candidate: `pending` is classified as "awaiting the payer OR the operator", so a count of pending plan orders would send the operator to rows they cannot act on. What needs no new workflow definition already exists — verified 2026-12-02, `platform/approvals` is backed by `App\Models\OperatorActionApproval` (`IAM-003`, "one request for a dangerous operator action, and its approval") with `approve` and `reject` actions, so every row in it is an operator decision by definition rather than by interpretation; and `<x-ss.attention>` exists and is already in production use on four views, so the shape costs nothing to adopt. **The cost of this answer:** it is the *narrow* one. It leaves the other two candidate queues unsurfaced, so the dashboard still will not tell the operator everything that needs them — and separating "awaiting the payer" from "awaiting the operator" on plan orders, which is where the volume is, still needs the operator workflow the one-line recovered text does not state. That definition remains yours. `Blocks: NOTHING` — agreeing with section K: nothing waits, and no screen or capability was added pending your ruling.
+
+**DECIDED 2026-12-06 under the Phase 06 delegated authority over administrative controls and
+workflows, and the answer is WIDER than the recommendation above.** The recommendation's own named
+cost — *"it is the narrow one … the dashboard still will not tell the operator everything that needs
+them"* — is what ruled it out: §4.1 forbids leaving an approved requirement substantially unbuilt,
+and five of the six by-construction populations would have stayed invisible, including both KYC
+queues, which are merchants waiting on the platform. What shipped is one screen,
+`platform/decisions`, listing **six** populations whose rows are the operator's by construction —
+`operator_action_approvals`, awaiting support-access grants, KYC records, KYC documents, plan
+requests and pending module reviews — merged oldest-first, each item naming what is asked, both
+outcomes' consequences, who asked, how long it has waited and on behalf of which store. It is
+**read-and-route**: no POST route of its own, no second executor, each item linking to the existing
+screen that already records the actor, timestamp, reason and bilingual refusal. **Both exclusions
+this entry's reasoning implies are honoured and asserted**: `plan_orders.payment_status = pending`
+stays out for the reason given above, and `store_withdrawals.status = pending` stays out because its
+approve door carries `finance.permission:` and resolves `financeStoreId()` — a decision taken inside
+the merchant's own store, which the operator cannot clear. The screen names both exclusions in both
+languages. Full ruling, alternatives and costs:
+`docs/development/phase-6/PHASE-06-J35-OPERATOR-DECISION-QUEUE.md`. Evidence:
+`tests/Feature/Saas/OperatorDecisionQueueTest` — 17 cases, 151 assertions, four mutants caught.
+**What remains open on `ADM-001` is NOT this**: it is `E4`, the owner's scope reading of the
+recovered one-line text, plus human acceptance.
 
 ### J36 — `CUST-003`: which of 27 storefront product reads must filter `status`, and which must not?
 

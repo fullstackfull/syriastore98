@@ -438,7 +438,7 @@ measured 63 routes (62 distinct handlers; the two `zid` closures share one actio
 left as written rather than re-derived here, because its value to `D-P6-36` is the BREAKDOWN and
 re-deriving that is a measurement job rather than a correction: twenty-six routes have joined that
 gate since, from several workstreams. The authority is
-`PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_63` for the
+`PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_64` for the
 route count and `OperatorPlanDeletionApprovalTest::test_every_operator_reachable_handler_carries_a_disposition`
 for the handler count and every handler's disposition; both are ratcheted in both directions, which
 this table is not. A figure duplicated into prose is only safe if something checks it.

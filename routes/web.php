@@ -1857,6 +1857,27 @@ Route::get(
         ->name('platform.approvals.reject');
 
     /*
+     * ADM-001 / OWNER DECISION `J35` (DECIDED 2026-12-06) — THE OPERATOR'S DECISION QUEUE.
+     *
+     * ONE GET AND NO WRITER, which is the ruling rather than an unfinished first slice: every item
+     * routes to the screen that already owns its decision, each of which carries its own gate,
+     * validation, recorded actor / timestamp / reason and bilingual refusal. A decide door here
+     * would be a second way to perform the underlying action.
+     * `OperatorDecisionQueueTest::test_the_queue_declares_no_state_changing_route_of_its_own()`
+     * asserts the absence against the booted route table, so a POST cannot be added quietly.
+     *
+     * It takes this gate for the reason its eleven `platform/*` neighbours do, and it moves
+     * `PlatformOperatorOnlyPrincipalTest::GROUP_SIZES['platform/']` by exactly 1 — that test fails
+     * in both directions so the arithmetic cannot be skipped. Its uri is `platform/<one segment>`
+     * with no parameter, which is the shape `OperatorPlatformNavigationTest` computes its
+     * navigation census from, so `SuperAdminMenuListener` carries an entry for it in this same
+     * change; four earlier operator screens shipped unreachable for want of exactly that.
+     */
+    Route::get('platform/decisions', [\App\Http\Controllers\OperatorDecisionQueueController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.decisions.index');
+
+    /*
      * GAP-104 / P03-C-05 — THE OFFICIAL WEBSITE'S CONTENT EDITOR, for the platform operator only.
      *
      * The public site is `platform/...`, registered in the unauthenticated group near the top of

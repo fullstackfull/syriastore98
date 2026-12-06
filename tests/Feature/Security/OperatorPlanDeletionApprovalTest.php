@@ -923,7 +923,7 @@ class OperatorPlanDeletionApprovalTest extends SecurityTestCase
 
            THIS IS ONE OF THREE RELATED FIGURES AND THEY DO NOT COUNT THE SAME THING. Measured
            2026-12-02 on the booted route table: `PlatformOperatorOnly`'s own docblock partition and
-           `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_63`
+           `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_64`
            count **ROUTES** (63, of which 35 are under `platform/`); this counts **DISTINCT
            HANDLERS** (62). The gap is exactly one and is not drift: the only handler serving more
            than one gated route is the `Closure` key, which the two `zid/{storeId}/*` diagnostics

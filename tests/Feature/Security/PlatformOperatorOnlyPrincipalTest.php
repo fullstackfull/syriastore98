@@ -36,7 +36,7 @@ use PHPUnit\Framework\Attributes\Test;
  * `platform/feature-control` routes and two `platform/maintenance` ones, declared as 43. It went
  * to 57, MEASURED BY RUNNING THIS TEST, which reported `platform/` at 29 against the 23 standing
  * here. A SIXTH, `SUPPORT-004`/`SUPPORT-005`, added the operator's support-access queue -- five
- * routes, four of them writers -- and IT IS NOW 63, again measured by running this test rather
+ * routes, four of them writers -- and IT IS NOW 64, again measured by running this test rather
  * than added up: the ratchet reddened first and the arithmetic came out of its failure message. The arithmetic would have reached the same number this time; it is still not where the
  * number came from, because four earlier rounds established that arithmetic over two diffs cannot
  * see a branch that did not conflict.
@@ -45,13 +45,13 @@ use PHPUnit\Framework\Attributes\Test;
  * written out so the arithmetic is checkable from the file rather than trusted:
  *
  *     LynomiaChat super-admin group   15
- *     platform/* operator screens     35   (the file said "three", then 9, then 11/12/14/17/23/29/34)
+ *     platform/* operator screens     36   (the file said "three", then 9, then 11/12/14/17/23/29/34/35)
  *     plan-coupon                      7
  *     plan.order.refund, plan.disable,
  *       order.approve, order.reject    4
  *     zid/{storeId}/*                  2
  *                                     --
- *                                     63
+ *                                     64
  *
  * The figure grew with the Lynomia group and with the `platform/*` screens that `GAP-192`,
  * `GAP-195`, `GAP-232` (Store 360's two), `IAM-003` (three `platform/approvals`),
@@ -63,7 +63,7 @@ use PHPUnit\Framework\Attributes\Test;
  * `DocumentationEditorialAccessOnly`, so that `I19`'s delegated reviewer is not refused before any
  * handler runs. That is the first subtraction this figure has ever recorded. Nothing behaved wrongly at 14; a reader's threat model was
  * understated by 43 routes, which is why
- * `test_premise_the_measured_blast_radius_is_still_63`
+ * `test_premise_the_measured_blast_radius_is_still_64`
  * asserts the partition instead of leaving the number in prose where it went stale once already.
  *
  * AND THE RATCHET DID ITS JOB AGAIN: the `CTRL` change did not have to remember this file. It
@@ -146,7 +146,14 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
         //       HTTP test agrees with. The new middleware's operator limb is this one's own.
         //   +1  `platform/documentation/delegate`, which is deliberately NARROWER than the screen
         //       it sits on: a delegate must not be able to delegate onward.
-        'platform/' => 35,
+        //
+        // 2026-12-06, OWNER DECISION `J35`: 35 -> 36, by one GET and no writer.
+        //   +1  `platform/decisions` — the operator's decision queue (`ADM-001`). It is
+        //       READ-AND-ROUTE by ruling: every item links to the screen that already owns its
+        //       decision, so the queue adds no executor and the +1 is a GET.
+        //       `OperatorDecisionQueueTest::test_the_queue_declares_no_state_changing_route_of_its_own`
+        //       asserts that, so a later POST on this path reddens two tests rather than none.
+        'platform/' => 36,
         'plan-coupon' => 7,
         'plan/order actions' => 4,
         'zid/' => 2,
@@ -191,7 +198,8 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
     /**
      * THE FIGURE THIS FILE AND THE MIDDLEWARE BOTH GOT WRONG, now asserted instead of stated.
      *
-     * Both said 14, then 37, then 39/40/43 on four separate branches, then 57, then 62. IT IS 63,
+     * Both said 14, then 37, then 39/40/43 on four separate branches, then 57, then 62, then 63.
+     * IT IS 64 — `J35`'s decision queue, 2026-12-06, one GET and no writer,
      * measured by
      * running this test against the booted route table -- and this sentence said "It is 39" while
      * the assertion below said 51, which is the drift a figure in prose always has and the reason
@@ -237,7 +245,7 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
      * the platform's operational history and is recorded in the middleware's own docblock.
      */
     #[Test]
-    public function test_premise_the_measured_blast_radius_is_still_63(): void
+    public function test_premise_the_measured_blast_radius_is_still_64(): void
     {
         $measured = $this->measuredGroups();
 
@@ -253,9 +261,9 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
         );
 
         $this->assertSame(
-            63,
+            64,
             array_sum($measured),
-            'the group counts no longer sum to the 63 this file documents.'
+            'the group counts no longer sum to the 64 this file documents.'
         );
     }
 

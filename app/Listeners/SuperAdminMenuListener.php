@@ -162,6 +162,36 @@ class SuperAdminMenuListener
          * and neither added a navigation entry -- so `OperatorPlatformNavigationTest`, whose
          * subject set is computed from the booted route table, was red on four screens at once.
          */
+        /*
+         * ADM-001 / OWNER DECISION `J35` (DECIDED 2026-12-06) — THE DECISION QUEUE, FIRST IN THE
+         * GROUP AND AHEAD OF STORE 360 AT `order => 10`.
+         *
+         * The note above Store 360 says the operator's question usually starts with "which store".
+         * That is true of an INVESTIGATION and not of a shift: this screen answers "what is
+         * waiting for me", and a work queue the operator has to remember to visit is a queue that
+         * stalls — the same argument the support-access entry below makes for sitting beside the
+         * other two queues. `5` is an integer below 10, which `menuTree()`'s comparator
+         * (`$a['order'] - $b['order']` returned to `usort`) orders correctly where a fractional
+         * value would be cast to int and read as a tie.
+         *
+         * `list-check` IS IN THE PINNED WEBFONT — grepped in `public/assets/fonts/tabler-icons.min.css`
+         * rather than taken from Tabler's documentation, which lists glyphs this build does not
+         * ship: `NavigationIconGlyphsResolveTest` asks the stylesheet, and two icons arrived with
+         * this group that it had no rule for.
+         */
+        $menu->add([
+            'title' => __('Decisions waiting for you'),
+            'icon' => 'list-check',
+            'name' => 'platform-decisions',
+            'parent' => 'platform-command',
+            'order' => 5,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'platform.decisions.index',
+            'module' => $module,
+            'permission' => ''
+        ]);
+
         $menu->add([
             'title' => __('Verification queue'),
             'icon' => 'certificate',
