@@ -443,3 +443,128 @@ payload: telling the MERCHANT that rows were skipped would be channel (b) wearin
 Reserved for this lane and unused: `J421`–`J429`. **Not added to
 `docs/development/OWNER-DECISION-PACKAGE.md`** — that file's `### J<n>` headings are the
 integrator's, by this lane's brief, so the question is lodged here and named on the merge.
+
+---
+
+## 9. 2026-12-06 — the coverage question, DECIDED, and the one deferral in the map closed
+
+§6 left the coverage question open and named it as the owner's. It is **decided here**, under the
+owner's December 6 directive, which grants this session full decision authority over administrative
+workflows and merchant support and says in terms not to stop because an existing document asks for
+an owner decision. The decision is recorded in the `SUPPORT-002` row of
+`docs/development/MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` as **COVERAGE DECIDED 2026-12-06**; this
+section is the argument behind it.
+
+It is a **session decision and not an owner decision**. CLAUDE.md §4.1's rule — that an engineering
+report deferring something is not an owner deferral — cuts both ways, and an owner may amend any
+part of what follows.
+
+### 9.1 The decision
+
+1. **The requirement is a rule, not a percentage.** Every screen a merchant can reach must either
+   resolve a contextual-help surface through `ContextualHelp::surfaceForRoute()`, or be declared a
+   non-screen in `SEGMENTS_WITH_NO_MERCHANT_HELP` with a written reason.
+   `ContextualHelpPanelCoverageTest` already enforces exactly that, in both directions.
+2. **62.6% is accepted as a measurement and rejected as a target.**
+3. **The declared exclusions are accepted as categories with their reasons — except the `lynomia`
+   deferral, which is refused.** It is now mapped, and four bilingual articles were written for it.
+
+### 9.2 Why a percentage was the wrong thing to wait for
+
+The 537-route denominator holds payment-provider return URLs that render no page, GETs that act and
+redirect, JSON fragments, and the platform's own marketing website. Over that set:
+
+- a target of *n*% is satisfiable by **padding the map** with surfaces that do not answer the
+  screen — which `ContextualHelpPanelCoverageTest`'s own failure message already calls *"worse than
+  declaring the screen unhelped"*; and
+- a target of 100% would require **inventing help prose for a callback URL**.
+
+The mapped-or-declared rule has the property the percentage lacks: a new merchant screen is a **red
+test** until somebody answers the question, so coverage cannot drift back to 16% with a green suite.
+That is why the rule is the requirement and the figure is an observation.
+
+### 9.3 Why the `lynomia` deferral was refused — and why no census could have found it
+
+Its stated reason was honest about what it was:
+
+> *"DEFERRED, and named as a deferral rather than as a decision: 33 screens, the largest single gap
+> left in this map. `lynomia.*` is the first-party chat and campaign module and this requirement's
+> documentation corpus has no article about it. Writing one would mean describing a module this
+> slice has not driven ... so it is declared, counted, and left for whoever covers that module's
+> help."*
+
+Two things are true about it at once. It was the right call at the time — writing filler help is
+worse than declaring a screen unhelped, and this file argues that in §4.1. And it was a reason that
+**expires on nobody's calendar**: the next slice has the same reason available to it, and the
+requirement stays unbuilt while every instrument stays green.
+
+**It really did stay green.** `ContextualHelpPanelCoverageTest` asks *"mapped OR declared"*, and a
+declared segment satisfies it. A reason is a string, and nothing in the repository could tell
+*"nobody has written it yet"* from *"a merchant never reaches this screen"*. So the census was not
+the instrument for this decision and could not have been; it is satisfied by either answer.
+
+The module was therefore read screen by screen, and the four articles were written from its own
+copy rather than from a guess about what a chat module does:
+
+| article | what it answers, and where it was read from |
+|---|---|
+| `connect-your-store` | that there are **two** connections — the workspace and store data — switched on separately, and the five states the overview screen reports (`Connecting`, `Needs attention`, authorization recovery, `Unavailable`, `Not available yet`), each with who has to act |
+| `conversations-and-your-team` | the shared inbox's `Everyone / Assigned to me / Unassigned` model, take-before-you-type, and why a chat is not a support ticket |
+| `campaigns-audiences-and-templates` | the audience → approved template → campaign order of work, Meta's `Marketing` / `Order updates` categories, that cancelling cannot recall what was sent, and that **Why they were not sent to** is a report about the merchant's own data |
+| `consent-and-what-you-may-send` | the order-update/offer distinction, the checkout opt-in, why the policy version does not rewrite consent already given, and the commerce-automation rules |
+
+### 9.4 Two implementation decisions worth defending
+
+**The surface key is `messaging`, not `lynomia`.** The same reason `overview` is not `dashboard`:
+the key is compiled into the shipped Flutter app, so it must not be a name this repository's routing
+table owns — and it must not be a vendor's name either, because the module could be replaced without
+the merchant's question changing.
+
+**One surface covers all 33 routes, including the module's `*.api.*` fragments.**
+`surfaceForRoute()` compares the whole first dot segment and every one of these routes is
+`lynomia.*`, so the map cannot distinguish the module's screens from its JSON endpoints. Mapping
+them together is **inert rather than wrong** — the panel is rendered by a view, and a JSON endpoint
+renders none — while teaching the resolver a second segment would change a deliberately asserted
+property of that class for no merchant-visible gain.
+
+### 9.5 What is now asserted that was not before
+
+`SEGMENTS_WITH_NO_MERCHANT_HELP` holds **103** entries and **every one is a statement; none is a
+deferral**. That is strictly stronger than the claim the list made before, and
+`tests/Unit/Support/ContextualHelpLynomiaCoverageTest` ratchets it **in both directions, the
+detector included** — because a dangerous-word scan is exactly the shape CLAUDE.md records decaying
+into a scan that matches nothing, and this one cannot be inverted into a safe set (a reason is
+prose, and has no enumerable form).
+
+### 9.6 Verification
+
+- `ContextualHelpLynomiaCoverageTest` — **6 cases, 45 assertions.**
+- `tests/Support/bin/mutate-support002-coverage.py` — **6 mutations, 0 survivors**, each applied
+  alone. Mutation 2 is the one that matters: a declared exclusion made to read as a deferral again
+  is seen by this new test **and by nothing else in the suite**.
+- Re-run green with no change needed: `ContextualHelpPanelCoverageTest`, `ContextualHelpTest`, and
+  the seven documentation suites — **520 passed, 2,269 assertions**.
+- `ContextualHelpScreenTest` + `SupportHelpEndpointContractTest` + `MerchantHelpApiTest` —
+  **39 passed, 328 assertions**. The screen suite **reddened by name first**
+  (`every_surface_has_a_heading_on_the_screen`) until the heading was added, which is the
+  pre-existing instrument doing the work the new one did not have to.
+
+### 9.7 What this decision does NOT do
+
+- It does not give **Arabic linguistic acceptance** of the four new article pairs or of the one new
+  interface label. Engineering cannot supply that; §6 and the row's gap (c) still hold it open.
+- It does not produce a **mobile build or device evidence** for the Flutter surfaces.
+- It does not re-term the `SUPPORT-002` status or move any per-status total — that belongs to the
+  integrator in one place, for `P04-CH-01`'s reason.
+- It does not touch §8.3's `J420`, which is a different question (retention versus pagination) and
+  remains the owner's.
+
+### 9.8 The four Phase 02 rows this releases
+
+`P02-D9`, `P02-I2`, `P02-I4` and `P02-I5` each carried the identical sentence *"the owner half is
+already tracked elsewhere ... the same question `SUPPORT-002`'s next action already asks"*. All four
+next actions now point at §9.1 and say the question is answered. **`P02-G5` was named as a fifth and
+is not one:** it is not a contextual-help row, and the decision it waits on was already given as
+owner ruling `J53` and already built — measured by execution, **22 passed / 78 assertions**. Its
+`Next action` has been withdrawn with that measurement; its stale descriptive fields and its status
+term are for the integrator.

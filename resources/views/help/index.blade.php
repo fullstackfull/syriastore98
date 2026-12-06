@@ -56,6 +56,7 @@
             'staff' => __('Staff and permissions'),
             'plan' => __('Your plan'),
             'account' => __('Your account'),
+            'messaging' => __('Communication and marketing'),
         ];
     @endphp
 

@@ -13,6 +13,17 @@ use App\DataTables\SupportTicketDataTable;
 
 class SupportTicketController extends Controller
 {
+    /*
+     * `SUPPORT-001`. `actingTenantRoot()`, `assignableUsers()` and `assignableUserIds()` MOVED HERE
+     * VERBATIM on 2026-12-06, so the team screen asks the same two questions through the same code
+     * rather than through a second copy — which is the lesson `actingTenantRoot()`'s own docblock
+     * records: *"a second copy of a rule is the copy nobody updates."* No answer changed; only the
+     * visibility, `private` to `protected`, which a trait needs. `actingTenantStoreIds()` and
+     * `confineToTenant()` stay here, because they are about STORES and the team screen must not
+     * carry a store predicate.
+     */
+    use \App\Http\Controllers\Concerns\ResolvesActingTenantRoot;
+
     /**
      * THE STORE IDS THIS PRINCIPAL MAY ACT WITHIN -- `null` for the operator's deliberate bypass,
      * and an EMPTY ARRAY meaning REFUSE.
@@ -81,49 +92,6 @@ class SupportTicketController extends Controller
             ->pluck('id')
             ->map(fn ($id) => (int) $id)
             ->all();
-    }
-
-    /**
-     * THE TYPE-`admin` MERCHANT AT THE ROOT OF THE ACTING PRINCIPAL'S TENANT, or null.
-     *
-     * EXTRACTED FROM {@see actingTenantStoreIds()} WITHOUT CHANGING ONE OF ITS ANSWERS, and the
-     * reason to extract rather than restate is this repository's most-repeated lesson: a second copy
-     * of a rule is the copy nobody updates. `SUPPORT-001`'s assignment door needs the ROOT itself
-     * (to ask which users belong to this tenant) where the three older doors need its STORES, and
-     * the P1-SEC-67b condition below is the load-bearing half for both.
-     *
-     * WHY THE ROOT MUST BE TYPE `admin`. Every merchant has `created_by = 1`, and a merchant can
-     * demote their own `type` through the product -- which drops `creatorId()` to 1 and used to make
-     * `sameTenant()` true against EVERY merchant (`docs/security/P0-USER-DELETION-CASCADE.md` §7).
-     * So `created_by = 1` is not a tenant, and a root that is not a type-`admin` row resolves
-     * nothing rather than resolving the operator.
-     *
-     * THE OPERATOR BRANCH STAYS IN THE CALLER, deliberately: `actingTenantStoreIds()` answers `null`
-     * for the operator BEFORE asking for a root, because `null` there means "add no predicate" and
-     * the operator has no tenant root to find. Moving that branch in here would make this method
-     * answer a question it is not asked.
-     */
-    private function actingTenantRoot(): ?\App\Models\User
-    {
-        $user = auth('web')->user();
-
-        if (! $user instanceof \App\Models\User) {
-            return null;
-        }
-
-        $root = $user->creatorId();
-
-        if (empty($root)) {
-            return null;
-        }
-
-        $rootUser = \App\Models\User::withoutGlobalScopes()->find($root);
-
-        if (! $rootUser || strtolower(trim((string) $rootUser->type)) !== 'admin') {
-            return null;
-        }
-
-        return $rootUser;
     }
 
     /** Narrow a ticket query to the acting principal's tenant. Callers refuse on an empty set. */
@@ -215,6 +183,27 @@ class SupportTicketController extends Controller
                         ? \App\Services\SupportTicketAssignments::slaStateFor((int) $ticket->id)
                         : null,
                     'assignableUsers' => $canAssign ? $this->assignableUsers() : collect(),
+
+                    /*
+                     * `SUPPORT-001` — THE ROUTING RULE'S ANSWER FOR THIS TICKET.
+                     *
+                     * The team that should answer it, and that team's people, so the assignee
+                     * dropdown can offer the right colleagues FIRST rather than alphabetically
+                     * among everyone. Null is a real answer the view renders: a desk with no teams
+                     * is the shipped state and must not look like an error.
+                     *
+                     * THE TICKET ROW IS PASSED, NOT ITS ID. `SupportTicket` IS in
+                     * `config/tenancy.php`'s `scoped_models` and really filters, so a `find()`
+                     * inside the service would answer against whichever tenant happened to be
+                     * resolved rather than against the table — CLAUDE.md's measured false-reading
+                     * shape. This row was already confined by `actingTenantStoreIds()` above.
+                     *
+                     * AND THE OWNER IS THE TENANT ROOT, from the principal, never from the
+                     * ticket's `store_id`: a team is keyed on the root precisely because
+                     * `support_tickets.store_id` is nullable and null-store rows exist.
+                     */
+                    'routedTeam' => $this->routedTeamForTicket($ticket),
+                    'routedTeamMembers' => $this->routedTeamMemberIds($ticket),
                     'dueWindows' => \App\Services\SupportTicketAssignments::DUE_WITHIN_HOURS,
                     'defaultDueWindow' => \App\Services\SupportTicketAssignments::DEFAULT_DUE_WITHIN_HOURS,
                 ]);
@@ -224,6 +213,53 @@ class SupportTicketController extends Controller
         {
             return redirect()->back()->with('error', __('Permission denied.'));
         }
+    }
+
+    /**
+     * `SUPPORT-001` — the team the routing rule sends this ticket to, or null.
+     *
+     * Null when the capability is not installed, when the principal has no tenant root (the
+     * platform operator, who has no desk of their own — `SupportTeamController`'s header argues
+     * it), or when the merchant has built no team that claims this ticket's queue and has no
+     * fallback team. All four read the same on the screen: *"no team answers this yet"*, which is
+     * the honest state and not an error.
+     */
+    private function routedTeamForTicket($ticket): ?object
+    {
+        if (! \App\Services\SupportTeams::available()) {
+            return null;
+        }
+
+        $root = $this->actingTenantRoot();
+
+        if ($root === null) {
+            return null;
+        }
+
+        return \App\Services\SupportTeams::teamForTicket((int) $root->id, $ticket);
+    }
+
+    /**
+     * The routed team's members, intersected with the assignable set, in the dropdown's own order.
+     *
+     * INTERSECTED RATHER THAN TRUSTED: a colleague whose account is gone, or who was moved out of
+     * this tenant, is still a stored membership row and must not be offered. The team migration's
+     * header states this as the reason it carries no foreign keys — the filter is on READ, so
+     * nothing has to cascade when somebody leaves.
+     *
+     * @return list<int>
+     */
+    private function routedTeamMemberIds($ticket): array
+    {
+        $team = $this->routedTeamForTicket($ticket);
+
+        if ($team === null) {
+            return [];
+        }
+
+        $root = $this->actingTenantRoot();
+
+        return \App\Services\SupportTeams::membersOf((int) $root->id, $team->id, $this->assignableUserIds());
     }
 
     /**
@@ -618,60 +654,5 @@ class SupportTicketController extends Controller
         );
 
         return redirect()->back()->with('success', __('Ticket assigned successfully.'));
-    }
-
-    /**
-     * THE PANEL USERS THE ACTING PRINCIPAL MAY NAME AS AN ASSIGNEE — the tenant root and everyone
-     * the root created.
-     *
-     * DERIVED FROM THE PRINCIPAL'S ROOT AND FROM NOTHING THE REQUEST SAID.
-     * {@see actingTenantRoot()} requires that root to be a type-`admin` row, which is the P1-SEC-67b
-     * condition: every merchant has `created_by = 1`, so without it a merchant who demoted their own
-     * `type` would resolve the OPERATOR as their root and this list would become every panel user on
-     * the platform.
-     *
-     * `withoutGlobalScopes()` because `User` carries no `StoreScope` at all (CLAUDE.md's table), so
-     * the call states that the absence of a predicate here is known rather than assumed — the
-     * confinement is the `created_by` / `id` pair, which is a real tenant predicate.
-     *
-     * TWO THINGS DELIBERATELY NOT FILTERED, both for the same reason the migration refuses a foreign
-     * key on `assigned_to`: a suspended colleague and a colleague with no support permission are
-     * FACTS A MERCHANT SHOULD SEE AND ACT ON, not rows to hide. Hiding them would silently change who
-     * can be given work, which is a product decision nobody has made. An operator row is excluded,
-     * through `UserPolicy::isOperator()` rather than a second spelling of the string test — belt and
-     * braces, since a type-`admin` root can own no operator.
-     *
-     * @return \Illuminate\Support\Collection<int, \App\Models\User>
-     */
-    private function assignableUsers()
-    {
-        $root = $this->actingTenantRoot();
-
-        if ($root === null) {
-            return collect();
-        }
-
-        return \App\Models\User::withoutGlobalScopes()
-            ->where(function ($query) use ($root) {
-                $query->where('created_by', $root->id)->orWhere('id', $root->id);
-            })
-            ->orderBy('name')
-            ->get()
-            ->reject(fn ($candidate) => \App\Policies\UserPolicy::isOperator($candidate))
-            ->values();
-    }
-
-    /**
-     * The same set as ids. ONE SOURCE: the dropdown the merchant sees and the predicate the door
-     * applies are the same query, so a candidate the screen offers cannot be one the door refuses
-     * and — the direction that matters — a candidate the screen does not offer cannot be accepted.
-     *
-     * @return list<int>
-     */
-    private function assignableUserIds(): array
-    {
-        return $this->assignableUsers()
-            ->map(fn ($candidate) => (int) $candidate->id)
-            ->all();
     }
 }

@@ -1111,6 +1111,36 @@ $menu->add([
             'module' => $module,
             'permission' => 'Manage Support Ticket'
         ]);
+
+        /**
+         * `SUPPORT-001` — SUPPORT TEAMS. A SIBLING OF THE TICKET DESK RATHER THAN A CHILD OF IT.
+         *
+         * Making the ticket entry a parent would change how it renders — the theme draws a parent
+         * as a group header, and the parent's own `route` stops being the thing a click opens — so
+         * a merchant's most-used screen would gain a step. 281 puts this immediately under it.
+         *
+         * THE SAME PERMISSION AS THE DESK, on purpose: a merchant who may triage tickets is the
+         * merchant who decides who triages them, and a second permission name would be a second
+         * thing to grant for one job. The handler's own refusal is `Manage Support Ticket` too, so
+         * the menu and the door cannot disagree.
+         *
+         * `'users'` is in the PINNED tabler build (`public/assets/fonts/tabler-icons.min.css`) —
+         * grepped, not guessed, because `NavigationIconGlyphsResolveTest` fails on a name that
+         * build does not carry and `users-group` and `user-cog` are both absent from it.
+         */
+        $menu->add([
+            'title' => __('Support Teams'),
+            'icon' => 'users',
+            'name' => 'support_team.index',
+            'parent' => null,
+            'order' => 281,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'support_team.index',
+            'module' => $module,
+            'permission' => 'Manage Support Ticket'
+        ]);
+        /**Support team End */
         /**Support ticket End */
         /**POS start */
         $menu->add([

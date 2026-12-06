@@ -291,9 +291,13 @@ class RequiredFieldMarkerTest extends TestCase
            The capability fieldset's legend carries the marker too and is NOT one of the six: the
            detector keys on the `required` attribute, and a group of checkboxes cannot carry one
            without requiring EVERY box. The handler enforces "at least one" instead. */
-        $this->assertSame(196, $withMarker + count($without), sprintf(
-            'The detector now finds %d required merchant fields; it measured 196 after '
-            . '`IAM-001` added six (the operator staff delegation screen, '
+        $this->assertSame(198, $withMarker + count($without), sprintf(
+            'The detector now finds %d required merchant fields; it measured 198 after '
+            . '`SUPPORT-001`\'s support-teams screen added two (support_team/index.blade.php -- '
+            . 'the team name on the add form, and the rename field on each team card; the queue '
+            . 'checkboxes and the member checkboxes carry no `required` attribute, for the same '
+            . 'reason the capability fieldset below does not) on top of '
+            . '`IAM-001` adding six (the operator staff delegation screen, '
             . 'superadmin/operator_staff.blade.php -- five on the provisioning form and the '
             . 'per-member change note) on top of '
             . '`SUPPORT-001` adding one (the assignee picker on the ticket reply screen, '

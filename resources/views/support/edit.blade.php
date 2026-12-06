@@ -177,6 +177,29 @@
                             @endif
                         </dl>
 
+                        {{-- SUPPORT-001 — WHICH TEAM THE ROUTING RULE SENDS THIS TICKET TO.
+
+                             PRINTED WHETHER OR NOT THE READER MAY ASSIGN, deliberately: "who is
+                             supposed to answer this" is a fact about the ticket, and a colleague
+                             without `Manage Support Ticket` still needs to know whether it is
+                             theirs. The assign form below is the thing the permission gates.
+
+                             THE ABSENCE IS PRINTED TOO. A desk with no teams is the shipped state,
+                             so "no team answers this yet" has to read as a state rather than as a
+                             missing element — and it carries the link to the screen that fixes it,
+                             which is the only place a merchant would otherwise have to go hunting
+                             in the menu for. --}}
+                        @if(!empty($routedTeam))
+                            <p class="ss-muted mb-0 mt-3" data-ss-routed-team="{{ $routedTeam->id }}">
+                                {{ __('This ticket belongs to the :team queue.', ['team' => $routedTeam->name]) }}
+                            </p>
+                        @elseif(!empty($canAssign))
+                            <p class="ss-muted mb-0 mt-3" data-ss-routed-team="none">
+                                {{ __('No team answers this kind of ticket yet.') }}
+                                <a href="{{ route('support_team.index') }}">{{ __('Set up your support teams') }}</a>
+                            </p>
+                        @endif
+
                         @if(!empty($canAssign) && $assignableUsers->isNotEmpty())
                             <form method="post" action="{{ route('support_ticket.assign', $ticket->id) }}" class="row g-2 mt-3 align-items-end">
                                 @csrf
@@ -188,11 +211,53 @@
                                          attribute is what announces the constraint to assistive
                                          technology; the asterisk is for sighted readers. --}}
                                     <label class="form-label" for="assigned_to">{{ __('Assigned To') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                                    {{-- SUPPORT-001 — THE ROUTED TEAM'S PEOPLE FIRST, IN AN `optgroup`.
+
+                                         GROUPED RATHER THAN RE-ORDERED. A flat list silently
+                                         reordered would make the first name look like a default
+                                         somebody chose, which is exactly what a merchant should not
+                                         read into it; an `optgroup` labelled with the team's name
+                                         says WHY those names are at the top, and a screen reader
+                                         announces the group.
+
+                                         EVERY ASSIGNABLE COLLEAGUE IS STILL IN THE LIST. The team
+                                         is a routing suggestion and not a restriction: the door
+                                         validates against `assignableUserIds()`, which is this same
+                                         query, so narrowing the control here would refuse a real
+                                         merchant decision (covering an absence, moving a ticket to
+                                         whoever is in today) that the product allows.
+
+                                         `$routedTeamMembers` IS ALREADY INTERSECTED with the
+                                         assignable set by the controller, so a departed colleague's
+                                         stored membership cannot put a name in this group that the
+                                         list below does not carry. --}}
+                                    @php
+                                        $ssRoutedMembers = $routedTeamMembers ?? [];
+                                    @endphp
                                     <select name="assigned_to" id="assigned_to" class="form-control" required>
                                         <option value="">{{ __('Select Staff Member') }}</option>
-                                        @foreach($assignableUsers as $ssCandidate)
-                                            <option value="{{ $ssCandidate->id }}" @if(!empty($assignment) && (int) $assignment->assigned_to === (int) $ssCandidate->id) selected @endif>{{ $ssCandidate->name }}</option>
-                                        @endforeach
+
+                                        @if(!empty($routedTeam) && count($ssRoutedMembers) > 0)
+                                            <optgroup label="{{ $routedTeam->name }}">
+                                                @foreach($assignableUsers as $ssCandidate)
+                                                    @if(in_array((int) $ssCandidate->id, $ssRoutedMembers, true))
+                                                        <option value="{{ $ssCandidate->id }}" @if(!empty($assignment) && (int) $assignment->assigned_to === (int) $ssCandidate->id) selected @endif>{{ $ssCandidate->name }}</option>
+                                                    @endif
+                                                @endforeach
+                                            </optgroup>
+
+                                            <optgroup label="{{ __('Everyone else') }}">
+                                                @foreach($assignableUsers as $ssCandidate)
+                                                    @if(! in_array((int) $ssCandidate->id, $ssRoutedMembers, true))
+                                                        <option value="{{ $ssCandidate->id }}" @if(!empty($assignment) && (int) $assignment->assigned_to === (int) $ssCandidate->id) selected @endif>{{ $ssCandidate->name }}</option>
+                                                    @endif
+                                                @endforeach
+                                            </optgroup>
+                                        @else
+                                            @foreach($assignableUsers as $ssCandidate)
+                                                <option value="{{ $ssCandidate->id }}" @if(!empty($assignment) && (int) $assignment->assigned_to === (int) $ssCandidate->id) selected @endif>{{ $ssCandidate->name }}</option>
+                                            @endforeach
+                                        @endif
                                     </select>
                                 </div>
                                 <div class="form-group col-md-4">

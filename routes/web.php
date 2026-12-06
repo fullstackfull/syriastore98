@@ -79,6 +79,7 @@ use App\Http\Controllers\ProductQuestionController;
 use App\Http\Controllers\AccountProfileController;
 use App\Http\Controllers\AddonController;
 use App\Http\Controllers\WishlistController;
+use App\Http\Controllers\SupportTeamController;
 use App\Http\Controllers\SupportTicketController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\OrderController;
@@ -2258,6 +2259,38 @@ Route::get(
      * Ticket` check and tenant confinement are inside `SupportTicketController::assign()`.
      */
     Route::post('ticket/{id}/assign', [SupportTicketController::class, 'assign'])->name('support_ticket.assign');
+
+    /**
+     * `SUPPORT-001` — SUPPORT TEAMS, the third of gap (a) after the assignee and SLA halves.
+     *
+     * FIVE ROUTES, ALL INSIDE THIS GROUP, so `auth` answers an anonymous request before any
+     * handler runs. The authorization that matters is in `SupportTeamController::refuse()` and is
+     * asserted by CALLING the handlers rather than by driving these paths: CLAUDE.md / `GAP-307`
+     * records that a handler-level check behind an `abort()`ing or redirecting middleware is
+     * invisible to an HTTP test, because the route answers the same whether or not the handler
+     * checks anything.
+     *
+     * NOT A `Route::resource`, deliberately. A resource would declare `create`, `show` and `edit`
+     * routes this screen does not have — and an unhandled named GET route is exactly what
+     * `ContextualHelpPanelCoverageTest` demands a help surface for, so the three phantoms would
+     * each need a help article about a screen that does not exist.
+     *
+     * `support-team/{team}` COLLIDES WITH NOTHING: the ticket desk's own members are
+     * `support_ticket/{id}` and `ticket/{id}/...`. Checked rather than assumed, because CLAUDE.md
+     * records that a later declaration REPLACES an earlier one for the same method+URI and
+     * silently drops the earlier middleware — which is how `support_ticket.view` survived the
+     * resource being restricted.
+     *
+     * The team id is a ROUTE PARAMETER on every member route, never a body key: the skill's §4
+     * rule, after a door that read `input('id')` where its handler took the identifier as an
+     * argument pointed its record at a plan no URL named.
+     */
+    Route::get('support-team', [SupportTeamController::class, 'index'])->name('support_team.index');
+    Route::post('support-team', [SupportTeamController::class, 'store'])->name('support_team.store');
+    Route::post('support-team/{team}/rename', [SupportTeamController::class, 'update'])->name('support_team.rename');
+    Route::post('support-team/{team}/members', [SupportTeamController::class, 'members'])->name('support_team.members');
+    Route::post('support-team/{team}/queues', [SupportTeamController::class, 'routes'])->name('support_team.queues');
+    Route::delete('support-team/{team}', [SupportTeamController::class, 'destroy'])->name('support_team.destroy');
 
     //Question-answer
     Route::resource('product-question', ProductQuestionController::class);
