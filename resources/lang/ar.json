@@ -7238,5 +7238,6 @@
     "Context": "السياق",
     "Trace": "التتبع",
     "Only the first frames are shown. The full trace is in the log file itself.": "تُعرض الأسطر الأولى فقط. والتتبع الكامل موجود في ملف السجل نفسه.",
-    "At most :count events are shown at once, newest first.": "يُعرض :count حدث كحد أقصى في المرة الواحدة، الأحدث أولًا."
+    "At most :count events are shown at once, newest first.": "يُعرض :count حدث كحد أقصى في المرة الواحدة، الأحدث أولًا.",
+    "Too many verification codes have been requested. Please try again later.": "لقد طُلب عدد كبير جدًا من رموز التحقق. يُرجى المحاولة لاحقًا."
 }

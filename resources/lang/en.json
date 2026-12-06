@@ -7273,5 +7273,6 @@
     "Context": "Context",
     "Trace": "Trace",
     "Only the first frames are shown. The full trace is in the log file itself.": "Only the first frames are shown. The full trace is in the log file itself.",
-    "At most :count events are shown at once, newest first.": "At most :count events are shown at once, newest first."
+    "At most :count events are shown at once, newest first.": "At most :count events are shown at once, newest first.",
+    "Too many verification codes have been requested. Please try again later.": "Too many verification codes have been requested. Please try again later."
 }
