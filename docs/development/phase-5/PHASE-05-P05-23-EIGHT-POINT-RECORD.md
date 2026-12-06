@@ -127,6 +127,7 @@ the cell asks whether there is something to run, not for a bibliography.
   - `tests/Support/bin/mutate-j37-referral-rewards.py` (mapped by `OrderObserver`)
   - `tests/Support/bin/mutate-p01d2-durable-claim.py` (mapped by `OrderObserver`)
 - **`P5-7`** — Platform/operator reporting — **COMPLETE (2026-11-20)**
+  - `tests/Support/bin/mutate-cust003-dynamic-facets.py` (mapped by `HomeController`)
   - `tests/Support/bin/mutate-cust005-storefront-review-list.py` (mapped by `HomeController`)
   - `tests/Support/bin/mutate-gap356-category-listing.py` (mapped by `HomeController`)
   - `tests/Support/bin/mutate-p01-g3-journey-sweep.py` (mapped by `HomeController`)
