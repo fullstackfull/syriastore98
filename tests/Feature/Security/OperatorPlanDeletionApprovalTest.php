@@ -923,13 +923,24 @@ class OperatorPlanDeletionApprovalTest extends SecurityTestCase
 
            THIS IS ONE OF THREE RELATED FIGURES AND THEY DO NOT COUNT THE SAME THING. Measured
            2026-12-02 on the booted route table: `PlatformOperatorOnly`'s own docblock partition and
-           `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_63`
+           `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_matches_the_recorded_partition`
            count **ROUTES** (63, of which 35 are under `platform/`); this counts **DISTINCT
            HANDLERS** (62). The gap is exactly one and is not drift: the only handler serving more
            than one gated route is the `Closure` key, which the two `zid/{storeId}/*` diagnostics
            share -- 63 routes - 1 collapsed duplicate = 62 handlers. `gatedClosureRouteCount()` is
            pinned below for that reason, so the reconciliation cannot rot silently. */
-        $this->assertSame(62, count($gated),
+        /* 62 -> 65 on 2026-12-06, re-measured by running this test and not added up: the operator
+           gained two screens -- `SuperAdminHostClaimsController@index` and `@release`
+           (`P01-LEDGER-SEC-32`) and `SuperAdminSecurityLogController@index` (`P01-F7`). The two
+           reads are classified `route_dispositions.safe`; `@release` is WIRED as
+           `host_claim.release`, the third action in `actions` and the first one to go straight
+           there rather than into `proposed_actions`, because it has none of the six obstacles those
+           six entries name -- see `ReleaseHostClaimExecutor`'s docblock for that argument.
+
+           THE OTHER THREE FIGURES IN THIS METHOD DID NOT MOVE, which is why they are measured
+           separately and in one pass: `handlerGated` stayed 37 and the closure count stayed 2, so
+           arithmetic on this one figure would have been right here and is still not the method. */
+        $this->assertSame(65, count($gated),
             'the count of distinct handlers behind `PlatformOperatorOnly` has changed. That is not '
             . 'a defect by itself, but re-measure it here and classify any new handler in '
             . '`config/operator_approvals.php`\'s `route_dispositions`.');

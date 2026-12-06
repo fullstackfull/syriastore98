@@ -34,7 +34,7 @@ subset of it. `CLAUDE.md` §1 records the two halves and both were re-measured h
 
 `App\Http\Middleware\PlatformOperatorOnly` is therefore the gate on every operator surface, and it
 is binary. **Its blast radius is 62 routes, re-measured 2026-12-02 by running
-`PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_63` against the
+`PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_matches_the_recorded_partition` against the
 booted route table (1 passed, 2 assertions).** This document said **40**, then **57**, and both went
 stale, which is the drift a count in prose always has: each was true when it was written, and
 workstreams keep adding to the same gate independently. The number lives in that test's METHOD NAME

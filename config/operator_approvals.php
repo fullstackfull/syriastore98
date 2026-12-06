@@ -98,6 +98,10 @@ return [
             'label' => 'Delete a subscription plan',
             'executor' => \App\Support\Iam\Executors\DeletePlanExecutor::class,
         ],
+        'host_claim.release' => [
+            'label' => 'Release or transfer a store\'s host claim',
+            'executor' => \App\Support\Iam\Executors\ReleaseHostClaimExecutor::class,
+        ],
     ],
 
     /*
@@ -327,6 +331,20 @@ return [
          * shrug -- and if that reversing method is ever removed, this entry has become wrong.
          */
         'safe' => [
+            /*
+             * `P01-LEDGER-SEC-32` / `P01-F7`, ARRIVED 2026-12-06 AND MOVED THIS CENSUS 62 -> 65.
+             * Three handlers on two new operator screens. The two reads are here; the third,
+             * `SuperAdminHostClaimsController@release`, is WIRED as `host_claim.release` above and
+             * therefore carries no disposition, because `governed` is computed from the door map
+             * and this file's own well-formedness test forbids stating it twice.
+             */
+            'App\\Http\\Controllers\\SuperAdminHostClaimsController@index' =>
+                'Lists the host claims and the last fifty release/transfer audit rows. A read: it '
+                . 'withdraws nothing and changes no record, so one operator may do it alone.',
+            'App\\Http\\Controllers\\SuperAdminSecurityLogController@index' =>
+                'Reads the operator security log. A read, and the log is the instrument that makes '
+                . 'the other actions reviewable -- gating it behind a second operator would make '
+                . 'the audit trail harder to read than the actions it records.',
             'App\\Http\\Controllers\\Api\\DashboardController@createStoreApi' =>
                 'Creates a store; withdraws nothing.',
             'App\\Http\\Controllers\\Api\\DashboardController@login' =>

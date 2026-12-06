@@ -89,6 +89,7 @@ class RequiresTwoPersonApproval
     private const GOVERNED = [
         'App\Http\Controllers\PlanController@planDisable' => 'plan.disable',
         'App\Http\Controllers\PlanController@destroy' => 'plan.delete',
+        'App\Http\Controllers\SuperAdminHostClaimsController@release' => 'host_claim.release',
     ];
 
     public function handle(Request $request, Closure $next): Response
@@ -209,7 +210,87 @@ class RequiresTwoPersonApproval
             return ['plan_id' => $planId];
         }
 
+        if ($action === 'host_claim.release') {
+            return $this->hostClaimReleasePayload($request);
+        }
+
         return null;
+    }
+
+    /**
+     * `host_claim.release` — AND THIS ARM CARRIES THE HANDLER'S OWN VALIDATION, WHICH IS NOT
+     * DUPLICATION BUT THE WHOLE REASON WIRING A GATE CAN WEAKEN A CONTROL.
+     *
+     * This middleware runs in the `web` GROUP, so it runs BEFORE
+     * `SuperAdminHostClaimsController::release()` and therefore before that handler's
+     * `$request->validate()`. When enforcement holds the request, the effect is produced later by
+     * `ReleaseHostClaimExecutor` calling `HostClaimRelease::release()` DIRECTLY — the handler, and
+     * with it every rule in its `validate()` call, never runs at all. So a payload recorded here
+     * without those rules would let an approved release skip them, and the gate meant to require a
+     * second operator would also have removed a check. In particular `D4`'s
+     * **`verified_ownership`** attestation — "operator-only AFTER VERIFYING OWNERSHIP", the one
+     * thing the platform cannot verify for them — is required by the handler and by NOTHING else:
+     * `HostClaimRelease::release()` does not ask for it, and neither does the executor. It is
+     * required here, so an un-attested ask fails closed and is never recorded.
+     *
+     * The three rules the service does NOT repeat are therefore enforced here: the attestation,
+     * `reason`'s `min:4` (the service only rejects an empty one) and the two lengths. The rules it
+     * DOES repeat against the database at approval time — the claim name, the host being held by
+     * some store, the destination store existing — are left to it, because a stale answer recorded
+     * now is worse than no answer: see `ReleaseHostClaimExecutor`'s docblock.
+     *
+     * FAILING CLOSED IS THE RIGHT DIRECTION HERE, unlike `plan.delete`, where the comment above
+     * records that a null payload means no operator can delete any plan. Here a null means no
+     * operator can release a host claim through this screen while enforcement is on, and the
+     * screen's own form always posts all five fields — so the only requests this refuses are ones
+     * the handler would itself have refused, with a message naming the reason rather than a
+     * validation error. `OperatorHostClaimReleaseApprovalTest` drives both directions.
+     */
+    private function hostClaimReleasePayload(Request $request): ?array
+    {
+        $name = $request->input('name');
+        $host = $request->input('host');
+        $reason = $request->input('reason');
+
+        if (! is_string($name) || ! in_array($name, \App\Services\HostClaimRelease::NAMES, true)) {
+            return null;
+        }
+
+        if (! is_string($host) || trim($host) === '' || strlen($host) > 255) {
+            return null;
+        }
+
+        if (! is_string($reason) || strlen(trim($reason)) < 4 || strlen($reason) > 500) {
+            return null;
+        }
+
+        /*
+         * `D4`'s attestation, read the way Laravel's `accepted` rule reads it, because the handler
+         * uses that rule and the two must agree: a checkbox posts `"on"`, and `"1"`, `"true"` and
+         * `"yes"` are the other accepted spellings.
+         */
+        $attested = $request->input('verified_ownership');
+
+        if (! in_array($attested, ['yes', 'on', '1', 1, true, 'true'], true)) {
+            return null;
+        }
+
+        $toStoreId = null;
+
+        if ($request->filled('to_store_id')) {
+            $toStoreId = filter_var($request->input('to_store_id'), FILTER_VALIDATE_INT);
+
+            if ($toStoreId === false || $toStoreId <= 0) {
+                return null;
+            }
+        }
+
+        return [
+            'name' => $name,
+            'host' => $host,
+            'reason' => $reason,
+            'to_store_id' => $toStoreId,
+        ];
     }
 
     /**
