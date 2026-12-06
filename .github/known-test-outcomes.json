@@ -190,12 +190,36 @@
         "are removed on purpose, and record why here."
     ],
     "expected_failures": {},
-    "expected_skips": {
-        "Tests\\Feature\\Security\\CustomerAccountBoundaryTest::test_an_anonymous_visitor_is_not_gated_out_of_newsletter_signup": {
-            "blocked_on": "newsletters.user_id",
-            "note": "SCHEMA-01, and the LAST of this family -- NOT one of the 15 GATE F tables, which all gained measured migrations on 2026-11-02. This one is an undeclared COLUMN, not a table: AccountProfileController::add_newsletter writes newsletters.user_id, which no migration declares, so the insert always fails. It STAYS SKIPPED deliberately. Its type was never measured -- docs/GATE-F-VERIFIED-SCHEMA.md section 2 covers the 15 tables and 3 columns and not this one -- so declaring it would be exactly the guess GATE F exists to forbid. The authorization assertions in the same test ran and passed before the skip. To close it: measure the column on a restored copy, add it to that document, then migrate."
-        }
-    },
+    "expected_skips": {},
+    "_expected_skips_note": [
+        "EMPTY SINCE 2026-12-06, when `P01-LEDGER-MIG-04`'s last entry was CLOSED rather than",
+        "re-dated. The gate asserts the declared set in BOTH directions, so deleting a resolved",
+        "entry is mandatory and not optional: a listed skip that stops skipping fails CI until it",
+        "goes. AN EMPTY SET IS NOT A LICENCE to park the next skipped test here -- re-read the block",
+        "at the top of this file.",
+        "",
+        "WHAT THE ENTRY SAID, AND WHY ITS REMEDY WAS AIMED AT THE WRONG THING. It read:",
+        "`CustomerAccountBoundaryTest::test_an_anonymous_visitor_is_not_gated_out_of_newsletter_signup`,",
+        "blocked_on `newsletters.user_id` -- 'AccountProfileController::add_newsletter writes",
+        "newsletters.user_id, which no migration declares, so the insert always fails. It STAYS",
+        "SKIPPED deliberately. Its type was never measured ... so declaring it would be exactly the",
+        "guess GATE F exists to forbid. To close it: measure the column on a restored copy, add it to",
+        "that document, then migrate.'",
+        "",
+        "Every sentence of that was true, and the dispatch still pointed at a production restore that",
+        "incident #120 forbids bringing into this container. It was not needed. `newsletters` ALREADY",
+        "DECLARES `customer_id`; the handler's own docblock says the value it was writing 'NAMES A",
+        "CUSTOMER'; `NewsletterController::store()` -- the endpoint the storefront themes actually",
+        "post to -- already wrote `customer_id` and `store_id`; `NewsletterDataTable` and",
+        "`NewsletterExport`, the only readers, read those two columns; and NOTHING anywhere read",
+        "`user_id`. So the handler was the outlier and now writes what the table declares and every",
+        "reader uses. No column was declared, no type was guessed, and production's populated",
+        "`user_id` values are untouched -- no backfill and no destructive operation.",
+        "",
+        "`user_id` IS STILL UNDECLARED AND MUST STAY SO, which",
+        "`NewsletterSubscribeGuardTest::test_premise_the_handler_writes_a_declared_column_and_the_undeclared_one_stays_undeclared`",
+        "now asserts in both directions."
+    ],
     "_gate_f_coverage_gap": [
         "GATE F CLOSED ON 2026-11-02. This block used to explain that seventeen skips did not mean the",
         "six money tables were well covered. It now records the opposite, and what replaced the skips.",

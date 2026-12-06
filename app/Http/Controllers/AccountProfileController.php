@@ -799,19 +799,67 @@ public function city_list(Request $request, $slug)
          * guard produced the WRONG principal and the handler wrote to it; here it produces NO
          * principal and the handler crashed on it. One guard, asked and answered.
          *
-         * `user_id` NAMES A CUSTOMER, so a merchant is `'0'` and not their own id: `users` and
+         * `user_id` NAMED A CUSTOMER, so a merchant was `'0'` and not their own id: `users` and
          * `customers` are different tables with different id spaces, and a merchant id written here
          * would silently name some other shopper.
          *
-         * TWO THINGS ABOUT THIS WRITE ARE REPORTED AND NOT CHANGED, because both are schema
-         * decisions rather than a lane's: `newsletters.user_id` is declared by NO migration (one of
-         * the two GATE F skips, named in `2026_11_02_001400_create_zid_orders_table.php`), so in any
-         * fresh environment this insert names a column that is not there and 500s for every caller;
-         * and `newsletters.store_id` IS declared and is never written, so a subscription is
-         * attributed to no store.
+         * =========================================================================================
+         *  `P01-LEDGER-MIG-04`, 2026-12-06 -- THE COLUMN WAS NEVER THE PROBLEM. THE COLUMN NAME WAS.
+         * =========================================================================================
+         *
+         * The two paragraphs that used to stand here reported this write as broken and left it,
+         * because both halves looked like schema decisions: `newsletters.user_id` is declared by NO
+         * migration, so in a fresh environment this insert named a column that is not there and
+         * **500'd for every caller**; and `newsletters.store_id` IS declared and was never written,
+         * so a subscription was attributed to no store. `P01-LEDGER-MIG-04` carried the same
+         * reading and dispatched *"measure `newsletters.user_id` on a restored copy, add it to
+         * `docs/GATE-F-VERIFIED-SCHEMA.md`, then migrate"* -- i.e. a production restore, which
+         * incident #120 forbids bringing into this container.
+         *
+         * THAT REMEDY WAS AIMED AT THE WRONG THING, and four measurements say so:
+         *
+         *   1. `newsletters` ALREADY DECLARES `customer_id`, `unsignedBigInteger`, nullable
+         *      (`2023_12_18_032417_create_newsletters_table.php`). The docblock above says
+         *      `user_id` *"NAMES A CUSTOMER"* -- so the value this handler holds is exactly what
+         *      the declared column is for.
+         *   2. THE OTHER WRITER ALREADY USES IT. `NewsletterController::store()` writes
+         *      `customer_id` and `store_id`. The storefront themes post THERE, which is why footer
+         *      signup works in production while this endpoint 500s -- recorded in
+         *      `CustomerAccountBoundaryTest`'s own skip reason.
+         *   3. EVERY READER USES IT. `NewsletterDataTable::query()` filters on `store_id` and its
+         *      source filter reads `newsletters.customer_id`; its own comment says the table holds
+         *      *"`customer_id`, `email` and `store_id` and nothing else"*. `NewsletterExport` reads
+         *      `store_id`.
+         *   4. NOTHING ANYWHERE READS `user_id`. Measured across `app/`, `packages/workdo/` and
+         *      `resources/`: this line was the ONLY occurrence of it on this table.
+         *
+         * So this write was the outlier, and it is now brought into line with the convention the
+         * rest of the application already follows. NO COLUMN IS DECLARED and NO TYPE IS GUESSED,
+         * which is what GATE F exists to forbid; production's existing `user_id` values are left
+         * exactly where they are -- no backfill, no destructive operation, and no reader loses
+         * anything, because there was no reader.
+         *
+         * `store_id` COMES FROM THE SHOPPER, NOT FROM THE REQUEST, and for an anonymous caller it
+         * stays NULL rather than being guessed. `add-newsletter` is declared with NO `{storeSlug}`
+         * (`routes/customer.php`, `add.newsletter`), so the only other sources would be request
+         * input -- which `CLAUDE.md` records as having produced four separate defects -- or
+         * `getCurrentStore()`, which reads the MUTABLE DEFAULT guard and would answer for whichever
+         * merchant happens to hold a panel session in the same browser. A NULL is honest and is
+         * strictly better than today, where EVERY row is NULL and therefore invisible to the
+         * merchant's own list.
+         *
+         * REPORTED AND DELIBERATELY NOT CHANGED HERE: `'email' => ['required', 'unique:newsletters']`
+         * is a PLATFORM-WIDE uniqueness rule, so one store's subscriber blocks the same address at
+         * every other store. It is a real tenancy defect, it is in BOTH writers, and narrowing it
+         * in one of them would make the two disagree about what a duplicate is -- so it belongs in
+         * a change that owns both, and is named rather than quietly half-fixed.
          */
         $shopper = auth('customers')->user();
-        $newsletter->user_id = $shopper instanceof Customer ? (string) $shopper->id : '0';
+        $newsletter->customer_id = $shopper instanceof Customer ? (int) $shopper->id : 0;
+
+        if ($shopper instanceof Customer && ! empty($shopper->store_id)) {
+            $newsletter->store_id = (int) $shopper->store_id;
+        }
 
         $newsletter->save();
 
