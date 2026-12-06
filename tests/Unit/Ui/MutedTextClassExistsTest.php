@@ -63,7 +63,10 @@ class MutedTextClassExistsTest extends TestCase
      * @var array<string, array{class: int, token: int}>
      */
     private const REPAIRED = [
-        'resources/views/customer/loyalty-history.blade.php' => ['class' => 5, 'token' => 0],
+        /* 5 -> 13 on 2026-12-06 (`GAP-965`): the first-party branch added the money figure and its
+           currency hint, the derived-balance sentence, and five per-movement cause lines -- all
+           muted secondary text beside a figure or a badge, which is what this class is for. */
+        'resources/views/customer/loyalty-history.blade.php' => ['class' => 13, 'token' => 0],
         'resources/views/finance/unreconciled-captures.blade.php' => ['class' => 2, 'token' => 0],
         'resources/views/order/partials/packing-slip.blade.php' => ['class' => 1, 'token' => 1],
     ];

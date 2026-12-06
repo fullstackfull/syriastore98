@@ -6925,5 +6925,13 @@
     "Sensible values are already set. Change them only if you want a different minimum balance, a different share of an order, or a different life for a discount code.": "تم تعيين قيم مناسبة بالفعل. غيّرها فقط إذا أردت حدًّا أدنى مختلفًا للرصيد، أو نسبة مختلفة من الطلب، أو مدة صلاحية مختلفة لرمز الخصم.",
     "How the free items are chosen": "كيف تُختار العناصر المجانية",
     "Which items count as the same thing, and your own ceiling on one basket. The usual answers are already set.": "أي العناصر تُحتسب شيئًا واحدًا، وسقفك الخاص للسلة الواحدة. الإجابات المعتادة مُعيَّنة بالفعل.",
-    "Adjusted for an exchange": "تعديل بسبب استبدال"
+    "Adjusted for an exchange": "تعديل بسبب استبدال",
+    "What the balance is worth": "قيمة الرصيد",
+    "These points are the movements below added up, so the balance and the history cannot disagree.": "هذه النقاط هي مجموع الحركات أدناه، لذلك لا يمكن أن يختلف الرصيد عن السجل.",
+    "The loyalty points programme is switched off for this store, so no new points are being earned.": "برنامج نقاط الولاء مُعطَّل في هذا المتجر، لذلك لا تُكتسب نقاط جديدة.",
+    "Loyalty points settings": "إعدادات نقاط الولاء",
+    "Taken back because this order was refunded": "استُرجعت لأن هذا الطلب تم استرداد مبلغه",
+    "Taken back because this order was cancelled": "استُرجعت لأن هذا الطلب أُلغي",
+    "Taken back because this order was returned": "استُرجعت لأن هذا الطلب أُعيد",
+    "Taken back because the payment is no longer settled": "استُرجعت لأن الدفع لم يعد مُسوّى"
 }

@@ -128,13 +128,25 @@ final class CustomerLoyaltyHistoryScreenTest extends SecurityTestCase
     */
 
     /**
-     * With no vendored column there is no balance, and the screen SAYS SO.
+     * With NEITHER programme there is no balance, and the screen SAYS SO.
      *
      * An empty table would read as *this customer has never earned a point*, which is a different
-     * and false statement. This is the state of every environment that has not installed
-     * `RewardClubPoint`, which is this whole suite.
+     * and false statement.
+     *
+     * **RE-POINTED ON 2026-12-06 (`GAP-965`), AND THE OLD FORM OF THIS CASE WAS ASSERTING A
+     * DEFECT.** It dropped the VENDORED column alone and expected this sentence — but the two
+     * programmes are mutually exclusive by construction
+     * (`LoyaltyProgramme::substrateAvailable()` is
+     * `LoyaltyLedger::available() && ! LoyaltyBalance::available()`), so "no vendored column" is
+     * precisely the state in which the FIRST-PARTY programme is the authority. The screen was
+     * telling every merchant running that programme that loyalty points were not installed while
+     * their shoppers held balances, and this case held that behaviour in place.
+     *
+     * So the fixture now removes the first-party substrate as well, which is the only state the
+     * sentence is true in. The assertion itself is unchanged: the honest empty state of `GAP-191`
+     * is still pinned, in the state it describes.
      */
-    public function test_without_the_module_the_screen_says_the_programme_is_not_installed(): void
+    public function test_with_neither_programme_the_screen_says_the_programme_is_not_installed(): void
     {
         $this->assertFalse(Schema::hasColumn('customers', 'total_club_point'),
             'premise: the vendored column is absent here (GAP-191).');
@@ -143,21 +155,30 @@ final class CustomerLoyaltyHistoryScreenTest extends SecurityTestCase
         $this->grantPermission($merchant, 'Show Customer');
         $customerId = $this->customerIn((int) $store->id, 'nomodule' . uniqid() . '@example.test');
 
-        $response = $this->actingAs($merchant)->get('/customer/' . $customerId);
-        $response->assertOk();
+        Schema::rename('loyalty_point_transactions', 'loyalty_point_transactions_absent');
 
-        $body = $this->flat((string) $response->getContent());
+        try {
+            $this->assertFalse(\App\Support\Loyalty\LoyaltyProgramme::substrateAvailable(),
+                'premise: neither programme is present, which is the state this sentence claims.');
 
-        $this->assertStringContainsString('Loyalty points history', $body,
-            'the card itself must be on the page even when the programme is absent — otherwise a '
-            . 'merchant cannot tell the feature exists.');
+            $response = $this->actingAs($merchant)->get('/customer/' . $customerId);
+            $response->assertOk();
 
-        $this->assertStringContainsString(
-            'loyalty points programme is not installed',
-            $body,
-            'and it must name the reason. CLAUDE.md records the "fallback that never fires" shape: '
-            . 'a surface that reports 0 instead of saying it cannot see.'
-        );
+            $body = $this->flat((string) $response->getContent());
+
+            $this->assertStringContainsString('Loyalty points history', $body,
+                'the card itself must be on the page even when the programme is absent — otherwise a '
+                . 'merchant cannot tell the feature exists.');
+
+            $this->assertStringContainsString(
+                'loyalty points programme is not installed',
+                $body,
+                'and it must name the reason. CLAUDE.md records the "fallback that never fires" shape: '
+                . 'a surface that reports 0 instead of saying it cannot see.'
+            );
+        } finally {
+            Schema::rename('loyalty_point_transactions_absent', 'loyalty_point_transactions');
+        }
     }
 
     /*

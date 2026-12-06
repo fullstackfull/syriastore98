@@ -148,6 +148,7 @@ the cell asks whether there is something to run, not for a bibliography.
 - **`P5-9`** — Loyalty — **ADDED 2026-11-17. One fix shipped; MKT-006 needs an owner decision**
   - `tests/Support/bin/mutate-ana-001-003-004.py` (mapped by `AnalyticsExportRows`)
   - `tests/Support/bin/mutate-p0511-loyalty-point-figures.py` (mapped by `LoyaltyPointFigures`)
+  - `tests/Support/bin/mutate-gap965-merchant-customer-loyalty.py` (mapped by `LoyaltyReconciliation`)
   - `tests/Support/bin/mutate-mkt005-ledger.py` (mapped by `LoyaltyReconciliation`)
 - **`P5-13`** — D6 server-side redemption eligibility — **STAGE 1 WIRED LOCALLY (quote + WhatsApp writer); GATEWAY RETURNS NOT WIRED — OWNER DECISION (GAP-214); D6 NOT CLOSED**
   - `tests/Support/bin/mutate-mkt005-ledger.py` (mapped by `NormaliseRewardRedemptionFlag`)
@@ -163,6 +164,7 @@ the cell asks whether there is something to run, not for a bibliography.
   - `tests/Support/bin/mutate-audit-reader-store-scope.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-cust005-verified-purchase-withdrawal.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-gap964-exchange-difference-loyalty.py` (mapped by `refund`)
+  - `tests/Support/bin/mutate-gap965-merchant-customer-loyalty.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-j334-refund-record-protection.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-j37-referral-rewards.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-j39-authz-review.py` (mapped by `refund`)

@@ -6960,5 +6960,13 @@
     "Sensible values are already set. Change them only if you want a different minimum balance, a different share of an order, or a different life for a discount code.": "Sensible values are already set. Change them only if you want a different minimum balance, a different share of an order, or a different life for a discount code.",
     "How the free items are chosen": "How the free items are chosen",
     "Which items count as the same thing, and your own ceiling on one basket. The usual answers are already set.": "Which items count as the same thing, and your own ceiling on one basket. The usual answers are already set.",
-    "Adjusted for an exchange": "Adjusted for an exchange"
+    "Adjusted for an exchange": "Adjusted for an exchange",
+    "What the balance is worth": "What the balance is worth",
+    "These points are the movements below added up, so the balance and the history cannot disagree.": "These points are the movements below added up, so the balance and the history cannot disagree.",
+    "The loyalty points programme is switched off for this store, so no new points are being earned.": "The loyalty points programme is switched off for this store, so no new points are being earned.",
+    "Loyalty points settings": "Loyalty points settings",
+    "Taken back because this order was refunded": "Taken back because this order was refunded",
+    "Taken back because this order was cancelled": "Taken back because this order was cancelled",
+    "Taken back because this order was returned": "Taken back because this order was returned",
+    "Taken back because the payment is no longer settled": "Taken back because the payment is no longer settled"
 }

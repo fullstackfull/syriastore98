@@ -667,6 +667,69 @@ final class LoyaltyProgramme
         return $reason !== null && str_starts_with($reason, 'Refund difference settled on exchange ');
     }
 
+    /** `GAP-965` — the causes {@see self::movementCause()} recognises. A key, never a sentence. */
+    public const CAUSE_EXCHANGE = 'exchange';
+
+    public const CAUSE_REFUNDED = 'refunded';
+
+    public const CAUSE_CANCELLED = 'cancelled';
+
+    public const CAUSE_RETURNED = 'returned';
+
+    public const CAUSE_UNSETTLED = 'unsettled';
+
+    /** Not a fallback that hides a cause: the row still shows its kind and its figures. */
+    public const CAUSE_OTHER = 'other';
+
+    /**
+     * `GAP-965` — WHY THESE POINTS MOVED, AS A MACHINE NAME A SURFACE CAN TRANSLATE.
+     *
+     * Every reversal in this programme is an `ADJUST` row with a negative delta, so the KIND cannot
+     * tell a refund from a cancellation from an exchange — and a merchant reading one customer's
+     * log is asking exactly that. The cause is carried by the `reason` column, which is MACHINE
+     * ENGLISH and is never printed: a stored English sentence cannot be translated after the fact,
+     * which is the rule `customer/loyalty-history.blade.php` already applies to the kind.
+     *
+     * A KEY, NOT A SENTENCE, and the translation stays in the view. Two reasons: `__()` calls have
+     * to be greppable where they are rendered (`LoyaltyStringsAreTranslatedTest` censuses the
+     * surface's literals, and a key built in PHP is invisible to it), and the shopper's panel and
+     * this screen word the same cause differently — a shopper reads "your points", a merchant reads
+     * "this order".
+     *
+     * **PREFIX TESTS, NOT EQUALITY.** {@see self::takeBack()} appends " (short by N points already
+     * spent)" whenever the balance could not cover a reversal, so an equality map would answer
+     * `other` on precisely the rows a merchant is most likely to be asked about.
+     *
+     * THE LITERALS BELONG TO THE WRITERS, not to this method: `OrderRefundObserver` and
+     * `OrderObserver` compose them. `MerchantCustomerLoyaltyPanelTest::
+     * test_premise_the_cause_map_names_the_reasons_the_real_writers_write` reads both files with
+     * comments stripped and fails if either reword leaves this map behind — nothing else would
+     * notice, because a cause that stops matching degrades silently to "Adjustment".
+     */
+    public static function movementCause(?string $reason): string
+    {
+        if ($reason === null || trim($reason) === '') {
+            return self::CAUSE_OTHER;
+        }
+
+        if (self::isExchangeReversal($reason)) {
+            return self::CAUSE_EXCHANGE;
+        }
+
+        foreach ([
+            'This order was refunded' => self::CAUSE_REFUNDED,
+            'This order was cancelled' => self::CAUSE_CANCELLED,
+            'This order was returned' => self::CAUSE_RETURNED,
+            'The payment for this order is no longer settled' => self::CAUSE_UNSETTLED,
+        ] as $written => $cause) {
+            if (str_starts_with($reason, $written)) {
+                return $cause;
+            }
+        }
+
+        return self::CAUSE_OTHER;
+    }
+
     /**
      * HAS THIS EXCHANGE ALREADY TAKEN ITS POINTS BACK?
      *

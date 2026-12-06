@@ -443,20 +443,77 @@ public function destroy(Customer $customer)
              * branch that SAYS the programme is not installed rather than showing an empty table,
              * which would read as "this customer never earned a point".
              */
+            /*
+             * `GAP-965` -- WHICH PROGRAMME IS THE AUTHORITY, AND NOT "IS THE VENDORED ONE HERE".
+             *
+             * THE TWO PROGRAMMES ARE MUTUALLY EXCLUSIVE BY CONSTRUCTION:
+             * `LoyaltyProgramme::substrateAvailable()` is
+             * `LoyaltyLedger::available() && ! LoyaltyBalance::available()`. So the single
+             * `LoyaltyBalance::available()` this block used to pass as `available` was FALSE on
+             * every store running the first-party programme -- i.e. on every environment that has
+             * not installed the vendored `RewardClubPoint` module -- and the view's whole body
+             * sits behind that key. MEASURED: a store with the programme switched on and a shopper
+             * holding 120 points was shown *"The loyalty points programme is not installed on this
+             * store, so there are no points and no history to show."* while that shopper's own
+             * panel showed the balance, its worth and every movement.
+             *
+             * That sentence exists for a good reason (`GAP-191`: an empty table reads as "this
+             * customer never earned a point") and it is still printed -- but only in the state it
+             * describes, which is NEITHER programme present. Three states, three statements:
+             * `vendored`, `programme`, `none`.
+             *
+             * THE RECONCILIATION IS ONLY ASKED IN THE VENDORED BRANCH, and that is not an
+             * optimisation. `LoyaltyReconciliation` compares the LEDGER against the vendored
+             * COLUMN; the first-party balance is the sum of its own log, so there is no second
+             * figure to disagree with it and nothing to find. Asked anyway it answers
+             * `UNOBSERVABLE`, which the view would render as a green "Balance matches the history"
+             * badge over the sentence "This history cannot be checked on this store." -- two
+             * vacuous claims that contradict each other. A null says "not applicable here".
+             *
+             * THE STORE IS `$customerStoreId` THROUGHOUT, for the reason F169 gives above.
+             */
+            $ssVendoredInstalled = \App\Support\Loyalty\LoyaltyBalance::available();
+            $ssProgrammeIsAuthority = \App\Support\Loyalty\LoyaltyProgramme::substrateAvailable();
+            $ssProgramme = \App\Support\Loyalty\LoyaltyProgramme::forStore($customerStoreId);
+
+            $ssBalance = $ssVendoredInstalled
+                ? \App\Support\Loyalty\LoyaltyBalance::forCustomer($customerStoreId, (int) $customer->id)
+                : ($ssProgrammeIsAuthority
+                    ? \App\Support\Loyalty\LoyaltyProgramme::balanceFor($customerStoreId, (int) $customer->id)
+                    : null);
+
             $loyalty = [
-                'available' => \App\Support\Loyalty\LoyaltyBalance::available(),
-                'balance' => \App\Support\Loyalty\LoyaltyBalance::forCustomer(
-                    $customerStoreId,
-                    (int) $customer->id
-                ),
+                'available' => $ssVendoredInstalled || $ssProgrammeIsAuthority,
+                'authority' => $ssVendoredInstalled
+                    ? 'vendored'
+                    : ($ssProgrammeIsAuthority ? 'programme' : 'none'),
+                'balance' => $ssBalance,
+                /*
+                 * WHAT IT IS WORTH, and only where this programme owns the point value. The
+                 * vendored module carries its own and this screen must not invent one for it.
+                 */
+                'worth' => $ssProgrammeIsAuthority && $ssBalance !== null && $ssBalance > 0
+                    ? $ssProgramme->valueOf($ssBalance)
+                    : null,
+                'rewarding' => $ssProgramme->rewardsAnything(),
+                'store_id' => $customerStoreId,
+                /*
+                 * THE LINK FOLLOWS THE DOOR IT POINTS AT. `marketing.loyalty.index` is gated by
+                 * `MarketingScreenAccess::refusal()` on `Manage Loyalty`, so offering it to
+                 * somebody that predicate refuses is the product sending a merchant to a
+                 * "Permission denied." flash.
+                 */
+                'may_configure' => \App\Services\MarketingScreenAccess::refusal($user, 'Manage Loyalty') === null,
                 'history' => \App\Support\Loyalty\LoyaltyLedger::historyFor(
                     $customerStoreId,
                     (int) $customer->id
                 ),
-                'verdict' => \App\Support\Loyalty\LoyaltyReconciliation::forCustomer(
-                    $customerStoreId,
-                    (int) $customer->id
-                ),
+                'verdict' => $ssVendoredInstalled
+                    ? \App\Support\Loyalty\LoyaltyReconciliation::forCustomer(
+                        $customerStoreId,
+                        (int) $customer->id
+                    )
+                    : null,
             ];
 
             return view('customer.view', compact('orders', 'loyalty'));
