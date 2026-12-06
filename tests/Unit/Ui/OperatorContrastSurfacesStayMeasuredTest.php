@@ -37,6 +37,28 @@ class OperatorContrastSurfacesStayMeasuredTest extends TestCase
     private const HARNESS = 'tests/Support/bin/measure-superadmin-premium-live.cjs';
 
     /**
+     * OPERATOR-GATED GETs THAT ARE NOT PAGES TO LOOK AT, each with the reason it is not measured.
+     *
+     * The harness's list docblock says the export and action endpoints are excluded because *"there
+     * is nothing to look at"*. That was prose; here it is a map, so an exclusion carries a reason
+     * and a route that stops existing fails `test_every_declared_exclusion_still_exists`.
+     *
+     * @var array<string,string>
+     */
+    private const NOT_A_PAGE = [
+        '/order_approve/{id}' => 'An action GET that approves a bank transfer and redirects; no screen.',
+        '/order_reject/{id}' => 'An action GET that rejects a bank transfer and redirects; no screen.',
+        '/refund/{id}/{user_id}' => 'An action GET that refunds a plan order and redirects; no screen.',
+        '/platform/analytics/export' => 'A file download, not a rendered page.',
+        '/plan-coupon/create' => 'A create FORM; the list and the detail screen are measured and carry the same chrome.',
+        '/plan-coupon/{plan_coupon}/edit' => 'An edit FORM, as above.',
+        '/platform/site-content/{page}' => 'The same editor as the measured `/platform/site-content/home`, parameterised.',
+        '/super-admin/lynomia-integration/links/{link}/remote-health' => 'A JSON health probe, not a page.',
+        '/zid/{storeId}/orders' => 'A declared residual family (`OperatorAreas::RESIDUAL_PREFIXES`), vendored Zid channel.',
+        '/zid/{storeId}/webhooks' => 'A declared residual family, as above.',
+    ];
+
+    /**
      * Every screen measured is still declared, each beside the view that was measured.
      *
      * `/platform/support-access` is `SUPPORT-004`/`SUPPORT-005`'s operator queue and was added on
@@ -93,6 +115,132 @@ class OperatorContrastSurfacesStayMeasuredTest extends TestCase
             $source,
             'the harness no longer defaults to the four combinations these rows were verified in'
         );
+    }
+
+    /**
+     * THE MISSING DIRECTION, AND IT CLOSES A HAZARD THE HARNESS'S OWN NOTE NAMED AND LEFT OPEN.
+     *
+     * That note records FIVE operator screens accumulating on the list unmeasured on 2026-12-01,
+     * FOUR before that, says the hand-typed list is the cause, and stops: *"it is a `.cjs` script
+     * that needs a browser and a dev server, so it cannot be a PHPUnit ratchet without inverting
+     * the dependency. Naming it is the honest stopping point."*
+     *
+     * **That is true of RUNNING the harness and false of CHECKING ITS LIST.** Comparing the list
+     * with the booted route table needs no browser and no server — only this file as text. So the
+     * direction that matters is ratcheted here: a new operator page route must be declared, or
+     * declared NOT a page with a reason. Nothing can be dropped silently either, because the
+     * exclusions are a map and a route that stops existing fails the backward case below.
+     *
+     * The first run named `platform/operator-access` — `IAM-001`'s own screen, from the slice that
+     * built it, which is the honest demonstration that this is not a hazard other people have.
+     */
+    public function test_every_operator_page_route_is_on_the_harnesss_surface_list(): void
+    {
+        $listed = [];
+
+        foreach ($this->harnessSurfaces() as $uri) {
+            $listed[$uri] = true;
+            // The list uses concrete ids (`/platform/stores/1`); the router uses placeholders.
+            $listed[preg_replace('#/\d+$#', '/{x}', $uri)] = true;
+        }
+
+        $undeclared = [];
+
+        foreach (app('router')->getRoutes()->getRoutes() as $route) {
+            if (! in_array(\App\Http\Middleware\PlatformOperatorOnly::class, (array) $route->getAction('middleware'), true)) {
+                continue;
+            }
+
+            if (! in_array('GET', $route->methods(), true)) {
+                continue;
+            }
+
+            $uri = '/'.$route->uri();
+
+            if (array_key_exists($uri, self::NOT_A_PAGE)) {
+                continue;
+            }
+
+            if (isset($listed[$uri]) || isset($listed[preg_replace('#\{[^}]+\}$#', '{x}', $uri)])) {
+                continue;
+            }
+
+            $undeclared[] = $uri;
+        }
+
+        sort($undeclared);
+
+        $this->assertSame([], $undeclared,
+            'these operator-gated GET routes are neither on the contrast harness\'s surface list nor '
+            . 'declared not-a-page, so a run can report PASS while never looking at them: '
+            . implode(', ', $undeclared));
+    }
+
+    /** BACKWARD: every declared exclusion still names a real route, so the map cannot rot. */
+    public function test_every_declared_exclusion_still_exists(): void
+    {
+        $operatorGets = [];
+
+        foreach (app('router')->getRoutes()->getRoutes() as $route) {
+            if (in_array(\App\Http\Middleware\PlatformOperatorOnly::class, (array) $route->getAction('middleware'), true)
+                && in_array('GET', $route->methods(), true)) {
+                $operatorGets['/'.$route->uri()] = true;
+            }
+        }
+
+        foreach (self::NOT_A_PAGE as $uri => $reason) {
+            $this->assertArrayHasKey($uri, $operatorGets,
+                $uri.' is declared not-a-page but is no longer an operator-gated GET route; remove the entry');
+            $this->assertNotSame('', trim($reason), $uri.' is excluded with no reason');
+        }
+    }
+
+    /**
+     * THE ONE DEFECT THE COMPARISON FOUND, PINNED SO IT CANNOT COME BACK QUIETLY.
+     *
+     * `/platform/decisions` had never been measured. Its action column — SIX `Open` links, one per
+     * queued decision — measured **3.03:1 in dark mode in both languages**, `rgb(108,117,125)` on
+     * `rgb(38,43,51)`, against a 4.5 floor: `6/6` controls failing, i.e. the entire column. The ink
+     * is Bootstrap's `btn-outline-secondary`, a FIXED grey that is legible on a light card and not
+     * on a dark one, which is why a light-only reading would have called the screen clean.
+     *
+     * `.ss-btn--secondary` takes `var(--ss-fg)` and flips with the theme; it is what
+     * `platform/feature_control.blade.php` uses on the equivalent control, and that surface measured
+     * clean. `btn` and `btn-sm` are kept — only the pure colour utility was replaced, the one
+     * exception this project's add-don't-substitute rule names.
+     *
+     * The same shape is already pinned for `btn-outline-primary` at 3.07:1 by
+     * `PlanCouponScreenLegibilityTest`, so this is the second member of a family rather than a
+     * one-off, and the utility should be treated as known-bad on any dark operator surface.
+     *
+     * COMMENTS ARE STRIPPED, and here that is not a formality: the fix's own Blade comment in that
+     * view names `btn-outline-secondary` while explaining why it was removed, so a naive census
+     * would read the defect it is recording as still present. CLAUDE.md records eight occasions of
+     * exactly this.
+     */
+    public function test_the_decisions_queue_action_does_not_use_the_fixed_outline_ink(): void
+    {
+        $view = base_path('resources/views/superadmin/decisions.blade.php');
+
+        $this->assertFileExists($view);
+
+        $source = (string) preg_replace('#\{\{--.*?--\}\}#s', '', (string) file_get_contents($view));
+
+        $this->assertStringNotContainsString('btn-outline-secondary', $source,
+            'the decisions queue action is back on Bootstrap\'s fixed outline ink, measured 3.03:1 '
+            . 'on rgb(38,43,51) in dark mode on all six rows and in both languages');
+
+        $this->assertStringContainsString('ss-btn--secondary', $source,
+            'the decisions queue action no longer declares the design system\'s secondary button, so '
+            . 'its ink does not flip with the theme');
+    }
+
+    /** @return list<string> */
+    private function harnessSurfaces(): array
+    {
+        preg_match_all("/\['(\/[^']+)',/", $this->harnessWithoutComments(), $m);
+
+        return $m[1];
     }
 
     private function harnessWithoutComments(): string

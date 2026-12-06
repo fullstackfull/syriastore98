@@ -124,7 +124,20 @@
                                     @endif
                                 </td>
                                 <td data-label="{{ __('Where to decide') }}">
-                                    <a class="btn btn-outline-secondary btn-sm" href="{{ route($item['surface_route']) }}">
+                                    {{--
+                                        `btn-outline-secondary` MEASURED 3.03:1 IN DARK MODE, ON ALL SIX
+                                        ROWS AND IN BOTH LANGUAGES -- the whole action column of this
+                                        screen, against a 4.5 floor. Bootstrap's outline ink is a fixed
+                                        `rgb(108,117,125)`, which is legible on a light card and not on
+                                        `rgb(38,43,51)`. `.ss-btn--secondary` takes `var(--ss-fg)`, which
+                                        flips with the theme, and is what `platform/feature_control.blade.php`
+                                        uses on the equivalent control -- the surface that measured clean.
+
+                                        `btn` and `btn-sm` are KEPT (geometry and the theme's own hooks);
+                                        only the pure colour utility is replaced, which is the one
+                                        exception the project's add-don't-substitute rule names.
+                                    --}}
+                                    <a class="btn btn-sm ss-btn ss-btn--secondary ss-btn--sm" href="{{ route($item['surface_route']) }}">
                                         {{ __('Open') }}
                                     </a>
                                 </td>

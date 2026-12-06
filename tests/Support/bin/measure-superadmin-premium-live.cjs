@@ -164,6 +164,22 @@ const TIER_A = [
   ['/platform/feature-control', 'resources/views/platform/feature_control.blade.php'],
   ['/platform/maintenance', 'resources/views/platform/maintenance.blade.php'],
   ['/platform/support-access', 'resources/views/superadmin/support_access_queue.blade.php'],
+
+  /*
+   * ADDED 2026-12-06, AND IT WAS FOUND BY THE HAZARD THIS LIST'S OWN 2026-12-01 NOTE NAMED.
+   *
+   * `IAM-001`'s operator-access screen shipped on 2026-12-06 and was not here. The note above
+   * records FIVE surfaces accumulating unmeasured on 2026-12-01 and FOUR before that, says this
+   * hand-typed list is the reason, and stops at naming it because a `.cjs` needing a browser
+   * cannot be a PHPUnit ratchet. **The missing direction CAN be**: nothing about comparing this
+   * list with the booted route table needs a browser, only reading this file as text. So
+   * `tests/Unit/Ui/OperatorContrastSurfacesStayMeasuredTest::test_every_operator_page_route_is_on_the_harnesss_surface_list`
+   * now computes the operator-gated page GETs from the router and fails naming any that is not
+   * here or declared not-a-page with a reason -- the same mechanism
+   * `OperatorPlatformNavigationTest` uses for the sidebar, which is why a new screen joins THAT
+   * census by itself. The first run of it named this very screen, from the slice that built it.
+   */
+  ['/platform/operator-access', 'resources/views/iam/operator-access.blade.php'],
   /*
    * TWO MORE, AND THESE WERE NOT FOUND BY HAND. `OperatorContrastSurfaceCensusTest` computes the
    * operator-gated GET set from the booted route table and compares it with THIS LIST, so it
