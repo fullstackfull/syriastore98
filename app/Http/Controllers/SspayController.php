@@ -135,13 +135,33 @@ class SspayController extends Controller
              * `plan_orders.txn_id` IS `NOT NULL` AND THIS HANDLER NEVER SET IT [2026-12-06, found
              * while fixing `F-2`].
              *
-             * Not a live production defect and the distinction is the point: the `mysql` connection
-             * ships `'strict' => false`, so MySQL silently stored the empty string. But the
-             * `mariadb` connection ships `'strict' => true` and the suite's SQLite rejects it
-             * outright -- MEASURED: *"NOT NULL constraint failed: plan_orders.txn_id"*, which
-             * `catch (Exception $e)` turned into a raw SQL message flashed at a merchant who had
-             * just paid, with no PlanOrder and no plan. So the whole success arm of this return,
-             * the coupon redemption below included, was unreachable from any test.
+             * WHAT PRODUCTION DID, which is the serious half and was measured rather than reasoned
+             * about -- `verify-plan-order-txn-id-strict-mode-on-mysql.php`, 17 checks / 0 failures
+             * on MariaDB 10.11.14. Production is `DB_CONNECTION=mysql` and that connection ships
+             * `'strict' => false`, so Laravel sends `sql_mode='NO_ENGINE_SUBSTITUTION'` and the
+             * server's own `STRICT_TRANS_TABLES` default does not decide this. The INSERT omitted
+             * the column -- Eloquent sends only the attributes that were set -- and a non-strict
+             * session substitutes the implicit default: **the row was accepted and stored with
+             * `txn_id = ''`**. No exception, so no `catch`, no error page, no log line; the engine
+             * raised session warning 1364 and PDO turns a warning into nothing, nothing in this
+             * application reads `SHOW WARNINGS`, and one SELECT later it is gone. A column
+             * constraint the schema declares was turned by the connection's own `sql_mode` into a
+             * silent substitution, on the ONE value needed to reconcile a captured subscription
+             * payment against the provider's ledger. Every such row also sits permanently outside
+             * replay detection, because `existingPlanOrderForProviderTxn()` refuses an empty
+             * reference as a key -- correctly, which makes the blindness a cost of the empty string
+             * rather than a defect in the guard. This repository has no production access (incident
+             * #120 forbids restoring a copy here), so the count of affected rows is unknown and is
+             * not claimed; what is established is what the engine does with the statement this
+             * handler sent.
+             *
+             * AND IT WAS LOUD IN THE OTHER DIRECTION, which is why no test ever saw the silent one:
+             * the `mariadb` connection ships `'strict' => true` (1364, refused, nothing written)
+             * and the suite's SQLite rejects it outright -- MEASURED: *"NOT NULL constraint failed:
+             * plan_orders.txn_id"*, which `catch (Exception $e)` turned into a raw SQL message
+             * flashed at a merchant who had just paid, with no PlanOrder and no plan. So on SQLite
+             * the whole success arm of this return, the coupon redemption below included, was
+             * unreachable from any test. One statement, three engines, three outcomes.
              *
              * The PROVIDER'S OWN REFERENCE is preferred over the empty string the house default
              * (`PaytrController`) uses, because it is what `existingPlanOrderForProviderTxn()`

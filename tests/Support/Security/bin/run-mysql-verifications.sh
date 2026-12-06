@@ -1775,6 +1775,19 @@ run_one verify-return-window-boundary-on-mysql \
   "RETWIN_MYSQL_DATABASE=retwin_verify" "RETWIN_MYSQL_USERNAME=${USER_NAME}" \
   "RETWIN_MYSQL_PASSWORD=${PASS}"
 
+# GAP-446 (d2). THE ONLY HARNESS HERE WHOSE SUBJECT IS A STATEMENT THREE ENGINES ANSWER THREE
+# DIFFERENT WAYS, and the production answer is the one no test in this repository can reach.
+# `plan_orders.txn_id` is NOT NULL with no default and two handlers never set it. On the suite's
+# SQLite that is a hard "NOT NULL constraint failed"; on the `mariadb` connection ('strict' => true)
+# it is 1364, refused; on the `mysql` connection production runs ('strict' => false) it is ACCEPTED
+# and stored as '' -- a schema constraint turned by the connection's own sql_mode into a silent
+# substitution, on the one value needed to reconcile a captured subscription payment with the
+# provider. The engine raises session warning 1364 and nothing in this application reads it.
+run_one verify-plan-order-txn-id-strict-mode-on-mysql \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=txn_id_strict_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" \
+  "FRESH_MYSQL_PASSWORD=${PASS}"
+
 
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"
