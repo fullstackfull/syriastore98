@@ -86,8 +86,18 @@ class OrderRefundObserver
         /*
          * THE REFUND ROW'S OWN STORE IS PASSED SO THE REVERSAL CAN REFUSE A DISAGREEMENT.
          *
-         * `order_refunds.order_id` is a bare integer with no foreign key, and `OrderRefund` is in
-         * `scoped_models` while `StoreScope::resolveTenant()` reads the DEFAULT guard -- so on a
+         * `order_refunds.order_id` CARRIES A FOREIGN KEY AND THAT IS NOT THE SAME CHECK. This
+         * comment said the column was *"a bare integer with no foreign key"*; the type is right and
+         * the constraint claim was wrong, measured off `sqlite_master` in this suite --
+         * `foreign key("order_id") references "orders"("id") on delete cascade`, with `PRAGMA
+         * foreign_keys` at `1`. **It changes nothing here**, which is the point worth keeping: the
+         * constraint guarantees the order EXISTS and says nothing about WHICH STORE owns it, so a
+         * refund row filed under one store naming another store's real order satisfies it
+         * completely. (It is also measured on SQLite and unverified on production MySQL, where
+         * `CLAUDE.md`'s standing rule is that the migrations are not the schema.)
+         *
+         * `OrderRefund` is in `scoped_models` while `StoreScope::resolveTenant()` reads the DEFAULT
+         * guard -- so on a
          * merchant panel request a tenant resolves, but on a console path or a storefront one it
          * does not and `null_tenant => 'open'` adds no predicate at all. A refund row filed under
          * one store that names another store's order would otherwise aim this reversal at that
@@ -138,6 +148,50 @@ class OrderRefundObserver
          */
         \App\Support\Commerce\VerifiedPurchaseReversal::reassessForOrderId(
             $orderId,
+            $storeId > 0 ? $storeId : null
+        );
+
+        /*
+         * `MKT-006` / `MKT-005` — AND THE LOYALTY POINTS GO WITH THE MONEY TOO.
+         *
+         * THE THIRD LIMB, AND THE ONE THE EXISTING REVERSALS WERE STRUCTURALLY BLIND TO.
+         * `OrderObserver` reverses first-party loyalty points in two places and both read a column
+         * on `orders`: `reverseLoyaltyPointsIfNoLongerFulfilled()` gates on
+         * `wasChanged('delivered_status')`, and `reverseLoyaltyPointsIfNoLongerPaid()` runs in the
+         * limb that reads `payment_status`. **The refund chain writes NEITHER** -- both occur ZERO
+         * times in `OrderRefundController`, measured with comments stripped by the tokeniser, the
+         * same measurement this class's docblock already records for `delivered_status` and which
+         * `LoyaltyReversalReachesTheRefundChainTest` asserts for both columns in two independent
+         * ways (over the source, and over the `orders` row after a real settlement).
+         *
+         * So a shopper refunded in full kept the points that order earned and could spend them on
+         * the next order: the merchant paid the money back and paid the reward as well. That is the
+         * same defect in points that the referral reversal above closed in money, which is
+         * `OrderObserver::reverseLoyaltyPointsIfNoLongerFulfilled()`'s own argument for existing.
+         *
+         * SAME GUARDS, SAME LOCALS, SAME REASONS as the two reversals above: `STATE_REFUNDED` only,
+         * the order id read once from the refund row, and the row's own store passed for the
+         * cross-check -- `null` when it has none, which is the documented degradation above. The
+         * three cannot come to disagree about which order or which store a refund is because they
+         * read the same two variables.
+         *
+         * THE SHOPPER IS NOT PASSED. `reverseForOrderId()` derives the store AND the customer from
+         * the `orders` row, so this observer cannot aim a debit at a balance by naming it; the
+         * method's own docblock carries the reason, and the review finding behind it.
+         *
+         * IN FULL FOR A PARTIAL REFUND, for the reason this class's docblock already gives for the
+         * commission: `MKT-006` carries no proportion, `J37` forbids inventing a monetary one, and
+         * pro-rata is lodged as the owner question `J381`. Points are one ledger entry per order
+         * exactly as a commission is one log row per order, so the same answer applies -- and the
+         * two programmes disagreeing about what one refund means would be worse than either answer.
+         *
+         * IT CANNOT FAIL THE REFUND: `reverseForOrderId()` catches and reports everything, and the
+         * reversal it delegates to clamps at the balance so a shopper who has already spent the
+         * points is not driven into a debt nothing can collect.
+         */
+        \App\Support\Loyalty\LoyaltyProgramme::reverseForOrderId(
+            $orderId,
+            'This order was refunded',
             $storeId > 0 ? $storeId : null
         );
     }

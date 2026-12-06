@@ -482,6 +482,91 @@ final class LoyaltyProgramme
         }
     }
 
+    /**
+     * `MKT-006` — THE SAME REVERSAL FOR A CALLER THAT HOLDS ONLY AN ORDER ID.
+     *
+     * `OrderRefundObserver` is the caller, and an `order_refunds` row names its order by a bare
+     * integer: it knows nothing about the shopper and its own `store_id` is nullable. So this entry
+     * point takes the id and derives BOTH the store and the customer from the `orders` row.
+     *
+     * THE SHOPPER IS NOT A PARAMETER, DELIBERATELY, and that is the whole reason this method exists
+     * rather than the observer looking the customer up and calling {@see self::reverseForOrder()}.
+     * This DEBITS A PERSON'S BALANCE. A caller that chooses whose balance is debited is exactly the
+     * defect an independent review found in `ReferralRewards::reverseFor()` and closed by re-reading
+     * the store from the stored row: the re-read buys nothing a caller can override. Derive the
+     * predicate from the record, never from the input, even when today's input is trustworthy.
+     *
+     * $storeId, WHEN THE CALLER KNOWS IT, IS COMPARED AND NOT TRUSTED — `ReferralRewards::reverse()`
+     * records why the re-read ALONE was not a refusal: discarding a disagreeing claim turns an
+     * attempt to aim the reversal at another tenant into a successful foreign debit. A caller that
+     * asserts NO store asserts nothing and is not refused for it, which is the documented
+     * degradation path for a refund row older than the line that sets `order_refunds.store_id`.
+     *
+     * THIS IS NOT AN AUTHORIZATION CHECK AND DOES NOT PRETEND TO BE ONE: it runs from an observer
+     * with no principal, so there is no caller's tenant to compare against. What it guarantees is
+     * that a caller cannot aim it at a store or a shopper by saying so.
+     *
+     * IT CANNOT FAIL THE WRITE IT RUNS INSIDE. Everything is caught and reported, for the reason
+     * every limb of this programme records: letting points bookkeeping roll back a shopper's refund
+     * would be a far worse outcome than points that stayed on a balance.
+     */
+    public static function reverseForOrderId(int $orderId, string $reason, ?int $storeId = null): float
+    {
+        try {
+            if (! self::substrateAvailable() || $orderId <= 0) {
+                return 0.0;
+            }
+
+            /*
+             * THE WHOLE ROW, NOT A TWO-COLUMN PROJECTION, AND THAT IS A MEASUREMENT.
+             *
+             * This read was `->first(['store_id', 'customer_id'])`. A test that renamed
+             * `orders.customer_id` to prove the failure path PASSED, and the reason is a SQLite
+             * misfeature rather than anything in this method: Laravel's grammar quotes a projected
+             * column with DOUBLE quotes, and SQLite resolves a double-quoted identifier it does not
+             * recognise as a STRING LITERAL. So the query returned a column literally named
+             * `"customer_id"` holding the text `customer_id`, with NO error -- the accessor read
+             * null, the guard below refused, and the case was green for a reason it did not claim.
+             * MySQL would have raised an unknown-column error, which is `CLAUDE.md`'s "SQLite hides
+             * real MySQL defects" arriving on identifier quoting rather than on type affinity.
+             *
+             * Reading the row whole costs one row's columns and removes that interaction from a
+             * money path entirely: a missing column is then a missing PROPERTY, which the two casts
+             * below turn into `0` and the guard refuses, on either engine.
+             */
+            $order = DB::table('orders')->where('id', $orderId)->first();
+
+            if ($order === null) {
+                return 0.0;
+            }
+
+            $ownerStoreId = (int) ($order->store_id ?? 0);
+            $customerId = (int) ($order->customer_id ?? 0);
+
+            /*
+             * THE DEGENERATE CASES ARE NOT RE-CHECKED HERE, AND THAT IS A MEASUREMENT RATHER THAN
+             * AN OVERSIGHT. {@see self::reverseForOrder()} already refuses a store, customer or
+             * order of `0` at its own first guard, and a copy of that check here is the shape the
+             * project's standing rule names: two guards that make each other untestable are not
+             * twice as safe -- the inner one holds, so deleting the outer one changes nothing and
+             * deleting the INNER one is caught. Measured: with both present, a mutation removing
+             * this limb SURVIVED the case that drives a guest order, because the other guard
+             * answered. The reversal for such an order is a no-op either way
+             * ({@see self::earnForOrder()} never credits customer `0`, so there is nothing to
+             * reverse), and one owner for one rule is what makes the rule testable.
+             */
+            if ($storeId !== null && $storeId > 0 && $storeId !== $ownerStoreId) {
+                return 0.0;
+            }
+
+            return self::reverseForOrder($ownerStoreId, $customerId, $orderId, $reason);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return 0.0;
+        }
+    }
+
     /*
      * ---------------------------------------------------------------------------------------------
      * Redeeming

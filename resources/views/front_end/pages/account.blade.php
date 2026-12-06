@@ -225,7 +225,7 @@
                        @endif
 
                        <p class="text-sm text-gray-500 mt-4">
-                           {{ __('Points are taken back if an order is cancelled, returned, or stops being paid for. Points never expire.') }}
+                           {{ __('Points are taken back if an order is cancelled, returned, refunded, or stops being paid for. Points never expire.') }}
                        </p>
                    </div>
                     @endif

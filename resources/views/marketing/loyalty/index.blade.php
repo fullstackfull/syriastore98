@@ -53,7 +53,7 @@
                 @endif
 
                 <p class="ss-stat__hint">
-                    {{ __('Points are taken back automatically if the order they came from is cancelled, returned, or stops being paid for. A customer who has already spent them keeps the difference.') }}
+                    {{ __('Points are taken back automatically if the order they came from is cancelled, returned, refunded, or stops being paid for. A customer who has already spent them keeps the difference.') }}
                 </p>
 
                 <p class="ss-stat__hint">
@@ -107,7 +107,7 @@
                 </div>
 
                 <p class="ss-stat__hint mt-3">
-                    {{ __('Points taken back after a cancellation, a return or an unpaid order: :points.', ['points' => number_format($summary['reversed'], 2)]) }}
+                    {{ __('Points taken back after a cancellation, a return, a refund or an unpaid order: :points.', ['points' => number_format($summary['reversed'], 2)]) }}
                 </p>
             </div>
         </div>
