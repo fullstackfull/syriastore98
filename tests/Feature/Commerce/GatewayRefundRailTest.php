@@ -445,7 +445,7 @@ class GatewayRefundRailTest extends TestCase
                 var_export($spelling, true) . ': mollie has a refund rail since P04-P6-05.');
         }
 
-        $this->assertSame(['stripe', 'braintree', 'mollie', 'xendit'], app(RefundDriverRegistry::class)->paymentTypes(),
+        $this->assertSame(['stripe', 'braintree', 'mollie', 'xendit', 'authorizenet'], app(RefundDriverRegistry::class)->paymentTypes(),
             'the registry holds exactly these drivers, in this order. When THIS stops being '
             . 'true, every case in this file that asserts "no rail" for a particular gateway is '
             . 'stating something else and must be re-read rather than resynced -- which is what '
@@ -470,8 +470,19 @@ class GatewayRefundRailTest extends TestCase
     | would be measuring something else. No provider is contacted: these are file reads.
     */
 
-    /** AuthorizeNet's own transaction id is in hand at the capture — and goes into a MESSAGE. */
-    public function test_premise_authorizenet_holds_its_transaction_id_and_drops_it(): void
+    /**
+     * AuthorizeNet's own transaction id is in hand at the capture — AND IS NOW RECORDED.
+     *
+     * **THIS CASE WAS INVERTED ON 2026-12-06 AND THAT IS THE INSTRUCTION IT CARRIED WORKING.** It
+     * used to assert `recordBoundCapture` was ABSENT from this controller, with its own message
+     * saying *"when a rail lands here this assertion is what tells you to move AuthorizeNet out of
+     * REFERENCE_IS_REACHABLE — it must not be left behind stating a solved problem."* The rail
+     * landed, the assertion went red, and the constant moved. The premise kept is the half that is
+     * still a premise: the provider's id is in hand. The half that changed is now asserted in the
+     * new direction rather than deleted, because a reader comparing this file with the classification
+     * needs to see WHY AuthorizeNet is no longer in that list.
+     */
+    public function test_premise_authorizenet_holds_its_transaction_id_and_now_records_it(): void
     {
         $capture = $this->sourceWithoutComments(
             base_path('app/Http/Controllers/AuthorizeNetPaymnetController.php')
@@ -479,13 +490,18 @@ class GatewayRefundRailTest extends TestCase
 
         $this->assertStringContainsString('$tresponse->getTransId()', $capture,
             'PREMISE: Authorize.Net\'s own id for money it has just taken is in this server\'s '
-            . 'hands. If this has gone, the sixth cause is no longer true of AuthorizeNet and the '
-            . 'classification must be re-measured rather than resynced.');
+            . 'hands. If this has gone, the rail has lost its capture reference and every refund '
+            . 'on the gateway will answer "this platform holds no record of that capture".');
 
-        $this->assertStringNotContainsString('recordBoundCapture', $capture,
-            'AND IT IS NOT RECORDED, which is the other half of the cause. When a rail lands here '
-            . 'this assertion is what tells you to move AuthorizeNet out of '
-            . 'REFERENCE_IS_REACHABLE — it must not be left behind stating a solved problem.');
+        $this->assertStringContainsString('AuthorizeNetCaptureHandoff::class', $capture,
+            'AND IT IS NOW BOUND TO THE ORDER. The handoff is the single writer of '
+            . 'order_gateway_references for all five rails; a controller that recorded the '
+            . 'reference itself would be a second writer of the one table this rail\'s safety '
+            . 'rests on.');
+
+        $this->assertStringContainsString('->bindToOrder($order', $capture,
+            'and the bind is the call that applies the payment-type and store agreements. '
+            . 'remember() alone writes a session record nothing ever spends.');
 
         $this->assertStringContainsString('refundTransaction',
             file_get_contents(base_path('vendor/authorizenet/authorizenet/AnetApiSchema.xsd')),
@@ -635,17 +651,20 @@ class GatewayRefundRailTest extends TestCase
          * session, and midtrans accepting the order id THIS SERVER mints.
          *
          * `Xendit` LEFT THIS LOOP LATER THE SAME DAY, AND IT IS THE FIRST GATEWAY TO LEAVE A CAUSE
-         * BECAUSE A RAIL WAS BUILT RATHER THAN BECAUSE THE CAUSE WAS WRONG. It is asserted as
-         * SUPPORTED below. The reading task this cause described was real and took one slice; the
-         * two that remain are the same task on two other files.
+         * BECAUSE A RAIL WAS BUILT RATHER THAN BECAUSE THE CAUSE WAS WRONG. `AuthorizeNet` LEFT IT
+         * THE SAME WAY, next. Both are asserted as SUPPORTED below. The reading task this cause
+         * described was real and took one slice each; the ONE that remains is the same task on one
+         * other file, and the loop below is down to a single gateway — which is worth saying out
+         * loud, because a one-element foreach reads like a leftover rather than like a census with
+         * one member left.
          */
-        foreach (['AuthorizeNet', 'midtrans'] as $type) {
+        foreach (['midtrans'] as $type) {
             $this->assertSame(
                 RefundDriverRegistry::REFERENCE_REACHABLE_BUT_UNRECORDED,
                 $registry->unsupportedReason($type),
                 $type . ': the refund contract is here AND the reference is reachable in this '
                 . 'server\'s hands without asking any provider anything. Saying "no capture '
-                . 'reference is recorded" for these three sends a reader looking for a provider '
+                . 'reference is recorded" for it sends a reader looking for a provider '
                 . 'dependency that does not exist.'
             );
         }
@@ -671,7 +690,7 @@ class GatewayRefundRailTest extends TestCase
            screen saying "unsupported" over a refund that worked -- which is why
            `unsupportedReason()` answers null for a supported type and why `unsupportedMatrix()`
            leaves it out. */
-        foreach (['stripe', 'Braintree', 'mollie', 'Xendit'] as $supported) {
+        foreach (['stripe', 'Braintree', 'mollie', 'Xendit', 'AuthorizeNet'] as $supported) {
             $this->assertNull($registry->unsupportedReason($supported),
                 $supported . ' is supported since P04-P6-05, so there is no cause to name.');
             $this->assertArrayNotHasKey($supported, $registry->unsupportedMatrix(),

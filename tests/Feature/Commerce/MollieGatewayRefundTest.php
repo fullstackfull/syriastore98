@@ -87,7 +87,7 @@ class MollieGatewayRefundTest extends SecurityTestCase
     {
         $registry = app(RefundDriverRegistry::class);
 
-        $this->assertSame(['stripe', 'braintree', 'mollie', 'xendit'], $registry->paymentTypes());
+        $this->assertSame(['stripe', 'braintree', 'mollie', 'xendit', 'authorizenet'], $registry->paymentTypes());
         $this->assertInstanceOf(MollieRefundDriver::class, $registry->for('mollie'));
         $this->assertNull($registry->for('paypal'),
             'the negative half: a gateway with no driver must still resolve to none.');

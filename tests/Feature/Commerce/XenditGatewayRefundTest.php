@@ -82,7 +82,7 @@ class XenditGatewayRefundTest extends SecurityTestCase
     {
         $registry = app(RefundDriverRegistry::class);
 
-        $this->assertSame(['stripe', 'braintree', 'mollie', 'xendit'], $registry->paymentTypes());
+        $this->assertSame(['stripe', 'braintree', 'mollie', 'xendit', 'authorizenet'], $registry->paymentTypes());
         $this->assertInstanceOf(XenditRefundDriver::class, $registry->for('xendit'));
         $this->assertInstanceOf(XenditRefundDriver::class, $registry->for('Xendit'),
             'the column stores the capital spelling, so the registry must resolve it.');

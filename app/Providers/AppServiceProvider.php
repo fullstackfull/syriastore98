@@ -121,6 +121,25 @@ class AppServiceProvider extends ServiceProvider
         );
 
         /*
+         * THE FIFTH RAIL'S PROVIDER CONVERSATION. `bind` a fifth time -- and this is the one rail of
+         * the five where the reason is NOT a process-global: Authorize.Net takes its credential as a
+         * `MerchantAuthenticationType` object on the request and its environment as an argument to
+         * `executeWithApiResponse()`, both per call. The binding exists for the OTHER reason the
+         * four above also have, which on this rail is the whole of it: the implementation is the
+         * only class that names the SDK, so no test can reach `api2.authorize.net` -- and what a
+         * test would reach there is a `refundTransaction`, which is why this seam is not optional.
+         * CLAUDE.md §3 records what happened the last time a lane believed this container makes no
+         * outbound call to a payment provider.
+         *
+         * `App\Services\Payments\Refunds\AuthorizeNetSdkRefundApi` is that class, asserted by a
+         * comment-stripped source census in `AuthorizeNetGatewayRefundTest`.
+         */
+        $this->app->bind(
+            \App\Services\Payments\Refunds\AuthorizeNetRefundApi::class,
+            \App\Services\Payments\Refunds\AuthorizeNetSdkRefundApi::class
+        );
+
+        /*
          * `J28` / `GAP-1193`. `scoped` FOR THE SAME REASON AS THE TWO LINES ABOVE, and it is the
          * third money control in this shape.
          *

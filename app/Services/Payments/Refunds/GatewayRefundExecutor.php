@@ -131,6 +131,7 @@ class GatewayRefundExecutor
         BraintreeCaptureHandoff::GATEWAY,
         MollieCaptureHandoff::GATEWAY,
         XenditCaptureHandoff::GATEWAY,
+        AuthorizeNetCaptureHandoff::GATEWAY,
     ];
 
     public function __construct(private RefundDriverRegistry $registry)

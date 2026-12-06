@@ -55,6 +55,7 @@ class CaptureHandoffRegistry
         BraintreeCaptureHandoff::class,
         MollieCaptureHandoff::class,
         XenditCaptureHandoff::class,
+        AuthorizeNetCaptureHandoff::class,
     ];
 
     /**

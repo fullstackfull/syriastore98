@@ -495,8 +495,13 @@ class BuilderRawQueryVisibilityTest extends TestCase
                CENSUS MOVED FIRST and this premise follows it.
                407 -> 408 in app/ on 2026-12-06 [`P04-P6-05`, the FOURTH refund rail]:
                `XenditRefundDriver::storeOfCapture()`. The reason, and the fact that it is not
-               builder-raw, are recorded in the premise note at the head of this file. */
-            ['app' => 408, 'packages' => 45],
+               builder-raw, are recorded in the premise note at the head of this file.
+               408 -> 409 in app/ on 2026-12-06 [`P04-P6-05`, the FIFTH refund rail]:
+               `AuthorizeNetRefundDriver::storeOfCapture()`, the fifth copy of that one-line read.
+               Not builder-raw either -- a `where()` on two bound values and a `value()` -- so no
+               invisible-site figure and no declared dynamic fragment moves with it. THE LIVE CENSUS
+               MOVED FIRST and this premise follows it. */
+            ['app' => 409, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

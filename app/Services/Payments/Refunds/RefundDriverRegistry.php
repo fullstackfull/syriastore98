@@ -188,6 +188,7 @@ class RefundDriverRegistry
         'braintree' => BraintreeRefundDriver::class,
         'mollie' => MollieRefundDriver::class,
         'xendit' => XenditRefundDriver::class,
+        'authorizenet' => AuthorizeNetRefundDriver::class,
     ];
 
     /**
@@ -250,28 +251,44 @@ class RefundDriverRegistry
      * THE SIXTH CAUSE, AND THE ONE THE FIRST THREE RAILS EARNED THE RIGHT TO STATE — `P04-P6-05`,
      * 2026-12-06.
      *
+     * **IT IS NOW ABOUT ONE GATEWAY, AND THE OTHER TWO MEASUREMENTS ARE KEPT BELOW ON PURPOSE.**
+     * `Xendit` and `AuthorizeNet` both left this cause on 2026-12-06 because a RAIL WAS BUILT, not
+     * because the cause was wrong about them — so their entries are the evidence that this cause
+     * was actionable, which is the claim the cause makes about `midtrans` today. Deleting them
+     * would leave the cause asserting a property of itself with one example; a cause with one
+     * member and no history is the thing nobody can check.
+     *
      * `NO_CAPTURE_REFERENCE` says *"the capture it would name is not recorded"*, which is a
-     * statement about `order_gateway_references`. For three gateways that sentence is TRUE of the
+     * statement about `order_gateway_references`. For these gateways that sentence is TRUE of the
      * table and MISLEADING about the gateway, because the provider's identifier — or an identifier
      * the provider accepts — is demonstrably in this server's hands and is dropped. A merchant
      * reading the first cause concludes the provider gave this platform nothing; the truth is that
      * this platform threw it away, which is a different problem with a different owner and no
      * provider dependency at all.
      *
-     * Each of the three was MEASURED, and the measurements are three different shapes:
+     * Each of the three was MEASURED, and the measurements are three different shapes — the first
+     * two now as HISTORY, each marked with the rail that retired it:
      *
-     *  - `AuthorizeNet` — `AuthorizeNetPaymnetController` holds `$tresponse->getTransId()`,
+     *  - `AuthorizeNet` — **LEFT THIS CAUSE ON 2026-12-06, FIFTH RAIL.**
+     *    `AuthorizeNetPaymnetController` held `$tresponse->getTransId()`,
      *    Authorize.Net's own id for money it has just taken, and interpolates it into a
      *    verification MESSAGE STRING, so the strongest reference any gateway here produces is
      *    discarded into prose. Its refund contract is fully present and is the same one the capture
      *    already drives (`transactionType` `refundTransaction` with `refTransId`, through
-     *    `CreateTransactionController`). It needs no session handoff either: the capture and the
-     *    order write are in ONE method.
-     *  - `Xendit` — `PaymentService::processXendit()` ends `Session()->put('invoice', $invoice)`,
+     *    `CreateTransactionController`). **THE LAST SENTENCE OF THIS ENTRY WAS HALF RIGHT AND IS
+     *    WORTH CORRECTING RATHER THAN DELETING:** it said the rail *"needs no session handoff
+     *    either: the capture and the order write are in ONE method"*, which is true of the
+     *    MECHANISM and wrong about the CONCLUSION. {@see AuthorizeNetCaptureHandoff} uses the
+     *    handoff anyway, because `CaptureHandoff` is the single writer of
+     *    `order_gateway_references` for every rail and two of its three agreements are live checks
+     *    even inside one request.
+     *  - `Xendit` — **LEFT THIS CAUSE ON 2026-12-06, FOURTH RAIL.**
+     *    `PaymentService::processXendit()` ends `Session()->put('invoice', $invoice)`,
      *    so Xendit's own invoice id is already persisted at initiation and merely unread; the
      *    installed refund contract takes `invoice_id` (`Xendit\Refund\CreateRefund`). Mollie's
      *    shape exactly.
-     *  - `midtrans` — a FOURTH shape, and the only one where nothing has to be caught from the
+     *  - `midtrans` — **THE ONE GATEWAY THIS CAUSE STILL NAMES.** A FOURTH shape, and the only one
+     *    where nothing has to be caught from the
      *    provider at all: `Midtrans\Transaction::refund()` documents its `$id` as *"Order ID or
      *    transaction ID"*, so the usable reference is the `$orderID` THIS SERVER MINTS
      *    (`$request->customer_id . date('YmdHis')`). It is passed to Midtrans at initiation and
@@ -360,7 +377,12 @@ class RefundDriverRegistry
            RAIL WAS BUILT: the invoice id is recorded by {@see XenditCaptureHandoff} and
            {@see XenditRefundDriver} refunds against it. So this cause is now about two gateways,
            and both remain a reading task with no provider dependency. */
-        'AuthorizeNet', 'midtrans',
+        /* `AuthorizeNet` LEFT THIS LIST ON 2026-12-06, the same way `Xendit` did: a RAIL WAS
+           BUILT. The transaction id is recorded by {@see AuthorizeNetCaptureHandoff} -- caught
+           where it was being interpolated into a verification message string -- and
+           {@see AuthorizeNetRefundDriver} refunds or voids against it. So this cause is now about
+           ONE gateway, and it remains a reading task with no provider dependency. */
+        'midtrans',
     ];
 
     /**
@@ -386,7 +408,7 @@ class RefundDriverRegistry
      *
      * @var list<string>
      */
-    private const CONTRACT_AND_CAPTURE_REFERENCE = ['stripe', 'Braintree', 'mollie', 'Xendit'];
+    private const CONTRACT_AND_CAPTURE_REFERENCE = ['stripe', 'Braintree', 'mollie', 'Xendit', 'AuthorizeNet'];
 
     /**
      * MEMOISED PER INSTANCE, because `supports()` is asked up to three times in one

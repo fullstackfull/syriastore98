@@ -1110,7 +1110,14 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            line number exceeds the file's code-line COUNT the loop never executes, and
            `VerifiedPurchase.php` is 353 lines of which 96 are code with the statement at line 272.
            MEASURED REPO-WIDE, because the figure decides how much of this map to trust: **190 of
-           408** raw sites are truncated to one line this way, concentrated in the comment-heavy
+           the 408** raw sites present when it was taken are truncated to one line this way,
+           -- AND THE DENOMINATOR HAS SINCE MOVED (409 on 2026-12-06, the fifth refund rail), WHILE
+           THE NUMERATOR HAS NOT BEEN RE-MEASURED. So read this as a ratio of its own date and not
+           as a live one; the per-directory map above is the live statement. The three other places
+           in this file that referred to it used to repeat the denominator, which is the
+           duplicated-figure hazard CLAUDE.md §3 records -- they now cite this note instead of
+           restating it, because resyncing four copies of a figure nothing asserts is how the
+           copies go stale one at a time. concentrated in the comment-heavy
            service files (`WarehouseInventory` 13, `PlanPurchaseIntent` 12, `SaasOperationsProbe`
            10, ...), so the unscoped column is systematically OVER-reported wherever a predicate
            sits on a continuation line. NOT FIXED HERE, deliberately and for the reason the sibling
@@ -1305,8 +1312,21 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            tenant it yields is the only one whose Xendit credential the refund can be drawn from.
            DRIVEN:
            `XenditGatewayRefundTest::test_the_credential_comes_from_the_captures_own_store`, which
-           seeds a SECOND store with its own Xendit key and asserts it is not the one used. */
-        $this->assertSame(['app' => 408, 'packages' => 45], $perDir,
+           seeds a SECOND store with its own Xendit key and asserts it is not the one used.
+
+           408 -> 409 [2026-12-06, the FIFTH refund rail]: ONE `DB::table()` statement in
+           `App\Services\Payments\Refunds\AuthorizeNetRefundDriver::storeOfCapture()`. The FIFTH
+           instance of one shape, and the disposition is unchanged for the fifth time: the store is
+           the ANSWER rather than the question, so a tenant-scoped read would need the store to find
+           the store. The predicate is Authorize.Net's own transaction id under a unique
+           `(store_id, gateway, reference)`, and the tenant it yields is the only one whose
+           Authorize.Net login id, transaction key AND MODE the refund can be drawn from -- the mode
+           being the half that is specific to this rail, because a refund drawn from the wrong
+           tenant there could also be sent to the wrong SERVER. DRIVEN:
+           `AuthorizeNetGatewayRefundTest::test_the_credential_comes_from_the_captures_own_store`,
+           which seeds a SECOND store with its own Authorize.Net account and asserts it is not the
+           one used. */
+        $this->assertSame(['app' => 409, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1546,8 +1566,14 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         /* 454 -> 452 [2026-12-06, `P04-P5-02` residual]: DERIVED from the per-directory map above,
            where the two departed settings writes are attributed. Never reconciled on its own.
            452 -> 453 [2026-12-06, the FOURTH refund rail]: the same again, and for the fourth time
-           the same one-line read. */
-        $this->assertSame(453, array_sum($perDir));
+           the same one-line read.
+           453 -> 454 [2026-12-06, the FIFTH refund rail]: the same again, and for the FIFTH time
+           the same one-line read -- `AuthorizeNetRefundDriver::storeOfCapture()`. Five identical
+           sites is itself worth noticing: the shape is `CaptureHandoff`'s mirror image on the
+           spending side, and if a sixth rail arrives it belongs in a shared reader rather than in a
+           sixth copy. It is not shared yet because each driver's `paymentType()` is its only
+           argument and a shared helper would add an indirection for one line. */
+        $this->assertSame(454, array_sum($perDir));
     }
 
     /**
@@ -1747,7 +1773,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                UNSCOPED SITE IS AN EXTRACTOR ARTEFACT RATHER THAN AN EXPOSURE. Clause 3b of
                `VerifiedPurchase` (`settledRefundOrderIds()`) carries
                `and (store_id is null or store_id = ?)` in a nested closure, which `statementAt()`
-               cannot reach for this site: see the measurement and the 190-of-408 repo-wide figure
+               cannot reach for this site: see the measurement and the 190-site repo-wide figure
                on the per-directory assertion above. The behavioural proof is
                `VerifiedPurchaseWithdrawalTest::test_a_refund_row_belonging_to_another_store_does_not_disqualify_the_order`,
                which files a store-B refund row naming store A's order and watches store A's
@@ -2542,7 +2568,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         /* 119 -> 120 [2026-12-05, `CUST-005`], AND THIS ONE IS NOT A NEW UNSCOPED STATEMENT:
            it is this file's `statementAt()` reading only the first line of clause 3b's
            `order_refunds` query, whose `and (store_id is null or store_id = ?)` sits on a
-           continuation line inside a closure. The cause, the repo-wide measurement (190 of 408
+           continuation line inside a closure. The cause, the repo-wide measurement (190 raw
            sites truncated the same way) and the reason it is reported rather than fixed in a
            `CUST-005` slice are on the per-directory assertion above; the behavioural proof that
            the predicate is real and works is
@@ -2776,7 +2802,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // caller's OWN order ids carry a settled refund. It carries
             // `and (store_id is null or store_id = ?)` in a nested closure, and `statementAt()`
             // reads only its first line for the reason measured on the per-directory assertion
-            // above (a sparse-array bound; 190 of 408 raw sites repo-wide are truncated the same
+            // above (a sparse-array bound; 190 raw sites repo-wide were truncated the same
             // way). The behavioural proof that the predicate works is
             // `VerifiedPurchaseWithdrawalTest::test_a_refund_row_belonging_to_another_store_does_not_disqualify_the_order`:
             // a store-B refund row naming store A's order leaves store A's verification standing.

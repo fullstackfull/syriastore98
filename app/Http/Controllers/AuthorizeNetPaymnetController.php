@@ -1344,6 +1344,42 @@ class AuthorizeNetPaymnetController extends Controller
                        that exists claims its goods, and returning them puts the shopper's items on the
                        shelf for someone else while their order stands. */
                     $ssOrderWritten = true;
+
+                    /*
+                     * `P04-P6-05`. AUTHORIZE.NET'S OWN TRANSACTION ID, BOUND TO THE ORDER THAT NOW
+                     * EXISTS -- the reference a later refund or void acts on.
+                     *
+                     * IT WAS ALREADY IN HAND AND WAS BEING THROWN AWAY. `$tresponse->getTransId()`
+                     * is interpolated into the verification MESSAGE STRING a few statements above,
+                     * and that was the only place it went: the strongest capture reference any
+                     * gateway on this platform produces, discarded into prose.
+                     * `RefundDriverRegistry::REFERENCE_REACHABLE_BUT_UNRECORDED` recorded the
+                     * measurement before the rail existed.
+                     *
+                     * TWO CALLS, TWO STATEMENTS APART, AND THAT IS NOT AN ACCIDENT. This rail is
+                     * not a redirect gateway -- the capture and the order write are one request --
+                     * so the session record exists for microseconds. It is used anyway because
+                     * `CaptureHandoff` is the ONE writer of `order_gateway_references` for all five
+                     * rails, and because two of its three agreements are live checks even here:
+                     * the order's own `payment_type` must be this gateway (a different field of the
+                     * stored state from the `checkout_gateway` stamp that got us into this
+                     * handler), and the store must match. {@see AuthorizeNetCaptureHandoff} carries
+                     * the full argument, including why this is not a case for
+                     * `CaptureHandoffCoverageTest::EXEMPT_FROM_A_HANDOFF`.
+                     *
+                     * AFTER `$ssOrderWritten`, SO IT CANNOT COST THE ORDER. Both calls are total --
+                     * `CaptureHandoff` logs and answers false rather than throwing -- and a refund
+                     * that refuses later for want of a reference is a far smaller harm than losing
+                     * a paid order, which is the honest degradation this whole rail is built on.
+                     */
+                    $ssAuthorizeNetCapture = app(\App\Services\Payments\Refunds\AuthorizeNetCaptureHandoff::class);
+                    $ssAuthorizeNetCheckoutNonce = $this->checkoutNonceOf($requests_data);
+                    $ssAuthorizeNetCapture->remember(
+                        (string) $tresponse->getTransId(),
+                        $store->id ?? null,
+                        $ssAuthorizeNetCheckoutNonce
+                    );
+                    $ssAuthorizeNetCapture->bindToOrder($order, $ssAuthorizeNetCheckoutNonce);
                     // add in  Order table end
                     if (module_is_active('CheckoutAttachment')) {
                         \Workdo\CheckoutAttachment\app\Models\CheckoutAttachment::CheckoutAttachmentOrderStore($order, $slug , $request);
