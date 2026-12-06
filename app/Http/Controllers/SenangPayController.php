@@ -133,8 +133,17 @@ class SenangPayController extends Controller
      * payment_setting() throws on an undefined settings key; failing closed there is correct,
      * because an unverifiable return must not activate a plan.
      *
-     * THE `slug` BRANCH BELOW IS THE STOREFRONT ORDER PATH and is deliberately untouched by all
-     * of this -- the guard, the hash check and the replay check all sit inside the plan branch.
+     * THE `slug` BRANCH BELOW IS THE STOREFRONT ORDER PATH, AND THIS PARAGRAPH SAID IT WAS
+     * "DELIBERATELY UNTOUCHED BY ALL OF THIS -- the guard, the hash check and the replay check all
+     * sit inside the plan branch". HALF OF THAT IS NO LONGER TRUE, and it is the half that mattered:
+     * `P04-PAY-03` applies the HASH CHECK to that branch as well, through the same extracted
+     * computation ({@see returnHashVerified()}), because `status_id` is the caller's word and an
+     * unauthenticated return on a storefront order means anyone who can POST can have an order
+     * written for a payment nobody made. What remains inside the plan branch alone is the
+     * PLAN-SPECIFIC machinery -- `assertPlanActivationEnabled()`, the `plan_orders` replay lookup
+     * and the coupon recording -- none of which has a storefront equivalent: the storefront
+     * replay control is `GuardsGatewayReturn::claimGatewayReturn()`, taken by the writer this
+     * branch redirects to.
      */
     public function paymentCallback(Request $request)
     {
@@ -147,21 +156,13 @@ class SenangPayController extends Controller
 
                 $user = \Auth::user();
 
-                $hashVerified = false;
-
-                try {
-                    $senangPay = new Senangpay();
-                    $senangPay->payment_setting(optional($user)->id);
-                    $hashVerified = (bool) $senangPay->checkIfReturnHashCorrect($request);
-                } catch (\Throwable $e) {
-                    \Log::warning('SenangPay plan return refused: the return hash could not be verified.', [
-                        'plan_id' => $senangPaySession['plan_id'],
-                        'user_id' => optional($user)->id,
-                        'reason'  => $e->getMessage(),
-                    ]);
-
-                    $hashVerified = false;
-                }
+                /* `P04-PAY-03`: the same computation the storefront branch below now uses --
+                   extracted, not copied. Two verifiers that could disagree would leave nobody able
+                   to say which was right. */
+                $hashVerified = $this->returnHashVerified($request, optional($user)->id, [
+                    'plan_id' => $senangPaySession['plan_id'],
+                    'user_id' => optional($user)->id,
+                ]);
 
                 if (! $hashVerified) {
                     \Log::warning('SenangPay plan return refused: return hash mismatch.', [
@@ -238,6 +239,52 @@ class SenangPayController extends Controller
                 $slug=$senangPaySession['slug'];
 
                 /*
+                 * `P04-PAY-03` -- THE STOREFRONT RETURN IS NOW AUTHENTICATED. IT WAS NOT.
+                 * =====================================================================
+                 *
+                 * Until this line the only gate on this branch was `$request->status_id == 1`,
+                 * which the CALLER supplies. So anyone who could start a SenangPay checkout --
+                 * populating `senangPaySession` -- could abandon the payment and then POST this
+                 * callback with `status_id=1` and reach `store.payment.status`, which writes the
+                 * order. An unauthenticated payment return on a storefront order means anyone who
+                 * can POST can have an order written for a payment nobody made. The paragraph
+                 * above this method said this branch was "deliberately untouched by all of this",
+                 * and that sentence is now false in the half that matters: the guard applies here
+                 * too.
+                 *
+                 * THE SAME SCHEME, NOT A NEW ONE. `returnHashVerified()` is the plan branch's own
+                 * computation, extracted so the two cannot drift -- if a storefront verifier and a
+                 * plan verifier ever disagreed, one of them would be wrong and nothing would say
+                 * which.
+                 *
+                 * THE SETTINGS OWNER IS `null`, WHICH IS NOT AN OVERSIGHT: it is the argument the
+                 * SIGNER used. `PaymentService::processSenagePay()` calls
+                 * `setSendPaymentDetails($request, $name, $orderID, $price)` with NO `$user_id`,
+                 * so the storefront rail signs with `payment_setting(null)`. Both arms of that
+                 * method resolve the secret from `getSuperAdminAllSetting()['senang_pay_secret_key']`
+                 * -- the `\Auth::check()` arm and the empty-id arm read the same key from the same
+                 * function -- so the verifying secret is the signing secret whether or not the
+                 * returning browser happens to hold a `web` session. Passing the STORE's owner
+                 * instead would verify against a secret that never signed anything and refuse
+                 * every real payment.
+                 *
+                 * `abort(403)` IS THE PLAN BRANCH'S SHAPE, COPIED ON PURPOSE. Not a 401: the
+                 * shipped Flutter app force-logs-out on any 401, and the owner's standing decision
+                 * makes a new one a user-visible regression. The message is the same key.
+                 */
+                if (! $this->returnHashVerified($request, null, ['slug' => $slug])) {
+                    \Log::warning('SenangPay storefront return refused: return hash mismatch.', [
+                        'slug' => $slug,
+                        'ip' => $request->ip(),
+                        'reason' => 'P04-PAY-03. `status_id` is the caller\'s word. The return hash '
+                            . 'is keyed on the merchant secret, so a caller who does not hold it '
+                            . 'cannot forge a passing return.',
+                    ]);
+
+                    abort(403, __('The payment confirmation could not be verified.'));
+                }
+
+                /*
                  * `P04-PAY-01`. SENANGPAY'S OWN `transaction_id`, CARRIED TO THE REQUEST THAT
                  * WRITES THE ORDER.
                  *
@@ -271,6 +318,52 @@ class SenangPayController extends Controller
             }
         } else {
             return redirect()->back()->with('error', 'Transaction has been failed.');
+        }
+    }
+
+    /**
+     * `P04-PAY-03` -- SENANGPAY'S RETURN HASH, FOR BOTH BRANCHES, FROM ONE PLACE.
+     *
+     * ONE COMPUTATION, TWO CALLERS. The plan branch has verified since the guard landed; the
+     * storefront branch did not verify at all. Extracting rather than writing a second verifier is
+     * the whole point: two of them could disagree, and then one would be wrong with nothing to say
+     * which. `App\Models\Senangpay::checkIfReturnHashCorrect()` recomputes an md5 over
+     * `status_id`, `order_id`, `transaction_id` and `message` keyed on the MERCHANT SECRET, so a
+     * caller who does not hold that secret cannot forge a passing return.
+     *
+     * `$settingOwnerId` IS WHOEVER SIGNED. The plan rail signs with the activating merchant's id;
+     * the storefront rail signs with `payment_setting(null)` -- see the call site. Getting this
+     * argument wrong does not weaken the check, it refuses every legitimate payment, which is why
+     * each caller passes the id its own SIGNER used rather than the id that looks right.
+     *
+     * ANY ERROR IS A REFUSAL. `payment_setting()` throws on an undefined settings key when the
+     * secret is not configured, and an unverifiable return must not complete a payment. Logged with
+     * its reason, because a refusal nobody can see is indistinguishable from a return that never
+     * arrived.
+     *
+     * THE FORMULA ITSELF IS STILL UNCONFIRMED AGAINST THE PROVIDER, and that caveat belongs here
+     * rather than in one branch's comment: `generateReturnHash()` appends a literal `&hash=[HASH]`
+     * to the signed string, which no code path in this repository has ever exercised against a real
+     * SenangPay payment. The provider is disabled by default for exactly that reason. What ships is
+     * a tested mechanism with an unconfirmed constant -- and it is now the same mechanism and the
+     * same constant on both rails, which is strictly better than one rail enforcing it and the
+     * other accepting the caller's word.
+     *
+     * @param  array<string, mixed>  $context  what to name in the log if verifying fails
+     */
+    private function returnHashVerified(Request $request, $settingOwnerId, array $context): bool
+    {
+        try {
+            $senangPay = new Senangpay();
+            $senangPay->payment_setting($settingOwnerId);
+
+            return (bool) $senangPay->checkIfReturnHashCorrect($request);
+        } catch (\Throwable $e) {
+            \Log::warning('SenangPay return refused: the return hash could not be verified.', $context + [
+                'reason' => $e->getMessage(),
+            ]);
+
+            return false;
         }
     }
 }

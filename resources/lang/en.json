@@ -6741,5 +6741,8 @@
     "Returns and exchanges": "Returns and exchanges",
     "Rewards": "Rewards",
     "Pagination": "Pagination",
-    "Something went wrong, please try again.": "Something went wrong, please try again."
+    "Something went wrong, please try again.": "Something went wrong, please try again.",
+    "This payment return does not name a store.": "This payment return does not name a store.",
+    "This payment return does not belong to this checkout.": "This payment return does not belong to this checkout.",
+    "This store has not finished setting up card payments.": "This store has not finished setting up card payments."
 }

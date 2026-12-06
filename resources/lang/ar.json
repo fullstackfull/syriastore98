@@ -6706,5 +6706,8 @@
     "Returns and exchanges": "المرتجعات والاستبدالات",
     "Rewards": "المكافآت",
     "Pagination": "ترقيم الصفحات",
-    "Something went wrong, please try again.": "حدث خطأ ما، يرجى المحاولة مرة أخرى."
+    "Something went wrong, please try again.": "حدث خطأ ما، يرجى المحاولة مرة أخرى.",
+    "This payment return does not name a store.": "إشعار الدفع هذا لا يحدد أي متجر.",
+    "This payment return does not belong to this checkout.": "إشعار الدفع هذا لا يتبع عملية الشراء هذه.",
+    "This store has not finished setting up card payments.": "لم يستكمل هذا المتجر إعداد الدفع بالبطاقة."
 }
