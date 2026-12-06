@@ -325,16 +325,28 @@ final class ReportFigureNoteIsTheOnlySourceTest extends TestCase
      * The two compositions are what the exports and the screens actually send, so their SHAPE is
      * pinned here too: definition first, then one space, then the caveat. A change of order or a
      * missing separator would run two sentences together in a CSV cell.
+     *
+     * `P05-05` [2026-12-06]: THE SHARED BASIS SENTENCE SITS BETWEEN THEM, and the ORDER is the
+     * claim this case makes rather than a detail of it. `ReportFigureNote::cancellationsIncluded()`
+     * is appended by `ReportFigureNote::figure()` to every money figure on these report surfaces,
+     * so each hint now reads "<what this figure is> <what it does with a cancelled order> <how
+     * precisely it is held>". That is definition, then basis, then caveat -- a reader meets what
+     * the number means before what qualifies it, which is the ordering the sentence above already
+     * asserts for the pair and the reason this case exists.
      */
     public function test_the_compositions_are_definition_then_caveat(): void
     {
         $this->assertSame(
-            ReportFigureNote::orderValue() . ' ' . MetricCaveat::message(MetricCaveat::FLOAT_PRECISION),
+            ReportFigureNote::orderValue()
+                . ' ' . ReportFigureNote::cancellationsIncluded()
+                . ' ' . MetricCaveat::message(MetricCaveat::FLOAT_PRECISION),
             ReportFigureNote::orderValueHint()
         );
 
         $this->assertSame(
-            ReportFigureNote::grossOrderValue() . ' ' . MetricCaveat::message(MetricCaveat::FLOAT_PRECISION),
+            ReportFigureNote::grossOrderValue()
+                . ' ' . ReportFigureNote::cancellationsIncluded()
+                . ' ' . MetricCaveat::message(MetricCaveat::FLOAT_PRECISION),
             ReportFigureNote::grossOrderValueHint()
         );
 

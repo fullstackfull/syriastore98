@@ -155,12 +155,24 @@ final class HistoricalOrderImportSalesExclusionTest extends SecurityTestCase
         'app/Http/Controllers/HomeController.php::best_selling_brand_chart()' => [
             'sites' => 2, 'feeds' => 'THE MERCHANT DASHBOARD gross-sale series, and its total',
         ],
-        'app/Http/Controllers/ReportController.php::order_reports_chart()' => [
-            'sites' => 2, 'feeds' => 'report "Gross Sale" series per date, and its total',
-        ],
-        'app/Http/Controllers/ReportController.php::order_reports_chart_data()' => [
-            'sites' => 2, 'feeds' => 'report "Gross Sale" series per date, and its total',
-        ],
+        /* REMOVED 2026-12-06 [`P05-05`, lane L]: the two `ReportController` chart handlers held
+           two sites each -- `$GrossSaleTotal[] = Order::newSales()->whereDate(...)->get()->sum('final_price')`
+           and the matching `$TotalgrossSale +=` -- both in their `seven-day` branch, and BOTH
+           STATEMENTS NO LONGER EXIST. That branch re-queried the same date's orders eight times
+           per iteration for money it had already hydrated into `$ordersForDate`; the money is now
+           accumulated in that existing loop, because the per-order currency decision `P05-05`
+           introduces cannot be made by a `->sum('final_price')` over a fresh query.
+
+           THE EXCLUSION IS NOT WEAKENED BY THE REMOVAL AND THAT IS WHY THE ENTRIES GO RATHER THAN
+           MOVE. `$ordersForDate` is itself `Order::newSales()`, so every figure accumulated from it
+           carries the same predicate the deleted statements carried -- and it is the collection
+           this census's own behavioural cases already drive. What changed is that the money no
+           longer names `final_price` on a QUERY line in these two methods, so axis 1 cannot see
+           it, which is exactly the blindness the `Customer::Ordercount()` note below records in the
+           other direction: A FIGURE COMPUTED IN PHP IS INVISIBLE TO A CENSUS OVER QUERY SPELLINGS.
+           The instrument that holds these two handlers now is
+           `tests/Feature/Reports/OrderReportChartsCurrencyTest` and the `DATA-007` cases in
+           `OrderReportChartsCoverOneOrderSetTest`, which DRIVE them. */
         'app/Models/ActivityLog.php::totalspend()' => [
             'sites' => 1, 'feeds' => 'SUM(final_price) and COUNT(*) per activity window',
         ],

@@ -189,3 +189,61 @@ So re-pointing those 32 sites cannot be done test-first in this suite, and per C
 evidence for a suite-unreachable handler belongs in `tests/Support/Security/bin/`, never in a test.
 That is the next executable step for `P05-02` clause (1), and it is a different shape of work from
 the three surfaces recorded above.
+
+### 6.1 The paragraph above went stale, and it is quoted rather than deleted because five rows were sequencing against it
+
+**Re-measured 2026-12-06 at the integrated head, comments stripped by PHP's own tokenizer:
+`order_reports_chart()` and `order_reports_chart_data()` hold ZERO MySQL-only constructs, and so
+does every other handler in the file.** They were rewritten on 2026-12-01 — the month is read by
+`ReportController::monthOf()` and the `DATE()` alias by reading the source column — with the 18
+(handler, arm) figures proved identical on MariaDB before and after, and then identical between
+MariaDB and SQLite (`verify-report-chart-dialect-equivalence-on-mysql.php`). The sentence *"those
+two hold 5 and 12 … so under SQLite they answer HTTP 500 and the suite cannot reach them"* was true
+when it was written and false when it was relied on, which is the whole hazard CLAUDE.md §3 records
+for a figure nothing asserts: **a premise about reachability decays silently, and a document is
+where it decays.**
+
+**So re-pointing them CAN be done test-first, and it was.** `P05-05` drove both handlers from the
+suite and the driving found two live defects, neither of which any census over source could have
+reported:
+
+1. **Four money figures added two currencies together and printed the total behind one symbol.**
+   `ReportController` held **zero** occurrences of `currency_code`, `CurrencySymbol` or `MoneyText`
+   across its whole file, while `reports/_sales_stats.blade.php` glued
+   `Utility::GetValueByName('CURRENCY')` — the store's single configured SYMBOL — onto four figures
+   accumulated over every order in the window whatever currency it was taken in. A store that had
+   taken 100 USD and 5,000 EUR was shown `$5100`. Fixed by `App\Support\Reports\ReportCurrencyNarrowing`,
+   which carries the rule `P5-R7-C`, `ANA-TOP` and `P5-R7-A` each settled on the same arithmetic, so
+   **no new inclusion rule is decided here either** — §6's first sentence still holds.
+   The subtle half was not "exclude the foreign order": it is that **a count is not denominated**,
+   so `Orders`, `Items ordered` and both per-bucket count series still count every order and only
+   the money narrows. Pinned in both directions by
+   `tests/Feature/Reports/OrderReportChartsCurrencyTest` (9 tests, 169 assertions, 8 of 8 mutants
+   caught), which holds the money and the counts apart in separate cases because one combined
+   assertion would be satisfied by a fix that narrowed both.
+2. **The money included orders cancelled after they were placed and only the COUNT tile said so.**
+   `delivered_status` occurs **three** times in the whole controller, all three inside
+   `showOrderStatusReport()`, so no money figure on any of these report surfaces carries the
+   `F257`/`J48` exclusion. `ReportFigureNote::ordersPlaced()` had declared that basis for the
+   `Orders` tile since `ANA-007`(h) and the four money tiles beside it had not — the same defect
+   that row fixed for the count. **The sum is deliberately unchanged** and the basis is stated
+   instead, by one sentence from `ReportFigureNote::cancellationsIncluded()` that reaches the two
+   screens and the two files they download from one source; narrowing it would make the money
+   disagree with the count on the same card, which is the `GAP-223`(a) shape introduced on purpose.
+   `tests/Feature/Reports/ReportMoneyDisclosesCancellationsTest` asserts both halves.
+
+**The count of accumulations went UP, 32 → 40, and that is the fix rather than a regression.** The
+`seven-day` branch of each handler computed its four money figures with eight
+`Order::newSales()->whereDate(...)->get()->sum(...)` queries per date — **56 per request** over rows
+the branch had already hydrated into `$ordersForDate` two statements above under identical
+predicates — and a `->sum('final_price')` cannot ask which currency each order was taken in. Each
+branch now accumulates in the loop it already had: **+8 of the shape `P05-02` clause (1) counts,
+−18 queries**, and `AnalyticsEloquentTenancyCensusTest`'s `principal` total moved 183 → 165 by those
+eighteen deletions with no surviving read becoming invisible. So clause (1) is further from
+satisfied *by that instrument* and the figures are closer to correct; moving the 40 into the metric
+layer remains open and is now a pure refactor with the definitions already settled.
+
+**The general lesson, which is why this subsection exists rather than an edit above:** a document
+that records *why something cannot be done* must be re-measured before it is believed, exactly like
+one that records a figure. Five Phase 05 rows were sequencing against the stale sentence, and the
+cheapest check — running the handler — was available the whole time.

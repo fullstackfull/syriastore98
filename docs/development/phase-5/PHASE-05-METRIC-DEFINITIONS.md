@@ -1972,3 +1972,105 @@ divisor, and a withheld total rendering as unavailable with its caveat **visible
 `CategoryBrandReportCurrencyTest` covers the sibling report surfaces, which read
 `App\Support\Reports\DimensionPeriodRevenue` and window on `order_date`; they are a different
 surface and not this section.
+
+## 29. The sales report's six figures — order value, net order value, shipping, coupon value, orders and items
+
+**Computed by.** `App\Http\Controllers\ReportController::order_reports_chart()` — i.e.
+`ReportController::order_reports_chart()` — and its twin `ReportController::order_reports_chart_data()` — a presenter figure, declared as such in
+`MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS`. One section for both handlers:
+they differ in which chart bodies they render and in nothing that this section states — same five
+period arms, same store predicate, same `Order::newSales()` population, same currency rule, same
+cancellation basis, same caveat sentences. Both render `resources/views/reports/_sales_stats.blade.php`,
+which is why there is one card to define and not two.
+
+> **Written from the shipped code on 2026-12-06 (`P05-05`), and it decides nothing the owner has
+> not already settled.** These six figures have been on `reports/order_report` and
+> `reports/bar_chart_order_report` since before Phase 05 and had **zero** mentions in this
+> document. They could not be driven from the suite until 2026-12-01 — the handlers held 43
+> MySQL-only projections and answered HTTP 500 under SQLite — so what they actually computed had
+> never been read back from a running request. `PHASE-05-P5-3-SURFACE-DELTA-RECORD.md` §6.1 records
+> that premise going stale, and what the driving then found.
+
+**Definition.** For one store and one window, over the orders `Order::newSales()` admits:
+
+| Figure | What it is |
+|---|---|
+| `Order value, including shipping and tax` | the sum of `orders.final_price` — what customers were asked to pay, after coupons |
+| `Order value` | the same sum less `orders.delivery_price` and `orders.tax_price` |
+| `Shipping charged` | the sum of `orders.delivery_price` |
+| `Coupon value applied` | the sum of `orders.coupon_price`, already deducted from order value |
+| `Orders` | how many orders — **a count, in no currency** |
+| `Items ordered` | the units named by `orders.product_json`, `qty` or `quantity` — **a count** |
+
+`Payments received` also sits on this card and is **not** this section's: it reads the entitlement
+ledger through `FinanceLedgerFigures`, dated by the day the money arrived, and deliberately
+disagrees with the two order-value figures above. §2 defines it.
+
+**Window.** `orders.order_date`, by the arm the merchant chose — `last-month` and `this-month` are
+whole calendar months from `CalendarPeriod`, `seven-day` is the seven calendar days ending today,
+`year` is the current calendar year, and a custom `Date` is the range as given. The month is read in
+PHP by `ReportController::monthOf()`, not by a SQL `MONTH()`, which is what makes all five arms
+engine-portable and drivable at all.
+
+**Inclusion.** Four predicates, and all four are decisions already on the record:
+
+| Population | In the figure? | Why |
+|---|---|---|
+| unpaid orders | **yes** | `J48`'s explicit second half: valid orders count regardless of payment status. `payment_status` occurs **zero** times in the whole controller |
+| orders cancelled after they were placed | **yes, and the card says so** | see *Cancellation* below |
+| a reissue (`orders.replaced_order_id`) | no | `DATA-007` — the pair is one sale twice |
+| an imported history (`orders.order_source`) | no | `DATA-007` — not a sale this store received |
+
+**Currency — the store's own, the rest named and never added.** Each money figure is accumulated
+only from orders whose `CurrencySymbol::code(orders.currency_code)` is the store's configured code,
+read with an explicit tenant predicate by `OrderCurrencyStamp::configuredCodeFor()`. An order that
+recorded **no** currency — the column is nullable and `P5-R14` measured two storefront-API writers
+putting a *symbol* there, which `D-N34` leaves untouched — is folded in and its amount disclosed.
+Money in any other currency is **listed with its code and never added**: there is no approved
+conversion basis in this product. `App\Support\Reports\ReportCurrencyNarrowing` carries the rule and
+builds the sentences from `DimensionPeriodRevenue`'s own four translation keys, so these screens say
+what Top Category, Top Brand and the three by-dimension reports say, in the same words.
+
+**The two COUNTS are not narrowed, and that is the part most easily got wrong.** A count of orders
+or of units ordered is denominated in nothing, so `Orders`, `Items ordered` and both per-bucket
+count series hold **every** order in the window whatever currency it was taken in. Narrowing them
+would under-report how much the store sold — a worse defect than the one the currency rule fixes,
+and one no money assertion can detect.
+
+**The averages divide by the orders the total is denominated in.** `AverageGrossSales` and
+`AverageNetSales` are order-value per order: in the four collection arms the average is taken over
+the per-order amounts held in the bucket's own array, which contains only the accepted orders, so
+numerator and denominator move together; in `seven-day` it is explicit
+(`$denominatedOrdersForDate`). A USD total over a count that includes EUR orders is a per-order
+figure for neither currency.
+
+**Cancellation — the basis is disclosed, the sum is not narrowed.** `delivered_status` occurs
+**three** times in the whole controller, all three inside `::showOrderStatusReport()`, so no money
+figure here carries the `F257`/`J48` exclusion: a cancelled order's `final_price` is in all four.
+`ReportFigureNote::ordersPlaced()` had declared that basis for the `Orders` tile since `ANA-007`(h)
+and the four money tiles beside it had not — the same defect that row fixed for the count, one tile
+to the left. The decision is to state it, by one sentence from
+`ReportFigureNote::cancellationsIncluded()`, on three grounds in the tie-break order: narrowing the
+money would make it disagree with the count beside it on a card a merchant reconciles, which is the
+`GAP-223`(a) shape introduced on purpose; this report's declared basis is what was **ordered** in
+the window, and the merchant dashboard's `GrossMerchandiseValue(includeCancelled: false)` is a
+different figure allowed to disagree as long as both say which they are; and a cancelled order was
+really placed, once, so it is not the double-counting `DATA-007` removes.
+
+**Caveats.** Every money figure carries `MetricCaveat::FLOAT_PRECISION` — the accumulation is
+repeated float addition over `float` columns — plus its own definition and the cancellation
+sentence, all from `ReportFigureNote`, which is §11's single source. The downloaded files carry the
+same sentences from the same methods: the shared ones (`MONEY_FLOAT_PRECISION`, the cancellation
+basis) once for the row rather than per column, because one claim about six columns repeated six
+times reads as six claims.
+
+**Verification tests.** `OrderReportChartsCurrencyTest` (9 cases — the four money series, the four
+rendered tile values, the counts in the JSON and on screen, all five period arms of both handlers,
+the seven-day average's denominator, the disclosure, the single-currency store's silence about
+currencies it has never traded in, and an order with no currency recorded; 8 of 8 mutants caught).
+`ReportMoneyDisclosesCancellationsTest` for the cancellation basis in both directions — the sentence
+present in both languages and in both exports, **and the cancelled order still in the figure**,
+because a reader of the first alone cannot tell a disclosure from a fix.
+`ChartReportsSuiteReachabilityTest` for engine portability,
+`OrderReportChartsCoverOneOrderSetTest` for `DATA-007`, `SevenDaySeriesLengthTest` for the axis
+lengths, and `SalesExportCarriesEverySentenceOnItsScreenTest` for the screen-to-file invariant.

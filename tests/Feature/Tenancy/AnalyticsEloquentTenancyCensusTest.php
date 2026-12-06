@@ -70,7 +70,20 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            `Order::query` 24 -> 9 (the fifteen un-narrowed sites), `Order::newSales` 31 -> 38
            (+8 conversions, -1 deletion), ReportController total 128 -> 120 -- so the whole movement
            is the eight deletions and NO SURVIVING READ BECAME INVISIBLE. */
-        'principal' => 183,
+        /* 183 -> 165 [2026-12-06, `P05-05`, lane L]: EIGHTEEN call sites DELETED -- nine in each
+           chart handler's `seven-day` branch -- and not one read re-keyed or newly unvouched. That
+           branch built each of seven dates' four money figures with its own
+           `Order::newSales()->whereDate(...)->get()->sum(...)`, eight such statements plus a ninth
+           `->count()` for the date's order count, all re-selecting rows the branch had ALREADY
+           hydrated into `$ordersForDate` two statements above under the identical predicates: 56
+           queries per request for data in memory. The money is now accumulated in that existing
+           loop, which is what lets the currency decision be made per ORDER -- a `->sum('final_price')`
+           over a fresh query cannot make it. Every deleted statement carried
+           `where('store_id', reportStoreId())`, which is why all eighteen were `principal`; the
+           surviving read is `$ordersForDate` itself, which carries the same predicate and is
+           already counted. So the movement is eighteen deletions and NO SURVIVING READ BECAME
+           INVISIBLE -- the same shape as the `189 -> 183` movement above, one step further. */
+        'principal' => 165,
         'ownership_checked' => 50,
         'route_store' => 10,
         /* 14 -> 15 [2026-11-29]: `P05-11` / §17 added `LoyaltyPointActivity::logged()`, one
@@ -116,7 +129,11 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
         'none' => 77,
     ];
 
-    private const TOTAL_SITES = 354;   // 353 -> 354 [2026-12-06, `ANA-003`(b)]: the one new
+    /* 354 -> 336 [2026-12-06, `P05-05`, lane L]: the eighteen deleted `seven-day` sites above.
+       `TOTAL_SITES` and `principal` move by the SAME eighteen, so the reconciliation below closes
+       unchanged -- 354 - 183 and 336 - 165 are both 171 -- and `vouched` + `declared` do not move,
+       which is the honest reading: nothing was reclassified, eighteen reads stopped existing. */
+    private const TOTAL_SITES = 336;   // 353 -> 354 [2026-12-06, `ANA-003`(b)]: the one new
                                        // `none` site above, `CustomReportRun`'s
                                        // `Order::onlyNewSales($query)`.
                                        // 352 -> 353 [2026-12-05, `INV-008`]: shipmentGate()'s

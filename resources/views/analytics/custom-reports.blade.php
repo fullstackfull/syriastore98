@@ -29,7 +29,11 @@
 
 @section('breadcrumb')
     <li class="ss-breadcrumb__item">
-        <a href="{{ route('analytics.index') }}">{{ __('Analytics') }}</a>
+        {{-- `ss-breadcrumb__link` IS NOT DECORATION: `BreadcrumbContractTest` requires it on every
+             breadcrumb anchor because without it the link keeps the host WorkDo theme's brand
+             colour instead of the design-system token that is redefined per theme and per mode.
+             This screen shipped without it and that ratchet is what found it. --}}
+        <a class="ss-breadcrumb__link" href="{{ route('analytics.index') }}">{{ __('Analytics') }}</a>
     </li>
     <li aria-current="page" class="ss-breadcrumb__item">
         {{ __('Custom Reports') }}
@@ -178,12 +182,26 @@
                                  merchant-typed text that may contain a slash or Arabic letters, and
                                  a path segment is where each of those is a separate encoding
                                  problem. --}}
-                            <form method="POST" action="{{ route('analytics.reports.destroy') }}"
-                                  onsubmit="return confirm('{{ __('Delete this report for everyone in the store?') }}')">
+                            {{-- `.show_confirm`, NOT A RAW `confirm()`. This form shipped with
+                                 `onsubmit="return confirm(...)"`, which `ConfirmationDialogContractTest`
+                                 counts and refuses: the browser's own dialog is not translated by
+                                 anything here -- its Cancel/OK buttons are the BROWSER's locale,
+                                 not the merchant's -- while `custom.js`'s shared handler reads
+                                 `data-confirm`, `data-text`, `data-text-yes` and `data-text-no`, so
+                                 every word of the question is a `__()` key. All four are passed,
+                                 because that handler substitutes HARDCODED ENGLISH for any one it
+                                 does not find. It calls `e.preventDefault()` first and submits the
+                                 closest form itself on Yes, so the destruction still happens only
+                                 after an answer. --}}
+                            <form method="POST" action="{{ route('analytics.reports.destroy') }}">
                                 @csrf
                                 @method('DELETE')
                                 <input type="hidden" name="name" value="{{ $definition->name() }}">
-                                <button type="submit" class="ss-btn ss-btn--ghost ss-btn--sm">
+                                <button type="submit" class="ss-btn ss-btn--ghost ss-btn--sm show_confirm"
+                                        data-confirm="{{ __('Delete this report for everyone in the store?') }}"
+                                        data-text="{{ __('The saved definition is removed for every employee of this store. Any scheduled send of it will stop.') }}"
+                                        data-text-yes="{{ __('Delete') }}"
+                                        data-text-no="{{ __('Cancel') }}">
                                     {{ __('Delete') }}
                                 </button>
                             </form>
@@ -244,24 +262,32 @@
                 {{ __('Saving a report under a name you already use replaces it.') }}
             </p>
 
+            {{-- THE THREE REQUIRED CONTROLS ON THIS SCREEN CARRY `ss-label__required` AND
+                 `aria-required`, and they shipped without either: `RequiredFieldMarkerTest` is what
+                 found it, which that file records as the fifth time it has. The marker is
+                 `aria-hidden`, so it DRAWS the constraint and does not announce it -- hence both.
+                 All three are genuinely refused by the handler when absent
+                 (`MerchantAnalyticsController::storeCustomReport()` and `::storeSchedule()`), so
+                 none is a marker added to satisfy a census. `How often` is deliberately NOT marked:
+                 its first option is the cadence the handler applies anyway. --}}
             <form method="POST" action="{{ route('analytics.reports.store') }}" class="row g-3">
                 @csrf
 
                 <div class="col-md-6">
-                    <label class="ss-field__label" for="report_name">{{ __('Name') }}</label>
+                    <label class="ss-field__label" for="report_name">{{ __('Name') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
                     <input class="form-control" type="text" id="report_name" name="name"
                            maxlength="{{ \App\Support\Reports\CustomReportDefinition::MAX_NAME }}"
                            value="{{ $selected !== null ? $selected->name() : '' }}"
-                           aria-describedby="report_name_hint" required>
+                           aria-describedby="report_name_hint" required aria-required="true">
                     <p class="ss-field__hint" id="report_name_hint">
                         {{ __('What you will look for in the list, for example "Sales by week".') }}
                     </p>
                 </div>
 
                 <div class="col-md-6">
-                    <label class="ss-field__label" for="report_dimension">{{ __('Each row is') }}</label>
+                    <label class="ss-field__label" for="report_dimension">{{ __('Each row is') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
                     <select class="form-control" id="report_dimension" name="dimension"
-                            aria-describedby="report_dimension_hint" required>
+                            aria-describedby="report_dimension_hint" required aria-required="true">
                         @foreach ($dimensions as $value => $words)
                             <option value="{{ $value }}"
                                 @selected($selected !== null && $selected->dimension() === $value)>{{ $words }}</option>
@@ -562,9 +588,9 @@
                         <input type="hidden" name="ss_to" value="{{ $periodTo }}">
 
                         <div class="col-sm-5">
-                            <label class="ss-field__label" for="schedule_name">{{ __('E-mail me this report') }}</label>
+                            <label class="ss-field__label" for="schedule_name">{{ __('E-mail me this report') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
                             <input class="form-control" type="text" id="schedule_name" name="name" maxlength="60"
-                                   value="{{ $selected->name() }}" required>
+                                   value="{{ $selected->name() }}" required aria-required="true">
                         </div>
 
                         <div class="col-sm-4">

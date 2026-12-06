@@ -81,7 +81,51 @@ final class ReportFigureNote
      */
     public static function figure(?string $value, string $period, string ...$meaning): CaveatedFigure
     {
+        /*
+         * `P05-05`. THE CANCELLATION BASIS IS APPENDED TO EVERY MONEY FIGURE ON THESE SCREENS, and
+         * it is appended HERE rather than written into the four definitions for the reason this
+         * class exists: one sentence, read by the screen and by the file the screen downloads.
+         *
+         * MEASURED 2026-12-06, comments stripped by PHP's own tokenizer: `delivered_status` occurs
+         * THREE times in the whole of `ReportController`, all three inside
+         * `showOrderStatusReport()`. So no money figure on any of these report surfaces carries the
+         * `F257`/`J48` cancellation exclusion -- a cancelled order's `final_price` is in all of
+         * them -- and only the `Orders` COUNT tile said so, through `ordersPlaced()`. That is the
+         * same defect `ANA-007`(h) fixed for the count itself: the same basis declared on one tile
+         * of a card and not on the one beside it.
+         *
+         * THE SUM IS NOT NARROWED, DELIBERATELY. `ordersPlaced()` already declares this report's
+         * basis as what was ORDERED in the window; narrowing the money would make it disagree with
+         * the count next to it on a card a merchant reconciles, which is the `GAP-223`(a) shape
+         * introduced on purpose. The dashboard's `GrossMerchandiseValue(includeCancelled: false)`
+         * is a different figure with its own stated basis, and these screens' own convention is to
+         * state the basis rather than force one -- `Payments received` sits on the same card and
+         * deliberately disagrees with its neighbours. `ReportMoneyDisclosesCancellationsTest`
+         * asserts BOTH halves, so a later change that narrows the sum fails rather than passing.
+         *
+         * IT REACHES EVERY CALLER AND IS TRUE OF EVERY CALLER, checked rather than assumed: the
+         * five composites below are read by `_sales_stats` (the two order-report charts), the
+         * product, category and brand chart bodies, the three `sale_by_*` tables and two exports --
+         * and `DimensionPeriodRevenue`, which those bodies compute through, carries no cancellation
+         * predicate either. `TopSellersByRevenue` does NOT read these composites (it builds
+         * `rowCaveat()` from its own four sentences) and must not: `J81` gave it the exclusion, so
+         * this sentence would be false there.
+         */
+        $meaning[] = self::cancellationsIncluded();
+
         return CaveatedFigure::of($value, $period, self::moneyCaveats(), $meaning);
+    }
+
+    /**
+     * WHAT THESE REPORTS DO WITH AN ORDER THAT WAS CANCELLED AFTER IT WAS PLACED.
+     *
+     * One sentence, one source. `ordersPlaced()` says the same thing about the count in its own
+     * words and is NOT changed to read this one: that literal is an existing translated key, and
+     * rewording it would move it in `en.json` and `ar.json` for no gain.
+     */
+    public static function cancellationsIncluded(): string
+    {
+        return __('Orders cancelled after they were placed are still counted here.');
     }
 
     /** The "Order value" figure, whole: value, period and the words derived from the caveat list. */
@@ -375,6 +419,11 @@ final class ReportFigureNote
             __('Items ordered') . ': ' . self::itemsOrdered(),
             __('Shipping charged') . ': ' . self::shippingCharged(),
             __('Coupon value applied') . ': ' . self::couponValueApplied(),
+            /* `P05-05`. The basis every money column in these two files shares, stated once for the
+               row rather than prefixed onto each of the six -- see `figure()` for why the sum is
+               not narrowed. Unlabelled on purpose: it is true of all six, so a label would invite
+               the reader to think it is true of one. */
+            self::cancellationsIncluded(),
         ];
     }
 

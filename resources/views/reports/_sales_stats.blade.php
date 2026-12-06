@@ -9,17 +9,34 @@
     COUNT printed with the currency symbol glued on, so "$7" meant seven orders.
 
     One copy, so the next fix lands on both.
+
+    `P05-05`. THE FOUR MONEY TILES CARRY THE CURRENCY DISCLOSURE AND THE TWO COUNTS DO NOT.
+
+    `$currency` below is the store's single configured SYMBOL, and the figures behind it were
+    accumulated over every order in the window whatever currency it was taken in -- so a store that
+    had taken 100 USD and 5,000 EUR read `$5100`, which is not an amount of anything.
+    `ReportCurrencyNarrowing` now narrows the four money figures to the store's own currency, and
+    `$moneyNote` is that decision in words: which currency the figures are in, what was left out,
+    and what was folded in. It is appended to each money tile's OWN hint so the sentence stands
+    beside the figure it qualifies; a count has no denomination and gets nothing.
+
+    `?? ''` BECAUSE THIS PARTIAL HAS FOUR INCLUDERS AND ONE OF THEM MAY NOT PASS IT. The two chart
+    handlers do; a future includer that does not gets the tiles exactly as they read before this
+    slice rather than a 500. `SalesStatsPassesItsCollectionFigureTest` is the guard that stops an
+    includer silently dropping a figure, and it covers this the same way.
 --}}
+@php($moneyNote = trim((string) ($moneyNote ?? '')))
+@php($withCurrencyNote = fn (string $hint) => trim($hint.' '.$moneyNote))
     <x-ss.stats :label="__('Sales summary')">
         <x-ss.stat :label="__('Order value, including shipping and tax')"
                :value="$currency . (!empty($TotalgrossSale) ? $TotalgrossSale : '0.00')"
                :period="$periodLabel"
-               :hint="\App\Support\Reports\ReportFigureNote::grossOrderValueHint()" />
+               :hint="$withCurrencyNote(\App\Support\Reports\ReportFigureNote::grossOrderValueHint())" />
 
         <x-ss.stat :label="__('Order value')"
                :value="$currency . (!empty($TotalNetSale) ? $TotalNetSale : '0.00')"
                :period="$periodLabel"
-               :hint="\App\Support\Reports\ReportFigureNote::orderValueHint()" />
+               :hint="$withCurrencyNote(\App\Support\Reports\ReportFigureNote::orderValueHint())" />
 
         {{-- COUNTS, so no currency symbol. --}}
         {{-- ANA-007(h). THE ONE TILE ON THIS CARD WITH NO DEFINITION, while the identically
@@ -49,7 +66,7 @@
         <x-ss.stat :label="__('Shipping charged')"
                :value="$currency . (!empty($TotalShippingCharge) ? $TotalShippingCharge : '0.00')"
                :period="$periodLabel"
-               :hint="\App\Support\Reports\ReportFigureNote::shippingChargedHint()" />
+               :hint="$withCurrencyNote(\App\Support\Reports\ReportFigureNote::shippingChargedHint())" />
 
         {{-- ANA-005 / D2's fourth figure to reach a screen. It is the ONLY tile on this card that is
              not accumulated in the handler's own loop over `orders`: it reads the entitlement ledger
@@ -77,5 +94,5 @@
                {{-- GAP-217. This tile already said WHAT it is -- the only money tile here that
                     did -- and still said nothing about its precision. The definition is unchanged;
                     the caveat is appended, from the same source as its neighbours. --}}
-               :hint="\App\Support\Reports\ReportFigureNote::couponValueAppliedHint()" />
+               :hint="$withCurrencyNote(\App\Support\Reports\ReportFigureNote::couponValueAppliedHint())" />
     </x-ss.stats>

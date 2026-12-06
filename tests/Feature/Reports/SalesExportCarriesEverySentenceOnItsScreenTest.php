@@ -193,11 +193,62 @@ final class SalesExportCarriesEverySentenceOnItsScreenTest extends SecurityTestC
      */
     private function withoutTheSingularPrecisionSentence(string $hint): string
     {
-        return trim(str_replace(
-            MetricCaveat::message(MetricCaveat::FLOAT_PRECISION),
+        /*
+         * `P05-05` [2026-12-06]: THE SHARED CANCELLATION SENTENCE IS SUBTRACTED FOR EXACTLY THE
+         * REASON THE PRECISION ONE IS, and the two are now the same shape of claim.
+         *
+         * `ReportFigureNote::cancellationsIncluded()` is appended to EVERY money figure by
+         * `ReportFigureNote::figure()`, so each tile's hint on the screen ends
+         * "<definition> <cancellations> <precision>". The FILE states it ONCE for the row -- it is
+         * one claim about all six money columns, and repeating it six times inside one disclosure
+         * cell would read as six different claims. That is the identical argument the paragraph
+         * above makes for `MONEY_FLOAT_PRECISION` standing in for six singular sentences.
+         *
+         * SUBTRACTED HERE AND REQUIRED SEPARATELY BELOW, so the file cannot drop it: this helper
+         * only stops the comparison demanding a CONTIGUOUS screen string that the file
+         * deliberately writes apart, and
+         * `test_the_shared_cancellation_statement_is_still_there` holds the other half. By
+         * IDENTITY against the one source, not by a pattern, so a reworded sentence fails here
+         * rather than being absorbed.
+         */
+        return trim(preg_replace('/\s+/', ' ', str_replace(
+            [
+                MetricCaveat::message(MetricCaveat::FLOAT_PRECISION),
+                \App\Support\Reports\ReportFigureNote::cancellationsIncluded(),
+            ],
             '',
             $hint
-        ));
+        )));
+    }
+
+    /**
+     * THE OTHER HALF OF THE SUBTRACTION ABOVE: the shared cancellation statement really is in both
+     * files, so removing it from each screen hint cannot hide a dropped disclosure.
+     *
+     * It is the one sentence on these two screens that says what the six money columns DO with an
+     * order that was cancelled after it was placed -- measured as the gap `P05-05` closed: the
+     * `Orders` COUNT tile had declared that basis since `ANA-007`(h) and the four money tiles
+     * beside it had not.
+     */
+    public function test_the_shared_cancellation_statement_is_still_there(): void
+    {
+        [$merchant, $store] = $this->makeTenant();
+
+        $collection = $this->collectionTile();
+        $sentence = \App\Support\Reports\ReportFigureNote::cancellationsIncluded();
+
+        foreach (self::EXPORTS as $name => [$uri, $sessionKey]) {
+            $note = $this->disclosureInTheFile($uri, $sessionKey, $collection, $merchant->fresh(), $store->id);
+
+            $this->assertStringContainsString($sentence, $note,
+                'The '.$name.' export drops the cancellation basis every money column on its '
+                .'screen carries. Phase 05: an export that drops a caveat is a defect.');
+
+            $this->assertSame(1, substr_count($note, $sentence),
+                'The '.$name.' export states the cancellation basis '.substr_count($note, $sentence)
+                .' times. It is ONE claim about six columns -- repeated, it reads as six '
+                .'different claims, which is why the helper above subtracts it from each tile.');
+        }
     }
 
     /**

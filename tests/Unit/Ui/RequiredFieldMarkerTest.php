@@ -279,8 +279,35 @@ class RequiredFieldMarkerTest extends TestCase
            this file records that happening (see the notes above). They now carry the marker AND
            `aria-required="true"`, because the marker is `aria-hidden` and the constraint has to be
            announced as well as drawn. */
-        $this->assertSame(190, $withMarker + count($without), sprintf(
-            'The detector now finds %d required merchant fields; it measured 190 after '
+        /* 190 -> 193 ON 2026-12-06 [`ANA-003`(b), lane L]: the merchant's custom-report screen,
+           `resources/views/analytics/custom-reports.blade.php`. MEASURED per view through this
+           class's own `blocks()`, `isRequired()` and `hasLabel()`, for the reason the paragraphs
+           above record five times:
+
+             +3  the report NAME and `Each row is` on the "define a report" form, and the schedule
+                 NAME on the "e-mail me this report" form (3 counted blocks, 0 unmarked now).
+
+           ALL THREE SHIPPED UNMARKED AND THIS RATCHET IS WHAT CAUGHT THEM -- the sixth time this
+           file records that, and it is recorded rather than smoothed over because the slice that
+           built the screen had run `tests/Feature/Reports` and `tests/Feature/Analytics` and not
+           `tests/Unit/Ui`, which is exactly the gap a per-slice test selection leaves. They now
+           carry `ss-label__required` AND `aria-required="true"`, for this file's own stated reason.
+
+           Every one is genuinely refused when absent --
+           `MerchantAnalyticsController::storeCustomReport()` rejects a blank name by reason, and
+           refuses a dimension that is not a key of `CustomReportDefinition::dimensions()`, and
+           `MerchantAnalyticsController::storeSchedule()` rejects a blank schedule name -- so none is a marker added to satisfy
+           this census.
+
+           NOTHING ELSE ON THAT SCREEN IS REQUIRED, deliberately. `How often` is a `<select>` whose
+           first option is the cadence the handler applies anyway; the period controls belong to the
+           shared `x-ss.period-picker` and carry their own defaults; and the delete, pause, resume
+           and stop forms carry no control at all -- `@csrf`, `@method` and a hidden name -- which is
+           why six forms on one screen contribute three counted blocks. */
+        $this->assertSame(193, $withMarker + count($without), sprintf(
+            'The detector now finds %d required merchant fields; it measured 193 after '
+            . '`ANA-003`(b) added three (the report name, `Each row is` and the schedule name on '
+            . 'analytics/custom-reports.blade.php) on top of 190 after '
             . '`SUPPORT-001` added one (the assignee picker on the ticket reply screen, '
             . 'support/edit.blade.php -- the ticket\'s owner, beside its SLA deadline) on top of '
             . '`PRD-005` adding one (the complementary-product picker on '

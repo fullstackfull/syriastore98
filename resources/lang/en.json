@@ -6795,5 +6795,7 @@
     "Scheduled sends with no report": "Scheduled sends with no report",
     "These scheduled sends name a report that is no longer saved, so nothing is being sent. Save a report under the same name again, or stop the send.": "These scheduled sends name a report that is no longer saved, so nothing is being sent. Save a report under the same name again, or stop the send.",
     "Report: :name": "Report: :name",
-    "Cancelled orders, replacement orders and imported history are left out of this ranking. Unpaid orders are still counted.": "Cancelled orders, replacement orders and imported history are left out of this ranking. Unpaid orders are still counted."
+    "Cancelled orders, replacement orders and imported history are left out of this ranking. Unpaid orders are still counted.": "Cancelled orders, replacement orders and imported history are left out of this ranking. Unpaid orders are still counted.",
+    "The saved definition is removed for every employee of this store. Any scheduled send of it will stop.": "The saved definition is removed for every employee of this store. Any scheduled send of it will stop.",
+    "Orders cancelled after they were placed are still counted here.": "Orders cancelled after they were placed are still counted here."
 }

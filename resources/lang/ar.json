@@ -6760,5 +6760,7 @@
     "Scheduled sends with no report": "إرساليات مُجدوَلة بلا تقرير",
     "These scheduled sends name a report that is no longer saved, so nothing is being sent. Save a report under the same name again, or stop the send.": "هذه الإرساليات المُجدوَلة تُشير إلى تقرير لم يبقَ محفوظًا، فلا يُرسَل شيء. احفظ تقريرًا بالاسم نفسه مرة أخرى، أو أوقِف الإرسال.",
     "Report: :name": "التقرير: :name",
-    "Cancelled orders, replacement orders and imported history are left out of this ranking. Unpaid orders are still counted.": "الطلبات الملغاة وطلبات الاستبدال والسجل المستورد مستثناة من هذا الترتيب. أمّا الطلبات غير المدفوعة فتُحتسب."
+    "Cancelled orders, replacement orders and imported history are left out of this ranking. Unpaid orders are still counted.": "الطلبات الملغاة وطلبات الاستبدال والسجل المستورد مستثناة من هذا الترتيب. أمّا الطلبات غير المدفوعة فتُحتسب.",
+    "The saved definition is removed for every employee of this store. Any scheduled send of it will stop.": "يُحذف التعريف المحفوظ لكل العاملين في هذا المتجر، ويتوقف أي إرسال مُجدول له.",
+    "Orders cancelled after they were placed are still counted here.": "الطلبات التي أُلغيت بعد تقديمها لا تزال محسوبة هنا."
 }
