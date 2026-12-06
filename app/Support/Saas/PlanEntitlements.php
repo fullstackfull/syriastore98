@@ -105,6 +105,17 @@ use App\Support\Storage\StorageUsage;
  * is the staff seat and the merchant's own billing screen.
  *
  * It writes nothing. Every method is a read.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * `D-30` ADDED A SECOND QUESTION: NOT ONLY "HOW MANY", BUT "HOW MANY OF WHAT".
+ * -------------------------------------------------------------------------------------------------
+ *
+ * A plan now declares whether its product cap counts per storefront or across the whole account
+ * (`App\Support\Saas\QuotaScope`), because `GAP-1415` measured that every door counted per
+ * storefront — so a plan sold as "50 products" permitted 50 in each of a merchant's storefronts.
+ * `countProductsAgainstQuota()` is the single predicate that decides it and
+ * `User::countProducts()` delegates to it, which is how the three VENDORED module doors obey the
+ * ruling without `packages/workdo/` being edited.
  */
 final class PlanEntitlements
 {
@@ -319,14 +330,16 @@ final class PlanEntitlements
 
             case self::PRODUCTS:
                 /* An unresolved store would count the whole tenant's catalogue, which is a
-                   different figure from the one the door enforces. Say so instead. */
-                if ($storeId === null || $storeId === '') {
+                   different figure from the one the door enforces -- but ONLY while the plan is
+                   sold on the per-storefront basis. Under `QuotaScope::ACCOUNT` the whole
+                   catalogue IS the figure, and there is nothing to be unable to resolve, so the
+                   `null` below would report "unknown" about a number this class knows exactly. */
+                if ($this->quotaScope() === QuotaScope::STORE
+                    && ($storeId === null || $storeId === '')) {
                     return null;
                 }
 
-                return (float) Product::where('created_by', '=', $ownerId)
-                    ->where('store_id', $storeId)
-                    ->count();
+                return (float) $this->countProductsAgainstQuota($storeId);
 
             case self::STAFF:
                 return (float) User::where('type', '!=', 'super admin')
@@ -340,6 +353,82 @@ final class PlanEntitlements
             default:
                 return null;
         }
+    }
+
+    /**
+     * `D-30` — THE BASIS THIS ACCOUNT'S PLAN IS SOLD ON.
+     *
+     * A plan with no readable row has no basis to read, so it answers the fallback. That is not a
+     * guess standing in for a refusal: `limit()` already returns null for such an account and every
+     * door refuses on it, so the basis is never the thing that decides the outcome there.
+     */
+    public function quotaScope(): string
+    {
+        return QuotaScope::normalise($this->plan?->quota_scope);
+    }
+
+    /**
+     * `D-30` — THE ONE PLACE THAT DECIDES WHICH PRODUCTS COUNT AGAINST THE PLAN'S PRODUCT QUOTA.
+     *
+     * -------------------------------------------------------------------------------------------
+     * WHY THIS METHOD EXISTS RATHER THAN A CHANGE AT EACH DOOR.
+     * -------------------------------------------------------------------------------------------
+     *
+     * The ruling's first condition is that ONE place computes the quota, asked by every door, so
+     * that a seventh door cannot disagree. Measured, every product-quota door in the product
+     * already reaches its count through `User::countProducts()`:
+     *
+     *   ProductController::store()            first party
+     *   ProductController::update()           first party
+     *   Api\DashboardController::addProduct() first party, the admin app
+     *   WoocomProductController::show()       first party, the import preview
+     *   ShopifyProductController::show()      first party, the import preview
+     *   AuctionProduct  (two sites)           VENDORED -- `packages/workdo/`, not ours to edit
+     *   DigitalProduct  (one site)            VENDORED -- likewise
+     *
+     * So `countProducts()` now delegates here, and the three VENDORED doors get the account basis
+     * without `packages/workdo/` being touched at all. That is the strongest available form of the
+     * condition: a door cannot disagree with this decision without first stopping using the
+     * counter the whole product already uses.
+     *
+     * -------------------------------------------------------------------------------------------
+     * THE ACCOUNT TERM IS FROM THE PRINCIPAL; THE STORE TERM IS ONLY EVER AN EXTRA `where`.
+     * -------------------------------------------------------------------------------------------
+     *
+     * The ruling's fourth condition. `$ownerId` is resolved from the authenticated principal by
+     * `forActor()`/`forOwner()` via `User::creatorId()` and never from request input. The store id
+     * MAY come from a request (the admin app sends one, ownership-checked by
+     * `Api\DashboardController::resolveOwnedStore()`), and it only ever NARROWS a query that is
+     * already predicated on the owner -- so an id belonging to another tenant answers 0 and can
+     * never reach another tenant's catalogue. CLAUDE.md §1 records four defects from a predicate
+     * built out of caller input; this is the shape that is not one.
+     *
+     * -------------------------------------------------------------------------------------------
+     * THE `store` BRANCH IS BYTE-IDENTICAL TO THE EXPRESSION IT REPLACES, NULL STORE INCLUDED.
+     * -------------------------------------------------------------------------------------------
+     *
+     * `User::countProducts()` was `Product::where('created_by', creatorId())->where('store_id',
+     * getCurrentStore())->count()`. With an unresolved store that is `where('store_id', null)`,
+     * which matches no row and counts **0** -- so the door ADMITTED. That reading is preserved
+     * exactly here, deliberately, because changing it would turn an admission into a refusal for
+     * every merchant whose `current_store` is empty, which is a live behaviour change with nothing
+     * to do with `D-30`. The DISPLAY path keeps saying "unknown" for the same input
+     * (`usedInStore()` above), because a screen that renders an unknown as `0` is the misleading
+     * shape `<x-ss.stat>` exists to prevent. Two different needs, one predicate, both stated.
+     */
+    public function countProductsAgainstQuota(mixed $storeId): int
+    {
+        if (! $this->owner instanceof User) {
+            return 0;
+        }
+
+        $query = Product::where('created_by', '=', $this->owner->getKey());
+
+        if ($this->quotaScope() === QuotaScope::STORE) {
+            $query->where('store_id', $storeId);
+        }
+
+        return (int) $query->count();
     }
 
     /**
@@ -509,7 +598,7 @@ final class PlanEntitlements
      * screen that renders an unknown as `0` is the dashboard-misleading shape `<x-ss.stat>`'s
      * docblock exists to prevent.
      *
-     * @return list<array{quota: string, label: string, limit: float|null, used: float|null, unlimited: bool, exhausted: bool, unit: string|null}>
+     * @return list<array{quota: string, label: string, limit: float|null, used: float|null, unlimited: bool, exhausted: bool, unit: string|null, basis: string|null}>
      */
     public function rows(): array
     {
@@ -527,6 +616,16 @@ final class PlanEntitlements
                 'unlimited' => $limit === (float) self::UNLIMITED,
                 'exhausted' => ! $this->allowsOneMore($quota, $used),
                 'unit' => $quota === self::STORAGE ? __('MB') : null,
+                /*
+                 * `D-30`: *"a limit whose basis is invisible is a support ticket"*. Carried on the
+                 * ROW rather than written into one screen, so every surface that renders these
+                 * rows states the basis, and null for the three quotas that have only one basis
+                 * to state -- a sentence under each of those would be noise that teaches a reader
+                 * to stop reading the one that matters.
+                 */
+                'basis' => QuotaScope::governs($quota)
+                    ? QuotaScope::merchantSentence($this->quotaScope())
+                    : null,
             ];
         }
 

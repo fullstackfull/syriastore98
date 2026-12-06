@@ -54,16 +54,34 @@
                     </div>
                     <div class="col-md-6">
                         <div class="form-group">
-                            {{ Form::label('max_products', __('Maximum Products Per Store'), ['class' => 'form-label']) }}<span class="ss-label__required" aria-hidden="true">*</span>
+                            {{ Form::label('max_products', __('Maximum Products'), ['class' => 'form-label']) }}<span class="ss-label__required" aria-hidden="true">*</span>
                             {{ Form::number('max_products', null, ['class' => 'form-control','id' => 'max_products','placeholder' => __('Enter Max Products'),'required' => 'required']) }}
                             <span><small class="ss-text-danger">{{ __("Note: '-1' for Unlimited") }}</small></span>
                         </div>
                     </div>
                     <div class="col-md-6">
                         <div class="form-group">
-                            {{ Form::label('max_users', __('Maximum Users Per Store'), ['class' => 'form-label']) }}<span class="ss-label__required" aria-hidden="true">*</span>
+                            {{ Form::label('max_users', __('Maximum Staff Accounts (whole account)'), ['class' => 'form-label']) }}<span class="ss-label__required" aria-hidden="true">*</span>
                             {{ Form::number('max_users', null, ['class' => 'form-control','id' => 'max_users','placeholder' => __('Enter Max User'),'required' => 'required']) }}
                             <span><small class="ss-text-danger">{{ __("Note: '-1' for Unlimited") }}</small></span>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="form-group">
+                            {{ Form::label('quota_scope', __('How the product limit is counted'), ['class' => 'form-label']) }}
+                            {{-- NOT MARKED REQUIRED, AND A CENSUS IS WHY. `RequiredFieldMarkerTest` holds this
+                                 product to one rule: a field that carries the required marker must be
+                                 genuinely refused when it is absent. This one is not -- the validator
+                                 says `sometimes`, so a request that never mentions the basis keeps the
+                                 stored value (on edit) or the column default (on create), which is
+                                 deliberate and documented in PlanController. A marker here would draw
+                                 and announce a constraint the handler does not enforce. --}}
+                            {{ Form::select('quota_scope', $ssQuotaScopes, $ssQuotaScope, ['class' => 'form-control', 'id' => 'quota_scope']) }}
+                        {{-- D-30: the operator is choosing what to SELL, so the screen says what
+                            each basis means rather than only naming it. Both sentences come from
+                            QuotaScope, so this form and the merchant's own subscription screen
+                            cannot describe one column differently. --}}
+                            <span><small class="ss-muted">{{ \App\Support\Saas\QuotaScope::operatorSentence($ssQuotaScope) }}</small></span>
                         </div>
                     </div>
                     <div class="col-md-6">

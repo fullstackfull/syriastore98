@@ -6862,5 +6862,14 @@
     "The platform declined your request for the :plan plan. Reason: :reason": "رفضت المنصة طلبك للخطة :plan. السبب: :reason",
     "Say why you are declining this request. The merchant is shown the reason, so a refusal with nothing in it tells them only that they were refused.": "اذكر سبب رفضك لهذا الطلب. يُعرض السبب على التاجر، فالرفض الخالي من أي سبب لا يخبره إلا أنه رُفض.",
     "Request Rejected Successfully. The merchant has been told, with your reason.": "تم رفض الطلب بنجاح. وقد أُبلغ التاجر بذلك مع السبب الذي ذكرته.",
-    "Reason, shown to the merchant": "السبب، ويُعرض على التاجر"
+    "Reason, shown to the merchant": "السبب، ويُعرض على التاجر",
+    "Across the whole account": "على مستوى الحساب بالكامل",
+    "For each storefront separately": "لكل متجر على حدة",
+    "The product limit counts every product in the account. A merchant with several storefronts shares one allowance between them.": "يحتسب حد المنتجات كل منتج في الحساب. التاجر الذي يملك عدة متاجر يتقاسم حدًا واحدًا بينها.",
+    "The product limit counts the products in each storefront on its own. A merchant with several storefronts gets the full allowance in each of them.": "يحتسب حد المنتجات منتجات كل متجر على حدة. التاجر الذي يملك عدة متاجر يحصل على الحد الكامل في كل متجر منها.",
+    "Your product limit is shared across all of your storefronts.": "حد المنتجات الخاص بك مشترك بين جميع متاجرك.",
+    "Your product limit applies to each storefront on its own.": "ينطبق حد المنتجات الخاص بك على كل متجر على حدة.",
+    "How the product limit is counted": "كيف يُحتسب حد المنتجات",
+    "Maximum Products": "الحد الأقصى للمنتجات",
+    "Maximum Staff Accounts (whole account)": "الحد الأقصى لحسابات الموظفين (على مستوى الحساب)"
 }

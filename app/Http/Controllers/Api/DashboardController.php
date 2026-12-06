@@ -11208,6 +11208,23 @@ public function indexAllPlan(Request $request)
                         'used' => $usedProducts,
                         'remaining' => $remainingProducts == -1 ? 'Unlimited' : $remainingProducts,
                         'percentage' => $maxProducts > 0 ? round(($usedProducts / $maxProducts) * 100, 2) : 0,
+                        /*
+                         * `D-30`, ADDED 2026-12-06 AND ADDITIVE: two new keys, no existing key
+                         * changed. `basis` is the machine value (`store` / `account`) and
+                         * `basis_message` the merchant-readable sentence in THEIR language, which
+                         * is why both are sent -- a client that branches on the word should not
+                         * have to parse a sentence, and a client that only prints should not have
+                         * to own the translation.
+                         *
+                         * THE MERCHANT'S PHONE IS WHERE THIS MATTERS MOST. `used` is the count for
+                         * ONE storefront under the `store` basis, so a merchant with several reads
+                         * a number that is correct and, without this sentence, unexplained; under
+                         * the `account` basis the same key carries the whole catalogue. The figure
+                         * moving while the key does not is exactly the kind of silent change
+                         * `GAP-1415` was raised about, so the payload now says which it is.
+                         */
+                        'basis' => $entitlements->quotaScope(),
+                        'basis_message' => \App\Support\Saas\QuotaScope::merchantSentence($entitlements->quotaScope()),
                     ],
                     'stores' => [
                         'max' => $maxStores == -1 ? 'Unlimited' : $maxStores,

@@ -6897,5 +6897,14 @@
     "The platform declined your request for the :plan plan. Reason: :reason": "The platform declined your request for the :plan plan. Reason: :reason",
     "Say why you are declining this request. The merchant is shown the reason, so a refusal with nothing in it tells them only that they were refused.": "Say why you are declining this request. The merchant is shown the reason, so a refusal with nothing in it tells them only that they were refused.",
     "Request Rejected Successfully. The merchant has been told, with your reason.": "Request Rejected Successfully. The merchant has been told, with your reason.",
-    "Reason, shown to the merchant": "Reason, shown to the merchant"
+    "Reason, shown to the merchant": "Reason, shown to the merchant",
+    "Across the whole account": "Across the whole account",
+    "For each storefront separately": "For each storefront separately",
+    "The product limit counts every product in the account. A merchant with several storefronts shares one allowance between them.": "The product limit counts every product in the account. A merchant with several storefronts shares one allowance between them.",
+    "The product limit counts the products in each storefront on its own. A merchant with several storefronts gets the full allowance in each of them.": "The product limit counts the products in each storefront on its own. A merchant with several storefronts gets the full allowance in each of them.",
+    "Your product limit is shared across all of your storefronts.": "Your product limit is shared across all of your storefronts.",
+    "Your product limit applies to each storefront on its own.": "Your product limit applies to each storefront on its own.",
+    "How the product limit is counted": "How the product limit is counted",
+    "Maximum Products": "Maximum Products",
+    "Maximum Staff Accounts (whole account)": "Maximum Staff Accounts (whole account)"
 }

@@ -698,9 +698,27 @@ class User extends Authenticatable implements LaratrustUser, MustVerifyEmail, \L
         return $this->hasOne(Plan::class, 'id', 'plan_id');
     }
 
+    /**
+     * `D-30` — HOW MANY PRODUCTS COUNT AGAINST THIS ACCOUNT'S PLAN QUOTA.
+     *
+     * DELEGATED, NOT REIMPLEMENTED. Every product-quota door in the product reaches its count
+     * through this method — five first-party ones and three inside VENDORED modules under
+     * `packages/workdo/` that are not ours to edit. So the basis a plan is sold on
+     * (`App\Support\Saas\QuotaScope`: per storefront, or across the account) is decided in
+     * `PlanEntitlements::countProductsAgainstQuota()`, and every one of those doors obeys the
+     * ruling without being touched. A door that wanted to disagree would first have to stop using
+     * the counter the whole product uses.
+     *
+     * BYTE-IDENTICAL FOR EVERY PLAN THAT EXISTS. `quota_scope` defaults to `store`, and the
+     * `store` branch there is this method's old body — `where('created_by', creatorId())
+     * ->where('store_id', getCurrentStore())` — including the unresolved-store case, which counts
+     * `where('store_id', null)`, matches nothing, answers 0 and so ADMITS at the door. That
+     * reading is preserved on purpose; see that method's docblock.
+     */
     public function countProducts()
     {
-        return Product::where('created_by', '=', $this->creatorId())->where('store_id', getCurrentStore())->count();
+        return \App\Support\Saas\PlanEntitlements::forActor($this)
+            ->countProductsAgainstQuota(getCurrentStore());
     }
 
     public function countCompany()

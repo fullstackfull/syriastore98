@@ -16,6 +16,11 @@ class Plan extends Model
         'max_stores',
         'max_products',
         'max_users',
+        // `D-30`: whether this plan's product cap counts per storefront (`store`, the default and
+        // the shipped behaviour) or across the whole account (`account`). Read ONLY through
+        // `App\Support\Saas\QuotaScope::normalise()`, which resolves anything unreadable to the
+        // wider of the two bases so a bad value cannot narrow a subscription somebody has paid for.
+        'quota_scope',
         // How many Lynomia agent seats this package includes. Null means the package says
         // nothing about them, which is every plan that predates the Lynomia Chat module;
         // Workdo\LynomiaChat\app\Services\SeatAllowanceSync treats null as "grant nothing"

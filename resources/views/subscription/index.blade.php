@@ -188,6 +188,14 @@
                                         @if ($row['unit'])
                                             <span class="ss-page-header__subtitle d-block">{{ $row['unit'] }}</span>
                                         @endif
+                                        @if (! empty($row['basis']))
+                                            {{-- D-30. The basis is stated beside the number it
+                                                 qualifies, because a merchant who reads "50" and
+                                                 then meets the door in their second storefront has
+                                                 been told nothing. Null for every quota with only
+                                                 one possible basis; see PlanEntitlements::rows(). --}}
+                                            <span class="ss-page-header__subtitle d-block">{{ $row['basis'] }}</span>
+                                        @endif
                                     </th>
                                     <td data-label="{{ __('Using') }}"><span class="ss-num">{{ $usedText }}</span></td>
                                     <td data-label="{{ __('Included') }}"><span class="ss-num">{{ $limitText }}</span></td>
