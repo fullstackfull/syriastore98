@@ -224,10 +224,43 @@ versions multiplies crawl waste instead of reach. It is served exactly as before
    the `GAP-305` mis-dispatch shape — which is why the superseded text is struck rather than
    deleted. The predicates now live in `App\Support\Storefront\StorefrontSitemapContents`, read by
    both the document and the merchant's own panel.
-5. **The case-folding duplicate-URL case still needs a real MySQL.** `Store::where('slug', …)` runs
+5. ~~**The case-folding duplicate-URL case still needs a real MySQL.** `Store::where('slug', …)` runs
    under the column's collation, so `/SEO-STORE-A/home` resolves the same store on MySQL and 404s
    on this suite's SQLite. The canonical normalisation is what fixes it; the proof is not a test
-   that would pass here for the wrong reason.
+   that would pass here for the wrong reason.~~ **CLOSED 2026-12-06 — MEASURED ON MariaDB
+   10.11.14, 21 checks, 0 failed.** The residual was right about the engine and right to refuse a
+   SQLite test, so its text is struck rather than deleted: it is the reason the evidence has the
+   shape it has. `tests/Support/Security/bin/verify-storefront-canonical-case-folding-on-mysql.php`
+   measures the premise first — `stores.slug` lands under a `_ci` collation on a freshly migrated
+   server, `Store::where('slug', 'SEO-STORE-A')` resolves the row stored as `seo-store-a`, and the
+   router matches `GET /SEO-STORE-A/home` as `landing_page` binding the visitor's own spelling — so
+   the duplicate address is shown to EXIST before anything is claimed about collapsing it. It then
+   drives all four published addresses on that duplicate: `canonicalUrl()`, the `hreflang` set, the
+   `?lang=ar` and `?page=2` forms, and the `og:url` that `metaKeywordSetting()` really prints
+   (which is `StorefrontPageMeta::pageUrl()`, i.e. the canonical). Every one carries the stored
+   slug, and store B's duplicate canonicalises to B — the canonical is not a constant. Registered
+   in the roster runner, so the completeness ratchet in
+   `MysqlVerificationRosterIsCompleteTest` covers it.
+
+   **THE CHECK THAT EARNS THE SCRIPT IS THE MECHANISM CONTROL, AND THE MUTATION RUN SAYS WHY.**
+   "The canonical is the STORED slug" and "the canonical is `strtolower()` of the requested slug"
+   are indistinguishable on every row the product can write, because all three writers of
+   `stores.slug` emit lower case — `User::slugs()` on the mint path, `Str::slug()` in
+   `Api\DashboardController`'s store-settings endpoint, and `regex:/^[a-z0-9-]+$/` in
+   `AppSettingController::store()`. So the script inserts one row whose slug holds upper case
+   DIRECTLY, as a probe and not as a claim that a merchant can create one. Measured: deleting
+   `StorefrontSeo::urlWithoutLocale()`'s `$parameters['storeSlug'] = $this->store->slug;` fails 10
+   of the 21 checks; replacing it with `strtolower()` of the requested slug fails **exactly that
+   one**.
+
+   **AND IT MEASURED A BOUND IT DOES NOT CLOSE (check D4).** `stores.slug` has no unique index, and
+   under this collation two rows whose slugs differ only in case BOTH satisfy one
+   `where('slug', …)`, which every resolver answers with `->first()` — lowest id wins, so one
+   merchant's address would serve the other's shop. Normalising the canonical cannot help: those are
+   two different stores, not two addresses for one. On SQLite they are two independently reachable
+   stores, so the suite cannot see the hazard at all. The remedy is uniqueness, which needs an audit
+   of live data before an index can be added, and that is already recorded at the store-settings
+   writer in `Api\DashboardController` — not done here, and not re-decided here.
 6. **A junk `default_language` publishes no alternates, and the reason it had to be handled is a
    measurement of the WRITER, not of this code.** `SettingController`'s settings writer is
    `$default_language = $request->has('default_language') ? $request->default_language : 'en';`

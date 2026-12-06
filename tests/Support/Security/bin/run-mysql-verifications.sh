@@ -1776,6 +1776,34 @@ run_one verify-return-window-boundary-on-mysql \
   "RETWIN_MYSQL_PASSWORD=${PASS}"
 
 
+# -------------------------------------------------------------------------------------------
+# P03-MP-01 section 8 residual 5 -- the case-folding DUPLICATE STOREFRONT URL, and the canonical
+# that collapses it.
+#
+# WHAT ONLY A REAL ENGINE CAN SAY HERE. Every storefront store resolver is
+# `Store::where('slug', ...)`, which runs under the COLUMN'S COLLATION. On this server
+# `utf8mb4_unicode_ci` folds case, so `/SEO-STORE-A/home` resolves the store stored as
+# `seo-store-a` and the shop has two addresses; on SQLite the same URL is a 404, so the duplicate
+# this residual is about DOES NOT EXIST in any Feature test and a test written there would assert
+# that an unreachable address canonicalises correctly -- passing for the wrong reason, which is
+# why the residual asked for an engine instead of a test.
+#
+# It measures the premise (the fold, the router's match, and the bound parameter carrying the
+# visitor's own spelling), then that ALL FOUR published addresses collapse to the stored slug --
+# `canonicalUrl()`, the `hreflang` set, the locale-bearing and paginated forms, and the `og:url`
+# that `metaKeywordSetting()` really prints -- plus the control that the canonical is not constant.
+#
+# AND IT CARRIES THE MECHANISM CONTROL THAT EARNS IT: a row whose slug holds upper case, inserted
+# at the row level because no writer of `stores.slug` can produce one, which is the only way to
+# tell "the canonical is the STORED slug" from "the canonical is strtolower() of the request".
+# Mutation-proved both ways -- removing the normalisation fails 10 of the 21 checks, replacing it
+# with `strtolower()` of the requested slug fails exactly that one.
+run_one verify-storefront-canonical-case-folding-on-mysql \
+  "CANONICAL_MYSQL_SOCKET=${SOCK}" "CANONICAL_MYSQL_HOST=${HOST}" "CANONICAL_MYSQL_PORT=${PORT}" \
+  "CANONICAL_MYSQL_DATABASE=canonical_case_verify" "CANONICAL_MYSQL_USERNAME=${USER_NAME}" \
+  "CANONICAL_MYSQL_PASSWORD=${PASS}"
+
+
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"
 if [ "${#SKIPPED[@]}" -gt 0 ]; then
