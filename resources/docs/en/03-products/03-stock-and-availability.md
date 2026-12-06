@@ -94,3 +94,43 @@ against *Large* and not against the product's own figure.
 If your shop was set up before this record existed, older changes are not in it. The screen says so
 rather than showing an empty list, because "we have no record of that" and "nothing happened" are
 different answers.
+
+## Counting the shelf, and writing off what is gone
+
+Everything above describes the figure changing because of something else — an order, a product
+edit, an import. **Stocktake and adjustments** is the one screen where the figure itself is the
+job. You reach it from **Stock levels**.
+
+It offers two different things on every line, and the difference matters:
+
+- **I counted.** You went to the shelf, counted, and are telling us what is really there. Enter the
+  number you counted and the figure becomes exactly that.
+- **Adjust by.** Something happened to specific units — two were damaged, one was lost, three turned
+  up in the back — and you are recording that. Enter `-2` to remove two or `3` to add three, and
+  choose why: damaged, lost or stolen, found more than recorded, put back on the shelf, or another
+  reason.
+
+Use a count when you trust the shelf more than the record. Use an adjustment when you know what
+happened to the units.
+
+### If the figure moves while you are counting
+
+A count is checked against the figure that was on screen when you opened it. If a shopper buys one
+of those units while you are walking back from the shelf, your count no longer describes the
+record, so **nothing is written** and you are told to look at the new figure and count again.
+
+That refusal is deliberate. If we simply wrote your number, the unit the shopper just bought would
+go back on sale and nobody would ever know. An adjustment is not checked this way, because "two were
+damaged" is true whatever else happened in the meantime.
+
+### What you cannot do
+
+- You cannot count a negative number of units. A shelf cannot hold fewer than none.
+- You cannot remove more units than are recorded. If you believe there are fewer than the record
+  says, use a count instead — that is exactly what it is for.
+
+### A change here is immediate
+
+Unlike reserving units, a count or an adjustment changes what shoppers can buy straight away. Both
+appear in **Why is this figure what it is?** above, with the reason you chose and any note you
+added, so you can see later what you did and why.

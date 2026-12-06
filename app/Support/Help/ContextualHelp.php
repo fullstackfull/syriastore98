@@ -529,6 +529,17 @@ final class ContextualHelp
                figure asks exactly the question that article now answers. */
             'stock-hold' => 'inventory',
             /*
+             * `stocktake` (`INV-003`'s arithmetic) joins the same group, on the same terms as the
+             * two lines above and with the guide read BEFORE this line was written:
+             * `products/stock-and-availability` is already this surface's article about what the
+             * stock figures mean and where they come from, and it gained a *"Counting the shelf,
+             * and writing off what is gone"* section in BOTH languages with this route -- covering
+             * the count/adjust distinction, why a count is refused when the figure has moved, and
+             * that a change here is immediate. A fourth article repeating the other three would be
+             * the second corpus the note above the surface map exists to avoid.
+             */
+            'stocktake' => 'inventory',
+            /*
              * `INV-003`'s stock history (`inventory/{product}/history`) NEEDS NO ENTRY OF ITS OWN
              * AND HAS NOT BEEN GIVEN A PADDED ONE, and this note exists so the next reader does not
              * think it was forgotten. {@see surfaceForRoute()} compares the route NAME's first

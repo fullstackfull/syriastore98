@@ -81,6 +81,20 @@ class ProductStockService
     public const OVERSOLD = 'applied_oversold';
 
     /**
+     * `INV-003` -- THE FIGURE MOVED WHILE THE MERCHANT WAS COUNTING, so the count was taken against
+     * a number that is no longer there and {@see applyCountedStock()} wrote nothing.
+     *
+     * This is the whole reason a stocktake is not an absolute write. A merchant reads 9, walks to
+     * the shelf, counts 7, and submits -- and if a sale took one unit in between, an absolute write
+     * of 7 would put a SOLD unit back on sale and nobody would ever know. Refusing and showing the
+     * new figure is the only honest answer: the merchant counted a shelf that has since changed.
+     */
+    public const FIGURE_MOVED = 'figure_moved';
+
+    /** `INV-003` -- the count agreed with the record, so there was nothing to correct. */
+    public const UNCHANGED = 'unchanged';
+
+    /**
      * Decrement a product's own stock.
      *
      * @param  \App\Models\Product $product A loaded Product. Its in-memory
@@ -397,6 +411,231 @@ class ProductStockService
     public function hold(array $hold): string
     {
         return StockHolds::place($hold);
+    }
+
+    /**
+     * `INV-003` — A STOCKTAKE OR AN ADJUSTMENT: MOVE THE RECORDED FIGURE TO WHAT WAS COUNTED.
+     *
+     * **THIS IS THE ARITHMETIC `INV-003` ASKS FOR, AND IT LIVES HERE RATHER THAN IN THE DOOR FOR
+     * THREE MEASURED REASONS.** The plan's *"stocktakes and adjustments"* names a path that moves
+     * `products.product_stock` by a merchant-entered count, and until now no such path existed:
+     * what shipped was the RECORD of the absolute writes the product form and the importers already
+     * made. A door writing the column itself would have been the obvious place to put it and would
+     * have been wrong three times over:
+     *
+     *   1. **`refreshStock()` FLUSHES THE MODEL CACHE AND A DOOR WOULD NOT.** CLAUDE.md records the
+     *      measurement: `Model::query()->decrement()` invalidates (the caching package's
+     *      `CachedBuilder` acts on its own write methods) while `DB::table()->decrement()` leaves
+     *      every later Eloquent read, route-model binding included, serving the PRE-WRITE row. A
+     *      stocktake written raw and read back through Eloquent reads clean for the wrong reason,
+     *      and under `CACHE_STORE=array` it reads clean for the rest of the test.
+     *   2. **`ARCH-002` FORBIDS A SECOND STOCK ENGINE** and this is the file that is already the
+     *      one. `Inv005ReservationPointTest::DECLARED_STOCK_MUTATORS` declares the five files that
+     *      may write these two columns; a sixth would be a new entry in that census for a write
+     *      that belongs in an existing one.
+     *   3. **THE SHAPE IS THE SAME SHAPE.** One atomic conditional UPDATE, no transaction, no lock,
+     *      no count -- exactly what {@see decrementProductStock()} does. The predicate differs and
+     *      nothing else does.
+     *
+     * **IT IS A CONDITIONAL DELTA AND NOT AN ABSOLUTE SET, WHICH IS THE DESIGN DECISION WORTH
+     * READING.** `$expected` is the figure the merchant was SHOWN. The write requires the column to
+     * still hold it, so:
+     *
+     *   - nothing moved  -> the delta applies and the column becomes exactly what was counted;
+     *   - a sale moved it -> **0 rows affected**, {@see FIGURE_MOVED}, and not one unit is written.
+     *
+     * An absolute `update(['product_stock' => 7])` cannot tell those apart, so it would silently
+     * resurrect a unit that had just been sold. The conditional form is also why this needs no
+     * transaction and no row lock: the decision and the write are ONE statement, so there is no
+     * window and no snapshot to pin. That is the same reason the hold-release door needs neither,
+     * and the opposite of the coupon-cap shape, where the decision rests on a COUNT over rows other
+     * writers add to and a plain read inside a transaction answers a pinned snapshot.
+     *
+     * **A NULL COLUMN IS REFUSED RATHER THAN WRITTEN, deliberately.** The migration declares
+     * `integer default 0` and not nullable, but the migrations are not the schema. If a column
+     * reads NULL, `where($column, 0)` matches nothing, so this answers {@see FIGURE_MOVED} and
+     * writes nothing -- fail-closed. The alternative, a NULL-aware predicate, would then hand
+     * `increment()` a NULL and MySQL answers `NULL + 5` with NULL, i.e. it would silently erase the
+     * figure it was asked to correct.
+     *
+     * @param  \App\Models\Product|\App\Models\ProductVariant|null $model The line being counted. A
+     *         `ProductVariant` counts `product_variants.stock`; anything else counts the product's
+     *         own `products.product_stock`, because a matrix product SELLS from the variant row and
+     *         filing a variant's count under its parent would be a figure about a different line.
+     * @param  mixed $counted  What the merchant counted. **Zero is legal** -- "I counted none" is a
+     *                         statement, which is why this does not use `normaliseQuantity()`.
+     * @param  mixed $expected The figure the merchant was shown, captured when the screen rendered.
+     * @return array{applied: bool, reason: string, quantity: int, remaining: ?int} `quantity` is the
+     *         SIZE of the correction, never its direction: the direction is the pair of figures and
+     *         a signed quantity is the one thing `D-15` forbids anybody being able to add up.
+     */
+    public function applyCountedStock($model, $counted, $expected, array $evidence = []): array
+    {
+        $countedUnits = $this->normaliseCount($counted);
+        $expectedUnits = $this->normaliseCount($expected);
+
+        if ($model === null || empty($model->id) || $countedUnits === null || $expectedUnits === null) {
+            return $this->result(false, self::SKIPPED, 0, null);
+        }
+
+        [$class, $column] = $model instanceof ProductVariant
+            ? [ProductVariant::class, 'stock']
+            : [Product::class, 'product_stock'];
+
+        $delta = $countedUnits - $expectedUnits;
+
+        if ($delta === 0) {
+            /*
+             * NOTHING TO WRITE -- AND STILL NOT A SUCCESS, because "your count agrees with the
+             * record" and "your count agrees with a record that has since changed" are different
+             * facts and the merchant acts differently on each. So the premise is checked even here:
+             * a read, because there is nothing to make conditional.
+             */
+            $stillThere = $class::query()
+                ->whereKey($model->id)
+                ->where($column, $expectedUnits)
+                ->exists();
+
+            return $this->result(
+                false,
+                $stillThere ? self::UNCHANGED : self::FIGURE_MOVED,
+                0,
+                $stillThere ? $expectedUnits : null
+            );
+        }
+
+        /*
+         * THE OPTIMISTIC PREDICATE AND THE WRITE ARE ONE STATEMENT. `increment`/`decrement` rather
+         * than `update(['…' => $counted])` for two reasons: the delta form cannot resurrect a unit
+         * sold since the read even if the predicate were ever relaxed, and
+         * `Inv005ReservationPointTest::MUTATION_PATTERNS` recognises `increment`/`decrement` -- an
+         * `update([...])` here would be a stock write the stock-writer census could not see.
+         */
+        $query = $class::query()->whereKey($model->id)->where($column, $expectedUnits);
+
+        $affected = $delta > 0
+            ? $query->increment($column, $delta)
+            : $query->decrement($column, -$delta);
+
+        if ($affected === 0) {
+            Log::warning('INV-003: counted stock not applied: the figure had moved', [
+                'model' => $class,
+                'id' => $model->id,
+                'counted' => $countedUnits,
+                'expected_at_read_time' => $expectedUnits,
+            ]);
+
+            return $this->result(false, self::FIGURE_MOVED, abs($delta), null);
+        }
+
+        /* THE CACHE FLUSH AND THE IN-MEMORY REFRESH, both inherited rather than re-stated. */
+        $remaining = $this->refreshStock($model, $class, $column);
+
+        return $this->result(true, self::APPLIED, abs($delta), $remaining);
+    }
+
+    /**
+     * `INV-003` — AN ADJUSTMENT: MOVE THE RECORDED FIGURE BY A SIGNED NUMBER OF UNITS.
+     *
+     * The other half of what the plan's *"stocktakes and adjustments"* names, and a DIFFERENT
+     * operation from {@see applyCountedStock()} rather than a wrapper over it:
+     *
+     *   - a **count** says *"the shelf holds 7"*, so it is only meaningful against the figure the
+     *     merchant was shown and is refused if that figure has moved;
+     *   - an **adjustment** says *"two of these were damaged"*, which is true whatever the column
+     *     currently reads. Making it conditional would refuse a correct write-off because an
+     *     unrelated sale happened while the merchant typed, and the merchant would have no idea why.
+     *
+     * So this one carries NO optimistic predicate, and the only guard on a removal is that there are
+     * enough units to remove -- `where($column, '>=', $units)`, the same conditional UPDATE
+     * {@see decrementProductStock()} uses with `requireAvailability`. A merchant writing off more
+     * than they have is answered rather than driven below zero on the screen whose purpose is to
+     * make the figure match reality.
+     *
+     * **WHY THIS IS NOT `restoreProductStock()`.** That method's own docblock says it is *"a
+     * correction of this service's own effect, not a general stock-adjustment API"* -- it exists to
+     * undo a decrement whose order could not be written, and it records a `stock_movements` row
+     * with `direction = in`. Reusing it for a merchant's adjustment would contradict a stated
+     * contract and would file a merchant's edit among the order movements, which is exactly the
+     * separation `stock_corrections` was created to keep: `StockMovement::movedOutFor()`'s fallback
+     * COUNTS an order's rows to decide whether the order was observed at all, and every row that
+     * does not belong to an order is a row some predicate has to remember to exclude.
+     *
+     * **NOTHING IS RECORDED FROM HERE.** The correction row is the DOOR's to write, because only
+     * the door knows which of {@see \App\Services\StockCorrections::ADJUSTMENT_EVENTS} the merchant
+     * chose and what they typed as a note. This method writes one column and answers what it did.
+     *
+     * @param  \App\Models\Product|\App\Models\ProductVariant|null $model See {@see applyCountedStock()}.
+     * @param  mixed $delta Signed. Negative removes, positive adds, zero is {@see SKIPPED}.
+     * @return array{applied: bool, reason: string, quantity: int, remaining: ?int}
+     */
+    public function adjustStock($model, $delta, array $evidence = []): array
+    {
+        if (! is_numeric($delta)) {
+            return $this->result(false, self::SKIPPED, 0, null);
+        }
+
+        $signed = (int) $delta;
+        $units = abs($signed);
+
+        if ($model === null || empty($model->id) || $units === 0) {
+            return $this->result(false, self::SKIPPED, 0, null);
+        }
+
+        [$class, $column] = $model instanceof ProductVariant
+            ? [ProductVariant::class, 'stock']
+            : [Product::class, 'product_stock'];
+
+        $query = $class::query()->whereKey($model->id);
+
+        if ($signed < 0) {
+            $affected = $query->where($column, '>=', $units)->decrement($column, $units);
+
+            if ($affected === 0) {
+                /*
+                 * INSUFFICIENT AND NOT "the row is gone": both answer 0 affected rows here, and the
+                 * door tells them apart by having already confirmed the row exists and belongs to
+                 * the store. That confinement is the door's job and is not repeated here -- a
+                 * second copy of a tenancy check is a second chance to get it wrong once.
+                 */
+                Log::warning('INV-003: stock adjustment refused: not enough units to remove', [
+                    'model' => $class,
+                    'id' => $model->id,
+                    'requested_removal' => $units,
+                ]);
+
+                return $this->result(false, self::INSUFFICIENT, $units, null);
+            }
+        } else {
+            $affected = $query->increment($column, $units);
+
+            if ($affected === 0) {
+                return $this->result(false, self::SKIPPED, $units, null);
+            }
+        }
+
+        $remaining = $this->refreshStock($model, $class, $column);
+
+        return $this->result(true, self::APPLIED, $units, $remaining);
+    }
+
+    /**
+     * A COUNT, WHICH MAY BE ZERO -- unlike {@see normaliseQuantity()}, which is for a quantity of
+     * units MOVING and for which zero means "nothing to do".
+     *
+     * A negative count is refused: a shelf cannot hold fewer than none, and accepting one would let
+     * a merchant drive the recorded figure below zero through a screen whose whole purpose is to
+     * make it match reality.
+     */
+    private function normaliseCount($count): ?int
+    {
+        if (! is_numeric($count)) {
+            return null;
+        }
+
+        $units = (int) $count;
+
+        return $units >= 0 ? $units : null;
     }
 
     /** `INV-002` — release every live hold for one justification. See {@see StockHolds::release()}. */

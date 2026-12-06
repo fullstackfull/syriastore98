@@ -114,6 +114,7 @@ use App\Http\Controllers\ProductComplementController;
 use App\Http\Controllers\ProductTemplateController;
 use App\Http\Controllers\BackorderPolicyController;
 use App\Http\Controllers\StockHoldController;
+use App\Http\Controllers\StocktakeController;
 use App\Http\Controllers\AuthorizeNetPaymnetController;
 use App\Http\Controllers\TapPaymnetController;
 use App\Http\Controllers\PhonePePaymentController;
@@ -2392,6 +2393,46 @@ Route::get(
         ->name('stock-hold.store');
     Route::post('stock-hold/{hold}/release', [StockHoldController::class, 'release'])
         ->name('stock-hold.release');
+
+    /*
+     * ---------------------------------------------------------------------------------------------
+     * `INV-003` — STOCKTAKE AND ADJUSTMENTS: the arithmetic, after the record.
+     * ---------------------------------------------------------------------------------------------
+     *
+     * The record of the absolute writes shipped first (`inventory/{product}/history`); this is the
+     * path the plan's *"stocktakes and adjustments"* actually names -- one that MOVES
+     * `products.product_stock` and `product_variants.stock` by a figure the merchant enters.
+     *
+     * A SIBLING OF `inventory` AND NOT A SECTION OF IT, for the reason the two blocks above give:
+     * `InventoryController` is a pure READ door whose own docblock says it writes no column, and
+     * hanging the one door that deliberately moves a sellable total onto it would contradict the
+     * posture it is asserted on.
+     *
+     * NEITHER WRITE IS A GET, and here that matters more than anywhere else on this surface. Four
+     * handlers on the product pages were once GETs that wrote a column from query input, so an
+     * `<img src>` on any page a signed-in merchant visited flipped a row with no token and no
+     * click. These two change what shoppers may buy.
+     *
+     * `stocktake` IS ITS OWN FIRST SEGMENT, which `ContextualHelp::surfaceForRoute()` compares
+     * whole, so `inventory`'s mapping does not claim it and it has its own declared entry and its
+     * own bilingual guide.
+     *
+     * NO ROUTE-MODEL BINDING AND NO ID IN EITHER PATH. The line travels in the BODY and is confined
+     * in the handler: `Product` registers `StoreScope` and is in NO `scoped_models` list, so the
+     * scope adds no predicate for any principal and a bound model would be resolved before the
+     * handler runs and therefore before any store is known. `StocktakeController::line()` records
+     * why its lookup is deliberately unfiltered and where the control actually is.
+     *
+     * `POST stocktake/count` and `POST stocktake/adjust` are different URIs, so neither can take
+     * the other's slot -- `RouteCollection` keys on method+domain+uri, and a later declaration of
+     * the same pair silently REPLACES the earlier one along with its middleware.
+     */
+    Route::get('stocktake', [StocktakeController::class, 'index'])
+        ->name('stocktake.index');
+    Route::post('stocktake/count', [StocktakeController::class, 'count'])
+        ->name('stocktake.count');
+    Route::post('stocktake/adjust', [StocktakeController::class, 'adjust'])
+        ->name('stocktake.adjust');
 
     /*
      * MKT-007 — THE RECOVERY QUEUE and the ages that fill it.

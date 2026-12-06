@@ -491,7 +491,25 @@ class BuilderRawQueryVisibilityTest extends TestCase
                `whereRaw('1 = 0')` -- the fail-closed limb for a principal with no merchant tenant
                root. A static REFUSAL, which is a tenancy control rather than a bypass of one, so
                the `refusal` bucket below moves by one and `can widen` does not. */
-            ['app' => 423, 'packages' => 45],
+            /* 423 -> 424 in app/ on 2026-12-06 [`INV-003`, the stocktake and adjustment screen]:
+               ONE `DB::table('product_variants')` statement in
+               `App\Http\Controllers\StocktakeController::variantLines()`, the list that gives each
+               variant its own counted-figure box. THE CENSUS THAT MOVED IS THE LIVE ONE AND THE
+               REASON IS KNOWN, which is what this premise's own message asks for: the statement
+               names `product_id` and deliberately NOT `store_id`, and the whole argument -- the
+               nullable column, the parent-product confinement, and why scoping it would leave a
+               legacy variant permanently uncorrectable -- is on
+               `RawQueryTenancyInventoryTest`'s per-table and rawly-unscoped entries, where its
+               unscoped half is declared.
+               RELEVANT TO THIS FILE'S OWN SUBJECT: it is NOT builder-raw. It is
+               `where`/`orderBy`/`get` with bound parameters, and the slice's new source files
+               (`StocktakeController`, `StocktakeOutcomes` and the two `ProductStockService`
+               primitives) contain no `DB::raw`, `selectRaw`, `whereRaw`, `orderByRaw`,
+               `groupByRaw` or `havingRaw` anywhere, so NONE of the buckets below moves. The stock
+               writes themselves are `Product::query()`/`ProductVariant::query()` increments and
+               decrements, which are not `DB::` entry points at all -- the measured cache rule in
+               CLAUDE.md section 1, not a census dodge. */
+            ['app' => 424, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

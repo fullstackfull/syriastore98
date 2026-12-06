@@ -793,6 +793,11 @@ class Inv003StockCorrectionRecordTest extends SecurityTestCase
             StockCorrections::SOURCE_ADMIN_API => 'SOURCE_ADMIN_API',
             StockCorrections::SOURCE_SHOPIFY_IMPORT => 'SOURCE_SHOPIFY_IMPORT',
             StockCorrections::SOURCE_WOOCOMMERCE_IMPORT => 'SOURCE_WOOCOMMERCE_IMPORT',
+            /* THE FIFTH SOURCE, AND THIS CASE'S OWN GUARD IS WHAT ASKED FOR THIS LINE. The count
+               assertion below fired on the day `SOURCE_STOCKTAKE` was added, which is the ratchet
+               working: without the entry the negative half would have stopped being exhaustive and
+               a writer filing its corrections under another door's name would have passed. */
+            StockCorrections::SOURCE_STOCKTAKE => 'SOURCE_STOCKTAKE',
         ];
 
         $this->assertCount(count(StockCorrections::SOURCES), $vocabulary,
@@ -804,6 +809,15 @@ class Inv003StockCorrectionRecordTest extends SecurityTestCase
             'app/Http/Controllers/Api/DashboardController.php' => 'SOURCE_ADMIN_API',
             'app/Http/Controllers/ShopifyProductController.php' => 'SOURCE_SHOPIFY_IMPORT',
             'app/Http/Controllers/WoocomProductController.php' => 'SOURCE_WOOCOMMERCE_IMPORT',
+            /*
+             * `INV-003`'s OWN DOOR, AND THE ONLY ONE OF THE FIVE THAT IS NOT ALSO A STOCK MUTATOR.
+             * The four above write the columns themselves; this one calls
+             * `ProductStockService::applyCountedStock()` / `adjustStock()`, so it appears here as a
+             * correction WRITER without appearing in
+             * `Inv005ReservationPointTest::DECLARED_STOCK_MUTATORS` -- which is the separation this
+             * door was built to keep rather than an omission.
+             */
+            'app/Http/Controllers/StocktakeController.php' => 'SOURCE_STOCKTAKE',
         ];
 
         foreach ($owns as $file => $constant) {

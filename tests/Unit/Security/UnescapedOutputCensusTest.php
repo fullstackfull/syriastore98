@@ -35,7 +35,7 @@ use Tests\TestCase;
  * Every figure in it has moved; the measured ones are in the sentence below, and the integer
  * assertions in `test_the_totals_this_file_states_are_the_measured_ones` are the oracle for each.
  *
- * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,418 Blade
+ * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,420 Blade
  * files of which 503 hold a raw print at all. (1,414 until the 2026-12-06 integration and 1,417
  * until `INV-003`'s stock-history view later the same day, which holds no raw print of any
  * spelling and so moved this figure alone; the
@@ -1281,7 +1281,20 @@ final class UnescapedOutputCensusTest extends TestCase
            assertion, so the three figures after it would go unevaluated and the failure would say
            nothing about whether a real raw print had appeared. This view's prose names no
            delimiter. */
-        $this->assertSame(1418, count(Census::bladeFiles($this->root())),
+        /* 1,418 -> 1,420 ON 2026-12-06 [`INV-003`'s arithmetic, lane B, same day and same lane as
+           the entry above]: TWO new views, `resources/views/stocktake/index.blade.php` and
+           `resources/views/stocktake/partials/line.blade.php` -- the stocktake and adjustment
+           screen and its per-line partial. **RE-DERIVED BY RUNNING `bladeFiles()`, NOT BY ADDING
+           2 TO THE ENTRY ABOVE**, which is the rule the merge note three paragraphs up states after
+           three lanes reported three different values for one census in a day.
+           THE OTHER FOUR FIGURES DID NOT MOVE AND IT IS MEASURED: `grep -c` over both views' RAW
+           bytes answers 0 for `{!!`, `<?=` and `<?php echo`, so neither reaches `scannableFiles`
+           (503) and neither can contribute a site (2,380), a disposition (377) or a safe-by-shape
+           print (2,003). Every value on both screens is printed through `{{ }}`, which matters most
+           on the one field a merchant types freely -- the note beside an adjustment. The raw bytes
+           were checked rather than the stripped source for the asymmetry the paragraph above
+           records. */
+        $this->assertSame(1420, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         $this->assertSame(503, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');

@@ -80,6 +80,17 @@
             {{ __('Units you have promised to somebody are reserved, so you can see what is really free to sell.') }}
             <a class="ss-link" href="{{ route('stock-hold.index') }}">{{ __('Reserved stock') }}</a>
         </p>
+        {{-- INV-003 — THE WAY IN TO THE ARITHMETIC. Same reasoning as the two lines above, and the
+             sharpest case of it: this screen says a figure is 7 and that one is where a merchant who
+             knows it should be 9 goes to fix it. A door nothing links to is a feature nobody can
+             reach -- `DeliveredScreenReachabilityTest` refuses one, and `J62`'s bundle engine
+             shipped with no route at all. `Manage Products` is what that screen's READ requires and
+             is what this screen already asks for, so the link is gated on nothing narrower; its own
+             write forms are shown only to a principal entitled to write. --}}
+        <p class="ss-stat__hint">
+            {{ __('If the shelf and the record disagree, count the shelf or write off what is gone.') }}
+            <a class="ss-link" href="{{ route('stocktake.index') }}">{{ __('Stocktake and adjustments') }}</a>
+        </p>
     </div>
 </div>
 
