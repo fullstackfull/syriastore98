@@ -333,26 +333,34 @@ class FixedProductDiscountTwoAnswersTest extends SecurityTestCase
     }
 
     /**
-     * WHAT IS STILL TWO ANSWERS: THE AMOUNT, ON A LINE WITH A QUANTITY. MEASURED, NOT DECIDED.
+     * THE AMOUNT ON A LINE WITH A QUANTITY — AND THE TWO SITES NOW AGREE, UNDER THE SECOND RULING
+     * OF 2026-12-06.
      *
-     * The 2026-12-06 ruling settles WHICH products a `fixed product discount` coupon is for. It
-     * says nothing about what "per product" means when a line carries more than one unit, and the
-     * two sites answer differently:
+     * **WHAT THIS CASE USED TO ASSERT, verbatim, because it is the defect report the ruling
+     * answered:** *"So the scope now agrees and the FIGURE still does not, on any line with qty > 1
+     * … the CHARGE `$subTotal - $coupon->discount_amount` -> once per LINE, the PREVIEW
+     * `$amount * $item->qty` -> once per UNIT … it is a product question — a merchant configuring
+     * "10.00 off this product" may mean either, and `coupon_limit_x_item` exists beside it, which
+     * suggests per unit was intended and is not evidence enough to act on … Choosing per-unit would
+     * double the discount on every multi-unit line of every such coupon; choosing per-line would
+     * halve what the preview has been promising. Both are re-pricings, and this lane's stop
+     * condition is exactly that."* Its own failure message named the successor: *"If both of these
+     * now agree, the amount question has been decided and this case should become an agreement
+     * assertion rather than be deleted."* It has, and this is that assertion.
      *
-     *     the CHARGE   `$subTotal - $coupon->discount_amount`   -> once per LINE
-     *     the PREVIEW  `$amount * $item->qty`                   -> once per UNIT
+     * THE RULING, verbatim: *"the CHARGE is correct and the PREVIEW is wrong. Fix the preview."*
+     * The ground, which is a reading of the codebase rather than a preference: *"the established
+     * semantic is per line, and it is already pinned by name —
+     * `MultiLineCouponArithmeticTest::test_a_fixed_product_discount_stays_per_line` … The preview's
+     * `x quantity` is the outlier, and it is the outlier on the side that OVERSTATES what the
+     * shopper will receive, which is the worse direction: a shopper promised 20.00 and charged
+     * 10.00 less than they expected has been misled at the moment of payment."*
      *
-     * So the scope now agrees and the FIGURE still does not, on any line with qty > 1. That is
-     * recorded here as an exact pair rather than left for someone to rediscover: it is the same
-     * class of defect (one figure, two expressions) one level down, and it is a product question —
-     * a merchant configuring "10.00 off this product" may mean either, and `coupon_limit_x_item`
-     * exists beside it, which suggests per unit was intended and is not evidence enough to act on.
-     *
-     * NOT folded into the unification, deliberately. Choosing per-unit would double the discount on
-     * every multi-unit line of every such coupon; choosing per-line would halve what the preview
-     * has been promising. Both are re-pricings, and this lane's stop condition is exactly that.
+     * MEASURED HERE, in minor units, on the same two-unit line of the named product: before, the
+     * charge took 1,000 and the preview offered 2,000; after, both answer **1,000**. The preview is
+     * the side that moved, by exactly the 1,000 it had been overstating.
      */
-    public function test_the_two_sites_still_disagree_about_the_amount_on_a_line_with_a_quantity(): void
+    public function test_the_two_sites_take_the_same_amount_on_a_line_with_a_quantity(): void
     {
         DB::table('carts')
             ->where('customer_id', $this->shopper->id)
@@ -370,21 +378,65 @@ class FixedProductDiscountTwoAnswersTest extends SecurityTestCase
 
         $this->assertSame(self::UNIT_DISCOUNT, $charge, sprintf(
             'the CHARGE takes the discount ONCE PER LINE: %s off a two-unit line of the named '
-            . 'product. If this is now %s the amount question has been decided per UNIT and the '
-            . 'preview assertion below must be checked with it.',
+            . 'product, and it is the side the ruling calls correct. If this is now %s the '
+            . 'established per-line semantic has been changed, which is a re-pricing of every '
+            . 'multi-unit line of every such coupon.',
             number_format($charge, 2),
             number_format(self::UNIT_DISCOUNT * 2, 2)
         ));
 
-        $this->assertSame(self::UNIT_DISCOUNT * 2, $this->previewDiscount(), sprintf(
-            'the PREVIEW takes it ONCE PER UNIT: %s off the same line. MEASURED, NOT WANTED — a '
-            . 'shopper is promised %s and charged %s on a two-unit line, and the 2026-12-06 ruling '
-            . 'does not reach it. If both of these now agree, the amount question has been decided '
-            . 'and this case should become an agreement assertion rather than be deleted.',
-            number_format(self::UNIT_DISCOUNT * 2, 2),
+        $this->assertSame($charge, $this->previewDiscount(), sprintf(
+            'THE PREVIEW NO LONGER AGREES WITH THE CHARGE ON THE AMOUNT. It offered %s against a '
+            . 'charged %s before the 2026-12-06 amount ruling, because it multiplied by the line '
+            . 'quantity; both now ask `FixedProductDiscountScope::lineTotalAfter()`. A preview '
+            . 'ABOVE the charge misleads the shopper at the moment of payment, which is why that '
+            . 'direction was the one ruled wrong.',
             number_format(self::UNIT_DISCOUNT * 2, 2),
             number_format(self::UNIT_DISCOUNT, 2)
         ));
+
+        $this->assertSame(self::UNIT_DISCOUNT, $this->previewDiscount(),
+            'and the figure they agree on is the per-line one, not some third number');
+    }
+
+    /**
+     * AND THE AGREEMENT HOLDS WHERE THE COUPON IS WORTH MORE THAN THE LINE, which is where the
+     * preview had no floor at all.
+     *
+     * The charge has always ended in `max(0, $coupon_price)` — *"a coupon may reduce a line to
+     * nothing; it may not pay the shopper"* — while the preview subtracted without a floor, so with
+     * the per-unit multiplication removed a coupon larger than the line would have put a NEGATIVE
+     * line price into its `array_sum($total_price)` and reported a discount bigger than the basket.
+     * `FixedProductDiscountScope::lineTotalAfter()` carries the floor for both sides. MEASURED in
+     * minor units on a single unit of the named product with the coupon raised to 15,000 against a
+     * 10,000 line: both answer **10,000**, i.e. the line and no more.
+     */
+    public function test_a_coupon_worth_more_than_the_line_cannot_pay_the_shopper_on_either_side(): void
+    {
+        DB::table('coupons')->where('id', $this->coupon->id)
+            ->update(['discount_amount' => self::UNIT_PRICE + 50.0]);
+        (new \App\Models\Coupon)->flushCache();
+
+        /* The in-memory coupon the charge helper is handed must carry the new figure too. */
+        $coupon = \App\Models\Coupon::withoutGlobalScopes()->find($this->coupon->id);
+
+        $charge = self::UNIT_PRICE - (float) Cart::getCouponTotalAmount(
+            $coupon,
+            self::UNIT_PRICE,
+            $this->products['named']->id,
+            $this->categoryId
+        );
+
+        $this->assertSame(self::UNIT_PRICE, $charge,
+            'the CHARGE caps the discount at the line: a coupon worth more than the line reduces '
+            . 'it to nothing and no further. A figure above ' . number_format(self::UNIT_PRICE, 2)
+            . ' means the floor has gone and the basket is paying the shopper.');
+
+        $this->assertSame($charge, $this->previewDiscount(),
+            'AND SO DOES THE PREVIEW NOW. It had no floor of its own: with the per-unit '
+            . 'multiplication removed, an over-large coupon would otherwise have sent a negative '
+            . 'line price into `array_sum($total_price)` and reported a discount larger than the '
+            . 'basket itself.');
     }
 
     /**
@@ -429,6 +481,27 @@ class FixedProductDiscountTwoAnswersTest extends SecurityTestCase
                 '%s has a membership list of its own again. `$coupon_applied` is the spelling both '
                 . 'copies of the inverted rule were written in, so its return is the signature of '
                 . 'the defect rather than merely a style question.',
+                $file
+            ));
+
+            /*
+             * THE SECOND AXIS, added with the 2026-12-06 amount ruling. The pair diverged twice:
+             * once on WHICH lines the coupon reaches and once on HOW MUCH comes off each. A guard
+             * over the scope alone would have let the amount drift apart again in silence, which is
+             * what it had already done.
+             */
+            $this->assertStringContainsString('FixedProductDiscountScope::lineTotalAfter', $source, sprintf(
+                '%s no longer asks the shared AMOUNT either. One rule, both sites, applies to the '
+                . 'figure as well as the scope: the preview multiplied by the line quantity and the '
+                . 'charge did not, so a shopper was promised twice what they were charged on a '
+                . 'two-unit line.',
+                $file
+            ));
+
+            $this->assertStringNotContainsString('* $item->qty', $source, sprintf(
+                '%s multiplies by a line quantity again. That is the spelling the preview\'s '
+                . 'overstatement was written in, and `test_the_two_sites_take_the_same_amount_on_a_'
+                . 'line_with_a_quantity` measures the consequence.',
                 $file
             ));
         }

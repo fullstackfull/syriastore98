@@ -1682,12 +1682,23 @@ class Cart extends Model
              * `App\Support\Commerce\FixedProductDiscountScope::appliesTo()` and cannot diverge;
              * `FixedProductDiscountTwoAnswersTest` fails if they ever do again.
              *
-             * THE ARITHMETIC IS UNCHANGED -- per matching line, `$subTotal - discount_amount`,
-             * floored at zero by this method's own `return max(0, ...)`. Only WHICH lines match
-             * changed, which is the whole of the ruling.
+             * THE ARITHMETIC IS UNCHANGED BY THAT RULING -- per matching line,
+             * `$subTotal - discount_amount`, floored at zero by this method's own
+             * `return max(0, ...)`. Only WHICH lines match changed.
+             *
+             * AND THE AMOUNT IS NOW SHARED TOO, under the SECOND owner ruling of 2026-12-06: *"the
+             * CHARGE is correct and the PREVIEW is wrong. Fix the preview."* The expression moved
+             * into `FixedProductDiscountScope::lineTotalAfter()` unchanged -- same subtraction, same
+             * floor, once per line -- so this side is the one that did not move and the preview's
+             * `* qty` is gone. Keeping the expression HERE and having the preview copy it is exactly
+             * how the scope rule came to have two signs, so there is one of each now: one scope,
+             * one amount.
              */
             if (\App\Support\Commerce\FixedProductDiscountScope::appliesTo($coupon, $productId, $categoryId)) {
-                $coupon_price = $subTotal - $coupon->discount_amount;
+                $coupon_price = \App\Support\Commerce\FixedProductDiscountScope::lineTotalAfter(
+                    $coupon,
+                    $subTotal
+                );
             }
         }
         //}

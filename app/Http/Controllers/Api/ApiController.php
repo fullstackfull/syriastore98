@@ -5324,14 +5324,21 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                              * with the charge; its docblock carries the rule, the ruling and the
                              * three sub-defects it closes by construction.
                              *
-                             * WHAT IS PRESERVED, DELIBERATELY, BECAUSE THE RULING DOES NOT REACH
-                             * IT. The AMOUNT is this endpoint's own -- `$amount * $item->qty`,
-                             * i.e. per unit -- while the charge subtracts `discount_amount` once
-                             * per line. That is a second kind of divergence, in the figure rather
-                             * than in the scope, and it is a product question about what a
-                             * per-product discount means on a quantity; it is measured and recorded
-                             * rather than decided here. The `coupon_limit_x_item` tail below and
-                             * the not-applicable refusal after it are untouched. The flash-sale
+                             * AND THE AMOUNT IS SHARED TOO, under the SECOND ruling of the same
+                             * day: *"the CHARGE is correct and the PREVIEW is wrong. Fix the
+                             * preview."* This endpoint subtracted `$amount * $item->qty` -- once
+                             * per UNIT -- while the charge subtracts `discount_amount` once per
+                             * LINE, so on a single line of quantity 2 with the coupon at 10.00
+                             * the preview OFFERED 20.00 and the charge TOOK 10.00: an
+                             * overstatement of what the shopper receives, at the moment of
+                             * payment. Per line is the established semantic, pinned by name in
+                             * `MultiLineCouponArithmeticTest::test_a_fixed_product_discount_stays_per_line`,
+                             * so the multiplication is gone and both sides ask
+                             * `FixedProductDiscountScope::lineTotalAfter()`. That also gives this
+                             * side the charge's floor, which it never had: a coupon worth more
+                             * than the line used to put a NEGATIVE line price into `array_sum()`
+                             * here. The `coupon_limit_x_item` tail below and the not-applicable
+                             * refusal after it are untouched. The flash-sale
                              * exemption is preserved too, and its query is now read ONCE rather
                              * than once per basket line -- loop-invariant, same result, N-1 fewer
                              * queries.
@@ -5383,7 +5390,10 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                 ) && ! in_array($item->product_id, $saleproduct);
 
                                 $total_price[] = $ssInScope
-                                    ? $item->final_price - ($amount * $item->qty)
+                                    ? \App\Support\Commerce\FixedProductDiscountScope::lineTotalAfter(
+                                        $coupon,
+                                        $item->final_price
+                                    )
                                     : $item->final_price;
                             }
 
@@ -5556,14 +5566,21 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                              * with the charge; its docblock carries the rule, the ruling and the
                                              * three sub-defects it closes by construction.
                                              *
-                                             * WHAT IS PRESERVED, DELIBERATELY, BECAUSE THE RULING DOES NOT REACH
-                                             * IT. The AMOUNT is this endpoint's own -- `$amount * $item->qty`,
-                                             * i.e. per unit -- while the charge subtracts `discount_amount` once
-                                             * per line. That is a second kind of divergence, in the figure rather
-                                             * than in the scope, and it is a product question about what a
-                                             * per-product discount means on a quantity; it is measured and recorded
-                                             * rather than decided here. The `coupon_limit_x_item` tail below and
-                                             * the not-applicable refusal after it are untouched. The flash-sale
+                                             * AND THE AMOUNT IS SHARED TOO, under the SECOND ruling of the same
+                                             * day: *"the CHARGE is correct and the PREVIEW is wrong. Fix the
+                                             * preview."* This endpoint subtracted `$amount * $item->qty` -- once
+                                             * per UNIT -- while the charge subtracts `discount_amount` once per
+                                             * LINE, so on a single line of quantity 2 with the coupon at 10.00
+                                             * the preview OFFERED 20.00 and the charge TOOK 10.00: an
+                                             * overstatement of what the shopper receives, at the moment of
+                                             * payment. Per line is the established semantic, pinned by name in
+                                             * `MultiLineCouponArithmeticTest::test_a_fixed_product_discount_stays_per_line`,
+                                             * so the multiplication is gone and both sides ask
+                                             * `FixedProductDiscountScope::lineTotalAfter()`. That also gives this
+                                             * side the charge's floor, which it never had: a coupon worth more
+                                             * than the line used to put a NEGATIVE line price into `array_sum()`
+                                             * here. The `coupon_limit_x_item` tail below and the not-applicable
+                                             * refusal after it are untouched. The flash-sale
                                              * exemption is preserved too, and its query is now read ONCE rather
                                              * than once per basket line -- loop-invariant, same result, N-1 fewer
                                              * queries.
@@ -5615,7 +5632,10 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                                 ) && ! in_array($item->product_id, $saleproduct);
 
                                                 $total_price[] = $ssInScope
-                                                    ? $item->final_price - ($amount * $item->qty)
+                                                    ? \App\Support\Commerce\FixedProductDiscountScope::lineTotalAfter(
+                                                        $coupon,
+                                                        $item->final_price
+                                                    )
                                                     : $item->final_price;
                                             }
 

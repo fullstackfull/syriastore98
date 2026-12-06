@@ -243,13 +243,36 @@ call it, 212 and 218 lines of nested condition replaced by one call each. Defect
 above are closed **by construction**: there is one predicate so there is no inversion to disagree
 about, no unreachable arm, and an empty exclusion column yields an empty id list rather than `['']`.
 
-**What the decision did NOT settle, measured and left alone:** the two sites still disagree about
-the AMOUNT on a line with a quantity — `apply_coupon()` multiplies the configured figure by the
-line's quantity, `Cart::getCouponTotalAmount()` takes it once per line, so on quantity 2 the preview
-offers 20.00 and the charge takes 10.00. Pinned as a measurement in
-`FixedProductDiscountTwoAnswersTest::test_the_two_sites_still_disagree_about_the_amount_on_a_line_with_a_quantity`.
-`coupon_limit_x_item`, the flash-sale interaction and the per-line versus per-unit question are
-named in the predicate's own docblock as deliberately out of scope.
+**The first decision did not settle the AMOUNT, and a SECOND RULING THE SAME DAY DID: *"the CHARGE
+is correct and the PREVIEW is wrong. Fix the preview."*** The two sites also disagreed about how
+much came off each matching line — `apply_coupon()` multiplied the configured figure by the line's
+quantity, `Cart::getCouponTotalAmount()` took it once per line — so on a two-unit line with the
+coupon at 10.00 the preview **offered 20.00 and the charge took 10.00**. The ground, from the
+codebase rather than from preference: per line is the established semantic, pinned by name in
+`MultiLineCouponArithmeticTest::test_a_fixed_product_discount_stays_per_line`, and the preview was
+the outlier *on the side that overstates what the shopper receives*, which misleads at the moment of
+payment. The expression moved into `FixedProductDiscountScope::lineTotalAfter()` — the charge's
+subtraction and the charge's `max(0, …)` floor, unchanged — and all three sites call it, so there is
+now **one scope and one amount**. `FixedProductDiscountTwoAnswersTest`'s divergence case became
+`::test_the_two_sites_take_the_same_amount_on_a_line_with_a_quantity` (both 10.00 where the preview
+offered 20.00), its shared-predicate census gained the amount axis, and a new case covers a coupon
+worth more than the line: **both sides now cap at the line** where the preview had no floor at all
+and would have put a negative line price into its own `array_sum()`.
+
+**AND THAT CLOSED THE `GAP-1401` EXCEPTION ON THE GATEWAY PATH.** Re-measured, same fixture, same
+route: `coupon_price` and `applied_discount_amount` **14.00 → 7.00**, which is exactly what the
+order lost, so *"the amount by which this order's stored total is lower"* now holds with nothing left
+over; `final_price` 238.00 unchanged (the charge was the side that was already right);
+`product_price` **207.64 → 200.64**. The 0.64 residue is the tax-allocated share of the discount —
+the charge allocates 6.36 to the goods and 0.64 to the tax while the gateway's back-derivation adds
+the whole coupon column into merchandise — and it is left alone because removing it is exactly the
+component re-basing `P4-F120` ruled against. `AppliedCouponDiscount`'s exception entry is
+**corrected, not deleted**: all three measured states are on the record, and in each the cap was too
+high or exact, never too low, which is why none of it could ever raise a refund entitlement.
+
+**Still out of scope, named in the predicate's docblock:** `coupon_limit_x_item`, and the preview's
+flash-sale exemption, which the charge has no counterpart for — a *fourth* candidate divergence in
+the same pair, to be measured under `P04-P2-03`'s preview-versus-charge sweep rather than assumed.
 
 **The figures that moved, named rather than absorbed** (the decision required this explicitly):
 
@@ -258,8 +281,10 @@ named in the predicate's own docblock as deliberately out of scope.
 | `FixedProductDiscountTwoAnswersTest` — charge, product the coupon NAMES | 0.00 | **10.00** |
 | `FixedProductDiscountTwoAnswersTest` — charge, product it does not name | 10.00 | **0.00** |
 | `FixedProductDiscountTwoAnswersTest` — preview on an EXCLUDED product | 10.00 accepted | **refused**, `status: 0` |
+| `FixedProductDiscountTwoAnswersTest` — preview on a two-unit line (amount ruling) | 20.00 | **10.00**, the charge's figure |
+| `FixedProductDiscountAppliedFigureTest` — `coupon_price` / `applied_discount_amount` (amount ruling) | 14.00 | **7.00** |
 | `FixedProductDiscountAppliedFigureTest` — `final_price` (gateway return) | 245.00 | **238.00** |
-| `FixedProductDiscountAppliedFigureTest` — `product_price` | 214.00 | **207.64** |
+| `FixedProductDiscountAppliedFigureTest` — `product_price` | 214.00 | **207.64**, then **200.64** after the amount ruling |
 | `RecordedCouponDoesNotInflateMerchandiseTest` — `final_price` (`order-save`) | 100.00 | **93.00** |
 | `RecordedCouponDoesNotInflateMerchandiseTest` — does the row reconcile | no, deliberately | **yes** |
 | `MultiLineCouponArithmeticTest` — total on the 3-line basket | 20.00, earned by the two UNNAMED lines | **20.00**, earned by the two the coupon now names |

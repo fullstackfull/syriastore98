@@ -144,4 +144,46 @@ class FixedProductDiscountScope
         /* NO INCLUSION LIST AT ALL means the coupon is not restricted to particular products. */
         return $namedProducts === [] && $namedCategories === [];
     }
+
+    /**
+     * WHAT A LINE COSTS ONCE THIS COUPON HAS BEEN APPLIED TO IT. The ONE amount, as `appliesTo()`
+     * is the one scope.
+     * ---------------------------------------------------------------------------------------------
+     *
+     * OWNER RULING 2026-12-06 (the second one on this type, after the scope): *"the CHARGE is
+     * correct and the PREVIEW is wrong. Fix the preview."* The two sites disagreed about the amount
+     * as well as the scope: `Api\ApiController::apply_coupon()` subtracted `discount_amount * qty`
+     * -- once per UNIT -- while `Cart::getCouponTotalAmount()` subtracted it once per LINE.
+     * MEASURED on a single line of quantity 2 with the coupon at 10.00: the preview offered
+     * **20.00** and the charge took **10.00**.
+     *
+     * WHY PER LINE IS THE ESTABLISHED SEMANTIC, from the codebase rather than from preference, in
+     * the ruling's own words: *"it is already pinned by name --
+     * `MultiLineCouponArithmeticTest::test_a_fixed_product_discount_stays_per_line` … A discount
+     * type whose own test name says "stays per line" takes the amount once per line. The preview's
+     * `x quantity` is the outlier, and it is the outlier on the side that OVERSTATES what the
+     * shopper will receive, which is the worse direction: a shopper promised 20.00 and charged
+     * 10.00 less than they expected has been misled at the moment of payment."*
+     *
+     * THE FLOOR IS PART OF THE ANSWER AND NOT AN EXTRA. `Cart::getCouponTotalAmount()` ends in
+     * `return max(0, $coupon_price)` with its own note -- *"a coupon may reduce a line to nothing;
+     * it may not pay the shopper"* -- so the charge has always capped the discount at the line's
+     * own value. The preview had no floor at all: with the per-unit multiplication gone, a coupon
+     * worth more than the line would otherwise have sent a NEGATIVE line price into
+     * `array_sum($total_price)` and reported a discount larger than the basket. Both sides now get
+     * the floor from here, so the two cannot disagree on an over-large coupon either.
+     *
+     * NOT A SECOND DEFINITION OF A TOTAL: this answers for ONE line, and each caller sums its own
+     * lines exactly as it did before. `coupon_limit_x_item`, the flash-sale exemption and the
+     * basket-level refusal are each caller business and are untouched.
+     *
+     * @param  mixed  $coupon     the resolved Coupon
+     * @param  mixed  $lineTotal  the line's own total before this coupon (a float or a numeric
+     *                            string: the cart payload publishes `final_price` through
+     *                            `SetNumber()`)
+     */
+    public static function lineTotalAfter($coupon, $lineTotal): float
+    {
+        return max(0.0, (float) $lineTotal - (float) ($coupon->discount_amount ?? 0));
+    }
 }

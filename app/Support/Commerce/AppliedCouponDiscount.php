@@ -175,22 +175,29 @@ use App\Models\OrderCouponDetail;
  *                                    1. The PartialPayments deposit arm (`GAP-1395`): `final_price`
  *                                       is the deposit and `ManageDeposit()` halves the coupon, so
  *                                       the drop in that figure can be half the cap.
- *                                    2. `fixed product discount`: the type's two sites disagree
- *                                       about the AMOUNT -- `apply_coupon()` multiplies the
- *                                       configured figure by the line's quantity while
- *                                       `Cart::getCouponTotalAmount()` takes it once per line -- so
- *                                       on a line of quantity 2 this column is double what the
- *                                       order lost. NARROWED 2026-12-06 BY OWNER DECISION `P4-F118`,
- *                                       AND THIS ENTRY USED TO BE WORSE: until that decision
- *                                       `apply_coupon()` granted the type a discount it did not
- *                                       subtract at all, so the order was charged the no-coupon
- *                                       total and the cap was the WHOLE of the reported discount --
- *                                       measured then at `final_price` **245.00** both with and
- *                                       without the coupon beside a recorded **14.00**. RE-MEASURED
- *                                       after the decision, same fixture, same route: **245.00**
- *                                       without the coupon, **238.00** with it, this column and
- *                                       `coupon_price` still **14.00** against a real 7.00
- *                                       (`FixedProductDiscountAppliedFigureTest`).
+ *                                    2. `fixed product discount`: **CLOSED 2026-12-06, IN TWO
+ *                                       RULINGS, AND KEPT HERE RATHER THAN DELETED BECAUSE THE
+ *                                       HISTORY IS WHY THIS ENUMERATION EXISTS.** It was the worst
+ *                                       entry on the list: `apply_coupon()` granted the type a
+ *                                       discount it did not subtract at all, because its scope
+ *                                       predicate was inverted, so the order was charged the
+ *                                       no-coupon total and the cap was the WHOLE of the reported
+ *                                       discount -- measured at `final_price` **245.00** both with
+ *                                       and without the coupon beside a recorded **14.00**. The
+ *                                       scope ruling (`P4-F118`) made it apply: **238.00** charged,
+ *                                       still **14.00** recorded, because the two sites then
+ *                                       disagreed about the AMOUNT -- `apply_coupon()` multiplied
+ *                                       the configured figure by the line's quantity while
+ *                                       `Cart::getCouponTotalAmount()` took it once per line. The
+ *                                       amount ruling (*"the CHARGE is correct and the PREVIEW is
+ *                                       wrong"*) put both sides on
+ *                                       `FixedProductDiscountScope::lineTotalAfter()`. RE-MEASURED
+ *                                       after both, same fixture, same route: **245.00** without
+ *                                       the coupon, **238.00** with it, this column **7.00** --
+ *                                       exactly what the order lost, so the definition holds with
+ *                                       nothing left over (`FixedProductDiscountAppliedFigureTest`).
+ *                                       In all three states the cap was too HIGH or exact, never
+ *                                       too low, which is why none of it could raise an entitlement.
  *                                    3. `CinetPayController`'s plain arms and every reward arm with
  *                                       shipping off never subtract `$coupon_price` from
  *                                       `final_price` at all (`NMIPayController`'s own note records
