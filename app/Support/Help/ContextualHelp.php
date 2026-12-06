@@ -468,6 +468,15 @@ final class ContextualHelp
 
             'order' => 'orders',
             'refund-request' => 'orders',
+            /* `P04-COD-01`. `cod.reconciliation` and `cod.collection.store` share this first
+               segment, and the guide behind it ANSWERS THE SCREEN rather than merely sitting near
+               it: `orders/payment-and-delivery` gained a *"Cash on delivery"* section in both
+               languages with this line, describing what a collection record is, what the
+               reconciliation screen's four figures mean and why a difference needs checking before
+               the money is banked. `ContextualHelpPanelCoverageTest`'s own message is why that
+               mattered -- padding this map with a surface that does not answer the screen is worse
+               than declaring the screen unhelped. */
+            'cod' => 'orders',
 
             'customer' => 'customers',
             'customer-segments' => 'customers',

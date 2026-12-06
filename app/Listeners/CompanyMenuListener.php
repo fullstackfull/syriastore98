@@ -549,12 +549,39 @@ if (
             'permission' => 'Manage Order'
         ]);
 
+        /*
+         * `P04-COD-01` -- THE CASH RECONCILIATION SCREEN, NAMED IN THE MENU.
+         *
+         * Same reason as its neighbour above: recording and settlement were both built and no
+         * surface totalled them, so the question the workflow exists for -- *is the cash I am
+         * holding the cash my orders say I should be holding* -- had no screen. A screen nobody can
+         * find is not delivered.
+         *
+         * `order => 3`, between the follow-up centre and the refund queue: reconciling a driver's
+         * cash bag is a daily task and a refund request is an exception. `Manage Order` is the
+         * permission the handler asks and the one the RECORDING door already asks, so the menu
+         * cannot offer a screen the controller will refuse -- and a reader is not gated more
+         * tightly than the writer.
+         */
+        $menu->add([
+            'title' => __('Cash collection reconciliation'),
+            'icon' => 'wallet',
+            'name' => 'cod-reconciliation',
+            'parent' => 'orders',
+            'order' => 3,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'cod.reconciliation',
+            'module' => $module,
+            'permission' => 'Manage Order'
+        ]);
+
         $menu->add([
             'title' => __('Order Refund Request'),
             'icon' => 'user',
             'name' => 'order-refund-request',
             'parent' => 'orders',
-            'order' => 3,
+            'order' => 4,
             'ignore_if' => [],
             'depend_on' => [],
             'route' => 'refund-request.index',
