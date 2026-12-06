@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Session;
 use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\Commerce\SignsSenangpayReturns;
 use Tests\Support\StripsSourceComments;
 
 /**
@@ -75,6 +76,10 @@ class ProviderCaptureReferencePersistedTest extends SecurityTestCase
 {
     /* A census over source must not be satisfied by prose about what it measures. */
     use StripsSourceComments;
+
+    /* `P04-PAY-03`: the storefront return is authenticated now, so the accepted case must be
+       SIGNED. One home for the fixture and one call to the production formula -- see the trait. */
+    use SignsSenangpayReturns;
 
     use RefreshDatabase;
 
@@ -536,12 +541,22 @@ class ProviderCaptureReferencePersistedTest extends SecurityTestCase
      * reason as above -- the failure path is `redirect()->back()`, which is not the payment-status
      * route.
      *
+     * THE ACCEPTED CASE IS NOW SIGNED, AND THE REASON IS WORTH KEEPING. When this case was written
+     * the storefront branch gated on `$request->status_id == 1` alone, so an unsigned return
+     * reached the carry. `P04-PAY-03` added the return-hash check that the PLAN branch had all
+     * along, and THIS CASE WENT RED -- which is the honest signal that the change alters which
+     * payments are accepted, arriving in a test rather than in a production incident. The hash is
+     * produced by the production formula through `Tests\Support\Commerce\SignsSenangpayReturns`,
+     * never restated here.
+     *
      * @dataProvider senangpayOutcomes
      */
     public function test_the_senangpay_storefront_branch_carries_its_transaction_id(
         int $statusId,
         bool $expectCarried
     ): void {
+        $this->configurePlatformSenangpay();
+
         [, $store] = $this->makeTenant();
 
         Session::put('senangPaySession', ['slug' => $store->slug, 'order_id' => 'SP-1']);
@@ -549,8 +564,11 @@ class ProviderCaptureReferencePersistedTest extends SecurityTestCase
 
         $request = Request::create('/senangpay-callback', 'GET', [
             'status_id' => $statusId,
+            'order_id' => 'SP-1',
             'transaction_id' => 'sp-txn-from-the-provider',
+            'message' => 'ok',
         ]);
+        $request->merge(['hash' => $this->senangpayReturnHash($request)]);
         $request->setLaravelSession(Session::driver());
 
         app(\App\Http\Controllers\SenangPayController::class)->paymentCallback($request);

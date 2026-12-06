@@ -3723,6 +3723,41 @@ Route::get(
   Route::post('order-return-inspection', [OrderController::class, 'order_return_inspection'])->name('order.return.inspection')->middleware('themelanguage');
 
   /*
+   * `RET-002` — AND THE READ THAT THE DOOR ABOVE HAD NO SURFACE FOR: THE RETURNS TO INSPECT.
+   *
+   * The POST above shipped the door and the gate. Until this route the only control that posts to it
+   * was on `order/refund_details.blade.php`, so **inspecting a returned item was reachable only
+   * through a refund request** — and the order list cannot stand in for the worklist either:
+   * `OrderDataTable::applyFilters()` narrows the return dimension on `return_status = 1` alone, so an
+   * APPROVED return (`2`) is not reachable from it at all. For a store with
+   * `RefundPolicy::REQUIRE_INSPECTION` on, each uninspected line is stock the merchant is holding
+   * and cannot sell. `App\Support\Orders\ReturnInspectionQueue`'s header carries all three
+   * measurements.
+   *
+   * A READ, AND IT ADDS NO WRITER. Every per-line control posts to `order.return.inspection` above —
+   * the same route, the same `OrderPolicy::updateStatus` check inside the same handler, the same
+   * verdict vocabulary. `order.shipment.queue` took the same posture, as did `order_kanban_view`
+   * before it (*"it creates NO update path"*).
+   *
+   * **NO `{id}` SEGMENT AND NO STORE PARAMETER**, and unlike the parcel doors there is no id in the
+   * URL to protect: the store comes from `OperatorStoreSelection::reportStoreId()` and the only thing
+   * read from the request is the `ss_return_state` filter, which the service narrows to its own
+   * vocabulary. The door it offers controls for reads its ids from the BODY and has no route
+   * parameter of its own, so the `P1-ORD-04` shadowing hazard has nothing to shadow there;
+   * `OrderReturnQueueController`'s header records why that door is reused exactly as it stands.
+   *
+   * **IT CARRIES A SIDEBAR ENTRY IN THE SAME CHANGE** (`CompanyMenuListener`, `Manage Order`, order
+   * 5), because this is a screen of its own and `DeliveredScreenReachabilityTest` asks about exactly
+   * that. `Ret002ReturnInspectionQueueTest` asserts the entry and the route name together.
+   *
+   * NOT ON `OrderController`: `Feature\Merchant\OrderActionPermissionCensusTest` enumerates every
+   * `OrderController@` route and fails for one that is neither censused nor declared guarded
+   * elsewhere, and `OrderShipmentController` and `OrderPickListController` are the precedent.
+   */
+  Route::get('order-return-queue', [\App\Http\Controllers\OrderReturnQueueController::class, 'index'])
+      ->name('order.return.queue')->middleware('themelanguage');
+
+  /*
    * `RET-003` / `RET-004` (the plan's 04-F) — RECORD AN EXCHANGE AGAINST A DELIVERED ORDER, under
    * the owner's `J41` of 2026-12-02.
    *
@@ -3800,10 +3835,13 @@ Route::get(
    * proper recorded shipments with an independent shipment data model. [...] Complete the intended
    * merchant-facing workflow"*.
    *
-   * TWO WRITES AND NO GET, like `ORD-008`'s stage door above: the parcels are listed and recorded on
-   * the order detail screen, which is where a human finds them, so there is no screen of its own for
-   * `DeliveredScreenReachabilityTest` to ask about — and a second place to go for one fact about the
-   * order in front of you is what that test records the cost of.
+   * TWO WRITES AND, SINCE 2026-12-06, ONE GET — and the reason the GET was absent is kept because it
+   * is still true of the screen it was about. *One order's* parcels are listed and recorded on the
+   * order detail screen, which is where a human finds them, so there is no PER-ORDER screen of its
+   * own for `DeliveredScreenReachabilityTest` to ask about — a second place to go for one fact about
+   * the order in front of you is what that test records the cost of. The GET added below answers a
+   * different question (*which of my parcels are waiting to go out*), which belongs to no order; see
+   * its own note.
    *
    * **THE ORDER ID IS A ROUTE SEGMENT ON BOTH**, because `Request::__get` reads `all()` before the
    * route parameters, so a posted `id` would win over the URL — measured on `order-status-change`,
@@ -3819,6 +3857,35 @@ Route::get(
    * door and the stage door, because a new permission name would be one `Utility::addNewData()` does
    * not seed and therefore one nobody holds.
    */
+  /*
+   * AND THE GET THAT THE NOTE ABOVE SAID THERE WAS NONE OF — THE DISPATCH QUEUE, added 2026-12-06.
+   *
+   * THE NOTE IS CORRECTED RATHER THAN DELETED, because its reasoning was right about the screen it
+   * was reasoning about and wrong only as a general claim. *"The parcels are listed and recorded on
+   * the order detail screen, which is where a human finds them"* holds for ONE ORDER's parcels, and
+   * a second place to go for a fact about the order in front of you is what
+   * `DeliveredScreenReachabilityTest` records the cost of. It does not hold for the OTHER question a
+   * merchant asks every morning — *which parcels of mine are waiting to go out* — which is not about
+   * an order in front of them and has no home on an order screen. The shipment table's own migration
+   * had already named that reader: `index(['store_id', 'state'])` is declared there as *"THE DISPATCH
+   * BOARD'S QUERY [...] which the merchant list screen pages"*, and until this route nothing paged it.
+   *
+   * A READ, AND IT ADDS NO WRITER. The per-row controls post to `order.shipment.state` below — the
+   * same route, the same `OrderPolicy::updateStatus` check inside the handler, the same state
+   * machine. The order board took the same posture (`order_kanban_view`: *"it creates NO update
+   * path"*).
+   *
+   * **IT CARRIES A SIDEBAR ENTRY IN THE SAME CHANGE** (`CompanyMenuListener`, `Manage Order`, order
+   * 4), because this one IS a screen of its own and `DeliveredScreenReachabilityTest` asks about
+   * exactly that. `Inv008DispatchQueueTest` asserts the entry and the route name together.
+   *
+   * NO `{id}` SEGMENT and no store parameter: the store comes from
+   * `OperatorStoreSelection::reportStoreId()` and the only thing read from the request is the
+   * `ss_shipment_state` filter, which the service narrows to its own vocabulary.
+   */
+  Route::get('order-shipments', [OrderShipmentController::class, 'index'])
+      ->name('order.shipment.queue')->middleware('themelanguage');
+
   Route::post('order-shipment/{id}', [OrderShipmentController::class, 'store'])
       ->name('order.shipment.store')->middleware('themelanguage');
   Route::post('order-shipment/{id}/state/{shipment}', [OrderShipmentController::class, 'transition'])

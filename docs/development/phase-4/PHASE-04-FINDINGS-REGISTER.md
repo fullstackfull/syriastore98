@@ -2710,4 +2710,159 @@ carry added here takes its store from the stored checkout state and is unaffecte
 is a separate row's work rather than a widening of this one. Also unchanged, and stated rather than
 left to be found: the senangpay **storefront** branch verifies no return hash, where the plan branch
 above it aborts 403 on a mismatch. Adding that check would change which payments are accepted, which
-is a decision and not a persistence fix.
+is a decision and not a persistence fix. **Both of those are now fixed under `P4-F158`** — the
+coordinator took the senangpay decision and authorised both; this paragraph is the record of what
+was reported and deferred, and is superseded by that row rather than wrong.
+
+### P4-F158 — two payment returns that took the caller's word for something only the server can know
+
+**Status: FIXED (`P04-PAY-02`, `P04-PAY-03`).** Both were reported, not fixed, at the end of
+`P4-F157`; the coordinator authorised both, and took the one decision that was not mine to take.
+
+#### `P04-PAY-02` — the caller chose whose merchant account the status call was made against
+
+`PowertranzPaymentController::storeGetPowertranzStatus()` read all four of `powertranz_mode`,
+`powertranz_pay_merchant_id`, `powertranz_pay_processing_password` and
+`powertranz_pay_production_url` keyed on **`$request->store_id`** — a query parameter. CLAUDE.md
+names the shape — *a tenant predicate built from caller-supplied input is not a tenant check, it
+only compares the caller's own two values* — and records four separate defects from it. **Here it is
+worse than a tenancy leak:** two of those four reads are credentials, so the caller selected which
+merchant's gateway account this server authenticates as. The slug said store A; the merchant id and
+processing password could be store B's.
+
+**THE STORE NOW COMES FROM THE ROUTE**, which is this project's documented storefront rule — *a
+storefront handler takes its store from the route (`getStore($slug)`)* — and the identifier every
+other line of the flow already uses (`route('checkout', $slug)`,
+`route('store.payment.status', $slug)`). The query parameter is read nowhere in the handler any
+more, asserted over comment-stripped source because a fix that merely outranked it would pass every
+behavioural case and fail the one shape nobody writes a case for.
+
+**NOT THE STORED CHECKOUT STATE, AND THE REASON IS MEASURED RATHER THAN PREFERRED — this is the one
+place I did not do what the instruction said, and the instruction allowed for it.** The brief was to
+derive the store from the stored checkout state as the `P04-PAY-01` carry does, and refuse if there
+is none. That would refuse real payments. This URL is the `MerchantResponseUrl` handed to Powertranz
+by `storePayWithPowertranz()`, so the request arriving here is a **cross-site POST from the 3-D
+Secure challenge** — which is exactly why `bootstrap/app.php` exempts `store-get-Powertranz-status*`
+from CSRF. A cross-site POST carries no `SameSite=Lax` session cookie, so **an absent checkout state
+is the normal case here**, while the top-level GET redirect that follows does carry it (which is why
+the writer downstream can still read it). The state is therefore used for the one thing it can
+prove: **absence is accepted and only a provable mismatch is refused** — the same posture the
+foreign-basket guard takes. `test_a_return_with_no_session_state_is_not_refused` is the case that
+pins it, and the mutation that demands a state reddens **five**.
+
+Three refusals, each with its own sentence, because **all three answer HTTP 302 — as does success,
+and as does the route's own middleware stack**: the slug names no store; the stored checkout belongs
+to another store; this store has no usable Powertranz endpoint. The third also fixes a latent
+defect — `$url` was simply left **undefined** when the mode was unset, or `production` with no
+production URL, so the call went out malformed and failed inside the `catch` as a generic *"Oops
+something went wrong"*.
+
+#### `P04-PAY-03` — the storefront senangpay return was not authenticated
+
+`SenangPayController::paymentCallback()`'s storefront branch gated on `$request->status_id == 1`
+**alone**, which the caller supplies. The **plan** branch directly above it has verified SenangPay's
+return hash and `abort(403)`-ed on a mismatch since that guard landed. So anyone who could start a
+storefront checkout — populating `senangPaySession` — could abandon the payment and POST the
+callback with `status_id=1` to reach `store.payment.status`, which writes the order. An
+unauthenticated payment return means anyone who can POST can have an order written for a payment
+nobody made.
+
+**THE SAME SCHEME, EXTRACTED RATHER THAN REIMPLEMENTED.** `returnHashVerified()` is the plan
+branch's own computation, now called by both branches; a second verifier could drift from the first
+and nobody could say which was right. Asserted structurally: `checkIfReturnHashCorrect` is called
+from **exactly one** place in the controller and `$this->returnHashVerified(` from **two**.
+
+**THE SETTINGS OWNER IS `null` ON THE STOREFRONT BRANCH, AND THAT IS THE LOAD-BEARING DETAIL.**
+Getting it wrong does not weaken the check — it refuses **every** legitimate payment. Measured:
+`PaymentService::processSenagePay()` calls `setSendPaymentDetails($request, $name, $orderID, $price)`
+with **no `$user_id`**, so the storefront rail SIGNS with `payment_setting(null)`. That method
+branches on `\Auth::check()`, which would have been a live hazard — a shopper who also holds a
+merchant panel login makes it true — except that **both arms resolve `senang_pay_secret_key` from
+`getSuperAdminAllSetting()`**, the same key from the same function. So the verifying secret is the
+signing secret whether or not the returning browser holds a `web` session, and
+`test_premise_the_senangpay_secret_does_not_depend_on_a_web_session` asserts it in both directions
+rather than trusting the reading. (A side observation, not fixed here: the storefront senangpay rail
+signs with the **platform operator's** merchant id, not the store's. That is existing behaviour and
+a separate question.)
+
+**`abort(403)` is the plan branch's shape, copied on purpose. Not a 401:** the shipped Flutter app
+force-logs-out on any 401 and the owner's standing decision makes a new one a user-visible
+regression. Same status, same message key.
+
+#### WHAT NOW GETS REFUSED THAT PREVIOUSLY DID NOT — stated plainly, because this changes which payments are accepted
+
+1. A storefront SenangPay return whose `hash` is absent, or does not match
+   `md5(secret . '?status_id=…&order_id=…&transaction_id=…&message=…&hash=[HASH]')`, is refused with
+   **403** and writes no order. Previously `status_id=1` was sufficient.
+2. **The caveat, in full, because it is the risk and not a footnote:** that formula has never been
+   confirmed against a real SenangPay payment. `Senangpay::generateReturnHash()` appends a literal
+   `&hash=[HASH]` to the signed string, which is unusual; the provider's own docblock records this
+   and is why it is disabled by default pending one sandbox confirmation. **If the formula is wrong,
+   legitimate storefront returns will now be refused** — exactly as legitimate plan returns already
+   would be, since the plan branch has enforced the same formula with the same constant since that
+   guard landed. The change makes the two rails agree; it does not resolve the constant. Confirming
+   it needs one sandbox payment, which no test here can perform.
+3. A Powertranz status return whose slug names no store is refused instead of running the settings
+   reads with the caller's `store_id`.
+4. A Powertranz status return whose stored checkout state names a **different** store is refused.
+   An absent state is **not**, by the SameSite measurement above.
+5. A Powertranz status return for a store with no usable endpoint is refused with a message naming
+   that, where it previously made a malformed call and surfaced a generic error.
+
+**EVIDENCE.** `tests/Feature/Commerce/GatewayReturnStoreAuthorityTest` — **15 cases / 42
+assertions**. Every cross-store case is a **pair with opposite outcomes**, never two successes: each
+store is configured with its own `*.example.test` endpoint and each case asserts the other store's
+host was **not** called, so a handler reading the wrong store fails rather than succeeding twice.
+**MUTATION — nine, all caught:**
+
+| mutation | result |
+|---|---|
+| the four credential reads go back to `$request->store_id` | **2 red** |
+| the production URL alone is read for the posted store | **3 red** |
+| the unknown-slug refusal removed | **1 red** |
+| the provable-mismatch refusal removed | **1 red** |
+| an ABSENT state is refused too (the SameSite regression) | **5 red** |
+| the missing-endpoint refusal removed | **2 red** |
+| the senangpay storefront hash check removed | **3 red** |
+| the shared verifier always answers true | **3 red** |
+| the storefront branch verifies against the wrong secret owner | **1 red** |
+
+The first mutation is worth recording for a reason beyond its colour: reverting the **mode** read
+alone was invisible to the first draft of this file, because both stores in the cross-store pair are
+in `production` and the mode therefore did not discriminate. A case with the two stores in
+**different modes** was added for it, and its negative assertion names the provider's shared staging
+host as the thing that must not be reached. A pair is only a pair on the axis it varies.
+
+**NO OUTBOUND CALL WAS MADE.** Every refusal case is driven by an input refused **above** the `try`
+that holds the call, with `Http::assertNothingSent()`; the three cases that reach the call run under
+`Http::fake()`, which answers inside the client. No provider host appears anywhere in the test except
+in one `assertNotSent`.
+
+**Suites run:** `tests/Unit/Security`, `tests/Unit/Tenancy`, `tests/Unit/Governance`,
+`tests/Unit/Localisation`, `tests/Unit/Payments`, and the fourteen Feature files covering the plan
+rails, the payment censuses, the replay guards and the classification inventories.
+
+**THE PROOF THAT THIS CHANGES WHICH PAYMENTS ARE ACCEPTED ARRIVED AS A RED TEST, WHICH IS WHERE IT
+SHOULD ARRIVE.** `ProviderCaptureReferencePersistedTest`'s accepted senangpay case — written one
+slice earlier, when `status_id=1` was the whole gate — **went red** the moment the hash check
+landed, with an `HttpException`. It was not a flaw in that case; it was the new refusal doing its
+job on an unsigned return. It now signs, through
+`Tests\Support\Commerce\SignsSenangpayReturns`: one home for the settings fixture and **one call to
+the production formula** via `Senangpay::generateReturnHash()`, because a test that spelled the
+formula out would assert the constant it was copied from and pass while the product refused every
+real return — and two copies would be a second thing to keep in step.
+
+**AND A GOVERNANCE RATCHET CAUGHT A CITATION THAT WAS NEVER RIGHT — TWICE, THE SECOND TIME IN THIS
+PARAGRAPH.** Three of this slice's new citations named `PaymentService` with the gateway's name
+spelled as the provider spells it, `processSenangpay`. The method does not exist: the real one is
+`PaymentService::processSenagePay()`, a typo in the product, faithfully not reproduced.
+`Unit/Governance/CitedMethodsExistTest` reddened and named the file and the class; a reader greping
+for the cited method would have found nothing and been unable to tell whether it had moved, been
+renamed, or never existed — which that test's own docblock calls *"a line number that never pointed
+anywhere, dressed as a fact"*. Corrected in the controller comment, in this register and in the
+test. **Then this very paragraph reddened it again**, because the first draft wrote the wrong name
+in the `Class::method()` shape in order to explain the correction, and a census cannot tell a
+citation from a sentence about one. Written out of that shape here, which is the remedy that test's
+docblock prescribes and which eight other sites in the corpus already use — the
+census-reads-its-own-subject trap arriving in the paragraph recording it, for the eleventh time in
+this project.

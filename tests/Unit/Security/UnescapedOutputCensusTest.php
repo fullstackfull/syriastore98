@@ -40,9 +40,10 @@ use Tests\TestCase;
  * a raw print at all."* Three of its five figures moved on 2026-12-06; `377` did not, and neither
  * did the `Form::`/`Html::` figure below.
  *
- * **2,005 of the 2,382 raw-print sites are safe by shape. 377 are named here**, out of 1,437 Blade
+ * **2,005 of the 2,382 raw-print sites are safe by shape. 377 are named here**, out of 1,439 Blade
  * files of which 505 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
- * 1,429, then 1,430, then 1,433, then 1,434, then 1,437 during the 2026-12-06 integration, which took TEN merges to settle -- and the other four
+ * 1,429, then 1,430, then 1,433, then 1,434, then 1,437, then 1,439 when lane `p-c-fulfil` added the
+ * RET-002 and INV-008 queue views during the 2026-12-06 integration, which took TEN merges to settle -- and the other four
  * figures did not move for any of the last four, measured each time rather than inferred. The integrator notes
  * beside the `bladeFiles` assertion record why a branch's own total is not the merged one, and the
  * one beside the marketing lane's eight views records the day those eight went uncounted because
@@ -1421,7 +1422,16 @@ final class UnescapedOutputCensusTest extends TestCase
            it was correct about its own tree and three rounds behind this one, so neither side's
            number was the merged tree's and the figure was MEASURED here -- the failure message
            below is literally where 1437 came from. */
-        $this->assertSame(1437, count(Census::bladeFiles($this->root())),
+        /* 1437 -> 1439 ON 2026-12-06 AT THE LANE `p-c-fulfil` INTEGRATION: TWO new views,
+           `resources/views/order/return-queue.blade.php` (`RET-002`, the return-inspection queue)
+           and `resources/views/order/shipment-queue.blade.php` (`INV-008`, the dispatch queue).
+           Each was grepped for `{!!`, `<?=` and `<?php echo` and each holds ZERO, so the raw-print
+           file count (505), the raw-print site count (2382) and the safe-by-shape count did NOT
+           move and the inventory below needs no entry. The lane did not touch THIS file, so the
+           merge took HEAD's 1437 unchanged; the two new Blade FILES are what moved the measured
+           count, which is the "a new Blade file is a census edit" rule two paragraphs up. MEASURED
+           on the merged tree, not added up. */
+        $this->assertSame(1439, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         /* 503 -> 505 ON 2026-12-06 AT INTEGRATION, AND THIS ONE IS NOT ARITHMETIC. Two of the eight
            new views DO hold a raw print, which is the question this census exists for, so both were

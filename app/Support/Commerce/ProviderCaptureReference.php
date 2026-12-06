@@ -28,9 +28,11 @@ use Illuminate\Support\Facades\Session;
  *
  *   senangpay   `SenangPayController::paymentCallback()` reads `$request->transaction_id`. The PLAN
  *               branch of that same method stores it in `plan_orders.txn_id` -- "Upstream recorded
- *               time(), which identifies nothing" -- and its own docblock records that "the `slug`
- *               branch below is the storefront order path and is deliberately untouched by all of
- *               this". That branch redirects to `store.payment.status` and drops the field.
+ *               time(), which identifies nothing" -- while the storefront `slug` branch redirected
+ *               to `store.payment.status` and dropped the field. (That method's docblock used to
+ *               say the storefront branch was "deliberately untouched by all of this"; `P04-PAY-03`
+ *               has since applied the return-hash check to it, and the sentence is corrected
+ *               there.)
  *
  * WHY THE SESSION AND NOT A ROW. A row written at the parse site would have `order_id` NULL, and
  * `GatewayReference::unreconciled()` IS THE OPERATOR'S REVIEW QUEUE FOR "a capture with no order".

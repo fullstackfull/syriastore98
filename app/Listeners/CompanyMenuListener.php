@@ -580,6 +580,79 @@ if (
             'permission' => 'Manage Order'
         ]);
 
+        /*
+         * `INV-008` — THE DISPATCH QUEUE, NAMED IN THE MENU IN THE SAME CHANGE AS ITS ROUTE.
+         *
+         * `DeliveredScreenReachabilityTest` refuses a delivered screen with no entry point from
+         * outside itself, and the project's own standard is that *"Backend code, an unreachable
+         * screen, or a passing isolated test is not complete product delivery"*. The parcel queue
+         * is the one surface `INV-008` lacked: both write doors sit on the order detail screen, so
+         * recording a parcel was reachable and FINDING the parcels waiting to go out was not.
+         *
+         * `order => 4`, THE NEXT FREE SLOT, and the refund request at 3 is deliberately not moved:
+         * `menuTree()` sorts on this value, and renumbering a sibling to make room is a change to a
+         * screen this slice is not about. The same reasoning `Warehouses` records for taking 10
+         * rather than 6.
+         *
+         * `Manage Order` is the permission the handler re-checks through `permits()`, so the menu
+         * cannot offer a screen the controller will refuse — and it is the name the order list
+         * already carries, not a new one. A permission absent from `Utility::addNewData()` is held
+         * by nobody.
+         */
+        $menu->add([
+            'title' => __('Parcels to dispatch'),
+            'icon' => 'truck',
+            'name' => 'order-shipment-queue',
+            'parent' => 'orders',
+            'order' => 4,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'order.shipment.queue',
+            'module' => $module,
+            'permission' => 'Manage Order'
+        ]);
+
+        /*
+         * `RET-002` — THE RETURNS WORKLIST, NAMED IN THE MENU IN THE SAME CHANGE AS ITS ROUTE.
+         *
+         * `DeliveredScreenReachabilityTest` refuses a delivered screen with no entry point from
+         * outside itself, and the project's own standard is that *"Backend code, an unreachable
+         * screen, or a passing isolated test is not complete product delivery"*. The inspection
+         * worklist is the one surface `RET-002` lacked: its write door sits on the refund-request
+         * detail screen, so recording a verdict was reachable only for a line somebody had already
+         * asked for money back on, and FINDING the returned goods waiting to be examined was not
+         * reachable at all. `App\Support\Orders\ReturnInspectionQueue`'s header carries the three
+         * measurements.
+         *
+         * `order => 5`, THE NEXT FREE SLOT, and the refund request at 3 is again deliberately not
+         * moved: `menuTree()` sorts on this value, and renumbering a sibling to make room is a
+         * change to a screen this slice is not about — the same reasoning the dispatch queue above
+         * records for taking 4.
+         *
+         * `Manage Order` AND NOT `Manage Order Refund Request`, even though the sibling below holds
+         * the latter: this screen's controls post to `order.return.inspection`, whose handler checks
+         * `OrderPolicy::updateStatus`, i.e. `Manage Order`. A menu entry keyed on the refund
+         * permission would offer the screen to a holder of that permission alone, whose every press
+         * would then be refused — a screen wider than the door whose controls it offers, which is
+         * `P4-F033`'s shape and what the dispatch queue's mutation roster caught. It is also not a
+         * new name: a permission absent from `Utility::addNewData()` is held by nobody.
+         */
+        $menu->add([
+            'title' => __('Returns to inspect'),
+            /* `package`, MEASURED PRESENT in the shipped `public/assets/fonts/tabler-icons.min.css`.
+               `package-import` would have read better and is NOT in that file — a Tabler name the
+               bundled font does not carry renders an empty box, which no status assertion sees. */
+            'icon' => 'package',
+            'name' => 'order-return-queue',
+            'parent' => 'orders',
+            'order' => 5,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'order.return.queue',
+            'module' => $module,
+            'permission' => 'Manage Order'
+        ]);
+
         $menu->add([
             'title' => __('Order Refund Request'),
             'icon' => 'user',
