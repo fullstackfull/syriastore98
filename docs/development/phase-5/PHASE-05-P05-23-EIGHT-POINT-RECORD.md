@@ -159,6 +159,7 @@ the cell asks whether there is something to run, not for a bibliography.
   - `tests/Support/bin/mutate-payment-path-logging.py` (mapped by `PaymentService`)
 - **`P5-16`** — D1 and D2 on `/finance` — **BUILT LOCALLY; THE REPORTS AND EXPORTS ARE NOT DONE**
   - `tests/Support/bin/mutate-gap152.py` (mapped by `StoreRevenueMargin`)
+  - `tests/Support/bin/mutate-ana007e-caveat-reach-and-refund-currency.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-audit-reader-store-scope.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-cust005-verified-purchase-withdrawal.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-j334-refund-record-protection.py` (mapped by `refund`)

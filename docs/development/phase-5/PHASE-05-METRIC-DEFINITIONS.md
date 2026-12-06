@@ -1174,6 +1174,100 @@ For the same reason, the companion script that reported *296 of 334 setting name
 recorded as **untrustworthy and acted on by nobody**: gateway settings are written by dynamic
 `$request->all()` loops, so its writer safe-set under-counts by construction.
 
+### 15.6 `D-L-CAV-1` / `D-L-CAV-2` — what the caveat vocabulary is for, and the defect that followed from asking
+
+**THE DECISION, `D-L-CAV-1`.** `MetricCaveat` is the vocabulary of **fixed** data-quality claims and
+the figures classes are the single source of **parameterised** sentences. Neither is folded into the
+other and neither is deleted. `ANA-007`(e) had stood as a design question offering exactly those two
+moves, and both rest on its measurement — *"12 of the 14 `MetricCaveat` sentences never reach a
+merchant verbatim"* — which is wrong in both numbers.
+
+**WHAT IS ACTUALLY TRUE, MEASURED 2026-12-06 BY DIRECT SCAN:** **18** constants; **17** attached to
+a figures class; **17** named by a test; and the generic renderer the clause called unreached,
+`components/ss/figure.blade.php`, is used by `finance/index` and `analytics/custom-reports`. So
+"parameterise the bespoke sentences into `MetricCaveat`" would stand a second single-source beside a
+working one — report sentences already have `ReportFigureNote`, with a ratchet refusing a second
+copy — and "delete the unreferenced vocabulary" would delete **one** constant, not twelve.
+
+**I REPRODUCED THE CLAUSE'S OWN ERROR WHILE CHECKING IT, WHICH IS THE LIKELIEST ACCOUNT OF WHERE THE
+FIGURE CAME FROM.** My first scan excluded `app/Support/Metrics/` on the reasoning that it is "the
+vocabulary's own home" — and that directory is exactly where the figures classes live, so it
+reported **10** unattached constants against a real **one**. Only `MetricCaveat.php` itself may be
+excluded. This is the safe-set lesson one turn further in than usual: the mis-scoping was not a
+dangerous-spellings list, it was a *dangerous-directory* list, and it excluded the only place an
+attachment can live.
+
+**SO THE DELIVERABLE IS THE INSTRUMENT, NOT A CLEAN-UP.** A clause that turns on *how much of a
+vocabulary reaches a merchant* cannot be settled once by a person reading greps: the next constant
+is added unattached and the clause reopens with nothing saying so.
+`tests/Unit/Metrics/MetricCaveatVocabularyReachTest` asserts, in **both directions**, that every
+caveat is attached to a figures class **and** named by a test, or is in a declared exception set
+whose entries carry a measured reason. Three properties of it are worth copying:
+
+- **Comments are stripped in both scans, and it is load-bearing rather than tidy.** Both
+  `OrderRefundController::updateFinalPrice()` and the new refund test NAME the one unattached
+  constant in prose, explaining why it is unattached. A census over raw bytes counts each as an
+  attachment and declares the exception satisfied *by the documentation of the exception*. Mutation
+  7 of the roster proves it: the census goes green on a tree where nothing is attached.
+- **Constant names are read by reflection, not derived by `strtoupper($key)`.** Every key happens to
+  be the lower-case of its name today, so the derivation works — and would fail silently in the
+  comfortable direction, since a mismatched key reads as permanently unattached and sends a reader
+  hunting for an attachment spelled differently. This is the one declared survivor in the roster.
+- **A file with no code in it is skipped, and the skip is asserted.** Eight first-party views strip
+  to nothing — three of `front_end/hooks/*` are **0 bytes**, while `hooks/product_rating`, three
+  `sections/homepage/*_section` and `sections/partision/footer_section` are **entirely one
+  `{{-- --}}` comment**, real files of 344 to 3,478 bytes that render nothing. The shared
+  `StripsSourceComments` guard refuses a file it empties, correctly; the census skips them and
+  asserts every skipped file really does strip to nothing, so the skip cannot become an excuse.
+
+**`D-L-CAV-2` — AND FOLLOWING THE ONE UNATTACHED CONSTANT TO ITS SURFACE FOUND A LIVE DEFECT.**
+`REFUND_AMOUNT_UNCONVERTED`'s docblock records that `order_refunds.refund_amount` carries no
+currency column. That column reaches a merchant in exactly one place: the JSON
+`OrderRefundController::updateFinalPrice()` answers, which `refund_details.blade.php` writes into
+the refunded-amount cell. It was formatted with
+`currency_format_with_sym($amount, getCurrentStore())` — **the STORE's currency, on an amount
+belonging to an ORDER whose own currency is loaded and tenant-checked two lines above**. Measured: a
+refund on a €90 order was answered to the merchant as **`$90.00`**.
+
+**That is a wrong label, not a missing disclosure, so the repair is a formatter and not a caveat.**
+`order_currency_format_with_sym($amount, $order->id)` already exists and already prefers the order's
+stored `currency_symbol`/`currency_code` snapshot — the function this codebase wrote precisely so a
+completed order does not change currency when a merchant changes a setting. Nothing was invented.
+
+**NO AMOUNT MOVES, AND FOR A SINGLE-CURRENCY STORE THE OUTPUT IS BYTE-IDENTICAL.** Both formatters
+read `getAdminAllSetting(null, $storeId)` for separators, decimals, symbol position and spacing, and
+`findOrderInCurrentStore()` guarantees `$order->store_id === getCurrentStore()`, so the settings are
+identical by construction and only the currency NAMED can differ. The equivalence is asserted
+against `currency_format_with_sym()`'s own return value rather than a literal, so it stays true when
+a merchant changes separators instead of pinning today's settings.
+
+**WHY NO EXISTING TEST SAW IT — the one-sided-fixture shape, and it is the second instance this lane
+has met in two slices.** `RefundSettlementCarriesTheTaxTest::screenWouldPost()` drives this very
+handler and takes the figure back out with `preg_replace('/[^0-9.]/', '', $figure)`, the client's own
+arithmetic, which **strips the symbol**: a test that reads only the digits is green on every currency
+symbol there is. And no fixture in the suite gave an order a currency its store did not share. The
+export defect in §15.5 was the same shape from the other end — a ratchet whose fixture configured no
+currency could not see the configured branch.
+
+**The constant is KEPT, not deleted**, as the single declared exception: no shipped figure sums
+`order_refunds.refund_amount` across currencies — `OrderRefundDataTable` renders no money column at
+all, `CompletedRefunds` deliberately reads `store_wallet_transactions` (which has its own
+`currency_code` and is summed by currency), and the two in-request sums in `RefundIntegrityService`
+and `OrderExchange` are per-order and therefore single-currency by construction. It records a schema
+fact that is still true and becomes attachable the moment a cross-currency refund total is built.
+
+**TWO MUTATIONS SURVIVED UNDECLARED FIRST, AND BOTH ARE NOW PREMISES.** The plausible wrong fix —
+handing the STORE id to a formatter that takes an ORDER id — passed, because the first order in a
+one-store fixture has id 1 and so does the store, so `Order::find($order->store_id)` found the right
+order **by coincidence**; the fixture now burns ids until the two differ and asserts it. And the
+second-direction case passed when its tree was swapped for the source tree, because the one declared
+exception is unattached in both; it now names a file that exists in one tree and not the other.
+
+**EVIDENCE.** `tests/Feature/Commerce/RefundAmountCarriesTheOrdersCurrencyTest` — 5 cases;
+`tests/Unit/Metrics/MetricCaveatVocabularyReachTest` — 5 cases;
+`tests/Support/bin/mutate-ana007e-caveat-reach-and-refund-currency.py` — 10 entries, 9 caught, 1
+declared survivor.
+
 ## 16. Stock on hand, valued at cost and at retail
 
 **Computed by.** `App\Support\Metrics\StoreInventoryValuation`.

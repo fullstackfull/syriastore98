@@ -321,3 +321,26 @@ is the kind of delta a merchant notices in a spreadsheet they diff.
 The customer-list sentence lands in the existing `ss-help` block added by `D-L-AOV-3`, and the three
 report screens render it inside `p.ss-stat__hint`, an element whose rendering those screens already
 had — so no new component or layer is introduced by this slice.
+
+### 6.4 `D-L-CAV-2` — a refund amount changes the currency it is labelled in
+
+**Surface touched:** the refunded-amount cell on `order/refund_details`, fed by the JSON
+`OrderRefundController::updateFinalPrice()` answers. Full record and reasoning:
+`PHASE-05-METRIC-DEFINITIONS.md` §15.6.
+
+**THIS IS A MERCHANT-VISIBLE CHANGE AND IT IS THE POINT OF THE SLICE RATHER THAN A SIDE EFFECT.**
+The amount was formatted in the **store's** currency and is now formatted in the **order's**. For a
+store trading in one currency nothing changes at all — both formatters read the same store's
+settings for separators, decimals, symbol position and spacing, and the order is guaranteed to
+belong to the current store, so only the currency NAMED can differ. For an order carrying a currency
+snapshot the store's setting does not match, the symbol changes: a refund on a €90 order read
+`$90.00` and now reads `€90.00`.
+
+**NO AMOUNT MOVES.** The number is untouched; only the currency it is attributed to changes, from
+one that was wrong to the one the money was actually in. A merchant who had learned to read that
+cell as store currency will see a different symbol on exactly the orders where the old symbol was
+false.
+
+**Appearance and contrast captures of this surface are not this lane's** (coordinator, 2026-12-05).
+The cell, its markup and its typography are unchanged — the handler answers the same JSON key and
+the page writes it into the same `<b>` inside the same cell.
