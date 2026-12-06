@@ -926,7 +926,7 @@ commercial choice inside them.
 | **I8** | `P03-MP-01` (`GAP-117`) — storefront SEO | Scope it (canonical, hreflang ar/en, sitemap, robots, structured data) and assign it to a phase. | An owner-approved Phase 03 scope item the execution plan omitted, so it was never built, dispositioned or reported. The per-store meta half is being implemented now under `GAP-118`; the rest is a scoping decision. |
 | **I9** | `P03-B-06` (`GAP-099`) — the theme reorder control | Should saved section ordering drive the storefront at all? | The control is now fully keyboard-operable (`GAP-100`, closed today) and still changes nothing a shopper sees. Removing a control is a product decision; making it accessible was not. |
 | **I10** | `P03-D-04` (`GAP-107`) — documentation editorial workflow | Name a documentation owner and the release process. | Working documentation exists; an editorial workflow does not. "Who drafts, who reviews the Arabic, who approves, how a change reaches production" is an organisational answer, not a code change. |
-| **I11** | `P06-07` (`GAP-180`) — a financial-configuration question | Stated on the row. | Financial configuration is reserved to the owner by the standing escalation rules. |
+| **I11** | `P06-07` (`GAP-180`) — a financial-configuration question | Stated on the row. | **DECIDED 2026-12-02 as `J50`/`I11` — NO, and executed:** *"Payment gateway credential configuration remains web-only. Do not revive sensitive Flutter gateway editors under the current authentication model."* The six files (815 lines, 100% commented, 0 live) are deleted, the ratchet they carried was replaced by a safe-set guard rather than removed with them (`GAP-1083`), and `GAP-180` plus the matrix row are `ACCEPTED OUT OF SCOPE` as of 2026-12-06. Financial configuration was and remains reserved to the owner by the standing escalation rules; this is that reservation being exercised, not waived. |
 | **I12** | `P01-LEDGER-MIG-02` (`GAP-030`) | Apply the prepared migration. | **Not a scope question — a production action.** The migration exists and is verified; applying it is a persistent migration against live data, which this authorization explicitly excludes. On MySQL the web password reset silently fails or truncates until it is applied (P01-SEC-13). |
 
 | **I13** | `P04-P8-02` (`GAP-262`) — shipping cost is chosen by the method's NAME | Decide the cost arm from `calculation_type`/`shipping_requires` instead of from three hardcoded English names? | **It changes what shoppers are charged on live orders.** Every merchant whose method is named anything other than `Delivery Syria`, `Flat Rate` or `Local pickup` currently ships **free** — including every method named in Arabic, which on a bilingual product is the ordinary case. Measured on one row, name the only variable: `Local pickup` charges 25.00, `استلام من المتجر` charges 0.00. The engineering is obvious; starting to charge shipping that is not being charged today is a price change, which the standing rules reserve to you. The present behaviour is pinned by a test, so whichever way this goes it shows as a diff. **ONE INPUT CORRECTED 2026-11-26, and it changes the COST of this decision rather than the answer: the platform already charges that cost on its other door.** There is a second copy of the same name-based decision in `Api\ApiController::delivery_charge`, and measured on ONE row with only the name changed, the web checkout quotes **0.00** while the storefront API quotes the configured **25.00**. That API arm also knows only two of the three names, so `Delivery Syria` falls through it too. So "merchants would start charging what they do not charge today" is true of the web door and already false of the API door -- the two doors disagree about the same merchant's row. Both answers are now pinned, with an assertion that fails if they ever converge. The free-text premise is also confirmed from the markup rather than assumed: the zone form's method control is a `tagsinput`, and the store validator has no `in:` rule. Nothing was changed. |
@@ -2826,7 +2826,35 @@ it is engineering's to fix by the re-keying above.
 
 ---
 
-**WHAT REMAINS FOR YOU, and it is unaffected by any of the above because it is a product decision rather than a
+**DECIDED 2026-12-02 — the answer is NO, and the entry's own "if no" branch was executed the same day:**
+*"Payment gateway credential configuration remains web-only. Do not revive sensitive Flutter gateway editors
+under the current authentication model."* Recorded as `J50`/`I11`. The six files are **deleted** — 815 lines,
+100% commented, 0 live — after a repository-wide verification of zero live references, and the ratchet they
+carried was **replaced rather than deleted**: `test/security/flutter_gateway_credential_surface_test.dart` now
+asserts a SAFE SET (the two payment-settings directories hold exactly the read-only screen and controller, both
+LIVE, `getRequest` the only permitted verb, no gateway-credential endpoint declared live in the API class),
+proved by mutation in both directions. `GAP-1083` carries the searches verbatim; `GAP-180` and the matrix row
+`P06-07` are closed `ACCEPTED OUT OF SCOPE` as of 2026-12-06, and the Phase 2.5 row is re-dispositioned
+**DECLINED** rather than deferred, which is the last clause of the recommendation below.
+
+**One residual is reported rather than swept, and it is deliberately NOT treated as covered by this decision.**
+Nine commented-out lines remain inside LIVE files — six endpoint declarations in `lib/utils/base_api.dart` and
+three getters in `lib/config/repository/payment_setting_repository.dart`. The permission granted here covers
+dead FILES, so the executing lane left those nine and made them the SUBJECT of the new guard instead of
+extending its own authority over live ones. The argument that removed 815 lines — that commented-out financial
+configuration reads as a promise — applies to those nine too, so whether a follow-up slice removes them is an
+integrator call and not a reopening of this decision.
+
+**Two things this closure does NOT decide.** `GAP-1045` is a different question that cites the same row — the
+three new operator-published surfaces (`merchant-release-notes`, `my-features`, the audience-targeted
+announcements) are web-only, and its own next action says *"do not close `P06-07` on the web surfaces alone"*.
+And the decision is conditioned on *"the current authentication model"*: if that model changes, a Flutter
+gateway editor returns as a NEW requirement with its own row and its own independent financial review, not as a
+revival of this one.
+
+---
+
+**WHAT REMAINED FOR YOU, and it was unaffected by any of the above because it is a product decision rather than a
 recovery question.**
 
 `P06-07`: the COD / Stripe / bank-transfer gateway editors in the Flutter admin app are six files, **815 lines,

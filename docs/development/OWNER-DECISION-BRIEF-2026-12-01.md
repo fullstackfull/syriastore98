@@ -69,9 +69,9 @@ and `J1` through `J9`. They are not new work; they are old questions that a sent
 | | |
 |---|---|
 | decisions **declared** in the package | **179** (two shapes: `### <id>` sections and `| **<id>** |` table rows — a census that knows only one shape misses half, which is how the 27 table-row decisions went unnoticed). The 175th is `J420`, section AI, which a lane lodged correctly in its phase document and the INTEGRATOR failed to move here for part of 2026-12-02 — and no gate could see it, because the integrity ratchet reads backticked ids in the GAP REGISTER and `J420` was named only in `app/`, a phase document and the observability inventory |
-| **provably decided** — a dated `DECIDED` marker in the entry, its row, or its section's heading | **25** — `J45` joined them on 2026-12-06 (announcement targeting: permitted with four conditions, three already met, and the fourth — an announcement already sent is not retargetable — implemented the same day). `J35` joined them on 2026-12-06 (the operator decision queue: decided wider than the recommendation, six by-construction populations in one read-and-route list, implemented the same day). `J334` joined on 2026-12-03 (refund-record protection: option D approved with option A as the floor, implemented and published with its fix the same day). Its **retention period** is still open and is NOT counted as decided here, because the ruling itself says to complete the prohibition without waiting for it |
-| **genuinely open** | **154** — 156 until `J35` and then `J45` were decided on 2026-12-06 |
-| of those, carrying a recommendation | **152** of **154** (154 of 156 until `J35` and then `J45`, each of which carried one, were decided on 2026-12-06) — the four recommendation lanes finished on 2026-12-02 and every open decision carried one, which is what the directive asked for. `J420` and `J180` are the two exceptions and deliberately so: engineering declines to pick between paginating the announcement list and letting notices age out, because option (iii) is what ships only by virtue of being what the code already does. **The count was NOT bumped to 153 to keep the sentence tidy** — that would have claimed a recommendation that does not exist. |
+| **provably decided** — a dated `DECIDED` marker in the entry, its row, or its section's heading | **27** — **`J50` and `I11` joined them on 2026-12-06, and they are ONE decision counted under two ids** (the package declares the same question twice, as section `J50` and as row `I11` of the blocked-scope table), so the count moves by two while one question was answered: the Flutter gateway editors are declined, payment gateway credential configuration stays web-only, and the six commented-out files were deleted under it on 2026-12-02 (`GAP-1083`). The decision was recorded then; the matrix row and `GAP-180` were closed `ACCEPTED OUT OF SCOPE` on 2026-12-06, which is when this figure moved. `J45` joined them on 2026-12-06 (announcement targeting: permitted with four conditions, three already met, and the fourth — an announcement already sent is not retargetable — implemented the same day). `J35` joined them on 2026-12-06 (the operator decision queue: decided wider than the recommendation, six by-construction populations in one read-and-route list, implemented the same day). `J334` joined on 2026-12-03 (refund-record protection: option D approved with option A as the floor, implemented and published with its fix the same day). Its **retention period** is still open and is NOT counted as decided here, because the ruling itself says to complete the prohibition without waiting for it |
+| **genuinely open** | **152** — 154 until `J50`/`I11` were counted on 2026-12-06, 156 until `J35` and then `J45` were decided the same day |
+| of those, carrying a recommendation | **150** of **152** (152 of 154 until `J50`/`I11`, which carried one, were counted on 2026-12-06; 154 of 156 until `J35` and then `J45`, each of which also carried one, were decided the same day) — the four recommendation lanes finished on 2026-12-02 and every open decision carried one, which is what the directive asked for. `J420` and `J180` are the two exceptions and deliberately so: engineering declines to pick between paginating the announcement list and letting notices age out, because option (iii) is what ships only by virtue of being what the code already does. **The count was NOT bumped to 153 to keep the sentence tidy** — that would have claimed a recommendation that does not exist. |
 | of those, carrying **no recommendation at all** | **0** — down from 91 measured this morning |
 
 The directive asks for a recommended answer to each. **Four lanes are writing them into the package
@@ -92,23 +92,23 @@ most remaining requirements are owner-dependent.* Measured over all **387** requ
 | status | rows |
 |---|---|
 | VERIFIED COMPLETE | **207** |
-| PARTIALLY IMPLEMENTED | 111 |
-| IMPLEMENTED — VERIFICATION INCOMPLETE | 22 |
+| PARTIALLY IMPLEMENTED | 110 |
+| IMPLEMENTED — VERIFICATION INCOMPLETE | 23 |
 | OWNER-APPROVED DEFERRED *(closed, with a decision behind it)* | 18 |
-| OWNER DECISION REQUIRED | 11 |
+| OWNER DECISION REQUIRED | 15 |
 | EXTERNALLY BLOCKED | 9 |
-| NOT IMPLEMENTED | 7 |
-| ACCEPTED OUT OF SCOPE *(closed)* | 2 |
+| NOT IMPLEMENTED | 1 |
+| ACCEPTED OUT OF SCOPE *(closed)* | 3 |
 | MEASURED, NONE VERIFIED COMPLETE | 1 |
 
-Setting aside the 20 that are closed, **160** are open. **CORRECTED 2026-12-05 — 161 → 160, and the blocker table below moves with it rather than being left to add up to the old figure.** `P04-P1-05` (cart and GUEST checkout) was promoted to `VERIFIED COMPLETE` by the integrator on 2026-12-05, so it left the open set. Its blocker in this brief was **owner decision** — the oversell default, raised as `GAP-500` on 2026-12-01 with the row's own words *"it is NOT engineering's to take unasked"* — and the owner answered it as `J74` the next day, which is what let the engineering half finish. So that bucket is **59 → 58** and nothing else in the table changes; the new sum is 160. The row's one residual, `J331`, is `INV-004`'s and is counted there, not here. Classifying those by what blocks them, with
+Setting aside the 21 that are closed, **159** are open. **CORRECTED 2026-12-05 — 161 → 160, and the blocker table below moves with it rather than being left to add up to the old figure.** `P04-P1-05` (cart and GUEST checkout) was promoted to `VERIFIED COMPLETE` by the integrator on 2026-12-05, so it left the open set. Its blocker in this brief was **owner decision** — the oversell default, raised as `GAP-500` on 2026-12-01 with the row's own words *"it is NOT engineering's to take unasked"* — and the owner answered it as `J74` the next day, which is what let the engineering half finish. So that bucket is **59 → 58** and nothing else in the table changes; the new sum is 160. The row's one residual, `J331`, is `INV-004`'s and is counted there, not here. **CORRECTED AGAIN 2026-12-06 — 160 → 159, and FIVE of the nine cells above it moved in the same pass.** `P06-07` (the Flutter gateway editors) was answered: `J50`/`I11` declined them, the six commented-out files were deleted under that decision, and the row is now `ACCEPTED OUT OF SCOPE`, so it left the open set and the **owner decision** bucket is **58 → 57**. **The other four cells were not mine and nothing was asserting them**, which is the point worth more than the arithmetic: only `VERIFIED COMPLETE` and the open total are ratcheted here, so `PARTIALLY IMPLEMENTED` (111 → 110), `IMPLEMENTED — VERIFICATION INCOMPLETE` (22 → 23), `OWNER DECISION REQUIRED` (11 → 15) and `NOT IMPLEMENTED` (7 → 1) had each drifted behind other lanes' re-terms while this table still summed to 388 against 387 rows. Re-measured directly off the matrix in this pass; the table now sums to 387. **The four that drifted are all in the direction a reader would mind: `OWNER DECISION REQUIRED` was understated by four and `NOT IMPLEMENTED` overstated by six**, so the brief was showing the owner less waiting on them and more unbuilt than is true. Classifying those by what blocks them, with
 **ENGINEERING as the default bucket** — the safe-set inversion, so a row whose blocker is spelled in
 a way nobody anticipated lands in the bucket that gets *worked* rather than the one that gets
 *excused*:
 
 | blocker | rows |
 |---|---|
-| owner decision | 58 |
+| owner decision | 57 |
 | owner decision **+** external dependency | 25 |
 | owner decision **+** human acceptance | 23 |
 | external dependency | 13 |
