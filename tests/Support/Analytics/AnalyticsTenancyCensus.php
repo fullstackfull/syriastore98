@@ -336,7 +336,10 @@ final class AnalyticsTenancyCensus
         'Newsletter' => 'a storefront newsletter signup; the storefront census owns it',
         'ProductLabel' => 'catalogue presentation; no figure',
         'ProductQuestion' => 'storefront Q&A; the storefront census owns it',
-        'ShippingMethod' => 'a per-store shipping method definition; read by the checkout, not by a figure',
+        /* `ShippingMethod` was exempted here until 2026-12-06: the censused files no longer read it, and
+           `AnalyticsEloquentTenancyCensusTest`'s staleness limb refused the entry by name -- an exemption
+           for a model nothing reads is a claim outliving its subject, which is how a register becomes
+           decoration. Deleted rather than re-justified, as that limb's own message prescribes. */
         'TaxOption' => 'a per-store tax option definition; read by the checkout, not by a figure',
 
         /* Platform and per-principal rows with no store figure. */

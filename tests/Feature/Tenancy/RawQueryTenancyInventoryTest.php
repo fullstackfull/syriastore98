@@ -1223,7 +1223,16 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            reads the names of the held products WITH a `store_id` predicate. The two literals in
            `StockHolds::lockedTarget()` are classified per-table below and are the ones worth
            reading. */
-        $this->assertSame(['app' => 412, 'packages' => 45], $perDir,
+        /* 412 -> 413 IN app/ ON 2026-12-06 AT INTEGRATION, AND THE CAUSE IS KNOWN AND SAFE.
+           Two lanes merged the same day each adding a raw `orders` read -- `PickList::forOrders()`
+           (the wave pick list) and `InventoryQuantities::reservedFromOrders()` -- and the
+           per-table figures below moved by ONE, not two, so one of the two was already counted at
+           the previous head. CHECKED RATHER THAN INFERRED FROM THE UNSCOPED COUNT HOLDING AT 2:
+           both read `->where('store_id', ...)` explicitly, and in both the store comes from
+           `getCurrentStore()` by way of the caller, never from request input -- which is the
+           distinction that has produced four defects here. `Order` is in no `scoped_models` list,
+           so in each case that `where` IS the whole of the isolation. */
+        $this->assertSame(['app' => 413, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1450,7 +1459,9 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // per-directory map above and is its sum by this test's own construction.
         // 449 -> 457 [2026-12-06, `INV-002`]: the eight statements attributed in the
         // per-directory note above -- seven in `StockHolds` and one in `StockHoldController`.
-        $this->assertSame(457, array_sum($perDir));
+        // 457 -> 458 [2026-12-06, INTEGRATION]: DERIVED, not measured separately -- it is the sum of
+        // the per-directory map above, which moved by the one `PickList::forOrders()` statement.
+        $this->assertSame(458, array_sum($perDir));
     }
 
     /**
@@ -1732,7 +1743,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             /* 14 -> 15 on 2026-12-03, unscoped UNCHANGED at 2: the `GAP-143` historical
                impact assessment's one read, which filters on `store_id` at the call site.
                See the note above the per-directory total. */
-            'orders' => [17, 2],    // 15 -> 16 [2026-12-05, `INV-002`]: `InventoryQuantities`'s read of the order lines that hold stock reserved, WITH a `store_id` predicate, so THE UNSCOPED HALF STAYS AT 2 -- which is the assertion that matters. `DeliveryDataEdit` also gained the string `DB::table('orders')` in the same lane and is NOT counted here, because it is inside a docblock arguing AGAINST writing one (`Order` is `Cachable`). The census strips comments, correctly; a reader attributing this +1 by grep would have found two sites and mis-stated which.
+            'orders' => [18, 2],    // 17 -> 18 [2026-12-06, INTEGRATION]: `PickList::forOrders()`, the wave pick list's ownership probe, WITH a `store_id` predicate taken from `getCurrentStore()` by way of the controller and never from request input -- so THE UNSCOPED HALF STAYS AT 2, which is the assertion that matters. Two lanes each added a raw `orders` read that day and this moved by ONE, so the other was already counted at the previous head; both were read rather than inferred from this figure holding. // 15 -> 16 [2026-12-05, `INV-002`]: `InventoryQuantities`'s read of the order lines that hold stock reserved, WITH a `store_id` predicate, so THE UNSCOPED HALF STAYS AT 2 -- which is the assertion that matters. `DeliveryDataEdit` also gained the string `DB::table('orders')` in the same lane and is NOT counted here, because it is inside a docblock arguing AGAINST writing one (`Order` is `Cachable`). The census strips comments, correctly; a reader attributing this +1 by grep would have found two sites and mis-stated which.
             /* OPS-001: `otp_integrations` DOES carry a `store_id`, and both sites are deliberately
                platform-wide: the figures are how many stores have configured an SMS or WhatsApp
                provider and how many of those have it switched on, which is a statement about the
@@ -2263,7 +2274,11 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // by a literal -- two on `products` and one on `product_variants`. The other five name
         // `product_stock_holds` through `self::TABLE` and are therefore in the per-directory
         // total only, which is the standing limit recorded in this class's docblock.
-        $this->assertSame(272, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        // 272 -> 273 [2026-12-06, INTEGRATION]: DERIVED from the per-table rows above, which gained
+        // the one literal `DB::table('orders')` in `PickList::forOrders()`. Both of this file's
+        // derived sums moved by exactly one, which is the cross-check that the two measured figures
+        // were re-pointed and nothing else shifted underneath them.
+        $this->assertSame(273, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '

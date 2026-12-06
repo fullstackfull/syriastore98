@@ -459,7 +459,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                and the `projection` bucket each move by one and `can widen` does not. The other
                seven are plain `where`/`updateOrInsert`/`first`/`exists` calls with bound
                parameters. */
-            ['app' => 412, 'packages' => 45],
+            ['app' => 413, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
