@@ -662,6 +662,42 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     Route::get('help-topics', [\App\Http\Controllers\Api\MerchantHelpController::class, 'helpTopics'])
     ->middleware(['custom.auth','AdminApiLog']);
 
+    /*
+     * `INV-002` -- THE FLUTTER HALF OF HELD STOCK: ONE READ DOOR FOR THE NINE FIGURES.
+     *
+     * WHY IT HAD TO BE DECLARED HERE, MEASURED: `held`, `available` and `over_committed` occur
+     * ZERO times in `Api\DashboardController`. This API publishes `products.product_stock` and
+     * nothing else, so on a store with holds the merchant's browser shows one number and their
+     * phone shows a bigger one, with nothing on the phone able to explain why -- and what a
+     * merchant concludes is that the smaller figure is broken. The web half shipped the same day
+     * (`routes/web.php`'s `stock-hold` block and `InventoryController::index`); this is the read.
+     *
+     * `available` CLAMPS AT ZERO AND IS THEREFORE SILENT, so `over_committed` travels in the SAME
+     * payload rather than behind a second endpoint: "0 free" and "nothing is promised" are one
+     * reading, and a door that published the clamp alone would replace one unexplained number with
+     * another. `App\Support\Api\StockHoldPayload` holds that argument and
+     * `Inv002StockHoldApiDoorTest` asserts every line carries all nine figures.
+     *
+     * NO EXISTING ROUTE, KEY OR RESPONSE SHAPE CHANGES. `GET admin/stock-holds` is declared
+     * nowhere else in this file -- checked, because a later same-method+URI declaration REPLACES
+     * the earlier one and silently drops its middleware -- and no installed copy of the app calls
+     * it yet, so it cannot regress one.
+     *
+     * `['custom.auth','AdminApiLog']`, the pair every sibling in this group carries. **`custom.auth`
+     * IS NOT THE GATE**: it logs a token's owner into the guard matching the TOKENABLE CLASS, so a
+     * shopper's and a driver's token both pass it here. The handler therefore derives its principal
+     * (`auth('web')` + `instanceof User`), asks the EXISTING seeded `Manage Products` -- a new
+     * permission name would be a row `Utility::addNewData()` never seeds, which no role could hold
+     * -- and refuses with `ApiResponser::error()`'s HTTP 200 + `status: 0`. **Never a 401 on any
+     * path**: the shipped app force-clears its session on one, so a driver's token touching a stock
+     * endpoint would log a merchant out of the whole app.
+     *
+     * GET, because it reads and writes nothing. It is NOT given a route name, matching every
+     * sibling in this group.
+     */
+    Route::get('stock-holds', [\App\Http\Controllers\Api\StockHoldApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
 });
 
 

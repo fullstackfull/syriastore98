@@ -240,35 +240,25 @@ class InventoryController extends Controller
     /**
      * One row's figures, taking the reserved half out of the single pass.
      *
+     * DELEGATES SINCE 2026-12-06. The body moved to {@see \App\Support\Commerce\InventoryFigures}
+     * when `Api\StockHoldApiController` became the second reader of the nine figures: this method
+     * was private, so the API door's only alternatives were a second copy of the two agreement
+     * checks or none at all on the payload a merchant's phone renders. The signature and the
+     * returned keys are unchanged, which is what keeps this screen's behaviour the same.
+     *
      * @param  array<string, array{reserved: int, undetermined_orders: int}>  $reserved
      * @param  array<string, int>  $held  `INV-002`: {@see \App\Services\StockHolds::heldAcross()}
      * @return array<string, mixed>
      */
     private function figures(int $storeId, int $productId, int $variantId, array $reserved, array $held = []): array
     {
-        $figures = InventoryQuantities::forProduct($storeId, $productId, $variantId, $held);
-
-        /*
-         * ASSERTED RATHER THAN ASSUMED, in the one place both numbers exist at once: the batch pass
-         * and the single read must agree, or the screen is a second source of truth for a figure the
-         * merchant will act on. They are the same function; this is cheap and it is the difference
-         * between "they cannot disagree" being a claim and being a check.
-         */
-        $fromBatch = $reserved[InventoryQuantities::key($productId, $variantId)]['reserved'] ?? 0;
-
-        $figures['reserved_agrees'] = (int) $fromBatch === (int) $figures['reserved'];
-
-        /*
-         * THE SAME CHECK FOR `INV-002`'s HELD FIGURE, and it asks a sharper question than the one
-         * above: the batch map and the per-line read are DIFFERENT queries here (a grouped `SUM` and
-         * a single `SUM`), where `reserved` is the same function called twice. So this is the place a
-         * disagreement between the aggregate and the line would surface, and a held figure the
-         * merchant acts on must not have two values.
-         */
-        $figures['held_agrees'] = (int) \App\Services\StockHolds::heldFor($storeId, $productId, $variantId)
-            === (int) $figures['held'];
-
-        return $figures;
+        return \App\Support\Commerce\InventoryFigures::forLine(
+            $storeId,
+            $productId,
+            $variantId,
+            $reserved,
+            $held
+        );
     }
 
     /**

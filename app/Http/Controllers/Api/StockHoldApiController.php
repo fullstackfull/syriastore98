@@ -1,0 +1,626 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\User;
+use App\Policies\UserPolicy;
+use App\Services\StockHolds;
+use App\Support\Api\StockHoldPayload;
+use App\Support\Commerce\InventoryFigures;
+use App\Support\Commerce\InventoryQuantities;
+use App\Traits\ApiResponser;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * `INV-002` — THE ADMIN API'S READ DOOR FOR HELD STOCK: `GET api/admin/stock-holds`.
+ * =================================================================================================
+ *
+ * THE GAP THIS CLOSES, MEASURED. `held`, `available` and `over_committed` occur **zero** times in
+ * `Api\DashboardController`: the admin API publishes `product_stock` and nothing else. So on a store
+ * with holds the merchant's browser shows one number and their phone shows a larger one, with
+ * nothing on the phone able to explain the difference — and the conclusion a merchant draws is that
+ * the smaller figure is broken. The web half of `INV-002` shipped on 2026-12-06
+ * ({@see \App\Http\Controllers\StockHoldController}, which lists, places and releases holds and
+ * prints all three figures); this is the Flutter half of the READ.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * 1. `over_committed` SHIPS IN THE SAME PAYLOAD, AND THAT IS THE PROPERTY THE DESIGN TURNS ON
+ * -------------------------------------------------------------------------------------------------
+ *
+ * `available` is `max(0, recorded - held)` — it CLAMPS, so it is silent: *"0 free"* and *"nothing is
+ * promised"* are one reading. A door publishing `available` alone would be worse than no door at
+ * all, because it would replace one unexplained number with another. Every line this handler emits
+ * carries all nine figures, always — on a store with no holds, and on an installation where the
+ * ledger table does not exist, where they are honestly zero and `ledger_installed` says which.
+ * {@see StockHoldPayload} holds that argument at length.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * 2. ONE ENGINE, READ TWICE — NO SECOND AVAILABILITY BASIS ANYWHERE IN THIS FILE
+ * -------------------------------------------------------------------------------------------------
+ *
+ * Every figure comes back from {@see InventoryFigures::forLine()}, which calls
+ * {@see InventoryQuantities::forProduct()} — the single source `INV-002` asks for and the only place
+ * the one subtraction in this codebase lives. The held units come from {@see StockHolds}, the only
+ * reader of `product_stock_holds`.
+ *
+ * **NO QUANTITY IN THIS HANDLER IS DERIVED FROM ANOTHER** — stated that way rather than as "there is
+ * no arithmetic here", which an earlier draft of this docblock claimed and which is not true of a
+ * file that bounds a `limit` and counts lines. What matters is the narrower property: nothing here
+ * subtracts, clamps or re-derives a stock figure. The only arithmetic over a quantity is the pair of
+ * aggregates in the envelope, each a `count()` or an `array_sum()` of `over_committed` as the ENGINE
+ * computed it, and each named as being over the lines in THIS response rather than as a store total.
+ * `Inv002StockHoldApiDoorTest::test_neither_new_file_computes_an_availability_of_its_own` asserts
+ * the absence by source census — `availableUnits`, `max(0,` and a hand-built `'available' =>` are
+ * all refused in both new files — because a controller that subtracts is how a reservation ledger
+ * starts disagreeing with itself, and it passes every runtime test until the day the two copies
+ * diverge.
+ *
+ * `reserved_agrees` AND `held_agrees` ARE WHY THERE IS NO `reservedAcross` BATCHING PARAMETER, and
+ * the cost is stated rather than hidden: the engine re-reads the store's open order book for each
+ * line, so this handler bounds the response at {@see MAX_LINES} lines exactly as the web screen
+ * bounds its page at 25. Handing the engine a pre-fetched reserved map — the obvious optimisation —
+ * would make `reserved_agrees` compare a value with itself, i.e. turn a real check into a vacuous
+ * one, and a vacuous check is worse than none because it reports success.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * 3. THE STORE COMES FROM THE AUTHENTICATED PRINCIPAL. `store_id` IS A SELECTOR, NOT A PREDICATE
+ * -------------------------------------------------------------------------------------------------
+ *
+ * CLAUDE.md: *"a tenant predicate built from caller-supplied input is not a tenant check — it only
+ * compares the caller's own two values"*, and it records four separate defects of that shape. So
+ * {@see store()} derives the set of stores from the PRINCIPAL — `UserPolicy::merchantTenantRoot()`,
+ * the same predicate `Api\DashboardController::resolveOwnedStore()` uses and the one that requires
+ * the tenant root to be a type-`admin` row — and a `store_id` that arrives in the query string can
+ * only SELECT among that set. Outside it, it resolves nothing.
+ *
+ * `product_id` IS ISOLATED TOO, and with the ROW rather than the value: `Product` registers
+ * `StoreScope` and is NOT in `config/tenancy.php`'s `scoped_models`, so the scope adds no predicate
+ * for any principal and `Product::find()` reaches every tenant's catalogue — the S19 stock drain.
+ * The lookup here is a raw unfiltered read followed by an explicit comparison, which is what lets
+ * *"no such product"* and *"that product is another store's"* be different sentences, as they are on
+ * the web twin. Nothing else arrives from the request: `variant_id` is deliberately NOT a parameter,
+ * because a named product publishes its own variants' lines and that is one fewer id to confine.
+ *
+ * RAW READS, NOT ELOQUENT, for the reason this slice's own census notes give for these two tables:
+ * `Product` is `Cachable`, these reads can span a catalogue, and CLAUDE.md's measured hazard is a
+ * raw *write* leaving Eloquent reads stale — nothing here writes at all.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * 4. NO 401, ON ANY PATH, AND THE ROUTE IS NEW
+ * -------------------------------------------------------------------------------------------------
+ *
+ * The shipped Flutter app force-clears its session on any 401 (`lib/network/network.dart` maps it to
+ * `_handleUnauthorized()`), so a 401 here would log a merchant out of the whole app because a
+ * driver's token touched a stock endpoint. Every refusal below is `ApiResponser::error()`'s HTTP
+ * **200** with `{status: 0, message: …}`, which the app's own `apiRefused()` already reads as a
+ * refusal — the same choice `Api\MerchantHelpController` made for the same reason. And this is a
+ * NEW route: no existing response shape, key or status changes, so no installed copy of the app can
+ * regress on it.
+ *
+ * `custom.auth` IS NOT AN AUDIENCE CHECK. It resolves a Sanctum token and logs its owner into the
+ * guard matching the TOKENABLE CLASS, so a shopper's and a driver's token both PASS it on an
+ * `api/admin` route. The principal is therefore DERIVED — `auth('web')->user()` plus an
+ * `instanceof User` test — and never read from the request. A customer-token probe cannot test that
+ * trap (a `Customer` token takes the safe branch of the shape that produced thirty-one measured
+ * defects), so `Inv002StockHoldApiDoorTest` drives a merchant, a customer AND a driver token.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * THE PERMISSION IS `Manage Products`, AN EXISTING SEEDED NAME
+ * -------------------------------------------------------------------------------------------------
+ *
+ * The same ability the web read door asks for, so the two cannot drift. A NEW permission name would
+ * be a row `Utility::addNewData()` never seeds, which no role could hold, and the feature would ship
+ * refused for every merchant on the platform. Laratrust runs with `permissions_as_gates => false`,
+ * so `@can()`/`$user->can()` are ALWAYS false here and the check is `isAbleTo()` — and because
+ * `isAbleTo()` alone REFUSES the platform operator, the operator is tested first by the string
+ * comparison on `users.type` that is this platform's only operator signal.
+ *
+ * @see \App\Http\Controllers\StockHoldController        the merchant WEB door: list, place, release
+ * @see \App\Support\Api\StockHoldPayload                the one shape, shared with any later door
+ * @see \Tests\Feature\Commerce\Inv002StockHoldApiDoorTest
+ */
+class StockHoldApiController extends Controller
+{
+    use ApiResponser;
+
+    /**
+     * How many live holds one response lists, and the ceiling on `limit`.
+     *
+     * Bounded because every LINE costs an order-book pass (see the class docblock, §2), not because
+     * the ledger read is expensive.
+     */
+    private const MAX_HOLDS = 100;
+
+    /** The default when the client asks for no particular number. */
+    private const DEFAULT_HOLDS = 50;
+
+    /**
+     * How many LINES of figures one response carries.
+     *
+     * The web screen's own page is 25 for the same reason: each line re-reads the store's open order
+     * book so that `reserved_agrees` stays a real check.
+     */
+    private const MAX_LINES = 25;
+
+    /**
+     * WHAT IS HELD IN THIS MERCHANT'S STORE, ON WHAT, FOR WHOM, UNTIL WHEN — AND THE NINE FIGURES.
+     *
+     *     store_id    optional. A SELECTOR among the stores the principal owns, never a predicate.
+     *                 Required of the platform operator, who owns none.
+     *     product_id  optional. One product's own line plus every variant's line. Absent, the lines
+     *                 are the ones that actually have live holds, which is the question the screen
+     *                 asks.
+     *     limit       optional, 1..100 live holds.
+     *     lang        optional, the device's language; the merchant's `users.language` otherwise.
+     */
+    public function index(Request $request): JsonResponse
+    {
+        $merchant = $this->merchant();
+
+        if (! $merchant instanceof User) {
+            return $this->refusal();
+        }
+
+        if (! $this->mayRead($merchant)) {
+            return $this->refusal();
+        }
+
+        $storeId = $this->store($request, $merchant);
+
+        if ($storeId === null) {
+            /* ONE SENTENCE FOR "not yours" AND "there is no such store", deliberately, and unlike
+               the product refusals below: `resolveOwnedStore()` conflates them across the whole
+               admin API family, and answering differently here would tell a caller walking
+               `store_id` 1..N which integers are stores on this platform — a disclosure the web
+               door cannot make at all, because it takes no store id. */
+            return $this->error([], __('No store is selected.'));
+        }
+
+        $locale = $this->locale($request, $merchant);
+        $asked = $this->product($request);
+        $name = '';
+
+        if ($asked !== null) {
+            $row = DB::table('products')->where('id', $asked)->first(['id', 'store_id', 'name']);
+
+            /*
+             * ASK ABOUT THE ROW, NOT THE VALUE — two refusals keyed on the REASON, which is the rule
+             * `StockHolds::lockedTarget()` and the web door both follow: a lookup carrying the
+             * caller's own store in its WHERE answers *"no such product"* for another store's row,
+             * which is a different fact and sends a merchant looking for something that is sitting
+             * in somebody else's shop. The comparison below is the whole tenancy control for this
+             * id; the unfiltered read decides nothing.
+             */
+            if ($row === null) {
+                return $this->error([], __('Product not found.'));
+            }
+
+            if ((int) $row->store_id !== $storeId) {
+                return $this->error([], __('That product belongs to another store.'));
+            }
+
+            $name = (string) ($row->name ?? '');
+        }
+
+        $installed = StockHolds::available();
+        $holds = StockHolds::live($storeId, $this->limit($request));
+        $held = StockHolds::heldAcross($storeId);
+        $reserved = InventoryQuantities::reservedAcross($storeId);
+
+        /* THE NAMES ARE RESOLVED ONCE, for both lists. They were looked up inside each of the two
+           list builders, which is the same query twice on every request: the ids are identical
+           because both lists are built from the same `$holds` collection. */
+        $names = $this->names($storeId, $holds->pluck('product_id')->all());
+
+        $lines = $asked === null
+            ? $this->heldLines($storeId, $holds, $names, $reserved, $held, $locale)
+            : $this->productLines($storeId, $asked, $name, $reserved, $held, $locale);
+
+        return $this->success([
+            /*
+             * SAID OUT LOUD RATHER THAN ASSUMED. The ledger's migration is development-and-test
+             * only, so on an installation without it every held figure is zero — and *"nothing is
+             * held"* and *"this installation cannot hold anything"* are different facts. The web
+             * screen prints the same distinction for the same `D-15` reason; an app that could not
+             * tell them apart would show a merchant an empty table and no explanation.
+             */
+            'ledger_installed' => $installed,
+            'store_id' => $storeId,
+            'locale' => $locale,
+            'holds' => $this->holdList($holds, $names, $locale),
+            'holds_count' => $holds->count(),
+            'lines' => $lines,
+            /*
+             * TWO AGGREGATES OVER THE LINES IN *THIS* RESPONSE, and the naming is the honest part: a
+             * client paging through products must not add them up across requests, and neither is a
+             * store total. They exist so the app can badge a screen without re-deriving anything —
+             * each is a count or a sum of `over_committed`, which the engine computed, and not a
+             * second availability basis of this handler's own.
+             */
+            'over_committed_lines' => count(array_filter(
+                $lines,
+                static fn (array $line): bool => $line['over_committed'] > 0
+            )),
+            'over_committed_units' => array_sum(array_column($lines, 'over_committed')),
+            'lines_truncated' => count($lines) >= self::MAX_LINES,
+        ], 'stock holds');
+    }
+
+    // =============================================================================================
+    // internals
+    // =============================================================================================
+
+    /**
+     * THE PRINCIPAL, DERIVED — never read from the request. See the class docblock, §4.
+     *
+     * `auth('web')` AND NOT `auth()`: the default guard IS `web`, so the two are the same object
+     * today, and naming the guard means a change to `auth.defaults` cannot quietly turn this into
+     * *"whoever happens to be signed in"*. `Api\MerchantHelpController::merchant()` is the same
+     * three lines with the same note.
+     */
+    private function merchant(): ?User
+    {
+        $user = auth('web')->user();
+
+        return $user instanceof User ? $user : null;
+    }
+
+    /**
+     * MAY THIS PRINCIPAL READ STOCK FIGURES? The operator first, then the seeded ability.
+     *
+     * THERE IS NO SUPER-ADMIN BYPASS ON THIS PLATFORM: `isAbleTo()` alone REFUSES the platform
+     * operator, so an authorization check that asked it first and stopped would lock the operator
+     * out of their own platform. Operator status is a string comparison on `users.type`, normalised
+     * the way `PlatformOperatorOnly::handle()` and `resolveOwnedStore()` normalise it.
+     */
+    private function mayRead(User $merchant): bool
+    {
+        if (strtolower(trim((string) $merchant->type)) === 'super admin') {
+            return true;
+        }
+
+        return (bool) $merchant->isAbleTo('Manage Products');
+    }
+
+    /**
+     * THE STORE, FROM THE PRINCIPAL. A `store_id` in the request can only select among their own.
+     *
+     * Three limbs, and the order is the point:
+     *
+     *   1. A `store_id` was sent: it is accepted only if the OWNERSHIP query — built from the
+     *      principal — returns that row. `UserPolicy::merchantTenantRoot()` and not `creatorId()`,
+     *      because `creatorId()` answers the operator's id for a user rooted at the platform (a
+     *      demoted merchant, or staff the operator created) and would then select the OPERATOR's
+     *      stores; a null root resolves nothing, which fails closed.
+     *   2. Nothing was sent: `users.current_store`, the merchant's own panel selection — but only
+     *      after the same ownership query confirms it, because that column is caller-writable
+     *      through the product and is a literal `1` for an operator who has chosen nothing, and
+     *      store 1 is a real merchant's store. That is the measured reason
+     *      `StockHoldController` has no operator limb at all.
+     *   3. Still nothing, and the tenant owns exactly ONE store: that store. A single-store merchant
+     *      is the common case and asking their app to name an id it never learned would make the
+     *      endpoint unusable for them.
+     *
+     * The operator falls through every limb unless they name a store, which is correct: they own no
+     * store and must say which tenant they are looking at.
+     */
+    private function store(Request $request, User $merchant): ?int
+    {
+        $operator = strtolower(trim((string) $merchant->type)) === 'super admin';
+
+        /* RESOLVED ONCE, OUTSIDE THE CLOSURE, which runs up to three times below:
+           `merchantTenantRoot()` performs a `User::find()`, so asking it per limb was three
+           lookups for one answer that cannot change inside one request. */
+        $root = $operator ? null : UserPolicy::merchantTenantRoot($merchant);
+
+        $owned = function () use ($operator, $root) {
+            $query = DB::table('stores');
+
+            if ($operator) {
+                return $query;
+            }
+
+            if ($root === null) {
+                /*
+                 * NO MERCHANT TENANT ROOT, NO STORES -- AND THE REFUSAL IS EXPLICIT BECAUSE THE
+                 * OBVIOUS ALTERNATIVE IS NOT FAIL-CLOSED.
+                 *
+                 * Letting a null root fall through to `->where('created_by', $root)` looks safe and
+                 * is not: `Builder::where()` turns a null value with `=` into `whereNull($column)`,
+                 * so the predicate would select every store whose `created_by` IS NULL rather than
+                 * none. `stores.created_by` is `unsignedBigInteger` with no `->nullable()` today, so
+                 * that set happens to be empty -- which is accidental safety resting on a migration,
+                 * exactly the kind this codebase has been bitten by. `1 = 0` can only narrow, and it
+                 * says so whatever the schema does next.
+                 */
+                return $query->whereRaw('1 = 0');
+            }
+
+            return $query->where('created_by', $root);
+        };
+
+        $asked = $this->integer($request->query('store_id'));
+
+        if ($asked !== null) {
+            $row = $owned()->where('id', $asked)->first(['id']);
+
+            return $row === null ? null : (int) $row->id;
+        }
+
+        if ($operator) {
+            return null;
+        }
+
+        $current = $this->integer($merchant->current_store);
+
+        if ($current !== null) {
+            $row = $owned()->where('id', $current)->first(['id']);
+
+            if ($row !== null) {
+                return (int) $row->id;
+            }
+        }
+
+        $only = $owned()->limit(2)->pluck('id');
+
+        return $only->count() === 1 ? (int) $only->first() : null;
+    }
+
+    /**
+     * The product the client named, or null.
+     *
+     * A METHOD-LOCAL READ OF `query()` AND NOT `$request->product_id`: CLAUDE.md records that
+     * `Request::__get` reads `all()` BEFORE route parameters, and `query()` names the source
+     * exactly. `FILTER_VALIDATE_INT` and not `is_numeric`, which accepts `'5.9'` and rejects
+     * `'5abc'` while MySQL coerces `'5abc'` to 5.
+     */
+    private function product(Request $request): ?int
+    {
+        $asked = $this->integer($request->query('product_id'));
+
+        return $asked !== null && $asked > 0 ? $asked : null;
+    }
+
+    /**
+     * The lines that actually have live holds — the question the merchant's screen asks.
+     *
+     * THE PRODUCT AND VARIANT IDS COME FROM THE HOLD ROWS, which are this store's own records read
+     * through `StockHolds::live()`'s store predicate, so no identifier in this method came from the
+     * request. The names arrive pre-resolved from {@see index()} -- ONE query scoped to the store,
+     * shared with the holds list; a hold whose product was deleted is absent from the map and falls
+     * back to the line key, which is what lets the merchant see it at all.
+     *
+     * @param  \Illuminate\Support\Collection<int, object>  $holds
+     * @param  array<int, string>  $names  {@see names()}, resolved once by the caller for both lists
+     * @param  array<string, array{reserved: int, undetermined_orders: int}>  $reserved
+     * @param  array<string, int>  $held
+     * @return list<array<string, mixed>>
+     */
+    private function heldLines(
+        int $storeId,
+        $holds,
+        array $names,
+        array $reserved,
+        array $held,
+        string $locale
+    ): array {
+        $lines = [];
+
+        foreach ($holds as $hold) {
+            $productId = (int) ($hold->product_id ?? 0);
+            $variantId = (int) ($hold->variant_id ?? 0);
+
+            if ($productId <= 0) {
+                continue;
+            }
+
+            $key = StockHolds::lineKey($productId, $variantId);
+
+            /* ONE ENTRY PER LINE, NOT PER HOLD. Several holds share a line — the ledger is unique on
+               the justification, not on the product — and a line repeated in the list would make the
+               two aggregates above count the same over-commitment twice. */
+            if (isset($lines[$key]) || count($lines) >= self::MAX_LINES) {
+                continue;
+            }
+
+            $lines[$key] = StockHoldPayload::line(
+                $productId,
+                $variantId,
+                (string) ($names[$productId] ?? $key),
+                InventoryFigures::forLine($storeId, $productId, $variantId, $reserved, $held),
+                $locale
+            );
+        }
+
+        return array_values($lines);
+    }
+
+    /**
+     * One named product's own line, then every variant's line.
+     *
+     * A VARIANT IS A DIFFERENT DIMENSION AND ITS FIGURES DO NOT COME TO THE PRODUCT'S. It sells from
+     * `product_variants.stock` and its order lines carry its own `variant_id`, which
+     * `InventoryController::variantFigures()` records in the same words for the same screen. Both
+     * ids are named in the variant read: `store_id` is the tenancy control and `product_id` stops a
+     * caller reading another product's variant figures under this product's heading.
+     *
+     * @param  array<string, array{reserved: int, undetermined_orders: int}>  $reserved
+     * @param  array<string, int>  $held
+     * @return list<array<string, mixed>>
+     */
+    private function productLines(
+        int $storeId,
+        int $productId,
+        string $name,
+        array $reserved,
+        array $held,
+        string $locale
+    ): array {
+        $lines = [
+            StockHoldPayload::line(
+                $productId,
+                InventoryQuantities::NO_VARIANT,
+                $name,
+                InventoryFigures::forLine($storeId, $productId, InventoryQuantities::NO_VARIANT, $reserved, $held),
+                $locale
+            ),
+        ];
+
+        $variants = DB::table('product_variants')
+            ->where('store_id', $storeId)
+            ->where('product_id', $productId)
+            ->orderBy('id')
+            ->limit(self::MAX_LINES - 1)
+            ->get(['id', 'variant', 'sku']);
+
+        foreach ($variants as $variant) {
+            $label = trim((string) ($variant->variant ?? '')) !== ''
+                ? (string) $variant->variant
+                : (string) ($variant->sku ?? '');
+
+            $lines[] = StockHoldPayload::line(
+                $productId,
+                (int) $variant->id,
+                $label !== '' ? $name . ' — ' . $label : $name,
+                InventoryFigures::forLine($storeId, $productId, (int) $variant->id, $reserved, $held),
+                $locale
+            );
+        }
+
+        return $lines;
+    }
+
+    /**
+     * The live holds, in the one shape.
+     *
+     * @param  \Illuminate\Support\Collection<int, object>  $holds
+     * @param  array<int, string>  $names  {@see names()}, resolved once by the caller
+     * @return list<array<string, mixed>>
+     */
+    private function holdList($holds, array $names, string $locale): array
+    {
+        return array_values(array_map(
+            static fn ($hold): array => StockHoldPayload::hold(
+                $hold,
+                $names[(int) ($hold->product_id ?? 0)] ?? null,
+                $locale
+            ),
+            $holds->all()
+        ));
+    }
+
+    /**
+     * Product names for a set of ids, in one query, scoped to the store.
+     *
+     * @param  array<int, mixed>  $ids
+     * @return array<int, string>
+     */
+    private function names(int $storeId, array $ids): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
+
+        if ($ids === []) {
+            return [];
+        }
+
+        return DB::table('products')
+            ->where('store_id', $storeId)
+            ->whereIn('id', $ids)
+            ->pluck('name', 'id')
+            ->all();
+    }
+
+    /** How many live holds the client asked for, bounded. */
+    private function limit(Request $request): int
+    {
+        $asked = $this->integer($request->query('limit'));
+
+        if ($asked === null || $asked < 1) {
+            return self::DEFAULT_HOLDS;
+        }
+
+        return min($asked, self::MAX_HOLDS);
+    }
+
+    /**
+     * THE READER'S LANGUAGE: what the device asked for if the application ships it, else the
+     * merchant's own `users.language`, else the application default.
+     *
+     * THE APP'S LANGUAGE IS A DEVICE CHOICE THE SERVER CANNOT KNOW, which is why `lang` is accepted
+     * at all — a merchant who set the app to Arabic must not be served English phrases because
+     * `users.language` still says `en`. `Api\MerchantHelpController::locale()` carries the same
+     * argument.
+     *
+     * IT IS NOT `ContextualHelp::normaliseLocale()`, WHICH THIS METHOD'S FIRST DRAFT USED. That
+     * helper folds to the DOCUMENTATION centre's two locales, so it answers `en` for every one of
+     * the ten other translation files `resources/lang/` ships (`da`, `de`, `es`, `fr`, `he`, `it`,
+     * `ja`, `nl`, … — read from the directory) — a German merchant would have been handed English
+     * phrases by a function whose name says it normalises. These are UI strings, so the set that
+     * matters is the set of translation files, and `lang_path()` resolves to `resources/lang/` in
+     * this installation rather than to Laravel 11's default `lang/`.
+     *
+     * THE VALUE REACHES `trans(..., $locale)` AND THEREFORE A FILE PATH, so it is not merely
+     * trimmed: Laravel's JSON loader resolves `lang_path("{$locale}.json")`, which a `../` would
+     * walk. The region is stripped (`ar-SY`, `ar_SA` → `ar`, because a device locale usually carries
+     * one), then TWO LOWERCASE LETTERS AND NOTHING ELSE is the whole accepted alphabet, and the
+     * file must exist. Anything else falls through to the merchant's own setting.
+     */
+    private function locale(Request $request, User $merchant): string
+    {
+        foreach ([$request->query('lang'), $merchant->language ?? ''] as $candidate) {
+            $asked = is_string($candidate) ? $candidate : '';
+            $asked = strtolower(trim($asked));
+            $asked = explode('-', str_replace('_', '-', $asked))[0];
+
+            if (preg_match('/^[a-z]{2}$/', $asked) !== 1) {
+                continue;
+            }
+
+            if (is_file(lang_path($asked . '.json'))) {
+                return $asked;
+            }
+        }
+
+        /*
+         * THE APPLICATION DEFAULT, AND NOT `OrderStatusContract::localeForRequest()`, which this
+         * method's first draft ended with. That helper reads `users.language` itself, so it was a
+         * SECOND reader of the very value the loop above already tried -- and the duplication was
+         * not harmless: the mutation that removed the merchant's own language from the loop
+         * SURVIVED, because the fallback silently did the same job. One source for the principal's
+         * language, one fallback for when it has none.
+         */
+        return app()->getLocale();
+    }
+
+    /**
+     * A strict integer, or null.
+     *
+     * `is_scalar` FIRST, because `?store_id[]=1` makes `query()` an ARRAY and `(string)` on an array
+     * is a TypeError — an HTTP 500 where a refusal belongs.
+     */
+    private function integer(mixed $value): ?int
+    {
+        if (! is_scalar($value)) {
+            return null;
+        }
+
+        $parsed = filter_var((string) $value, FILTER_VALIDATE_INT);
+
+        return $parsed === false ? null : (int) $parsed;
+    }
+
+    /**
+     * A 200 CARRYING `status: 0`, NEVER A 401. See the class docblock, §4.
+     *
+     * The message is one the application already ships and is the string repo B's
+     * `lib/network/result.dart` names as what the backend sends when it refuses on permission, so
+     * the app's own refusal handling and this endpoint say the same words.
+     */
+    private function refusal(): JsonResponse
+    {
+        return $this->error([], __('You do not have permission to perform this action.'));
+    }
+}

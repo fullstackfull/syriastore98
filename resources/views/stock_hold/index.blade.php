@@ -70,11 +70,7 @@
                             <select class="ss-input" id="hold-holder-type" name="holder_type" required aria-required="true">
                                 @foreach ($holderTypes as $type)
                                     <option value="{{ $type }}">
-                                        @if ($type === \App\Services\StockHolds::HOLDER_ORDER_FULFILMENT)
-                                            {{ __('An order waiting to be fulfilled') }}
-                                        @else
-                                            {{ __('A promise I have made to a customer') }}
-                                        @endif
+                                        {{ __(\App\Services\StockHolds::holderPhrase($type)) }}
                                     </option>
                                 @endforeach
                             </select>
@@ -157,15 +153,16 @@
                                         </th>
                                         <td>{{ $hold->quantity }}</td>
                                         <td>
-                                            @if ($hold->holder_type === \App\Services\StockHolds::HOLDER_ORDER_FULFILMENT)
-                                                {{ __('An order waiting to be fulfilled') }}
-                                            @elseif ($hold->holder_type === \App\Services\StockHolds::HOLDER_MERCHANT_COMMITMENT)
-                                                {{ __('A promise I have made to a customer') }}
-                                            @elseif ($hold->holder_type === \App\Services\StockHolds::HOLDER_CART_LINE)
-                                                {{ __('A basket') }}
-                                            @else
-                                                {{ __('An order awaiting payment') }}
-                                            @endif
+                                            {{-- ONE VOCABULARY, NOT A CHAIN PER SURFACE. These four
+                                                 phrases were spelled out here, and the admin API
+                                                 door (`Api\StockHoldApiController`) would have been
+                                                 a second copy -- which is how a merchant's phone and
+                                                 their browser come to describe one hold differently.
+                                                 `StockHolds::holderPhrase()` returns the KEY, so the
+                                                 web door still translates with `__()` inside
+                                                 `SetLocate` and the API, which never runs it,
+                                                 translates with the merchant's own locale. --}}
+                                            {{ __(\App\Services\StockHolds::holderPhrase($hold->holder_type)) }}
                                             <span class="ss-muted">{{ $hold->holder_id }}</span>
                                             @if ($hold->note)
                                                 <div class="ss-muted">{{ $hold->note }}</div>

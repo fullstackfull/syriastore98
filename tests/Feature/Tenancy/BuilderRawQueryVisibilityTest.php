@@ -476,7 +476,22 @@ class BuilderRawQueryVisibilityTest extends TestCase
                with an `orWhereIn` inside it, which is a BOUND closure group and not raw SQL -- it
                exists because a variant movement row carries `product_id` NULL, so a history keyed
                on `product_id` alone returns none of a product's variant movements. */
-            ['app' => 419, 'packages' => 45],
+            /* 419 -> 423 in app/ on 2026-12-06 [`INV-002`, the admin API read door for held stock]:
+               FOUR `DB::table()` statements in `App\Http\Controllers\Api\StockHoldApiController`
+               -- the ownership query the caller's `store_id` is checked against (`stores`), the
+               product the caller named (`products`, read UNFILTERED on purpose so "not yours" and
+               "no such product" stay different sentences), that product's variants
+               (`product_variants`, with `store_id` AND `product_id`) and the one-query name lookup
+               (`products`, with `store_id`). The per-table deltas and the argument for the
+               unfiltered one are on `RawQueryTenancyInventoryTest`'s own per-table assertion.
+               Raw rather than Eloquent because `Product` is `Cachable` AND absent from
+               `scoped_models`, so an Eloquent read would add no tenant predicate of its own and
+               could still answer from a cache.
+               RELEVANT TO THIS FILE'S OWN SUBJECT: ONE of the four is builder-raw, and it is a
+               `whereRaw('1 = 0')` -- the fail-closed limb for a principal with no merchant tenant
+               root. A static REFUSAL, which is a tenancy control rather than a bypass of one, so
+               the `refusal` bucket below moves by one and `can widen` does not. */
+            ['app' => 423, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
@@ -656,7 +671,16 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    (`coupon_id`, `COUNT(DISTINCT orders.id)`). It cannot add a row to any result:
                    the tenant predicate is a bound `where('orders.store_id', $storeId)` on the
                    builder beside it, and the raw string names no value at all. */
-                'app builder-raw' => 87,
+                /* 87 -> 88 [2026-12-06, `INV-002`, the admin API read door]: the one
+                   `whereRaw('1 = 0')` of `Api\StockHoldApiController::store()`, taken when
+                   `UserPolicy::merchantTenantRoot()` answers null -- a principal rooted at the
+                   platform rather than at a type-`admin` merchant. A static REFUSAL and therefore a
+                   tenancy control rather than a bypass of one: `1 = 0` can only narrow, and the
+                   alternative is an unfiltered `stores` query, which is exactly what the mutation
+                   roster proved reads any tenant's figures (`mutate-inv002-stock-hold-api.py`,
+                   "the fail-closed limb"). It is `whereRaw` rather than an early return so the
+                   closure has one exit and every limb below it keeps handling an empty result. */
+                'app builder-raw' => 88,
                 /* 23 -> 24 [2026-12-06, `INV-002`]: `StockHolds::heldAcross()`'s
                    `DB::raw('SUM(quantity) as units')`, the one aggregate the reservation ledger
                    needs -- the held units per line, read in a single statement rather than one
@@ -719,8 +743,11 @@ class BuilderRawQueryVisibilityTest extends TestCase
            projection. DERIVED from the map, so it is its sum and must never be reconciled on its own. */
         /* 131 -> 132 [2026-12-06, `INV-002`]: the one `StockHolds::heldAcross()` aggregate.
            DERIVED from the map, so it is its sum and must never be reconciled on its own. */
+        /* 132 -> 133 [2026-12-06, `INV-002`, the admin API read door]: the one
+           `whereRaw('1 = 0')` fail-closed limb. DERIVED from the map, so it is its sum and must
+           never be reconciled on its own. */
         $this->assertSame(
-            132,
+            133,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -1285,7 +1312,12 @@ class BuilderRawQueryVisibilityTest extends TestCase
                 /* 20 WAS PROPOSED AND IS WITHDRAWN with the duplicate desk: see the note
                    above. `projection`, `conjunctive filter` and `can widen` never moved, at 112,
                    84 and 2. */
-                'refusal' => 22,
+                /* 22 -> 23 [2026-12-06, `INV-002`]: the same single site as the
+                   `app builder-raw` figure above, classified. `whereRaw('1 = 0')` can only narrow,
+                   which is this bucket's own definition. `projection`, `conjunctive filter` and
+                   `can widen` did not move -- `can widen` being the only one of the four whose
+                   movement would be a finding rather than bookkeeping. */
+                'refusal' => 23,
                 /* 84 -> 82, AND IT IS PRE-EXISTING DRIFT RATHER THAN THIS MERGE'S: two separate
                    lanes measured 82 against this declared 84 at the branch point `2c9cf7423`, one
                    of them re-running this census's own pattern over a pristine extract. I did NOT

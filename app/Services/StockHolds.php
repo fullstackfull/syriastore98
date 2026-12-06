@@ -204,6 +204,42 @@ final class StockHolds
     }
 
     /**
+     * THE MERCHANT-FACING PHRASE FOR A HOLDER TYPE — the translation KEY, never the translation.
+     *
+     * One vocabulary for both clients, which is the same rule `ShipmentState::fulfilmentPhrase()`
+     * follows and for the same measured reason: `resources/views/stock_hold/index.blade.php` spelled
+     * these four phrases out in an `@if` chain of its own, and the admin API door added on
+     * 2026-12-06 would have been a SECOND copy. A phrase map duplicated across a Blade and a JSON
+     * payload is how a merchant's phone and their browser come to describe the same hold
+     * differently — and the app's copy would be the one nobody reviews.
+     *
+     * IT RETURNS THE KEY AND DOES NOT TRANSLATE. The web door is inside `SetLocate` and wants
+     * `__()`; the admin API never runs that middleware, so a bare `__()` there would answer in the
+     * application default language rather than the merchant's and must be
+     * `trans($key, [], $locale)`. Returning the key lets each caller translate in its own way
+     * without either one owning the words.
+     *
+     * ALL FOUR DECLARED TYPES ARE NAMED AND THE DEFAULT SAYS NOTHING IT CANNOT SUPPORT, which is a
+     * CORRECTION of the Blade this replaces: its `@else` limb printed *"An order awaiting
+     * payment"* for every type it had not listed, so an unrecognised holder type would have been
+     * described to the merchant as an unpaid order — a false statement about somebody's money
+     * rather than a missing one. {@see place()} refuses to write a type outside
+     * {@see HOLDER_TYPES}, so the default limb is unreachable for any row this code created; a row
+     * that got there another way is reported as a commitment of an unnamed kind, which is all that
+     * is known about it.
+     */
+    public static function holderPhrase(mixed $holderType): string
+    {
+        return match ((string) $holderType) {
+            self::HOLDER_ORDER_FULFILMENT => 'An order waiting to be fulfilled',
+            self::HOLDER_MERCHANT_COMMITMENT => 'A promise I have made to a customer',
+            self::HOLDER_CART_LINE => 'A basket',
+            self::HOLDER_UNPAID_ORDER => 'An order awaiting payment',
+            default => 'Another commitment',
+        };
+    }
+
+    /**
      * UNITS CURRENTLY HELD ON ONE LINE IN ONE STORE.
      *
      * Zero for an uninstalled ledger, a store with nothing held, and a line whose holds have all
