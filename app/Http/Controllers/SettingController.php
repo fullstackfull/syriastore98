@@ -499,44 +499,43 @@ $u->save();
             $store->save();
         }
 
-        // if (!empty($request->title_text) || !empty($request->footer_text) || !empty($request->color) || !empty($request->email_verification) || !empty($request->display_landing)) {
-        $SITE_RTL = $request->has('SITE_RTL') ? $request->SITE_RTL : 'off';
-        $post['SITE_RTL'] = $SITE_RTL;
-
-        $SIGNUP = $request->has('SIGNUP') ? $request->SIGNUP : 'off';
-        $post['SIGNUP'] = $SIGNUP;
-
-        $taxes = $request->has('taxes') ? $request->taxes : 'off';
-        $post['taxes'] = $taxes;
-
-        $display_landing = $request->has('display_landing') ? $request->display_landing : 'off';
-        $post['display_landing'] = $display_landing;
-
         /*
-         * P03-C-02 — WHAT `/` SERVES. `platform` means the official Store Syria site; anything
-         * else, including the absent case, means the existing behaviour (the vendored landing page
-         * when `display_landing` is on, otherwise the login form).
+         * GAP-289 — EVERY SWITCH OF THIS PANEL IS NOW RESOLVED FROM THE SET THE PRINCIPAL WAS
+         * ACTUALLY SHOWN, and the eight per-name defaults that stood here -- six `$request->has()`
+         * ternaries and two `isset()` blocks -- are the one table in
+         * App\Support\Settings\PanelSwitchAuthority.
          *
-         * THE DEFAULT IS WRITTEN EXPLICITLY FOR THE SAME REASON THE THREE SWITCHES ABOVE DO IT: an
-         * unchecked `<x-ss.switch>` posts NOTHING, so a handler that writes only what it receives
-         * can never turn a flag back off -- the row keeps its last value and the operator's second
-         * decision is silently discarded. Without this line the owner could make the official site
-         * the front door and then be unable to undo it through the product.
+         * P03-C-02's reasoning for writing a default AT ALL is unchanged and is kept in that
+         * class: an unchecked `<x-ss.switch>` posts NOTHING, so a handler that writes only what it
+         * receives can never turn a flag back off -- the row keeps its last value and the
+         * principal's second decision is silently discarded.
+         *
+         * WHAT WAS WRONG WAS THE SET, NOT THE DEFAULT. `brand_setting.blade.php` draws Enable
+         * Taxes only for the tenant owner and the four platform flags only for the operator, while
+         * this handler defaulted all eight for EVERY saver, five of them controls that saver may
+         * never have been shown -- so a staff member holding
+         * `Manage Setting` who opened Brand to change the footer text switched TAXES OFF for the
+         * whole store. withheld() also drops a declared name the principal was not shown, so the
+         * same flag cannot be reached by posting it by hand either.
          */
-        $post['platform_front_door'] = $request->has('platform_front_door')
-            ? 'platform'
-            : 'landing';
+        /*
+         * Six other handlers in this file drop these two and this one did not, so every save of the
+         * Brand panel wrote a `_token` row into `settings` for the store. Nothing reads it;
+         * `StoreSettingsAccess` keeps its own list of the request keys that are not settings for
+         * exactly this reason. Found while censusing this handler for GAP-289.
+         */
+        unset($post['_token'], $post['_method']);
 
-
-        $email_verification = $request->has('email_verification') ? $request->email_verification : 'off';
-        $post['email_verification'] = $email_verification;
-
-        if (!isset($request->cust_theme_bg)) {
-            $post['cust_theme_bg'] = 'off';
-        }
-        if (!isset($request->cust_darklayout)) {
-            $post['cust_darklayout'] = 'off';
-        }
+        $post = \App\Support\Settings\PanelSwitchAuthority::withheld(
+            \App\Support\Settings\PanelSwitchAuthority::BRAND,
+            $post,
+            $user
+        );
+        $post = array_merge($post, \App\Support\Settings\PanelSwitchAuthority::resolve(
+            \App\Support\Settings\PanelSwitchAuthority::BRAND,
+            $request,
+            $user
+        ));
 
         if (isset($request->color) && $request->color_flag == 'false') {
             $post['color'] = $request->color;
@@ -1331,14 +1330,34 @@ $u->save();
         }
         session()->put(['setting_tab' => 'stock_setting']);
         $theme_id = !empty(APP_THEME()) ? APP_THEME() : '';
-        $validator = \Validator::make(
-            $request->all(),
-            [
-                'low_stock_threshold' => 'required',
-                'out_of_stock_threshold' => 'required',
-                'notification' => 'required',
-            ]
-        );
+
+        /*
+         * GAP-289 — THIS PANEL COULD NOT BE SAVED AT ALL BY A STAFF MEMBER THE ROUTE ADMITS, and
+         * the two halves of the reason were in different files. `stock_setting.blade.php` wraps
+         * BOTH the Enable Stock Management switch AND the two `notification[]` checkboxes in a
+         * block drawn only for the tenant owner, while the rule below asked `notification` of
+         * everyone -- and unchecked checkboxes post nothing. So a staff member holding
+         * `Manage Setting` saw the two threshold fields and a Save button that answered "The
+         * notification field is required." every time, and the thresholds were not stored either,
+         * because the refusal returns before the write.
+         *
+         * The owner's own panel is unchanged: GAP-060 WS5 put that rule there deliberately (an
+         * empty set is a request to turn the alerts off and is NOT the same decision as the stored
+         * set, so the panel says so rather than guessing), and the hint on the fieldset promises
+         * exactly this behaviour. It is now asked of the principal who is shown the boxes.
+         */
+        $authority = \App\Support\Settings\PanelSwitchAuthority::class;
+        $showsNotification = $authority::shows($authority::STOCK, 'notification', auth()->user());
+
+        $rules = [
+            'low_stock_threshold' => 'required',
+            'out_of_stock_threshold' => 'required',
+        ];
+        if ($showsNotification) {
+            $rules['notification'] = 'required';
+        }
+
+        $validator = \Validator::make($request->all(), $rules);
         if ($validator->fails()) {
             $messages = $validator->getMessageBag();
             return redirect()->back()->with('error', implode(' ', $messages->all()));
@@ -1346,8 +1365,10 @@ $u->save();
 
         $post['low_stock_threshold'] = $request->low_stock_threshold;
         $post['out_of_stock_threshold'] = $request->out_of_stock_threshold;
-        $post['stock_management'] = $request->has('stock_management') ? $request->stock_management : 'off';
-        $post['notification'] =  json_encode($request->input('notification'));
+        $post = array_merge($post, $authority::resolve($authority::STOCK, $request, auth()->user()));
+        if ($showsNotification) {
+            $post['notification'] = json_encode($request->input('notification'));
+        }
         foreach ($post as $key => $data) {
             // P1-PLT-07: addressed by (name, store), not by the saving user -- with `created_by` in the match key a staff save
             // inserted a second row for the same name in the same store instead of updating the owner's. Ownership is settled by

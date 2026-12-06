@@ -188,8 +188,23 @@ class OperatorDashboardWithoutAStoreTest extends SecurityTestCase
     /**
      * ONLY `getOrderChart()` CAN SIGN THIS ONE OUT. With `current_store` null, `APP_THEME()` takes
      * its empty-selection branch and signs nobody out, so the chart helper's check is the sole
-     * mechanism. The response is the recorded 500 (see `OperatorImplicitStoreFinancialGuardTest`);
-     * what is asserted here is the session.
+     * mechanism.
+     *
+     * =============================================================================================
+     *  `GAP-264` (2026-12-06): `/dashboard` NO LONGER REACHES EITHER MECHANISM, SO THE HELPER IS
+     *  DRIVEN DIRECTLY AND THE ROUTE IS ASSERTED FOR WHAT IT NOW DOES. THIS IS NOT A WEAKENING.
+     * =============================================================================================
+     *
+     * `handleRegularUser()`'s null-store decision moved to its FIRST statement, because the
+     * lockout `GAP-264` measured could not be closed while the chart helper had already ended the
+     * session by the time the dashboard's own guard ran — the guard could not tell a store owner
+     * from a staff member, since there was no principal left to ask. One decision point.
+     *
+     * So this case now makes BOTH claims rather than one: the chart helper's own check still
+     * signs this principal out (it is reached by `handleSuperAdmin()`'s call and by any future
+     * caller), AND the dashboard route answers the owner with the recovery screen instead. Written
+     * either way round, a reader is told which mechanism they are looking at — which is the whole
+     * purpose this file was rebuilt around.
      */
     public function test_the_chart_helper_signs_out_a_merchant_who_has_no_store_at_all(): void
     {
@@ -205,9 +220,28 @@ class OperatorDashboardWithoutAStoreTest extends SecurityTestCase
         $this->assertAuthenticatedAs($merchant, 'web');
 
         Cache::forget('admin_details');
-        $this->actingAs($merchant->fresh())->get('/dashboard');
+
+        /* THE HELPER ITSELF, entered with a live session. `newInstanceWithoutConstructor()` because
+           `HomeController::__construct()` `exit`s the process when `storage/installed` is absent —
+           the shape `StorelessMerchantDashboardTest` uses for the same reason. */
+        $chart = new \ReflectionMethod(\App\Http\Controllers\HomeController::class, 'getOrderChart');
+        $chart->setAccessible(true);
+        $chart->invoke(
+            (new \ReflectionClass(\App\Http\Controllers\HomeController::class))->newInstanceWithoutConstructor(),
+            ['duration' => 'week']
+        );
 
         $this->assertGuest('web');
+
+        /* AND THE ROUTE, which decides before the helper is called at all. */
+        $this->actingAs($merchant->fresh());
+        $response = $this->get('/dashboard');
+
+        $this->assertStringEndsWith('/stores/create', (string) $response->headers->get('Location'),
+            'the dashboard no longer sends a storeless store OWNER to the recovery screen, so '
+            . '`GAP-264`\'s lockout is back.');
+        $this->assertTrue(auth()->check(),
+            'the route ended the session, which is the lockout: `/stores/create` bounces a guest.');
     }
 
     /**

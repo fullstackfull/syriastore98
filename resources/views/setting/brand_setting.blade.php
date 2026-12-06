@@ -24,7 +24,22 @@
 
     THE THREE IMAGE PREVIEWS called `URL.createObjectURL(this.files[0])` with no guard, which
     throws when the file picker is cancelled. And each preview `<img>` had no `alt` at all.
+
+    GAP-289 — WHICH SWITCHES THIS PANEL DRAWS IS ONE QUESTION, ASKED IN ONE PLACE.
+
+    `$ssShows` is `App\Support\Settings\PanelSwitchAuthority::shows()`, and
+    `SettingController::BusinessSettings()` resolves the values it writes from the SAME table. The
+    five conditions below were the view's own string comparisons on `users.type` while the handler
+    defaulted every one of these names for EVERY saver, so a staff member holding `Manage Setting`
+    who opened this panel to change the footer text switched TAXES OFF for the whole store. The
+    two sides can no longer disagree; `SettingsPanelSwitchCensusTest` fails on a control that is
+    drawn under a condition this class does not own.
 --}}
+@php
+    $ssShows = fn (string $ssField): bool => \App\Support\Settings\PanelSwitchAuthority::shows(
+        \App\Support\Settings\PanelSwitchAuthority::BRAND, $ssField
+    );
+@endphp
 <div class="ss-card" id="Brand_Setting">
     <div class="ss-card__header">
         <div class="ss-page-header__text">
@@ -144,14 +159,14 @@
                                  :label="__('Enable RTL')"
                                  :checked="isset($setting['SITE_RTL']) && $setting['SITE_RTL'] == 'on'" />
                 </div>
-                @if (auth()->user() && auth()->user()->type == 'admin' && $plan && $plan->enable_tax == 'on')
+                @if ($ssShows('taxes'))
                 <div class="col-6 col-md-3">
                     <x-ss.switch name="taxes" id="Taxes" value="on"
                                  :label="__('Enable Taxes')"
                                  :checked="isset($setting['taxes']) && $setting['taxes'] == 'on'" />
                 </div>
                 @endif
-                @if (auth()->user()->type == 'super admin')
+                @if ($ssShows('display_landing'))
                 <div class="col-6 col-md-3">
                     <x-ss.switch name="display_landing" id="display_landing" value="on"
                                  :label="__('Enable Landing Page')"
@@ -164,21 +179,21 @@
                      vendored landing page, or the login form -- and neither of them was the
                      official site, so the owner's decision could not be expressed in the product
                      at all. OFF is the existing behaviour and is the default. --}}
-                @if (auth()->user()->type == 'super admin')
+                @if ($ssShows('platform_front_door'))
                 <div class="col-6 col-md-3">
                     <x-ss.switch name="platform_front_door" id="platform_front_door" value="platform"
                                  :label="__('Serve the official site at the front door')"
                                  :checked="isset($setting['platform_front_door']) && $setting['platform_front_door'] == 'platform'" />
                 </div>
                 @endif
-                @if (auth()->user()->type == 'super admin')
+                @if ($ssShows('SIGNUP'))
                 <div class="col-6 col-md-3">
                     <x-ss.switch name="SIGNUP" id="SIGNUP" value="on"
                                  :label="__('Enable Sign-Up Page')"
                                  :checked="isset($setting['SIGNUP']) && $setting['SIGNUP'] == 'on'" />
                 </div>
                 @endif
-                @if (auth()->user()->type == 'super admin')
+                @if ($ssShows('email_verification'))
                 <div class="col-6 col-md-3">
                     <x-ss.switch name="email_verification" id="email_verification" value="on"
                                  :label="__('Enable Email Verification')"
@@ -186,6 +201,16 @@
                 </div>
                 @endif
         </div>
+
+        {{-- GAP-289. A GAP WHERE A CONTROL WAS IS NOT AN ANSWER. A staff member who holds
+             `Manage Setting` can save this panel and cannot change the flags above; before this
+             note the screen simply did not draw them, so the only available reading was that the
+             product had lost them. It says whose they are instead. --}}
+        @if (\App\Support\Settings\PanelSwitchAuthority::withholdsOwnerSwitches(\App\Support\Settings\PanelSwitchAuthority::BRAND))
+            <x-ss.help class="mt-2">
+                <p class="mb-0">{{ __('Some switches on this panel belong to the store owner and are not shown to you. Saving this panel leaves them exactly as they are.') }}</p>
+            </x-ss.help>
+        @endif
 
         <div class="row mt-3">
             <div class="col-md-4 col-12">

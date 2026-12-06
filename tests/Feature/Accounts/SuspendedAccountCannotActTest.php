@@ -301,19 +301,25 @@ class SuspendedAccountCannotActTest extends SecurityTestCase
     /**
      * THE BEHAVIOUR THE FIXTURE CHANGE ABOVE MOVED OUT OF THE WAY, PINNED WHERE IT BELONGS.
      *
-     * A storeless merchant IS sent to the login route, and by a different mechanism: GAP-013's
-     * null-store guard, not suspension. This is asserted here so the fixture change above subtracts
-     * nothing from the suite, and so that whoever changes `HomeController::index()`'s storeless arm
-     * is told by a failing test which two behaviours share this destination.
+     * A storeless merchant is refused the dashboard by a DIFFERENT mechanism from suspension:
+     * `GAP-013`'s null-store guard. This is asserted here so the fixture change above subtracts
+     * nothing from the suite, and so that whoever changes `HomeController::handleRegularUser()`'s
+     * storeless arm is told by a failing test that this file depends on it.
      *
-     * NOT A CLAIM THAT THE LOCKOUT IS RIGHT. A merchant whose store was deleted cannot reach the
-     * panel at all -- they sign in, are bounced, and sign in again. Registration always creates a
-     * store, so the reachable population is narrow; it is recorded as GAP-264 rather than changed
-     * here, because what a storeless merchant should see is a product decision and not engineering's
-     * to take.
+     * **`GAP-264` CLOSED THE LOCKOUT ON 2026-12-06, AND THE TWO MECHANISMS NO LONGER SHARE A
+     * DESTINATION -- WHICH IS WHAT THIS CASE NOW PINS.** This docblock used to say the lockout was
+     * *"not a claim that the lockout is right"* and that what a storeless merchant should see was a
+     * product decision; it was taken. A storeless STORE OWNER now keeps their session and is sent
+     * to `/stores/create`, because `StoreController::create()`/`store()` already admit that
+     * principal. Suspension is unchanged and still wins: a SUSPENDED merchant goes to `/login`
+     * whether or not they have a store, which is a sharper claim than the old shared destination
+     * because the two can now be told apart by where the request lands.
+     *
+     * BOTH HALVES ARE DRIVEN, since a suite of refusals alone would pass equally against a
+     * regression that sent everybody to sign-in again.
      */
     #[Test]
-    public function test_a_storeless_merchant_is_sent_to_the_login_route_by_the_null_store_guard(): void
+    public function test_a_storeless_merchant_goes_to_store_creation_and_a_suspended_one_to_login(): void
     {
         $merchant = $this->makeMerchant();
 
@@ -330,7 +336,29 @@ class SuspendedAccountCannotActTest extends SecurityTestCase
         $this->actingAs($merchant);
         $response = $this->get('/dashboard');
 
-        $this->assertStringEndsWith('/login', (string) $response->headers->get('Location'));
+        $this->assertStringEndsWith('/stores/create', (string) $response->headers->get('Location'),
+            'an ACTIVE storeless merchant no longer reaches the screen that ends `GAP-264`\'s '
+            . 'lockout.');
+
+        /*
+         * THE SAME PRINCIPAL, SUSPENDED. Without this half the case would not show that suspension
+         * still wins over the new diversion -- and the diversion is written in the same branch.
+         */
+        $merchant->is_active = 0;
+        $merchant->save();
+        (new \App\Models\User)->flushCache();
+
+        $this->assertNotNull(
+            \App\Support\Accounts\AccountSuspension::reasonFor($merchant->fresh()),
+            'premise: the fixture must really be suspended now.'
+        );
+
+        $this->actingAs($merchant->fresh());
+        $suspended = $this->get('/dashboard');
+
+        $this->assertStringEndsWith('/login', (string) $suspended->headers->get('Location'),
+            'a suspended merchant was handed a store-creation form by the change that frees the '
+            . 'active one.');
     }
 
     /**

@@ -7239,5 +7239,9 @@
     "Trace": "التتبع",
     "Only the first frames are shown. The full trace is in the log file itself.": "تُعرض الأسطر الأولى فقط. والتتبع الكامل موجود في ملف السجل نفسه.",
     "At most :count events are shown at once, newest first.": "يُعرض :count حدث كحد أقصى في المرة الواحدة، الأحدث أولًا.",
-    "Too many verification codes have been requested. Please try again later.": "لقد طُلب عدد كبير جدًا من رموز التحقق. يُرجى المحاولة لاحقًا."
+    "Your panel has no store to show": "لوحتك لا تحتوي على متجر لعرضه",
+    "The store this account was using is no longer available, so there is nothing for the dashboard to open. Create a store here and your panel will come back with it.": "المتجر الذي كان هذا الحساب يستخدمه لم يصبح متاحًا، فلا يوجد ما تفتحه لوحة التحكم. أنشئ متجرًا من هنا وستعود لوحتك معه.",
+    "Too many verification codes have been requested. Please try again later.": "لقد طُلب عدد كبير جدًا من رموز التحقق. يُرجى المحاولة لاحقًا.",
+    "Some switches on this panel belong to the store owner and are not shown to you. Saving this panel leaves them exactly as they are.": "بعض المفاتيح في هذه اللوحة تخصّ مالك المتجر ولا تُعرض لك. حفظ هذه اللوحة يتركها كما هي تمامًا.",
+    "Stock management and the stock notifications belong to the store owner and are not shown to you. Saving this panel leaves them exactly as they are.": "إدارة المخزون وتنبيهات المخزون تخصّ مالك المتجر ولا تُعرض لك. حفظ هذه اللوحة يتركها كما هي تمامًا."
 }

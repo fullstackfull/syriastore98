@@ -1,6 +1,10 @@
 @php
     $notifications = isset($setting['notification']) ? json_decode($setting['notification']) : [];
     $notifications = is_array($notifications) ? $notifications : [];
+
+    $ssShows = fn (string $ssField): bool => \App\Support\Settings\PanelSwitchAuthority::shows(
+        \App\Support\Settings\PanelSwitchAuthority::STOCK, $ssField
+    );
 @endphp
 {{--
     Stock settings, on the design system.
@@ -39,20 +43,30 @@
             </div>
         </div>
 
-        @if (auth()->user()->type == 'admin')
+        {{-- GAP-289. ONE QUESTION, ASKED WHERE THE HANDLER ASKS IT. This block was
+             `auth()->user()->type == 'admin'`, and `SettingController::StockSettings()` asked
+             `notification` of EVERYONE the route admits -- so a staff member holding
+             `Manage Setting` saw the two threshold fields and a Save button that answered "The
+             notification field is required." every time, and the thresholds were not stored
+             either. Both sides now read App\Support\Settings\PanelSwitchAuthority. --}}
+        @if ($ssShows('stock_management') || $ssShows('notification'))
             <div class="row">
+                @if ($ssShows('stock_management'))
                 <div class="col-md-6">
                     <x-ss.switch name="stock_management" id="stock_management" value="on"
                                  :label="__('Enable Stock Management')"
                                  :checked="isset($setting['stock_management']) && $setting['stock_management'] == 'on'" />
                 </div>
+                @endif
 
+                @if ($ssShows('notification'))
                 <div class="col-md-6">
                     {{-- GAP-060 WS5. CLEARING BOTH BOXES DOES NOT TURN THE ALERTS OFF -- IT BREAKS
                          THE SAVE, and it takes the two threshold figures down with it.
 
-                         `SettingController::StockSettings()` line 1323 validates
-                         `'notification' => 'required'`. Unchecked checkboxes post nothing, so with
+                         `SettingController::StockSettings()` validates
+                         `'notification' => 'required'` -- of the principal who is shown these boxes,
+                         since GAP-289. Unchecked checkboxes post nothing, so with
                          both boxes clear the name is absent, the validator fails, and the handler
                          returns `redirect()->back()->with('error', ...)` BEFORE writing anything --
                          so `low_stock_threshold` and `out_of_stock_threshold` are not stored either.
@@ -94,7 +108,16 @@
                         </div>
                     </fieldset>
                 </div>
+                @endif
             </div>
+        @endif
+
+        {{-- GAP-289. A GAP WHERE A CONTROL WAS IS NOT AN ANSWER: say whose the switch is, and that
+             saving the thresholds does not disturb it. --}}
+        @if (\App\Support\Settings\PanelSwitchAuthority::withholdsOwnerSwitches(\App\Support\Settings\PanelSwitchAuthority::STOCK))
+            <x-ss.help class="mt-2">
+                <p class="mb-0">{{ __('Stock management and the stock notifications belong to the store owner and are not shown to you. Saving this panel leaves them exactly as they are.') }}</p>
+            </x-ss.help>
         @endif
     </div>
 
