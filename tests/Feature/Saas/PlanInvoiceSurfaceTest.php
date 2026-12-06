@@ -34,17 +34,30 @@ use Tests\Support\StripsSourceComments;
  *     `plan_orders.payment_type` — it emits `-`.
  *
  * So the column labelled `Invoice` links to somebody else's document, the buyer's own document, or
- * nothing. There is no invoice **record**: no `plan_invoices` table and no invoice migration of any
- * kind (`ls database/migrations | grep -i invoice` is empty, measured), therefore no number series,
- * no issuer identity, no tax treatment and no line items.
+ * nothing. Every `test_MEASURED_*` case below is STILL TRUE of that cell and is left standing:
+ * `plans/receipt.blade.php` was not changed, and a measurement of what it emits does not expire.
  *
- * WHY THIS FILE DECIDES NOTHING. What a Store Syria subscription invoice must CONTAIN — an issuer
- * identity, a numbering series, whether tax applies and at what rate, retention, and whether the
- * merchant may download one per payment or per period — is commercial and legal policy. CLAUDE.md
- * §2 and the standing rule at the top of `OWNER-DECISION-PACKAGE.md` both forbid engineering
- * inventing it. So this test pins the measurement and `SAAS-001`'s invoicing limb is escalated,
- * not built. The cases below are `test_MEASURED_*` by this repository's convention: whoever builds
- * the invoice inverts them in the same change.
+ * WHAT DID CHANGE, 2026-12-06: THE INVOICE RECORD NOW EXISTS, SO ONE PREMISE IS INVERTED AND THIS
+ * PARAGRAPH REPLACES THE ONE THAT SAID THERE IS NONE. That paragraph read *"There is no invoice
+ * **record**: no `plan_invoices` table and no invoice migration of any kind … therefore no number
+ * series, no issuer identity, no tax treatment and no line items"*, and
+ * `test_premise_no_invoice_record_exists_anywhere` asserted it with the instruction that *"if one
+ * now does, this file and that escalation are both stale"*. One does: `plan_invoices` (migration
+ * `2026_12_06_000100`), produced by `App\Support\Saas\SubscriptionInvoices` and rendered by
+ * `resources/views/subscription/invoice.blade.php`. The premise case is INVERTED rather than
+ * deleted, per this repository's convention, and it now pins the record's existence and its
+ * producer in the same shape.
+ *
+ * WHY THIS FILE STILL DECIDES NOTHING ABOUT POLICY, which was the reason for the escalation and is
+ * the reason it is discharged this way rather than by inventing one. What a Store Syria
+ * subscription invoice must CONTAIN — an issuer identity, a numbering series, whether tax applies
+ * and at what rate, retention, and whether the merchant may download one per payment or per
+ * period — is commercial and legal policy, which CLAUDE.md §2 and the standing rule at the top of
+ * `OWNER-DECISION-PACKAGE.md` both forbid engineering inventing. The delivered record invents no
+ * legal fact: every amount, the issuer identity and the plan are SNAPSHOTS stored at issue, and
+ * the tax treatment is a **sentence** the platform configures rather than a rate this repository
+ * computes — with the translated default rendered at read time, because a stored default freezes
+ * in whichever language first rendered the document (measured).
  */
 final class PlanInvoiceSurfaceTest extends SecurityTestCase
 {
@@ -74,22 +87,41 @@ final class PlanInvoiceSurfaceTest extends SecurityTestCase
             'premise: that cell is the column the operator reads as `Invoice`');
     }
 
-    public function test_premise_no_invoice_record_exists_anywhere(): void
+    /**
+     * INVERTED 2026-12-06, FROM `test_premise_no_invoice_record_exists_anywhere`.
+     *
+     * The old case asserted that `ls database/migrations | grep -i invoice` is EMPTY and said in
+     * its own failure message that an invoice migration appearing makes this file and `SAAS-001`'s
+     * escalation stale. It appeared; both were updated in the same change. The case is inverted
+     * rather than deleted because the thing worth guarding has only changed direction: the
+     * platform must have exactly one invoice record and one producer, and a second table or a
+     * second writer is the drift this file is positioned to catch.
+     */
+    public function test_premise_the_platform_now_issues_its_own_invoice_record(): void
     {
         $migrations = glob(database_path('migrations/*.php')) ?: [];
 
-        $invoiceMigrations = array_values(array_filter(
+        $invoiceMigrations = array_map('basename', array_values(array_filter(
             $migrations,
             static fn (string $path): bool => stripos(basename($path), 'invoice') !== false
-        ));
+        )));
 
         $this->assertSame(
-            [],
-            array_map('basename', $invoiceMigrations),
-            'AN INVOICE MIGRATION HAS APPEARED. `SAAS-001`\'s invoicing limb was escalated on the '
-            . 'measurement that no invoice record exists at all; if one now does, this file and '
-            . 'that escalation are both stale.'
+            ['2026_12_06_000100_create_plan_invoices_table.php'],
+            $invoiceMigrations,
+            'THE INVOICE RECORD IS EXPECTED TO BE EXACTLY ONE TABLE. A second invoice migration '
+            . 'means either a second record for the same document — two number series that will '
+            . 'disagree — or a different document that should say so in its own name.'
         );
+
+        $this->assertTrue(\Illuminate\Support\Facades\Schema::hasTable('plan_invoices'),
+            'the migration exists but the table does not build');
+
+        /* THE PRODUCER IS NAMED, because a table without a single writer is how two surfaces start
+           issuing numbers from the same series. `SubscriptionInvoices::issueFor()` is idempotent on
+           `plan_orders.plan_order_id` UNIQUE, which is the property that makes a backfill safe. */
+        $this->assertTrue(method_exists(\App\Support\Saas\SubscriptionInvoices::class, 'issueFor'),
+            'the invoice producer named in this file\'s docblock has gone');
     }
 
     public function test_MEASURED_the_stripe_branch_links_a_third_partys_document(): void
@@ -161,9 +193,10 @@ final class PlanInvoiceSurfaceTest extends SecurityTestCase
                 '<span class="d-flex gap-1 justify-content-center"> - </span>',
                 $html,
                 "`{$gateway}` falls through to `-`: a merchant who paid for a subscription through "
-                . 'this gateway has NO invoice, no receipt and no explanation on the only surface '
-                . 'the product calls `Invoice`. That is the measurement behind escalating '
-                . 'SAAS-001\'s invoicing limb rather than calling it delivered.'
+                . 'this gateway has NO invoice, no receipt and no explanation on the surface '
+                . 'the PLAN-ORDERS GRID calls `Invoice`. That is the measurement behind escalating '
+                . 'SAAS-001\'s invoicing limb, and it stands: the platform\'s own invoice now '
+                . 'exists beside this cell (see the docblock) and this vendored cell is unchanged.'
             );
         }
     }
