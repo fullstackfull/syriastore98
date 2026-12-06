@@ -92,10 +92,10 @@ most remaining requirements are owner-dependent.* Measured over all **387** requ
 | status | rows |
 |---|---|
 | VERIFIED COMPLETE | **208** |
-| PARTIALLY IMPLEMENTED | 109 |
+| PARTIALLY IMPLEMENTED | 108 |
 | IMPLEMENTED — VERIFICATION INCOMPLETE | 23 |
 | OWNER-APPROVED DEFERRED *(closed, with a decision behind it)* | 18 |
-| OWNER DECISION REQUIRED | 14 |
+| OWNER DECISION REQUIRED | 15 |
 | EXTERNALLY BLOCKED | 10 |
 | NOT IMPLEMENTED | 2 |
 | ACCEPTED OUT OF SCOPE *(closed)* | 2 |
@@ -116,14 +116,14 @@ left the open set: the web password reset stopped writing a bcrypt hash into tha
 and now issues the code through `CustomerPasswordResetService`, so the `D-15` column widening it
 was waiting on is **unnecessary rather than outstanding** and the row is `VERIFIED COMPLETE`,
 verified on 10.11.14-MariaDB with the strict `sql_mode` set by the harness itself. Its blocker in
-the table below was **owner decision**, so that bucket goes 58 → 57 and nothing else changes. **AND ONE MORE ROW MOVED THE SAME DAY WITHOUT CHANGING THE OPEN COUNT:** `P01-LEDGER-PLT-02` went `PARTIALLY IMPLEMENTED` → `EXTERNALLY BLOCKED` (so 110 → 109 and 9 → 10 above), because engineering owes nothing on it — the NULL-store writers are pinned in both directions and the reporting instrument is now driven on SQLite and on a real MariaDB — while the one thing outstanding is a read-only count from the production database, which this environment has no authorised route to. Both labels mean open, so the 159 is unaffected; what changes is that the owner can see it is waiting on an operator and not on code. **CORRECTED 2026-12-05 — 161 → 160, and the blocker table below moves with it rather than being left to add up to the old figure.** `P04-P1-05` (cart and GUEST checkout) was promoted to `VERIFIED COMPLETE` by the integrator on 2026-12-05, so it left the open set. Its blocker in this brief was **owner decision** — the oversell default, raised as `GAP-500` on 2026-12-01 with the row's own words *"it is NOT engineering's to take unasked"* — and the owner answered it as `J74` the next day, which is what let the engineering half finish. So that bucket is **59 → 58** and nothing else in the table changes; the new sum is 160. The row's one residual, `J331`, is `INV-004`'s and is counted there, not here. Classifying those by what blocks them, with
+the table below was **owner decision**, so that bucket goes 58 → 57 and nothing else changes. **AND ONE MORE ROW MOVED THE SAME DAY WITHOUT CHANGING THE OPEN COUNT:** `P01-LEDGER-PLT-02` went `PARTIALLY IMPLEMENTED` → `EXTERNALLY BLOCKED` (so 110 → 109 and 9 → 10 above), because engineering owes nothing on it — the NULL-store writers are pinned in both directions and the reporting instrument is now driven on SQLite and on a real MariaDB — while the one thing outstanding is a read-only count from the production database, which this environment has no authorised route to. Both labels mean open, so the 159 is unaffected; what changes is that the owner can see it is waiting on an operator and not on code. **AND `P01-F7` MOVED THE OTHER WAY THE SAME DAY** (so 109 → 108 and 14 → 15): its engineering share closed — the security log lines are enumerated AND a line provably reaches the destination the inventory records, mutation-proved — leaving only that **nobody is notified**, which is `J42`. It is therefore now counted in the owner-decision bucket below (57 → 58) rather than among the partially-implemented. Two rows crossing in opposite directions on one day is why the net figure is worth nothing without the reasons. **CORRECTED 2026-12-05 — 161 → 160, and the blocker table below moves with it rather than being left to add up to the old figure.** `P04-P1-05` (cart and GUEST checkout) was promoted to `VERIFIED COMPLETE` by the integrator on 2026-12-05, so it left the open set. Its blocker in this brief was **owner decision** — the oversell default, raised as `GAP-500` on 2026-12-01 with the row's own words *"it is NOT engineering's to take unasked"* — and the owner answered it as `J74` the next day, which is what let the engineering half finish. So that bucket is **59 → 58** and nothing else in the table changes; the new sum is 160. The row's one residual, `J331`, is `INV-004`'s and is counted there, not here. Classifying those by what blocks them, with
 **ENGINEERING as the default bucket** — the safe-set inversion, so a row whose blocker is spelled in
 a way nobody anticipated lands in the bucket that gets *worked* rather than the one that gets
 *excused*:
 
 | blocker | rows |
 |---|---|
-| owner decision | 57 |
+| owner decision | 58 |
 | owner decision **+** external dependency | 25 |
 | owner decision **+** human acceptance | 23 |
 | external dependency | 13 |
