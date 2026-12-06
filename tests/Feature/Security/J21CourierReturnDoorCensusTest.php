@@ -157,7 +157,39 @@ class J21CourierReturnDoorCensusTest extends SecurityTestCase
      * citation true of one door is not a reading of two. The driver there is ASSIGNED to the order
      * it attacks, so nothing about the fixture makes the refusal easy.
      */
-    private const DECLARED_DRIVER_REACHABLE_ROUTE_COUNT = 203;
+    /*
+     * 203 -> 207 on 2026-12-06, AND NOT ONE ROUTE ARRIVED. The figure was WRONG WHEN IT WAS
+     * WRITTEN, which is a different fact from drift and has a different remedy.
+     *
+     * MEASURED, by running this census's own reachable-set builder at four commits and DIFFING THE
+     * SETS rather than comparing the counts:
+     *
+     *     5c1a02d29  declared 201   measured 207   (red)
+     *     6594b0dd0  declared 203   measured 207   (red; this is the commit that wrote 203)
+     *     e1009576a  declared 203   measured 207   (red; the account-transfer START POINT)
+     *     HEAD       declared 203   measured 207   (red)
+     *
+     * and the sorted "METHOD uri" lists at 6594b0dd0 and at HEAD are **byte-identical**. So no
+     * driver-reachable route arrived across the whole of this integration, there is nothing for a
+     * reader to classify, and the assertion above's instruction -- "a route arriving here must be
+     * read for whether a courier can reach a return through it" -- has an empty subject.
+     *
+     * HOW IT WENT WRONG IS THE PART WORTH KEEPING. `6594b0dd0` registered `INV-008`'s two admin
+     * API doors and moved the figure 201 -> 203: it added ITS OWN TWO to a figure that was already
+     * stale by six. The arithmetic was right about the two and the result was wrong by four, and
+     * the commit shipped with this census red -- verified by checking out that commit and running
+     * this very assertion, which fails there with the same 207 against 203. That is exactly the
+     * failure `PlatformOperatorOnly`'s own docblock records for the operator blast radius, where
+     * the integrator's arithmetic said 42 and the ratchet measured 45: a figure you increment is a
+     * figure you have not measured, and incrementing cannot see what arrived without conflicting.
+     *
+     * AND THE COUNT ASSERTION HID THE HALF THAT MATTERS. PHPUnit stops at the first failed
+     * assertion, and the order-writer classification is in the SAME method, below this one -- so
+     * for as long as the count was wrong the substantive security property was NEVER EVALUATED.
+     * It passes over all 207 now that the count is right. The tripwire's purpose is to force a
+     * human read; its side effect was to suppress the check the reading is for.
+     */
+    private const DECLARED_DRIVER_REACHABLE_ROUTE_COUNT = 207;
 
     /** The sentence J21 answers — the one the three gated doors already carried. */
     private const REFUSED_BY_J21 = 'You do not have permission to perform this action.';
