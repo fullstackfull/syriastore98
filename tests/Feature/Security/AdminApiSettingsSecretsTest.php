@@ -117,6 +117,24 @@ class AdminApiSettingsSecretsTest extends SecurityTestCase
         return $this->getJson($uri . '?store_id=' . ($store ?? $this->store)->id, $this->headers($as));
     }
 
+    /**
+     * D-32. The permitted-principal premise for the Stripe read, AFTER the secret was masked.
+     *
+     * It still has to prove the route ANSWERS for this principal, or the 403 refusals below pass
+     * because the route never ran. So it asserts the handler reached THIS store's stored settings
+     * (`stripe_secret_set` is true only because setUp() stored a secret) -- a stronger premise than
+     * the old one, which read the value back -- while asserting the value itself is now masked to
+     * '', never returned. `get-stripe-payment` is the one read whose value was a LIVE credential;
+     * `getemailsetting` (MAIL_PASSWORD) is a live client contract and is handled separately.
+     */
+    private function assertStripeReadAnswersWithoutLeaking(User $as): void
+    {
+        $this->read($as, '/api/admin/get-stripe-payment')
+            ->assertOk()
+            ->assertJsonPath('data.stripe_secret_set', true)
+            ->assertJsonPath('data.stripe_secret', '');
+    }
+
     private function write(User $as, string $uri, array $data)
     {
         return $this->postJson($uri, $data + ['store_id' => $this->store->id], $this->headers($as));
@@ -150,7 +168,7 @@ class AdminApiSettingsSecretsTest extends SecurityTestCase
         $this->grantPermission($this->merchant, self::PERMISSION);
 
         $this->read($this->merchant, '/api/admin/getemailsetting')->assertOk()->assertJsonPath('data.MAIL_PASSWORD', self::SMTP_SECRET);
-        $this->read($this->merchant, '/api/admin/get-stripe-payment')->assertOk()->assertJsonPath('data.stripe_secret', self::STRIPE_SECRET);
+        $this->assertStripeReadAnswersWithoutLeaking($this->merchant);
     }
 
     public function test_the_platform_operator_is_admitted_without_holding_the_permission(): void
@@ -159,7 +177,7 @@ class AdminApiSettingsSecretsTest extends SecurityTestCase
         $this->assertFalse($this->operator->isAbleTo(self::PERMISSION), 'Premise: the operator holds no role here.');
 
         $this->read($this->operator, '/api/admin/getemailsetting')->assertOk()->assertJsonPath('data.MAIL_PASSWORD', self::SMTP_SECRET);
-        $this->read($this->operator, '/api/admin/get-stripe-payment')->assertOk()->assertJsonPath('data.stripe_secret', self::STRIPE_SECRET);
+        $this->assertStripeReadAnswersWithoutLeaking($this->operator);
     }
 
     /**
@@ -182,7 +200,7 @@ class AdminApiSettingsSecretsTest extends SecurityTestCase
         $this->assertFalse($this->merchant->isAbleTo(self::PERMISSION), 'Premise: this merchant holds no role.');
 
         $this->read($this->merchant, '/api/admin/getemailsetting')->assertOk()->assertJsonPath('data.MAIL_PASSWORD', self::SMTP_SECRET);
-        $this->read($this->merchant, '/api/admin/get-stripe-payment')->assertOk()->assertJsonPath('data.stripe_secret', self::STRIPE_SECRET);
+        $this->assertStripeReadAnswersWithoutLeaking($this->merchant);
         $this->assertNotContains($this->write($this->merchant, '/api/admin/emailsetting', $this->emailPayload())->getStatusCode(), [401, 403]);
     }
 
@@ -191,7 +209,7 @@ class AdminApiSettingsSecretsTest extends SecurityTestCase
         $this->grantPermission($this->staff, self::PERMISSION);
 
         $this->read($this->staff, '/api/admin/getemailsetting')->assertOk()->assertJsonPath('data.MAIL_PASSWORD', self::SMTP_SECRET);
-        $this->read($this->staff, '/api/admin/get-stripe-payment')->assertOk()->assertJsonPath('data.stripe_secret', self::STRIPE_SECRET);
+        $this->assertStripeReadAnswersWithoutLeaking($this->staff);
 
         foreach ([['emailsetting', $this->emailPayload()], ['stripe-payment', $this->stripePayload()]] as [$uri, $payload]) {
             $this->assertNotContains($this->write($this->staff, "/api/admin/$uri", $payload)->getStatusCode(), [401, 403], "A permitted staff member was refused on $uri.");

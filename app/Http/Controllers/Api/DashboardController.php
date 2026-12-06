@@ -7184,11 +7184,36 @@ public function DeleteReview($id)
             $post['is_stripe_enabled'] = $is_stripe_enabled;
             $post['stripe_unfo'] = !empty($request->stripe_unfo) ? $request->stripe_unfo : '';
             $post['publishable_key'] = !empty($request->publishable_key) ? $request->publishable_key : '';
-            $post['stripe_secret'] = !empty($request->stripe_secret) ? $request->stripe_secret : '';
+            // D-32: the read twin (GetStripePayment) now MASKS the secret, so a client that re-saves
+            // without retyping it posts an empty box. This line was `!empty(...) ? ... : ''`, which
+            // would have blanked the stored key on the first such save -- the data-loss that pairs
+            // with masking, which is why the two halves move together. `SecretSetting::resolve()`
+            // keeps the stored value when nothing was typed and replaces it when a new value is.
+            // The stored value is read by the RESOLVED, AUTHORISED store id ($store->id), never by
+            // raw request input: `Setting` is in no `scoped_models` entry, so this predicate is the
+            // only tenant control on the read.
+            $post['stripe_secret'] = \App\Support\SecretSetting::resolve(
+                $request->stripe_secret,
+                // Read the CURRENT secret off the TABLE, not through the `Setting` model.
+                // Two reasons, both of which have to hold or an empty save rotates the live key
+                // backwards:
+                //   (1) `settings` has NO unique key on (name, store_id) (P1-SEC-27), so these
+                //       writers APPEND a row on every save and the readers see the NEWEST -- hence
+                //       `orderByDesc('id')`.
+                //   (2) `Setting` is `Cachable`, and this handler persists with a RAW `DB::insert`
+                //       (below) that fires no model event and never flushes that cache. A model
+                //       read here would serve a stale value and resurrect it as the new newest.
+                //       `StoreSettingsAccess::storedRows()` reads this same table with `DB::table`
+                //       for exactly this reason; match it.
+                \DB::table('settings')->where('store_id', $store->id)->where('name', 'stripe_secret')
+                    ->orderByDesc('id')->value('value'),
+            );
 
             if ($request->is_stripe_enabled == 'off') {
                 $post['stripe_unfo'] = '';
                 $post['publishable_key'] = '';
+                // Switching the gateway OFF is the explicit, named removal path, and it stays
+                // distinct from an omitted/empty field on an ENABLED gateway (which preserves).
                 $post['stripe_secret'] = '';
             }
 
@@ -7230,7 +7255,23 @@ public function DeleteReview($id)
             $stripedata['CURRENCY_NAME'] = !empty($settings['CURRENCY_NAME']) ? $settings['CURRENCY_NAME'] : '';
             $stripedata['is_stripe_enabled'] = !empty($settings['is_stripe_enabled']) ? $settings['is_stripe_enabled'] : '';
             $stripedata['publishable_key'] = !empty($settings['publishable_key']) ? $settings['publishable_key'] : '';
-            $stripedata['stripe_secret'] = !empty($settings['stripe_secret']) ? $settings['stripe_secret'] : '';
+            // D-32: the live Stripe secret key must never leave the server. This handler used to
+            // return `stripe_secret` in plaintext, so any holder of a settings-authorised Sanctum
+            // token (which never expires, with no refresh path) could read a merchant's live key
+            // with one GET. The value is masked to '' -- never the value, never its length, never a
+            // prefix -- and a boolean reports only whether one is stored, exactly as the web
+            // settings screen does through App\Support\SecretSetting. The KEY is kept in the shape
+            // so a typed client does not null-deref; the writer (StripePayment) keeps the stored
+            // value when this masked field posts empty, so the two halves move together.
+            $stripedata['stripe_secret'] = \App\Support\SecretSetting::display();
+            // Derive the "is a secret stored" flag off the TABLE (newest row), not the `Setting`
+            // model `pluck` above: the model is `Cachable` and the raw-insert writers never flush
+            // it, so a model read can report a stale boolean. Same precedent as the writer and
+            // StoreSettingsAccess::storedRows(). Still only existence -- never the value.
+            $stripedata['stripe_secret_set'] = \App\Support\SecretSetting::isSet(
+                \DB::table('settings')->where('store_id', $store->id)->where('name', 'stripe_secret')
+                    ->orderByDesc('id')->value('value'),
+            );
             $stripedata['stripe_unfo'] = !empty($settings['stripe_unfo']) ? $settings['stripe_unfo'] : '';
             $stripedata['stripe_image'] = !empty($settings['stripe_image']) ? $settings['stripe_image'] : '';
 
