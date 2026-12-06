@@ -347,9 +347,12 @@ class BundleSelectionController extends Controller
      * means a future field cannot start being re-displayed by accident.
      *
      * The map is normalised rather than echoed verbatim: keys to positive ints, values to ints,
-     * anything else dropped, and the whole thing capped. The session is a cookie-backed store in
-     * this application, and a posted `selection` is caller-supplied and unbounded in both key count
-     * and value length. A quantity ABOVE the member's `max` is deliberately kept -- the refusal the
+     * anything else dropped, and the whole thing capped. MEASURED rather than assumed, because the
+     * first draft of this paragraph said "cookie-backed": `config/session.php` defaults to
+     * `database` and `.env.example` sets `database`, so a flashed map is a row write on every
+     * refusal rather than a response header. That is a smaller cost than a cookie, and the bound
+     * still belongs here -- a posted `selection` is caller-supplied and unbounded in both key count
+     * and value length, and this is a door no authentication stands in front of. A quantity ABOVE the member's `max` is deliberately kept -- the refusal the
      * shopper just read is about that number, so showing it is the point -- and
      * `bundle-selector.blade.php` only ever reads back the ids of members it rendered itself.
      *

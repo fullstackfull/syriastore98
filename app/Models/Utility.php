@@ -2639,7 +2639,47 @@ class Utility extends Model
             $arrValue['cart_table'] = $listItems;
         }
 
-        $Wishlist = Wishlist::where('customer_id', $user_id)->get();
+        /*
+         * `CUST-005` — THE ABANDONED-FAVOURITES SECTION, WHICH READ EVERY STORE'S FAVOURITES.
+         *
+         * `->where('store_id', $store->id)`. `Wishlist` is in NO `scoped_models` entry and
+         * registers NO global scope (`tests/Unit/Tenancy/ClaudeMdScopedModelClaimTest` measures
+         * both halves), so there was nothing to lean on: `where('customer_id', $user_id)` was the
+         * whole predicate. `$store` is this method's own argument, passed by
+         * `Utility::sendEmailTemplate()` from the caller's resolved store — not request input.
+         *
+         * THREE THINGS MEASURED HERE, AND THE FIRST CHANGES WHAT THE OTHER TWO MEAN.
+         *
+         * 1. `replaceVariables()` HAS EXACTLY ONE CALLER and it passes FOUR arguments, so
+         *    `$user_id` is **0** on every live path. `Wishlist::where('customer_id', 0)` matches no
+         *    row, `isEmpty()` is therefore always true, and this whole block has never executed in
+         *    production: `{wishlist_table}` is replaced by the `'-'` default. So the tenancy hole
+         *    is LATENT, not live — it opens the moment anybody passes a real customer id, which is
+         *    the obvious next change to this mailer. Fixed now, while nothing depends on it.
+         *
+         * 2. THE GATE AND THE BODY DISAGREED. The gate counted `$Wishlist`; the loop iterated
+         *    `$obj`, the cart or order payload. With a real `$user_id` this section would have
+         *    printed the shopper's BASKET under a "favourites" heading — and `$obj`'s elements are
+         *    not wishlist rows, so `$item->product_id` is whatever that payload happens to carry.
+         *    The loop now reads the rows the gate counted, which is what the gate claims.
+         *
+         * 3. A DELETED PRODUCT WAS A FATAL ERROR IN A MAILER. `Product::where('id', …)->first()`
+         *    answers null for a favourite whose product the merchant has since removed, and the
+         *    next line dereferenced it. Skipped instead, and the product read carries the store
+         *    predicate too — `Product` is the other model that registers `StoreScope` and is NOT
+         *    allowlisted, so it adds no predicate for any principal; with the row-level predicate
+         *    above it this is belt and braces, and it makes a cross-store row a SKIPPED row rather
+         *    than another store's product name in a customer's email.
+         *
+         * THE CART READS TWO BLOCKS ABOVE ARE DELIBERATELY UNTOUCHED: `Cart::where('customer_id',
+         * $user_id)` is an unused variable on every path, and the cart loop's unscoped
+         * `Product::where('id', …)` reads ids out of THIS store's own `orders.product_json`. Both
+         * are reported rather than changed, because unlike this block they are on a live path and
+         * this slice's mandate is the favourites defect.
+         */
+        $Wishlist = Wishlist::where('customer_id', $user_id)
+            ->where('store_id', $store->id)
+            ->get();
         if (!$Wishlist->isEmpty()) {
             // Abandon  Wishlist
             $wishItems = '    <table style="width:50%">';
@@ -2648,8 +2688,15 @@ class Utility extends Model
             $wishItems .= '    <th>Name </th>';
             $wishItems .= '    </tr>';
 
-            foreach ($obj as $item) {
-                $product = Product::where('id', $item->product_id)->first();
+            foreach ($Wishlist as $item) {
+                $product = Product::where('id', $item->product_id)
+                    ->where('store_id', $store->id)
+                    ->first();
+
+                if (empty($product)) {
+                    continue;
+                }
+
                 $wishItems .= '<tr>';
 
                 $wishItems .= '<td>' . '<img src="' . get_file($product->cover_image_path) . '" height="60" width="80" ">' . '</td>';
