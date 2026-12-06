@@ -115,7 +115,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 410 lines
+### `warning` — 412 lines
 > **[2026-12-05] 386 -> 390. FOUR LINES, AND ONLY TWO OF THEM WERE NEW — THE OTHER TWO HAD ALREADY
 > MERGED AND THIS RATCHET WAS RED ON THE INTEGRATION HEAD.** Measured on `dfc8fc04e`:
 > `OrderFulfilment`'s *"Order fulfilment stages could not be read; they read as not started"* and
@@ -616,6 +616,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/StockMovement.php` | stock movement not attributed |
 | `app/Services/StoreNotificationService.php` | No active Firebase devices found for store. |
 | `app/Services/StoreNotificationService.php` | Metric threshold alert could not be recorded |
+| `app/Services/StoreNotificationService.php` | A declined plan request could not be shown to the merchant: no store. |
 | `app/Services/StoredUpload.php` | a stored upload path points outside the uploads directory and was not touched |
 | `app/Services/StoredUpload.php` | a stored upload path resolved outside the folder its caller confined it to and was not touched |
 | `app/Services/StoredUpload.php` | a stored upload path names a platform default and was not touched |
@@ -649,6 +650,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Control/PlatformChangeLog.php` | PlatformChangeLog recorded an unknown subject type. |
 | `app/Support/Control/PlatformChangeLog.php` | PlatformChangeLog recorded an unknown action. |
 | `app/Support/Control/PlatformChangeLog.php` | PlatformChangeLog could not record a platform control change. |
+| `app/Support/Control/PlatformChangeLog.php` | PlatformChangeLog could not read which subjects carry an action. |
 | `app/Support/Control/ReleaseNotes.php` | ReleaseNotes could not read the release notes. |
 | `app/Support/Docs/DocumentationEditorialAccess.php` | DocumentationEditorialAccess could not read the delegations. |
 | `app/Support/Docs/DocumentationReviewHistory.php` | DocumentationReviewHistory could not read the history of an article. |
@@ -1223,6 +1225,54 @@ when a merchant asks why a status change fired no webhook, or alongside
 `tests/Feature/Security/StatusChangeWebhookGoesToTheOrdersStoreTest`, whose two cases pin the sink
 to the order's store and the merchant's own path to their own endpoint.
 
+
+### The two rows added 2026-12-06 (`SAAS-003` plan-request refusals and `J45` announcement audiences), with their destination and reader
+
+`app/Services/StoreNotificationService.php` — *a declined plan request could not be shown to the
+merchant: no store*; and `app/Support/Control/PlatformChangeLog.php` — *PlatformChangeLog could not
+read which subjects carry an action*.
+
+**Both were added by the Phase 06 lane and both went undeclared for a whole working block, which is
+the lesson worth more than the rows.** `tests/Feature/Security` is in no lane's per-slice set, so
+this ratchet fired on nobody until the directory was run deliberately. Two added lines, found by
+running the suite rather than by the change that added them — the same shape as the four tenancy
+censuses the same branch left red. **A new log line is a census edit, and this census takes two
+seconds.**
+
+**Why the first exists.** `StoreNotificationService::planRequestDeclined()` writes the
+merchant's in-product notification when the operator refuses a plan request, and a notification row
+needs a `store_id`. The method takes the merchant's `current_store` and falls back to any store they
+own; if there is neither, the merchant genuinely has no storefront to be notified in, so the method
+returns null and this line records that a refusal the operator DID issue was never shown to the
+person it concerns. **That is a real support case and not noise:** the operator sees "declined", the
+merchant sees nothing, and without this line the two reports cannot be reconciled. It carries the
+merchant id and nothing else — no plan, no reason, no prose the operator typed, because the reason
+is the operator's own words about an account and belongs in the notification rather than in a log.
+
+**Why the second exists.** `PlatformChangeLog::subjectsWithAction()` answers "which of these
+subjects carry this action" in one existence query, for the operator's announcement screens
+(`MaintenanceAnnouncements`, two call sites). It fails **closed-to-nothing**, like every other read
+in that class: an unreadable change log answers *"none of them"* and logs. The line is the only
+record that the answer was an error rather than a fact, and it carries the subject type, the action
+and the exception message.
+
+**AND THE FAIL-CLOSED DIRECTION IS WHY THIS LINE MATTERS MORE THAN ITS SIBLINGS.** A caller that
+used `subjectsWithAction()` as a GUARD would, on an unreadable log, be told nothing had ever been
+published and would let a published announcement be retargeted — the defect `J45` closed. The guard
+therefore carries a second source (`MaintenanceAnnouncements::audienceIsFrozen()` also reads the
+row's own `is_published` flag, and its docblock records why), so this line is the trace that the
+first source was unavailable and the second one carried the decision alone.
+
+**Both are `warning` and not `critical`.** Neither loses money or crosses a tenant boundary: the
+first is a notification that could not be addressed, the second is a degraded read with a declared
+fallback and a second source behind it.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). The first is
+read when an operator reports that a merchant says they were never told their request was refused;
+the second when an announcement screen shows an audience that disagrees with the change log, which
+is exactly when knowing the log was unreadable changes the diagnosis.
 
 ### The two rows added 2026-12-01 (`MARKET-002`, the `package:seed` guard), with their destination and reader
 
