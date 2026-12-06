@@ -2543,7 +2543,7 @@
     "Search payment gateway": "ابحث عن بوابة دفع",
     "Search payment gateway...": "البحث عن بوابة الدفع",
     "Search Product": "البحث عن المنتج",
-    "Search Products": "منتجات البحث",
+    "Search Products": "البحث في المنتجات",
     "Search products, orders and customers…": "ابحث في المنتجات والطلبات والعملاء…",
     "Search Results": "نتائج البحث",
     "Search results": "نتائج البحث",
@@ -6735,5 +6735,6 @@
     "Save :name to your favourites": "احفظ :name في مفضّلتك",
     "Remove :name from your favourites": "أزل :name من مفضّلتك",
     "Search this store": "ابحث في هذا المتجر",
-    "Show the whole catalogue instead of :term": "اعرض كل المنتجات بدلاً من :term"
+    "Show the whole catalogue instead of :term": "اعرض كل المنتجات بدلاً من :term",
+    "What are you looking for?": "ما الذي تبحث عنه؟"
 }

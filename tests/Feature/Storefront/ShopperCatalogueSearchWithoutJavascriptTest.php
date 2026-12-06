@@ -94,7 +94,7 @@ class ShopperCatalogueSearchWithoutJavascriptTest extends TestCase
     // fixture
     // ---------------------------------------------------------------------------------------------
 
-    private function makeTenant(string $slug, string $language): Store
+    private function makeTenant(string $slug, string $language, string $theme = 'stylique'): Store
     {
         $merchant = User::forceCreate([
             'name' => 'Merchant ' . $slug,
@@ -109,7 +109,7 @@ class ShopperCatalogueSearchWithoutJavascriptTest extends TestCase
             'name' => 'Store ' . $slug,
             'email' => 'store-' . $slug . '@example.test',
             'slug' => $slug,
-            'theme_id' => 'stylique',
+            'theme_id' => $theme,
             'created_by' => $merchant->id,
             'is_active' => 1,
             'default_language' => $language,
@@ -557,10 +557,14 @@ class ShopperCatalogueSearchWithoutJavascriptTest extends TestCase
     /**
      * EVERY THEME'S HEADER SEARCH NOW HAS SOMEWHERE TO GO.
      *
-     * The storefront header is a THEME file and there are three of them; the mobile search popup is
-     * opened by script and its input carries no `name` at all, so it is left alone and recorded
-     * rather than converted. `techzonix`'s desktop control was a `<div>` with a submit button
-     * inside it, which could never submit anything.
+     * The storefront header is a THEME file and there are three of them. `techzonix`'s desktop
+     * control was a `<div>` with a submit button inside it, which could never submit anything.
+     *
+     * THE SENTENCE THAT USED TO END THIS PARAGRAPH IS NO LONGER TRUE AND IS CORRECTED RATHER THAN
+     * DELETED: it said the mobile search popup *"is left alone and recorded rather than
+     * converted"*, which is what this slice did and why. The popup was converted on 2026-12-06 on
+     * the same terms as the header — see the popup cases at the end of this file, which also record
+     * the one thing the conversion does NOT buy.
      */
     #[Test]
     public function test_all_three_theme_headers_can_submit_a_search_without_script(): void
@@ -719,5 +723,271 @@ class ShopperCatalogueSearchWithoutJavascriptTest extends TestCase
             'the term is read but not put in the query string the script sends');
         $this->assertStringContainsString('id="ss_search_term"', $source,
             'nothing renders the field the script reads');
+    }
+
+    // =============================================================================================
+    // the mobile search popup -- four copies, one of them dormant
+    // =============================================================================================
+
+    /**
+     * THE POPUP SUBMITS FOR REAL, IN EVERY THEME THAT RENDERS IT.
+     *
+     * MEASURED BEFORE THE CHANGE, and it is worse than the header was: the form had no `method` and
+     * no `action`, and the input had **no `name` at all**, so a submit sent nothing and reloaded
+     * whatever page the shopper was on. The term travelled only in the jQuery handler that
+     * intercepts the submit.
+     *
+     * WHAT THE CONVERSION DOES NOT BUY, SAID HERE SO NOBODY READS THESE CASES AS A NO-SCRIPT PATH.
+     * The popup container ships with Tailwind's `hidden` class and each theme's own `custom.js`
+     * removes it; the toggle is a `<button>` with a click listener. So this surface still needs
+     * script to be SEEN, and {@see test_the_popup_still_needs_script_to_open_and_says_which_path_does_not()}
+     * pins that, because a reader who believed otherwise would delete the catalogue page's own
+     * field — which IS the narrow-viewport no-script path. What the conversion fixes is the case
+     * where the two independent scripts disagree (the theme's vanilla `custom.js` opens the popup,
+     * the jQuery handler is absent or errored) and the missing destination.
+     *
+     * =============================================================================================
+     * ONE THEME PER TEST, AND THIS IS THE FIFTH WAY A TEST OVER THIS SURFACE PASSES FOR THE WRONG
+     * REASON — MEASURED HERE, ON THIS CASE, BY A MUTATION THAT SURVIVED.
+     *
+     * The first version of this case was a `foreach` over the three themes inside ONE test method.
+     * It passed, 25 assertions, and it was measuring greentic three times. `Theme::set()` works by
+     * `prependLocation()`, so the view finder's path list ACCUMULATES within a process and the
+     * FIRST matching location wins: once greentic's directory is in front, a later request for a
+     * techzonix store still resolves greentic's copy of the component. Probed directly — all three
+     * stores rendered the identical single-line input that only greentic's file contains.
+     *
+     * The proof it mattered: `mutate-catalogue-search-no-script.py`'s mutation 11 strips
+     * `name="search_product"` from TECHZONIX's copy, and against the loop it **SURVIVED** — the
+     * file it edited was never rendered. Laravel rebuilds the application between test METHODS, so
+     * a data provider gives each theme a clean view finder; a loop inside one method cannot.
+     *
+     * AND EACH THEME'S OWN COPY IS FINGERPRINTED, because "the component rendered" and "THIS
+     * theme's component rendered" are different claims and the loop could not tell them apart.
+     */
+    public static function popupThemes(): array
+    {
+        return [
+            /*
+             * theme => a pattern that matches ONLY that theme's copy of the component, so the case
+             * can say which file it really measured. greentic is the only copy carrying a
+             * `search-results` container; stylique closes its input with `/>`; techzonix is the
+             * only one whose input tag spans two lines.
+             */
+            'greentic' => ['greentic', '~class="search-results~'],
+            'stylique' => ['stylique', '~id="search-input"[^>]*class="w-full form-input pe-10" />~'],
+            'techzonix' => ['techzonix', '~id="search-input" name="search_product"\s*\n~'],
+        ];
+    }
+
+    #[Test]
+    #[\PHPUnit\Framework\Attributes\DataProvider('popupThemes')]
+    public function test_the_mobile_search_popup_is_a_real_get_form(string $theme, string $fingerprint): void
+    {
+        $store = $this->makeTenant('cat-popup-' . $theme, 'en', $theme);
+        $html = $this->page($store);
+        $xpath = $this->document($html);
+        $form = $xpath->query('//form[@id="mobile-search-form"]')->item(0);
+
+        $this->assertNotNull($form, $theme . ' renders no mobile search form at all, so this '
+            . 'case measured nothing. The popup is a component with one copy per theme.');
+
+        /* PREMISE: THE THEME'S OWN COPY IS THE ONE THAT RENDERED — see the docblock. Read off the
+           raw HTML rather than the DOM, because two of the three fingerprints are whitespace and
+           attribute order that a DOM round-trip normalises away. */
+        $popup = [];
+        preg_match('~<div id="search-popup-container".*?</div>\s*</div>~s', $html, $popup);
+
+        $this->assertNotSame([], $popup, 'premise: the popup container was not found in the page');
+        $this->assertMatchesRegularExpression($fingerprint, $popup[0], sprintf(
+            "%s's own copy of the popup did not render. Theme::set() prepends view locations and "
+            . 'the first match wins within a process, so another theme\'s file answered. A loop '
+            . 'over the themes in one test method measured greentic three times and a mutation of '
+            . "techzonix's copy survived it.",
+            $theme
+        ));
+
+        $this->assertSame('GET', strtoupper($form->getAttribute('method')),
+            $theme . "'s popup form has no GET method, so a submit without script would post "
+            . 'to a route that does not accept it');
+        $this->assertSame(
+            route('page.product-list', $store->slug),
+            $form->getAttribute('action'),
+            $theme . "'s popup form does not point at the catalogue page. With no action a "
+            . 'submit reloads the page the shopper is on and the term is lost.'
+        );
+
+        $input = $xpath->query('.//input[@id="search-input"]', $form)->item(0);
+
+        $this->assertNotNull($input, $theme . "'s popup has no search input");
+        $this->assertSame('search_product', $input->getAttribute('name'), $theme
+            . "'s popup input carries no name, or the wrong one. `search_product` is the key "
+            . 'HomeController::product_page() reads first and the key the desktop header form '
+            . 'already uses; an input with no name submits nothing.');
+        $this->assertNotSame('', trim($input->getAttribute('aria-label')), $theme
+            . "'s popup input has no accessible name. The dialog heading beside it is not one: "
+            . 'a screen-reader user lands on the field itself.');
+
+        /* THE SUBMIT MUST STILL BE A SUBMIT. Three of the four copies leave `type` off, which
+           defaults to submit; `type="button"` would make the whole form unsubmittable while
+           looking identical, and the magnifier beside it is exactly that. */
+        $submit = $xpath->query('.//button[not(@type) or @type="submit"]', $form);
+
+        $this->assertGreaterThan(0, $submit->length, $theme . "'s popup has no submit button, "
+            . 'so the form cannot be submitted by clicking anything in it');
+    }
+
+    /**
+     * ALL FOUR COPIES, INCLUDING THE DORMANT ONE.
+     *
+     * `config('theme.active')` is `stylique`, so a store with an empty `theme_id` renders
+     * STYLIQUE's views rather than the `resources/views` fallback — which means the fourth copy of
+     * this component is not reachable by any store today and a rendered case cannot cover it. It
+     * still has to stay in step: the day a theme ships without the file, it is what renders. This
+     * is the same four-copy rule `CLAUDE.md` §6 records for the storefront layout.
+     */
+    #[Test]
+    public function test_every_copy_of_the_popup_carries_the_same_four_properties(): void
+    {
+        $copies = [
+            'resources/views/components/search-popup.blade.php',
+            'themes/greentic/views/components/search-popup.blade.php',
+            'themes/stylique/views/components/search-popup.blade.php',
+            'themes/techzonix/views/components/search-popup.blade.php',
+        ];
+
+        foreach ($copies as $copy) {
+            $this->assertFileExists(base_path($copy));
+
+            $source = $this->sourceWithoutComments($copy);
+
+            $form = [];
+            preg_match('/<form[^>]*id="mobile-search-form"[^>]*>/s', $source, $form);
+
+            $this->assertNotSame([], $form, $copy . ' has no mobile search form, so the three '
+                . 'assertions below would have been about nothing');
+
+            $this->assertStringContainsString('method="GET"', $form[0],
+                $copy . "'s popup form has no method");
+            $this->assertStringContainsString("route('page.product-list'", $form[0],
+                $copy . "'s popup form has no destination");
+
+            $input = [];
+            preg_match('/<input[^>]*id="search-input"[^>]*>/s', $source, $input);
+
+            $this->assertNotSame([], $input, $copy . ' has no search input');
+            $this->assertStringContainsString('name="search_product"', $input[0],
+                $copy . "'s popup input carries no name");
+            $this->assertStringContainsString('aria-label=', $input[0],
+                $copy . "'s popup input has no accessible name");
+
+            /* THE PLACEHOLDER WAS A HARDCODED ENGLISH STRING IN ALL FOUR COPIES -- the one piece of
+               this component an Arabic shopper reads before typing. */
+            $this->assertStringNotContainsString('placeholder="What are you looking for?"', $source,
+                $copy . ' still hardcodes the English placeholder, so an Arabic storefront asks '
+                . 'its shopper a question in English');
+        }
+    }
+
+    /**
+     * THE SCRIPTED BEHAVIOUR IS BYTE-IDENTICAL, AND THAT IS A MEASURED CLAIM.
+     *
+     * `handleSearch()` binds by ID and reads the input by ID, and it calls `preventDefault()` —
+     * so adding a method, an action and a name changes nothing at all for a shopper with script.
+     * If either id ever moves, the script silently stops binding and the popup falls back to a
+     * plain GET: better than today's nothing, but a different product, so it must not happen
+     * quietly. There is ONE copy of the script (`front_end/jQueryRoute.blade.php`, included by all
+     * four layouts) and four copies of the markup, which is the asymmetry this case holds.
+     */
+    #[Test]
+    public function test_the_scripted_search_still_binds_the_popup_by_the_same_ids(): void
+    {
+        $script = $this->sourceWithoutComments('resources/views/front_end/jQueryRoute.blade.php');
+
+        $this->assertStringContainsString("handleSearch('#mobile-search-form', '#search-input')",
+            $script, 'the jQuery handler no longer binds the popup by those ids, so the scripted '
+            . 'behaviour is NOT byte-identical to what was measured');
+        $this->assertStringContainsString('e.preventDefault()', $script,
+            'the handler no longer suppresses the native submit, so a scripted shopper would now '
+            . 'navigate instead of being sent to the first match -- a behaviour change this slice '
+            . 'promised not to make');
+
+        foreach ([
+            'resources/views/components/search-popup.blade.php',
+            'themes/greentic/views/components/search-popup.blade.php',
+            'themes/stylique/views/components/search-popup.blade.php',
+            'themes/techzonix/views/components/search-popup.blade.php',
+        ] as $copy) {
+            $source = $this->sourceWithoutComments($copy);
+
+            $this->assertStringContainsString('id="mobile-search-form"', $source,
+                $copy . ' renamed the form, so the one script that drives it binds nothing');
+            $this->assertStringContainsString('id="search-input"', $source,
+                $copy . ' renamed the input, so the script reads nothing and each theme\'s own '
+                . 'custom.js can no longer focus it when the popup opens');
+        }
+    }
+
+    /**
+     * THE POPUP IS NOT THE NO-SCRIPT PATH, AND THE PAGE'S OWN FIELD IS.
+     *
+     * This is the case that stops the conversion from being over-read. The container ships hidden
+     * and only script unhides it; the toggle is a `<button>`, and each theme's `custom.js` listens
+     * for a click WITHOUT calling `preventDefault()` — so turning that toggle into a link would
+     * both navigate and open the popup. It therefore stays a button, and the narrow-viewport
+     * no-script path stays the catalogue page's own search form.
+     */
+    #[Test]
+    public function test_the_popup_still_needs_script_to_open_and_says_which_path_does_not(): void
+    {
+        foreach (['greentic', 'stylique', 'techzonix'] as $theme) {
+            $header = $this->sourceWithoutComments(
+                'themes/' . $theme . '/views/front_end/partison/header.blade.php'
+            );
+
+            $this->assertMatchesRegularExpression('/<button[^>]*id="search-toggle"/', $header,
+                $theme . "'s popup toggle is no longer a button. Its own custom.js binds a click "
+                . 'listener and does not suppress the default, so an anchor would navigate AND '
+                . 'open the popup. Convert the catalogue page instead -- it already works.');
+        }
+
+        /* AND THE PATH THAT NEEDS NOTHING IS STILL THERE. An absence assertion with no presence
+           beside it is trap 2 of this file. */
+        $form = $this->document($this->page($this->storeA))
+            ->query('//form[@data-ss-section="catalogue-search"]')->item(0);
+
+        $this->assertNotNull($form, 'the catalogue page has lost its own search form, which is the '
+            . 'only search a shopper with no script can use at any viewport width');
+    }
+
+    /** THE ARABIC STORE ASKS ITS QUESTION IN ARABIC. */
+    #[Test]
+    public function test_the_popup_is_translated_on_an_arabic_storefront(): void
+    {
+        $xpath = $this->document($this->page($this->storeB));
+        $input = $xpath->query('//input[@id="search-input"]')->item(0);
+
+        $this->assertNotNull($input, 'premise: the Arabic store renders no popup input');
+
+        foreach (['placeholder', 'aria-label'] as $attribute) {
+            $value = trim($input->getAttribute($attribute));
+
+            $this->assertNotSame('', $value,
+                'the Arabic popup input has no ' . $attribute);
+            $this->assertMatchesRegularExpression('/[\x{0600}-\x{06FF}]/u', $value, sprintf(
+                'the popup input\'s %s reads "%s" on an Arabic storefront. A missing translation '
+                . 'key falls back to the English string, which is exactly what this asserts '
+                . 'against -- the heading key existed and its Arabic value was "منتجات البحث", '
+                . '"products of the search", corrected in the same change.',
+                $attribute,
+                $value
+            ));
+        }
+
+        $heading = $xpath->query('//div[@id="search-popup-container"]//h3')->item(0);
+
+        $this->assertNotNull($heading, 'premise: the popup has no heading to read');
+        $this->assertSame(__('Search Products', [], 'ar'), trim($heading->textContent),
+            'the popup heading is not the Arabic translation');
     }
 }

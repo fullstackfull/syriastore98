@@ -168,6 +168,13 @@ final class ArabicInventoryRatchetTest extends TestCase
         // If a native speaker wants the operands the other way round for Arabic that is a
         // LINGUISTIC decision on rendered output, which no assistant may take on their behalf,
         // and it would change this row's value without changing its disposition.
+        // AND A SECOND TEMPLATE OF THE SAME SHAPE ARRIVED ON 2026-12-06: `:count × :name`, the
+        // shopper-facing bundle line (`Support\Commerce\BundleOrderLine::sentence()` and
+        // `front_end/partials/cart-bundle-notice.blade.php`). `:count` is substituted with a
+        // quantity and `:name` with the product's own name, so again the row contributes only the
+        // multiplication sign. It was added by the `J62`/`PRD-005` (ii) slice, which did not notice
+        // that an identity row moves two of the three numbers below -- found by running this suite
+        // beside an unrelated change, which is how the seventh line-keyed inventory was found too.
         // A numeric notation that is already language-neutral (`24/7`, `5.0`).
         'NOTATION' => 'a language-neutral numeric notation',
 
@@ -200,6 +207,7 @@ final class ArabicInventoryRatchetTest extends TestCase
         '18761234567' => 'DEMO_DATA',
         '24/7' => 'NOTATION',
         '5.0' => 'NOTATION',
+        ':count × :name' => 'NOTATION',
         ':units × :item' => 'NOTATION',
         'AWS S3' => 'BRAND',
         'AuthorizeNet' => 'GATEWAY_BRAND',
@@ -251,8 +259,13 @@ final class ArabicInventoryRatchetTest extends TestCase
      */
     private const EXPECTED_COUNTS = [
         'missing Arabic row' => 35,
-        'value identical to its key' => 27,
-        'value with no Arabic script' => 29,
+        /* 26 at closure (2026-11-25), 27 after a Phase 04 slice, 28 after `J62`/`PRD-005` (ii)
+           added `:count × :name` -- each addition a dispositioned NOTATION template, never an
+           untranslated sentence. The GAP-096 register row quotes the CLOSURE figures in its
+           narrative and this constant is the live one; that is the shape of drift the row itself
+           was named for, so the row now carries the current triple as a dated line. */
+        'value identical to its key' => 28,
+        'value with no Arabic script' => 30,
     ];
 
     private static function root(): string
@@ -430,7 +443,9 @@ final class ArabicInventoryRatchetTest extends TestCase
             implode("\n  ", $unknown)
         ));
 
-        $this->assertCount(29, self::DISPOSITION,
+        /* 30 since 2026-12-06: one row per value with no Arabic script, and that figure is
+           EXPECTED_COUNTS' third number -- the two move together or one of them is wrong. */
+        $this->assertCount(30, self::DISPOSITION,
             'premise: DISPOSITION should hold one row per value with no Arabic script; it holds '
             . count(self::DISPOSITION) . '. A row removed here without the translation that '
             . 'justifies it makes the set assertions below fail with a less useful message.');
@@ -587,7 +602,7 @@ final class ArabicInventoryRatchetTest extends TestCase
         ];
 
         $this->assertSame(self::EXPECTED_COUNTS, $measured,
-            "The three P03-ACC-02 numbers are no longer 35 / 27 / 29.\n"
+            "The three P03-ACC-02 numbers are no longer 35 / 28 / 30.\n"
             . 'Measured: ' . json_encode($measured) . "\n"
             . 'Update EXPECTED_COUNTS, this file\'s constants and the GAP-096 row in '
             . 'docs/development/MASTER-PLAN-GAP-REGISTER.md together. GAP-096 exists because a '

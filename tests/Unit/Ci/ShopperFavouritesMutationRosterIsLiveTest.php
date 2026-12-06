@@ -25,13 +25,19 @@ use Tests\TestCase;
  * `docs/development/phase-3/PHASE-03-CUST-003-CATALOGUE-SEARCH-NO-SCRIPT.md`), each of which says
  * which mutations were run and what each one is for; a further mutation is welcome and should
  * arrive with the number here.
+ *
+ * THE CATALOGUE ROSTER WENT 9 -> 13 ON 2026-12-06, when the mobile search popup was closed on the
+ * same terms as the header: four copies of the component, and the toggle that opens it. One of
+ * those four SURVIVED its first run and that survival is the whole reason the popup case is now a
+ * data provider rather than a loop — see the docblock on
+ * `ShopperCatalogueSearchWithoutJavascriptTest::test_the_mobile_search_popup_is_a_real_get_form()`.
  */
 class ShopperFavouritesMutationRosterIsLiveTest extends TestCase
 {
     /** roster => the size recorded in that slice's document. */
     private const ROSTERS = [
         'tests/Support/bin/mutate-shopper-favourites-no-script.py' => 9,
-        'tests/Support/bin/mutate-catalogue-search-no-script.py' => 9,
+        'tests/Support/bin/mutate-catalogue-search-no-script.py' => 13,
     ];
 
     #[Test]

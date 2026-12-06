@@ -118,7 +118,7 @@
         </div>
     @endif
   <!-- Search Popup -->
-  <x-search-popup />
+  <x-search-popup :slug="$slug" />
 
 
   <!-- Modal -->

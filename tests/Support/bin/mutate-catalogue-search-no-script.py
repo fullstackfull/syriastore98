@@ -2,8 +2,10 @@
 """
 `CUST-003` — PROVE THE NO-SCRIPT CATALOGUE AND SEARCH TESTS NOTICE WHEN THE FIX IS TAKEN AWAY.
 
-Nine mutations over the three files this slice touched: the handler that renders the grid, the
-predicate that answers a search, the page's own form and paginator, and the three theme headers.
+Thirteen mutations over the files this slice touched: the handler that renders the grid, the
+predicate that answers a search, the page's own form and paginator, the three theme headers, and
+-- added 2026-12-06 when the mobile search popup was closed on the same terms -- the four copies of
+that popup and the toggle that opens it.
 
 `vendor/bin/phpunit` is the runner, for the reason `mutate-shopper-favourites-no-script.py` records
 (this worktree's symlinked per-package `vendor/` farm makes `php artisan test` fatal before PHPUnit
@@ -25,6 +27,17 @@ WHAT EACH ONE IS FOR:
  6. THE FIELD IS RENAMED, so a shopper arriving from the header's input lands unfiltered.
  7. THE NO-SCRIPT PAGINATOR DROPS THE QUERY STRING, so page 2 of a search is the whole catalogue:
     the one mutation here that a page-1-only test cannot see.
+10. THE POPUP FORM LOSES ITS DESTINATION in one theme. The measured state before the conversion:
+    no method and no action, so a submit reloaded whatever page the shopper was on.
+11. THE POPUP INPUT LOSES ITS NAME -- the harder half of the same defect, because an input with no
+    name submits nothing at all even when the form around it is perfect. This is the one that makes
+    a "the form is a GET form" assertion insufficient on its own.
+12. THE PLACEHOLDER REVERTS TO HARDCODED ENGLISH, which is what all four copies shipped: the one
+    string an Arabic shopper reads before typing.
+13. THE POPUP TOGGLE BECOMES A LINK. The themes' own custom.js binds a click listener WITHOUT
+    calling preventDefault, so an anchor would navigate AND open the popup -- the reason the
+    narrow-viewport no-script path is the catalogue page's own field and not this one.
+
  8. ONE THEME'S HEADER REVERTS. Keyed on `techzonix`, whose control was a `<div>` with a submit
     button inside it and could never submit anything -- the case asserts all three, so reverting
     the hardest one is the honest probe.
@@ -118,6 +131,38 @@ MUTATIONS = [
         new="""<div class="hidden lg:flex flex-1 xl:max-w-sm max-w-[250px]" id="desktop-search-form">""",
         test_file=TEST,
         filter='test_all_three_theme_headers_can_submit_a_search_without_script',
+    ),
+    Mutation(
+        name='10. the popup form loses its destination (greentic)',
+        path='themes/greentic/views/components/search-popup.blade.php',
+        old='''<form id="mobile-search-form" method="GET" action="{{ $slug ? route('page.product-list', $slug) : url()->current() }}">''',
+        new='''<form id="mobile-search-form">''',
+        test_file=TEST,
+        filter='test_the_mobile_search_popup_is_a_real_get_form',
+    ),
+    Mutation(
+        name='11. the popup input loses its name (techzonix)',
+        path='themes/techzonix/views/components/search-popup.blade.php',
+        old='''<input type="text" id="search-input" name="search_product"''',
+        new='''<input type="text" id="search-input"''',
+        test_file=TEST,
+        filter='test_the_mobile_search_popup_is_a_real_get_form',
+    ),
+    Mutation(
+        name='12. the placeholder reverts to hardcoded English (stylique)',
+        path='themes/stylique/views/components/search-popup.blade.php',
+        old='''placeholder="{{ __('What are you looking for?') }}"''',
+        new='''placeholder="What are you looking for?"''',
+        test_file=TEST,
+        filter='test_every_copy_of_the_popup_carries_the_same_four_properties',
+    ),
+    Mutation(
+        name='13. the popup toggle becomes a link (greentic)',
+        path='themes/greentic/views/front_end/partison/header.blade.php',
+        old='''<button id="search-toggle" class="text-gray-600 hover:text-primary-dark transition md:hidden ltr:ml-2 rtl:mr-2"''',
+        new='''<a href="#" id="search-toggle" class="text-gray-600 hover:text-primary-dark transition md:hidden ltr:ml-2 rtl:mr-2"''',
+        test_file=TEST,
+        filter='test_the_popup_still_needs_script_to_open_and_says_which_path_does_not',
     ),
 ]
 

@@ -149,8 +149,82 @@ the same figures and a dated note.
 - **`J38`** — dynamic filters, a curated synonym dictionary, Persian/Urdu letter variants. Untouched,
   and nothing here should be read as having started them.
 - **`J36`** — the `status`-predicate population across the other storefront product reads.
-- **The mobile search popup** — script-only, and its input has no `name` (§3).
+- ~~**The mobile search popup** — script-only, and its input has no `name` (§3).~~ **CLOSED 2026-12-06, §8.**
 - **The owner-run migration and backfill** for `products.name_normalised`: still unapplied in
   production, which this slice does not change. The predicate omits the folded limb entirely when
   the column is absent, so nothing degrades meanwhile.
 - **Human acceptance** — absent; Phase 03 has no owner-facing acceptance of this clause.
+
+---
+
+## 8. The mobile search popup — closed 2026-12-06
+
+This was §7's second-to-last open item and it is now converted, on the same terms as the header.
+
+**What it was, measured.** Four copies of `components/search-popup.blade.php` (the three themes plus
+the `resources/views` fallback). The form had **no `method` and no `action`**, and
+`#search-input` had **no `name` at all** — so a submit sent nothing and reloaded whatever page the
+shopper was on. The term travelled only in the jQuery handler bound to it
+(`front_end/jQueryRoute.blade.php`'s `handleSearch`, one copy, included by all four layouts). The
+placeholder was a **hardcoded English string**, the one piece of this component an Arabic shopper
+reads before typing, and the input had no accessible name at all.
+
+**What it is now.** A real `method="GET"` form pointing at `page.product-list` for the route's own
+store, the term carried in `search_product` (the key `HomeController::product_page()` reads first and
+the key the desktop header form already uses), a translated placeholder, and an `aria-label`. The
+ids are unchanged, so **the scripted behaviour is byte-identical**: `handleSearch` still binds this
+form and this input, still calls `preventDefault()`, and still reads the value by id rather than by
+name. A case asserts that, because "byte-identical" is a claim and not a hope.
+
+**WHAT THE CONVERSION DOES NOT BUY, AND THIS IS THE PART THAT MATTERS MORE THAN THE CONVERSION.**
+The container ships with Tailwind's `hidden` class and each theme's own vanilla `custom.js` removes
+it; the toggle is a `<button>` whose click listener does **not** call `preventDefault()`, so turning
+it into a link would both navigate and open the popup. **This surface therefore still needs script
+to be seen at all, and converting the form does not make it a no-script path.** The narrow-viewport
+no-script path is, and remains, the catalogue page's own search field from §3 — a real GET form on a
+page any link reaches. What the conversion fixes is the case where the two independent scripts
+disagree (the theme's `custom.js` opens the popup while the jQuery handler is absent or errored),
+which today leaves a shopper typing into a control that answers by reloading the page empty; and it
+gives the form a destination it never had. A case pins the toggle as a button so that this reasoning
+cannot be quietly inverted later.
+
+**One decision taken under §2 of the working rules.** The magnifier beside the field is a
+`<button type="button">` that **nothing binds** — it has never done anything when clicked — and it
+had no accessible name, so it announced itself to a screen-reader user and then did nothing. It is
+now `aria-hidden="true" tabindex="-1"`: a decorative icon, out of the tab order and out of the
+accessibility tree. Making it submit would have been a behaviour change this slice promised not to
+make; leaving it nameless in the tab order was the worse of the two remaining options.
+
+**And one Arabic correction.** `"Search Products"` — the popup heading, used by these four files and
+nowhere else (measured) — read `"منتجات البحث"`, which is "products of the search". It is now
+`"البحث في المنتجات"`. The new placeholder key is appended to both `en.json` and `ar.json` without
+re-sorting.
+
+### THE FIFTH WAY A TEST OVER THIS SURFACE PASSES FOR THE WRONG REASON, found by a surviving mutation
+
+The first version of the popup case was a `foreach` over the three themes **inside one test
+method**. It passed, 25 assertions — and it was measuring greentic three times. `Theme::set()` works
+by `prependLocation()`, so the view finder's path list **accumulates within a process** and the
+first matching location wins: once greentic's directory is in front, a later request for a techzonix
+store still resolves greentic's copy of the component. Probed directly, all three stores rendered
+the identical single-line input that only greentic's file contains.
+
+**The proof it mattered, and the reason the roster exists:** mutation 11 strips
+`name="search_product"` from **techzonix's** copy, and against the loop it **SURVIVED** — the file
+it edited was never rendered. Laravel rebuilds the application between test *methods*, so the case
+is now a data provider, one theme per test, and **each theme's own copy is fingerprinted** by
+something only that file contains (greentic's `search-results` container, stylique's self-closing
+input, techzonix's two-line input tag) — because "the component rendered" and "THIS theme's
+component rendered" are different claims and the loop could not tell them apart. With the provider,
+mutation 11 is CAUGHT.
+
+### Tests and mutations
+
+Five cases in `tests/Feature/Storefront/ShopperCatalogueSearchWithoutJavascriptTest.php`: the
+rendered form per theme (data provider, fingerprinted), all four copies by source including the
+dormant fallback, the scripted binding, the toggle-and-fallback-path case, and the Arabic one.
+`tests/Support/bin/mutate-catalogue-search-no-script.py` grows **9 → 13** and is ALL CAUGHT: the
+destination removed (greentic), the name removed (techzonix), the placeholder reverted to hardcoded
+English (stylique), and the toggle turned into a link. The roster size is asserted by
+`ShopperFavouritesMutationRosterIsLiveTest`.
+
