@@ -1,8 +1,13 @@
-# SAAS-004 — the one unresolved selling-policy question
+# SAAS-004 — the merchant-side selling policy
 
-**Status: OPEN. Awaiting an owner decision. Nothing is gated on the strength of this document.**
-**Date: 2026-12-04.** Produced by the final #137 audit, from a measured census, not from a review
-opinion.
+**Status: §3 is DECIDED (2026-12-06) and implemented. §4a remains open — an envelope question, not
+a policy one.**
+**Date: 2026-12-04, ruling added 2026-12-06.** Produced by the final #137 audit, from a measured
+census, not from a review opinion. The ruling below was taken under the Phase 06 decision authority
+and is recorded here, in
+`App\Http\Middleware\LapsedSubscriptionMerchantSellingGuard`'s docblock, and in
+`LapsedSubscriptionSellingGuardTest::MERCHANT_SIDE_WRITERS` — which is ratcheted in both
+directions, so a door's disposition cannot change without editing all three.
 
 ---
 
@@ -89,6 +94,61 @@ ticket when a merchant draws a lottery result.
 > After the grace period has expired, should a merchant still be able to create an order from the
 > merchant panel, the admin app, the POS till, or the exchange/replacement path?
 
+## 3a. THE RULING (2026-12-06) — gate new sales, not obligations
+
+| Writer | Disposition | Why |
+|---|---|---|
+| `OrderController::store` | **GATED** | a new sale the merchant collects money for |
+| `DashboardController::createOrderViaApi` | **GATED** | the same sale from the admin app |
+| `PosController::store` | **GATED** | the same sale across a counter |
+| `OrderReplacement::cancelAndReplace` | **OPEN** | completes an obligation already incurred; creates no new revenue |
+| `LotteryResultController::store` (vendored) | **OUT OF SCOPE** | `packages/workdo/` is not edited here |
+
+This is option three of the three §3 listed — *"the option engineering would propose if asked"* —
+taken for these reasons, in the project's tie-break order:
+
+1. **Master Plan completeness.** `SAAS-004` is «تقييد البيع الجديد» — restrict NEW SELLING. §3's own
+   second option says what gating none of them costs: *"a merchant can then keep trading
+   indefinitely by taking orders through the panel or the till, and SAAS-004's commercial purpose is
+   reduced to a storefront inconvenience."* Leaving the four ungated leaves an approved requirement
+   substantially unbuilt, which is the one outcome the scope rules forbid.
+2. **Customer and merchant interests.** The exchange path is the only one where refusing hurts the
+   SHOPPER: it runs after the customer has handed goods back, so a refusal strands somebody while
+   the platform holds both the money and the goods. It stays open.
+3. **The POS counter case is answered by what the merchant SEES, not by leaving the till open.**
+   §3's strongest objection is the customer standing at the counter with cash. The merchant-facing
+   refusal therefore names the lapse and links to renewal — the opposite of the shopper-facing one,
+   which withholds the billing state deliberately — so the merchant can clear the block from the
+   till in the time it takes to pay. That is requirement 2 of §3's *"what a decision needs to say"*.
+4. **Financial correctness.** The restriction begins on day 15 of a lapse, after the owner's own
+   14-day `J27` grace period. A sale taken on day 15 is revenue collected on a subscription nobody
+   paid for.
+
+**What a merchant sees.** *"Your subscription has ended and the grace period has passed, so new
+orders cannot be created. Renew your plan to start selling again."* — in Arabic and English, as a
+flash on a browser door and as `{status: false, message, data: []}` at HTTP **403** on
+`api/admin/createOrderViaApi`. Never 401: the shipped Flutter client force-clears its session on
+any 401.
+
+**The envelope is deliberately byte-identical to the storefront guard's**, so §4a below stays ONE
+owner question about one shape rather than becoming two.
+
+**The subscription is read from the authenticated principal**, resolved to its tenant root through
+`User::creatorId()`, and never from request input — `createOrderViaApi` takes `store_id` from the
+query string and validates only that the row exists, so a predicate built from it would be no
+tenant check at all. A staff member is governed by their merchant's subscription; a platform
+operator is not a merchant tenant and is never refused. Every unreadable case admits the sale.
+
+**Evidence.** `tests/Feature/Saas/MerchantSideSellingRestrictionTest.php` — 12 cases driving the
+guard directly (past grace, inside grace, paid up, the expiry date itself, no grace configured, a
+staff member on both sides, the operator, no principal, and a caller-supplied `store_id` that
+cannot buy a sale). `LapsedSubscriptionSellingGuardTest::test_the_decided_merchant_side_selling_
+policy_is_enforced` is the census half, proved by mutation: removing the guard from `POST order`
+fails it.
+
+**The question as it stood is kept below, unedited**, because the reasoning that produced it is
+still the reasoning a reader needs in order to disagree with the ruling.
+
 ### Why engineering is not answering it
 
 It is a commercial question, and each candidate answer harms someone:
@@ -115,15 +175,23 @@ It is a commercial question, and each candidate answer harms someone:
 4. Whether the vendored lottery draw is in scope at all, given `packages/workdo/` is not edited
    here.
 
-## 4. What happens until you decide
+## 4. What the ruling changed, and what it did not
 
-- Nothing changes. All four stay ungated.
-- `LapsedSubscriptionSellingGuardTest::test_the_unresolved_selling_policy_question_is_stated()`
-  asserts that each of the four still records *"pending the owner ruling"*, that none has quietly
-  acquired the guard, and that each is named in this document. Gating one therefore requires editing
-  the declaration, which is where the next reader meets this question.
+- Three doors now refuse past the grace period; the exchange path does not. §3a states which and why.
+- `LapsedSubscriptionSellingGuardTest::test_the_unresolved_selling_policy_question_is_stated()` is
+  replaced by `::test_the_decided_merchant_side_selling_policy_is_enforced()`, which asserts the
+  DECISION in both directions: each writer states its disposition in the decided vocabulary, the
+  three new-sale doors carry the merchant guard, none of them carries the shopper-facing one, and
+  nothing on the exchange path has acquired a guard. "Gate some" is only honoured if the some that
+  stay open stay open.
+- **Nothing about the storefront half changed.** The six storefront doors, the eight gateway
+  continuation writers and the preserved surfaces (`track-order`, `order-track`, `support-ticket`,
+  `add-ticket`, `store-ticket`, `cart`) are exactly as §1 and §2 describe them.
 - A merchant whose subscription has lapsed is also still subject to the pre-existing
   `assignPlan(1)` downgrade at next login, which is unrelated to this guard and unchanged.
+- **If you want a different split**, edit `MERCHANT_SIDE_WRITERS` in that test file and the
+  middleware attachment in `routes/web.php` / `routes/api.php`; the test will tell you if the three
+  records disagree.
 
 ## 4a. A SECOND, SMALLER QUESTION — the API refusal's ENVELOPE (added 2026-12-05)
 

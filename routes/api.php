@@ -421,7 +421,13 @@ Route::delete('destroyCustomer', [DashboardController::class, 'destroy'])->middl
 
 
 Route::post('AddCustomer', [DashboardController::class, 'addCustomer'])->middleware(['custom.auth', 'AdminApiLog']);
-    Route::post('createOrderViaApi', [DashboardController::class, 'createOrderViaApi'])->middleware(['custom.auth', 'AdminApiLog']);
+    // SAAS-004, DECIDED 2026-12-06. The shipped admin app's order writer is a NEW SALE, so it
+    // carries the merchant-side selling guard. The guard resolves the subscription from the
+    // authenticated principal and never from this handler's caller-supplied `store_id`; the
+    // refusal is 403 with the same envelope the storefront guard emits, and NEVER 401, because
+    // the Flutter client force-clears its session on a 401. See
+    // app/Http/Middleware/LapsedSubscriptionMerchantSellingGuard.php.
+    Route::post('createOrderViaApi', [DashboardController::class, 'createOrderViaApi'])->middleware(['custom.auth', 'AdminApiLog', \App\Http\Middleware\LapsedSubscriptionMerchantSellingGuard::class]);
     Route::get('getActivePaymentMethods', [DashboardController::class, 'getActivePaymentMethods'])->middleware(['custom.auth', 'AdminApiLog']);
 
     Route::get('Top_orders', [DashboardController::class, 'Top_orders'])->middleware(['custom.auth','AdminApiLog']);

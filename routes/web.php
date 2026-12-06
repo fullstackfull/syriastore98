@@ -2368,7 +2368,19 @@ Route::get(
     Route::get('order/export', [OrderController::class, 'fileExport'])->name('order.export');
     // GAP-268. MEASURED: OrderController has no `edit` or `update` -- the order screens use
     // `order_view`, `updateStatus` and the named routes below. The other five exist.
-    Route::resource('order', OrderController::class)->except(['edit', 'update']);
+    // SAAS-004, DECIDED 2026-12-06. `store` IS DECLARED SEPARATELY SO IT CAN CARRY THE
+    // MERCHANT-SIDE SELLING GUARD AND NOTHING ELSE ON THIS RESOURCE CAN. The decision is "gate
+    // new sales, not obligations", and `SAAS-004`'s other half PRESERVES access to existing
+    // orders -- so `GET order`, `GET order/{order}` and `DELETE order/{order}` must stay open,
+    // which `->middleware()` on the resource would not allow. Excluded rather than re-declared
+    // after the resource: CLAUDE.md records that a later declaration for the same method+URI
+    // silently REPLACES the earlier one, and a gate that works by relying on that is a gate the
+    // next reader cannot see. See app/Http/Middleware/LapsedSubscriptionMerchantSellingGuard.php
+    // for the ruling and docs/development/phase-6/PHASE-06-SAAS-004-SELLING-POLICY-QUESTION.md.
+    Route::resource('order', OrderController::class)->except(['edit', 'update', 'store']);
+    Route::post('order', [OrderController::class, 'store'])
+        ->middleware(\App\Http\Middleware\LapsedSubscriptionMerchantSellingGuard::class)
+        ->name('order.store');
     // GAP-268. `Route::get('order/all', [OrderController::class, 'allOrders'])` WAS HERE and is
     // deleted. `OrderController` has no `allOrders`, and the route was additionally UNREACHABLE:
     // the resource above declares `GET order/{order}` first, Laravel matches in declaration
@@ -2712,7 +2724,12 @@ Route::get(
     // Pos Route
     // GAP-268. MEASURED: PosController defines index, create and store (plus printView /
     // cartDiscount). show / edit / update / destroy were each an HTTP 500.
-    Route::resource('pos', PosController::class)->only(['index', 'create', 'store']);
+    // SAAS-004, DECIDED 2026-12-06. The till's SALE carries the merchant-side selling guard; the
+    // till's screens do not. Same reasoning as `POST order` above.
+    Route::resource('pos', PosController::class)->only(['index', 'create']);
+    Route::post('pos', [PosController::class, 'store'])
+        ->middleware(\App\Http\Middleware\LapsedSubscriptionMerchantSellingGuard::class)
+        ->name('pos.store');
     Route::get('product-categories', [CategoryController::class, 'getProductCategories'])->name('product.categories');
     Route::get('search-products', [ProductController::class, 'searchProducts'])->name('search.products');
     Route::get('search-products-sku', [ProductController::class, 'searchProductsSku'])->name('search.products.sku');
@@ -2721,7 +2738,10 @@ Route::get(
     Route::patch('update-cart', [ProductController::class, 'updateCart']);
     Route::delete('remove-from-cart', [ProductController::class, 'removeFromCart'])->name('remove-from-cart');
     Route::get('printview/pos', [PosController::class, 'printView'])->name('pos.printview');
-    Route::post('pos/data/store', [PosController::class, 'store'])->name('pos.data.store');
+    // SAAS-004, DECIDED 2026-12-06. The second spelling of the same till sale.
+    Route::post('pos/data/store', [PosController::class, 'store'])
+        ->middleware(\App\Http\Middleware\LapsedSubscriptionMerchantSellingGuard::class)
+        ->name('pos.data.store');
     Route::post('empty-cart', [ProductController::class, 'emptyCart'])->name('empty-cart');
     // POS variant Route
     Route::get('pos/product-variant/{id}/{session}', [ProductController::class, 'productVariant'])->name('pos.product.variant');

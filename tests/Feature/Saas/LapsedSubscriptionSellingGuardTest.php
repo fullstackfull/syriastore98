@@ -181,23 +181,35 @@ final class LapsedSubscriptionSellingGuardTest extends SecurityTestCase
     ];
 
     /**
-     * BUCKET 3 — THE MERCHANT-SIDE WRITERS. **NOTHING HERE IS GATED AND NOTHING HERE MAY BE GATED
-     * WITHOUT AN OWNER DECISION.** These are the exact subject of the open selling-policy question
-     * stated in {@see self::test_the_unresolved_selling_policy_question_is_stated()}.
+     * BUCKET 3 — THE MERCHANT-SIDE WRITERS. **THE SELLING POLICY IS DECIDED (2026-12-06) AND THIS
+     * MAP IS WHERE IT IS RECORDED**, asserted in both directions by
+     * {@see self::test_the_decided_merchant_side_selling_policy_is_enforced()}.
      *
      * SAAS-004 asks to restrict NEW SELLING. Every row here creates an order without a shopper
      * checking out: a merchant typing a phone order into the panel, the admin Flutter app, a POS
      * till serving someone standing in the shop, an exchange that replaces a returned item, and a
-     * lottery draw that records the prize as a paid order. Whether any of those is "new selling"
-     * in SAAS-004's sense is a commercial question with no engineering answer — gating the POS
-     * would stop a merchant serving a customer at the counter, and gating the exchange path would
-     * strand a customer who has already handed back goods.
+     * lottery draw that records the prize as a paid order.
+     *
+     * THE RULING: **gate new sales, not obligations.** The panel, the admin app and the till are
+     * new sales and carry `LapsedSubscriptionMerchantSellingGuard`. The exchange path is the
+     * completion of an obligation the merchant already incurred — the customer has handed the
+     * goods back — creates no new revenue, and stays OPEN. The vendored lottery draw is out of
+     * scope because `packages/workdo/` is not edited here. Reasoning, in the project's tie-break
+     * order, is in `LapsedSubscriptionMerchantSellingGuard`'s docblock and in §3 of
+     * `docs/development/phase-6/PHASE-06-SAAS-004-SELLING-POLICY-QUESTION.md`.
+     *
+     * The POS counter case the question raised is answered by WHAT THE MERCHANT SEES rather than by
+     * leaving the till open: the merchant-side refusal names the lapse and links to renewal, which
+     * the shopper-facing refusal deliberately does not.
+     *
+     * A ROW'S REASON SAYS WHICH DISPOSITION IT HOLDS, so changing one requires editing it here,
+     * which is where the next reader meets the ruling.
      */
-    public const MERCHANT_SIDE_WRITERS_AWAITING_AN_OWNER_RULING = [
-        'OrderController::store' => 'merchant panel manual order, POST order — ungated pending the owner ruling [2026-12-04]',
-        'DashboardController::createOrderViaApi' => 'admin Flutter app, POST api/admin/createOrderViaApi — ungated pending the owner ruling [2026-12-04]',
-        'PosController::store' => 'POS till, POST pos and POST pos/data/store — ungated pending the owner ruling [2026-12-04]',
-        'OrderReplacement::cancelAndReplace' => 'exchange/replacement service, no route of its own — ungated pending the owner ruling [2026-12-04]',
+    public const MERCHANT_SIDE_WRITERS = [
+        'OrderController::store' => 'merchant panel manual order, POST order — a NEW SALE: gated by LapsedSubscriptionMerchantSellingGuard [decided 2026-12-06]',
+        'DashboardController::createOrderViaApi' => 'admin Flutter app, POST api/admin/createOrderViaApi — a NEW SALE: gated by LapsedSubscriptionMerchantSellingGuard [decided 2026-12-06]',
+        'PosController::store' => 'POS till, POST pos and POST pos/data/store — a NEW SALE: gated by LapsedSubscriptionMerchantSellingGuard [decided 2026-12-06]',
+        'OrderReplacement::cancelAndReplace' => 'exchange/replacement service, no route of its own — COMPLETES AN OBLIGATION already incurred, creates no new revenue: deliberately NOT gated [decided 2026-12-06]',
     ];
 
     /**
@@ -820,7 +832,7 @@ final class LapsedSubscriptionSellingGuardTest extends SecurityTestCase
         $declared = array_merge(
             array_keys(self::GATED_ENTRY_WRITERS),
             array_keys(self::GATEWAY_CONTINUATION_WRITERS),
-            array_keys(self::MERCHANT_SIDE_WRITERS_AWAITING_AN_OWNER_RULING),
+            array_keys(self::MERCHANT_SIDE_WRITERS),
             array_keys(self::NOT_AN_ORDER_WRITER)
         );
 
@@ -1204,65 +1216,94 @@ final class LapsedSubscriptionSellingGuardTest extends SecurityTestCase
     }
 
     /**
-     * THE OPEN SELLING-POLICY QUESTION IS STATED SOMEWHERE A HUMAN WILL FIND IT, AND IS NOT
-     * ANSWERED HERE.
+     * THE DECIDED MERCHANT-SIDE SELLING POLICY IS ENFORCED, IN BOTH DIRECTIONS.
      * =============================================================================================
      *
-     * This case exists because the honest outcome of the census is a QUESTION, and a question that
-     * lives only in a test docblock is a question nobody asks. It asserts three things:
+     * This case replaces `test_the_unresolved_selling_policy_question_is_stated()`, whose whole job
+     * was to keep the question from being answered quietly. It has now been answered LOUDLY — in
+     * the declaration above, in `LapsedSubscriptionMerchantSellingGuard`'s docblock and in §3 of
+     * the owner document — so this case asserts the answer instead of the question:
      *
-     *  1. every bucket-3 writer still says it is awaiting the ruling — so gating one of them
-     *     requires editing the reason, which is where a reader meets this case;
-     *  2. none of them has quietly acquired the guard;
-     *  3. the owner-facing statement of the question exists and names every one of them.
+     *  1. every bucket-3 row states its disposition in the decided vocabulary, so a row whose
+     *     disposition changes must be edited here;
+     *  2. the three NEW-SALE doors each carry `LapsedSubscriptionMerchantSellingGuard`;
+     *  3. none of them carries the SHOPPER-facing `LapsedSubscriptionSellingGuard`, whose message
+     *     withholds the billing state — the whole point of the second guard is that a merchant is
+     *     told plainly;
+     *  4. the exchange path has acquired no guard, which is the half a one-directional assertion
+     *     would miss: "gate some" is only honoured if the some that stay open stay open.
      *
-     * WHAT THE QUESTION IS. SAAS-004 restricts "new selling" after the grace period. The storefront
-     * doors refuse. The merchant panel, the admin Flutter app, the POS till and the exchange path
-     * do not. Whether those should refuse is a commercial decision: a POS refusal turns away a
-     * customer standing at the counter, and an exchange refusal strands one who has already handed
-     * goods back. Engineering can state the divergence and must not resolve it.
+     * The owner document is still asserted to exist and to name every writer, because the ruling
+     * lives there in prose and a decision recorded only in a test constant is one nobody can read.
      */
     #[Test]
-    public function test_the_unresolved_selling_policy_question_is_stated(): void
+    public function test_the_decided_merchant_side_selling_policy_is_enforced(): void
     {
         $statement = base_path(self::OWNER_QUESTION_DOCUMENT);
 
         $this->assertFileExists($statement,
-            'the SAAS-004 selling-policy question has no owner-facing statement. The census '
-            . 'produces a question, not an answer, and a question only in a test docblock is one '
-            . 'nobody will answer.');
+            'the SAAS-004 selling-policy ruling has no owner-facing statement. The decision must '
+            . 'be readable as prose, not only as a test constant.');
 
         $text = (string) file_get_contents($statement);
         $all = $this->middlewareByUri();
 
-        foreach (self::MERCHANT_SIDE_WRITERS_AWAITING_AN_OWNER_RULING as $writer => $reason) {
-            $this->assertStringContainsString('pending the owner ruling', $reason,
-                $writer . ' no longer says it is awaiting the SAAS-004 ruling. If the owner has '
-                . 'ruled, record the decision id here and in ' . self::OWNER_QUESTION_DOCUMENT
-                . '; if not, the reason must keep saying so.');
+        foreach (self::MERCHANT_SIDE_WRITERS as $writer => $reason) {
+            $this->assertMatchesRegularExpression(
+                '/a NEW SALE: gated by LapsedSubscriptionMerchantSellingGuard|COMPLETES AN OBLIGATION/',
+                $reason,
+                $writer . ' no longer states a decided SAAS-004 disposition. Every merchant-side '
+                . 'order writer is either a new sale (gated) or the completion of an obligation '
+                . '(open); record which, here and in ' . self::OWNER_QUESTION_DOCUMENT . '.'
+            );
 
             $this->assertStringContainsString($writer, $text,
-                $writer . ' is awaiting the SAAS-004 ruling and is not named in '
-                . self::OWNER_QUESTION_DOCUMENT . '. The owner cannot rule on a door they have '
-                . 'not been shown.');
+                $writer . ' is a merchant-side order writer and is not named in '
+                . self::OWNER_QUESTION_DOCUMENT . '. The ruling must name every door it rules on.');
         }
 
-        $merchantRoutes = [
+        /* THE THREE NEW-SALE DOORS REFUSE. */
+        $gated = [
             'POST order',
             'POST api/admin/createOrderViaApi',
             'POST pos',
             'POST pos/data/store',
         ];
 
-        foreach ($merchantRoutes as $uri) {
+        foreach ($gated as $uri) {
             $this->assertArrayHasKey($uri, $all, "premise: the route {$uri} exists");
+
+            $this->assertContains(
+                \App\Http\Middleware\LapsedSubscriptionMerchantSellingGuard::class,
+                $all[$uri],
+                $uri . ' is a merchant-side NEW SALE and the 2026-12-06 ruling gates it. Removing '
+                . 'the guard reduces SAAS-004 to a storefront inconvenience, which is the outcome '
+                . self::OWNER_QUESTION_DOCUMENT . ' names as defeating its commercial purpose.'
+            );
+
             $this->assertNotContains(
                 LapsedSubscriptionSellingGuard::class,
                 $all[$uri],
-                $uri . ' is a merchant-side order door and the owner has NOT ruled that it should '
-                . 'refuse for a lapsed subscription. Gating it here would be an invented '
-                . 'restriction on a legitimate merchant, POS or exchange operation. Get the ruling '
-                . 'first — ' . self::OWNER_QUESTION_DOCUMENT . ' states the question.'
+                $uri . ' must NOT carry the SHOPPER-facing guard: its message withholds the '
+                . 'billing state deliberately, and a merchant who cannot see why they are refused '
+                . 'cannot renew. The merchant-side guard names the lapse and links to renewal.'
+            );
+        }
+
+        /* AND THE OBLIGATION PATH STAYS OPEN. `OrderReplacement::cancelAndReplace` has no route of
+           its own, so the assertion is made where it is reachable: the exchange doors that drive
+           it must carry neither guard. */
+        foreach ($all as $uri => $middleware) {
+            if (! str_contains((string) $uri, 'replace') && ! str_contains((string) $uri, 'exchange')) {
+                continue;
+            }
+
+            $this->assertNotContains(
+                \App\Http\Middleware\LapsedSubscriptionMerchantSellingGuard::class,
+                $middleware,
+                $uri . ' reaches the exchange/replacement path, which the ruling leaves OPEN: the '
+                . 'customer has already handed goods back and a refusal would strand them while '
+                . 'the platform holds both the money and the goods.'
             );
         }
     }
