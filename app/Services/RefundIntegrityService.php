@@ -110,6 +110,15 @@ class RefundIntegrityService
      * is exactly why it needs its own value and its own sentence.
      */
     public const BASIS_GOODS = 'returned_goods';
+
+    /**
+     * The ceiling was reduced by a payout already on its way to this customer — `P04-P6-04`.
+     *
+     * A distinct basis rather than a flag, because it answers the merchant's actual question: the
+     * figure on their screen is smaller than the goods they can see returned, and the reason is
+     * that part of it has already left. Named in {@see refundsInFlightAtTheProvider()}.
+     */
+    public const BASIS_LESS_REFUNDS_IN_FLIGHT = 'goods_less_refunds_in_flight';
     public const BASIS_GOODS_AND_SHIPPING = 'returned_goods_and_shipping';
     public const BASIS_GOODS_SHIPPING_AND_TAX = 'returned_goods_shipping_and_tax';
     /** `GAP-1100`: a whole-order return in a store whose disclosed policy deducts the shipping. */
@@ -1451,9 +1460,36 @@ class RefundIntegrityService
             ['goods' => $goods, 'shipping' => $shipping, 'tax' => $tax, 'order_total' => $orderTotal]
         );
 
+        /*
+         * `P04-P6-04`, 2026-12-06 — AND IT IS A CLAMP ON THE **LIMIT**, WHICH THE FIRST ATTEMPT GOT
+         * WRONG IN A WAY ONLY THE MEASUREMENT SHOWED.
+         *
+         * The obvious place for *"money already on its way to this customer"* is beside
+         * {@see lessWhatIsAlreadyRefunded()}, which is what a settled payout reduces. Putting it
+         * there changed NOTHING: that method reduces the BOUND — what was collected, 540.00 — and
+         * on a partial return the binding figure is the LINE entitlement, 100.00. The bound went to
+         * 440.00, the limit stayed 100.00, and the second press was still offered the whole
+         * entitlement. A SETTLED refund does not need this clamp because settling writes
+         * `refunded_value` back onto the line and the entitlement itself shrinks; an IN-FLIGHT one
+         * has written no line, by design, because `I6` forbids recording it as refunded.
+         *
+         * So it is subtracted here, after the paid ceiling, with its own key — and only the
+         * NON-CONFIRMED rows are counted, so a settled payout is never taken off twice.
+         */
+        $inFlight = $this->refundsInFlightAtTheProvider($order, $site);
+
+        if ($this->cents($inFlight) > 0) {
+            $limit = max(0.0, $this->centAligned($limit - $inFlight));
+            $basis = self::BASIS_LESS_REFUNDS_IN_FLIGHT;
+        }
+
         return [
             'limit' => $limit,
             'basis' => $basis,
+            /* `P04-P6-04`: what this order has already sent its gateway and the gateway has not
+               confirmed. Reported rather than only subtracted, so a merchant shown a reduced
+               ceiling can be told why it is reduced -- and so the audit row says it. */
+            'refunds_in_flight' => $inFlight,
             'goods' => $goods,
             'shipping' => $shipping,
             'tax' => $tax,
@@ -1767,6 +1803,96 @@ class RefundIntegrityService
      *
      * @return array{0: float, 1: string, 2: float, 3: string} [bound, source, already refunded, source before]
      */
+    /**
+     * WHAT THIS ORDER HAS ALREADY SENT A PROVIDER AND THE PROVIDER HAS NOT YET CONFIRMED —
+     * `P04-P6-04`, 2026-12-06, and it closes a MEASURED double payout.
+     *
+     * `lessWhatIsAlreadyRefunded()` subtracts `order_refunds` rows whose status is `Refunded`, and
+     * its own comment says so: *"Only Refunded rows are counted: an Accept row is a request, not a
+     * payout."* That was exactly right while every rail settled SYNCHRONOUSLY, because an `Accept`
+     * row then really was a request and nothing else. **The third rail broke the premise, not the
+     * rule.** A Mollie refund's ordinary successful answer is `queued`, so `I6` requires the row to
+     * stay `Accept` — it has not settled — while the provider is *already paying the customer*.
+     * For such a row "a request, not a payout" is false, and it is false in the direction that
+     * costs money.
+     *
+     * MEASURED BEFORE THIS EXISTED (`AsyncRefundDoublePayoutTest`): entitlement 100.00, capture
+     * 540.00. Press for 100.00 → Mollie queues it, row stays `Accept`. Press again for 60.00 → a
+     * different figure, so a different idempotency key, so a SECOND real refund; the transition
+     * `Accept → Refunded` is legal, so the state machine does not object; this method subtracted
+     * nothing; and Mollie's own ceiling is the CAPTURE, not the entitlement, so the provider did
+     * not object either. **160.00 asked for against an entitlement of 100.00, by two ordinary
+     * presses.**
+     *
+     * THE RECORD READ HERE IS `order_gateway_references` UNDER THE REFUND LABEL, written by
+     * {@see \App\Services\Payments\Refunds\GatewayRefundExecutor::recordProviderReference()}, and
+     * ONLY the rows that are NOT `CONFIRMED`. A confirmed refund has already promoted its
+     * `order_refunds` row to `Refunded`, so counting it here as well would subtract one payout
+     * twice and freeze an order that is owed more. The row does not claim the money arrived — its
+     * state is `unknown`, which is the honest word for a payout in flight.
+     *
+     * IT IS PER ORDER, NOT PER REFUND ROW, AND THAT IS THE RIGHT GRANULARITY. The entitlement is an
+     * order-level ceiling, so a genuinely separate second return on the same order is not blocked
+     * by an in-flight first one — it is simply offered the entitlement that is left. A door refusal
+     * keyed on the order would have frozen the order instead, which is why the fix is here.
+     *
+     * `amount` ON THOSE ROWS IS IN MINOR UNITS, written by the executor, and this method answers in
+     * the order's own major units — so it is divided by the SAME rule the executor multiplied by,
+     * `GatewayRefundExecutor::minorUnitsFor()`'s ISO zero-decimal set, asked through
+     * {@see \App\Services\Payments\Refunds\GatewayRefundExecutor::majorUnitsFor()} rather than by a
+     * second `/ 100` here. Two conversions of one amount is how a correct refund becomes a recorded
+     * disagreement, which is `GAP-1116`'s rule applied in the opposite direction.
+     *
+     * A FAILURE TO READ IS NOT SILENT AND IT DOES NOT REDUCE THE BOUND, which keeps this method's
+     * failure mode the same as its caller's: a cap that cannot be computed stays where it was,
+     * stated at `warning`.
+     */
+    private function refundsInFlightAtTheProvider($order, string $site): float
+    {
+        $orderId = $order->id ?? null;
+        $storeId = $order->store_id ?? null;
+
+        if (! \App\Services\GatewayReference::available()
+            || ! is_numeric($orderId) || ! is_numeric($storeId)) {
+            return 0.0;
+        }
+
+        $label = app(\App\Services\Payments\Refunds\GatewayRefundExecutor::class)
+            ->refundGatewayLabelFor($order->payment_type ?? null);
+
+        try {
+            $rows = \Illuminate\Support\Facades\DB::table(\App\Services\GatewayReference::TABLE)
+                ->where('store_id', (int) $storeId)
+                ->where('order_id', (int) $orderId)
+                ->where('gateway', $label)
+                ->where('capture_state', '!=', \App\Services\GatewayReference::CONFIRMED)
+                ->pluck('amount');
+        } catch (\Throwable $theQueryFailed) {
+            Log::warning('Refund entitlement could not read what this order has in flight at its gateway; the bound was not reduced', [
+                'site' => $site,
+                'order_id' => $orderId,
+                'reason' => $theQueryFailed->getMessage(),
+            ]);
+
+            return 0.0;
+        }
+
+        $executor = app(\App\Services\Payments\Refunds\GatewayRefundExecutor::class);
+        $currency = (string) ($order->currency_code ?? '');
+        $type = (string) ($order->payment_type ?? '');
+        $inFlight = 0.0;
+
+        foreach ($rows as $amount) {
+            if (! is_numeric($amount)) {
+                continue;
+            }
+
+            $inFlight += $executor->majorUnitsFor($type, (int) $amount, $currency);
+        }
+
+        return max(0.0, $inFlight);
+    }
+
     private function lessWhatIsAlreadyRefunded($order, float $bound, string $boundSource, string $site): array
     {
         $orderId = $order->id ?? null;

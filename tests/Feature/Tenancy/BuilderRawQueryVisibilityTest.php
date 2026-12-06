@@ -186,7 +186,11 @@ class BuilderRawQueryVisibilityTest extends TestCase
         $census = $this->census();
 
         $this->assertSame(
-            /* 407 -> 408 in app/ on 2026-12-06 [`P04-P6-05`, the THIRD gateway refund rail]:
+            /* 408 -> 409 in app/ on 2026-12-06 [`P04-P6-04`, the double-payout fix]:
+               `RefundIntegrityService::refundsInFlightAtTheProvider()`, the read that lets the
+               entitlement cap subtract a refund already on its way to the customer. The live
+               census moved first and this premise follows it.
+               407 -> 408 in app/ on 2026-12-06 [`P04-P6-05`, the THIRD gateway refund rail]:
                `MollieRefundDriver::storeOfCapture()`, which reads `order_gateway_references` to
                learn which store took the capture a refund names. Raw for the reason the live
                census records: the store is the ANSWER here, so a tenant-scoped read would be
@@ -475,7 +479,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                parameters, not `DB::raw`/`selectRaw`/`whereRaw`/`havingRaw` -- so the
                invisible-site count below does not move and no declared dynamic fragment is
                withdrawn. */
-            ['app' => 408, 'packages' => 45],
+            ['app' => 409, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

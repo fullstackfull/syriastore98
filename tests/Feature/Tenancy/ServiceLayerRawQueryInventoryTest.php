@@ -1188,7 +1188,32 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                two below were red from a commit two slices earlier, because
                `tests/Feature/Tenancy` is in no lane's per-slice set -- the hazard CLAUDE.md
                records, met exactly as described. */
-            199,
+            /* 199 -> 200 ON 2026-12-06 (LATER) [`P04-P6-04`, the double-payout fix]: ONE more
+               raw statement, `RefundIntegrityService::refundsInFlightAtTheProvider()`'s read of
+               `order_gateway_references`. **IT NAMES `store_id` AS A PREDICATE AND THE STORE COMES
+               FROM THE ORDER**, `$order->store_id` -- the order the refund belongs to, which the
+               door resolved under `where('store_id', getCurrentStore())` before anything reached
+               this method -- never from request input, which CLAUDE.md records as the cause of four
+               separate defects. So `$scoped` moves 129 -> 130 and `$storeLess` does NOT move, which
+               is the pair this census exists to show.
+
+               A SECOND PREDICATE IS ON `order_id`, AND THE TWO ARE NOT REDUNDANT IN THE SAME WAY.
+               `order_id` is a global key, so it alone identifies the row; the `store_id` clause is
+               therefore defence in depth rather than the thing that makes the read correct, and a
+               mutation removing it is behaviourally EQUIVALENT in `AsyncRefundDoublePayoutTest`
+               (measured, and recorded there rather than chased). It is this census that holds it,
+               which is the division of labour this file is for -- a behaviour test cannot see a
+               redundant tenant predicate, and the `$scoped`/`$storeLess` split is exactly the
+               instrument that can. Removing the `order_id` clause, by contrast, IS caught by
+               behaviour: `::test_another_orders_refund_in_flight_does_not_reduce_this_ceiling`.
+
+               RAW AND NOT ELOQUENT, DELIBERATELY, for the same two reasons as its sibling eight
+               paragraphs above: `order_gateway_references` has no model, and giving it one would
+               need an edit to CLAUDE.md's model-caching census (asserted against
+               `glob('app/Models/*.php')`) and would serve a CACHED pre-write row to a refund
+               ceiling -- the one figure on this path that must be read fresh, since the row it
+               reads was written moments earlier by the same request on a double press. */
+            200,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -1275,7 +1300,10 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                         /* 125 -> 129 ON 2026-12-06: the money lane's four, every one of them
                            predicating on or writing `store_id` -- see the total's own note. The
                            figure to read beside it is `$storeLess`, which did NOT move. */
-                        $this->assertSame(129, $scoped, 'statements naming store_id');
+                        /* 129 -> 130 ON 2026-12-06 (LATER) [`P04-P6-04`]: the in-flight refund
+                           read, which predicates on `store_id` taken from the order. `$storeLess`
+                           did NOT move -- see the total's own note. 130 + 70 = 200. */
+                        $this->assertSame(130, $scoped, 'statements naming store_id');
         /* 64 -> 70 ON 2026-12-05 [`SUPPORT-001`, lane B, measured at the lane B/G integration]:
            ALL SIX of that lane's new statements land here and `$scoped` did NOT move, which is
            the pair to read. Five are store-less in fact, by CALLER OWNERSHIP, and the sixth only
@@ -1286,7 +1314,10 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
         /* UNCHANGED AT 70 ON 2026-12-06 while the total moved 195 -> 199, and that is the whole
            evidence: four raw statements were added to `app/Services` and not one of them can
            reach another tenant's row. 129 + 70 = 199, so the split still accounts for the whole
-           total and nothing fell between the buckets. */
+           total and nothing fell between the buckets.
+           STILL UNCHANGED AT 70 ON 2026-12-06 (LATER) while the total moved 199 -> 200: the one
+           statement `P04-P6-04` added predicates on `store_id`, so it lands in `$scoped` and needs
+           no `STORE_LESS_BY_DESIGN` entry. 130 + 70 = 200. */
         $this->assertCount(70, $storeLess, 'statements naming store_id nowhere');
     }
 

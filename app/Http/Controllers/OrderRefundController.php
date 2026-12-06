@@ -2567,6 +2567,38 @@ class OrderRefundController extends Controller
                 }
 
                 /*
+                 * `P04-P6-04` ADDS A SIXTH CAUSE AND IT **DOES** NEED ITS OWN SENTENCE, which is
+                 * the opposite conclusion from `F3`'s below and for the opposite reason.
+                 *
+                 * An asynchronous rail can leave a payout IN FLIGHT: the gateway has accepted a
+                 * refund and is paying the customer, and `I6` forbids recording that as refunded,
+                 * so the row stays `Accept` and the entitlement is reduced by what has already
+                 * left. A merchant pressing again then reaches a ceiling of 0.00 — and every
+                 * sentence below is FALSE for them. *"This refund request records no returned
+                 * goods with any value"* is false twice over (the goods came back and they have
+                 * value); *"already been refunded in full"* is false because it has NOT settled;
+                 * and the order-total sentences name a figure that is perfectly fine. That is
+                 * `GAP-316` in its exact form — a refusal naming a cause that is not the cause —
+                 * and the cost is specific: the merchant believes the return was not recorded,
+                 * goes and records it again, and presses a third time.
+                 *
+                 * So this arm asks the entitlement what it did, rather than inferring it from a
+                 * zero. `RefundIntegrityService::BASIS_LESS_REFUNDS_IN_FLIGHT` is set only when a
+                 * non-confirmed gateway refund row was subtracted, and the sentence says the one
+                 * thing the merchant can act on: wait for the gateway, and the figure will be
+                 * whatever is genuinely left.
+                 */
+                if ($entitlement['basis'] === \App\Services\RefundIntegrityService::BASIS_LESS_REFUNDS_IN_FLIGHT) {
+                    return $this->refundDenied(
+                        'A refund for this order has already been sent to the payment gateway and '
+                        . 'is still being paid out, so there is nothing left to refund against it '
+                        . 'yet. Wait until the gateway confirms that refund before refunding any '
+                        . 'more.',
+                        422
+                    );
+                }
+
+                /*
                  * `F3` ADDS A FIFTH CAUSE AND DELIBERATELY DOES NOT ADD A FIFTH SENTENCE.
                  *
                  * `BASIS_NO_RECORDED_AMOUNT` means the platform holds no figure to bound the

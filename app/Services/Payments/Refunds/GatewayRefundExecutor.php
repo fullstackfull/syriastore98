@@ -237,7 +237,7 @@ class GatewayRefundExecutor
 
         $answer['outcome'] = $outcome;
 
-        $this->recordProviderReference($order, $outcome, $site);
+        $this->recordProviderReference($order, $outcome, $minorUnits, $site);
 
         Log::info('Gateway refund attempted', [
             'site' => $site,
@@ -273,6 +273,31 @@ class GatewayRefundExecutor
 
         /* THE INHERITED PREMISE, UNCHANGED for every type with no driver. See the class note. */
         return (int) round($amount * 100);
+    }
+
+    /**
+     * THE EXACT INVERSE of {@see minorUnitsFor()} — `P04-P6-04`, 2026-12-06.
+     *
+     * `RefundIntegrityService` has to read back the minor-unit figures this class WROTE onto
+     * `order_gateway_references` and subtract them from a cap expressed in the order's major units.
+     * It does it through here rather than with a `/ 100` of its own, for the reason `minorUnitsFor()`
+     * is public at all: **two conversions of one amount is how a correct refund becomes a recorded
+     * disagreement** (`GAP-1116`). A second divisor written elsewhere would be right for every
+     * currency with a minor unit and silently wrong for JPY, on the one path whose purpose is to
+     * stop an over-refund.
+     *
+     * Both halves are pinned together, in both directions, by
+     * `AsyncRefundDoublePayoutTest::test_the_two_conversions_are_exact_inverses`.
+     */
+    public function majorUnitsFor(string $paymentType, int $minorUnits, string $currency): float
+    {
+        if (in_array(strtolower(trim($paymentType)), self::ISO_MINOR_UNIT_GATEWAYS, true)
+            && StripeMoney::isZeroDecimal($currency)) {
+            /* A zero-decimal currency's minor unit IS its major unit: 1000 JPY is 1000, not 10.00. */
+            return (float) $minorUnits;
+        }
+
+        return $minorUnits / 100;
     }
 
     /**
@@ -325,16 +350,44 @@ class GatewayRefundExecutor
     }
 
     /**
-     * Record a SETTLED refund's own provider reference. See the class note on where and why.
+     * Record a refund the provider has ACTED ON — settled or accepted-and-unconfirmed.
      *
-     * NOTHING IS RECORDED FOR A PENDING, REJECTED OR UNAVAILABLE OUTCOME. A reference without a
-     * settlement is not evidence that money went back, and a row saying `confirmed` for one would
-     * be the fabrication `I6` forbids. A pending refund's reference is in the log line above, which
-     * is where an operator reconciles it from until this platform has a refund webhook.
+     * A SETTLED REFUND IS RECORDED `confirmed`. See the class note on where and why.
+     *
+     * A PENDING ONE IS RECORDED `unknown`, AND THAT ARM IS `P04-P6-04`'s FIX FOR A MEASURED DOUBLE
+     * PAYOUT. Until 2026-12-06 this method returned early for anything but a settlement, with the
+     * reasoning *"a reference without a settlement is not evidence that money went back, and a row
+     * saying `confirmed` for one would be the fabrication `I6` forbids"*. The second half of that
+     * is still exactly right and is why the state here is `UNKNOWN`: the row does not claim the
+     * money arrived. The FIRST half was true of two synchronous rails and became false with the
+     * third, because a `PENDING` Mollie refund means the provider has **created a refund and is
+     * paying it out** — money in flight is not "no evidence", it is the most important thing this
+     * platform can know about the order.
+     *
+     * WHAT IT WAS COSTING, MEASURED (`AsyncRefundDoublePayoutTest`): an async refund leaves its row
+     * `Accept`, so `OrderRefundController::LEGAL_TRANSITIONS` still permits `Accept → Refunded`;
+     * a merchant pressing again with a DIFFERENT figure derives a different idempotency key, so the
+     * provider makes a SECOND real refund; and
+     * `RefundIntegrityService::lessWhatIsAlreadyRefunded()` subtracted nothing for it, because it
+     * counts `order_refunds` rows `WHERE refund_status = 'Refunded'` and this one is not. Nor does
+     * the provider refuse: Mollie's ceiling is the CAPTURE (540.00) and the order's entitlement was
+     * 100.00. Measured: **160.00 asked for against an entitlement of 100.00**, under two distinct
+     * keys, by two ordinary presses. This row is what the cap now reads so that cannot happen.
+     *
+     * NOTHING IS RECORDED FOR REJECTED OR UNAVAILABLE. `REJECTED` is the provider saying it did not
+     * and will not move the money; `UNAVAILABLE` names no reference at all, by construction.
      */
-    private function recordProviderReference($order, RefundOutcome $outcome, string $site): void
+    private function recordProviderReference(
+        $order,
+        RefundOutcome $outcome,
+        int $askedMinorUnits,
+        string $site
+    ): void
     {
-        if (! $outcome->isGenuineSettlement()) {
+        $inFlight = $outcome->state === RefundOutcome::PENDING
+            && (string) $outcome->providerReference !== '';
+
+        if (! $outcome->isGenuineSettlement() && ! $inFlight) {
             return;
         }
 
@@ -343,20 +396,28 @@ class GatewayRefundExecutor
             $this->refundGatewayLabelFor($order->payment_type ?? null),
             (string) $outcome->providerReference,
             $order->id ?? null,
-            $outcome->settledMinorUnits === null ? null : (string) $outcome->settledMinorUnits,
-            GatewayReference::CONFIRMED
+            /* A pending outcome carries no settled figure -- `RefundOutcome::pending()` takes none,
+               deliberately -- so the amount recorded for it is what the provider was ASKED for,
+               which is what is in flight and what the cap must subtract. */
+            $inFlight
+                ? (string) $askedMinorUnits
+                : ($outcome->settledMinorUnits === null ? null : (string) $outcome->settledMinorUnits),
+            $inFlight ? GatewayReference::UNKNOWN : GatewayReference::CONFIRMED
         );
 
         if (! $recorded) {
-            Log::warning('A settled gateway refund could not be recorded against its order', [
+            Log::warning('A gateway refund the provider acted on could not be recorded against its order', [
                 'site' => $site,
                 'order_id' => $order->id ?? null,
                 'store_id' => $order->store_id ?? null,
-                'reason' => 'P04-P6-05. The money HAS gone back — the provider confirmed it and '
-                    . 'named it — and this platform has no durable record of that reference. '
-                    . 'Either the table is absent or the reference was already recorded. The '
-                    . 'refund status is unaffected: it follows the provider\'s answer, not this '
-                    . 'row.',
+                'outcome' => $outcome->state,
+                'reason' => 'P04-P6-05 / P04-P6-04. The provider HAS acted — it either confirmed '
+                    . 'the refund or accepted one it is paying out — and this platform has no '
+                    . 'durable record of that reference. Either the table is absent or the '
+                    . 'reference was already recorded. The refund status is unaffected: it follows '
+                    . 'the provider\'s answer, not this row. For a PENDING outcome this also means '
+                    . 'the entitlement cap cannot see the money in flight, so a second press at a '
+                    . 'different figure is not held back by it.',
             ]);
         }
     }

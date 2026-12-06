@@ -621,8 +621,29 @@ class StripeGatewayRefundTest extends SecurityTestCase
             . 'this refund and named it');
     }
 
-    /** A refund the provider did not confirm records no reference. */
-    public function test_an_unconfirmed_refund_records_no_reference(): void
+    /**
+     * A REFUND THE PROVIDER ACCEPTED AND HAS NOT CONFIRMED IS RECORDED, AND IS NOT RECORDED AS
+     * CONFIRMED.
+     *
+     * [2026-12-06, `P04-P6-04`] THIS CASE SAID *"records no reference"* AND IT IS INVERTED RATHER
+     * THAN RESYNCED, because half of its reasoning was right and half of it stopped being true.
+     * The old message was: *"a reference without a settlement is not evidence that money went
+     * back, and a row saying 'confirmed' for one would be the fabrication I6 forbids."*
+     *
+     *  - THE SECOND CLAUSE IS STILL EXACTLY RIGHT and is now the thing this case asserts: the
+     *    state must be `UNKNOWN`. A row claiming `confirmed` for an unsettled refund is the
+     *    fabrication `I6` forbids, and nothing here has made that acceptable.
+     *  - THE FIRST CLAUSE WAS TRUE OF TWO SYNCHRONOUS RAILS AND IS FALSE OF AN ASYNCHRONOUS ONE.
+     *    A `PENDING` outcome means the provider has CREATED a refund and is paying it out. Money
+     *    in flight is not "no evidence" — it is the most important thing this platform can know
+     *    about the order, and recording nothing for it cost a MEASURED double payout
+     *    (`AsyncRefundDoublePayoutTest`: 160.00 asked for against a 100.00 entitlement, by two
+     *    ordinary presses, because the entitlement cap had nothing to subtract).
+     *
+     * So the row exists and says `unknown`, which is the honest word for a payout in flight, and
+     * the cap reads it.
+     */
+    public function test_an_unconfirmed_refund_is_recorded_and_is_not_recorded_as_confirmed(): void
     {
         [$store, $order] = $this->orderWithACapture();
 
@@ -631,13 +652,19 @@ class StripeGatewayRefundTest extends SecurityTestCase
 
         app(GatewayRefundExecutor::class)->settle($order, $this->refundRow($order), 100.00, __METHOD__);
 
-        $this->assertSame(
-            0,
-            DB::table(GatewayReference::TABLE)
-                ->where('gateway', GatewayRefundExecutor::REFUND_GATEWAY)->count(),
-            'a reference without a settlement is not evidence that money went back, and a row '
-            . 'saying "confirmed" for one would be the fabrication I6 forbids'
-        );
+        $row = DB::table(GatewayReference::TABLE)
+            ->where('gateway', GatewayRefundExecutor::REFUND_GATEWAY)->first();
+
+        $this->assertNotNull($row,
+            'the provider has created a refund and is paying it out; recording nothing left the '
+            . 'entitlement cap blind to money already gone.');
+        $this->assertSame('re_test_pending', (string) $row->reference);
+        $this->assertSame(GatewayReference::UNKNOWN, (string) $row->capture_state,
+            'and NOT confirmed. Stripe has not said the money arrived, so this row must not say '
+            . 'it either -- that half of the original reasoning is untouched.');
+        $this->assertSame('10000', (string) $row->amount,
+            'the figure recorded is what the provider was ASKED for, in minor units, because a '
+            . 'pending outcome carries no settled figure and what is in flight is what was asked.');
     }
 
     /*

@@ -115,7 +115,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 417 lines
+### `warning` — 418 lines
 > **[2026-12-06] 416 -> 417. ONE LINE, FROM THE GATEWAY-SETTINGS SLICE (`P04-P5-02`), AND IT IS
 > THE AUDIT TRAIL THE DEFECT DID NOT HAVE.** `Api\DashboardController::StripePayment()` wrote each
 > credential as `!empty($request->stripe_secret) ? $request->stripe_secret : ''`, so a save that
@@ -149,10 +149,16 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 >     paid before the reference was being recorded, and for any environment where
 >     `order_gateway_references` is absent, which is production by owner decision. The refund records
 >     "approved, not settled", which is true.
->   * *A settled gateway refund could not be recorded against its order* — **the money HAS gone back**
->     and this platform has no durable record of the provider's reference for it. The refund status is
->     unaffected (it follows the provider's answer, not this row), so this line is the only statement
->     that reconciliation will be short one reference.
+>   * *A gateway refund the provider acted on could not be recorded against its order* — the provider
+>     either **confirmed** the refund or **accepted one it is paying out**, and this platform has no
+>     durable record of the reference. The refund status is unaffected (it follows the provider's
+>     answer, not this row), so this line is the only statement that reconciliation will be short one
+>     reference. **[2026-12-06, `P04-P6-04`] RE-WORDED FROM *"A settled gateway refund …"* AND IT NOW
+>     COVERS A SECOND, WORSE CASE.** The executor records a `PENDING` refund too, because the
+>     entitlement cap reads those rows to subtract money already on its way; so a failure here on a
+>     pending refund means the cap is blind to it and a second press at a different figure is not
+>     held back. That is the measured double payout (`AsyncRefundDoublePayoutTest`), which makes this
+>     line the only warning of it.
 >   * *Gateway capture reference not bound: it does not belong to this order* — the handoff refused
 >     to bind an identifier whose checkout, payment type or store disagrees with the order. The
 >     abandoned-checkout case: binding it would aim a later refund at a payment that is not this
@@ -560,7 +566,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/GatewayReference.php` | gateway capture replayed (23000): the reference is already recorded |
 | `app/Services/GatewayReference.php` | Gateway capture not reconciled against a settled balance. |
 | `app/Services/Payments/Refunds/GatewayRefundExecutor.php` | Gateway refund not attempted: no provider capture reference is recorded for this order |
-| `app/Services/Payments/Refunds/GatewayRefundExecutor.php` | A settled gateway refund could not be recorded against its order |
+| `app/Services/Payments/Refunds/GatewayRefundExecutor.php` | A gateway refund the provider acted on could not be recorded against its order |
 | `app/Services/Payments/Refunds/CaptureHandoff.php` | Gateway capture reference not bound: it does not belong to this order |
 | `app/Services/Payments/Refunds/CaptureHandoff.php` | Gateway capture reference was not recorded against the order |
 | `app/Services/ImageVariants.php` | an image variant could not be generated |
@@ -646,6 +652,17 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/RefundIntegrityService.php` | Refunds awaiting settlement could not be listed. |
 | `app/Services/RefundIntegrityService.php` | Refund recorded as approved but NOT settled: the provider answer is not a settlement |
 | `app/Services/RefundIntegrityService.php` | Refund entitlement could not read what this order has already refunded; the bound was not reduced |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement could not read what this order has in flight at its gateway; the bound was not reduced |
+
+> **[2026-12-06] 417 -> 418. ONE LINE, FROM `P04-P6-04`, AND IT GUARDS A MEASURED DOUBLE PAYOUT.**
+> `RefundIntegrityService::refundsInFlightAtTheProvider()` reads `order_gateway_references` for
+> refunds this order has already sent its gateway and the gateway has not confirmed, and the
+> entitlement cap subtracts them. A read that FAILS does not reduce the ceiling — the same
+> fail-safe-for-the-merchant direction as its sibling two rows above, and the same hazard: an
+> asynchronous rail leaves a payout in flight with the refund row still `Accept`, so a merchant
+> pressing again at a different figure derives a different idempotency key and the provider makes a
+> SECOND real refund. Measured before the fix: 160.00 asked for against a 100.00 entitlement. This
+> line is the only statement that the subtraction did not happen.
 | `app/Services/RefundIntegrityService.php` | Refund entitlement was reduced by what this order has already refunded |
 | `app/Services/RefundIntegrityService.php` | Refund entitlement is nil: this order has already been refunded in full |
 | `app/Services/RefundIntegrityService.php` | Refund entitlement fell back to the order total: the order carries no readable lines |

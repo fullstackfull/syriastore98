@@ -1276,7 +1276,19 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            the credentials come from the capture's store and not a caller parameter, and
            `::test_an_unrecorded_capture_is_unavailable_and_asks_nobody` asserts the refusal when
            this statement finds nothing. */
-        $this->assertSame(['app' => 408, 'packages' => 45], $perDir,
+        /* 408 -> 409 ON 2026-12-06 (LATER) [`P04-P6-04`]: ONE `DB::table()` statement in
+           `App\Services\RefundIntegrityService::refundsInFlightAtTheProvider()`, which reads
+           `order_gateway_references` for refunds this order has already sent its gateway and the
+           gateway has not confirmed, so the entitlement cap can subtract money already on its way.
+           It predicates on `store_id` (from the ORDER, never from request input) and on `order_id`.
+
+           WHAT IT BOUGHT, MEASURED: before it, an asynchronous rail left a payout in flight with
+           the refund row still `Accept`, so a second press at a different figure derived a
+           different idempotency key and the provider made a SECOND real refund -- 160.00 asked for
+           against an entitlement of 100.00 (`AsyncRefundDoublePayoutTest`, written failing first).
+           So this is a raw statement that REDUCES financial reach rather than one that forgets to
+           filter, like the refund rails' three siblings above. */
+        $this->assertSame(['app' => 409, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1508,8 +1520,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            455 -> 452 [2026-12-06, the gateway-settings slice]: the same again, for the three
            `settings` writers that became `Setting::putForStore()`.
            452 -> 453 [2026-12-06, the THIRD refund rail]: the same, for
-           `MollieRefundDriver::storeOfCapture()`. */
-        $this->assertSame(453, array_sum($perDir));
+           `MollieRefundDriver::storeOfCapture()`.
+           453 -> 454 [2026-12-06, `P04-P6-04`]: the same, for
+           `RefundIntegrityService::refundsInFlightAtTheProvider()`. */
+        $this->assertSame(454, array_sum($perDir));
     }
 
     /**
