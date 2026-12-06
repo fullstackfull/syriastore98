@@ -44,6 +44,7 @@ use App\Http\Controllers\PaymentSettingController;
 use App\Http\Controllers\ThemeCustomizeController;
 use App\Http\Controllers\BundleSelectionController;
 use App\Http\Controllers\ComplementBasketController;
+use App\Http\Controllers\ProductPersonalisationController;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\BlogController;
 use App\Http\Controllers\ProductController;
@@ -299,6 +300,48 @@ Route::post(
     Route::post('{storeSlug?}/complement/add', [ComplementBasketController::class, 'add'])
         ->name('complement.add');
     /* ================= end of the `PRD-005` complementary-products block ================= */
+
+    /*
+     * ============================================================================================
+     * `PRD-003` — ONE DOOR FOR ADDING A PERSONALISED ITEM («تخصيصات نصية وملفات وألوان»).
+     * ============================================================================================
+     *
+     * `product_customisations` and its answer table shipped on 2026-12-05 with a merchant screen
+     * and NO shopper surface: measured, `ProductCustomisations::record()` had zero callers in
+     * `app/`, so a merchant could declare that a mug takes an engraving and no shopper could type
+     * one. This is the shopper's end of it.
+     *
+     * IT WRITES NOTHING OF ITS OWN. `ProductPersonalisationController::add()` forwards to
+     * `CartController::product_cartlist()`, the route declared above as `product.cart`, and turns
+     * its JSON envelope into a flash and a redirect — the same shape as `complement.add` directly
+     * above and for the same reason: that writer answers JSON for `front-theme.js`, so a plain
+     * form pointed at it would land the shopper on a page of JSON. One writer, two presentations.
+     *
+     * `POST` WITH CSRF, AND `bootstrap/app.php`'s `validateCsrfTokens(except: …)` list must never
+     * name it: this door writes basket rows, and `P1-SEC-01` item D is the measured cost of an
+     * entry in that list (a bare `'/login'` made the merchant login exempt).
+     *
+     * NO `auth` MIDDLEWARE, AND THAT IS CORRECT RATHER THAN MISSING — a guest may fill a basket,
+     * which is what a storefront is, and the cart routes above carry no auth either. What bounds
+     * it is the BASKET IDENTITY the writer resolves: a signed-in shopper's own `customers`-guard
+     * id, or a guest's own `cart` cookie, both of which `Cart::forCustomer()` and
+     * `Cart::forGuestCookie()` refuse to interpret loosely (`P1-SEC-23` / `P1-SEC-24`).
+     *
+     * THE PRODUCT IS A ROUTE SEGMENT, NOT A BODY KEY, for the reason the bundle block above gives:
+     * `Request::__get` reads `all()` BEFORE route parameters, so `$request->product` would resolve
+     * to a posted body key when both exist, and a handler that judges one row while mutating
+     * another is not guarded. The handler takes it as a method argument and merges its own id onto
+     * the request before forwarding, so the writer cannot be pointed at a different product.
+     *
+     * NEITHER PATTERN SHADOWS ANYTHING, checked rather than assumed: `RouteCollection` indexes on
+     * method+domain+URI and a LATER declaration REPLACES an earlier one for the same slot, silently
+     * dropping its middleware (`CLAUDE.md` §1). The literal `personalise` segment appears in no
+     * other storefront route and the pattern ends in the literal `add`, so no value of
+     * `{storeSlug}` or `{product}` can make it match a neighbour.
+     */
+    Route::post('{storeSlug?}/personalise/{product}/add', [ProductPersonalisationController::class, 'add'])
+        ->name('personalise.add');
+    /* ================= end of the `PRD-003` personalisation block ================= */
    
     Route::any('{storeSlug?}/blogs/filter/view', [BlogController::class, 'blog_filter'])->name('blogs.filter.view');
        

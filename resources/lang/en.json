@@ -6772,5 +6772,20 @@
     "Search this store": "Search this store",
     "Show the whole catalogue instead of :term": "Show the whole catalogue instead of :term",
     "What are you looking for?": "What are you looking for?",
-    "Search products...": "Search products..."
+    "Search products...": "Search products...",
+    "Personalise this item": "Personalise this item",
+    "This shop makes this item to order. Fill in your choices below and add it to your basket.": "This shop makes this item to order. Fill in your choices below and add it to your basket.",
+    "Up to :count characters.": "Up to :count characters.",
+    "Add to basket": "Add to basket",
+    "That combination of options is not available. Please choose again.": "That combination of options is not available. Please choose again.",
+    "Please fill in the options this item needs before adding it to your basket.": "Please fill in the options this item needs before adding it to your basket.",
+    "Please fill in \":field\" before adding this item to your basket.": "Please fill in \":field\" before adding this item to your basket.",
+    "One of the options you sent is not offered on this item. Please reload the page and choose again.": "One of the options you sent is not offered on this item. Please reload the page and choose again.",
+    "One of your answers is too long. Please shorten it.": "One of your answers is too long. Please shorten it.",
+    "\":field\" takes at most :count characters. Please shorten it.": "\":field\" takes at most :count characters. Please shorten it.",
+    "Please choose one of the options offered.": "Please choose one of the options offered.",
+    "Please choose one of the options offered for \":field\".": "Please choose one of the options offered for \":field\".",
+    "One of your answers could not be read. Please check it and try again.": "One of your answers could not be read. Please check it and try again.",
+    "\":field\" could not be read. Please check it and try again.": "\":field\" could not be read. Please check it and try again.",
+    "One of the options on this item needs your attention. Please check your answers and try again.": "One of the options on this item needs your attention. Please check your answers and try again."
 }

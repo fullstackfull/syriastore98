@@ -1830,7 +1830,25 @@ class HomeController extends Controller
          */
         $ssBundleOffer = (new \App\Services\Commerce\BundleBasket())->offer($store, $product);
 
-        return view('front_end.pages.product-detail', compact('slug', 'product', 'question', 'mi_price', 'ma_price', 'flashsales', 'latestSales', 'pre_order_available', 'products', 'reviews', 'review_count', 'ssComplementaryProducts', 'ssComplementaryAvailability', 'ssBundleOffer'));
+        /*
+         * `PRD-003` — WHAT THIS PRODUCT LETS A SHOPPER CHOOSE («تخصيصات نصية وملفات وألوان»).
+         *
+         * The customisation tables shipped on 2026-12-05 with a merchant screen and no shopper
+         * surface at all: measured, `ProductCustomisations::record()` had ZERO callers in `app/`,
+         * so a merchant could declare that a mug takes an engraving and no shopper could type one.
+         * `PersonalisationOffer::forProduct()` resolves the offered fields, the variant chooser's
+         * terms and nothing else; the view renders it and decides nothing.
+         *
+         * `[]` for every product with no customisation field and for every environment whose
+         * migration has not run, so the include is inert and the page is unchanged in both cases.
+         *
+         * `$store` and NOT `getCurrentStore()`, for the reason the reviews, complements and bundle
+         * reads above give: `getCurrentStore()` reads the default `web` guard, which is null for a
+         * shopper and answers for the WRONG store for a shopper who also holds a panel login.
+         */
+        $ssPersonalisation = \App\Support\Catalogue\PersonalisationOffer::forProduct($store, $product);
+
+        return view('front_end.pages.product-detail', compact('slug', 'product', 'question', 'mi_price', 'ma_price', 'flashsales', 'latestSales', 'pre_order_available', 'products', 'reviews', 'review_count', 'ssComplementaryProducts', 'ssComplementaryAvailability', 'ssBundleOffer', 'ssPersonalisation'));
 
     }
 

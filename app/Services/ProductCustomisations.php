@@ -155,7 +155,15 @@ final class ProductCustomisations
     }
 
     /**
-     * RECORD A SHOPPER'S ANSWERS FOR ONE BASKET LINE.
+     * EVERY RULE THIS FEATURE HAS, APPLIED ONCE, FOR BOTH CALLERS.
+     *
+     * {@see judge()} and {@see record()} are the SAME judgement with and without the write. They
+     * are not two implementations of it: a second validator drifts from the first and the shopper
+     * is then told one thing while the server does another, which is the measured reason
+     * `BundleRefusalMessages` is forbidden from re-checking a bound. The door that collects a
+     * shopper's answers has to say what is wrong with each field BEFORE anything is written to a
+     * basket, and the basket writer has to refuse the same answers it would have stored — so the
+     * decision is taken here and the two callers differ only in what they do with it.
      *
      * THE FIELDS ARE LOOKED UP FROM THE PRODUCT AND THE STORE, NEVER FROM THE POSTED KEYS. A posted
      * id that is not among them is refused as {@see REASON_NOT_OFFERED} — which is the same
@@ -163,16 +171,17 @@ final class ProductCustomisations
      * the same fact and distinguishing them in the message would disclose that the row exists.
      *
      * @param  array<int|string, mixed>  $answers  posted `customisation id => value`
-     * @return array{stored: int, errors: array<int,string>}  errors keyed by field id
+     * @return array{
+     *     errors: array<int,string>,
+     *     accept: list<array{field: ProductCustomisation, value: string}>,
+     *     clear: list<int>
+     * }
      */
-    public static function record($storeId, $productId, $cartId, array $answers): array
+    private static function decide($storeId, $productId, array $answers): array
     {
         $errors = [];
-        $stored = 0;
-
-        if (! self::available() || ! self::resolvable($storeId) || ! self::resolvable($cartId)) {
-            return ['stored' => 0, 'errors' => $errors];
-        }
+        $accept = [];
+        $clear = [];
 
         $fields = self::forProduct($storeId, $productId);
         $offered = $fields->keyBy('id');
@@ -191,7 +200,9 @@ final class ProductCustomisations
             $raw = $answers[$field->id] ?? null;
 
             // A file answer is a path and is written by the upload path, not by this method — see
-            // the class header. Nothing to judge here.
+            // the class header. Nothing to judge here, INCLUDING when such a field is required:
+            // the shopper-facing form has no collector for one, so refusing an add for an
+            // unanswered file field would make the product unbuyable rather than personalisable.
             if (CustomisationFieldType::storesAFile($field->type)) {
                 continue;
             }
@@ -219,7 +230,7 @@ final class ProductCustomisations
                 }
 
                 // Optional and unanswered: clear any previous answer rather than keeping a stale one.
-                self::clear($storeId, $cartId, (int) $field->id);
+                $clear[] = (int) $field->id;
 
                 continue;
             }
@@ -242,11 +253,160 @@ final class ProductCustomisations
                 continue;
             }
 
-            self::put($storeId, $cartId, $field, ['value' => $clean, 'file_path' => null]);
+            $accept[] = ['field' => $field, 'value' => $clean];
+        }
+
+        return ['errors' => $errors, 'accept' => $accept, 'clear' => $clear];
+    }
+
+    /**
+     * WHAT IS WRONG WITH THESE ANSWERS, WITHOUT WRITING ANYTHING.
+     *
+     * The storefront door calls this BEFORE the basket writer runs, so a refused personalisation
+     * never changes a basket — and the basket writer calls it as its own gate, so a required field
+     * is required at every door and not only at the one that renders the form. Same rules, same
+     * reasons, one implementation ({@see decide()}).
+     *
+     * ANSWERS A PRODUCT WITH NO FIELDS, AND A STORE WHERE THE TABLES DO NOT EXIST, WITH `[]`. That
+     * is what makes it safe to call unconditionally from the writer: a storefront whose migration
+     * has not run behaves exactly as it did before this feature existed.
+     *
+     * @param  array<int|string, mixed>  $answers  posted `customisation id => value`
+     * @return array<int,string>  reason keyed by field id, empty when every answer is acceptable
+     */
+    public static function judge($storeId, $productId, array $answers): array
+    {
+        if (! self::available() || ! self::resolvable($storeId)) {
+            return [];
+        }
+
+        return self::decide($storeId, $productId, $answers)['errors'];
+    }
+
+    /**
+     * RECORD A SHOPPER'S ANSWERS FOR ONE BASKET LINE.
+     *
+     * @param  array<int|string, mixed>  $answers  posted `customisation id => value`
+     * @return array{stored: int, errors: array<int,string>}  errors keyed by field id
+     */
+    public static function record($storeId, $productId, $cartId, array $answers): array
+    {
+        if (! self::available() || ! self::resolvable($storeId) || ! self::resolvable($cartId)) {
+            return ['stored' => 0, 'errors' => []];
+        }
+
+        $decision = self::decide($storeId, $productId, $answers);
+        $stored = 0;
+
+        foreach ($decision['clear'] as $fieldId) {
+            self::clear($storeId, $cartId, $fieldId);
+        }
+
+        foreach ($decision['accept'] as $entry) {
+            self::put($storeId, $cartId, $entry['field'], ['value' => $entry['value'], 'file_path' => null]);
             $stored++;
         }
 
-        return ['stored' => $stored, 'errors' => $errors];
+        return ['stored' => $stored, 'errors' => $decision['errors']];
+    }
+
+
+    /**
+     * A POSTED `customisation` BAG, REDUCED TO `id => string`.
+     *
+     * ONE NORMALISER FOR EVERY DOOR, because this is where a shape nobody thought of arrives:
+     * `$request->input('customisation')` is whatever the body said, so it can be a string, a
+     * nested array, an array with array values, or absent. `judge()` and `record()` both read
+     * `is_string($raw)` and treat anything else as unanswered — which is correct but silent, so a
+     * shopper who somehow posted `customisation[7][]=x` would be told field 7 was left blank.
+     * Reducing here means a non-scalar value is DROPPED rather than mis-described, and a required
+     * field then refuses for the one reason that is true: nothing usable was sent.
+     *
+     * Keys are kept verbatim rather than cast, so a non-numeric key still reaches
+     * {@see decide()}'s `NOT_OFFERED` arm and is named in the refusal instead of vanishing.
+     *
+     * @return array<int|string, string>
+     */
+    public static function postedAnswers(mixed $input): array
+    {
+        if (! is_array($input)) {
+            return [];
+        }
+
+        $clean = [];
+
+        foreach ($input as $key => $value) {
+            if (is_string($value)) {
+                $clean[$key] = $value;
+
+                continue;
+            }
+
+            // A number posted for a text field is still an answer a shopper typed.
+            if (is_int($value) || is_float($value)) {
+                $clean[$key] = (string) $value;
+            }
+        }
+
+        return $clean;
+    }
+
+    /**
+     * DOES THIS BASKET LINE ALREADY CARRY EXACTLY THESE ANSWERS?
+     *
+     * THE QUESTION THE BASKET WRITER HAS TO ASK BEFORE IT MERGES. `carts` lines are merged on
+     * `(customer|cookie, product, variant, store)`, so without this, adding a mug engraved «Omar»
+     * to a basket that already holds one engraved «Ali» would raise that line's quantity to two
+     * and `put()`'s `updateOrCreate` on `(cart_id, customisation_id)` would REPLACE «Ali» with
+     * «Omar»: the shopper would be charged for two and receive two of the second one, having been
+     * shown no message at all. Two different personalisations are two different lines.
+     *
+     * NOT A NEW BASKET CONCEPT — THE ONE THIS CODEBASE ALREADY USES. The vendored `SizeGuideline`
+     * module puts `size_data` in the line lookup for exactly this reason, so two sizes are two
+     * lines; a personalisation is the same kind of fact and gets the same treatment, through the
+     * pivot it already lives in rather than a new column.
+     *
+     * THE COMPARISON IS AGAINST THE CLEANED ANSWERS, not the raw ones, so `#FF0000` and `#ff0000`
+     * are one personalisation rather than two — {@see decide()} is the only thing that cleans a
+     * value, which is why this routes through it instead of comparing strings.
+     *
+     * FAILS TOWARDS A NEW LINE, never towards a merge: a line holding a FILE answer can never
+     * match (no caller can produce one in `$answers`, by {@see decide()}'s file arm), so such a
+     * line is left alone rather than overwritten. Answers `true` — "merge as before" — only where
+     * the feature cannot apply at all: tables absent, identifiers unusable, or a product that
+     * offers no fields. That last case is every product in a store that has never used the
+     * feature, which is what keeps this inert for them.
+     *
+     * @param  array<int|string, mixed>  $answers
+     */
+    public static function lineCarries($storeId, $productId, $cartId, array $answers): bool
+    {
+        if (! self::available() || ! self::resolvable($storeId) || ! self::resolvable($cartId)) {
+            return true;
+        }
+
+        if (self::forProduct($storeId, $productId)->isEmpty()) {
+            return true;
+        }
+
+        $wanted = [];
+
+        foreach (self::decide($storeId, $productId, $answers)['accept'] as $entry) {
+            $wanted[(int) $entry['field']->id] = $entry['value'];
+        }
+
+        $held = [];
+
+        foreach (self::forCart($storeId, $cartId) as $row) {
+            $held[(int) $row->customisation_id] = $row->file_path !== null
+                ? 'file:' . $row->file_path
+                : (string) $row->value;
+        }
+
+        ksort($wanted);
+        ksort($held);
+
+        return $wanted === $held;
     }
 
     /**

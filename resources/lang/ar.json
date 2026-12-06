@@ -6737,5 +6737,20 @@
     "Search this store": "ابحث في هذا المتجر",
     "Show the whole catalogue instead of :term": "اعرض كل المنتجات بدلاً من :term",
     "What are you looking for?": "ما الذي تبحث عنه؟",
-    "Search products...": "ابحث عن المنتجات..."
+    "Search products...": "ابحث عن المنتجات...",
+    "Personalise this item": "خصّص هذا المنتج",
+    "This shop makes this item to order. Fill in your choices below and add it to your basket.": "يصنع هذا المتجر هذا المنتج حسب الطلب. املأ خياراتك أدناه ثم أضفه إلى سلتك.",
+    "Up to :count characters.": "بحد أقصى :count حرفًا.",
+    "Add to basket": "أضف إلى السلة",
+    "That combination of options is not available. Please choose again.": "هذه التوليفة من الخيارات غير متاحة. يرجى الاختيار مرة أخرى.",
+    "Please fill in the options this item needs before adding it to your basket.": "يرجى ملء الخيارات التي يحتاجها هذا المنتج قبل إضافته إلى سلتك.",
+    "Please fill in \":field\" before adding this item to your basket.": "يرجى ملء «:field» قبل إضافة هذا المنتج إلى سلتك.",
+    "One of the options you sent is not offered on this item. Please reload the page and choose again.": "أحد الخيارات التي أرسلتها غير متوفر لهذا المنتج. يرجى تحديث الصفحة والاختيار مرة أخرى.",
+    "One of your answers is too long. Please shorten it.": "أحد ردودك طويل جدًا. يرجى اختصاره.",
+    "\":field\" takes at most :count characters. Please shorten it.": "«:field» يقبل :count حرفًا كحد أقصى. يرجى اختصاره.",
+    "Please choose one of the options offered.": "يرجى اختيار أحد الخيارات المتاحة.",
+    "Please choose one of the options offered for \":field\".": "يرجى اختيار أحد الخيارات المتاحة لـ «:field».",
+    "One of your answers could not be read. Please check it and try again.": "لم نتمكن من قراءة أحد ردودك. يرجى التحقق منه والمحاولة مرة أخرى.",
+    "\":field\" could not be read. Please check it and try again.": "لم نتمكن من قراءة «:field». يرجى التحقق منه والمحاولة مرة أخرى.",
+    "One of the options on this item needs your attention. Please check your answers and try again.": "أحد خيارات هذا المنتج يحتاج إلى انتباهك. يرجى التحقق من ردودك والمحاولة مرة أخرى."
 }

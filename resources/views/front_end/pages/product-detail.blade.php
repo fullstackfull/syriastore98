@@ -243,7 +243,23 @@
                                  `sellable` and not on the state -- see the availability block above. This
                                  was `track_stock == 0 && stock_status == 'out_of_stock'`, which offered
                                  the button for every stock-counting product at zero and at a negative. --}}
+                            {{-- `PRD-003`: AND NO ADD-TO-CART BESIDE A PERSONALISATION FORM THAT
+                                 WOULD BYPASS IT. When this product offers customisation fields the
+                                 form below is the way to buy it, and this button — which posts
+                                 `product_id`/`variant_id`/`qty` off its own ATTRIBUTES and can
+                                 carry no field map — would be refused by the writer's `PRD-003`
+                                 gate for any required field, so offering it means offering a
+                                 control that errors. The module buttons in `card_button`
+                                 (QuickCheckout, SkipCart, PreOrder) go with it for the stronger
+                                 reason: they bypass the basket entirely, so an item bought through
+                                 one would carry no answers at all.
+
+                                 KEYED ON THE OFFER AND NOT ON `required`, deliberately. A product
+                                 whose fields are all optional still has a chosen-versus-plain
+                                 distinction, and two controls that write different things into one
+                                 basket line is how a shopper ends up with the wrong one. --}}
                             @if (! $ssAvailability['sellable'])
+                            @elseif (!empty($ssPersonalisation) && !empty($ssPersonalisation['fields']))
                             @else
                             <button class="btn-primary max-w-sm w-full addtocart-btn btn addcart-btn  addcart-btn-globaly price-wise-btn product_var_option" product_id="{{ $product->id }}" variant_id="{{ $product->default_variant_id }}" qty="1">
                                     <i class="fa-solid fa-cart-shopping"></i>
@@ -261,6 +277,28 @@
                                  the page had no favourite control of any kind before this. --}}
                             @include('front_end.partials.favourite-toggle')
                         </div>
+                        {{-- `PRD-003` — the shopper's personalisation form, placed where the
+                             shopper decides: directly under the add-to-cart region for this
+                             product and BEFORE the bundle selector, because filling it in IS
+                             buying this product, while a bundle is an alternative way of buying
+                             it. The include renders NOTHING when this product offers no
+                             customisation field and nothing when `product_customisations` has not
+                             been created, so a page without one is byte-identical to the page
+                             before this feature existed, and `ShopperPersonalisationFormTest`
+                             asserts that in both directions.
+
+                             `INV-004`: AND NOT FOR SOMETHING THE CHECKOUT WILL REFUSE. The same
+                             rule the add-to-cart button above is keyed on, and the first version
+                             of this include was OUTSIDE it — so an out-of-stock personalisable
+                             product offered a filled-in form whose submit the writer then refused
+                             on stock, which is the shopper learning by clicking that `INV-004`
+                             exists to prevent. Keyed on `sellable` and not on the state, so a
+                             future fourth availability state cannot silently re-offer it; a
+                             BACKORDER product is sellable and keeps its form, which is `INV-006`'s
+                             explicit permission and is the direction a merchant chose. --}}
+                        @if ($ssAvailability['sellable'])
+                            @include('front_end.pages.product-personalisation')
+                        @endif
                         {{-- `J62` / `PRD-005` clause (ii) -- the shopper's bundle selector, placed
                              where the shopper decides: directly under the add-to-cart for the
                              product itself, because a bundle is an alternative way of buying this
