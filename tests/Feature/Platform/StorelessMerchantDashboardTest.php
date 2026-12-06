@@ -44,6 +44,16 @@ use Tests\Feature\Security\SecurityTestCase;
  * because `$theme_name` is null for a principal with no store as well. The merchant dashboard
  * cannot be rendered without a store, so the handler must not try.
  *
+ * `GAP-264` (2026-12-06) MOVED THE DESTINATION FOR ONE OF THE TWO PRINCIPALS, AND NOT THE REFUSAL.
+ * Everything below about the dashboard being unrenderable without a store still holds and is still
+ * the reason this method must answer a redirect rather than a page. What changed is where a STORE
+ * OWNER is sent: `/stores/create`, with the session KEPT, because `StoreController::create()` and
+ * `store()` already admit exactly that principal and signing them out made the lockout total --
+ * sign in, be bounced, sign in again, forever. A STAFF member is still signed out, because they
+ * cannot provision a store and `create()` would answer them with `redirect()->back()` -- this
+ * dashboard. `StorelessMerchantCanProvisionAStoreTest` carries the recovery journey end to end;
+ * the two cases above and `test_a_storeless_staff_member_is_still_signed_out` pin the split here.
+ *
  * AND THE REDIRECT IS NOT A NEW PRODUCT RULE -- it is the one this codebase already applies to
  * this principal, two lines above the defect. `getOrderChart()` answers a non-operator with no
  * resolvable store by `auth()->logout()` and `redirect()->route('login')`, and
@@ -87,8 +97,10 @@ final class StorelessMerchantDashboardTest extends SecurityTestCase
 
         $response = $this->actingAs($merchant->fresh())->get('/dashboard');
 
-        $response->assertRedirect(route('login'));
-        $this->assertGuest();
+        $response->assertRedirect(route('stores.create'));
+        $this->assertTrue(auth()->check(),
+            'the session was ended, which is `GAP-264`\'s lockout: `/stores/create` bounces a guest '
+            . 'to sign-in, and sign-in sends them back here.');
     }
 
     /**
@@ -107,6 +119,27 @@ final class StorelessMerchantDashboardTest extends SecurityTestCase
         );
 
         $response = $this->actingAs($merchant->fresh())->get('/dashboard');
+
+        $response->assertRedirect(route('stores.create'));
+        $this->assertTrue(auth()->check());
+    }
+
+    /**
+     * THE OTHER ARM, AND IT IS WHY THE DESTINATION IS PER PRINCIPAL RATHER THAN PER SCREEN.
+     *
+     * A STAFF member cannot provision a store -- `StoreController::create()` admits `type`-`admin`
+     * only and refuses the rest with `redirect()->back()`, which from a request with no referer is
+     * this dashboard. Sending them to store creation would be a 302 ring, the hazard
+     * `FinanceNullStoreGuardTest` exists for. So staff keep `GAP-013`'s sign-out, and the person
+     * who can fix their situation is their store owner.
+     */
+    public function test_a_storeless_staff_member_is_still_signed_out(): void
+    {
+        $owner = $this->makeMerchant(['current_store' => null]);
+        $staff = $this->makeStaff($owner, ['type' => 'Manager', 'current_store' => null]);
+        Cache::forget('admin_details');
+
+        $response = $this->actingAs($staff->fresh())->get('/dashboard');
 
         $response->assertRedirect(route('login'));
         $this->assertGuest();

@@ -412,6 +412,63 @@ class HomeController extends Controller
 
     private function handleRegularUser($user)
     {
+        /*
+         * NO STORE, NO MERCHANT DASHBOARD -- DECIDED HERE, ONCE, BEFORE A SINGLE FIGURE IS READ.
+         *
+         * `GAP-013` put this check beside the `$slug = $store->slug` it was protecting, 270 lines
+         * down, and `GAP-264` is why it moved up. The merchant dashboard cannot be RENDERED for a
+         * principal with no store -- with only the dereference guarded the request dies in
+         * `dashboard.blade.php` on `route('theme.pages', $theme_name)` with a null `$theme_name` --
+         * so there was never a reason to compute the page's figures first. Two things follow.
+         *
+         * (1) IT IS ONE DECISION POINT. The old guard sat BELOW
+         * `$chartData = $this->getOrderChart(...)`, whose own storeless arm calls
+         * `auth()->logout()`, so by the time the dashboard's guard ran the session was already
+         * gone and its `auth()->check()` answered false. Two guards covering for each other on one
+         * path is the shape `CLAUDE.md` records as *not twice as safe*: the lower one could not
+         * tell a merchant from a staff member because the principal had already been signed out.
+         * Deciding before the chart call is what makes `GAP-264`'s diversion possible at all.
+         *
+         * (2) THE TEST IS ON THE STORE AND NOTHING WEAKER. `! $store`, not a falsy test on the
+         * slug or the name, which would refuse a store that exists and works -- the correction
+         * review forced on `getThemeUrl()` (`StorelessChromeRendersTest`), with the premise cases
+         * in `StorelessMerchantDashboardTest`. `config/tenancy.php` sets `null_tenant => 'open'`,
+         * so an unresolved tenant adds no predicate anywhere and a null store has to be refused
+         * where it is read.
+         *
+         * WHERE THE REFUSAL SENDS THEM IS `GAP-264`'s PRODUCT ANSWER, and it differs by principal:
+         *
+         *   A STORE OWNER (`type == 'admin'`) KEEPS THE SESSION and is sent to store creation.
+         *   `StoreController::create()`/`store()` already admit exactly this principal, so the
+         *   capability existed and the one person who needed it was being signed out before
+         *   reaching it. `type == 'admin'` is copied from those handlers deliberately rather than
+         *   re-derived: `ADM-001`/`GAP-231` is this file's own record of what two definitions of a
+         *   principal on one request path cost.
+         *
+         *   A STAFF MEMBER IS STILL SIGNED OUT. Their `type` is their role name
+         *   (`UserController::store` sets it), `create()` refuses them with `redirect()->back()`,
+         *   and from a request with no referer that is this dashboard -- the 302 ring
+         *   `FinanceNullStoreGuardTest` exists to prevent. They cannot provision a store; the
+         *   person who can is their store owner.
+         *
+         * THE SIGN-OUT IS NOT DECORATION ON THAT SECOND ARM. `/login` answers an AUTHENTICATED
+         * visitor with a redirect to `/dashboard`, so a dashboard that redirects to sign-in without
+         * ending the session is a two-page ring in a real browser. MEASURED: `GET /login` after it
+         * answers 200. The first arm must NOT end the session, for the same reason read the other
+         * way -- `/stores/create` renders for a signed-in merchant and bounces a guest.
+         */
+        if (! getStoreById(getCurrentStore())) {
+            if (auth()->check() && $user->type == 'admin') {
+                return redirect()->route('stores.create')->with('storeless_recovery', true);
+            }
+
+            if (auth()->check()) {
+                auth()->logout();
+            }
+
+            return redirect()->route('login')->with('message', __('You have been logged out.'));
+        }
+
         $todayStart = Carbon::today();
         $todayEnd = Carbon::now();
         $yesterdayStart = Carbon::yesterday();
@@ -691,53 +748,16 @@ class HomeController extends Controller
         $store = getStoreById(getCurrentStore());
 
         /*
-         * GAP-013 -- NO STORE, NO MERCHANT DASHBOARD.
+         * GAP-013 / GAP-264. THE NULL-STORE DECISION IS AT THE TOP OF THIS METHOD, NOT HERE.
          *
-         * `$slug = $store->slug;` below was the LAST unguarded dereference of
-         * `getStoreById(getCurrentStore())` in this file, and the gap's own two lines (:610 and
-         * :612, both `route('landing_page', $store->slug)` inside `getThemeUrl()`) were only its
-         * siblings. Fixing those on 2026-11-20 made the shared CHROME render; it did not make
-         * this screen render, and `GET /dashboard` stayed an `ErrorException: Attempt to read
-         * property "slug" on null` for any merchant or staff member whose store does not
-         * resolve. `StoreFinanceController` had written that down twice (:806, :1639) while
-         * routing its own refusals here.
-         *
-         * THE ANSWER IS THIS REDIRECT BECAUSE LINE 633 ALREADY CHOSE IT. `getOrderChart()`
-         * answers a non-operator with no resolvable store by `auth()->logout()` plus
-         * `redirect()->route('login')`, and this method was discarding that into `$chartData` and
-         * carrying on -- so every principal who can arrive here with a null store has already
-         * been signed out. Rendering was never an option anyway: with only the dereference
-         * guarded, the request dies in `dashboard.blade.php` instead, on
-         * `route('theme.pages', $theme_name)` with a null `$theme_name`.
-         *
-         * THE TEST IS ON THE STORE, NOT ON `$chartData` BEING A REDIRECT. Reading another
-         * function's return type would make this screen's tenant safety a side effect of a chart
-         * helper. `config/tenancy.php` sets `null_tenant => 'open'`, so an unresolved tenant adds
-         * no predicate anywhere: a null store has to be refused where it is read.
-         *
-         * `! $store` AND NOTHING WEAKER. A falsy test on the slug or the name would refuse a
-         * store that exists and works -- see the two premise cases in
-         * `StorelessMerchantDashboardTest`, and the same correction forced by review on
-         * `getThemeUrl()` (`StorelessChromeRendersTest`).
-         *
-         * THE SIGN-OUT IS REPEATED HERE RATHER THAN ASSUMED, and that is not belt-and-braces --
-         * it is what stops this redirect becoming an infinite one. `/login` answers an
-         * AUTHENTICATED visitor with a redirect to `/dashboard`, so a dashboard that redirects to
-         * sign-in without ending the session is a two-page ring in a real browser.
-         * `FinanceNullStoreGuardTest` exists for exactly that hazard ("A 302 chain is worse than
-         * the 500 it replaces") and routes its own storeless refusals here. `logout()` is
-         * idempotent, so doing it twice when `getOrderChart()` already did costs nothing;
-         * depending on it having happened would make this screen's termination a side effect of a
-         * chart helper. MEASURED: `GET /login` after this answers 200, not a redirect.
+         * `$store` cannot be null at this line: the guard in this method's first statement has
+         * already answered the request for that principal. The check used to live here, beside the
+         * dereference it protects, and `GAP-264` moved it -- a SECOND copy here would be the
+         * two-guards-covering-for-each-other shape that made the old one unable to tell a store
+         * owner from a staff member, because `getOrderChart()` above had already ended the session.
+         * One decision point, asserted by `StorelessMerchantDashboardTest` and
+         * `StorelessMerchantCanProvisionAStoreTest`.
          */
-        if (! $store) {
-            if (auth()->check()) {
-                auth()->logout();
-            }
-
-            return redirect()->route('login')->with('message', __('You have been logged out.'));
-        }
-
         $slug = $store->slug;
         $storage_limit = 0;
         $users = User::find($user->id);
@@ -998,7 +1018,23 @@ class HomeController extends Controller
          */
         $isOperator = \App\Policies\UserPolicy::isOperator($user);
 
-        if (! $isOperator && ! getStoreById($user->current_store)) {
+        /*
+         * GAP-264 -- ONE QUESTION ABOUT THE STORE, ASKED THE WAY THE REST OF THE REQUEST ASKS IT.
+         *
+         * This read `$user->current_store` RAW while every other store resolution on the path goes
+         * through `getCurrentStore()`, which falls back to `Store::where('created_by', $user->id)
+         * ->first()` when the column is empty. The two therefore DISAGREED for a merchant who owns
+         * a store but has none selected -- a merchant who has just created their first one through
+         * `StoreController::store()`, measured -- and this arm signed them out in the middle of
+         * their own dashboard. `handleRegularUser()` then carried on with a logged-out session and
+         * died on `$store->slug`, because `getCurrentStore()` answers null once there is no
+         * principal: an HTTP 500 on the screen the merchant had just earned.
+         *
+         * Same shape as `ADM-001`/`GAP-231` in `index()` above, for the same reason: two
+         * definitions of one fact on one request path, where the helper everything else uses is
+         * the one that is right.
+         */
+        if (! $isOperator && ! getStoreById(getCurrentStore())) {
             if (auth()->check()) {
                 auth()->logout();
             }

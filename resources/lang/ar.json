@@ -6778,5 +6778,8 @@
     "Context": "السياق",
     "Trace": "التتبع",
     "Only the first frames are shown. The full trace is in the log file itself.": "تُعرض الأسطر الأولى فقط. والتتبع الكامل موجود في ملف السجل نفسه.",
-    "At most :count events are shown at once, newest first.": "يُعرض :count حدث كحد أقصى في المرة الواحدة، الأحدث أولًا."
+    "At most :count events are shown at once, newest first.": "يُعرض :count حدث كحد أقصى في المرة الواحدة، الأحدث أولًا.",
+    "Your panel has no store to show": "لوحتك لا تحتوي على متجر لعرضه",
+    "The store this account was using is no longer available, so there is nothing for the dashboard to open. Create a store here and your panel will come back with it.": "المتجر الذي كان هذا الحساب يستخدمه لم يصبح متاحًا، فلا يوجد ما تفتحه لوحة التحكم. أنشئ متجرًا من هنا وستعود لوحتك معه.",
+    "Too many verification codes have been requested. Please try again later.": "لقد طُلب عدد كبير جدًا من رموز التحقق. يُرجى المحاولة لاحقًا."
 }

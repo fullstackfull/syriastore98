@@ -163,6 +163,29 @@ class StoreController extends Controller
             ]);
 
             /*
+             * GAP-264 -- A MERCHANT WHO HAD NO STORE NOW HAS THIS ONE SELECTED.
+             *
+             * `users.current_store` is the tenant discriminator, and this branch never wrote it: a
+             * merchant creating a store simply kept whatever was selected before. For a merchant
+             * who had NOTHING selected -- the storeless principal `GAP-264` is about, and any
+             * merchant creating their first store through this screen -- that left the
+             * discriminator empty after the one action meant to fix it. `getCurrentStore()` has a
+             * `created_by` fallback, so the panel does limp along without this; the row is the
+             * fact, and a fallback existing is not a reason to leave it unwritten. Measured: with
+             * the column empty, `getOrderChart()`'s raw read of it disagreed with every other
+             * store resolution on the request and signed the merchant out mid-dashboard.
+             *
+             * ONLY WHEN IT IS EMPTY, DELIBERATELY. Switching the active store out from under a
+             * merchant who already has one, as a side effect of adding a second, would be a
+             * surprise on every screen they open next -- and `changeStore()` is the door for that,
+             * with its own audit record (`R4-03`).
+             */
+            if (empty($user->current_store)) {
+                $user->current_store = $store->id;
+                $user->save();
+            }
+
+            /*
              * Create default store settings first
              */
             defaultSetting($store->id, 'admin', $user);

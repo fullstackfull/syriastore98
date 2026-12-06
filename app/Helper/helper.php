@@ -1792,7 +1792,24 @@ if (!function_exists('defaultSetting')) {
                 ]);
             }
         }
-        Utility::WhatsappMeassage($user->id);
+        /*
+         * GAP-264 -- THE STORE BEING SEEDED, NOT WHICHEVER ONE THE USER HAPPENS TO HAVE SELECTED.
+         *
+         * This passed no store id, so `WhatsappMeassage()` took its `$store_id == ''` branch and
+         * read `getStoreById($user->current_store)`. Two consequences, and the second is why this
+         * line is a one-argument change rather than a null-guard. (1) For a merchant whose
+         * `current_store` is null -- a merchant creating their FIRST store through
+         * `StoreController::store()`, and every storeless merchant recovering under `GAP-264` --
+         * `$store->id` is a read on null, so the request answered HTTP 500 **after** the store row
+         * had already been written: a half-created store and no way to finish. (2) For a merchant
+         * who DOES have a store selected, it seeded the new store's WhatsApp templates against the
+         * OLD store's id, so the store just created had none and the other one got a second set.
+         *
+         * The explicit branch below already does the right thing and is reached by giving it the id
+         * this function was called with. `defaultSetting()` is only ever called with a real store
+         * id, so there is no caller for which the old branch was correct.
+         */
+        Utility::WhatsappMeassage($user->id, $storeId);
         pageDefaultData($storeId);
         return true;
     }
