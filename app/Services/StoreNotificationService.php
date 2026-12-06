@@ -394,6 +394,111 @@ class StoreNotificationService
         }
     }
 
+    /**
+     * `SAAS-002`/`SAAS-003` — THE PLATFORM DECLINED A MERCHANT'S PLAN REQUEST, SO TELL THE MERCHANT.
+     * =============================================================================================
+     *
+     * `PlanRequestController::acceptRequest()` DELETES the request on both arms, and the refusal arm
+     * wrote nothing anywhere: the merchant's request simply vanished from their account with no
+     * notice, no reason and nothing to ask about. `AuditLog` closed the platform's half of that on
+     * 2026-12-06 -- but `audit_logs` is the platform's record and no merchant screen reads it, so
+     * the merchant still learned nothing. This is the merchant's half.
+     *
+     * THE MESSAGE IS WRITTEN IN THE MERCHANT'S OWN LANGUAGE, WHICH THE REST OF THIS CLASS DOES NOT
+     * DO, and the difference is not stylistic. Every other method here calls `__()` with no locale,
+     * which resolves against whoever is REQUESTING -- and for an order notification that is the
+     * shopper or a scheduler, close enough to nobody. Here the writer is the PLATFORM OPERATOR,
+     * typing in their own admin panel, while the reader is a merchant who may well have the panel
+     * in Arabic. Freezing the operator's locale into the merchant's bell would be a bilingual
+     * defect with a very specific victim. `__()`'s third argument takes the merchant's
+     * `users.default_language`, and `PlanRequestDecisionIsRecordedTest` asserts Arabic SCRIPT in
+     * the stored title rather than a key, because an undeclared key renders as English with no
+     * error at all.
+     *
+     * THE REASON IS THE OPERATOR'S VERBATIM TEXT and is stored in `data` as well as in the message.
+     * The audit record holds the same string, so a dispute is answered with the sentence the
+     * merchant actually read rather than a paraphrase of it. It is escaped wherever it is rendered
+     * (Blade's `{{ }}` on the web, JSON for the app) and is length-capped by the caller.
+     *
+     * NO STORE, NO NOTICE, AND IT RETURNS NULL RATHER THAN THROWING. `store_notifications.store_id`
+     * is how every reader scopes this table, so a merchant with no store yet has nowhere for the
+     * row to live -- and an operator's refusal must not 500 because of it. The audit record is
+     * written either way, so the decision is never lost.
+     *
+     * @param  string  $reason  the operator's own words; already trimmed and capped by the caller
+     */
+    public function planRequestDeclined(
+        \App\Models\User $merchant,
+        ?int $planId,
+        ?string $planName,
+        string $reason
+    ): ?StoreNotification {
+        try {
+            $storeId = $merchant->current_store;
+
+            if (empty($storeId)) {
+                $storeId = Store::where('created_by', '=', $merchant->getKey())->value('id');
+            }
+
+            if (empty($storeId)) {
+                Log::warning('A declined plan request could not be shown to the merchant: no store.', [
+                    'merchant_id' => $merchant->getKey(),
+                ]);
+
+                return null;
+            }
+
+            $locale = $this->localeFor($merchant);
+            $plan = trim((string) $planName);
+
+            $notification = StoreNotification::create([
+                'store_id' => $storeId,
+                'user_id' => $merchant->getKey(),
+                'type' => 'plan_request_declined',
+                'title' => __('Your plan request was declined', [], $locale),
+                'message' => $plan === ''
+                    ? __('The platform declined your plan request. Reason: :reason', ['reason' => $reason], $locale)
+                    : __('The platform declined your request for the :plan plan. Reason: :reason', [
+                        'plan' => $plan,
+                        'reason' => $reason,
+                    ], $locale),
+                'reference_type' => 'plan_request',
+                'reference_id' => null,
+                'data' => [
+                    'plan_id' => $planId,
+                    'plan_name' => $plan === '' ? null : $plan,
+                    'reason' => $reason,
+                ],
+                'is_read' => false,
+                'push_sent' => false,
+            ]);
+
+            $this->sendPushNotification($notification);
+
+            return $notification->fresh();
+        } catch (Throwable $exception) {
+            Log::error('Failed to save declined plan request notification.', [
+                'merchant_id' => $merchant->getKey(),
+                'message' => $exception->getMessage(),
+            ]);
+
+            return null;
+        }
+    }
+
+    /**
+     * The language to write a merchant-facing notice in, defaulting to the application's.
+     *
+     * `users.default_language` is nullable and free text, so an unusable value falls back rather
+     * than being passed to the translator -- which would answer the key for every key.
+     */
+    private function localeFor(\App\Models\User $merchant): string
+    {
+        $locale = trim((string) ($merchant->default_language ?? ''));
+
+        return $locale === '' ? (string) config('app.locale') : $locale;
+    }
+
     private function sendPushNotification(
         StoreNotification $notification
     ): void {

@@ -356,7 +356,7 @@ class ViewportAllowsZoomTest extends TestCase
     ];
 
     /**
-     * THE TWO PAYMENT-DIRECTORY VIEWS THAT ARE NEITHER A DOCUMENT NOR A LAYOUT CHILD, named with
+     * THE PAYMENT-DIRECTORY VIEWS THAT ARE NEITHER A DOCUMENT NOR A LAYOUT CHILD, named with
      * their measured reason because the alternative is a predicate nobody can state.
      *
      * Both are modal-body FRAGMENTS -- they begin at a bare `Form::open` with no `<head>`, no
@@ -368,6 +368,20 @@ class ViewportAllowsZoomTest extends TestCase
      * than fixed or silently skipped.
      */
     private const PAYMENT_FRAGMENTS_WITHOUT_A_DOCUMENT = [
+        /*
+         * ADDED 2026-12-06 BY `SAAS-002`'s REFUSAL REASON, and it is the third kind of fragment
+         * rather than a fourth exception to the rule: this is the ACTION CELL of a datatable row.
+         * `PlanRequestDataTable::dataTable()` renders it per row into `plan_request/index`, which
+         * `@extends('layouts.app')` and inherits that layout's viewport -- so a `<meta>` tag here
+         * would be a duplicate inside a `<td>`, which is not a fix. MEASURED rather than assumed:
+         * the only reference to this view in the repository is that `view('plan_request.action')`
+         * call, and `index.blade.php` is a layout child.
+         *
+         * It arrived in this census because it now renders a LABELLED FIELD: the operator types
+         * the reason the merchant will be shown, so the cell holds an `<input>` and its
+         * `visually-hidden` label where it used to hold two anchors.
+         */
+        'resources/views/plan_request/action.blade.php',
         'resources/views/plan_request/create.blade.php',
         'resources/views/plan_request/edit.blade.php',
     ];

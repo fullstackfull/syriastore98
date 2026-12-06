@@ -6856,5 +6856,11 @@
     "Open the queue": "افتح القائمة",
     "Your subscription": "اشتراكك",
     "That announcement has already been sent, so who it reaches can no longer be changed. Its wording, its urgency and its dates can still be edited; to reach a different audience, write a new one.": "أُرسل ذلك الإعلان بالفعل، لذا لم يعد من الممكن تغيير من يصل إليه. ما زال بإمكانك تعديل نصّه ودرجة إلحاحه وتواريخه؛ وللوصول إلى جمهور مختلف اكتب إعلانًا جديدًا.",
-    "This announcement has already been sent, so who it reaches can no longer be changed. Its wording, its urgency and its dates are still editable; to reach a different audience, write a new one.": "أُرسل هذا الإعلان بالفعل، لذا لم يعد من الممكن تغيير من يصل إليه. نصّه ودرجة إلحاحه وتواريخه ما زالت قابلة للتعديل؛ وللوصول إلى جمهور مختلف اكتب إعلانًا جديدًا."
+    "This announcement has already been sent, so who it reaches can no longer be changed. Its wording, its urgency and its dates are still editable; to reach a different audience, write a new one.": "أُرسل هذا الإعلان بالفعل، لذا لم يعد من الممكن تغيير من يصل إليه. نصّه ودرجة إلحاحه وتواريخه ما زالت قابلة للتعديل؛ وللوصول إلى جمهور مختلف اكتب إعلانًا جديدًا.",
+    "Your plan request was declined": "تم رفض طلب الخطة الذي أرسلته",
+    "The platform declined your plan request. Reason: :reason": "رفضت المنصة طلب الخطة الذي أرسلته. السبب: :reason",
+    "The platform declined your request for the :plan plan. Reason: :reason": "رفضت المنصة طلبك للخطة :plan. السبب: :reason",
+    "Say why you are declining this request. The merchant is shown the reason, so a refusal with nothing in it tells them only that they were refused.": "اذكر سبب رفضك لهذا الطلب. يُعرض السبب على التاجر، فالرفض الخالي من أي سبب لا يخبره إلا أنه رُفض.",
+    "Request Rejected Successfully. The merchant has been told, with your reason.": "تم رفض الطلب بنجاح. وقد أُبلغ التاجر بذلك مع السبب الذي ذكرته.",
+    "Reason, shown to the merchant": "السبب، ويُعرض على التاجر"
 }

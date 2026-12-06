@@ -296,24 +296,69 @@ class PlanRequestController extends Controller
                         return redirect()->back()->with('error', __('Plan fail to upgrade.'));
                     }
                 } else {
+                    /*
+                     * `SAAS-002`'s RESIDUAL, CLOSED 2026-12-06: A REFUSAL NOW SAYS WHY, AND THE
+                     * MERCHANT IS TOLD.
+                     * -------------------------------------------------------------------------
+                     *
+                     * This arm deletes the request and writes no order, so before 2026-12-06 an
+                     * operator could decline a merchant's plan request and NOTHING anywhere said
+                     * it had happened -- not to the platform and not to the merchant, whose
+                     * request simply vanished from their account. The audit record closed the
+                     * platform's half. This closes the other two: the operator's own words, and a
+                     * notice the merchant can actually read.
+                     *
+                     * THE REASON IS REQUIRED, AND THAT IS A PRODUCT DECISION RATHER THAN
+                     * VALIDATION FOR ITS OWN SAKE. The merchant is SHOWN this text. An optional
+                     * field would be left empty on the busiest day and the notice would then read
+                     * "your request was declined" with a blank where the reason belongs -- worse
+                     * than no notice, because the merchant now knows a reason exists and cannot
+                     * read it. So a blank refusal REFUSES: the request stays pending, nothing is
+                     * recorded, nothing is sent, and the operator is told what to do. The accept
+                     * arm is deliberately asymmetrical: an approval needs no justification,
+                     * because the merchant gets the plan.
+                     *
+                     * CAPPED AT 500 CHARACTERS and stored verbatim. `audit_logs` and the
+                     * merchant's notice hold the SAME string, so a dispute is answered with the
+                     * sentence the merchant actually read rather than a paraphrase. It is escaped
+                     * where it is rendered -- Blade's `{{ }}` on the web, JSON for the app -- and
+                     * `XSS` middleware is not relied on for it.
+                     */
+                    $reason = mb_substr(trim((string) request('reason')), 0, 500);
+
+                    if ($reason === '') {
+                        return redirect()->back()->with('error', __('Say why you are declining this request. The merchant is shown the reason, so a refusal with nothing in it tells them only that they were refused.'));
+                    }
+
                     $user['requested_plan'] = '0';
                     $user->update();
 
-                    /* THE REFUSAL ARM IS THE ONE THAT LEFT NO TRACE AT ALL — the row is deleted
-                       and no order is written, so before this call an operator could decline a
-                       merchant's plan request and nothing anywhere said it had happened. The
-                       requested plan is named from the request rather than from a `Plan` lookup,
-                       which may be gone; see the accepted arm for the full measurement, including
-                       why this call's position relative to the delete does not matter. */
+                    /* The requested plan is named from the request rather than from a `Plan`
+                       lookup, which may be gone; see the accepted arm for the full measurement,
+                       including why this call's position relative to the delete does not matter. */
                     AuditLog::record('plan_request.rejected', $plan_request, [], [
                         'plan_id' => $plan_request->plan_id,
                         'duration' => $plan_request->duration,
                         'merchant_id' => $user->id,
+                        'reason' => $reason,
                     ]);
+
+                    /* THE MERCHANT'S HALF, THROUGH THE MECHANISM THAT ALREADY EXISTS rather than a
+                       second one beside it: `StoreNotificationService` is what every other
+                       merchant-facing notice goes through, it writes the row the bell and the app
+                       both read, and its new method writes in the MERCHANT'S language rather than
+                       the operator's. A null plan row is fine -- the notice then names no plan
+                       rather than inventing one. */
+                    app(\App\Services\StoreNotificationService::class)->planRequestDeclined(
+                        $user,
+                        $plan_request->plan_id === null ? null : (int) $plan_request->plan_id,
+                        Plan::find($plan_request->plan_id)?->name,
+                        $reason
+                    );
 
                     $plan_request->delete();
 
-                    return redirect()->back()->with('success', __('Request Rejected Successfully.'));
+                    return redirect()->back()->with('success', __('Request Rejected Successfully. The merchant has been told, with your reason.'));
                 }
             } else {
                 return redirect()->back()->with('error', __('Something went wrong.'));

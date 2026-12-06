@@ -6891,5 +6891,11 @@
     "Open the queue": "Open the queue",
     "Your subscription": "Your subscription",
     "That announcement has already been sent, so who it reaches can no longer be changed. Its wording, its urgency and its dates can still be edited; to reach a different audience, write a new one.": "That announcement has already been sent, so who it reaches can no longer be changed. Its wording, its urgency and its dates can still be edited; to reach a different audience, write a new one.",
-    "This announcement has already been sent, so who it reaches can no longer be changed. Its wording, its urgency and its dates are still editable; to reach a different audience, write a new one.": "This announcement has already been sent, so who it reaches can no longer be changed. Its wording, its urgency and its dates are still editable; to reach a different audience, write a new one."
+    "This announcement has already been sent, so who it reaches can no longer be changed. Its wording, its urgency and its dates are still editable; to reach a different audience, write a new one.": "This announcement has already been sent, so who it reaches can no longer be changed. Its wording, its urgency and its dates are still editable; to reach a different audience, write a new one.",
+    "Your plan request was declined": "Your plan request was declined",
+    "The platform declined your plan request. Reason: :reason": "The platform declined your plan request. Reason: :reason",
+    "The platform declined your request for the :plan plan. Reason: :reason": "The platform declined your request for the :plan plan. Reason: :reason",
+    "Say why you are declining this request. The merchant is shown the reason, so a refusal with nothing in it tells them only that they were refused.": "Say why you are declining this request. The merchant is shown the reason, so a refusal with nothing in it tells them only that they were refused.",
+    "Request Rejected Successfully. The merchant has been told, with your reason.": "Request Rejected Successfully. The merchant has been told, with your reason.",
+    "Reason, shown to the merchant": "Reason, shown to the merchant"
 }
