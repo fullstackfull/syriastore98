@@ -35,7 +35,7 @@ use Tests\TestCase;
  * Every figure in it has moved; the measured ones are in the sentence below, and the integer
  * assertions in `test_the_totals_this_file_states_are_the_measured_ones` are the oracle for each.
  *
- * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,412 Blade
+ * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,413 Blade
  * files of which 503 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
@@ -1206,6 +1206,12 @@ final class UnescapedOutputCensusTest extends TestCase
            and the inventory below needs no entry. The composer's two forms are written as plain
            `<form method="POST">` rather than `Form::open()`, which is why the `Form::`/`Html::`
            figure is unchanged where the complementary-products screen beside it moved it. */
+        /* 1,412 -> 1,413 ON 2026-12-06 [`INV-006` the backorder policy]: ONE new view,
+           `resources/views/backorder_policy/index.blade.php`, the store's default choice and the
+           promised date per product. IT HOLDS ZERO RAW PRINTS -- checked rather than assumed -- so
+           `sites`, `unsafe`, `safe by shape` and the `Form::`/`Html::` figure did NOT move and the
+           inventory below needs no entry. Its forms are plain `<form method="POST">` rather than
+           `Form::open()`, and every label, badge and date it prints goes through `{{ }}`. */
         /* 1,411 -> 1,412 ON 2026-12-06 [`PRD-002` merchant product templates]: ONE new view,
            `resources/views/product_template/index.blade.php`, the merchant's template list and
            editor. IT HOLDS ZERO RAW PRINTS -- checked rather than assumed, and `scannableFiles`
@@ -1214,7 +1220,7 @@ final class UnescapedOutputCensusTest extends TestCase
            needs no entry. Its forms are plain `<form method="POST">` rather than `Form::open()`,
            which is why the `Form::`/`Html::` figure is unchanged, and the two selects it renders
            print every option through `{{ }}`. */
-        $this->assertSame(1412, count(Census::bladeFiles($this->root())),
+        $this->assertSame(1413, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         $this->assertSame(503, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');

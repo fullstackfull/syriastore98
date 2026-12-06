@@ -123,6 +123,15 @@ class InventoryController extends Controller
                answered for every store whether or not the warehouse dimension is installed — it is
                a different question from *where* the units are. */
             'warehousesInstalled' => \App\Services\WarehouseInventory::available(),
+            /*
+             * `INV-006`. The dates this store has promised, as `productId => 'Y-m-d'`, for the hint
+             * in each product's name cell. A READ, consistent with this class's stated posture:
+             * nothing here writes the document, and the date decides no figure and no permission —
+             * `BackorderPolicy::permitsOversell()` is still the whole sale decision and does not
+             * read it. `promises()` drops a date that has already passed, so a stale promise is
+             * never printed and no sweep exists to forget.
+             */
+            'promises' => \App\Services\Commerce\BackorderPromises::promises($resolved),
         ]);
     }
 

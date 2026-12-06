@@ -132,6 +132,43 @@ final class BackorderPolicy
             ?? self::NOT_ALLOW;
     }
 
+    /**
+     * WHAT TO STORE ON A CREATE WHEN THE STORE HAS A DEFAULT OF ITS OWN.
+     *
+     * `INV-006`'s «الاختياري» — *optional* — is the half {@see forCreate()} cannot express. That
+     * method's fallback is the strict word, which is right as a FLOOR and is the whole of
+     * `INV-004`; but it left the merchant no way to say *"my shop accepts backorders"* except to
+     * repeat it on every product, and it left the clients that post no choice at all — the shipped
+     * Flutter admin app writes this column NOWHERE — with a decision the merchant never made in
+     * either direction.
+     *
+     * THREE READINGS IN ORDER, AND THE ORDER IS THE WHOLE METHOD:
+     *
+     *   1. a recognised POSTED word wins. A merchant choosing on the form or in the app is the most
+     *      specific statement there is, and a store default must never overrule it.
+     *   2. otherwise the STORE's recognised default, which is an explicit act recorded by
+     *      `BackorderPromises::rememberDefault()` on a screen that says what it does.
+     *   3. otherwise {@see NOT_ALLOW}. Not a preference: *«منع البيع فوق المتاح افتراضياً»*.
+     *
+     * {@see forCreate()} IS LEFT BYTE-IDENTICAL AND IS STILL THE METHOD WITH NO STORE. It is what
+     * `BackorderChoiceIsExplicitTest` pins, it is the right answer for any caller that has no store
+     * to ask about, and a store-aware fallback bolted into it would have changed the meaning of a
+     * method eight call sites and a suite already depend on. Two methods, two questions.
+     *
+     * NO I/O HERE. The caller resolves its own store's default and hands the word over, for the
+     * reason this whole class exists: the question is asked where the value is READ, and a value
+     * class that queried a table could not be driven under a bare `TestCase`.
+     *
+     * @param  mixed  $posted        the raw request value, un-normalised
+     * @param  mixed  $storeDefault  the store's own default, from `BackorderPromises::defaultChoiceFor()`
+     */
+    public static function forCreateInStore(mixed $posted, mixed $storeDefault): string
+    {
+        return self::recognised($posted)
+            ?? self::recognised($storeDefault)
+            ?? self::NOT_ALLOW;
+    }
+
     /** The literal for a product that does not track stock. */
     public static function untracked(): string
     {

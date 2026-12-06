@@ -515,6 +515,13 @@ final class ContextualHelp
 
             'warehouses' => 'inventory',
             'inventory' => 'inventory',
+            /* `backorder-policy` (`INV-006`) joins the stock group, and the guide was read
+               before this line was written: `products/stock-and-availability` is already one
+               of this surface's articles and it is where a merchant asks what happens when
+               a product runs out. It gained a section on the backorder default and the
+               promised date in BOTH languages with this line, rather than this map being
+               padded with a surface that does not answer the screen. */
+            'backorder-policy' => 'inventory',
 
             'setting' => 'settings',
             'app-setting' => 'settings',

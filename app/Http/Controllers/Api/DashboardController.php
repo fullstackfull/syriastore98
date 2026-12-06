@@ -4854,7 +4854,21 @@ public function AddProduct(Request $request)
              * agrees with the screen; an explicit `allow` or `notify_customer` from the app is
              * still honoured verbatim.
              */
-            $Product->stock_order_status = \App\Support\Commerce\BackorderPolicy::forCreate($request->stock_order_status);
+            /*
+             * INV-006. THE STORE DEFAULT IS RESOLVED FROM `getCurrentStore()` AND NOT FROM
+             * `$request->store_id`, EVEN THOUGH THE LINE BELOW STAMPS THE ROW FROM THE REQUEST.
+             *
+             * That stamping is shipped Flutter contract and is left exactly as it is. But reading
+             * the DEFAULT from a caller-supplied store id would be a predicate built from request
+             * input -- this repository's most productive defect class -- and it would hand a
+             * caller another store's stated policy. The authenticated principal's own store is
+             * the honest answer, and where the merchant has set nothing it is still the strict
+             * word this method already wrote.
+             */
+            $Product->stock_order_status = \App\Support\Commerce\BackorderPolicy::forCreateInStore(
+                $request->stock_order_status,
+                \App\Services\Commerce\BackorderPromises::defaultChoiceFor(getCurrentStore())
+            );
         } else {
             $Product->track_stock = 0;
             $Product->stock_status = $request->stock_status ?? 'in_stock';

@@ -112,6 +112,7 @@ use App\Http\Controllers\ProductCustomisationController;
 use App\Http\Controllers\ProductBundleDefinitionController;
 use App\Http\Controllers\ProductComplementController;
 use App\Http\Controllers\ProductTemplateController;
+use App\Http\Controllers\BackorderPolicyController;
 use App\Http\Controllers\AuthorizeNetPaymnetController;
 use App\Http\Controllers\TapPaymnetController;
 use App\Http\Controllers\PhonePePaymentController;
@@ -2304,6 +2305,35 @@ Route::get(
      * *how many there really are* and is answered for every store.
      */
     Route::get('inventory', [InventoryController::class, 'index'])->name('inventory.index');
+
+    /*
+     * `INV-006` — THE BACKORDER POLICY: the store's default for new products, and the date a
+     * permitted backorder is promised for.
+     *
+     * A SIBLING OF `inventory` AND NOT A SECTION OF IT, deliberately: that screen is a pure READ
+     * door whose own docblock says it writes nothing to any column, and hanging a write on it would
+     * contradict the posture it is asserted on. This one writes a `settings` document and never
+     * `products.stock_order_status`.
+     *
+     * THE TWO WRITES ARE POST, never GET -- see the note on `product-brand-status`: four handlers on
+     * the product pages were once GETs that wrote a column from query input, so an `<img src>` on
+     * any page a signed-in merchant visited flipped a row with no token and no click.
+     *
+     * `backorder-policy` IS ITS OWN FIRST SEGMENT, which `ContextualHelp::surfaceForRoute()`
+     * compares whole -- so `inventory`'s mapping does not claim it and it has its own declared
+     * entry. The product id in the path is checked against the caller's store IN THE HANDLER:
+     * `Product` registers `StoreScope` and is NOT in `scoped_models`, so the scope adds no
+     * predicate and route-model binding would hand over any tenant's product.
+     *
+     * `POST backorder-policy` and `POST backorder-policy/{product}` are different URIs, so neither
+     * can take the other's slot -- `RouteCollection` keys on method+domain+uri.
+     */
+    Route::get('backorder-policy', [BackorderPolicyController::class, 'index'])
+        ->name('backorder-policy.index');
+    Route::post('backorder-policy', [BackorderPolicyController::class, 'storeDefault'])
+        ->name('backorder-policy.default');
+    Route::post('backorder-policy/{product}', [BackorderPolicyController::class, 'promise'])
+        ->name('backorder-policy.promise');
 
     /*
      * MKT-007 — THE RECOVERY QUEUE and the ages that fill it.

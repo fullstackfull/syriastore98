@@ -908,7 +908,13 @@ $Product->cost_price = $request->cost_price;
                             $Product->track_stock = $request->track_stock ?? 0;
                             /* INV-006 (GAP-182): an absent or unrecognised value is not a
                                permission to oversell. See App\Support\Commerce\BackorderPolicy. */
-                            $Product->stock_order_status = \App\Support\Commerce\BackorderPolicy::forCreate($request->stock_order_status);
+                            /* INV-006. The STORE's own default stands in for an absent choice; a
+                               posted word still wins. `forCreate()` is unchanged and is still the
+                               method with no store -- see `BackorderPolicy::forCreateInStore()`. */
+                            $Product->stock_order_status = \App\Support\Commerce\BackorderPolicy::forCreateInStore(
+                                $request->stock_order_status,
+                                \App\Services\Commerce\BackorderPromises::defaultChoiceFor(getCurrentStore())
+                            );
                             $Product->low_stock_threshold = !empty($request->low_stock_threshold) ? $request->low_stock_threshold :  '';
                         } else {
                             $Product->track_stock = !empty($request->track_stock) ? $request->track_stock : 0;
@@ -1214,7 +1220,11 @@ $Product->cost_price = $request->cost_price;
                         if (isset($request->track_stock) && $request->track_stock == 1) {
                             $product->track_stock = $request->track_stock;
                             /* INV-006 (GAP-182), as in the variant limb above. */
-                            $product->stock_order_status = \App\Support\Commerce\BackorderPolicy::forCreate($request->stock_order_status);
+                            /* INV-006 -- see the parent limb above. */
+                            $product->stock_order_status = \App\Support\Commerce\BackorderPolicy::forCreateInStore(
+                                $request->stock_order_status,
+                                \App\Services\Commerce\BackorderPromises::defaultChoiceFor(getCurrentStore())
+                            );
                             $product->low_stock_threshold = !empty($request->low_stock_threshold) ? $request->low_stock_threshold : 0;
                         } else {
                             $product->track_stock = isset($request->track_stock) ? $request->track_stock : 0;
@@ -1451,7 +1461,16 @@ $Product->cost_price = $request->cost_price;
                                             if (in_array('manage_stock', $variation_option)) {
                                                 /* INV-006 (GAP-182). This defaulted to the INTEGER 0, which
                                                    `ProductStockService::mustNotOversell()` reads as "allow". */
-                                                $product_stock->stock_order_status = \App\Support\Commerce\BackorderPolicy::forCreate($request['stock_order_status_' . str_replace('.', '_', $str)] ?? null);
+                                                /* INV-006. The variant limb takes its key from an
+                                                   UNBOUNDED family (`stock_order_status_<combination>`,
+                                                   the suffix being arbitrary merchant text), which is
+                                                   why no validator can enumerate it and why the
+                                                   question is asked here. The store default applies to
+                                                   a variant exactly as to a parent. */
+                                                $product_stock->stock_order_status = \App\Support\Commerce\BackorderPolicy::forCreateInStore(
+                                                    $request['stock_order_status_' . str_replace('.', '_', $str)] ?? null,
+                                                    \App\Services\Commerce\BackorderPromises::defaultChoiceFor(getCurrentStore())
+                                                );
 
                                                 $product_stock->stock = !empty($request['product_stock_' . str_replace('.', '_', $str)]) ? $request['product_stock_' . str_replace('.', '_', $str)] : 0;
                                                 $product_stock->low_stock_threshold = !empty($request['low_stock_threshold_' . str_replace('.', '_', $str)]) ? $request['low_stock_threshold_' . str_replace('.', '_', $str)] : 0;

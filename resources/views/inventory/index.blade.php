@@ -57,6 +57,18 @@
                 <a class="ss-link" href="{{ route('warehouses.stock') }}">{{ __('Where your stock is') }}</a>
             </p>
         @endif
+
+        {{-- INV-006. THE WAY IN TO THE BACKORDER POLICY, from the screen that answers the question
+             a merchant is holding when they want it: this one says a product is out, and the policy
+             screen says whether it may still be sold and when it comes back. The link is the whole
+             reason that screen is not a service layer -- `J62`'s bundle engine shipped with no
+             route and `BusinessTypeRegistry` with no caller, and no census here can ask about a
+             screen nothing links to. `Manage Products` is what that screen itself requires, so the
+             link is gated on nothing narrower; this screen already asks for the same name. --}}
+        <p class="ss-stat__hint">
+            {{ __('What happens when a product runs out is a choice you make once for the shop, and a date you can promise per product.') }}
+            <a class="ss-link" href="{{ route('backorder-policy.index') }}">{{ __('Backorder policy') }}</a>
+        </p>
     </div>
 </div>
 
@@ -85,6 +97,23 @@
                                 <tr>
                                     <th scope="row">
                                         {{ $product->name }}
+
+                                        {{-- INV-006. THE PROMISED DATE SITS IN THE NAME CELL AND NOT
+                                             IN A COLUMN OF ITS OWN, for a measured reason: the three
+                                             arms below carry `colspan="4"`, so a fifth column would
+                                             have to be counted in three places and a later arm would
+                                             be the one that forgot. It is a fact about the product
+                                             rather than a quantity anyway, and the quantities are
+                                             what the columns are for.
+
+                                             It is printed only where a promise exists -- which
+                                             `BackorderPromises::promises()` answers only for a date
+                                             that has not passed, so a stale promise simply stops
+                                             appearing with no sweep and no migration. --}}
+                                        @if (isset($promises[$product->id]))
+                                            <span class="ss-stat__hint"
+                                                  data-ss-backorder-promise="{{ $product->id }}">{{ __('Backorders allowed; available from :date', ['date' => $promises[$product->id]]) }}</span>
+                                        @endif
 
                                         @if ($product->variant_product)
                                             <span class="ss-stat__hint">
