@@ -6800,5 +6800,7 @@
     "Orders cancelled after they were placed are still counted here.": "Orders cancelled after they were placed are still counted here.",
     "No average yet: this customer has no order whose value is counted in the currency this figure uses.": "No average yet: this customer has no order whose value is counted in the currency this figure uses.",
     "Average Order Value": "Average Order Value",
-    "An order placed in another currency is still counted in Orders, but its value is not added to the money columns.": "An order placed in another currency is still counted in Orders, but its value is not added to the money columns."
+    "An order placed in another currency is still counted in Orders, but its value is not added to the money columns.": "An order placed in another currency is still counted in Orders, but its value is not added to the money columns.",
+    "Your store currency is not set, so these amounts are counted in :code because that is what your orders recorded, not because it was chosen. Nothing is converted. You can set your store currency in Settings.": "Your store currency is not set, so these amounts are counted in :code because that is what your orders recorded, not because it was chosen. Nothing is converted. You can set your store currency in Settings.",
+    "Set your store currency": "Set your store currency"
 }

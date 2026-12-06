@@ -480,7 +480,19 @@ class CustomerAverageOrderValueTest extends SecurityTestCase
         }
     }
 
-    public function test_a_store_that_configured_no_currency_is_told_nothing_about_its_currency(): void
+    /**
+     * RENAMED AND STRENGTHENED BY `D-L-CUR-1` (2026-12-06), AND THE OLD NAME IS THE REASON.
+     *
+     * It was `test_a_store_that_configured_no_currency_is_told_nothing_about_its_currency`, and
+     * *"is told nothing"* became FALSE the day the unset-currency sentence arrived -- while the
+     * assertion below stayed true, because that assertion is about the RESERVED PHRASE and not
+     * about silence. A test name asserting the opposite of the product, with a green body, is
+     * worse than a red test.
+     *
+     * The positive control is the half it never had: without it the NOT-contains assertion is
+     * satisfied by a screen that says nothing at all, which was the defect `D-L-CUR-1` repaired.
+     */
+    public function test_a_store_that_configured_no_currency_is_not_told_it_chose_one(): void
     {
         \Illuminate\Support\Facades\DB::table('settings')
             ->where('store_id', $this->store->id)
@@ -499,6 +511,17 @@ class CustomerAverageOrderValueTest extends SecurityTestCase
             'a store that has configured no currency is told its money is counted in USD -- the '
             . "writers' fallback stated as the merchant's own decision. This is the control for "
             . 'the case above: without it that assertion would pass on an unconditional sentence');
+
+        /* AND IT IS NOT SILENCE EITHER (`D-L-CUR-1`). The money columns ARE denominated, so the
+           merchant is told in which code and told that the code was recorded rather than chosen.
+           `UnsetStoreCurrencyDisclosureTest` owns the sentence; this is the control that keeps the
+           assertion above from being satisfied by a screen that says nothing. */
+        $this->assertStringContainsString(
+            \App\Support\Reports\ReportFigureNote::storeCurrencyNotSet('USD'),
+            $html,
+            'the money columns are denominated and the screen says nothing about it, which is the '
+            . 'silence D-L-CUR-1 replaced'
+        );
     }
 
     // =============================================================================================

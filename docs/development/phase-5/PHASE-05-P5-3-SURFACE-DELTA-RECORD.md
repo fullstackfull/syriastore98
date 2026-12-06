@@ -292,3 +292,32 @@ Both strings this slice puts on screen are existing translation entries plus two
 the cell they land in is `.ss-dt-num`, which `CustomerDataTable` already uses for the two ledger
 columns — so the row this change touches is a row whose rendering was captured when those columns
 were added, not a new one.
+
+### 6.3 `D-L-CUR-1` — the denomination sentence an unconfigured store was never shown
+
+**Surfaces touched:** the customer list footer, the three report screens (category, brand, product)
+and the three report exports they feed. Full record and reasoning: `PHASE-05-METRIC-DEFINITIONS.md`
+§15.5.
+
+**NOTHING IN THIS SLICE IS EXECUTABLE IN THE SENSE §1 MEANS, AND THAT IS THE POINT.** The surfaces
+above already resolved the merchant's configured currency; every figure's value is unchanged, and
+`UnsetStoreCurrencyDisclosureTest::test_no_figure_moves_when_the_disclosure_arrives` asserts the
+worked example rather than asserting the absence of a change in prose. What changed is what the
+surfaces SAY when the setting is empty: one sentence where there had been silence.
+
+**THE ONE DELTA THAT IS NOT MINE TO DECIDE, STATED SO IT IS NOT MISSED AT MERGE.** The three report
+exports had been dropping the denomination sentence for a **configured** store as well — the screens
+showed it, `figureNote` did not carry it, and
+`ReportExportsCarryTheScreensCaveatTest::test_every_sentence_the_screen_renders_is_in_the_file`
+could not see it because its fixture store configures no currency. `ReportFigureNote::withDenomination()`
+closes both branches at once, so a merchant who has set `SYP` and downloads a category report now
+finds `Amounts are counted in SYP.` in the disclosure column where the file used to say nothing
+about denomination. **That is a visible change to an existing file's contents for stores that were
+already configured** — additive, no figure moved, no column added or removed, and the sentence is
+the one their own screen was already showing. Flagging it because "the export says more than it did"
+is the kind of delta a merchant notices in a spreadsheet they diff.
+
+**Appearance and contrast captures of these surfaces are not this lane's** (coordinator, 2026-12-05).
+The customer-list sentence lands in the existing `ss-help` block added by `D-L-AOV-3`, and the three
+report screens render it inside `p.ss-stat__hint`, an element whose rendering those screens already
+had — so no new component or layer is introduced by this slice.

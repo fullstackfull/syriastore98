@@ -216,17 +216,40 @@ final class CustomerOrderValue
      * The per-customer disclosures (`note()`, `averageNote()`) name AMOUNTS, which a table footer
      * cannot: every row has its own. What is shared by the whole table is the RULE, so that is what
      * this returns -- `ReportCurrencyNarrowing::note()` with nothing accumulated, which by its own
-     * construction leaves exactly the "Amounts are counted in :code." sentence and drops the two
-     * sentences that would be claims about trade this method knows nothing about.
+     * construction leaves the denomination sentence alone and drops the two sentences that would be
+     * claims about trade this method knows nothing about. The sentence itself is not quoted in this
+     * docblock, deliberately: `ReportFigureNoteIsTheOnlySourceTest` reads raw file bytes, comments
+     * included, so prose about a single-homed sentence is a second home as far as that census is
+     * concerned -- the census-reads-comments trap, in the file explaining the census.
      *
-     * '' FOR A STORE THAT HAS CONFIGURED NO CURRENCY, and that is `F4`'s rule rather than an
-     * oversight: a store with no configured code is denominated in the writers' fallback, which
-     * nobody chose, and telling a merchant their money is "counted in USD" when they never said so
-     * would be stating a decision as a fact.
+     * WHICH SENTENCE DEPENDS ON THE STORE, AND SINCE `D-L-CUR-1` NEITHER CASE IS SILENCE. A store
+     * that configured a code is told its amounts are counted in it. A store that configured none is
+     * told that its currency is NOT set and that the code shown came from what its orders recorded
+     * -- which is `F4`'s rule kept rather than relaxed: the forbidden thing was ever stating an
+     * inferred code as the merchant's choice, and that sentence states the opposite. '' is now
+     * reached only when no store resolves at all, where there is no store to make a claim about.
      */
     public static function storeDenominationNote(int $storeId): string
     {
         return ReportCurrencyNarrowing::forStore($storeId)->note();
+    }
+
+    /**
+     * `D-L-CUR-1`. WHETHER THIS STORE HAS CHOSEN THE CURRENCY ITS MONEY COLUMNS ARE IN.
+     *
+     * The customer list asks so that it can offer a LINK to the setting, which
+     * {@see storeDenominationNote()} deliberately cannot carry: that sentence reaches CSV export
+     * cells, and an `<a href>` inside one puts markup in a spreadsheet. So the sentence names the
+     * screen in words and the screen -- which is not an export -- carries the anchor.
+     *
+     * A NON-POSITIVE STORE ID ANSWERS `true`, WHICH READS BACKWARDS AND IS RIGHT. The caller uses
+     * this only to decide whether to OFFER THE FIX, and there is no store to fix: answering
+     * `false` would put "set your store currency" in front of a principal who has no store. The
+     * note is `''` in that case too, so the whole block is skipped and the two agree.
+     */
+    public static function storeCurrencyIsSet(int $storeId): bool
+    {
+        return $storeId <= 0 || ReportCurrencyNarrowing::forStore($storeId)->isConfigured();
     }
 
     /** The code `spend()` and `averageOrderValue()` are in. */

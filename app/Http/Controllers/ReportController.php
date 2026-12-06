@@ -2738,7 +2738,7 @@ class ReportController extends Controller
          * because their screens have no units tile, and a file must not state a sentence its
          * screen does not show either.
          */
-        $return['figureNote'] = ReportFigureNote::productRowHint();
+        $return['figureNote'] = ReportFigureNote::withDenomination(ReportFigureNote::productRowHint(), $requests_data);
 
         /*
          * P5-R7-A. THE CURRENCY DISCLOSURE TOO, and it is a different caveat from the note above.
@@ -3304,7 +3304,7 @@ class ReportController extends Controller
          * an Arabic session exports Arabic. Read its docblock for why FLOAT_PRECISION is the only
          * caveat here and why no payment-status wording was invented.
          */
-        $return['figureNote'] = ReportFigureNote::orderValueHint();
+        $return['figureNote'] = ReportFigureNote::withDenomination(ReportFigureNote::orderValueHint(), $requests_data);
 
         /* ANA-TOP part 4: and the per-row currency disclosure the screen showed, from the same
            session payload. The review of this slice caught the first version of this comment
@@ -3935,7 +3935,7 @@ class ReportController extends Controller
          * an Arabic session exports Arabic. Read its docblock for why FLOAT_PRECISION is the only
          * caveat here and why no payment-status wording was invented.
          */
-        $return['figureNote'] = ReportFigureNote::orderValueHint();
+        $return['figureNote'] = ReportFigureNote::withDenomination(ReportFigureNote::orderValueHint(), $requests_data);
 
         /* ANA-TOP part 4: and the per-row currency disclosure the screen showed, from the same
            session payload. The review of this slice caught the first version of this comment

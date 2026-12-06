@@ -186,12 +186,19 @@
              one-line form must not appear in it at all. --}}
         @php
             $ssMoneyBasis = \App\Support\Customers\CustomerOrderValue::storeDenominationNote((int) getCurrentStore());
+            /* `D-L-CUR-1`. Offer the FIX, not just the finding -- but only when there is one to
+               offer. `storeCurrencyIsSet()` answers true for a storeless principal on purpose, so
+               nobody is sent to set the currency of a store they do not have. */
+            $ssCurrencySet = \App\Support\Customers\CustomerOrderValue::storeCurrencyIsSet((int) getCurrentStore());
         @endphp
         @if ($ssMoneyBasis !== '')
             <div class="col-md-12">
                 <div class="ss-help">
                     {{ $ssMoneyBasis }}
                     {{ __('An order placed in another currency is still counted in Orders, but its value is not added to the money columns.') }}
+                    @unless ($ssCurrencySet)
+                        <a href="{{ route('setting.index') }}" class="ss-help__action">{{ __('Set your store currency') }}</a>
+                    @endunless
                 </div>
             </div>
         @endif

@@ -528,6 +528,20 @@ class ProductReportCurrencyTest extends SecurityTestCase
 
         $this->assertStringNotContainsString('Amounts are counted in', $html,
             'a store that has configured no currency was told its amounts are counted in one');
+
+        /*
+         * THE POSITIVE CONTROL THIS CASE NEVER HAD (`D-L-CUR-1`, 2026-12-06). The assertion above
+         * was satisfied for two opposite reasons -- the screen naming no currency at all, which is
+         * what it actually did, and the screen naming one honestly, which is what it does now. A
+         * NOT-contains assertion with no positive control cannot tell those apart, and the silence
+         * was the defect. This case's own NAME is unchanged and still accurate: the point was never
+         * that nothing is said, only that a default is not presented as a choice.
+         */
+        $this->assertStringContainsString(
+            \App\Support\Reports\ReportFigureNote::storeCurrencyNotSet('USD'),
+            $html,
+            'the report denominated an unconfigured store and told it nothing'
+        );
     }
 
     public function test_an_array_valued_date_does_not_take_the_route_down(): void

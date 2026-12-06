@@ -1076,6 +1076,104 @@ the slice read green, not by the slice:
 Each of the three is mutated in the roster above, so a census edit nobody checked cannot pass for a
 census edit that holds.
 
+### 15.5 `D-L-CUR-1` — a store whose reporting currency is not set is told so
+
+**THE DECISION.** A store that has configured no reporting currency now reads one sentence saying
+so, naming the code its figures are counted in, denying that the code was chosen, stating that
+nothing is converted, and saying where the setting lives. `ReportFigureNote::storeCurrencyNotSet()`
+is that sentence and the only copy of it; `ReportFigureNote::denominationSentence()` decides which
+of the three answers a store is owed. Both are already translated.
+
+**NO SETTING, FORM, ROUTE OR `SettingController` LINE WAS ADDED, AND MEASURING THAT FIRST IS THE
+WHOLE OF THIS SLICE'S DESIGN.** The brief allowed a merchant-facing reporting-currency setting. It
+would have been a duplicate: `OrderCurrencyStamp::configuredCodeFor()` already reads the merchant's
+own `defult_currancy` / `currency` rows, `ReportCurrencyNarrowing::forStore()` and
+`DimensionPeriodRevenue::primaryCurrencyFor()` already consult it, and
+`setting/currency_setting.blade.php` is a working merchant form that writes it. A second setting
+beside a working one is the parallel-engine mistake in miniature. **The defect was in what the
+readers SAY when they find nothing**, not in where they look — so this is a disclosure slice, and
+`UnsetStoreCurrencyDisclosureTest::test_the_premise_both_disclosure_classes_already_read_the_merchants_own_setting`
+asserts the premise rather than leaving the reader to take it on trust.
+
+**WHY SILENCE WAS THE DEFECT.** Both classes correctly withhold *the sentence about a code the
+merchant chose* for an unconfigured store — `ProductReportCurrencyTest` has pinned that since
+`P5-R7-A` and it is untouched. But they emitted **nothing in its place**, while the figures were
+denominated all the same: in `OrderCurrencyStamp::DEFAULT_CODE` for the narrowing class, and in the
+**busiest recorded code** for the dimension class, so a store trading mostly in EUR saw totals
+labelled EUR with nothing saying the label came from its own data instead of from a choice. Silence
+renders identically to "there is nothing to disclose", and those mean opposite things — the same
+confusion §15.4's absent average resolved, one layer down on the currency. `D-L-AOV-3` made it
+*more* visible by giving the customer list a denomination note for configured stores only.
+
+**NO FIGURE'S VALUE MOVED, AND THAT IS ASSERTED, NOT ASSUMED.** The coordinator's condition was
+that reading the real setting must not re-denominate anything a merchant has been seeing. It does
+not: the setting was already being read, so the resolved code is unchanged and only the sentence
+beside it is new. `test_no_figure_moves_when_the_disclosure_arrives` hand-computes the worked
+example — two orders of 40.00 and 60.00, total 100.00, average 50.00, code `USD` — and asserts the
+disclosure really is present for that same store, so it cannot pass by nothing having changed.
+
+**THREE ANSWERS, ONE DECISION POINT.** The configured/unconfigured branch stood in **three** places
+— `ReportCurrencyNarrowing::note()` and both of `DimensionPeriodRevenue`'s caveat builders — and the
+configured sentence's key was written out in **two** of them, each carrying a comment naming the
+other as the reason they matched. Two copies that agree by hand are the duplicated-figure hazard
+applied to prose: nothing failed if one changed. All three now call `denominationSentence()`, and the
+private `denominationNote` method that held the second copy is deleted from
+`DimensionPeriodRevenue` — named in prose rather than as a citation because it no longer exists on
+that class, which `CitedMethodsExistTest` is what says. 
+`ReportFigureNoteIsTheOnlySourceTest` — which had been **blind to that key** — now holds both
+sentences to one home. The third answer is the one a ternary at each call site kept losing: a
+principal for whom no store resolved is told **nothing**, because "your store currency is not set"
+is a claim about a store.
+
+**THE EXPORTS, AND AN EXISTING RATCHET FOUND THIS HALF RATHER THAN I.**
+`ReportExportsCarryTheScreensCaveatTest::test_every_sentence_the_screen_renders_is_in_the_file` went
+red on the first version of the slice: the three report screens had gained a sentence their exports'
+shared `figureNote` did not carry, which Phase 05's own rule calls a defect. The repair is
+`ReportFigureNote::withDenomination()`, applied at the three export sites **at zero line delta**,
+because line-keyed citations into `ReportController` reach past 3300 and two of them are in
+`RawQueryTenancyInventoryTest`. It rebuilds the sentence from the screen's **own** two session
+values (`figureCurrency`, `figureCurrencyIsConfigured`) rather than re-deriving it — re-deriving
+would be the worse bug, since the two classes infer differently and an export could legitimately
+name a *different* code than the screen the merchant is looking at. Two codes for one set of figures
+is worse than silence. An absent payload leaves the note byte-for-byte unchanged, which is what
+keeps that file's identity assertion green. **The same red also showed that the configured case had
+been dropping its denomination from every export all along**; the fix closes both branches.
+
+**WHERE THE SCREEN DIFFERS FROM THE FILE.** The sentence names the Settings page **in words and is
+not a link**, because the string reaches CSV cells and an `<a href>` in one puts markup in a
+spreadsheet. The customer list carries the anchor beside it, offered only when the currency is
+*not* set — and the absence assertion for that is keyed on the link's own words, never on
+`route('setting.index')`, because the merchant sidebar carries that URL on every page and an
+absence assertion against it could never fail.
+
+**EVIDENCE.** `UnsetStoreCurrencyDisclosureTest` — 12 cases; `tests/Support/bin/mutate-dlcur1-unset-store-currency.py`
+— 14 entries, 13 caught, 1 declared survivor, the declared one being `storeCurrencyIsSet()`'s
+storeless limb whose absence no screen can show.
+
+#### A near-miss worth more than the slice: a grep keyed on one spelling of a safe thing
+
+Recorded here because this is where it happened. Choosing this slice's subject meant deciding
+whether any merchant-facing analytics setting was still unbuilt. My first census grepped `app/` and
+`resources/views/` for the **literal** setting names and found them in one file, which read as "no
+form writes these" — and I was one step from building a configuration screen for a threshold that
+**already has one**. The controller reaches those names through `MetricMovement::` **constants**, so
+a literal grep cannot see the writer at all; the already-shipped form was invisible to the
+instrument I had chosen.
+
+This is the hazard CLAUDE.md §3 states in the abstract — *a list of dangerous spellings is always
+short by the one nobody thought of* — arriving in the lane that had just written a paragraph about
+it, in the direction that costs most: the census said **absent** where the truth was **present**, so
+acting on it would have produced a duplicate feature rather than a missing one. The correction is
+the same one §3 gives: enumerate the SAFE set. "A setting name that is read or written anywhere,
+however it is spelled" is the safe set; "a setting name written as a string literal" is a
+dangerous-spellings list wearing a safe-set costume. The cheap sanity check applies too — a census
+that credits none of a known, shipped feature's coverage should be suspected on that alone. The
+coordinator reports this as the third independent instance of the same error in one day.
+
+For the same reason, the companion script that reported *296 of 334 setting names unwritable* is
+recorded as **untrustworthy and acted on by nobody**: gateway settings are written by dynamic
+`$request->all()` loops, so its writer safe-set under-counts by construction.
+
 ## 16. Stock on hand, valued at cost and at retail
 
 **Computed by.** `App\Support\Metrics\StoreInventoryValuation`.

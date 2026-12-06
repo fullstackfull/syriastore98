@@ -114,15 +114,28 @@ final class ReportCurrencyNarrowing
 
     private bool $configured;
 
+    /** Whether a store was named at all -- see the constructor; `false` keeps `note()` silent. */
+    private bool $storeKnown = true;
+
     /** @var array<string, float> code => gross amount refused, never added to anything */
     private array $others = [];
 
     private float $unrecorded = 0.0;
 
-    private function __construct(string $primary, bool $configured)
+    /**
+     * `$storeKnown` SEPARATES `0` FROM BLANK, AND THEY NEED OPPOSITE ANSWERS (`D-L-CUR-1`).
+     *
+     * "No store resolved" and "a store that has chosen no currency" both reach this class as
+     * `$configured === false`, and a single flag cannot tell them apart -- but a sentence beginning
+     * *"Your store currency is not set"* is a statement ABOUT A STORE, and for a non-positive id
+     * there is none. `CustomerOrderValue::forOrders()` really passes `0` (a customer whose
+     * `store_id` is null), so this is a live path rather than a defensive one.
+     */
+    private function __construct(string $primary, bool $configured, bool $storeKnown = true)
     {
         $this->primary = $primary;
         $this->configured = $configured;
+        $this->storeKnown = $storeKnown;
     }
 
     /**
@@ -140,9 +153,13 @@ final class ReportCurrencyNarrowing
             (string) (OrderCurrencyStamp::configuredCodeFor($storeId) ?? '')
         );
 
+        /* `$storeId > 0` RATHER THAN "the code came back empty", because those are two different
+           facts that this method used to collapse. `configuredCodeFor()` answers null for a
+           non-positive id AND for a store with no row, so a caller that passes `0` would otherwise
+           be told that its store's currency is unset. */
         return $configured === ''
-            ? new self(OrderCurrencyStamp::DEFAULT_CODE, false)
-            : new self($configured, true);
+            ? new self(OrderCurrencyStamp::DEFAULT_CODE, false, $storeId > 0)
+            : new self($configured, true, true);
     }
 
     /**
@@ -235,9 +252,30 @@ final class ReportCurrencyNarrowing
     {
         $notes = [];
 
-        if ($this->configured && $this->primary !== '') {
-            /* `DimensionPeriodRevenue::denominationNote()`'s key. */
-            $notes[] = __('Amounts are counted in :code.', ['code' => $this->primary]);
+        /*
+         * `D-L-CUR-1`. ONE CALL, THREE ANSWERS, AND NOT A BRANCH OF ITS OWN.
+         *
+         * Before this slice the configured case was stated here and the unconfigured case was
+         * SILENCE -- while the figures were denominated all the same, in
+         * `OrderCurrencyStamp::DEFAULT_CODE`, which is what the five order writers really stamped.
+         * The merchant read a labelled total with nothing saying what the label was or where it
+         * came from.
+         *
+         * `ReportFigureNote::denominationSentence()` owns the choice, including the third answer
+         * this class must give: `$storeKnown` is false for a non-positive store id and the sentence
+         * is then EMPTY, because "your store currency is not set" is a claim about a store. The
+         * decision lived in this method and twice more in `DimensionPeriodRevenue`, with the
+         * configured sentence's key written out in two of them; a hand-matched copy of a sentence
+         * is the duplicated-figure hazard applied to prose.
+         */
+        $denomination = ReportFigureNote::denominationSentence(
+            $this->primary,
+            $this->configured,
+            $this->storeKnown
+        );
+
+        if ($denomination !== '') {
+            $notes[] = $denomination;
         }
 
         $others = $this->others();

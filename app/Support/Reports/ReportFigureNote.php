@@ -208,6 +208,124 @@ final class ReportFigureNote
     }
 
     /**
+     * `D-L-CUR-1` / `ANA-007` — WHAT A STORE IS TOLD WHEN IT HAS SET NO REPORTING CURRENCY.
+     *
+     * THE SENTENCE THAT WAS MISSING, NOT A SECOND VERSION OF ONE THAT EXISTED.
+     * *"Amounts are counted in :code."* is a claim about what the merchant CHOSE, and both
+     * disclosure classes withhold it for an unconfigured store -- correctly, and
+     * `ProductReportCurrencyTest::test_an_unconfigured_store_is_not_told_a_default_code_is_its_currency`
+     * has pinned that since `P5-R7-A`. **Withholding that claim is not the same as saying nothing,
+     * and saying nothing is what the code did.** The figures ARE denominated for such a store --
+     * in `OrderCurrencyStamp::DEFAULT_CODE` for {@see \App\Support\Reports\ReportCurrencyNarrowing},
+     * and in the BUSIEST RECORDED code for {@see \App\Support\Reports\DimensionPeriodRevenue} --
+     * so the merchant read a labelled total with no statement of its denomination and no hint that
+     * the label was inferred. Silence renders identically to *"there is nothing to disclose"*, and
+     * those mean opposite things: the same confusion `D-L-AOV-2` resolved for an absent average,
+     * one layer down on the currency itself.
+     *
+     * IT LIVES HERE SO THE TWO CLASSES CANNOT DRIFT. They already phrase the configured case from
+     * one key for exactly that reason; a second copy of this sentence would be the duplicated-
+     * figure hazard applied to prose, and the two surfaces would come to say different things about
+     * the same store.
+     *
+     * FOUR CLAUSES, AND EACH IS LOAD-BEARING:
+     *   the currency is NOT SET -- the fact, first, because it is the one the merchant can fix;
+     *   the amounts ARE in `:code` -- so the number is not left unexplained;
+     *   *because that is what your orders recorded, not because it was chosen* -- the denial that
+     *       makes this sentence legal where the configured one is not;
+     *   *Nothing is converted* -- the same promise the other sentences make, which a merchant
+     *       reading an inferred code will otherwise reasonably doubt;
+     * and then where the setting is, NAMED IN WORDS AND NOT LINKED, because this string reaches CSV
+     * export cells and an `<a href>` in one puts markup in a spreadsheet. The screens carry the
+     * anchor beside it.
+     *
+     * NO NEW SETTING IS IMPLIED. `OrderCurrencyStamp::configuredCodeFor()` already reads the
+     * merchant's own `defult_currancy` / `currency` rows and `setting/currency_setting.blade.php`
+     * is a working form for them, so the readers were right about where to look and wrong only
+     * about what to say when they found nothing.
+     */
+    public static function storeCurrencyNotSet(string $inferredCode): string
+    {
+        return __('Your store currency is not set, so these amounts are counted in :code because that is what your orders recorded, not because it was chosen. Nothing is converted. You can set your store currency in Settings.', [
+            'code' => $inferredCode,
+        ]);
+    }
+
+    /**
+     * `D-L-CUR-1` — THE ONE PLACE THAT DECIDES WHICH DENOMINATION SENTENCE A STORE IS OWED, and
+     * the only place either of the two is written out.
+     *
+     * THERE ARE THREE ANSWERS, NOT TWO, and the third is why this method exists rather than a
+     * ternary at each call site: a store that CHOSE its code is told so; a store that chose none is
+     * told the code came from its own orders ({@see self::storeCurrencyNotSet()}); and a principal
+     * for whom NO store resolved is told nothing, because "your store currency is not set" is a
+     * claim about a store and there is none to make it about. `$storeKnown` carries that third
+     * answer, and inverting `$configured` alone collapses it into the second — which would tell a
+     * storeless principal its non-existent store needs configuring.
+     *
+     * WHY IT IS CENTRAL RATHER THAN REPEATED. This branch stood in THREE places —
+     * `ReportCurrencyNarrowing::note()` and both of `DimensionPeriodRevenue`'s caveat builders —
+     * and the configured sentence's key was written out in TWO of them, with a comment in each
+     * pointing at the other as the reason they matched. Two copies that agree by hand are the
+     * duplicated-figure hazard applied to prose: nothing failed if one changed. They now call this,
+     * so the decision has one home and `ReportFigureNoteIsTheOnlySourceTest` can hold the sentence
+     * to it — which it now does, that census having been blind to this key until this slice.
+     *
+     * An empty `$code` returns `''`: a sentence naming no currency states nothing and would print
+     * a bare "Amounts are counted in ." on a screen.
+     */
+    public static function denominationSentence(string $code, bool $configured, bool $storeKnown): string
+    {
+        if ($code === '') {
+            return '';
+        }
+
+        if ($configured) {
+            return __('Amounts are counted in :code.', ['code' => $code]);
+        }
+
+        return $storeKnown ? self::storeCurrencyNotSet($code) : '';
+    }
+
+    /**
+     * `D-L-CUR-1` — THE SAME SENTENCE ON THE REPLAYED SESSION A REPORT EXPORT ANSWERS FROM.
+     *
+     * WHY THE EXPORTS NEEDED THIS AND IT IS NOT A SECOND DECISION. `ReportController`'s five
+     * report exports answer from `Session::get('<report>_report')`, the payload the screen handler
+     * stored; the screen puts `figureCurrency` and `figureCurrencyIsConfigured` in it precisely so
+     * the file can state what the screen stated without re-deriving it. Re-deriving would be the
+     * worse bug rather than mere duplication: `DimensionPeriodRevenue` denominates an unconfigured
+     * store in its BUSIEST RECORDED code while `ReportCurrencyNarrowing` falls back to
+     * `OrderCurrencyStamp::DEFAULT_CODE`, so a fresh computation in the export could legitimately
+     * name a DIFFERENT code than the screen the merchant is looking at. Two codes for one set of
+     * figures is worse than silence. These are the screen's own two values, so they cannot differ.
+     *
+     * MEASURED, AND IT IS WHAT MADE THE DEFECT VISIBLE: the per-row caveat each CSV writes
+     * (`figureCaveats[name]`, else this note) already carried the sentence, because the screen
+     * composed it. The SHARED fallback did not — so the file a merchant downloads without having
+     * run the chart first stated the definition and the precision caveat and said nothing about
+     * denomination. `ReportExportsCarryTheScreensCaveatTest::test_every_sentence_the_screen_renders_is_in_the_file`
+     * is what said so, in the direction that file was rewritten to protect.
+     *
+     * `$storeKnown` IS TRUE HERE, NOT GUESSED: the payload exists only because a screen request
+     * resolved a store and stored it. An ABSENT payload yields an empty `figureCurrency`, so the
+     * note is returned untouched and an export driven with no session reads exactly as before —
+     * which is what keeps the identity assertion in that same file green.
+     *
+     * @param  array<string, mixed>  $payload  the replayed `Session` payload, as the handler read it
+     */
+    public static function withDenomination(string $note, array $payload): string
+    {
+        $sentence = self::denominationSentence(
+            (string) ($payload['figureCurrency'] ?? ''),
+            (bool) ($payload['figureCurrencyIsConfigured'] ?? true),
+            true
+        );
+
+        return $sentence === '' ? $note : trim($note . ' ' . $sentence);
+    }
+
+    /**
      * P05-15(4). THE PRODUCT REPORT'S OWN CELL: its ONE money figure's definition and caveat, PLUS
      * the units qualifier its screen prints beside them.
      *
