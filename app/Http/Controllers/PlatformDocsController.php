@@ -43,6 +43,21 @@ class PlatformDocsController extends Controller
         return view('platform.docs.index', [
             'locale'     => $locale,
             'categories' => DocumentationLibrary::categories($locale),
+            /*
+             * `SUPPORT-001` gap (c). THE BROWSABLE HALF OF THE «الفيديوهات» LIMB.
+             *
+             * NOT A NEW ROUTE, and the reason is in `DocumentationLibrary::videos()`: the
+             * requirement asks for videos in the knowledge base, not for a second knowledge base. A
+             * `docs/videos` page would be a third listing surface to keep in step with this index
+             * and the category pages, and a merchant looking for the walkthrough about orders looks
+             * in the orders section. Every card here links to the article the walkthrough belongs
+             * to, where the written steps are.
+             *
+             * EMPTY IS A VALID AND SILENT STATE. With no declaration anywhere the section does not
+             * render at all -- an empty "Video walkthroughs" heading would advertise a feature by
+             * showing nothing, which is worse than not mentioning it.
+             */
+            'videos'     => DocumentationLibrary::videos($locale),
         ]);
     }
 

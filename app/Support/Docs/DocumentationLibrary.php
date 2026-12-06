@@ -72,7 +72,7 @@ final class DocumentationLibrary
      *   ['id','slug','category','title','summary','order','related' => [...ids],
      *    'updated' => ISO date or '', 'version' => release label or '',
      *    'status' => a DocumentationStatus value, 'audience' => a DocumentationAudience value,
-     *    'video' => a DocumentationVideo array or [],
+     *    'video' => a DocumentationVideo record (always present; `declared` false when none),
      *    'body' => raw markdown,
      *    'locale' => the locale it was actually READ from]
      *
@@ -153,6 +153,42 @@ final class DocumentationLibrary
     }
 
     /** @return list<array> the categories of a locale, in order. */
+    /**
+     * Every published article of this locale that declares a video walkthrough, in corpus order.
+     *
+     * `SUPPORT-001` gap (c). THE BROWSABLE HALF OF THE LIMB, AND WHY IT IS NOT A NEW ROUTE: the
+     * requirement asks for videos in the knowledge base, not for a second knowledge base. A
+     * `docs/videos` route would be a third listing surface to keep in step with the index and the
+     * category pages, and a merchant looking for "the video about orders" looks in the orders
+     * section. So the centre's own index carries a walkthroughs section built from this, and every
+     * card links to the article the walkthrough belongs to -- where the written steps are.
+     *
+     * READS `articles()`, WHICH IS BUILT FROM `published()`, so a draft article's walkthrough is
+     * never advertised on a public page. The explicit status check below is therefore belt and
+     * braces and is kept for a stated reason rather than caution: `articles()` is also the locale
+     * -fallback reader, so an English article shown to an Arabic reader arrives through it, and a
+     * future change to either behaviour must not be able to publish a draft's walkthrough
+     * silently. `DocumentationVideoWalkthroughTest` drives a draft declaring one.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function videos(string $locale): array
+    {
+        $out = [];
+
+        foreach (self::articles($locale) as $article) {
+            if (! DocumentationStatus::isPublic($article['status'] ?? '')) {
+                continue;
+            }
+
+            if (($article['video']['declared'] ?? false) === true) {
+                $out[] = $article;
+            }
+        }
+
+        return $out;
+    }
+
     public static function categories(string $locale): array
     {
         $all = self::published();
@@ -549,11 +585,17 @@ final class DocumentationLibrary
                status field's: audience decides only which badge is drawn, so an unreadable value
                must not hide a working help page. Nothing in this class filters a read by it. */
             'audience' => DocumentationAudience::of($meta),
-            /* `SUPPORT-001`'s VIDEO LIMB. `DocumentationVideo` owns the two accepted forms, the
-               refusals and the reason an unusable value yields no video rather than hiding a
-               working article -- including the privacy decision that an external video is a NAMED
-               LINK and never an embedded third-party player. `[]` for an article that declares
-               none, so a view can ask `isPresent()` without a `??` on the key itself. */
+            /* `SUPPORT-001` gap (c). THE «الفيديوهات» LIMB. `DocumentationVideo` owns the record
+               format, the duration grammar, the https rule and the reasoning -- including why a
+               video here is a declared REFERENCE and never an embed, and why the absent state is a
+               statement rather than a promise. ONE front-matter key producing ONE record field, on
+               purpose: `DocumentationProcessListsItsOwnFieldsTest` compares that document's field
+               table against these keys as an EXACT set.
+
+               LENIENT HERE, STRICT IN CI, the same pairing as `updated` and `audience`: a mistyped
+               duration empties the duration and keeps the card, because a reader came for the
+               help; `DocumentationVideoWalkthroughTest` is what stops a malformed declaration ever
+               shipping, and requires the two locales to agree on whether a video exists at all. */
             'video'    => DocumentationVideo::of($meta),
             'body'     => $meta['__body'],
         ];

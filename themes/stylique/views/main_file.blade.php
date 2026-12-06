@@ -20,24 +20,33 @@
          inside these sections, so moving it would have turned two passing tests red while changing
          nothing a shopper sees.
 
-         `$ssBlocks` IS THE DEFAULT SEQUENCE AND LIVES HERE, beside the markup it names, so the two
-         cannot drift. `$ssOrderable` is the subset a merchant may permute; `product_list` is the
-         module hook anchor and is not a theme section, so it keeps its slot between bestseller and
-         testimonial whatever the merchant saves.
+         `$ssBlocks` IS THE DEFAULT SEQUENCE AND MOVED TO THE CATALOGUE ON 2026-12-06. This
+         paragraph read *"lives here, beside the markup it names, so the two cannot drift"*, and the
+         second clause was the real argument rather than the first: what stops them drifting is
+         `StorefrontSectionOrderPermutationTest` comparing the declaration against this file's own
+         `@push` names, which it still does against
+         `App\Support\Theme\StorefrontSectionOrder::SECTIONS`. The list moved because the
+         merchant's reorder screen became a second reader of it. `$ssOrderable` is the subset a
+         merchant may permute; `product_list` is the module hook anchor and is not a theme section,
+         so it keeps its slot between bestseller and testimonial whatever the merchant saves.
 
          THE STORE COMES FROM THE ROUTE, NOT FROM auth(). `$store` is the row
          `ViewServiceProvider` already resolved out of `request()->route('storeSlug')`;
          `getCurrentStore()` reads the DEFAULT (`web`) guard, which is null for a shopper and
          answers for the wrong merchant when the visitor also holds a panel session. --}}
     @php
-        $ssBlocks = [
-            'slider', 'collection_featured', 'logo', 'collection', 'product', 'category',
-            'bestseller', 'collection_secondary', 'product_list', 'testimonial', 'blog', 'service',
-        ];
-        $ssOrderable = [
-            'slider', 'logo', 'collection', 'product', 'category',
-            'bestseller', 'testimonial', 'blog', 'service',
-        ];
+        /* `P03-B-06` — THE SEQUENCE AND ITS ORDERABLE SUBSET COME FROM THE CATALOGUE.
+           They were two literals here, which was right while the renderer was their only reader;
+           the merchant's reorder screen is a second reader, and a list stated in two places that
+           must agree is this repository's most expensive recurring defect. THE TIE TO THE MARKUP
+           BELOW IS UNCHANGED -- `StorefrontSectionOrderPermutationTest` compares the catalogue
+           against this file's own `@push` names, in both directions, which is what enforced it all
+           along. See `App\Support\Theme\StorefrontSectionOrder::SECTIONS` for what the two
+           readers used to disagree about and what it cost a merchant. The theme id is a LITERAL
+           and not `$currentTheme`: this file belongs to one theme, and a variable here could
+           resolve to another theme's list. */
+        $ssBlocks = \App\Support\Theme\StorefrontSectionOrder::blocksFor('stylique', 'home');
+        $ssOrderable = \App\Support\Theme\StorefrontSectionOrder::orderableFor('stylique', 'home');
         $ssSequence = \App\Support\Theme\StorefrontSectionOrder::sequence(
             isset($store) ? (int) $store->id : null,
             $currentTheme ?? '',

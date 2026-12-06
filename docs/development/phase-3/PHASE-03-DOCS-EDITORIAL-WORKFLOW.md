@@ -87,12 +87,34 @@ real.
 |---|---|---|
 | **Documentation owner** | **NOT YET NAMED — owner decision, see §7** | Owns the corpus. Decides what is written, approves the move to `published`, and is the person a dispute about help content goes to. |
 | **Drafter** | anyone with repository access | Writes or edits an article in both locales. |
-| **Arabic reviewer** | **NOT YET NAMED — owner decision, see §7** | A native Arabic reader. Approves the Arabic text of an article before it is published. |
+| **Arabic reviewer** | **NOT YET NAMED — owner decision, see §7.** Need not be the platform operator: see the delegated path below | A native Arabic reader. Approves the Arabic text of an article before it is published. |
 | **Approver** | the documentation owner | Merges the change that sets `status: published`. |
 
 The two unnamed rows are deliberately blank. `P03-D-04`'s own traceability row records
 `Responsible: owner (ownership) + phase 03 (process doc)` — the process is engineering's, the
-names are the owner's, and inventing a name here would be inventing an authority.
+names are the owner's, and inventing a name here would be inventing an authority. **This is also
+the owner's standing ruling on `I10`/`I19` verbatim: *"The owner will assign actual people later.
+Do not invent named personnel."*** Nothing in this document, in the code or in a test may supply
+a person for either row.
+
+**WHAT ENGINEERING CAN SAY WITHOUT NAMING ANYBODY, AND DOES: THE ROLE-TO-CAPABILITY MAPPING, WHICH
+IS WHAT THE PRODUCT ENFORCES TODAY.** Until the owner names people, the *documentation owner* role
+is held by the platform operator (`users.type = 'super admin'`), because that is the only principal
+the product admits unconditionally and the only one who can delegate. The *Arabic reviewer* role is
+whoever the operator delegates it to. That mapping is a statement about the gate, not an
+appointment, and it leaves both names exactly as blank as the ruling requires.
+
+**THE DELEGATED PATH SHIPS, and the sentence this paragraph replaced was the honest limit of an
+earlier gate rather than a design position.** §4 used to record that *"the operator cannot DELEGATE
+documentation review to a non-operator user today"*, because a gate naming an unseeded permission
+refuses everybody. `Review Documentation` is now seeded in `Utility::addNewData()`, the operator
+delegates through `/platform/documentation`, and `App\Support\Docs\DocumentationEditorialAccess`
+admits a delegate. **THE GATE IS A CONJUNCTION AND THAT IS THE SECURITY CONTROL, not caution:** a
+merchant mints their own roles through the product, so `Review Documentation` is substantially
+self-assignable — it is the *delegation row* that a merchant cannot forge, because
+`documentation_reviewers` has no merchant-facing writer anywhere in the application. Neither half
+grants anything alone; `DocumentationDelegationTest` drives all four combinations rather than the
+two that look interesting.
 
 ### 3.2 The steps
 
@@ -102,8 +124,11 @@ names are the owner's, and inventing a name here would be inventing an authority
    editorial screen shows in red.
 2. **Offer for review.** Change both files to `status: review` and open the change for review.
    Neither file is public at any point in steps 1–2.
-3. **Review the Arabic.** The Arabic reviewer opens `/platform/documentation` (platform operator
-   only), finds the row, and follows its **Preview** link. The preview renders the article through
+3. **Review the Arabic.** The Arabic reviewer opens `/platform/documentation` — the platform
+   operator, **or a delegated reviewer holding `Review Documentation` with a live row in
+   `documentation_reviewers` for the language they are reviewing** (the *"platform operator only"*
+   this step used to say was true of the gate before `I19`'s delegation shipped) — finds the row,
+   and follows its **Preview** link. The preview renders the article through
    the *same view the reader gets*, with a notice saying it is not published. Reviewing the Arabic
    means reading it rendered, right-to-left, not reading the Markdown.
 4. **Approve and publish.** The documentation owner sets `status: published` in both files and
@@ -124,6 +149,7 @@ that does not list the fields goes stale the first time one is added — and thi
 | `related` | no | A comma-separated list of `category/slug` ids. An id that names nothing is **dropped**, not rendered as a dead link. |
 | `updated` | **yes, in practice** | `DocumentationArticleFreshnessTest` fails on any shipped file without a valid `YYYY-MM-DD` that is also a real calendar date. Step 5 above is what keeps it true. |
 | `status` | **yes, in practice** | §2. `DocumentationEditorialStatusTest` requires an explicit recognised value on every shipped file, in both locales, **with the two agreeing**. |
+| `video` | no | **`SUPPORT-001` gap (c).** One article's walkthrough, as a positional record: `Title \| Length \| Summary \| https://…`, the last two optional. A **declared reference and never an embed** — the three reasons, including why a broken player is the worst failure mode a help page has, are in `App\Support\Docs\DocumentationVideo`. **No shipped declaration carries a length**, because a length is a property of a recording and stating one for a recording nobody has made would be inventing a fact; the empty middle field is deliberate. A record with no title is not a declaration. `DocumentationVideoWalkthroughTest` requires every shipped declaration to parse completely in both locales **with the two agreeing on whether a walkthrough exists at all**, and asserts no `<iframe>`, `<video>`, `<embed>` or `<object>` reaches any rendered page. |
 | `version` | no | Parses and renders; **no shipped article declares one**, because the application carries no release identifier to populate it from. Owner question `I19`. |
 | `audience` | no | `owner`, `staff` or `everyone` (the default). Draws the role chip on the article and in the category listing. `DocumentationAudienceTest` requires a **recognised** value wherever the key appears, requires the two locales of one article to **agree**, and requires the troubleshooting category to carry **more than one role in both locales** — otherwise "role-based how-tos" decays back into one voice. |
 | `video` | no | A walkthrough for this article, in **one of exactly two accepted forms**, and anything else is **refused with a reason** rather than rendered: a **first-party path** inside this application's own origin ending `.mp4`, `.webm` or `.ogv` (played in place in a native `<video controls preload="metadata">`, no autoplay, no third party contacted at all), or an **`https://` address** on a multi-label host (rendered as a LINK THAT NAMES THE HOST, never an embedded player). Refused: `http://` — a help page must not downgrade a reader to cleartext; a protocol-relative `//host/x` — its scheme is whatever the page happens to be, so treating it as a local path would serve another origin's bytes as ours; `javascript:` and `data:`; a path with no video extension; any `..` segment; and a single-label host, which would make the link read *"watch on localhost"*. **There is no third-party embed and that is a privacy decision, not a rendering one:** an `<iframe>` would send a merchant's address, user agent and that host's cookies to a video platform from inside a help page they were SENT to, for a merchant who never chose it — whether this product shares its readers that way is an owner decision nobody has taken. A second optional key, **`video_label`**, replaces the default *Video walkthrough* heading (120 characters, trimmed); it is set on the same article and is not a field of its own in this table because the library reads both through one expression. Drawn only when the address is really usable, so a mistyped one advertises nothing: one word, *Walkthrough*, badges the article in the centre's index, in its category listing and in both lists of the in-panel help screen. `ArticleVideoWalkthroughTest` holds every refusal and `every_video_the_corpus_declares_is_usable` means the first real one either parses or reddens the build. **No shipped article declares one yet** — the capability is engineering's and the content is editorial. |
@@ -158,6 +184,18 @@ and the contract test is the right place for somebody to discover the decision w
 
 ## 4. Who can see an unpublished article
 
+> **SUPERSEDED IN PART — READ THIS FIRST (2026-12-06).** This section describes the gate as it stood
+> before `I19`'s delegation shipped, and it is kept because its *reasoning* is still the live
+> control. What changed: the answer is no longer "the operator, and nobody else" but **the operator,
+> or a reviewer the operator has delegated to**; the middleware on the two read routes is
+> `DocumentationEditorialAccessOnly` rather than `PlatformOperatorOnly`; and the final paragraph's
+> *"the operator cannot delegate documentation review to a non-operator user today"* is closed —
+> `Review Documentation` is seeded, `documentation_reviewers` exists, and the delegate form is on
+> the screen. **What did NOT change is the sentence that matters:** the gate is still not a
+> permission check, because a merchant mints their own roles and any permission name is
+> substantially self-assignable. It is a **conjunction** — the permission AND an unforgeable
+> delegation row. See §3.1 and `App\Support\Docs\DocumentationEditorialAccess`.
+
 **The platform operator, and nobody else.** The gate is `PlatformOperatorOnly` on both routes *and*
 `UserPolicy::isOperator()` inside both handlers.
 
@@ -176,11 +214,17 @@ It also could not have been written as a permission check even if the shape were
 Both are driven in `tests/Feature/Documentation/EditorialWorkflowGateTest` and asserted in
 `tests/Unit/Ui/DocumentationEditorialScreenContractTest` (M3 and M5 in §8).
 
-**The consequence, stated rather than hidden: the operator cannot delegate documentation review to
+~~**The consequence, stated rather than hidden: the operator cannot delegate documentation review to
 a non-operator user today.** Doing so needs a real permission seeded in
 `app/Models/Utility.php::$arrPermissions` — a gate naming an unseeded permission refuses everybody
 — and seeding one is a decision about who may read unreleased platform content. §7 carries it as
-an owner question.
+an owner question.~~
+
+**CLOSED.** The owner decided; the permission is seeded, the delegation table has a migration, and
+the operator delegates per language from the editorial screen. The paragraph above is struck
+through rather than deleted because it is the record of a limit that was stated honestly instead of
+being hidden, and because its premise — *a gate naming an unseeded permission refuses everybody* —
+is still true and is still the reason the seeding had to be a decision rather than a tidy-up.
 
 ---
 

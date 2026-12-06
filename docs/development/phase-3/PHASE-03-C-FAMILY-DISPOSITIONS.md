@@ -328,6 +328,90 @@ decision.** Questions 3 and 4 are the two where **engineering must not act**, an
 
 ---
 
+## 5A. FOUR OF THE SIX ARE DECIDED — 2026-12-06, under the standing lane authority
+
+The December execution brief grants the lane *"full autonomous decision authority over product
+behaviour, UX, navigation, interface design, Arabic/English terminology"* and instructs it not to
+stop because an older document says *"owner decision required"*, but to decide, record it, and
+continue. **Questions 1, 2, 5 and 6 are decided below. Questions 3 and 4 are NOT, and cannot be:
+they are published contact details and approved legal text — owner content, and inventing either
+would be fabricating a legal fact.**
+
+### Q1 · `C-01` · The official site stays first-party Blade pages. **APPROVED.**
+
+The direction prohibited *"a second unrelated landing-page **engine**"*, and §1 measures that no
+engine was created: no second block system, no second section builder, no second configurable-page
+mechanism, and `/` still belongs to the LandingPage module. The deviation is in where the **content**
+lives, not in what the platform runs. Complying literally would reintroduce the production-seeder
+dependency M5 §2 measured and lose the git-diffable, testable property the pages were chosen for —
+so the compliant option is worse against the direction's own purpose, which was to avoid
+duplication. Weighed on the brief's tie-break order: the approved feature is complete either way
+(1), the merchant-visible result is identical (2), and maintainability favours pages that a diff can
+review (7).
+
+**What this does NOT approve:** anything that creates a second page-building mechanism. If the
+official site later needs operator-composed layouts, that is the LandingPage module's job and this
+decision does not license a parallel one.
+
+### Q2 · `C-02` · `/` keeps serving the vendored landing page. The front door is an OPERATOR CHOICE, and it already is one. **DECIDED: the default does not move.**
+
+§2.1 called branch A *"expressible and … the owner's"*. Re-measured on 2026-12-06, and the picture
+is better than the row records: `platform_front_door` is **not a hidden setting**. It is a switch on
+the operator's own `setting/brand_setting.blade.php`, written by `SettingController`, read by
+`HomeController::Landing()`, and only the exact string `platform` opts in. So an operator who wants
+the official site as their front door has a control in the product today, in both languages.
+
+That leaves one question — should the DEFAULT move? **No.**
+
+- Flipping it would replace **every existing installation's configured front page** with no operator
+  action, on a deployment that never asked for it. That is the definition of a change the owner
+  escalates.
+- The owner's standing constraint on this exact family of decisions, recorded on `J112`/`J113`, is
+  *"preserve existing shared URLs and use a backward-compatible URL strategy"*. A front-door default
+  flip is the least backward-compatible move available on this surface.
+- Since §2.4 the vendored landing page **links to** the official site, its features and pricing
+  pages and the documentation centre in one click, in both languages. So the pages are reachable at
+  the front door either way, and the only thing at stake is which document renders at `/`.
+
+**The capability is therefore COMPLETE, and this row's remaining gap was a default, not a feature.**
+Engineering owes nothing further on `C-02`.
+
+### Q5 · `C-05` · Content outside git: **ACCEPTED.** Delegation to a non-operator: **REFUSED, and the distinction is the reason.**
+
+Accepting the first half is the same call as Q1 one layer down: 51 fields in the existing `settings`
+table, no migration, and an operator who can fix a headline without a deploy. The alternative —
+copy that only a developer can change — is what `C-05` was opened to complain about.
+
+**Refusing the second half is NOT symmetry with the documentation centre, and the difference is
+worth stating because the two look alike.** Documentation review **is** delegable, and shipped that
+way (`DocumentationEditorialAccess`, `documentation_reviewers`), because what it needs is an
+*Arabic-language* skill the platform operator may not personally have — a capability question. The
+official site's fields are the platform's **marketing claims, pricing narrative and legal text**:
+commercial and legal policy, which `CLAUDE.md` §2 reserves to the owner. And a merchant mints their
+own roles, so any permission name is substantially self-assignable — the reason the documentation
+gate is a **conjunction** of a permission and an unforgeable delegation row. A delegated
+official-site editor would put a change to the platform's own commercial policy behind a role a
+tenant can create. **So it stays operator-only, by decision rather than by omission.**
+
+### Q6 · `C-05` · An audit trail is **REQUIRED before the five legal documents land**, and not before.
+
+Scoped deliberately, rather than answered yes or no for all 51 fields. The legal documents are the
+only official-site content whose *historical* text can be materially contested — what a merchant
+agreed to, on a date. A marketing headline has no such property, and an audit trail over all 51
+fields would be a table and a write path built for content that mostly does not need it.
+
+**So: the editor ships now without one, and the trail is a precondition for publishing the legal
+fields.** That is a condition grounded in this decision, not a deferral — `CLAUDE.md` §4.1 is
+explicit that an engineering report deferring something is not a decision, which is exactly why this
+names the trigger (the legal text arriving, Q4) and the scope (the legal fields only) instead of
+leaving the question open.
+
+**Recorded so it cannot be lost:** `tests/Unit/Governance/Phase03OfficialSiteDecisionsStayRecordedTest`
+asserts all four verdicts in both directions — that this section states each one, and that no
+document still describes these four as awaiting an owner.
+
+---
+
 ## 6. What this change touched
 
 | file | why |

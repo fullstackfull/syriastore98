@@ -283,14 +283,45 @@ class PlatformDocsArticleRenderTest extends TestCase
      * unescaped output on the platform site. Nothing in the repository drove them before this —
      * the view's own comment names a `DocumentationRendererTest` that does not exist (measured
      * 2026-11-25: zero files in `tests/` reference the class).
+     *
+     * **2026-12-06 — THE PAGE-WIDE `<script>` ASSERTION IS NOW SCOPED AND COUNTED, WHICH IS
+     * STRICTLY STRONGER THAN WHAT IT REPLACED, and the change is recorded here because loosening
+     * a safeguard and sharpening one look identical in a diff.** It read
+     * `assertStringNotContainsString('<script', $html)` over the WHOLE page, which was a true and
+     * convenient proxy while the platform site emitted no script at all. `P03-MP-01(c)` adds the
+     * structured-data block (`<script type="application/ld+json">`) to the layout, so the proxy
+     * stopped being available — and the claim this case is actually about has never been "the page
+     * has no script", it is **"nothing the RENDERER produces can be a script"**.
+     *
+     * So it is asserted where it belongs — inside `<article class="ss-ps-prose">`, which is the one
+     * element `{!! $html !!}` fills — and the page-level half is kept as an exact accounting: every
+     * `<script` on the document is one of the JSON-LD blocks, and there are exactly as many of them
+     * as `PlatformSiteStructuredData` publishes for an article. A smuggled `<script>` anywhere on
+     * the page therefore still fails, and so does a second raw print appearing in this layout,
+     * which the old assertion would have caught and a bare "scope it to the body" rewrite would
+     * not.
      */
     #[Test]
     public function test_the_code_block_content_is_escaped_and_not_rendered_as_markup(): void
     {
         $html = $this->page('ar', self::CODE_ARTICLE);
 
-        $this->assertStringNotContainsString('<script', $html,
-            'The article page emitted a script tag.');
+        $this->assertSame(1, preg_match('~<article class="ss-ps-prose".*?</article>~s', $html, $body),
+            'PREMISE: the rendered article body cannot be located, so the assertion below would '
+            . 'measure nothing.');
+
+        $this->assertStringNotContainsString('<script', $body[0],
+            'The RENDERER emitted a script tag into the article body.');
+
+        /* The page-level accounting that replaces the old whole-document needle. See the docblock. */
+        $this->assertSame(
+            substr_count($html, '<script type="application/ld+json">'),
+            substr_count($html, '<script'),
+            'the page carries a <script> that is not one of the structured-data blocks'
+        );
+        $this->assertSame(2, substr_count($html, '<script type="application/ld+json">'),
+            'an article page publishes a TechArticle and a BreadcrumbList and nothing else; if '
+            . 'that changed, this count and PlatformSiteStructuredDataRenderTest must move together');
 
         /* A `<pre>` whose body contained real markup would have had it rendered rather than
            displayed; CommonMark escapes code-block content, and this is what proves the `dir`

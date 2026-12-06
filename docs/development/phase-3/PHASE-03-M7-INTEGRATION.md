@@ -120,9 +120,22 @@ the URL and a string on the page that follows.
 ## 7. What these numbers do not say
 
 - **Zero axe violations is not an accessibility pass.** axe automates roughly a third of WCAG.
-  Keyboard order, focus management, whether a label *describes* its control, and whether the Arabic
-  reads like Arabic are not measured and not claimed. Human review is outstanding, as it is for
-  M2-E.
+  ~~Keyboard order, focus management, whether a label *describes* its control, and whether the
+  Arabic reads like Arabic are not measured and not claimed.~~ **PARTLY SUPERSEDED 2026-12-06, and
+  the sentence is struck rather than deleted because it was true when written and the `P03-D-04`
+  precedent is that a stale governance claim outlives the work that answered it.** Keyboard order,
+  focus management and the COMPUTED accessible name of every focus stop ARE now measured on the
+  four documentation surfaces, in both languages and both appearances — 16 pages, 1,684 checks, 0
+  findings, by `tests/Support/bin/check-platform-docs-keyboard-live.cjs` in real Chromium. That run
+  found and closed a real WCAG 1.4.11 failure this document's axe figures could not see: the site's
+  shared `:focus-visible` rule did not cover form controls, so the documentation search field drew
+  the user agent's ring at **1.15:1 in dark mode**. Evidence and both withdrawn readings:
+  `evidence/p03-d07-docs-keyboard-2026-12-06/`. **WHAT IS STILL NOT MEASURED AND STILL NOT CLAIMED:**
+  whether a label *describes* its control, whether the sequence makes sense to a reader who cannot
+  see the page, and whether the Arabic reads like Arabic. Those are judgements no harness makes.
+  Human review is outstanding, as it is for M2-E, and **human linguistic acceptance of the Arabic is
+  not claimed anywhere.** The axe figures elsewhere in this document are unchanged and remain axe
+  figures.
 - **The vitals are lab numbers.** `artisan serve` on localhost: no network, no TLS, no CDN, no
   HTTP/2, no opcache, SQLite rather than MySQL. INP is a field metric and is absent. A regression
   baseline, with the same caveat M2-E records.

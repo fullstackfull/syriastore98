@@ -5,6 +5,7 @@ summary: من الإنشاء إلى التسليم، ومن يُخبَر بما�
 related: orders/payment-and-delivery, products/stock-and-availability
 updated: 2026-11-25
 status: published
+video: طلب واحد من الإنشاء إلى التسليم | | نتابع طلباً واحداً في كل حالة يمرّ بها، وما يُخبَر به المشتري في كل خطوة، وما عليك فعله أنت.
 ---
 
 ## شكل العملية

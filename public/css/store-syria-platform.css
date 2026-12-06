@@ -259,10 +259,32 @@
 }
 
 /* Focus is never removed, only replaced, and it is identical on every
-   interactive element on the site. */
+   interactive element on the site.
+
+   P03-D-07, 2026-12-06: THE SELECTOR LIST DID NOT COVER FORM CONTROLS, AND THE SENTENCE ABOVE IS
+   WHAT MADE THAT INVISIBLE. It read `a`, `button`, `summary`, `[tabindex]` -- which is every
+   interactive element on this site EXCEPT an `<input>`, a `<select>` and a `<textarea>`, none of
+   which carries a `tabindex` because none of them needs one. So the documentation search field
+   fell through to the user agent's own ring.
+
+   MEASURED in real Chromium by `tests/Support/bin/check-platform-docs-keyboard-live.cjs`, reached
+   by Tab (`:focus-visible` matches for keyboard focus only, so `element.focus()` from a script
+   cannot see this): 6 findings, the same field on the three docs surfaces that render it, in both
+   languages, DARK ONLY -- outline rgb(16,16,16) on rgb(27,31,37) = 1.15:1, against WCAG 1.4.11's
+   3:1 floor. Light mode passed, which is why nothing had caught it: the UA's ring is near-black
+   and the light surface is near-white, so it reads 10:1 there by luck rather than by design. The
+   same run reads 7.60:1 on the neighbouring `<button>`, which the list did cover -- the design
+   system's dark ring (`--ss-focus-ring: var(--ss-cyan-400)`) landing exactly as declared one
+   element away.
+
+   The three element names are the whole fix; no token moves, and nothing changes in light mode
+   except that the ring is now the site's own rather than the browser's. */
 .ss-ps a:focus-visible,
 .ss-ps button:focus-visible,
 .ss-ps summary:focus-visible,
+.ss-ps input:focus-visible,
+.ss-ps select:focus-visible,
+.ss-ps textarea:focus-visible,
 .ss-ps [tabindex]:focus-visible {
     outline: var(--ss-focus-width) solid var(--ss-focus-ring);
     outline-offset: var(--ss-focus-offset);
@@ -300,6 +322,51 @@
     max-width: 48rem;
 }
 
+/* P03-D-03, 2026-12-06 — THE LATIN CAPS-AND-TRACKING TREATMENT IS DROPPED IN BOTH LANGUAGES,
+   NOT UNDONE FOR ARABIC — AND ONE OF THE TWO REASONS I CAME HERE FOR WAS REFUTED ON THE WAY.
+
+   Three classes here carried `letter-spacing: 0.04em`, two of them with `text-transform:
+   uppercase`. Measured in real Chromium on the Arabic and English renders of the documentation
+   index and an article (`docs/development/phase-3/evidence/p03-d03-arabic-typography-2026-12-06/`):
+
+   WHAT SURVIVED. `text-transform: uppercase` is a NO-OP IN ARABIC and real in English —
+   «الوثائق», «في هذه الصفحة» and «السابق» are each unchanged by `toUpperCase()`, while
+   "Documentation", "On this page" and "Previous" are not. So the whole treatment landed in one
+   language only: in English these labels were small caps with tracking, in Arabic they were small
+   muted text, and the stylesheet had ZERO `[dir="rtl"]` rules, so nothing was compensating.
+
+   WHAT WAS REFUTED, and it is the reason I opened the file. "0.04em tracking breaks Arabic cursive
+   joining" is the well-known complaint, and it is NOT what this engine does with this text.
+   Measured, one document, one method, two scripts, `probe-04`:
+
+       set       Arabic «الوثائق»    Latin «Documentation»
+       0                   33.55                    80.72
+       0.04em              33.55                    86.95
+       2em                 33.55                   392.72
+
+   The computed value is the one that was set in every row, for both elements. Chromium does not
+   apply letter-spacing within a cursive Arabic run — at 2em, twenty-four pixels a character, the
+   Arabic does not move by a hundredth of a pixel while the Latin control grows by a factor of
+   nearly five. So THE TRACKING WAS NEVER HARMING THE ARABIC, and a reader who "fixes" Arabic
+   tracking across the product on that premise would be changing Latin rendering for an Arabic
+   reason. The claim is recorded here, refuted, so it does not have to be re-derived.
+
+   SO WHY CHANGE THE TRACKING AT ALL: consistency, and it is a LATIN-side change with an Arabic
+   origin. `store-syria-ds.css`'s `.ss-table thead th` met this same question twice and resolved it
+   — read that comment rather than this paraphrase. Its two reasons both apply: the treatment
+   already carries `--ss-fg-muted`, `--ss-weight-semibold` and `--ss-text-xs`, so these labels are
+   unmistakably labels with no help from case, which makes case the part to drop rather than keep;
+   and an RTL undo "would leave the sheet asserting something about itself that is not true, and
+   would preserve the asymmetry in miniature through `letter-spacing` alone". `0.01em`, not `0`, is
+   the residual that rule settled on, and matching it is the whole point — one answer in one
+   product, rather than two that render identically in Arabic and differ in English.
+
+   AND A NOTE ON THE WIDTHS IN THAT EVIDENCE DIRECTORY: the Arabic eyebrow reads 55.06px in one run
+   and 64.48px in another ON THE SAME COMMIT, because the probe races the self-hosted Arabic
+   webfont. Widths there are comparable only within a single page load, which is why `probe-04`
+   sweeps one element in one `evaluate` and why no width is quoted across runs.
+
+   Pinned by `tests/Unit/Ui/PlatformSiteArabicTypographyTest`. */
 .ss-ps-eyebrow {
     display: inline-block;
     margin-block-end: var(--ss-space-3);
@@ -309,7 +376,7 @@
     color: var(--ss-brand);
     font-size: var(--ss-text-xs);
     font-weight: var(--ss-weight-semibold);
-    letter-spacing: 0.04em;
+    letter-spacing: 0.01em;
 }
 
 .ss-ps-hero__title {
@@ -851,12 +918,13 @@
     border-radius: var(--ss-radius-lg);
 }
 
+/* See the P03-D-03 note at `.ss-ps-eyebrow`: dropped in both languages, not undone for RTL. */
 .ss-ps-toc__title {
     margin: 0 0 var(--ss-space-2);
     font-size: var(--ss-text-xs);
     font-weight: var(--ss-weight-semibold);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+    letter-spacing: 0.01em;
+    text-transform: none;
     color: var(--ss-fg-muted);
 }
 
@@ -972,11 +1040,12 @@
     text-align: end;
 }
 
+/* See the P03-D-03 note at `.ss-ps-eyebrow`: dropped in both languages, not undone for RTL. */
 .ss-ps-pager__label {
     font-size: var(--ss-text-xs);
     color: var(--ss-fg-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
+    text-transform: none;
+    letter-spacing: 0.01em;
 }
 
 /* --------------------------------------------------------------------------

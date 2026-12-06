@@ -42,6 +42,12 @@ use Illuminate\Http\Request;
  */
 final class PlatformSiteSeo
 {
+    /** What the site's own public content says. The value every page carried as a literal. */
+    public const ROBOTS_PUBLIC = 'index,follow';
+
+    /** What anything else on this layout says. See {@see self::robotsDirectiveForCurrentRequest()}. */
+    public const ROBOTS_PRIVATE = 'noindex,follow';
+
     private function __construct(
         private readonly string $routeName,
         /** @var array<string,mixed> */
@@ -99,6 +105,36 @@ final class PlatformSiteSeo
     public static function headLinksForCurrentRequest(): array
     {
         return self::forRequest()?->headLinks() ?? [];
+    }
+
+    /**
+     * `P03-MP-01(b)` — the `<meta name="robots">` directive for the current request.
+     *
+     * THIS CLASS'S OWN DOCBLOCK NAMED THE DEFECT AND STOPPED ONE STEP SHORT OF IT. It says the
+     * documentation SEARCH page is *"an unbounded query-shaped address space"* and withholds the
+     * language versions from it because *"giving it language versions multiplies crawl waste
+     * instead of reach"* — which is right, and which leaves the waste itself in place. The layout
+     * served every page `index,follow` from a literal, so `?q=order`, `?q=orders` and `?q=ORDER`
+     * were three indexable addresses with thin duplicated content and, by this class's own design,
+     * **no canonical to collapse them onto**. Withholding the multiplier is not the same as
+     * declining the invitation.
+     *
+     * `noindex,follow` AND NOT `noindex,nofollow`. The search page's entire content is links to
+     * articles that ARE indexed, so `follow` is what makes it useful to a crawler at all; a
+     * `nofollow` would discard the one thing on the page worth having.
+     *
+     * KEYED ON THE SAME LIST AS EVERYTHING ELSE HERE, which is what makes this safe to extend: a
+     * page added to `PublicLocales::PLATFORM_SITE_ROUTES` becomes indexable, carries a canonical
+     * and carries language versions in one edit, and a page left off it gets none of the three.
+     * Three facts that must agree cannot drift apart when they are read from one place.
+     *
+     * MEASURED FIRST: exactly eleven views `@extends('platform.layout')`, and exactly ONE of them
+     * — `platform/docs/search.blade.php` — is not on that list, so this directive changes one page
+     * and `PlatformSiteRobotsDirectiveTest` drives both halves of the split.
+     */
+    public static function robotsDirectiveForCurrentRequest(): string
+    {
+        return self::forRequest() === null ? self::ROBOTS_PRIVATE : self::ROBOTS_PUBLIC;
     }
 
     /**

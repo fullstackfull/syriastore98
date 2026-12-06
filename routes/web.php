@@ -980,6 +980,16 @@ Route::get(
     Route::post('stock-settings', [SettingController::class, 'StockSettings'])->name('stock.settings');
 
     /*
+     * `CUST-005` / owner question `J19` — whether a product review requires a completed purchase.
+     *
+     * A POST ONLY. Its pane is fetched by `setting.form` with `data-tab=review_setting`, like every
+     * sibling tab, so there is no new named GET route in the panel and no second settings screen.
+     * Gated inside the handler by `StoreSettingsAccess::permits()`, as the 28 sibling settings
+     * writers are -- `P1-SEC-27` records what this family cost when a POST target had no check.
+     */
+    Route::post('review-settings', [SettingController::class, 'ReviewSettings'])->name('review.settings');
+
+    /*
      * `PRICE-004` / `PRICE-005` / owner ruling `J18` — the merchant's discount-stacking rule.
      * Its own controller, gated by `StoreSettingsAccess::permits()` in the handler, inside this
      * group's middleware exactly as the 28 sibling settings writers are.

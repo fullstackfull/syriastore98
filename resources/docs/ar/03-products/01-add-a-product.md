@@ -5,6 +5,7 @@ summary: الحقول التي تهمّ، والتي يمكن أن تنتظر.
 related: products/variants-and-options, products/import-from-a-file
 updated: 2026-11-25
 status: published
+video: أول منتج على الرفّ | | منتج واحد نُدخله كاملاً، بالحقول بالترتيب الذي يطلبها به النموذج، وما يمكن تركه فارغاً إلى وقت لاحق.
 ---
 
 ## الحقول التي تهمّ

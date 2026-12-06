@@ -190,59 +190,24 @@
                         </nav>
                     @endif
 
-                    {{-- ======== SUPPORT-001's VIDEO LIMB: THE WALKTHROUGH, IF THERE IS ONE ========
+                    {{-- `SUPPORT-001` gap (c). THE VIDEO WALKTHROUGH, ABOVE THE STEPS IT WALKS
+                         THROUGH.
 
-                         BEFORE THE PROSE, because a reader who came for a walkthrough should not
-                         have to scroll past the article to find it -- and AFTER the contents list,
-                         so the page's structure still reads top to bottom for a screen reader.
+                         PLACED BEFORE THE BODY AND NOT AFTER IT, which is the one layout decision
+                         here. A reader who would rather watch than read must find that out before
+                         they have read the article; a card at the bottom is a card they reach by
+                         finishing the thing it was an alternative to. It sits after the lede and
+                         the audience badge so the page still introduces itself first.
 
-                         TWO FORMS AND NO THIRD. `DocumentationVideo` decides which, and the reason
-                         the external one is a LINK rather than an `<iframe>` is privacy, not taste:
-                         an embedded player sends this reader's address and that host's cookies to a
-                         third party from inside a help page they were sent to. The host is NAMED in
-                         the link, so leaving is their own act.
-
-                         NO AUTOPLAY, AND `preload="metadata"`. A video that starts by itself on a
-                         help page talks over a screen reader and spends a merchant's mobile data
-                         before they have decided to watch; `metadata` fetches the duration and not
-                         the file.
-
-                         THE PROSE IS THE TEXT ALTERNATIVE and is said out loud. A walkthrough with
-                         no transcript is unusable for a deaf reader, and the honest answer here is
-                         that the article below covers the same ground -- which is true, because the
-                         video is attached to an article rather than published on its own. --}}
-                    @php($ssVideo = $article['video'] ?? [])
-
-                    @if (\App\Support\Docs\DocumentationVideo::isPresent($ssVideo))
-                        <section class="ss-ps-section ss-ps-section--plain" aria-labelledby="ss-ps-video-title">
-                            <h2 class="ss-ps-h3" id="ss-ps-video-title">{{ __('Video walkthrough') }}</h2>
-
-                            @if ($ssVideo['label'] !== '')
-                                <p class="ss-ps-body">{{ $ssVideo['label'] }}</p>
-                            @endif
-
-                            @if (\App\Support\Docs\DocumentationVideo::isPlayable($ssVideo))
-                                <video class="ss-ps-video" controls preload="metadata" playsinline>
-                                    <source src="{{ $ssVideo['url'] }}"
-                                            @if (\App\Support\Docs\DocumentationVideo::mimeTypeOf($ssVideo) !== '') type="{{ \App\Support\Docs\DocumentationVideo::mimeTypeOf($ssVideo) }}" @endif>
-
-                                    {{-- Shown by a browser that cannot play the file at all, which is
-                                         also what a text-only reader gets. A dead element would be a
-                                         blank rectangle with no way out of it. --}}
-                                    <a href="{{ $ssVideo['url'] }}">{{ __('Download the video') }}</a>
-                                </video>
-                            @else
-                                <p class="ss-ps-body">
-                                    <a href="{{ $ssVideo['url'] }}" rel="noopener noreferrer" target="_blank">
-                                        {{ __('Watch this walkthrough on :host', ['host' => $ssVideo['host']]) }}
-                                    </a>
-                                    <span class="ss-ps-note">{{ __('Opens in a new tab on another website.') }}</span>
-                                </p>
-                            @endif
-
-                            <p class="ss-ps-note">{{ __('Everything in the video is also written below.') }}</p>
-                        </section>
-                    @endif
+                         `$article['video']` IS ALWAYS PRESENT -- `DocumentationLibrary` builds the
+                         record for every article and sets `declared` false when there is none, so
+                         the partial's own guard is the only condition and this include is
+                         unconditional. The `?? []` is for the editorial preview, which renders
+                         this same view from a different controller. --}}
+                    @include('platform.docs._video', [
+                        'video' => $article['video'] ?? [],
+                        'articleId' => $article['slug'],
+                    ])
 
                     {{-- The only unescaped output on the platform site. The source is Markdown from
                          `resources/docs/`, rendered by `DocumentationRenderer` with CommonMark's

@@ -10,26 +10,46 @@
      The mechanism and the reasoning are the same in all three themes; the full note is in
      themes/stylique/views/main_file.blade.php. What is theme-specific here:
 
-     GREENTIC DECLARES NO ORDERABLE PAGE TODAY. `themes/greentic/theme_json/pages.json` carries no
-     `is_order` on any entry, so `ThemeCustomizeController::updateOrder()` refuses every write for
-     this theme and a greentic merchant's reorder screen lists no page at all. The consumer is
-     wired up anyway for two measured reasons: a legacy `theme_id IS NULL` row — one saved before
-     M3-D added the column — applies to whichever theme has no row of its own, greentic included;
-     and when the declaration is added this page needs no further change. Whether to offer the
-     control on greentic is a product decision and is NOT taken here.
+     GREENTIC NOW DECLARES ITS HOME PAGE ORDERABLE (2026-12-06), AND THE PARAGRAPH BELOW IS KEPT
+     AS THE RECORD OF WHAT IT REPLACED. It read: *"GREENTIC DECLARES NO ORDERABLE PAGE TODAY.
+     `themes/greentic/theme_json/pages.json` carries no `is_order` on any entry, so
+     `ThemeCustomizeController::updateOrder()` refuses every write for this theme and a greentic
+     merchant's reorder screen lists no page at all. The consumer is wired up anyway for two
+     measured reasons: a legacy `theme_id IS NULL` row — one saved before M3-D added the column —
+     applies to whichever theme has no row of its own, greentic included; and when the declaration
+     is added this page needs no further change. Whether to offer the control on greentic is a
+     product decision and is NOT taken here."*
+
+     THE DECISION, TAKEN: OFFER IT. The engine already honoured ordering for this theme — that is
+     what the paragraph above says — so withholding the declaration left a greentic merchant with
+     a feature that works everywhere except in their product, which is the one outcome the standing
+     instruction forbids. All three shipped themes are equals, nothing about greentic's sections
+     made it the exception, and the declaration costs one boolean and one string of tokens this
+     file already names. `pages.json`'s `orders` string for greentic is its REAL orderable list
+     from the outset, so unlike the other two themes it has no phantom tokens to inherit; no
+     greentic store can hold a legacy home-page row, because the page was never saveable.
+
+     `$ssBlocks` AND `$ssOrderable` MOVED TO `StorefrontSectionOrder::SECTIONS` ON
+     2026-12-06, because the merchant's reorder screen became a second reader of the
+     orderable subset. The values are unchanged and the statement below is still true of
+     them; what enforces it is unchanged too (the push census, in both directions).
 
      `$ssOrderable` IS EXACTLY THE NINE SECTIONS greentic/home.json DECLARES. Two blocks are not
      sections of it and keep their slots: the `product_list` module hook anchor and the
      `subscribe` strip, whose `newsletter_status` belongs to the newsletter page. --}}
 @php
-    $ssBlocks = [
-        'slider', 'collection_featured', 'category', 'bestseller_product', 'top_category', 'logos',
-        'featured_product', 'more_offer', 'collection_secondary', 'product_list', 'testimonial', 'article', 'subscribe',
-    ];
-    $ssOrderable = [
-        'slider', 'category', 'bestseller_product', 'top_category', 'logos',
-        'featured_product', 'more_offer', 'testimonial', 'article',
-    ];
+    /* `P03-B-06` — THE SEQUENCE AND ITS ORDERABLE SUBSET COME FROM THE CATALOGUE.
+       They were two literals here, which was right while the renderer was their only reader;
+       the merchant's reorder screen is a second reader, and a list stated in two places that
+       must agree is this repository's most expensive recurring defect. THE TIE TO THE MARKUP
+       BELOW IS UNCHANGED -- `StorefrontSectionOrderPermutationTest` compares the catalogue
+       against this file's own `@push` names, in both directions, which is what enforced it all
+       along. See `App\Support\Theme\StorefrontSectionOrder::SECTIONS` for what the two
+       readers used to disagree about and what it cost a merchant. The theme id is a LITERAL
+       and not `$currentTheme`: this file belongs to one theme, and a variable here could
+       resolve to another theme's list. */
+    $ssBlocks = \App\Support\Theme\StorefrontSectionOrder::blocksFor('greentic', 'home');
+    $ssOrderable = \App\Support\Theme\StorefrontSectionOrder::orderableFor('greentic', 'home');
     $ssSequence = \App\Support\Theme\StorefrontSectionOrder::sequence(
         isset($store) ? (int) $store->id : null,
         $currentTheme ?? '',

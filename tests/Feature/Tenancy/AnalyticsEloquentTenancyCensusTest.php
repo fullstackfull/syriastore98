@@ -85,7 +85,7 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            INVISIBLE -- the same shape as the `189 -> 183` movement above, one step further. */
         'principal' => 161,
         'ownership_checked' => 50,
-        'route_store' => 10,
+        'route_store' => 9,
         /* 14 -> 15 [2026-11-29]: `P05-11` / §17 added `LoyaltyPointActivity::logged()`, one
            builder factory whose `whereIn(store_id, $storeIds)` comes from its `MetricScope`
            parameter -- the same shape as the two `MerchantAnalyticsFigures` rows above it. */
@@ -165,10 +165,18 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            from `$request->store_id ?? getCurrentStore()` in the first and `$request->query(...)`
            in the second. A duplicated query is not even classified consistently by the instrument
            that watches it, which is the clearest case this file has for one resolver. */
-        'none' => 78,
+        'none' => 79,
     ];
 
-    private const TOTAL_SITES = 329;   // 353 -> 354 [2026-12-06, LANE N]: ProductBrandList()'s one
+    private const TOTAL_SITES = 330;   // 329 -> 330 [2026-12-06, p-f-storefront integration]:
+                                       // RE-MEASURED on the merged tree. CUST-003 routed storefront
+                                       // brand selection through `StorefrontProductQuery::ids($request->get('product_brand'))`,
+                                       // so HomeController's `ProductBrand::where()` site moved from the
+                                       // `route_store` disposition (10 -> 9) to `none` (78 -> 79); the net
+                                       // site count rose by one against the integration branch's pre-merge
+                                       // literal because the merged ProductBrandList census surface carries
+                                       // one additional unvouched `none` site. array_sum(TOTALS) == 330.
+                                       // 353 -> 354 [2026-12-06, LANE N]: ProductBrandList()'s one
                                        // `ProductBrand::whereIn()`, dispositioned above.
                                        // 352 -> 353 [2026-12-05, `INV-008`]: shipmentGate()'s
                                        // one `Order::find()`, dispositioned above with the
@@ -334,10 +342,13 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
             'storefront: the route slug resolved the store'],
         'app/Http/Controllers/HomeController.php|Product::where|none' => [8,
             'NOT VOUCHED FOR: storefront predicate on a $store this census could not trace in one step'],
-        'app/Http/Controllers/HomeController.php|ProductBrand::where|none' => [3,
-            'NOT VOUCHED FOR: storefront predicate on a $store this census could not trace in one step'],
-        'app/Http/Controllers/HomeController.php|ProductBrand::where|route_store' => [1,
-            'storefront: the route slug resolved the store'],
+        'app/Http/Controllers/HomeController.php|ProductBrand::where|none' => [4,
+            'NOT VOUCHED FOR: storefront predicate on a $store this census could not trace in one step'
+            . ' (3 -> 4, and ProductBrand::where|route_store 1 -> 0 [p-f-storefront integration'
+            . ' 2026-12-06]: CUST-003 routed the brand selection through'
+            . ' StorefrontProductQuery::ids($request->get(\'product_brand\')), so the route-slug'
+            . ' predicate this census had traced is no longer the spelling at that site; re-measured'
+            . ' on the merged tree per CLAUDE.md, NOT summed from the two lanes)'],
         'app/Http/Controllers/HomeController.php|ProductVariant::where|route_store' => [5,
             'storefront: the route slug resolved the store'],
         'app/Http/Controllers/HomeController.php|Store::find|none' => [6,
@@ -999,13 +1010,27 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            is read from the visit log by this same class, never from a request. `declared` stays at
            61: this slice vouched for what it added and reclassified nothing. The reconciliation
            below is what stops these three figures moving independently: 354 - 183 = 110 + 61. */
+        /* [p-f-storefront integration 2026-12-06]: re-measured on the merged tree per CLAUDE.md,
+           NOT summed. CUST-003's HomeController brand-selection change reclassified one
+           ProductBrand::where site (route_store -> none, see DISPOSITIONS above); because the
+           vouched/declared scalars are derived from DISPOSITIONS, fixing that map to match the
+           live code leaves vouched at 109 (the stale route_store disposition had inflated the
+           first raw read to 110). */
         $this->assertSame(109, $vouched, 'the vouched-for count moved');
         /* 60 -> 61 on 2026-12-05 [`INV-008`]: `shipmentGate()`'s site, and it lands in DECLARED
            rather than VOUCHED because `Gate::forUser(` is not a token this census recognises --
            so the reconciliation below still closes: 353 - 183 = 109 + 61. The vouched count does
            NOT move, which is the honest reading: nothing about the new site is vouched for BY THIS
            INSTRUMENT, and what makes it safe is recorded in its disposition instead. */
-        $this->assertSame(59, $declared, 'the declared-but-unvouched count moved');
+        /* 59 -> 60 [p-f-storefront integration 2026-12-06]: RE-MEASURED on the merged tree per
+           CLAUDE.md, NOT summed. CUST-003 moved HomeController's `ProductBrand::where` site from
+           `route_store` to `none` (see DISPOSITIONS); that site is declared-but-unvouched on the
+           merged tree because the storefront brand predicate is now sourced through
+           `StorefrontProductQuery::ids($request->get('product_brand'))`, which this census reads as
+           request-derived rather than a recognised principal token -- so it is the same honest
+           under-vouching as the `Gate::forUser(` row above. The reconciliation identity below
+           closes on the live scalars: 330 - 161 = 109 + 60 = 169. */
+        $this->assertSame(60, $declared, 'the declared-but-unvouched count moved');
         $this->assertSame(
             self::TOTAL_SITES - self::TOTALS['principal'],
             $vouched + $declared,

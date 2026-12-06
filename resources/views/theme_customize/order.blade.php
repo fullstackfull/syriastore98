@@ -84,7 +84,12 @@
                         <ul class="ss-sort-list sortable" role="list"
                             aria-label="{{ __('Page sections, in the order they appear') }}">
                             @foreach ($sections as $sectionIndex => $sectionKey)
-                            @php $sectionLabel = ucfirst(str_replace('_', ' ', $sectionKey)); @endphp
+                            {{-- `P03-B-06`. The label used to be `ucfirst(str_replace('_', ' ',
+                                 $sectionKey))`, so the NOUN inside the translated frames below was
+                                 always English: an Arabic merchant read one Latin word in the
+                                 middle of an RTL phrase. The map's reasoning is in
+                                 `StorefrontSectionOrder::labelFor()`. --}}
+                            @php $sectionLabel = \App\Support\Theme\StorefrontSectionOrder::labelFor($sectionKey); @endphp
                             <li class="ss-sort-item"
                                 data-id="{{ $sectionKey }}" data-ss-order-item
                                 data-ss-order-label="{{ $sectionLabel }}">

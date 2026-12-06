@@ -5,6 +5,7 @@ summary: From placed to delivered, and who is told what.
 related: orders/payment-and-delivery, products/stock-and-availability
 updated: 2026-11-25
 status: published
+video: One order, from placed to delivered | | A single order followed through every status it passes, showing what the shopper is told at each step and what you have to do yourself.
 ---
 
 ## The shape of it

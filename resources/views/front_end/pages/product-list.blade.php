@@ -92,6 +92,12 @@
                         <h3 class="font-semibold mb-2 md:mb-3" id="priceRangeLabel">{{ __('Price Range') }}</h3>
                         {{-- M2-E a11y: the slider had no accessible name (axe label, critical). It is
                              labelled by the heading above it, which is already translated. --}}
+                        {{-- `$selected_max_price` IS NOW REALLY SET. This expression has always
+                             read it, and no handler ever assigned it, so the slider came back at
+                             the catalogue ceiling on every reload and a shared filter URL lost its
+                             price band silently. `HomeController::product_page()` supplies it,
+                             clamped into the catalogue's own range by
+                             `StorefrontProductQuery::boundedPrice()`. --}}
                         <input type="range" aria-labelledby="priceRangeLabel" min="{{ $min_price }}" max="{{ $max_price }}"
                             value="{{ $selected_max_price ?? $max_price }}" step="1" class="w-full accent-primary"
                             id="priceRangeSlider" />
@@ -131,10 +137,120 @@
                         </div>
                     </div>
 
+                    {{-- CUST-003 «فلاتر ديناميكية» -- THE MERCHANT'S OWN ATTRIBUTES AS FACETS.
+
+                         The three widgets above (categories, price, brands) were the whole filter
+                         set on every theme, whatever the merchant had configured in
+                         `product_attributes`. These blocks are computed from THIS store's
+                         published catalogue by `App\Support\Storefront\ProductFacets::forStore()`,
+                         which is why there is no "no filters configured" state to render: an
+                         attribute with fewer than two distinct published terms is not returned at
+                         all, so an empty `$facets` simply renders nothing and the panel looks
+                         exactly as it did before.
+
+                         `<fieldset>`/`<legend>` AND NOT A HEADING PLUS CHECKBOXES. A screen reader
+                         announces the group name with every option inside it; a sibling `<h3>` is
+                         read once and then each checkbox is read bare. `P03-A-04`'s own axe run
+                         closed 48 `label` findings on this storefront, so an unnamed control here
+                         would be a regression against a measured baseline.
+
+                         THE ID CARRIES THE OPTION'S INDEX AND NEVER THE TERM. A term is merchant
+                         text -- `M/L`, `قطن 100%`, `Red / Blue` -- and an id holding a space or a
+                         slash cannot be addressed by `label[for]` reliably nor by a CSS selector
+                         at all. The term travels in `value`, where it belongs. --}}
+                    @foreach ($facets ?? [] as $facet)
+                        <fieldset class="mb-4 md:mb-6 ss-facet" data-facet-id="{{ $facet['id'] }}">
+                            <legend class="font-semibold mb-2 md:mb-3">{{ $facet['name'] }}</legend>
+                            <div class="space-y-1 md:space-y-2">
+                                @foreach ($facet['options'] as $index => $option)
+                                    {{-- PAIRED `@php` AND NOT THE ONE-LINE FORM, and that is not
+                                         a style choice: `storePhpBlocks()` ignores which form
+                                         opened a block, so a one-line directive in a file that
+                                         also holds paired blocks -- this one has two -- pairs a
+                                         later `@endphp` with an assignment far above it. Measured
+                                         here: the one-line form compiled this template to PHP
+                                         that fails with *unexpected token "endif"* 300 lines
+                                         below, inside an unrelated `module_is_active` block.
+                                         `CLAUDE.md` records the mechanism. --}}
+                                    @php
+                                        $facetInputId = 'facet-' . $facet['id'] . '-' . $index;
+                                    @endphp
+                                    <div class="checkbox flex items-center">
+                                        <input type="checkbox" id="{{ $facetInputId }}"
+                                            name="facet[{{ $facet['id'] }}][]"
+                                            value="{{ $option['term'] }}"
+                                            class="rounded text-primary focus:ring-primary ltr:mr-2 rtl:ml-2 ss-facet-option"
+                                            {{ in_array($option['term'], ($facet_selections[$facet['id']] ?? []), true) ? 'checked' : '' }} />
+                                        <label for="{{ $facetInputId }}">{{ $option['term'] }}
+                                            <span class="text-gray-500 text-sm">({{ $option['count'] }})</span>
+                                        </label>
+                                    </div>
+                                @endforeach
+                            </div>
+                        </fieldset>
+                    @endforeach
+
+                    {{-- AVAILABILITY. Decided by `App\Support\Commerce\SaleAvailability`, the one
+                         decider the product page's own badge reads, so this control and that badge
+                         cannot disagree. Spelling it as a SQL clause would have been a second
+                         vocabulary for whether a shop may oversell. --}}
+                    <div class="mb-4 md:mb-6">
+                        <div class="checkbox flex items-center">
+                            <input type="checkbox" id="ss-in-stock" name="in_stock" value="1"
+                                class="rounded text-primary focus:ring-primary ltr:mr-2 rtl:ml-2"
+                                {{ !empty($in_stock_only) ? 'checked' : '' }} />
+                            <label for="ss-in-stock" class="font-semibold">{{ __('In stock only') }}</label>
+                        </div>
+                    </div>
+
+                    {{-- RATING. The control existed in `front_end/common/product/filter.blade.php`,
+                         which is `@include`d by nothing, so it has never been on a page and nothing
+                         applied it. Here it is, and `HomeController::product_page_filter()` answers
+                         it through `StorefrontProductQuery::applyRating()`.
+
+                         EACH OPTION CARRIES VISIBLE TEXT. The dead view's five options were star
+                         glyphs and nothing else: no accessible name, and `P03-A-03` records
+                         exactly that class of finding on this storefront. The glyphs are kept as
+                         decoration and marked `aria-hidden`.
+
+                         "EXACTLY N STARS" AND NOT "N AND UP", because that is what the predicate
+                         does -- `ROUND(average_rating) = N`, the same question the Flutter app's
+                         filter asks. A label promising "and up" would describe a different
+                         query. --}}
+                    <fieldset class="mb-4 md:mb-6">
+                        <legend class="font-semibold mb-2 md:mb-3">{{ __('Rating') }}</legend>
+                        <div class="space-y-1 md:space-y-2">
+                            @foreach ([5, 4, 3, 2, 1] as $stars)
+                                <div class="checkbox flex items-center">
+                                    <input type="radio" id="ss-rating-{{ $stars }}" name="rating"
+                                        value="{{ $stars }}"
+                                        class="text-primary focus:ring-primary ltr:mr-2 rtl:ml-2 ss-rating"
+                                        {{ (int) ($selected_rating ?? 0) === $stars ? 'checked' : '' }} />
+                                    <label for="ss-rating-{{ $stars }}">
+                                        <span aria-hidden="true" class="text-yellow-400">{{ str_repeat('★', $stars) }}{{ str_repeat('☆', 5 - $stars) }}</span>
+                                        <span class="ltr:ml-1 rtl:mr-1">{{ $stars === 1 ? __('1 star') : __(':count stars', ['count' => $stars]) }}</span>
+                                    </label>
+                                </div>
+                            @endforeach
+                        </div>
+                    </fieldset>
+
                     <button type="submit" class="btn-primary w-full btn checkout-btn" id="product_filter_btn">
                         {{ __('Apply Filters')}}
                     </button>
                 </form>
+
+
+                    {{-- CLEARING THE PANEL IS A NAVIGATION, NOT A SCRIPT. An anchor to the clean
+                         listing works with JavaScript off, is keyboard-reachable for free, and
+                         leaves the shopper with a URL that no longer describes a filter -- which
+                         is the state the controls will come back in, now that the restore is
+                         server-side. A button that unchecked everything would leave the old query
+                         string in the address bar. --}}
+                    <a href="{{ route('page.product-list', $slug) }}"
+                        class="block w-full text-center mt-3 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-100">
+                        {{ __('Clear all filters') }}
+                    </a>
                 {{-- `PRD-006` «وربطها بالثيمات». `CollectionSlot::SHOP_SIDEBAR`, labelled *"Shop
                      page, sidebar"*, which is the one slot whose surface is narrow -- so the
                      partial is asked for its `list` layout rather than the product-card grid the
@@ -312,25 +428,21 @@ $(document).ready(function() {
     // nothing. `#filter_product` is a real `<select>` and its restore stays.
     $('#filter_product').val(urlParams.get('filter_product'));
 
-    let product_tag = urlParams.get('product_tag');
-    let product_brand = urlParams.get('product_brand');
-
-    // `CUST-003` / ITEM 11 -- THESE PREFIXES MATCHED NOTHING. The boxes are `id="category-{id}"`
-    // and `id="diet_{id}"`; `#tag_{id}` and `#brand_{id}` exist in no theme, so re-opening a
-    // filtered url never re-ticked a box. The server now renders the checked state from the same
-    // ids (`HomeController::product_page()`), and these lines agree with the markup so the two
-    // paths cannot disagree about what is ticked.
-    if (product_tag) {
-        product_tag.split(',').forEach(tag => {
-            $('#category-' + tag).prop('checked', true);
-        });
-    }
-
-    if (product_brand) {
-        product_brand.split(',').forEach(brand => {
-            $('#diet_' + brand).prop('checked', true);
-        });
-    }
+    /* THE CLIENT-SIDE RESTORE IS GONE, AND IT NEVER WORKED.
+     *
+     *   it looked for   #tag_<id>      and   #brand_<id>
+     *   the markup has  #category-<id> and   #diet_<id>
+     *
+     * Both selectors matched nothing, in every theme and both languages, so a reloaded or shared
+     * filter URL came back with every control cleared -- while this same function then read those
+     * cleared controls and asked the server for an UNFILTERED listing. The address bar described a
+     * filter the page was not applying.
+     *
+     * The `checked` attributes are now rendered by the server from values validated against this
+     * store (`HomeController::product_page()`), which fixes the shared link, works with
+     * JavaScript off, and cannot drift from the markup again because there is no second selector
+     * to keep in step.
+     */
 
     let initialPage = urlParams.get('page') || 1;
     product_page_filter(initialPage);
@@ -383,6 +495,13 @@ $(".filter_product").change(function() {
     product_page_filter(1);
 });
 
+/* A facet, the rating and the availability toggle re-filter on change, like the sort control
+ * beside them and unlike the category and brand boxes, which wait for Apply. Delegated, because
+ * the panel is rendered by the server and the handler is bound before it in the document. */
+$(document).on('change', '.ss-facet-option, .ss-rating, #ss-in-stock', function() {
+    product_page_filter(1);
+});
+
 function product_page_filter(page) {
     let product_tag = [];
     let product_brand = [];
@@ -413,6 +532,24 @@ function product_page_filter(page) {
         filter_product: filter_product,
         search_product,
     });
+
+    /* CUST-003. The three new controls, appended rather than put in the object literal above:
+     * `URLSearchParams`'s constructor takes one value per key, and an attribute facet is
+     * `facet[<id>][]` with as many values as the shopper ticked. `append` is what carries a
+     * repeated key, and `ProductFacets::selections()` is what validates every one of them against
+     * this store before any of it reaches a query. */
+    $('.ss-facet-option:checked').each(function() {
+        queryParams.append($(this).attr('name'), $(this).val());
+    });
+
+    let rating = $('.ss-rating:checked').val();
+    if (rating) {
+        queryParams.append('rating', rating);
+    }
+
+    if ($('#ss-in-stock').prop('checked')) {
+        queryParams.append('in_stock', '1');
+    }
 
     let queryString = queryParams.toString();
 

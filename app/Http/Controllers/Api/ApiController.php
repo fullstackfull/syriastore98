@@ -7047,17 +7047,30 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
 
 
         /*
-         * `CUST-005` — RECORD WHETHER THIS REVIEWER ACTUALLY BOUGHT IT. NOT A GATE.
+         * `CUST-005` — RECORD WHETHER THIS REVIEWER ACTUALLY BOUGHT IT, AND REFUSE IF THIS STORE
+         * SAYS A PURCHASE IS REQUIRED.
          *
          * The requirement is «التقييمات الموثقة» / *verified reviews*, which the register records as
          * the half the traceability matrix never carried, and `GAP-312` measured as unrecordable:
-         * there was no column for the fact.
+         * there was no column for the fact. The record half shipped first; the GATE is here.
          *
-         * The review is accepted exactly as before, verified or not. Whether a purchase should be
-         * REQUIRED is owner decision `J19` on an engineering-complete phase, and
-         * `Gap193ReviewPurchaseGateAndTenancyTest` pins its deliberate absence. All three inputs
-         * come from the PRINCIPAL and the already-store-verified product, never from request input.
+         * **THE GATE IS A PER-STORE SETTING AND IT IS OFF BY DEFAULT**, which is `J19`'s answer and
+         * is argued in full in `App\Support\Commerce\ReviewEligibility`. A store that has never
+         * opened the panel has no row and behaves exactly as it does today, so
+         * `Gap193ReviewPurchaseGateAndTenancyTest`'s case describing that store stays green and
+         * still true; the inverted case lives in `ReviewPurchaseGateTest` against a store that has
+         * turned it on.
+         *
+         * THE GATE AND THE BADGE ASK THE SAME FUNCTION, so a review this admits is a review that
+         * gets the badge. All three inputs come from the PRINCIPAL and the already-store-verified
+         * product, never from request input.
          */
+        if (! \App\Support\Commerce\ReviewEligibility::allows($customer->id, $Product->id, $store->id)) {
+            $refusal = \App\Support\Commerce\ReviewEligibility::refusalMessage();
+
+            return $this->error(['message' => $refusal], $refusal);
+        }
+
         $verifiedOrderId = \App\Support\Commerce\VerifiedPurchase::orderIdFor(
             $customer->id,
             $Product->id,
@@ -10931,8 +10944,20 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
          * `App\Support\Commerce\ReviewTargetOwnership`'s docblock, where five writers spelled the
          * same store predicate five times and a sixth did not spell it at all).
          *
-         * Not a gate: `J19` owns that rule. `$Product` is already store-verified above.
+         * AND THE SAME GATE, FOR THE SAME REASON: one behaviour, two doors. A gate on only one of
+         * them would be a review surface a shopper reaches by choosing the other endpoint, which is
+         * this writer family's recorded failure mode rather than a hypothetical. Per-store, off by
+         * default; the whole argument is in `ReviewEligibility`, and `J19` is answered there.
+         *
+         * `$Product` is already store-verified above, and `$customer` is the authenticated
+         * principal from `resolveStoreCustomer()`.
          */
+        if (! \App\Support\Commerce\ReviewEligibility::allows($customer->id, $Product->id, $store->id)) {
+            $refusal = \App\Support\Commerce\ReviewEligibility::refusalMessage();
+
+            return $this->error(['message' => $refusal], $refusal);
+        }
+
         $verifiedOrderId = \App\Support\Commerce\VerifiedPurchase::orderIdFor(
             $customer->id,
             $Product->id,

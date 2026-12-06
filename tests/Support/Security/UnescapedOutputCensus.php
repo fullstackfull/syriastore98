@@ -97,6 +97,27 @@ final class UnescapedOutputCensus
             '~^(?:\\\\)?App\\\\Support\\\\DsBadge::render\(~' => 'DsBadge::render -- escapes its label and title',
             '~^(?:\\\\)?App\\\\Support\\\\OrderStatusTone::badge\(~' => 'OrderStatusTone::badge -- escapes its label and title',
 
+            /*
+             * `P03-MP-01(c)`. THE ONE SHAPE HERE THAT IS SAFE BECAUSE OF ITS ENCODING RATHER THAN
+             * BECAUSE OF AN ESCAPER, and it is the only JSON-LD builder on a host surface.
+             *
+             * The content of a `<script>` element is raw text: a character reference inside it is
+             * never decoded, so `{{ }}` would put `&quot;` where a `"` belongs and every consumer
+             * would read invalid JSON. There is no shape of the feature with no raw print -- which
+             * is exactly the question `PlatformSiteSeo::headLinksForCurrentRequest()`'s docblock
+             * answered the OPPOSITE way, by removing a print that did not need to be raw.
+             *
+             * So the claim is not "the values are clean". It is that
+             * `PlatformSiteStructuredData::ENCODING` escapes the five HTML-significant characters
+             * to `\uXXXX` wherever they occur in DATA, so no byte of data can be one of them and a
+             * closing script tag cannot form. `forCurrentRequest()` only -- not `render()`, which
+             * takes a caller's array and is the seam a future caller could widen. Proved by
+             * executing it with a payload in
+             * `UnescapedOutputCensusTest::test_premise_the_platform_structured_data_builder_cannot_emit_markup`.
+             */
+            '~^(?:\\\\)?App\\\\Support\\\\Seo\\\\PlatformSiteStructuredData::forCurrentRequest\(~'
+                => 'PlatformSiteStructuredData::forCurrentRequest -- server-made JSON-LD, HTML-significant bytes hex-escaped',
+
             // ---- the application's own text, not anybody's input -----------------------------
             /*
              * A translation of a LITERAL key. The key is a constant and the value comes from

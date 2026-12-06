@@ -746,7 +746,14 @@ class BuilderRawQueryVisibilityTest extends TestCase
             // `RawQueryTenancyInventoryTest`'s per-directory assertion). Neither is builder-raw --
             // `where`/`get` with bound params and literal column lists, no `DB::raw`/`selectRaw`/
             // `whereRaw` -- so the invisible-site figures below do not move. RE-MEASURED, not summed.
-            ['app' => 545, 'packages' => 45],
+            // 545 -> 550 [2026-12-06, lane p-f-storefront integration]: FIVE `DB::table()` reads,
+            // all tenant-scoped (CUST-003's storefront product grid / brand+tag resolution through
+            // `StorefrontProductQuery` and `HomeController`'s server-rendered grid). They land in
+            // the per-table map below as `products` 23 -> 26 and `product_variants` 10 -> 12, and
+            // BOTH UNSCOPED HALVES STAY PUT (products 3, product_variants 4) -- the assertion that
+            // matters. Agrees with RawTenancy's re-measured entry-point total (the premise above).
+            // RE-MEASURED on the merged tree, not summed.
+            ['app' => 550, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
@@ -1051,7 +1058,14 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    app DB::raw=30. p-d-money was 99/30; lane G's GAP-966
                    `SegmentDefinition::applyLoyaltyPoints()` `havingRaw()` adds one builder-raw,
                    and no DB::raw. */
-                'app builder-raw' => 100,
+                /* INTEGRATION 2026-12-06 (lane p-f-storefront): RE-MEASURED app builder-raw=104,
+                   app DB::raw=30. +4 builder-raw, all from CUST-003's storefront product grid /
+                   `StorefrontProductQuery` fragments, and NOT ONE can widen a row set: the
+                   classification map below moves `projection` +3 (ordering / computed-column
+                   `selectRaw`, which cannot add a row) and `conjunctive filter` +1 (ANDed under a
+                   bound `store_id` predicate, which can only narrow). `can widen` stays 2 and
+                   `app DB::raw` does not move. RE-MEASURED on the merged tree, not summed. */
+                'app builder-raw' => 104,
                 'app DB::raw' => 30,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
@@ -1137,7 +1151,10 @@ class BuilderRawQueryVisibilityTest extends TestCase
            `havingRaw()`, itemised at the per-directory figure above. */
             /* INTEGRATION 2026-12-06 (lane p-g-marketing): DERIVED, RE-MEASURED 151 =
                100 app builder-raw + 30 app DB::raw + 17 + 4 packages. */
-            151,
+            /* INTEGRATION 2026-12-06 (lane p-f-storefront): DERIVED, RE-MEASURED 155 =
+               104 app builder-raw + 30 app DB::raw + 17 + 4 packages. The +4 is p-f's storefront
+               product-grid builder-raw (all projection/conjunctive, none can widen). */
+            155,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -1816,7 +1833,13 @@ class BuilderRawQueryVisibilityTest extends TestCase
                 /* INTEGRATION 2026-12-06 (lane p-d-money): RE-MEASURED 92. HEAD-alone was
                    91; p-d-money's one `DB::raw` projection (CodReconciliationReport) moves
                    it 91 -> 92. */
-                'projection' => 92,
+                /* INTEGRATION 2026-12-06 (lane p-f-storefront): RE-MEASURED 95. +3 projection
+                   from CUST-003's storefront product grid `selectRaw` fragments (ordering /
+                   computed columns), none of which can add a row to any result. `refusal` and
+                   `can widen` did NOT move -- measured on the same run -- and `can widen` at 2 is
+                   the only one of the four whose movement would be a finding. RE-MEASURED, not
+                   summed. */
+                'projection' => 95,
                 /* 83 -> 84 [2026-12-06, `INV-002`, the binding ruling]: the same single site as
                    the `app DB::raw` figure above, classified. `can widen` is UNCHANGED at 2, which
                    is the only one of these four whose movement would be a finding rather than
@@ -1885,7 +1908,12 @@ class BuilderRawQueryVisibilityTest extends TestCase
                 /* INTEGRATION 2026-12-06 (lane p-g-marketing): RE-MEASURED 89. p-d-money was
                    88; lane G's one GAP-966 `havingRaw` is a conjunctive filter, so 88 -> 89.
                    `can widen` holds at 2. */
-                'conjunctive filter' => 89,
+                /* INTEGRATION 2026-12-06 (lane p-f-storefront): RE-MEASURED 90. p-f's storefront
+                   product grid adds ONE conjunctive-filter builder-raw site (ANDed under a bound
+                   `store_id` predicate, so it can only narrow). `can widen` HOLDS AT 2 -- the one
+                   figure whose movement would be a finding -- and `refusal` is unmoved, both
+                   measured on the same run. RE-MEASURED on the merged tree, not summed. */
+                'conjunctive filter' => 90,
                 'can widen' => 2,
             ],
             $counts,
