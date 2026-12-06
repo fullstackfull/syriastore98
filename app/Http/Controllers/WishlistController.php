@@ -16,6 +16,16 @@ use Illuminate\Support\Facades\Cache;
 
 class WishlistController extends Controller
 {
+    /*
+     * `CUST-005` / ITEM 12 -- HOW MANY FAVOURITES GO IN ONE PAGE.
+     *
+     * 12, the same as `HomeController::PRODUCT_GRID_PER_PAGE`, so the two shopper-facing listings
+     * of a store's products page at the same rate rather than at two numbers nobody chose. A
+     * favourites row is heavier than a grid card (image, price, stock badge, two buttons and a
+     * form), so if either figure should differ it is this one going DOWN, which is a UI decision.
+     */
+    public const FAVOURITES_PER_PAGE = 12;
+
     public function index(Request $request, WishlistDataTable $dataTable)
     {
         // GAP-218. `isAbleTo()` alone refuses the platform operator -- Laratrust has no
@@ -823,11 +833,32 @@ class WishlistController extends Controller
              * ONE QUERY, NOT TWO: the count is taken from the collection just fetched. It is the
              * same number by construction, and it removes the possibility of the two predicates
              * drifting apart -- which is precisely how this surface got here.
+             *
+             * AMENDED 2026-12-06 (ITEM 12) -- STILL ONE BUILDER, AND STILL ONE COUNT. `paginate()`
+             * runs the count itself, over the same builder, so `total()` is the same number from
+             * the same predicates: the paragraph above holds, the collection is simply one page of
+             * it now.
+             *
+             * WHY IT HAD TO PAGE. This handler's `->get()` was the whole favourites list, and the
+             * PHASE 03 `CUST-005` slice moved that straight into the favourites DOCUMENT so the
+             * page works without script -- every row carrying an image, a price lookup, two
+             * buttons and a form. Unbounded, that is the page weight of however many products a
+             * shopper has ever hearted.
+             *
+             * THE SHIPPED CLIENT ALREADY ASKED FOR A PAGE: `front-theme.js`'s `get_wishlist()`
+             * appends `?page=1` to this url, and nothing here read it. So this is the half of a
+             * contract the asset has always held up.
+             *
+             * `count` STAYS THE TOTAL, not the page's size, because `.wishlist-count` -- the header
+             * badge -- is set from it. A paginated page count there would have made the badge
+             * disagree with the list beside it, which is the exact inconsistency the paragraph
+             * above was written about.
              */
             $wishlists = Wishlist::where('customer_id', auth('customers')->user()->id)
                 ->where('store_id', $store->id)
-                ->get();
-            $count = $wishlists->count();
+                ->orderByDesc('id')
+                ->paginate(self::FAVOURITES_PER_PAGE);
+            $count = $wishlists->total();
     
             $return['html'] = view('front_end.common.wish_list', compact('slug', 'wishlists', 'store'))->render();
             $return['count'] = $count;

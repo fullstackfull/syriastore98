@@ -224,9 +224,10 @@ class ShopperFavouritesWithoutJavascriptTest extends TestCase
     }
 
     /** The shopper's own favourites page, with the same premise. */
-    private function favouritesPage(Store $store): string
+    private function favouritesPage(Store $store, array $query = []): string
     {
-        $response = $this->get('/' . $store->slug . '/wishlist');
+        $response = $this->get('/' . $store->slug . '/wishlist'
+            . ($query === [] ? '' : '?' . http_build_query($query)));
 
         $this->assertSame(200, $response->getStatusCode(),
             'the favourites page answered HTTP ' . $response->getStatusCode());
@@ -251,9 +252,9 @@ class ShopperFavouritesWithoutJavascriptTest extends TestCase
      * names it, store B's "absent" because store A's header does not. Two assertions, neither
      * about the favourites table. Everything read off this page is read inside its container.
      */
-    private function favouritesTable(Store $store): string
+    private function favouritesTable(Store $store, array $query = []): string
     {
-        $html = $this->favouritesPage($store);
+        $html = $this->favouritesPage($store, $query);
 
         $dom = new \DOMDocument();
         $previous = libxml_use_internal_errors(true);
@@ -986,5 +987,284 @@ class ShopperFavouritesWithoutJavascriptTest extends TestCase
                 $forbidden
             ));
         }
+    }
+
+    // =============================================================================================
+    // ITEM 12 — PAGING THE FAVOURITES LIST, which this lane's own slice made necessary
+    // =============================================================================================
+
+    /**
+     * SAVE `$howMany` products as favourites of `$shopper`, written through the TABLE.
+     *
+     * Deliberately not through the HTTP writer: this is a fixture for a listing, and driving the
+     * writer 14 times would make a pagination case depend on the writer's own behaviour. Written
+     * raw, so trap 2 applies — every read of the result goes through the handler, never through a
+     * scoped `Wishlist::find()`.
+     */
+    private function saveMany(Store $store, Customer $shopper, int $howMany): array
+    {
+        $names = [];
+
+        for ($i = 1; $i <= $howMany; $i++) {
+            $name = 'Paged favourite ' . str_pad((string) $i, 2, '0', STR_PAD_LEFT);
+            $product = $this->product($store, $name);
+
+            DB::table('wishlists')->insert([
+                'customer_id' => $shopper->id,
+                'product_id' => $product->id,
+                'store_id' => $store->id,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            $names[] = $name;
+        }
+
+        return $names;
+    }
+
+    /** How many favourite ROWS the server rendered, counted by the per-row remove control. */
+    private function favouriteRowCount(Store $store, array $query = []): int
+    {
+        $dom = new \DOMDocument();
+        $previous = libxml_use_internal_errors(true);
+        $dom->loadHTML('<?xml encoding="utf-8" ?>' . $this->favouritesTable($store, $query),
+            LIBXML_NOERROR | LIBXML_NOWARNING);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+
+        return (new \DOMXPath($dom))->query('//*[@data-ss-favourite-remove]')->length;
+    }
+
+    /** @return array<string, string> the pager's controls, keyed by their role */
+    private function pager(Store $store, array $query = []): array
+    {
+        $dom = new \DOMDocument();
+        $previous = libxml_use_internal_errors(true);
+        $dom->loadHTML('<?xml encoding="utf-8" ?>' . $this->favouritesTable($store, $query),
+            LIBXML_NOERROR | LIBXML_NOWARNING);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+
+        $found = [];
+
+        foreach ((new \DOMXPath($dom))->query('//*[@data-ss-favourites-page]') as $node) {
+            $found[$node->getAttribute('data-ss-favourites-page')] = $node->nodeName === 'a'
+                ? $node->getAttribute('href')
+                : trim($node->textContent);
+        }
+
+        return $found;
+    }
+
+    /**
+     * THE FIRST PAGE IS A PAGE, AND THERE IS A WAY TO THE NEXT ONE.
+     *
+     * WHY THIS ROW EXISTS: `WishlistController::wishlist()` answered with the WHOLE list, and the
+     * `CUST-005` slice above moved that list into the DOCUMENT so the page works with no script.
+     * Unbounded, that is the weight of every product a shopper has ever hearted — each row an
+     * image, a price, a stock badge, two buttons and a form.
+     */
+    #[Test]
+    public function test_the_favourites_page_is_paged(): void
+    {
+        $shopper = $this->shopper($this->storeA);
+        $this->asAShopper($shopper);
+
+        $this->saveMany($this->storeA, $shopper, 14);
+
+        $this->assertSame(12, $this->favouriteRowCount($this->storeA), sprintf(
+            'the favourites page rendered a number of rows that is not one page. '
+            . 'WishlistController::FAVOURITES_PER_PAGE is %d.',
+            \App\Http\Controllers\WishlistController::FAVOURITES_PER_PAGE
+        ));
+
+        $pager = $this->pager($this->storeA);
+
+        $this->assertArrayHasKey('next', $pager,
+            'there is no way to reach the rest of a shopper\'s own favourites');
+        $this->assertArrayNotHasKey('previous', $pager, 'page 1 offers a previous page');
+        $this->assertStringContainsString('/' . $this->storeA->slug . '/wishlist', $pager['next'],
+            'the pager does not point at the favourites page');
+        $this->assertStringContainsString('page=2', $pager['next']);
+        $this->assertSame(__('Page') . ' 1 / 2', $pager['current']);
+    }
+
+    /** AND THE SECOND PAGE HOLDS THE REST, with a way back. */
+    #[Test]
+    public function test_the_second_page_holds_the_remaining_favourites(): void
+    {
+        $shopper = $this->shopper($this->storeA);
+        $this->asAShopper($shopper);
+
+        $names = $this->saveMany($this->storeA, $shopper, 14);
+
+        $this->assertSame(2, $this->favouriteRowCount($this->storeA, ['page' => 2]),
+            'the second page did not hold the remaining two favourites');
+
+        $pager = $this->pager($this->storeA, ['page' => 2]);
+
+        $this->assertArrayHasKey('previous', $pager, 'page 2 offers no way back');
+        $this->assertArrayNotHasKey('next', $pager, 'page 2 of 2 offers a third page');
+        $this->assertStringContainsString('page=1', $pager['previous']);
+
+        /*
+         * THE TWO PAGES ARE DISJOINT AND TOGETHER THEY ARE THE WHOLE LIST. A paginator that
+         * ignored `?page=` would answer page 1 twice and still satisfy both counts above, which
+         * is why this case reads the names rather than only the sizes. Ordered by id descending,
+         * so the oldest two favourites are the ones that fall onto page 2.
+         */
+        $second = $this->favouritesTable($this->storeA, ['page' => 2]);
+
+        $this->assertStringContainsString($names[0], $second);
+        $this->assertStringContainsString($names[1], $second);
+        $this->assertStringNotContainsString($names[13], $second,
+            'the second page repeated the first page\'s rows, so `?page=` is being ignored');
+    }
+
+    /** ONE PAGE OF FAVOURITES SHOWS NO PAGER — the complement, so the above is not vacuous. */
+    #[Test]
+    public function test_a_short_favourites_list_has_no_pager(): void
+    {
+        $shopper = $this->shopper($this->storeA);
+        $this->asAShopper($shopper);
+
+        $this->saveMany($this->storeA, $shopper, 3);
+
+        $this->assertSame(3, $this->favouriteRowCount($this->storeA));
+        $this->assertSame([], $this->pager($this->storeA),
+            'a shopper with three favourites is shown a pager');
+    }
+
+    /**
+     * THE BADGE COUNT IS THE TOTAL, NOT THE PAGE'S SIZE.
+     *
+     * `front-theme.js`'s `get_wishlist()` sets `.wishlist-count` from this number, so a page count
+     * here would make the header badge disagree with the list beside it — an inconsistency
+     * introduced by a fix, which is the thing the handler's own comment was written about.
+     */
+    #[Test]
+    public function test_the_fragment_endpoint_still_counts_every_favourite(): void
+    {
+        $shopper = $this->shopper($this->storeA);
+        $this->asAShopper($shopper);
+
+        $this->saveMany($this->storeA, $shopper, 14);
+
+        $response = $this->post('/' . $this->storeA->slug . '/wish-list', ['wishlist' => true]);
+
+        $response->assertOk();
+        $this->assertSame(14, $response->json('count'),
+            'the endpoint reported a page size where the header badge reads a total');
+        $this->assertTrue($response->json('status'));
+    }
+
+    /** A SIGNED-OUT VISITOR IS STILL ANSWERED — that branch hands the view a plain collection. */
+    #[Test]
+    public function test_a_signed_out_visitor_does_not_break_the_pager(): void
+    {
+        $response = $this->post('/' . $this->storeA->slug . '/wish-list', ['wishlist' => true]);
+
+        $response->assertOk();
+        $this->assertSame(0, $response->json('count'));
+        $this->assertStringContainsString(__('No records found'), (string) $response->json('html'),
+            'the signed-out branch no longer renders the fragment, which is where a paginator '
+            . 'method called on a plain collection would show up');
+    }
+
+    /** ANOTHER STORE'S FAVOURITES DO NOT PAD THE PAGES. Paging must not weaken the predicate. */
+    #[Test]
+    public function test_another_stores_favourites_do_not_appear_in_these_pages(): void
+    {
+        $shopper = $this->shopper($this->storeA);
+        $this->asAShopper($shopper);
+
+        $this->saveMany($this->storeA, $shopper, 2);
+
+        /* The same customer id, saving at the other store — the shape the store predicate exists for. */
+        $foreignProduct = $this->product($this->storeB, 'Other store favourite');
+
+        DB::table('wishlists')->insert([
+            'customer_id' => $shopper->id,
+            'product_id' => $foreignProduct->id,
+            'store_id' => $this->storeB->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->assertSame(2, $this->favouriteRowCount($this->storeA),
+            'a row belonging to another store was listed inside this store\'s favourites');
+        $this->assertStringNotContainsString('Other store favourite',
+            $this->favouritesTable($this->storeA));
+
+        $response = $this->post('/' . $this->storeA->slug . '/wish-list', ['wishlist' => true]);
+
+        $this->assertSame(2, $response->json('count'),
+            'the total counted another store\'s rows, so the badge would disagree with the list');
+    }
+
+    /** THE PAGER IS TRANSLATED AND THE PAGE IS RTL on an Arabic storefront. */
+    #[Test]
+    public function test_the_pager_is_arabic_on_an_arabic_storefront(): void
+    {
+        $shopper = $this->shopper($this->storeB, 'ar-one');
+        $this->asAShopper($shopper);
+
+        $this->saveMany($this->storeB, $shopper, 14);
+
+        $html = $this->favouritesPage($this->storeB);
+
+        $this->assertMatchesRegularExpression('/<html[^>]+dir="rtl"/', $html,
+            'the Arabic storefront is not RTL, so no judgement about this pager means anything');
+
+        $pager = $this->pager($this->storeB);
+
+        $this->assertArrayHasKey('next', $pager, 'the Arabic storefront has no pager');
+
+        $next = $this->document($this->favouritesTable($this->storeB))
+            ->query('//*[@data-ss-favourites-page="next"]')
+            ->item(0);
+
+        $this->assertSame(__('Next', [], 'ar'), trim($next->textContent),
+            'the pager\'s next control is not the Arabic translation');
+
+        $nav = $this->document($this->favouritesTable($this->storeB))
+            ->query('//nav[@data-ss-section="favourites-pages"]')
+            ->item(0);
+
+        $this->assertSame(__('Pagination Navigation', [], 'ar'), $nav->getAttribute('aria-label'),
+            'the pager has no Arabic accessible name, so a screen reader announces it in English');
+    }
+
+    /**
+     * THE LINKS POINT AT THE PAGE ROUTE, NOT AT THE FRAGMENT ENDPOINT.
+     *
+     * This fragment is rendered by two doors — the favourites page (GET) and `wish.list` (the POST
+     * the script calls). A url built from the CURRENT request would point at the POST endpoint
+     * whenever the script fetched the fragment, giving a shopper with script a pager that leads to
+     * a JSON body. Asserted through the scripted door, which is the one that would be wrong.
+     */
+    #[Test]
+    public function test_the_pager_links_work_from_the_scripted_door_too(): void
+    {
+        $shopper = $this->shopper($this->storeA);
+        $this->asAShopper($shopper);
+
+        $this->saveMany($this->storeA, $shopper, 14);
+
+        $html = (string) $this->post('/' . $this->storeA->slug . '/wish-list', ['wishlist' => true])
+            ->json('html');
+
+        $next = $this->document($html)->query('//*[@data-ss-favourites-page="next"]')->item(0);
+
+        $this->assertNotNull($next, 'the fragment the script injects carries no pager');
+
+        $href = $next->getAttribute('href');
+
+        $this->assertStringContainsString('/' . $this->storeA->slug . '/wishlist', $href,
+            'the pager link points somewhere other than the favourites page: ' . $href);
+        $this->assertStringNotContainsString('wish-list', $href,
+            'the pager link points at the POST fragment endpoint, so following it from a scripted '
+            . 'page would ask a shopper to read JSON: ' . $href);
     }
 }

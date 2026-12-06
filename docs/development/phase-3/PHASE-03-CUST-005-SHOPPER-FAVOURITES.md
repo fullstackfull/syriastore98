@@ -190,3 +190,53 @@ Unchanged by this slice, and named so the row is not read as closed:
 - **`Wishlist` is still unscoped by the framework.** Its handlers carry their own predicates, which
   this slice measured and now tests, but the model is not in `scoped_models` and this slice did not
   change that: adding it is a tenancy-config decision with a blast radius beyond one requirement.
+
+---
+
+## 8. Paging the favourites list — item 12, built 2026-12-06
+
+**Why this row is this lane's own doing.** §3's change moved the favourites table into the
+DOCUMENT so the page works with no script. `WishlistController::wishlist()` answered with the whole
+list (`->get()`), so what had been a lazily-fetched fragment became the page itself — and
+unbounded, that is the weight of every product a shopper has ever hearted, each row carrying an
+image, a price, a stock badge, two buttons and a form.
+
+**The shipped client had already asked for a page.** `front-theme.js`'s `get_wishlist()` appends
+`?page=1` to this url and nothing in the handler read it. This is the other half of a contract the
+asset has held up all along.
+
+### 8.1 What was built
+
+- `WishlistController::FAVOURITES_PER_PAGE = 12`, the same rate as the catalogue grid's
+  `HomeController::PRODUCT_GRID_PER_PAGE`, so the two shopper-facing listings of a store's products
+  page at one chosen number rather than two accidental ones.
+- `->orderByDesc('id')->paginate(...)`. **Still one builder and still one count:** `paginate()`
+  counts over the same query, so `total()` is the same number from the same predicates and §3's
+  "one query, not two" paragraph holds — that paragraph is amended in place rather than left to be
+  read as stale.
+- **`count` stays the TOTAL.** `front-theme.js` sets the header badge `.wishlist-count` from it, so
+  a page size there would have made the badge disagree with the list beside it — the precise
+  inconsistency §3 was written to avoid.
+- **Plain links, not inside `<noscript>`.** They are right for both kinds of shopper: without
+  script they are the only way to page; with script they are a full re-render of a page the server
+  already renders identically. The catalogue's paginator is in a `<noscript>` because that page has
+  a scripted paginator to avoid showing twice; this surface never had one.
+- **The links are built from `route('wishlist', …)`, not from the current request.** The fragment
+  has two doors — the page (GET) and `wish.list` (the POST the script calls) — so
+  `fullUrlWithQuery()` would hand a scripted shopper a pager pointing at a JSON endpoint.
+- The `@if` tests `instanceof Paginator` because the signed-out branch of the handler hands the
+  view a plain `collect()`; that check is load-bearing, and mutation 7 proves it.
+
+### 8.2 Tests and mutations
+
+Nine cases added to `tests/Feature/Storefront/ShopperFavouritesWithoutJavascriptTest.php` (**24
+cases, 249 assertions, green**): one page of rows plus a next link and no previous; the second page
+holding the rest with a way back **and the two pages read by NAME** — a paginator ignoring `?page=`
+would answer page 1 twice and satisfy both sizes; the complement (three favourites, no pager); the
+endpoint's total; the signed-out branch; another store's rows padding neither the pages nor the
+total; the Arabic pager, its Arabic accessible name and RTL; and the pager asserted **through the
+scripted door**, which is the one a request-built url would have got wrong.
+
+`tests/Support/bin/mutate-item12-favourites-pagination.py` — **7 mutations, ALL CAUGHT**: the whole
+list restored, the total turned into a page size, the pager suppressed, the links rebuilt from the
+request, the ordering dropped, the store predicate dropped, and the paginator check removed.

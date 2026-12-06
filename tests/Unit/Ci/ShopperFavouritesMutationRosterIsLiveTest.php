@@ -46,6 +46,7 @@ class ShopperFavouritesMutationRosterIsLiveTest extends TestCase
         'tests/Support/bin/mutate-catalogue-search-no-script.py' => 13,
         'tests/Support/bin/mutate-d26-catalogue-search-redirect.py' => 8,
         'tests/Support/bin/mutate-item11-catalogue-filter-panel.py' => 12,
+        'tests/Support/bin/mutate-item12-favourites-pagination.py' => 7,
     ];
 
     #[Test]
