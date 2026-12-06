@@ -8114,7 +8114,17 @@ td.dataTables-empty:has(.ss-empty) {
    own, and `SuperAdminPremiumSurfaceTest`'s rule about hex literals applies here as everywhere.
    ============================================================================================== */
 .ss-maintenance-notice__body {
-=======
+    /* RESTORED 2026-12-06. A merge resolution (`9f349554b`) left a bare `=======` conflict marker
+       on the line below this rule's opening brace and dropped its one declaration, so this block
+       never closed -- and in CSS an unclosed block swallows everything after it. EVERY RULE IN THE
+       REST OF THIS FILE WAS THEREFORE DEAD: 16 top-level rules, measured, including SUPPORT-002's
+       own announcement styling and `P2.5`'s POS stepper repair. Nothing reported it. The POS
+       stepper's figures were quoted from the resolved declarations rather than measured, so they
+       read 11.81:1 in dark where the browser reads 1.47:1; replacing that arithmetic with a
+       measurement is what surfaced this. `white-space: pre-line` is parent 1's declaration
+       verbatim -- parent 2 carried no such rule, so the merge had nothing to reconcile. */
+    white-space: pre-line;
+}
 /* ==============================================================================================
    SUPPORT-002 — OPERATOR PROSE IN AN ANNOUNCEMENT KEEPS ITS LINE BREAKS.
    ==============================================================================================
@@ -8284,4 +8294,21 @@ td.dataTables-empty:has(.ss-empty) {
 .product-tab-wrp .carttable.ss-pos-cart .quantity.buttons_added .minus:hover,
 .product-tab-wrp .carttable.ss-pos-cart .quantity.buttons_added .plus:hover {
     background-color: var(--ss-surface-hover);
+}
+
+/* THE FIELD BETWEEN THE TWO BUTTONS, MEASURED 2026-12-06 AND NOT PREVIOUSLY CLAIMED.
+   The slice that repaired `.minus` and `.plus` did not touch `.input-number`, and nothing had
+   measured it: in dark it paints `rgb(0,0,0)` on `rgb(41,42,51)` -- **1.47:1** -- so the quantity a
+   merchant is editing is the one part of the stepper they cannot read, in both directions. Light
+   passes at 21:1 and is left alone. Scoped exactly as the rule above, on `.carttable.ss-pos-cart`
+   at (0,6,0), so it reaches rows appended by the AJAX builder too (residual R1).
+
+   THE BORDER IS DELIBERATELY NOT ADDED. The field computes `border-width: 0` in BOTH schemes, so
+   giving it one here would change light mode's appearance to fix a dark-mode legibility defect --
+   a design change beyond the measurement. Recorded instead: the control is delimited by the two
+   buttons either side, and whether that satisfies 1.4.11 for a text input is a judgement for
+   whoever owns the component, not something to settle inside a contrast repair. */
+.product-tab-wrp .carttable.ss-pos-cart .quantity.buttons_added .input-number {
+    background-color: var(--ss-surface);
+    color: var(--ss-fg);
 }

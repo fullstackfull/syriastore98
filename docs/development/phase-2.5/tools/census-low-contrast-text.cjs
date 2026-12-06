@@ -116,6 +116,7 @@ const SCAN = () => {
   const b = await chromium.launch({ args: ['--no-sandbox'] });
   const census = new Map();
   let screensMeasured = 0;
+  const populationByPath = new Map();
   for (const theme of THEMES) {
    for (const dir of DIRS) {
     execFileSync('php', [TOOL, '1', theme, dir, LANG_FOR[dir] || 'en', 'merchant@example.test'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -128,6 +129,15 @@ const SCAN = () => {
     for (const path of PATHS) {
       const resp = await p.goto(BASE + path, { waitUntil: 'domcontentloaded' }).catch(() => null);
       if (!resp || resp.status() !== 200) { console.log(`  ${path} ${theme}/${dir}: HTTP ${resp ? resp.status() : 'ERR'}`); continue; }
+      /* SETTLE ON THE NETWORK, NOT ON A CONSTANT, AND THE REASON IS A MEASURED FALSE ZERO.
+         This was `domcontentloaded` plus a flat 900ms. On `/pos` the product tiles arrive by AJAX
+         -- the server HTML contains no badge at all -- and 900ms was enough in LTR and NOT in RTL:
+         the census read 826 elements and 31 badges in `light/ltr`, and **507 elements and zero
+         findings** in `light/rtl`. A clean reading of a surface with nothing on it, in the one
+         dimension that had just been added. Re-probed with `networkidle`, both legs hold 31 badges
+         and 846 elements, so the absence was a race and not an Arabic defect -- which is the
+         distinction a flat wait cannot draw and a reader of "0 findings" would never suspect. */
+      await p.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
       await p.waitForTimeout(900);
       /* THE PREMISE, because the headline figure of this tool is a ZERO and a zero is what a
          harness that measured nothing also prints. Recorded per screen: the stylesheet the server
@@ -147,6 +157,8 @@ const SCAN = () => {
       if (premise.dir !== dir) { console.log(`  PREMISE FAILED ${path} ${theme}/${dir}: rendered dir=${premise.dir}`); process.exitCode = 1; }
       console.log(`  scanned ${path} ${theme}/${dir}: sheets=${premise.sheet} lang=${premise.lang} dir=${premise.dir} elements=${premise.textNodes}`);
       screensMeasured++;
+      if (!populationByPath.has(path)) populationByPath.set(path, []);
+      populationByPath.get(path).push([`${theme}/${dir}`, premise.textNodes]);
       for (const h of await p.evaluate(SCAN)) {
         const key = `${theme}|${dir}|${h.fg}|${h.bg}`;
         if (!census.has(key)) census.set(key, { theme: theme + '/' + dir, fg: h.fg, bg: h.bg, ratio: h.ratio, floor: h.floor, n: 0, classes: new Set(), samples: new Set(), screens: new Set() });
@@ -172,6 +184,27 @@ const SCAN = () => {
   }
   console.log(`\n${total} failing text nodes in ${rows.length} distinct (colour, background, theme/dir) groups`);
   console.log(`${screensMeasured} screen-legs measured (${PATHS.length} paths x ${THEMES.length} themes x ${DIRS.length} dirs = ${PATHS.length * THEMES.length * DIRS.length} expected)`);
+
+  /* AND THE LEG COUNT IS NOT ENOUGH EITHER: A LEG CAN RENDER AND STILL BE EMPTY.
+     `/pos` light/rtl rendered, answered 200, and held 507 elements against its own light/ltr's 826
+     -- so it reported zero findings because the thing to measure was not there yet. Compare each
+     surface's legs against its own fullest leg: a leg materially shorter than its siblings is
+     under-populated, and a zero from it is not a reading. Keyed per surface, because surfaces
+     legitimately differ from each other and the legs of ONE surface should not. */
+  const shortLegs = [];
+  for (const [path, legs] of populationByPath) {
+    const fullest = Math.max(...legs.map(([, n]) => n));
+    for (const [leg, n] of legs) {
+      if (fullest > 0 && n < fullest * 0.9) {
+        shortLegs.push(`${path} ${leg}: ${n} elements against this surface's fullest leg at ${fullest}`);
+      }
+    }
+  }
+  if (shortLegs.length) {
+    console.log('PREMISE FAILED: a leg is under-populated, so a zero from it is not a clean reading:');
+    for (const l of shortLegs) console.log('  ' + l);
+    process.exitCode = 1;
+  }
   if (screensMeasured !== PATHS.length * THEMES.length * DIRS.length) {
     console.log('PREMISE FAILED: a leg did not render, so a zero above is not a clean reading of it');
     process.exitCode = 1;
