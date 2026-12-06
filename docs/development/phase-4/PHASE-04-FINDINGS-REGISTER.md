@@ -196,7 +196,9 @@ and that is where a claim about the code meets the code's actual behaviour.
 ### P4-F118 — the `fixed product discount` arm does not do what the merchant form says
 
 Measured while writing `MultiLineCouponArithmeticTest::test_a_fixed_product_discount_stays_per_line`,
-whose fixture had to be built around it. The live arm is `Cart.php:1115-1123`:
+whose fixture had to be built around it. The live arm is `Cart::getCouponTotalAmount()`'s `fixed product discount` branch (cited by METHOD
+from 2026-12-06: this read `Cart.php:1115-1123` and the arm has since moved several hundred lines,
+so the citation sent readers into the tax helper above it):
 
 ```php
 if (! in_array($productId, $exclude_product) && ! in_array($productId, $coupon_applied)) {

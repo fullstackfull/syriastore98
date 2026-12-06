@@ -397,7 +397,10 @@ class MultiLineCouponArithmeticTest extends SecurityTestCase
      *
      * WHICH LINES EARN IT IS NOT WHAT THE MERCHANT FORM SAYS, and that is a separate finding this
      * fixture had to be built around rather than a thing this test endorses. The live arm is
-     * `Cart.php:1115-1123`, and its membership test is INVERTED:
+     * `Cart::getCouponTotalAmount()`'s `fixed product discount` arm -- cited by METHOD because this
+     * docblock said `Cart.php:1115-1123` and the arm has since moved several hundred lines, which is
+     * `GAP-304`'s rule arriving in a citation about a money rule -- and its membership test is
+     * INVERTED:
      *
      *     if (! in_array($productId, $exclude_product) && ! in_array($productId, $coupon_applied))
      *
