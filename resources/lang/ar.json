@@ -6752,5 +6752,9 @@
     "Please choose one of the options offered for \":field\".": "يرجى اختيار أحد الخيارات المتاحة لـ «:field».",
     "One of your answers could not be read. Please check it and try again.": "لم نتمكن من قراءة أحد ردودك. يرجى التحقق منه والمحاولة مرة أخرى.",
     "\":field\" could not be read. Please check it and try again.": "لم نتمكن من قراءة «:field». يرجى التحقق منه والمحاولة مرة أخرى.",
-    "One of the options on this item needs your attention. Please check your answers and try again.": "أحد خيارات هذا المنتج يحتاج إلى انتباهك. يرجى التحقق من ردودك والمحاولة مرة أخرى."
+    "One of the options on this item needs your attention. Please check your answers and try again.": "أحد خيارات هذا المنتج يحتاج إلى انتباهك. يرجى التحقق من ردودك والمحاولة مرة أخرى.",
+    "Your personalisation": "تخصيصك",
+    "a file you uploaded": "ملف قمت برفعه",
+    "Personalised": "مُخصَّص",
+    "an uploaded file": "ملف مرفوع"
 }

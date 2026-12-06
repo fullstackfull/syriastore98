@@ -569,6 +569,54 @@ public function getFormattedSubTotalAttribute()
                         $products[$key][\App\Support\Commerce\BundleOrderLine::KEY]
                             = $product[\App\Support\Commerce\BundleOrderLine::KEY];
                     }
+
+                    /*
+                     * `PRD-003` / `PRD-004` AND `INV-006`. TWO MORE KEYS THAT DID NOT SURVIVE THIS
+                     * REBUILD, AND ONE OF THEM WAS ALREADY SHIPPED AND ALREADY DEAD.
+                     * =====================================================================
+                     *
+                     * Same mechanism as the bundle key above: both branches REPLACE the line with
+                     * a fixed list of keys, so anything `orders.product_json` carries and that
+                     * list does not name is dropped here, silently and in both directions.
+                     *
+                     * `customisation` is this slice's — what the shopper asked the store to MAKE,
+                     * written onto the basket line by the two cart readers
+                     * (`App\Support\Catalogue\CartCustomisationLine`) and read back by
+                     * `App\Support\Catalogue\CustomisationOrderLine` on both order screens.
+                     * Measured by `PersonalisedPurchaseJourneyTest`, which drives a real purchase
+                     * and then opens the merchant's screen: without this limb the engraving is in
+                     * the `orders` row and absent from the page that tells the merchant what to
+                     * engrave.
+                     *
+                     * `availability` IS NOT THIS SLICE'S AND IS THE MORE SERIOUS OF THE TWO. It
+                     * was added by `INV-006` so the merchant can see a line that was sold beyond
+                     * available stock, and it has TWO readers on the merchant side —
+                     * `order/view.blade.php`'s backorder badge, through
+                     * `SaleAvailability::lineWasBackorder($item)`, and
+                     * `App\Support\Orders\PackingSlip::forLines($order['product'], …)`, which the
+                     * packing slip and the packing list both render. Both are fed from THIS array,
+                     * and the key was never carried, so **every backordered line has printed as an
+                     * ordinary one on the merchant's screen, on the packing slip and on the
+                     * packing list since that feature shipped**. The failure is invisible to a
+                     * status assertion and to a view test rendered from a hand-built slice: a line
+                     * that is not a backorder is also unmarked, so the screens looked correct.
+                     * `PersonalisedPurchaseJourneyTest::test_a_backordered_line_is_marked_on_the_merchants_order_screen()`
+                     * is the regression, and it drives a real oversold purchase rather than this
+                     * array.
+                     *
+                     * SET ONLY WHEN THE LINE HAS THEM, for the reason the bundle note above gives:
+                     * an unconditional `=> null` would add a key to every line of every order,
+                     * including the Flutter admin app's `order-detail` payload.
+                     */
+                    foreach ([
+                        \App\Support\Catalogue\CustomisationOrderLine::KEY,
+                        'availability',
+                        'availability_note',
+                    ] as $ssCarriedLineKey) {
+                        if (isset($product[$ssCarriedLineKey])) {
+                            $products[$key][$ssCarriedLineKey] = $product[$ssCarriedLineKey];
+                        }
+                    }
                 }
             }
 

@@ -607,6 +607,43 @@
                                                              an element containing everything that line says about it. --}}
                                                         <br><span data-ss-line-bundle="{{ \App\Support\Commerce\BundleOrderLine::groupOn($item) }}"><span class="ss-badge ss-badge--info">{{ \App\Support\Commerce\BundleOrderLine::label(\App\Support\Commerce\BundleOrderLine::on($item)['kind'] ?? '') }}</span><br><span class="text-sm">{{ $ssLineBundleSentence }}</span></span>
                                                     @endif
+
+                                                    {{-- `PRD-003` / `PRD-004`. WHAT THE SHOPPER ASKED THIS STORE TO MAKE.
+                                                         *«حفظ خيارات التخصيص … في سجل الطلب»* — and this is the read
+                                                         that makes the record useful: a merchant filling the order has
+                                                         to see the engraving on the line it belongs to.
+
+                                                         THE PAIRS AND NOT ONE SENTENCE, unlike the shopper's basket.
+                                                         This cell is where the work is read off, so each field gets its
+                                                         own row; `CustomisationOrderLine::sentence()` is for the
+                                                         surfaces that have room for one line.
+
+                                                         FROM THE LINE'S OWN KEY AND NOT FROM THE PIVOT, which is a
+                                                         correctness point rather than a performance one:
+                                                         `ProductCustomisations::attachCartToOrder()` nulls `cart_id`
+                                                         as it stamps `order_id`, so after checkout the rows no longer
+                                                         say which LINE each answer came from — and two
+                                                         differently-engraved copies of one product are now two lines.
+                                                         A per-line read from the pivot would print both engravings
+                                                         under both. `CustomisationOrderLine` issues no query at all,
+                                                         which this view's own note above explains is also why a
+                                                         catalogue lookup from an order line is forbidden here.
+
+                                                         THE LABEL IS THE MERCHANT'S OWN WORDING, SNAPSHOT AT THE TIME
+                                                         — never `__()`, which would print a lookup key for an Arabic
+                                                         store, and never re-read from the live field, which would
+                                                         rewrite a past receipt when a field is renamed. A line from
+                                                         before this feature has no key and is left unmarked. --}}
+                                                    @php $ssLineCustomisations = \App\Support\Catalogue\CustomisationOrderLine::on($item); @endphp
+                                                    @if ($ssLineCustomisations !== [])
+                                                        <br><span data-ss-line-customisation="{{ count($ssLineCustomisations) }}">
+                                                            <span class="ss-badge ss-badge--info">{{ __('Personalised') }}</span>
+                                                            @foreach ($ssLineCustomisations as $ssAnswer)
+                                                                <br><span class="text-sm ss-text-strong">{{ $ssAnswer['label'] }}:</span>
+                                                                <span class="text-sm">{{ $ssAnswer['value'] !== '' ? $ssAnswer['value'] : __('an uploaded file') }}</span>
+                                                            @endforeach
+                                                        </span>
+                                                    @endif
                                                 </td>
                                                 <td>
                                                     @if ($order['paymnet_type'] == 'POS')

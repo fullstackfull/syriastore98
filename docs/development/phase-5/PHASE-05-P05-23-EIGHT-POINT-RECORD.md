@@ -161,6 +161,7 @@ the cell asks whether there is something to run, not for a bibliography.
   - `tests/Support/bin/mutate-j63-payment-refusal-correlation.py` (mapped by `PaymentService`)
   - `tests/Support/bin/mutate-p4f144-aamarpay-cancel-leg.py` (mapped by `PaymentService`)
   - `tests/Support/bin/mutate-payment-path-logging.py` (mapped by `PaymentService`)
+  - `tests/Support/bin/mutate-prd004-order-record.py` (mapped by `PaymentService`)
 - **`P5-16`** — D1 and D2 on `/finance` — **BUILT LOCALLY; THE REPORTS AND EXPORTS ARE NOT DONE**
   - `tests/Support/bin/mutate-gap152.py` (mapped by `StoreRevenueMargin`)
   - `tests/Support/bin/mutate-audit-reader-store-scope.py` (mapped by `refund`)

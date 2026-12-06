@@ -94,6 +94,29 @@
                             <span class="text-sm text-gray-600">{{ $ssLineBundleSentence }}</span>
                           </p>
                         @endif
+
+                        {{-- `PRD-003` / `PRD-004`. WHAT THE SHOPPER ASKED FOR, ON THEIR OWN RECEIPT.
+                             The merchant's half of this is in `order/view.blade.php`, which prints
+                             the pairs because that is where the work is read off; a shopper is
+                             confirming what they typed, so one line is the right shape and
+                             `CustomisationOrderLine::sentence()` is what the basket showed them.
+
+                             READ FROM THE LINE'S OWN KEY, never from the pivot table:
+                             `attachCartToOrder()` nulls `cart_id` as it stamps `order_id`, so after
+                             checkout the rows no longer say which line each answer came from, and
+                             two differently-engraved copies of one product are now two lines. No
+                             query either -- the same reason the bundle note above gives.
+
+                             NO FILE PATH IS PRINTED. `sentence()` names an upload instead; a stored
+                             path is an internal key and nothing shopper-facing here prints one. The
+                             merchant's label is their own wording and is never translated. --}}
+                        @php $ssLineCustomisation = \App\Support\Catalogue\CustomisationOrderLine::sentence($item); @endphp
+                        @if ($ssLineCustomisation !== '')
+                          <p class="m-0 mt-1" data-ss-line-customisation="1">
+                            <span class="ss-badge ss-badge--info">{{ __('Personalised') }}</span>
+                            <span class="text-sm text-gray-600">{{ $ssLineCustomisation }}</span>
+                          </p>
+                        @endif
                       </td>
                       <td class="px-4 py-3 text-center text-gray-600">
                             @if ($order['paymnet_type'] == 'POS')

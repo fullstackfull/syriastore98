@@ -36,6 +36,7 @@
                              has to be here. --}}
                         @include('front_end.partials.cart-line-availability')
                         @include('front_end.partials.cart-line-bundle')
+                        @include('front_end.partials.cart-line-customisation')
                     </div>
                     <div class="price">
                         {!! \App\Models\Product::ManageCheckoutPrice($product, $store) !!}

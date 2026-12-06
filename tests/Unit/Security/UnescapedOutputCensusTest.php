@@ -35,7 +35,7 @@ use Tests\TestCase;
  * Every figure in it has moved; the measured ones are in the sentence below, and the integer
  * assertions in `test_the_totals_this_file_states_are_the_measured_ones` are the oracle for each.
  *
- * **2,003 of the 2,383 raw-print sites are safe by shape. 380 are named here**, out of 1,417 Blade
+ * **2,003 of the 2,383 raw-print sites are safe by shape. 380 are named here**, out of 1,418 Blade
  * files of which 506 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
@@ -1257,7 +1257,16 @@ final class UnescapedOutputCensusTest extends TestCase
            stand still. Worth reading beside the three entries above: a slice can add a view and
            move one figure, add a view and move four, or add no view and move four. Measured one
            assertion at a time. */
-        $this->assertSame(1417, count(Census::bladeFiles($this->root())),
+        /* 1,417 -> 1,418 ON 2026-12-06 [`PRD-004` the order's record of what was chosen]: ONE new
+           view, `front_end/partials/cart-line-customisation.blade.php`, AND NOTHING ELSE MOVES.
+           It holds ZERO raw prints -- the shopper's answer and the merchant's own field label both
+           go through `{{ }}`, and its only other content is static text and two ARIA attributes.
+           The three basket views it was added to already printed what they print, and the two
+           ORDER screens this slice also edited gained only `{{ }}` sites, so `scannableFiles`,
+           `sites`, `unsafe`, safe-by-shape and the `Form::`/`Html::` figure all stand still. The
+           same reading as the `PRD-003` entry above, which is the point: a partial that escapes
+           everything moves exactly one figure. Measured one assertion at a time. */
+        $this->assertSame(1418, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         $this->assertSame(506, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');

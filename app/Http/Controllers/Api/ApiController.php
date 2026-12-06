@@ -1131,6 +1131,23 @@ public function saveStoreFcmToken(Request $request)
             $cart_array[ 'product_list' ][ $key ][ 'bundle' ] =
                 \App\Support\Commerce\CartBundleSelection::on( $value );
 
+            /*
+             * `PRD-004` CHOICE HALF — THE SIGNED-IN TWIN OF THE SAME ADDITIVE KEY.
+             *
+             * `CartController::cart_list_sidebar()` reads `Cart::cart_list_cookie()` for a guest
+             * and THIS method for a signed-in shopper, and both feed the same views and the same
+             * checkout — so writing one arm only would have recorded half the shoppers' engravings
+             * and dropped the rest, which is the measured shape of `GAP-241`'s own first fix.
+             * `App\Support\Catalogue\CartCustomisationLine` carries the argument;
+             * `App\Support\Catalogue\CustomisationOrderLine` reads it back on the order screens.
+             *
+             * ADDITIVE, so no client's reading of an existing key moves. This is the storefront API
+             * (`api/{slug}/...`), not the admin app's `api/admin/...`, and the Flutter contract
+             * suite is run against the change regardless.
+             */
+            $cart_array[ 'product_list' ][ $key ][ 'customisation' ] =
+                \App\Support\Catalogue\CartCustomisationLine::forLine( $value );
+
             if (module_is_active('ProductPricing')) {
                 $admin  = User::find($store->created_by ?? null) ?? null;
                 $plan   = Plan::find($admin->plan_id ?? null) ?? null;

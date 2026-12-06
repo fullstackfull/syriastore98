@@ -64,6 +64,7 @@ $is_checkout_login_required = \App\Models\Utility::GetValueByName('is_checkout_l
                                         </p>
                                         @include('front_end.partials.cart-line-availability')
                                         @include('front_end.partials.cart-line-bundle')
+                                        @include('front_end.partials.cart-line-customisation')
                                     </div>
                                 </div>
                             </td>

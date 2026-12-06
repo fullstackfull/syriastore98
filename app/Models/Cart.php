@@ -806,6 +806,27 @@ class Cart extends Model
                 $cart_array['product_list'][$key]['bundle'] =
                     \App\Support\Commerce\CartBundleSelection::on($cart_value);
 
+                /*
+                 * `PRD-004` CHOICE HALF — WHAT THE SHOPPER ASKED FOR, RECORDED WITH THE LINE.
+                 *
+                 * ONE ADDITIVE KEY, written by BOTH cart readers, which is how
+                 * *«حفظ خيارات التخصيص … في سجل الطلب»* reaches `orders.product_json` with no
+                 * change to any of the nine near-copies of the checkout block.
+                 * `App\Support\Catalogue\CartCustomisationLine` carries the whole argument,
+                 * including why the price is not here and why the tenant comes off the row.
+                 *
+                 * A SNAPSHOT AND NOT A LATER QUERY, for a reason this feature created: two
+                 * differently-engraved copies of one product are now two basket lines, and
+                 * `ProductCustomisations::attachCartToOrder()` nulls `cart_id` as it stamps
+                 * `order_id`, so after checkout the rows no longer say which LINE each answer came
+                 * from. `App\Support\Catalogue\CustomisationOrderLine` reads this back.
+                 *
+                 * `[]` for an ordinary line and `[]` with the tables absent, so no existing key
+                 * moves — `availability` and `bundle` above are the precedent.
+                 */
+                $cart_array['product_list'][$key]['customisation'] =
+                    \App\Support\Catalogue\CartCustomisationLine::forLine($cart_value);
+
                 if (is_string($total_product_orignal_price)) {
                     if (is_string($total_product_orignal_price)) {
                         preg_match('/\d+/', $total_product_orignal_price, $matches);
