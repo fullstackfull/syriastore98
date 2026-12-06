@@ -1635,6 +1635,63 @@ class ShopperBundleSelectorTest extends TestCase
     }
 
     /**
+     * THE SELECTOR IS RESPONSIVE, AND IT IS ASSERTED MOBILE-FIRST RATHER THAN DESCRIBED.
+     *
+     * The storefront loads the Tailwind runtime JIT CDN, so the layout IS the utility list and
+     * there is no stylesheet rule to read instead. What can be measured is the mobile-first shape:
+     * each member row stacks by DEFAULT (`flex-col`, the narrow-viewport case) and becomes a row
+     * only from the `sm:` breakpoint up. A row that laid out horizontally by default and stacked at
+     * a breakpoint would look identical on a desktop screenshot and overflow on a phone, which is
+     * why the direction and its breakpoint are asserted separately.
+     *
+     * AND NOTHING INSIDE THE SELECTOR CARRIES A FIXED PIXEL WIDTH. A `style="width:…px"` or an
+     * arbitrary `w-[…px]` utility above a phone viewport is the one thing a utility list can hide
+     * from a reader, and it cannot be seen in any of the other cases in this file.
+     */
+    #[Test]
+    public function test_the_selector_lays_out_mobile_first_with_no_fixed_pixel_width(): void
+    {
+        $this->rememberFlexible([
+            ['product_id' => $this->mug->id, 'min' => 0, 'max' => 2],
+            ['product_id' => $this->tin->id, 'min' => 0, 'max' => 2],
+        ], 1, 2);
+
+        $html = $this->detailHtml($this->storeA, $this->parent);
+        [$section, $xpath] = $this->selector($html);
+
+        $this->assertNotNull($section);
+
+        $rows = $xpath->query('.//ul/li', $section);
+
+        $this->assertSame(2, $rows->length, 'premise: the member rows did not render, so a layout '
+            . 'assertion over them would be vacuous');
+
+        foreach ($rows as $row) {
+            $classes = preg_split('/\s+/', trim($row->getAttribute('class'))) ?: [];
+
+            $this->assertContains('flex-col', $classes, 'a member row does not stack on a narrow '
+                . 'viewport, so the quantity control sits beside the product name on a phone');
+            $this->assertContains('sm:flex-row', $classes, 'a member row never becomes a row, so '
+                . 'the selector is a single column on a desktop screen');
+        }
+
+        foreach ($xpath->query('.//*[@style]', $section) as $styled) {
+            $this->assertDoesNotMatchRegularExpression(
+                '/width\s*:\s*\d{3,}px/i',
+                $styled->getAttribute('style'),
+                'an element inside the selector carries a fixed pixel width that can overflow a '
+                . 'phone viewport'
+            );
+        }
+
+        $this->assertDoesNotMatchRegularExpression(
+            '/\bw-\[\d{3,}px\]/',
+            $section->ownerDocument->saveHTML($section),
+            'an arbitrary fixed-width utility inside the selector can overflow a phone viewport'
+        );
+    }
+
+    /**
      * A KEY THAT IS NOT A PRODUCT ID FILLS NOTHING IN.
      *
      * `selection` is caller-supplied on both axes, and PHP's own int cast is lossy in the direction

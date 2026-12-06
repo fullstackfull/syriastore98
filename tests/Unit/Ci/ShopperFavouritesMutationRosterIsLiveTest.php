@@ -48,7 +48,7 @@ class ShopperFavouritesMutationRosterIsLiveTest extends TestCase
         'tests/Support/bin/mutate-item11-catalogue-filter-panel.py' => 12,
         'tests/Support/bin/mutate-item12-favourites-pagination.py' => 7,
         'tests/Support/bin/mutate-item13-14-favourites-badge.py' => 9,
-        'tests/Support/bin/mutate-prd005-refused-selection-restore.py' => 7,
+        'tests/Support/bin/mutate-prd005-refused-selection-restore.py' => 9,
         'tests/Support/bin/mutate-cust003-typeahead-and-price-band.py' => 15,
         'tests/Support/bin/mutate-cust005-favourites-mailer-tenancy.py' => 6,
     ];

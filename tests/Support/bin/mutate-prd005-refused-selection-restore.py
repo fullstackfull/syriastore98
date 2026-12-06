@@ -87,6 +87,24 @@ MUTATIONS = [
         test_file=TEST,
         filter='test_an_arabic_store_restores_the_selection_in_arabic',
     ),
+    Mutation(
+        name='8. the member row lays out horizontally by default, which overflows a phone',
+        path=VIEW,
+        old="""<li class="bg-white border border-gray-200 rounded-md p-3 flex flex-col sm:flex-row sm:items-center gap-3">""",
+        new="""<li class="bg-white border border-gray-200 rounded-md p-3 flex flex-row sm:items-center gap-3">""",
+        test_file=TEST,
+        filter='test_the_selector_lays_out_mobile_first_with_no_fixed_pixel_width',
+    ),
+    Mutation(
+        name='9. a fixed pixel width is introduced inside the selector',
+        path=VIEW,
+        old="""                                            <input type="number" id="{{ $ssInputId }}"
+                                                   class="form-input w-20 text-center ss-bundle-qty""",
+        new="""                                            <input type="number" id="{{ $ssInputId }}" style="width:640px"
+                                                   class="form-input w-20 text-center ss-bundle-qty""",
+        test_file=TEST,
+        filter='test_the_selector_lays_out_mobile_first_with_no_fixed_pixel_width',
+    ),
 ]
 
 if __name__ == '__main__':
