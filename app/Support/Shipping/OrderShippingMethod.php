@@ -239,4 +239,67 @@ final class OrderShippingMethod
             })
             ->first();
     }
+
+    /**
+     * The SHIPPING METHOD (`shipping_methods`) an order recorded, resolved only within its store.
+     *
+     * THE FOURTEENTH AND FIFTEENTH READERS OF `delivery_id`, FOUND 2026-12-06 BY RUNNING THE
+     * CENSUS THE SWEEP WAS SUPPOSED TO HAVE RUN, AND THESE TWO DECIDE MONEY.
+     * `OrderController::order_assign()` (merchant web, AJAX) and
+     * `Api\DashboardController::assignOrder()` (`POST api/admin/assignOrders`, the shipped
+     * Flutter admin app's door) both resolved
+     * the order's carrier with a bare `ShippingMethod::find($order->delivery_id)` and then used the
+     * resolved row's `method_name` as the WHOLE test of whether the assigned driver earns a
+     * commission. `ShippingMethod` is absent from `config/tenancy.php`'s `scoped_models`, so
+     * `StoreScope::isActiveFor()` short-circuits and the read spanned every tenant's methods.
+     *
+     * **THE ARITHMETIC THIS GUARDS, AND IT RUNS IN BOTH DIRECTIONS.** Both doors compute
+     * `commission_amount = (orders.delivery_price * delivery_boys.commission_percentage) / 100`,
+     * written once per order into `delivery_earnings`, and they compute it **only when**
+     * `strtolower(trim($method->method_name)) === 'local pickup'`. So the unscoped read was not a
+     * disclosure with a discarded answer -- the answer was the gate on a payment:
+     *
+     *   - OVER-PAYMENT. Store A's order records `delivery_id = 7`. Row 7 is store **B**'s method,
+     *     named `Local Pickup`. `delivery_price` 20.00, driver at 10% -> a `pending`
+     *     `delivery_earnings` row of **2.00** that store A owes for a delivery that was never a
+     *     pickup. Scoped, row 7 does not resolve, the branch is skipped and **0.00** is written.
+     *   - UNDER-PAYMENT, which is the direction a reviewer does not look for. Store A's own method
+     *     7 IS `Local Pickup`, but a stale or guessed `delivery_id` resolves store B's row named
+     *     `Express`, so the branch is skipped and the driver is paid **0.00** on an earning of
+     *     2.00. Either way the figure follows from somebody else's tenant's row.
+     *   - And `delivery_earnings.shipping_method_id` STORES the resolved id, so the first case also
+     *     put a foreign key to another tenant's row inside a money record.
+     *
+     * Pinned with those exact minor-unit figures, in both directions, by
+     * `tests/Feature/Commerce/DeliveryCommissionMethodIsTheOrdersOwnTest`.
+     *
+     * **THE PREDICATE IS DELIBERATELY THE WRITER'S, NOT A TIGHTER ONE.** `idForStore()` ACCEPTS a
+     * method whose `store_id` is NULL -- the F263 rule for a platform-wide method -- and therefore
+     * stores such an id on the order. A reader that demanded `store_id = $store` would then fail to
+     * resolve a value this class itself had just approved, and the driver would lose a legitimate
+     * commission: a tightening here would read as "more secure" and would be a second, divergent
+     * definition of ownership on the same column. Same predicate, one definition, asserted in both
+     * directions by that test.
+     *
+     * @param  mixed  $posted   the order's recorded `delivery_id`, unparsed.
+     * @param  mixed  $storeId  the store the ORDER belongs to -- `$order->store_id`, never a
+     *                          request value. A null or non-positive store id answers `null`
+     *                          rather than matching every NULL-`store_id` row, because "no tenant
+     *                          resolved" must not widen what is readable (`null_tenant => 'open'`).
+     */
+    public static function methodForStore($posted, $storeId): ?ShippingMethod
+    {
+        $methodId = filter_var($posted, FILTER_VALIDATE_INT);
+        $store = filter_var($storeId, FILTER_VALIDATE_INT);
+
+        if ($methodId === false || $methodId <= 0 || $store === false || $store <= 0) {
+            return null;
+        }
+
+        return ShippingMethod::where('id', $methodId)
+            ->where(function ($query) use ($store) {
+                $query->where('store_id', $store)->orWhereNull('store_id');
+            })
+            ->first();
+    }
 }

@@ -4040,7 +4040,7 @@ public function store(Request $request)
         $order->deliveryboy_id = $deliveryBoy->id;
         $order->save();
 
-        $shippingMethod = \App\Models\ShippingMethod::find($order->delivery_id);
+        $shippingMethod = \App\Support\Shipping\OrderShippingMethod::methodForStore($order->delivery_id, $order->store_id); // P04-RET-01 RESIDUAL: the fourteenth reader. `ShippingMethod` is not in `scoped_models`, and this row's `method_name` is the WHOLE gate on the driver's commission -- see `OrderShippingMethod::methodForStore()` for the arithmetic in both directions. Kept to ONE LINE so no `OrderController.php:<n>` citation moves.
 
         if (
             $shippingMethod &&
