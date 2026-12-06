@@ -195,6 +195,20 @@ final class StockHoldPayload
     }
 
     /**
+     * TRANSLATE ONE PHRASE WITH THE MERCHANT'S LOCALE — the public door onto {@see phrase()}.
+     *
+     * Exists so the refusal vocabulary of {@see StockHolds::refusalPhrase()} reaches the API in the
+     * merchant's language through the SAME two lines every other string in this payload uses. The
+     * alternative was a `trans()` in the controller, which would have been a second place deciding
+     * how a locale reaches a sentence — and the locale fallback is exactly where this slice's
+     * mutation roster already found a duplicated reader doing real harm.
+     */
+    public static function phraseFor(string $phrase, string $locale): string
+    {
+        return self::phrase($phrase, $locale);
+    }
+
+    /**
      * Translate with the merchant's locale, falling back to the key itself.
      *
      * {@see ShipmentPayload::phrase()} is the same three lines for the same reason; the parameters

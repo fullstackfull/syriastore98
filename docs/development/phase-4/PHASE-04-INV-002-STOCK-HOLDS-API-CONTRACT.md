@@ -4,13 +4,19 @@
 (`StoreSyria_app98`) has been changed by this slice** — this document is the specification the
 Flutter lane needs, written because the admin app is a separate repository.
 
-**Pinned by** `tests/Contract/Inv002StockHoldsApiContractTest` (9 cases, 106 assertions, covering both
-doors' key lists), `tests/Feature/Commerce/Inv002StockHoldApiDoorTest` (29 cases, 223 assertions)
-and, for the write door of §6, `tests/Feature/Commerce/Inv002StockHoldReleaseDoorTest` (23 cases,
-175 assertions). If a key, a type or a refusal shape in this document is wrong, one of those three
-is red — the document is not the authority on its own.
+**Pinned by** `tests/Contract/Inv002StockHoldsApiContractTest` (12 cases, 141 assertions, covering
+all three doors' key lists), `tests/Feature/Commerce/Inv002StockHoldApiDoorTest` (29 cases, 225
+assertions), `tests/Feature/Commerce/Inv002StockHoldReleaseDoorTest` (23 cases, 178 assertions) and
+`tests/Feature/Commerce/Inv002StockHoldPlaceDoorTest` (22 cases, 188 assertions). If a key, a type
+or a refusal shape in this document is wrong, one of those four is red — the document is not the
+authority on its own. **The counts in this paragraph are not themselves asserted by anything, so
+re-measure rather than quote them;** they are here to say which files to run, and the file NAMES are
+the part that matters.
 
-**Sections 1–5 are the READ door (`GET`); section 6 is the WRITE door (`POST .../release`).**
+**Sections 1–5 are the READ door (`GET`); section 6 is the release door
+(`POST .../{hold}/release`); section 7 is the place door (`POST api/admin/stock-holds`).** All three
+are methods on one controller, which is why the tenancy resolution, the permission pair and the
+refusal vocabulary each have exactly one copy.
 
 ---
 
@@ -20,7 +26,7 @@ is red — the document is not the authority on its own.
 API publishes `products.product_stock` and nothing else, so from the day the merchant web screen for
 stock holds shipped, a store with holds shows one number in the browser and a **larger** one in the
 app. The merchant's conclusion is that the smaller figure is broken. Sections 1–5 are the read that closes
-that divergence; §6 is the write door that lets the merchant act on what it shows, because a phone
+that divergence; §6 and §7 are the write doors that let the merchant act on what it shows, because a phone
 that can display a problem and not fix it is half a feature.
 
 **It is additive.** No existing route, key, value or failure shape changed. Nothing installed calls
@@ -204,7 +210,7 @@ else's shop is a worse answer than telling them.
 
 ---
 
-## 6. `POST api/admin/stock-holds/{hold}/release` — the write door
+## 6. `POST api/admin/stock-holds/{hold}/release` — the release door
 
 **Added 2026-12-06.** An earlier version of this document said there was no release-over-API door
 and that one must not be inferred. There is one now, and this section is it. Pinned by
@@ -302,7 +308,7 @@ Same rule as the read door: **every refusal is HTTP 200 with `status: 0` and `da
 
 The last two are different sentences on purpose, for the same reason as the product refusals in §4.
 
-### 6.4 What repo B needs to do for the write door
+### 6.4 What repo B needs to do for the release door
 
 1. A Release action on each row of the holds list, behind `Edit Products` if the app knows the
    caller's abilities; otherwise let the refusal hide it.
@@ -312,13 +318,160 @@ The last two are different sentences on purpose, for the same reason as the prod
 4. Send `holder_type` back untouched if any future endpoint asks for it — it is the stable machine
    value; `holder_type_label` is display-only and is translated.
 
+---
+
+## 7. `POST api/admin/stock-holds` — the place door
+
+```
+POST api/admin/stock-holds
+Authorization: Bearer <token>        (custom.auth, as both other doors)
+```
+
+**`POST` and `GET` on this one URI are two routes and neither replaces the other.** Laravel's
+replacement rule is per method+URI, so the read door's `GET` is untouched by this declaration —
+asserted in both directions by
+`Inv002StockHoldPlaceDoorTest::test_both_doors_on_this_uri_survive_with_their_own_actions_and_middleware`,
+because a `Route::any` here *would* have swallowed the read door silently.
+
+### 7.1 The request
+
+| field | type | required | notes |
+|---|---|---|---|
+| `product_id` | integer | yes | must be a product **in the caller's own store** |
+| `variant_id` | integer | no | `0` or absent means the product itself; otherwise must belong to that product |
+| `quantity` | integer ≥ 1 | yes | must be ≤ the line's current `available` |
+| `holder_type` | string | yes | **only `merchant_commitment` or `order_fulfilment`** |
+| `holder_id` | string, 1–64 | yes | the merchant's own reference for what the units are for |
+| `expires_at` | `YYYY-MM-DD` | yes | stored as the **end** of that day; at most `StockHolds::MAX_DAYS` ahead |
+| `note` | string | no | trimmed and bounded to 191 characters by the server |
+
+`store_id` is accepted **only as a query parameter and only from the platform operator**, exactly as
+on the read door. A `store_id` in the BODY selects nothing:
+`Inv002StockHoldPlaceDoorTest::test_a_store_id_in_the_body_cannot_select_a_store` drives the two
+outcomes so that they are opposite rather than merely both-successful.
+
+**`cart_line` and `unpaid_order` are refused here even though `StockHolds::place()` accepts them.**
+Those belong to a shopper-side producer that does not exist yet; letting a merchant mint one would
+mean a cart event later releasing a promise out from under them. The narrowing is a property of the
+door, not of the service — `StockHolds::MERCHANT_HOLDER_TYPES` is the list.
+
+### 7.2 The response
+
+`data` carries five keys, and `hold` and `line` are the **same two shapes all three doors publish**:
+
+```json
+{
+  "status": 1,
+  "message": "Stock reserved.",
+  "data": {
+    "ledger_installed": true,
+    "store_id": 7,
+    "locale": "en",
+    "hold": { "id": 41, "line_key": "…", "product_id": 12, "variant_id": 0, "name": "…",
+              "quantity": 4, "holder_type": "merchant_commitment",
+              "holder_type_label": "A promise I have made to a customer",
+              "holder_id": "walk-in-204", "expires_at": "2026-12-11 23:59:59", "note": null },
+    "line": { "…the sixteen keys of §3…" }
+  }
+}
+```
+
+Two consequences for repo B, both of them reasons not to echo the request back:
+
+1. **`hold.id` is the one value the client cannot derive**, and it is what a later release call needs.
+   A response without it would force a list request between placing and releasing.
+2. **`hold.expires_at` is the STORED value, not the string sent.** A `2026-12-11` becomes
+   `2026-12-11 23:59:59`, in the same format the read door uses, so one parser serves all three
+   doors. Pinned by `test_the_response_reports_the_stored_expiry_and_not_the_string_sent`.
+
+`line` arrives with the write so the row can be repainted without a second call — and so `available`
+is never published without `over_committed` beside it (§3.2).
+
+### 7.3 Re-confirming the same promise amends one row
+
+`product_stock_holds` carries `UNIQUE (store_id, holder_type, holder_id, line_key)` and
+`StockHolds::place()` is an `updateOrInsert` on exactly those columns. So a merchant tapping twice
+**amends** the hold; the second response is a SUCCESS carrying the SAME `hold.id` and the amended
+quantity.
+
+**A client that read a second success as a second hold would double-count its own promises.** Pinned
+by `Inv002StockHoldsApiContractTest::test_re_confirming_the_same_promise_answers_the_same_row`,
+which asserts the row count as well as the figure, because a `held` of 6 is also what a second row
+of 2 would have produced.
+
+### 7.4 Refusals — nine reasons, nine sentences
+
+Every one is HTTP **200** with `status: 0`, as everywhere else in this API, so **the sentence is the
+only thing that distinguishes them** and they are asserted mutually distinct rather than merely
+non-empty.
+
+| sentence | means | what the app should do |
+|---|---|---|
+| `You do not have permission to perform this action.` | not `Edit Products`, or not a panel principal | hide the Reserve action |
+| `No store is selected.` | no store resolved, or a `store_id` outside the caller's own | ask which store |
+| `Choose what the units are being held for.` | `holder_type` missing, unknown, **or one of the two the merchant may not place** | re-present the two choices |
+| `Give a product, a quantity and what the units are for.` | a required field missing or unusable | field-level validation |
+| `That product no longer exists.` | no such product | refresh the catalogue |
+| `That product is not in your store.` | the product belongs to another tenant | refresh; not retryable |
+| `That option does not belong to that product.` | `variant_id` is not that product's | re-present the options |
+| `You do not have that many units free to reserve.` | `quantity` exceeds the line's `available` | show `available` from the read door |
+| `Say when the reservation ends.` | no usable `expires_at` | require the date |
+| `Choose a date that has not already passed.` | expiry in the past | require a future date |
+| `A reservation cannot be kept that long.` | beyond `StockHolds::MAX_DAYS` | show the ceiling |
+
+Two pairs share a sentence **on purpose**, because a merchant acts identically on either: the two
+holder-type reasons, and the two malformed ones. They are asserted equal as pairs and excluded from
+the distinctness set rather than silently inflating the count.
+
+**A tenth reason exists and cannot be driven here.** `Reserved stock is not available on this
+installation.` fires only when `product_stock_holds` is absent; the migration always runs in this
+suite, so no request can reach that branch. What is asserted instead is that the branch exists,
+comes first, and has its own sentence in the one vocabulary —
+`test_the_ledger_absent_refusal_is_not_drivable_here` says so by name rather than covering nine
+quietly.
+
+**Every refusal writes nothing.** Asserted against the raw table, not the status, because a 200 with
+`status: 0` and a row in `product_stock_holds` would be a refusal that reserved the stock anyway.
+
+### 7.5 What repo B needs to do for the place door
+
+1. A Reserve action on a product line, behind `Edit Products`; let the refusal hide it otherwise.
+2. Offer **only** the two merchant holder types, by their `holder_type_label`, and send the
+   `holder_type` machine value.
+3. Bound `quantity` in the UI by the line's `available` from the read door — but **treat the server's
+   refusal as authoritative**, since another writer may have taken the headroom in between.
+4. Treat a repeat of the same `holder_type` + `holder_id` + line as an AMENDMENT, and key the local
+   row on the returned `hold.id`.
+5. Parse `hold.expires_at` with the same parser as the read door's.
+
+### 7.6 Concurrency: this door adds no transaction, deliberately
+
+`StockHolds::place()` already owns the only transaction, and inside it the product row is
+**locked first** and the other holds summed **plain afterwards** — the ordering that is sound under
+InnoDB's REPEATABLE READ, because a locking read sees the latest committed version while a plain
+read answers the snapshot pinned by the transaction's first consistent read.
+
+**An outer `DB::transaction()` in this controller would turn that into a savepoint** and let any
+plain read here pin the snapshot *before* the lock — the shape measured writing 8 redemptions of a
+coupon capped at 1, i.e. worse than no guard at all. So the controller opens no transaction and takes
+no lock, and because `lockForUpdate()` compiles to **nothing** on SQLite, no test in this suite could
+ever fail for it: the property is held by a source census,
+`test_the_handler_opens_no_transaction_of_its_own`, which forbids the four spellings in the
+controller *and* requires the lock to still be in the service.
+
+The engine-level evidence is `tests/Support/Security/bin/verify-inv002-stock-holds-on-mysql.php`
+§G1–G3, which drives concurrent placements against a real MariaDB. It is not duplicated for this
+door, because the door adds no new decision resting on a count — it forwards one.
+
+---
+
 ### What is NOT in this slice
 
-**Placing a hold from the app is not here.** The merchant web screen places holds
-(`POST stock-hold`) with its own validation set — eight distinct refusal reasons — and an API door
-for it is a separate slice and a separate contract.
+**The shopper-side holder types are not placeable from anywhere yet.** `cart_line` and
+`unpaid_order` exist in `StockHolds::HOLDER_TYPES` for a producer that has not been built; no door
+admits them.
 
-**Nothing in either door can make or break a sale.** `products.product_stock` remains the single
+**Nothing in any of the three doors can make or break a sale.** `products.product_stock` remains the single
 authoritative sellable total and `ProductStockService`'s conditional UPDATE remains the only gate
 that decides whether a sale proceeds; neither reads the ledger. The worst a mistaken release can do
 is make the shop look *less* committed than it is, which the merchant fixes by placing the hold

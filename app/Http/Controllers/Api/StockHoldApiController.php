@@ -360,7 +360,10 @@ class StockHoldApiController extends Controller
             /* The ledger's migration is development-and-test only. A door that answered "no such
                reservation" on an installation without the table would send a merchant looking for
                a row that could never have existed. */
-            return $this->error([], __('Reserved stock is not available on this installation.'));
+            return $this->error([], StockHoldPayload::phraseFor(
+                StockHolds::refusalPhrase(StockHolds::LEDGER_UNAVAILABLE),
+                $locale
+            ));
         }
 
         /*
@@ -373,11 +376,17 @@ class StockHoldApiController extends Controller
         $row = StockHolds::rowById($holdId);
 
         if ($row === null) {
-            return $this->error([], __('That reservation no longer exists.'));
+            return $this->error([], StockHoldPayload::phraseFor(
+                StockHolds::refusalPhrase(StockHolds::NOTHING_TO_RELEASE),
+                $locale
+            ));
         }
 
         if ((int) $row->store_id !== $storeId) {
-            return $this->error([], __('That reservation is not in your store.'));
+            return $this->error([], StockHoldPayload::phraseFor(
+                StockHolds::refusalPhrase(StockHolds::FOREIGN_HOLD),
+                $locale
+            ));
         }
 
         /*
@@ -448,6 +457,207 @@ class StockHoldApiController extends Controller
                 $locale
             ),
         ], StockHoldPayload::outcome($ended > 0, $locale));
+    }
+
+    /**
+     * PROMISE UNITS TO SOMETHING: `POST api/admin/stock-holds`.
+     *
+     *     body: product_id, quantity, holder_type, holder_id, expires_at, variant_id?, note?
+     *     query: store_id?, lang?   — exactly as {@see index()} and {@see release()} read them
+     *
+     * -------------------------------------------------------------------------------------------
+     * THE STORE AND THE OWNER COME FROM THE PRINCIPAL; EVERYTHING ELSE IS THE HOLD'S OWN CONTENT
+     * -------------------------------------------------------------------------------------------
+     *
+     * `store_id` is resolved by {@see store()} from the authenticated principal and is passed to the
+     * service as an INTEGER this handler owns — the body cannot reach it, and
+     * `test_a_store_id_in_the_body_cannot_select_a_store` pins that rather than leaving it to be
+     * inferred from which method name happens to be used. `held_by` is `$merchant->id`: a
+     * caller-supplied owner would make the ledger a record of whoever the caller NAMED.
+     *
+     * `product_id` and `variant_id` travel to the service UNVALIDATED BY THIS HANDLER, deliberately,
+     * and that is not a gap: {@see StockHolds::lockedTarget()} reads the product with NO store
+     * filter and compares `store_id` itself, which is what lets *"that product is not in your
+     * store"* and *"that product no longer exists"* be different sentences. A pre-check here would
+     * duplicate the comparison, and worse — see the transaction note below — it would add a plain
+     * read where there is currently none.
+     *
+     * -------------------------------------------------------------------------------------------
+     * **DO NOT WRAP THIS IN A TRANSACTION. IT IS THE ONE CHANGE THAT WOULD REINTRODUCE OVERSELL.**
+     * -------------------------------------------------------------------------------------------
+     *
+     * `StockHolds::place()` opens its own transaction whose FIRST statement is a LOCKING read
+     * (`lockForUpdate()` on the product row) and whose availability `SUM` over the other holds is a
+     * plain read taken AFTER it. Under InnoDB's REPEATABLE READ a locking read does not pin the
+     * snapshot, so that `SUM` sees the latest committed version and the decision is sound —
+     * measured on MariaDB 10.11 as sound on 15 of 15 attempts
+     * (`verify-stock-hold-release-idempotence-on-mysql.php` shape D).
+     *
+     * An outer `DB::transaction()` here would destroy that. `place()`'s transaction would become a
+     * savepoint inside this one, and ANY plain read taken in this handler first — a product lookup,
+     * a settings read, a permission row — would pin the snapshot BEFORE the lock, which is exactly
+     * the shape CLAUDE.md records writing **8** redemptions of a coupon capped at 1, more than the
+     * unguarded code. The hazard is counter-intuitive in the direction that gets it added:
+     * *"wrapping a stock write in a transaction"* reads as a safety improvement and is the
+     * regression. `test_the_handler_opens_no_transaction_of_its_own` asserts the absence by source
+     * census, because nothing at runtime on SQLite can fail for it.
+     *
+     * -------------------------------------------------------------------------------------------
+     * TEN REFUSAL SENTENCES, ONE PER REASON, AND THE VOCABULARY IS THE SERVICE'S
+     * -------------------------------------------------------------------------------------------
+     *
+     * Every refusal is `ApiResponser::error()`'s HTTP **200** with `status: 0`, so the status can
+     * distinguish none of them and the words are the whole answer — the same argument as the web
+     * twin's, one step sharper because a 302 at least differs from a 200.
+     * {@see StockHolds::refusalPhrase()} is the single vocabulary both doors read.
+     *
+     * THE HOLDER TYPE IS NARROWED TO THE TWO A MERCHANT PLACES BY HAND, as on the web screen:
+     * `cart_line` and `unpaid_order` belong to a shopper-side producer that does not exist yet, and
+     * accepting them here would let a merchant mint a hold that a cart event would later release out
+     * from under them.
+     */
+    public function place(Request $request): JsonResponse
+    {
+        $merchant = $this->merchant();
+
+        if (! $merchant instanceof User) {
+            return $this->refusal();
+        }
+
+        if (! $this->mayWrite($merchant)) {
+            return $this->refusal();
+        }
+
+        $storeId = $this->store($request, $merchant);
+
+        if ($storeId === null) {
+            return $this->error([], __('No store is selected.'));
+        }
+
+        $locale = $this->locale($request, $merchant);
+
+        $holderType = is_string($request->input('holder_type'))
+            ? (string) $request->input('holder_type')
+            : '';
+
+        /*
+         * REFUSED HERE RATHER THAN BY THE SERVICE, because the service's vocabulary is the WIDER
+         * one: `place()` accepts all four declared holder types, since the automatic producers use
+         * it. The narrowing to the merchant's two is a property of the DOOR, and it reuses the
+         * service's sentence for the same reason the rest do.
+         */
+        if (! in_array($holderType, StockHolds::MERCHANT_HOLDER_TYPES, true)) {
+            return $this->error([], StockHoldPayload::phraseFor(
+                StockHolds::refusalPhrase(StockHolds::UNKNOWN_HOLDER_TYPE),
+                $locale
+            ));
+        }
+
+        /*
+         * THE HOLDER ID IS TRIMMED HERE, ONCE, AND THE SAME VALUE IS USED TO READ THE ROW BACK.
+         * `StockHolds::place()` trims before writing and {@see StockHolds::liveHold()} does NOT, so
+         * a raw value passed to both would look up a key the service never wrote: a trailing space
+         * on an otherwise perfect request would answer a refusal AFTER the hold had been placed,
+         * the worst possible pairing of outcome and message.
+         *
+         * **AND OVER HTTP THAT PAIRING CANNOT ARISE, WHICH IS WHY THIS TRIM IS KEPT RATHER THAN
+         * RELIED ON.** Measured 2026-12-06: `Illuminate\Foundation\Http\Middleware\TrimStrings`
+         * is item 5 of the GLOBAL middleware stack, so no request can deliver an untrimmed string
+         * to this handler at all, and a mutant that removed this trim SURVIVED the whole roster.
+         * It stays because `liveHold()`'s asymmetry is real for any in-process caller and because
+         * deleting it would make the handler depend on a framework default that a future
+         * `$middleware->trimStrings(except: ...)` could switch off for this path -- but no test
+         * here can fail for it, and
+         * `Inv002StockHoldPlaceDoorTest::test_a_holder_id_with_surrounding_space_still_reads_its_own_row_back`
+         * now says so in its own premise instead of implying otherwise.
+         *
+         * `is_scalar` first, because `holder_id[]=x` makes this an ARRAY and `(string)` on an array
+         * is not a string. That guard IS load-bearing: `TrimStrings` leaves an array alone.
+         */
+        $holderId = is_scalar($request->input('holder_id'))
+            ? trim((string) $request->input('holder_id'))
+            : '';
+
+        /*
+         * THE DATE AND THE NOTE ARE ADMITTED ONLY AS SCALARS. `StockHolds::expiry()` ends in
+         * `Carbon::parse((string) $raw)`, and `(string)` on an array raises rather than parsing, so
+         * an array here would be an HTTP 500 where a refusal belongs. A non-scalar becomes null,
+         * which the service answers with *"say when the reservation ends"* — a sentence that is true
+         * of a request carrying no usable date.
+         */
+        $outcome = StockHolds::place([
+            /* THE STORE IS THE RESOLVED INTEGER, never `$request->input('store_id')`. */
+            'store_id' => $storeId,
+            'product_id' => $request->input('product_id'),
+            'variant_id' => $request->input('variant_id'),
+            'quantity' => $request->input('quantity'),
+            'holder_type' => $holderType,
+            'holder_id' => $holderId,
+            'expires_at' => is_scalar($request->input('expires_at'))
+                ? $request->input('expires_at')
+                : null,
+            /* THE OWNER IS THE AUTHENTICATED PRINCIPAL, as on the web door. */
+            'held_by' => $merchant->id,
+            /* THE NOTE IS PASSED AS IT ARRIVED. {@see StockHolds::note()} is its one
+               normaliser -- it answers a non-string with null, trims, and bounds the length -- and
+               a second `is_string` here was an exact copy of its first line. Proved redundant by a
+               mutant that SURVIVED removing it, which is the only way a duplicated guard announces
+               itself: both copies have to be wrong before any test can fail. */
+            'note' => $request->input('note'),
+        ]);
+
+        if ($outcome !== '') {
+            return $this->error([], StockHoldPayload::phraseFor(
+                StockHolds::refusalPhrase($outcome),
+                $locale
+            ));
+        }
+
+        /*
+         * READ THE HOLD BACK THROUGH THE SERVICE rather than echoing the request, so the response
+         * describes the ROW that exists — `place()` is an `updateOrInsert` on the unique key, so a
+         * merchant re-confirming an existing promise gets the row's own id and its stored expiry,
+         * which is not always the string they sent (a `Y-m-d` becomes the END of that day).
+         */
+        $row = StockHolds::liveHold($storeId, $holderType, $holderId);
+
+        if ($row === null) {
+            /* UNREACHABLE BY ANY KNOWN PATH and therefore not silently treated as success: the
+               service answered '' so the row was written. Reported as a refusal rather than as a
+               payload of nulls, which is what a client would have to guess its way through. */
+            return $this->error([], StockHoldPayload::phraseFor(
+                StockHolds::refusalPhrase(StockHolds::MALFORMED),
+                $locale
+            ));
+        }
+
+        $productId = (int) ($row->product_id ?? 0);
+        $variantId = (int) ($row->variant_id ?? 0);
+
+        $figures = InventoryFigures::forLine(
+            $storeId,
+            $productId,
+            $variantId,
+            InventoryQuantities::reservedAcross($storeId),
+            StockHolds::heldAcross($storeId)
+        );
+
+        $names = $this->names($storeId, [$productId]);
+
+        return $this->success([
+            'ledger_installed' => true,
+            'store_id' => $storeId,
+            'locale' => $locale,
+            /* THE SAME `hold` AND `line` SHAPES ALL THREE DOORS PUBLISH. */
+            'hold' => StockHoldPayload::hold($row, (string) ($names[$productId] ?? ''), $locale),
+            'line' => StockHoldPayload::line(
+                $productId,
+                $variantId,
+                (string) ($names[$productId] ?? ''),
+                $figures,
+                $locale
+            ),
+        ], StockHoldPayload::phraseFor('Stock reserved.', $locale));
     }
 
     // =============================================================================================

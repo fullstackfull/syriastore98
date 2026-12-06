@@ -220,10 +220,33 @@ class Inv002StockHoldApiDoorTest extends SecurityTestCase
             }
         }
 
+        /*
+         * **RE-POINTED 2026-12-06 WHEN THE PLACE DOOR TOOK A POST ON THIS SAME URI.** This asserted
+         * that the URI carried ONLY a GET, which was true of a one-door slice and is the wrong
+         * claim now: the replacement rule CLAUDE.md records is per method+URI, so a `GET` and a
+         * `POST` on one path are two routes and neither shadows the other. What this case must hold
+         * is the narrower thing it was always for — that THIS door is still a GET answered by
+         * `index()` with its own middleware, and that exactly one GET is declared.
+         *
+         * The pair is asserted together, in both directions, by
+         * `Inv002StockHoldPlaceDoorTest::test_both_doors_on_this_uri_survive_with_their_own_actions_and_middleware`,
+         * which is where a collapse of the two onto one handler would be caught.
+         */
+        $this->assertArrayHasKey('GET ' . self::PATH, $seen, 'the read door is no longer a GET');
+
         $this->assertSame(
-            ['GET ' . self::PATH],
-            array_keys($seen),
-            'the door is a GET and only a GET: a second declaration of this URI would replace it'
+            1,
+            count(array_filter(array_keys($seen), static fn (string $k): bool => str_starts_with($k, 'GET '))),
+            'this URI carries more than one GET, so one declaration has replaced another'
+        );
+
+        $this->assertSame(
+            ['App\Http\Controllers\Api\StockHoldApiController@place'],
+            array_values(array_map(
+                static fn (array $r): string => $r['action'],
+                array_diff_key($seen, ['GET ' . self::PATH => true])
+            )),
+            'an unexpected verb answers this URI; only the place door shares it'
         );
 
         $this->assertSame(
@@ -550,17 +573,18 @@ class Inv002StockHoldApiDoorTest extends SecurityTestCase
         }
 
         /*
-         * AND THE ENGINE IS WHAT THE CONTROLLER ASKS. FOUR call sites: the held lines, the named
-         * product's own line, its variants' -- and, since 2026-12-06, the released line the WRITE
-         * door answers with.
+         * AND THE ENGINE IS WHAT THE CONTROLLER ASKS. FIVE call sites: the held lines, the named
+         * product's own line, its variants' -- and, since 2026-12-06, the released line and the
+         * placed line the two WRITE doors answer with.
          *
-         * 3 -> 4 by the release door, and this ratchet is why the number is stated rather than
-         * bounded: it fired on the slice that added the fourth caller, which is exactly the moment
-         * a reader should be made to confirm that the new caller went through the engine instead of
-         * computing an availability beside it. `>= 3` would have let a hand-rolled fifth through.
+         * 3 -> 4 -> 5, by the release door and then the place door, and this ratchet is why the
+         * number is STATED rather than bounded: it fired on each slice that added a caller, which
+         * is exactly the moment a reader should be made to confirm that the new caller went through
+         * the engine instead of computing an availability beside it. `>= 3` would have let a
+         * hand-rolled sixth through in silence.
          */
         $this->assertSame(
-            4,
+            5,
             substr_count($controller, 'InventoryFigures::forLine('),
             'the controller stopped asking the one engine for its figures'
         );

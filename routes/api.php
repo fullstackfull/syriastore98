@@ -730,6 +730,36 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     Route::post('stock-holds/{hold}/release', [\App\Http\Controllers\Api\StockHoldApiController::class, 'release'])
         ->middleware(['custom.auth', 'AdminApiLog']);
 
+    /*
+     * `INV-002` -- PLACING A HOLD FROM THE APP. The third and last door of the slice.
+     *
+     * **`POST admin/stock-holds` AND `GET admin/stock-holds` ARE THE SAME URI AND DO NOT COLLIDE**,
+     * because the replacement rule CLAUDE.md records is per method+URI -- checked rather than
+     * assumed, and `Inv002StockHoldPlaceDoorTest` asserts BOTH survive with their own actions and
+     * middleware, since a declaration that collapsed them would silently drop one's gate.
+     *
+     * TEN REFUSAL SENTENCES, one per reason, all HTTP 200 with `status: 0`. The vocabulary is
+     * `StockHolds::refusalPhrase()` -- the same one the web screen reads, moved there in this
+     * commit, because a second `match` is how a phone and a browser come to describe one refusal
+     * differently.
+     *
+     * THE STORE AND THE OWNER COME FROM THE PRINCIPAL. `store_id` is resolved from the authenticated
+     * user and `held_by` is their id; the body carries only the hold's own content, and a `store_id`
+     * in the BODY selects nothing, which is asserted rather than left to be inferred.
+     *
+     * **THE HANDLER OPENS NO TRANSACTION, AND THAT IS LOAD-BEARING.** `StockHolds::place()` takes a
+     * `lockForUpdate()` as its transaction's FIRST statement and sums the other holds plain
+     * afterwards, so the sum sees the latest committed version. An outer transaction here would pin
+     * the snapshot before that lock and reintroduce oversell -- the shape measured writing 8
+     * redemptions of a coupon capped at 1. A source census asserts the absence.
+     *
+     * `['custom.auth','AdminApiLog']`, and `custom.auth` IS NOT THE GATE: a shopper's and a
+     * driver's token both pass it, so the handler derives its principal and asks the EXISTING seeded
+     * `Edit Products`. Never a 401 on any path.
+     */
+    Route::post('stock-holds', [\App\Http\Controllers\Api\StockHoldApiController::class, 'place'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
 });
 
 

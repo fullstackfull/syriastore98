@@ -201,7 +201,7 @@ class StockHoldController extends Controller
         }
 
         if (! StockHolds::available()) {
-            return redirect()->back()->with('error', __('Reserved stock is not available on this installation.'));
+            return redirect()->back()->with('error', __(StockHolds::refusalPhrase(StockHolds::LEDGER_UNAVAILABLE)));
         }
 
         /*
@@ -217,11 +217,11 @@ class StockHoldController extends Controller
         $row = StockHolds::rowById($holdId);
 
         if ($row === null) {
-            return redirect()->back()->with('error', __('That reservation no longer exists.'));
+            return redirect()->back()->with('error', __(StockHolds::refusalPhrase(StockHolds::NOTHING_TO_RELEASE)));
         }
 
         if ((int) $row->store_id !== $storeId) {
-            return redirect()->back()->with('error', __('That reservation is not in your store.'));
+            return redirect()->back()->with('error', __(StockHolds::refusalPhrase(StockHolds::FOREIGN_HOLD)));
         }
 
         StockHolds::release($storeId, $row->holder_type, $row->holder_id, $row->line_key);
@@ -231,32 +231,22 @@ class StockHoldController extends Controller
 
     // ---------------------------------------------------------------------------------------------
 
-    /** One sentence per reason. See {@see store()}. */
+    /**
+     * One sentence per reason. See {@see store()}.
+     *
+     * **THE TEN SENTENCES MOVED TO {@see StockHolds::refusalPhrase()} ON 2026-12-06**, when the API
+     * place door needed the same vocabulary: a `match` here and a second one there is how the
+     * merchant's browser and their phone come to describe one refusal differently. This method now
+     * chooses only between success and refusal; which refusal it is, the service says. The same
+     * change and the same reason as the holder-type phrases.
+     */
     private function answer(string $outcome, string $success): RedirectResponse
     {
-        return match ($outcome) {
-            '' => redirect()->back()->with('success', $success),
-            StockHolds::LEDGER_UNAVAILABLE => redirect()->back()
-                ->with('error', __('Reserved stock is not available on this installation.')),
-            StockHolds::UNKNOWN_PRODUCT => redirect()->back()
-                ->with('error', __('That product no longer exists.')),
-            StockHolds::FOREIGN_PRODUCT => redirect()->back()
-                ->with('error', __('That product is not in your store.')),
-            StockHolds::UNKNOWN_VARIANT => redirect()->back()
-                ->with('error', __('That option does not belong to that product.')),
-            StockHolds::NOT_ENOUGH_AVAILABLE => redirect()->back()
-                ->with('error', __('You do not have that many units free to reserve.')),
-            StockHolds::NO_EXPIRY => redirect()->back()
-                ->with('error', __('Say when the reservation ends.')),
-            StockHolds::EXPIRY_IN_THE_PAST => redirect()->back()
-                ->with('error', __('Choose a date that has not already passed.')),
-            StockHolds::EXPIRY_TOO_FAR_AHEAD => redirect()->back()
-                ->with('error', __('A reservation cannot be kept that long.')),
-            StockHolds::UNKNOWN_HOLDER_TYPE => redirect()->back()
-                ->with('error', __('Choose what the units are being held for.')),
-            default => redirect()->back()
-                ->with('error', __('Give a product, a quantity and what the units are for.')),
-        };
+        if ($outcome === '') {
+            return redirect()->back()->with('success', $success);
+        }
+
+        return redirect()->back()->with('error', __(StockHolds::refusalPhrase($outcome)));
     }
 
     /**

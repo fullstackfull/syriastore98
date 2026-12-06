@@ -180,6 +180,16 @@ final class StockHolds
     public const NOTHING_TO_RELEASE = 'no_such_hold';
 
     /**
+     * A HOLD THAT EXISTS IN ANOTHER TENANT'S STORE.
+     *
+     * Added 2026-12-06 because `refusalPhrase()` became the one vocabulary and BOTH release doors
+     * were spelling this sentence out themselves -- found by the place door's own census, in code
+     * written the same day. `release()` never returns it (it returns a row count); it is the
+     * CALLER's outcome, named here so the sentence has one home.
+     */
+    public const FOREIGN_HOLD = 'hold_belongs_to_another_store';
+
+    /**
      * Is the ledger installed at all?
      *
      * **This is the method that keeps the development-and-test status honest.** In production the
@@ -236,6 +246,46 @@ final class StockHolds
             self::HOLDER_CART_LINE => 'A basket',
             self::HOLDER_UNPAID_ORDER => 'An order awaiting payment',
             default => 'Another commitment',
+        };
+    }
+
+    /**
+     * THE SENTENCE FOR ONE REFUSAL OUTCOME — the TRANSLATION KEY, not the translated string.
+     *
+     * **ONE VOCABULARY FOR BOTH DOORS, FOR THE REASON {@see holderPhrase()} EXISTS.** The web
+     * controller spelled all ten of these out in a `match`, which left an API door a choice between
+     * a second copy and none — and a second copy is how a merchant's phone and their browser come
+     * to describe one refusal differently, which is worse than either describing it badly. The key
+     * is returned rather than the string because the two doors translate differently: the web runs
+     * inside `SetLocate` and uses `__()`, while the API, which never runs it, must pass the
+     * merchant's own locale explicitly.
+     *
+     * EVERY OUTCOME HAS ITS OWN SENTENCE AND THE DEFAULT IS THE MALFORMED ONE, because these are
+     * different FACTS and a merchant can act on only one of them: *"that is not your product"* and
+     * *"you do not have that many free"* are the same HTTP status on both doors — a 302 on the web
+     * and a 200 with `status: 0` on the API — so the status can tell neither apart and the words
+     * are the whole of the answer.
+     *
+     * @param  string  $outcome  one of this class's refusal constants
+     */
+    public static function refusalPhrase(string $outcome): string
+    {
+        return match ($outcome) {
+            self::LEDGER_UNAVAILABLE => 'Reserved stock is not available on this installation.',
+            self::UNKNOWN_PRODUCT => 'That product no longer exists.',
+            self::FOREIGN_PRODUCT => 'That product is not in your store.',
+            self::UNKNOWN_VARIANT => 'That option does not belong to that product.',
+            self::NOT_ENOUGH_AVAILABLE => 'You do not have that many units free to reserve.',
+            self::NO_EXPIRY => 'Say when the reservation ends.',
+            self::EXPIRY_IN_THE_PAST => 'Choose a date that has not already passed.',
+            self::EXPIRY_TOO_FAR_AHEAD => 'A reservation cannot be kept that long.',
+            self::UNKNOWN_HOLDER_TYPE => 'Choose what the units are being held for.',
+            /* THE RELEASE DOORS' TWO, which are a CALLER's outcomes rather than `place()`'s -- see
+               FOREIGN_HOLD. They live here so that one vocabulary covers every refusal either door
+               can give about a hold, which is what makes the census over both doors meaningful. */
+            self::NOTHING_TO_RELEASE => 'That reservation no longer exists.',
+            self::FOREIGN_HOLD => 'That reservation is not in your store.',
+            default => 'Give a product, a quantity and what the units are for.',
         };
     }
 

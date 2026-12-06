@@ -80,6 +80,11 @@ class Inv002StockHoldsApiContractTest extends SecurityTestCase
         'released', 'already_released', 'released_at', 'line',
     ];
 
+    /** The PLACE door's envelope keys, exactly. */
+    private const PLACE_ENVELOPE = [
+        'ledger_installed', 'store_id', 'locale', 'hold', 'line',
+    ];
+
     /** One hold's keys, exactly. */
     private const HOLD = [
         'id', 'line_key', 'product_id', 'variant_id', 'name', 'quantity',
@@ -466,6 +471,195 @@ class Inv002StockHoldsApiContractTest extends SecurityTestCase
         $this->assertNull(
             DB::table('product_stock_holds')->where('id', $hold)->value('released_at'),
             'a refused caller released the hold'
+        );
+    }
+
+    // =============================================================================================
+    // THE PLACE DOOR
+    // =============================================================================================
+
+    /**
+     * A STORE WITH FREE STOCK AND NOTHING HELD, which the read-door scenario deliberately is not.
+     *
+     * `scenario()` places five units and then clamps the shelf to two, so `available` there is 0 and
+     * every place attempt against it would answer *"you do not have that many units free"* — a
+     * refusal, which cannot pin a success envelope. This fixture is the other half.
+     *
+     * @return array{0: User, 1: int, 2: int} merchant, store id, product id
+     */
+    private function freeScenario(): array
+    {
+        $decoy = $this->makeMerchant();
+        $this->makeStore($decoy);
+
+        [$merchant, $store] = $this->makeTenant();
+        $owner = User::find($merchant->id);
+        $this->grantPermission($owner, 'Manage Products');
+        $this->grantPermission($owner, 'Edit Products');
+        Cache::forget('admin_details');
+
+        $product = DB::table('products')->insertGetId([
+            'name' => 'Contract Teapot',
+            'slug' => 'contract-teapot-' . $this->uniqueFixtureRef(),
+            'price' => 12,
+            'track_stock' => 1,
+            'product_stock' => 10,
+            'stock_order_status' => 'not_allow',
+            'store_id' => $store->id,
+            'created_by' => 1,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return [User::find($merchant->id), (int) $store->id, (int) $product];
+    }
+
+    /** @return array<string, mixed> */
+    private function placeBody(int $productId, int $quantity = 4): array
+    {
+        return [
+            'product_id' => $productId,
+            'variant_id' => StockHolds::NO_VARIANT,
+            'quantity' => $quantity,
+            'holder_type' => StockHolds::HOLDER_MERCHANT_COMMITMENT,
+            'holder_id' => 'contract-promise-1',
+            'expires_at' => now()->addDays(2)->format('Y-m-d'),
+            'note' => 'Promised to a walk-in',
+        ];
+    }
+
+    /**
+     * THE PLACE ENVELOPE, EXACTLY — AND ITS `hold` AND `line` ARE THE *SAME* TWO SHAPES AGAIN.
+     *
+     * Third door, same two nested constants. That is the property repo B depends on and the one a
+     * hand-written response would have broken: a place handler echoing the REQUEST back (the
+     * obvious thing to write) would have published a flattened body with no `id`, no stored
+     * `expires_at` and no figures, and the app would have needed a third parser plus a follow-up
+     * read to learn what it had just created.
+     *
+     * The `line` is pinned here as well because it is what makes the response usable without that
+     * second request: the merchant sees the new `available` and `held` in the answer to the write.
+     */
+    public function test_the_place_envelope_and_its_nested_shapes_are_pinned(): void
+    {
+        [$merchant, , $productId] = $this->freeScenario();
+
+        $response = $this->bearer($merchant)
+            ->postJson(self::PATH, $this->placeBody($productId));
+
+        $response->assertStatus(200);
+        $this->assertSame(
+            ['max_price', 'status', 'message', 'data'],
+            array_keys($response->json())
+        );
+        $this->assertSame(1, $response->json('status'));
+
+        $payload = $response->json('data');
+
+        $this->assertSame(self::PLACE_ENVELOPE, array_keys($payload));
+        $this->assertSame(self::HOLD, array_keys($payload['hold']));
+        $this->assertSame(self::LINE, array_keys($payload['line']));
+
+        $this->assertIsBool($payload['ledger_installed']);
+        $this->assertIsInt($payload['store_id']);
+        $this->assertIsString($payload['locale']);
+
+        /* THE ROW'S OWN ID, which is the one value a client cannot derive and must have in order to
+           release what it just placed. A response without it forces a list request in between. */
+        $this->assertIsInt($payload['hold']['id']);
+        $this->assertGreaterThan(0, $payload['hold']['id']);
+        $this->assertSame(
+            StockHolds::HOLDER_MERCHANT_COMMITMENT,
+            $payload['hold']['holder_type'],
+            'the machine string must round-trip; the app releases by this value'
+        );
+
+        /* THE STORED EXPIRY, NOT THE STRING SENT. A `Y-m-d` becomes the end of that day, in the
+           same format `expires_at` carries on the read door, so one parser serves both. */
+        $this->assertMatchesRegularExpression(
+            '/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/',
+            $payload['hold']['expires_at']
+        );
+
+        /* THE FIGURES MOVED, and they arrive with the write. */
+        $this->assertSame(4, $payload['line']['held']);
+        $this->assertSame(6, $payload['line']['available']);
+        $this->assertSame(0, $payload['line']['over_committed']);
+    }
+
+    /**
+     * RE-CONFIRMING THE SAME PROMISE ANSWERS THE SAME ROW — one hold, not two.
+     *
+     * `place()` is an `updateOrInsert` on `UNIQUE (store_id, holder_type, holder_id, line_key)`, so
+     * a merchant tapping twice amends rather than stacks. The contract consequence is the one a
+     * client would otherwise get wrong: the second response is a SUCCESS carrying the SAME `id`,
+     * and the figures reflect the amended quantity rather than the sum of both attempts. A client
+     * that assumed a second success meant a second hold would double-count its own promises.
+     */
+    public function test_re_confirming_the_same_promise_answers_the_same_row(): void
+    {
+        [$merchant, $storeId, $productId] = $this->freeScenario();
+
+        $first = $this->bearer($merchant)->postJson(self::PATH, $this->placeBody($productId, 4));
+        $second = $this->bearer($merchant)->postJson(self::PATH, $this->placeBody($productId, 6));
+
+        foreach ([$first, $second] as $response) {
+            $response->assertStatus(200);
+            $this->assertSame(1, $response->json('status'));
+            $this->assertSame(self::PLACE_ENVELOPE, array_keys($response->json('data')));
+            $this->assertSame(self::HOLD, array_keys($response->json('data.hold')));
+            $this->assertSame(self::LINE, array_keys($response->json('data.line')));
+        }
+
+        $this->assertSame($first->json('data.hold.id'), $second->json('data.hold.id'));
+        $this->assertSame(4, $first->json('data.hold.quantity'));
+        $this->assertSame(6, $second->json('data.hold.quantity'));
+
+        /* AMENDED, NOT STACKED — 6 held, not 10. Asserted against the raw table as well, because a
+           `held` figure of 6 would also be what a second row of 2 produced. */
+        $this->assertSame(6, $second->json('data.line')['held']);
+        $this->assertSame(
+            1,
+            DB::table('product_stock_holds')->where('store_id', $storeId)->count(),
+            'a second row was written; the unique key is not doing what this contract claims'
+        );
+    }
+
+    /**
+     * A REFUSED PLACE IS A 200 WITH `status: 0` AND WRITES NOTHING, driven with a driver's token.
+     *
+     * Same owner-level constraint as the other two doors — the shipped app force-clears its session
+     * on any 401 — and the `custom.auth` trap in full: a `DeliveryBoy` token PASSES the middleware,
+     * because it matches the tokenable class, so the refusal has to come from the handler.
+     *
+     * The table assertion is the half a status check cannot make: a 200 with `status: 0` and a row
+     * in `product_stock_holds` would be a refusal that reserved the stock anyway.
+     */
+    public function test_a_refused_place_is_a_two_hundred_with_status_zero_and_writes_nothing(): void
+    {
+        [, $storeId, $productId] = $this->freeScenario();
+
+        $store = \App\Models\Store::find($storeId);
+
+        $driver = \App\Models\DeliveryBoy::forceCreate([
+            'name' => 'Contract Placer',
+            'email' => 'contractplacer' . $this->uniqueFixtureRef() . '@example.test',
+            'password' => bcrypt('not-a-real-credential'),
+            'contact' => '0100000000',
+            'created_by' => $store->created_by,
+            'store_id' => $store->id,
+        ]);
+
+        $response = $this->bearer($driver)->postJson(self::PATH, $this->placeBody($productId));
+
+        $response->assertStatus(200);
+        $this->assertSame(0, $response->json('status'));
+        $this->assertSame([], $response->json('data'));
+
+        $this->assertSame(
+            0,
+            DB::table('product_stock_holds')->count(),
+            'a refused caller placed a hold'
         );
     }
 }

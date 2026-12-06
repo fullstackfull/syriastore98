@@ -857,9 +857,39 @@ class Inv002StockHoldReleaseDoorTest extends SecurityTestCase
             'a new request parameter appeared; every id from request input needs its own tenancy case'
         );
 
-        /* THE HOLD ID IS NOT READ FROM THE REQUEST AT ALL. */
-        $this->assertStringNotContainsString('$request->hold', $source);
-        $this->assertStringNotContainsString("input('hold", $source);
+        /*
+         * THE HOLD ID IS NOT READ FROM THE REQUEST AT ALL.
+         *
+         * **SPELLED EXACTLY, BECAUSE THE FIRST VERSION WAS A PREFIX AND CAUGHT THE WRONG THING.**
+         * It forbade `input('hold` — which is a prefix of `input('holder_type'` and
+         * `input('holder_id'`, both of which the PLACE door legitimately reads — so adding that
+         * door turned this census red against correct code. A truncated needle is the same class of
+         * mistake as a dangerous-spellings list: it matches by accident rather than by meaning.
+         */
+        foreach (['$request->hold', "input('hold')", 'input("hold")', "query('hold')"] as $forbidden) {
+            $this->assertStringNotContainsString($forbidden, $source,
+                'the hold id is read from the request as ' . $forbidden . '; it is a route parameter');
+        }
+
+        /*
+         * AND THE BODY KEYS THE POST DOORS READ, PINNED THE SAME WAY AS THE QUERY KEYS ABOVE.
+         *
+         * Added when the place door arrived: every identifier that reaches a handler from request
+         * input needs its own tenancy case, so the SET is stated and a new one has to be argued for
+         * here. `store_id` is deliberately NOT among them — the tenancy selector is a query
+         * parameter on all three doors, and `Inv002StockHoldPlaceDoorTest` drives a body `store_id`
+         * to prove it selects nothing.
+         */
+        preg_match_all("/input\\('([a-z_]+)'\\)/", $source, $bodyKeys);
+        $body = array_values(array_unique(array_map('strval', $bodyKeys[1])));
+        sort($body);
+
+        $this->assertSame(
+            ['expires_at', 'holder_id', 'holder_type', 'note', 'product_id', 'quantity', 'variant_id'],
+            $body,
+            'the set of body keys the doors read has changed; each id from request input needs its '
+                . 'own tenancy case, and store_id must not be among them'
+        );
     }
 
     /**

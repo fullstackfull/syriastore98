@@ -47,6 +47,39 @@ INSTRUMENTS rather than in the code:
     guard saves a call and nothing else) and the locale regex (`is_file()` refuses the traversal
     regardless). Both are re-pointed at the property that IS observable, with the reasoning kept.
 
+THE PLACE DOOR'S OWN RUN (2026-12-06) FOUND FIVE THINGS, AND THREE OF THEM WERE IN THIS SCRIPT:
+
+  * **FOUR RELEASE-DOOR ANCHORS WERE STALE AND THE ROSTER SAID SO.** They quoted
+    `__('That reservation is not in your store.')`, a sentence REMOVED when the release door was
+    made to read the one refusal vocabulary. So a commit that fixed a real duplicate silently
+    disarmed four arms -- the removal half of CLAUDE.md's line-keyed hazard, arriving at a STRING
+    key rather than a line key, which is the form nobody expects. They are re-pointed at
+    `StockHolds::refusalPhrase(...)`. A string key degrades more loudly than a line key (0 hits,
+    not a wrong hit), which is the only reason this was caught in one run.
+  * **ONE ANCHOR BECAME AMBIGUOUS RATHER THAN ABSENT (2 hits).** The place door's figure block is
+    character-identical to the release door's, so one arm would have mutated whichever came first.
+    Anchored on the preceding comment, which differs. A roster that counted hits only as "found"
+    would have mutated the wrong door and still printed CAUGHT.
+  * **THIS SCRIPT WAS FLIPPING A FILE'S MODE ON EVERY RUN.** `shutil.move` of the `.bak` this
+    script creates carries the UMASK's 644, so `routes/api.php` (755 in the index) came back as a
+    `mode change` hunk in the working tree -- three times by hand before anyone looked at why. The
+    mtime was already restored for the Blade compiler's sake; the mode was not. Now both are.
+
+  * **TWO MUTANTS SURVIVED FOR A REASON WORTH KEEPING: A FRAMEWORK DEFAULT AND A DUPLICATED GUARD.**
+    (a) The handler's `trim()` on `holder_id` is unreachable over HTTP --
+    `Illuminate\\Foundation\\Http\\Middleware\\TrimStrings` is item 5 of the GLOBAL stack, measured --
+    so the case that claimed to test it was passing for the wrong reason and now states that as its
+    premise. The arm is withdrawn, the code kept (`liveHold()` does not trim, so an in-process
+    caller still needs it), and the test asserts the framework default it depends on, so a
+    `trimStrings(except: ...)` for this path turns the case red instead of silent.
+    (b) The door's `is_string` on `note` was an exact copy of `StockHolds::note()`'s first line, so
+    neither copy could be observed alone. The duplicate is removed and the arm re-pointed at the
+    one owner. **A duplicated guard cannot announce itself any other way: both copies must be wrong
+    before a test can fail, which is precisely what a surviving mutant reports.**
+  * A third survivor was a REAL GAP, not an equivalence: the `is_scalar` guard on `expires_at`
+    changes which SENTENCE a merchant gets (*"say when the reservation ends"* rather than the
+    malformed catch-all) and nothing asserted the sentence. It does now.
+
 Every arm is KEPT. A mutation that has been fixed once is the arm most worth keeping, because it is
 the one a future change is most likely to reintroduce.
 
@@ -76,6 +109,16 @@ DOOR = 'tests/Feature/Commerce/Inv002StockHoldApiDoorTest.php'
 # Running both files with one filter cannot do that: every filter below names a method that
 # exists in exactly one of them.
 RELEASE = 'tests/Feature/Commerce/Inv002StockHoldReleaseDoorTest.php'
+
+# THE PLACE DOOR IS A THIRD FILE AND ALL THREE ARE DRIVEN FOR EVERY MUTANT.
+# The note above still holds, with one thing added to it: three of the place door's method names
+# are deliberately the SAME as the read door's (`a_driver_token_passes_custom_auth...`,
+# `a_merchant_without_the_permission_is_refused_without_a_401`,
+# `a_foreign_product_and_a_missing_product_are_different_sentences`), because they state the same
+# property of a different door. A filter naming one of those now runs BOTH, which is what we want:
+# a shared helper mutated on behalf of one door must be caught wherever it is relied on, and a
+# filter that matched nothing would exit non-zero and be misread as CAUGHT.
+PLACE = 'tests/Feature/Commerce/Inv002StockHoldPlaceDoorTest.php'
 
 CONTROLLER = 'app/Http/Controllers/Api/StockHoldApiController.php'
 PAYLOAD = 'app/Support/Api/StockHoldPayload.php'
@@ -284,14 +327,14 @@ MUTANTS = [
 
  ("the hold's store comparison -- the whole tenancy control on the route's id",
   CONTROLLER,
-  "        if ((int) $row->store_id !== $storeId) {\n            return $this->error([], __('That reservation is not in your store.'));",
-  "        if (false) {\n            return $this->error([], __('That reservation is not in your store.'));",
+  "        if ((int) $row->store_id !== $storeId) {\n            return $this->error([], StockHoldPayload::phraseFor(\n                StockHolds::refusalPhrase(StockHolds::FOREIGN_HOLD),\n                $locale\n            ));\n        }",
+  "        if (false) {\n            return $this->error([], StockHoldPayload::phraseFor(\n                StockHolds::refusalPhrase(StockHolds::FOREIGN_HOLD),\n                $locale\n            ));\n        }",
   'another_stores_hold_and_a_missing_hold_are_different_sentences'),
 
  ("the two hold refusals being DIFFERENT sentences, which a 200 cannot say",
   CONTROLLER,
-  "            return $this->error([], __('That reservation no longer exists.'));",
-  "            return $this->error([], __('That reservation is not in your store.'));",
+  "            return $this->error([], StockHoldPayload::phraseFor(\n                StockHolds::refusalPhrase(StockHolds::NOTHING_TO_RELEASE),\n                $locale\n            ));",
+  "            return $this->error([], StockHoldPayload::phraseFor(\n                StockHolds::refusalPhrase(StockHolds::FOREIGN_HOLD),\n                $locale\n            ));",
   'another_stores_hold_and_a_missing_hold_are_different_sentences'),
 
  ("the hold id coming from the ROUTE and not from the body -- `Request::__get` reads `all()` first",
@@ -332,8 +375,8 @@ MUTANTS = [
 
  ("NOTHING WRITTEN BEFORE THE DECISION: a release hoisted above the tenancy refusal",
   CONTROLLER,
-  "        if ((int) $row->store_id !== $storeId) {\n            return $this->error([], __('That reservation is not in your store.'));\n        }",
-  "        StockHolds::release((int) $row->store_id, $row->holder_type, $row->holder_id, $row->line_key);\n\n        if ((int) $row->store_id !== $storeId) {\n            return $this->error([], __('That reservation is not in your store.'));\n        }",
+  "        if ((int) $row->store_id !== $storeId) {\n            return $this->error([], StockHoldPayload::phraseFor(\n                StockHolds::refusalPhrase(StockHolds::FOREIGN_HOLD),\n                $locale\n            ));\n        }",
+  "        StockHolds::release((int) $row->store_id, $row->holder_type, $row->holder_id, $row->line_key);\n\n        if ((int) $row->store_id !== $storeId) {\n            return $this->error([], StockHoldPayload::phraseFor(\n                StockHolds::refusalPhrase(StockHolds::FOREIGN_HOLD),\n                $locale\n            ));\n        }",
   'a_refused_release_writes_nothing'),
 
  ("the retry's own sentence -- both outcomes succeed, so only the words carry the difference",
@@ -344,8 +387,8 @@ MUTANTS = [
 
  ("the refreshed figures being the line's, not another line's",
   CONTROLLER,
-  "        $figures = InventoryFigures::forLine(\n            $storeId,\n            $productId,\n            $variantId,",
-  "        $figures = InventoryFigures::forLine(\n            $storeId,\n            $productId,\n            $variantId + 1,",
+  "expects; this is ONE line, so the bound the read door needs does not arise.\n         */\n        $figures = InventoryFigures::forLine(\n            $storeId,\n            $productId,\n            $variantId,",
+  "expects; this is ONE line, so the bound the read door needs does not arise.\n         */\n        $figures = InventoryFigures::forLine(\n            $storeId,\n            $productId,\n            $variantId + 1,",
   'the_response_carries_the_refreshed_figures_for_that_line'),
 
  ("the release VERB: a write door declared as a GET is a state-changing GET",
@@ -359,11 +402,90 @@ MUTANTS = [
   "    Route::post('stock-holds/{hold}/release', [\\App\\Http\\Controllers\\Api\\StockHoldApiController::class, 'release'])\n        ->middleware(['custom.auth', 'AdminApiLog']);",
   "    Route::post('stock-holds/{hold}/release', [\\App\\Http\\Controllers\\Api\\StockHoldApiController::class, 'release'])\n        ->middleware(['AdminApiLog']);",
   'the_release_route_is_declared_once_as_a_post_inside_the_admin_group'),
+
+ # ═══════════════════════════════════════════════════════════════ THE PLACE DOOR
+ ("the place door reading the WRITE permission rather than the read one",
+  CONTROLLER,
+  "    public function place(Request $request): JsonResponse\n    {\n        $merchant = $this->merchant();\n\n        if (! $merchant instanceof User) {\n            return $this->refusal();\n        }\n\n        if (! $this->mayWrite($merchant)) {",
+  "    public function place(Request $request): JsonResponse\n    {\n        $merchant = $this->merchant();\n\n        if (! $merchant instanceof User) {\n            return $this->refusal();\n        }\n\n        if (! $this->mayRead($merchant)) {",
+  'the_read_permission_alone_does_not_open_the_place_door'),
+
+ ("the holder-type NARROWING -- the service accepts all four, this door two",
+  CONTROLLER,
+  "        if (! in_array($holderType, StockHolds::MERCHANT_HOLDER_TYPES, true)) {",
+  "        if (! in_array($holderType, StockHolds::HOLDER_TYPES, true)) {",
+  'nine_refusal_reasons_each_get_their_own_sentence'),
+
+ ("`held_by` taken from the body instead of from the authenticated principal",
+  CONTROLLER,
+  "            'held_by' => $merchant->id,",
+  "            'held_by' => $request->input('held_by') ?: $merchant->id,",
+  'the_owner_is_the_authenticated_principal_and_never_the_body'),
+
+ ("the STORE taken from the body -- property 3 at the write door",
+  CONTROLLER,
+  "            /* THE STORE IS THE RESOLVED INTEGER, never `$request->input('store_id')`. */\n            'store_id' => $storeId,",
+  "            'store_id' => $request->input('store_id') ?: $storeId,",
+  'a_store_id_in_the_body_cannot_select_a_store'),
+
+ ("the read-back through the service -- a response describing the ROW, not the request",
+  CONTROLLER,
+  "        $row = StockHolds::liveHold($storeId, $holderType, $holderId);",
+  "        $row = StockHolds::liveHold($storeId, $holderType, $holderId . '-x');",
+  'a_permitted_merchant_places_a_hold'),
+
+ ("the `is_scalar` guard on the expiry, where an array is a 500 and not a refusal",
+  CONTROLLER,
+  "            'expires_at' => is_scalar($request->input('expires_at'))\n                ? $request->input('expires_at')\n                : null,",
+  "            'expires_at' => $request->input('expires_at'),",
+  'hostile_body_shapes_are_refused_rather_than_crashing'),
+
+ ("the NOTE's one normaliser -- an array note is dropped here or it is a 500 at `trim()`",
+  HOLDS,
+  "    private static function note(mixed $raw): ?string\n    {\n        if (! is_string($raw)) {\n            return null;\n        }",
+  "    private static function note(mixed $raw): ?string\n    {\n        if (false) {\n            return null;\n        }",
+  'hostile_body_shapes_are_refused_rather_than_crashing'),
+
+ ("the refusal being spoken in the MERCHANT'S language rather than the server's",
+  CONTROLLER,
+  "        if ($outcome !== '') {\n            return $this->error([], StockHoldPayload::phraseFor(\n                StockHolds::refusalPhrase($outcome),\n                $locale\n            ));\n        }",
+  "        if ($outcome !== '') {\n            return $this->error([], StockHoldPayload::phraseFor(\n                StockHolds::refusalPhrase($outcome),\n                'en'\n            ));\n        }",
+  'the_refusal_and_the_label_are_served_in_the_merchants_language'),
+
+ ("TWO REASONS COLLAPSED ONTO ONE SENTENCE in the single vocabulary, which a 200 cannot distinguish",
+  HOLDS,
+  "            self::NOT_ENOUGH_AVAILABLE => 'You do not have that many units free to reserve.',",
+  "            self::NOT_ENOUGH_AVAILABLE => 'That product no longer exists.',",
+  'nine_refusal_reasons_each_get_their_own_sentence'),
+
+ ("THE NO-TRANSACTION PROPERTY: an outer transaction around `StockHolds::place()`",
+  CONTROLLER,
+  "        $outcome = StockHolds::place([",
+  "        DB::beginTransaction();\n\n        $outcome = StockHolds::place([",
+  'the_handler_opens_no_transaction_of_its_own'),
+
+ ("THE NO-LOCK-HERE PROPERTY: the controller taking a row lock of its own",
+  CONTROLLER,
+  "        $names = $this->names($storeId, [$productId]);\n\n        return $this->success([\n            'ledger_installed' => true,\n            'store_id' => $storeId,\n            'locale' => $locale,\n            /* THE SAME `hold` AND `line` SHAPES ALL THREE DOORS PUBLISH. */",
+  "        $names = $this->names($storeId, [$productId]);\n        DB::table('products')->where('id', $productId)->lockForUpdate()->first();\n\n        return $this->success([\n            'ledger_installed' => true,\n            'store_id' => $storeId,\n            'locale' => $locale,\n            /* THE SAME `hold` AND `line` SHAPES ALL THREE DOORS PUBLISH. */",
+  'the_handler_opens_no_transaction_of_its_own'),
+
+ ("the place VERB: `Route::any` on this URI REPLACES the read door's GET",
+  ROUTES,
+  "    Route::post('stock-holds', [\\App\\Http\\Controllers\\Api\\StockHoldApiController::class, 'place'])",
+  "    Route::any('stock-holds', [\\App\\Http\\Controllers\\Api\\StockHoldApiController::class, 'place'])",
+  'both_doors_on_this_uri_survive_with_their_own_actions_and_middleware'),
+
+ ("`custom.auth` on the place route",
+  ROUTES,
+  "    Route::post('stock-holds', [\\App\\Http\\Controllers\\Api\\StockHoldApiController::class, 'place'])\n        ->middleware(['custom.auth', 'AdminApiLog']);",
+  "    Route::post('stock-holds', [\\App\\Http\\Controllers\\Api\\StockHoldApiController::class, 'place'])\n        ->middleware(['AdminApiLog']);",
+  'both_doors_on_this_uri_survive_with_their_own_actions_and_middleware'),
 ]
 
 
 def run(filt):
-    r = subprocess.run(['php', 'artisan', 'test', DOOR, RELEASE, '--filter=' + filt],
+    r = subprocess.run(['php', 'artisan', 'test', DOOR, RELEASE, PLACE, '--filter=' + filt],
                        cwd=ROOT, capture_output=True, text=True)
     return r.returncode, (r.stdout + r.stderr)[-900:]
 
@@ -376,6 +498,11 @@ for name, path, old, new, filt in MUTANTS:
         print('ANCHOR (%d hits) %s' % (src.count(old), name)); fails.append(name); continue
     io.open(full + '.bak', 'w', encoding='utf-8').write(src)
     st = os.stat(full)
+    # THE RESTORE IS A `shutil.move` OF A FILE THIS SCRIPT CREATED, so it carries the UMASK's mode
+    # and not the original's. Measured 2026-12-06: every run of this roster silently flipped
+    # `routes/api.php` from 755 to 644 and left it in the working tree as a `mode change` hunk --
+    # a diff the lane then has to notice and undo by hand. The mtime was already being restored
+    # for the Blade compiler's sake (below); the MODE needs the same treatment and did not have it.
     io.open(full, 'w', encoding='utf-8').write(src.replace(old, new))
     # Blade recompiles only when the source is NEWER, and a restore that keeps the old mtime
     # renders the MUTANT (CLAUDE.md §1, measured). Bump going in, restore and clear coming out.
@@ -383,6 +510,7 @@ for name, path, old, new, filt in MUTANTS:
     subprocess.run(['php', 'artisan', 'view:clear'], cwd=ROOT, capture_output=True)
     code, out = run(filt)
     shutil.move(full + '.bak', full)
+    os.chmod(full, st.st_mode & 0o7777)
     os.utime(full, (st.st_atime, st.st_mtime))
     subprocess.run(['php', 'artisan', 'view:clear'], cwd=ROOT, capture_output=True)
     if code == 0:
