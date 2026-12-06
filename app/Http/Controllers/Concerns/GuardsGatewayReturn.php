@@ -610,6 +610,37 @@ trait GuardsGatewayReturn
             $candidates[] = $this->boundedDurableReference($reference);
         }
 
+        /*
+         * `P04-PAY-01` — THE THIRD SOURCE THIS METHOD'S OWN DOCBLOCK INVITES, and it is here rather
+         * than in `gatewayTransactionIdentity()` because it is NOT read from this request.
+         *
+         * Two rails parse the provider's reference in an EARLIER request and used to drop it:
+         * `PowertranzPaymentController::storeGetPowertranzStatus()` reads `$request->SpiToken`,
+         * POSTs it to Powertranz and then redirects to `store.payment.status`; and
+         * `SenangPayController::paymentCallback()` reads `$request->transaction_id`, stores it in
+         * `plan_orders.txn_id` on its PLAN branch and drops it on the storefront branch. Both now
+         * leave it in the checkout state, which the server owns -- see
+         * `App\Support\Commerce\ProviderCaptureReference` for why the state and not a row.
+         *
+         * IT IS NOT A NEW REFUSAL. `gatewayTransactionIdentity()` refuses a reference that is
+         * PRESENT and not a scalar, because such a delivery is an attacker switching the payment key
+         * off. This value never comes from a request, so there is no such delivery to refuse: it is
+         * either a usable string the server parsed or it is absent, and `fromCheckoutState()`
+         * answers null for anything else. A rail that leaves none behaves exactly as before.
+         *
+         * RANKED BELOW THE RETURN-BORNE REFERENCE AND ABOVE THE NONCE. `primary` is what
+         * `order_gateway_references.reference` carries for the row an operator reads, and this IS
+         * the gateway's own reference, so it outranks our `checkout:` fallback for the reason the
+         * docblock above gives -- it survives a shopper starting a second checkout and the nonce
+         * does not. It stays below a reference read from the return itself, which is the later and
+         * therefore more authoritative statement about the same payment.
+         */
+        $carried = \App\Support\Commerce\ProviderCaptureReference::fromCheckoutState($state);
+
+        if ($carried !== null) {
+            $candidates[] = $this->boundedDurableReference($carried);
+        }
+
         $nonce = $state[self::CHECKOUT_NONCE_KEY] ?? null;
 
         if (is_string($nonce) && trim($nonce) !== '') {
@@ -673,6 +704,102 @@ trait GuardsGatewayReturn
         ]);
 
         return 'sha1:' . sha1($reference);
+    }
+
+    /**
+     * `P04-PAY-01` — RECORD A PROVIDER REFERENCE THAT THIS REQUEST PARSED *AFTER* TAKING ITS CLAIM.
+     *
+     * ONE RAIL NEEDS THIS AND THE REASON IS STRUCTURAL, NOT STYLISTIC.
+     * `AuthorizeNetPaymnetController::getOrderPaymentStatus()` is not a return that reads a
+     * gateway's answer out of the request: it BUILDS the authCaptureTransaction and sends it, so
+     * Authorize.Net's own transaction id arrives in `$tresponse` about a thousand lines BELOW the
+     * `claimGatewayReturn()` at the top of the handler. The state-carried route
+     * (`App\Support\Commerce\ProviderCaptureReference`) cannot serve it, because that value has to
+     * be in the state before the claim is taken, and the claim is taken before the capture.
+     *
+     * AND THE FIELD WAS ALREADY BEING PARSED, INTO PROSE. That handler already calls
+     * `$tresponse->getTransId()` -- the value went into the free text of a
+     * `PaymentVerificationResult` message and nowhere else, so the provider's reference for a real
+     * capture was readable in a log sentence and absent from every column an operator can query.
+     * That is lane D's `plan_orders.txn_id` defect on the storefront side of the house: a reference
+     * that is parsed and then not stored.
+     *
+     * IT RECORDS; IT NEVER REFUSES. Every other use of `GatewayReference` in this trait is a GATE,
+     * and a gate here would be wrong in the one direction that costs real money: this runs after an
+     * approved capture, so refusing would leave the shopper's money taken and no order written --
+     * strictly worse than the duplicate it would prevent, and the duplicate is already refused by
+     * the nonce claim taken at the top of the same handler. A replay outcome is therefore LOGGED
+     * and the handler carries on.
+     *
+     * THE STORE COMES FROM THE STORED STATE, never from the request. `$state['store_id']` was
+     * written by the server at checkout; a `store_id` read from the caller is not a tenant check,
+     * it only compares the caller's own two values.
+     *
+     * @param  array<string, mixed>  $state  the stored checkout state the claim was taken from
+     */
+    protected function recordProviderCaptureReference(string $gateway, array $state, $reference): void
+    {
+        if (! is_string($reference) && ! is_int($reference)) {
+            return;
+        }
+
+        $reference = $this->normalisedGatewayIdentity((string) $reference);
+
+        if ($reference === '') {
+            return;
+        }
+
+        /*
+         * NO STORE-ID GUARD HERE, AND ITS ABSENCE IS THE DELIBERATE PART.
+         *
+         * The first cut of this method opened with
+         * `if (! is_numeric($storeId) || (int) $storeId <= 0) { return; }`, which is
+         * `GatewayReference::usable()`'s predicate character for character. A mutation that
+         * deleted it SURVIVED the regression suite -- correctly, because the service refuses the
+         * same inputs one call later -- and that is this project's standing rule arriving in
+         * practice: two guards that make each other untestable are not twice as safe. Deleting the
+         * copy and asserting the one that remains is the correction.
+         *
+         * IT ALSO IMPROVED THE OBSERVABILITY, which is why the duplicate was worse than redundant
+         * rather than merely redundant: the copy returned SILENTLY, while `claimState()` logs the
+         * same case at `warning` with its reason and calls it what it is -- a programming error in
+         * the caller. The raw value is passed rather than `(int)` cast, so that log names what the
+         * state actually held instead of the `0` a cast would make of it.
+         * `ProviderCaptureReferencePersistedTest` keys that case on the service's own message.
+         */
+        $storeId = $state['store_id'] ?? null;
+
+        /* The single home of the `varchar(191)` rule -- see `boundedDurableReference()` (`F9`). */
+        $reference = $this->boundedDurableReference($reference);
+
+        $outcome = \App\Services\GatewayReference::claimState(
+            $storeId,
+            $gateway,
+            $reference,
+            $this->durableGatewayAmount($state),
+            \App\Services\GatewayReference::CONFIRMED
+        );
+
+        if (\App\Services\GatewayReference::isReplay($outcome)) {
+            Log::warning('Provider capture reference already recorded for this store and gateway.', [
+                'gateway' => $gateway,
+                'store_id' => (int) $storeId,
+                'reason' => 'P04-PAY-01. Recorded, not refused: this runs after an approved '
+                    . 'capture, so refusing would leave money taken and no order. The replay '
+                    . 'itself is already refused by the claim at the top of this handler.',
+            ]);
+
+            return;
+        }
+
+        if (! \App\Services\GatewayReference::isProtected($outcome)) {
+            /* No row was written (the three UNPROTECTED_* outcomes, each already logged by the
+               service with its own reason), so there is nothing for the observer to bind. */
+            return;
+        }
+
+        app(\App\Support\Commerce\PendingGatewayClaim::class)
+            ->alsoRemember((int) $storeId, $gateway, [$reference]);
     }
 
     /**
@@ -753,6 +880,29 @@ trait GuardsGatewayReturn
                 . ($storeId === '' ? 'no-store' : $storeId) . ':' . sha1($reference);
         }
 
+        /*
+         * `P04-PAY-01` — THE SAME THIRD SOURCE, HERE TOO, AND THE SYMMETRY IS A TESTED PREMISE
+         * RATHER THAN A PREFERENCE. `GatewayReplayGuardCensusTest::`
+         * `test_premise_both_claims_key_on_the_same_two_sources` asserts that the cache claim and
+         * the durable claim read the SAME sources, because `B2` of the third financial review
+         * measured what happens when they diverge: the durable layer became strictly weaker than
+         * the control it backs up, and the backstop failed in exactly the window it exists for.
+         * Adding a source to one and not the other rebuilds that.
+         *
+         * STORE-SCOPED like the payment key beside it, and for the same reason: a gateway whose
+         * reference is a per-merchant sequence would otherwise let one tenant's payment deny
+         * another's. The store id comes from the stored state, which the server wrote.
+         */
+        $carried = \App\Support\Commerce\ProviderCaptureReference::fromCheckoutState($state);
+
+        if ($carried !== null) {
+            $carriedStore = $state['store_id'] ?? '';
+            $carriedStore = is_scalar($carriedStore) ? trim((string) $carriedStore) : '';
+
+            $keys['carried'] = 'gateway-return-claim:carried:' . $gateway . ':'
+                . ($carriedStore === '' ? 'no-store' : $carriedStore) . ':' . sha1($carried);
+        }
+
         return $keys;
     }
 
@@ -795,6 +945,15 @@ trait GuardsGatewayReturn
      *   FOUR of the SEVEN returns the durable claim covers supply nothing -- authorizenet,
      *   easebuzz, paiementpro and payu -- and so does `nmi`, the eighth guarded return the durable
      *   claim deliberately does not cover. FIVE of the EIGHT in all.
+     *
+     * `P04-PAY-01` -- "SUPPLIES NOTHING" MEANS NOTHING *ON THE RETURN REQUEST*, and for one of
+     * those five that is now a narrower statement than it reads. `authorizenet` still sends this
+     * method no reference, because it is not a return at all: it BUILDS the authCaptureTransaction,
+     * so Authorize.Net's transaction id arrives in the SDK response about a thousand lines below
+     * the claim. `recordProviderCaptureReference()` persists it there. Two further rails leave one
+     * in the stored checkout state from an EARLIER request (powertranz, senangpay), which
+     * `durableGatewayIdentities()` reads. None of that changes the set this census asserts, which
+     * is about what a return request carries; it changes what is true about the money.
      *
      * paiementpro branches on `responsecode`, which says only "the browser claims this succeeded",
      * the unverified-payment exposure already recorded as an owner blocker.

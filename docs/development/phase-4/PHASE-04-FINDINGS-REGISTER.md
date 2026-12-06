@@ -2565,3 +2565,149 @@ the default for an unlisted storefront route is `noindex` and `StorefrontSeoRout
 blocking Unit gate red until a new one is ruled on either way. Withheld for the same reason as
 `order` and `my-account.index` — per-visitor state behind the customer session, so a crawler gets a
 login redirect and indexing the URL would publish nothing but that.
+
+### P4-F157 — three rails parse the provider's own capture reference and then throw it away
+
+**Status: FIXED (`P04-PAY-01`).** Lane D measured this defect class LIVE on the SaaS side of the
+house: `SspayController` and `ToyyibpayController` never set `plan_orders.txn_id`, which is
+`NOT NULL`, and with `'strict' => false` MySQL stored `''` and said nothing — so the provider's
+reference for a real plan payment was lost on every one of those payments and no test could see it.
+This row is the same defect on the storefront side, where the money is a shopper's.
+
+**THE MEASUREMENT, AND HOW THE SAFE SET WAS BUILT.** The temptation is a list of field names a
+reader thinks a gateway sends. That is the dangerous-spellings shape CLAUDE.md warns about — always
+short by the one nobody thought of — so the safe set was enumerated instead: each candidate
+handler's own `$request` / `$response` reads, extracted with `token_get_all()` and with comments
+dropped **before** the brace walk. (A first pass with a Python brace walker returned 28-line bodies
+for several controllers, because comments contain braces: a false measurement that would have made
+these handlers look like thin wrappers.) Of the eight guarded `claimGatewayReturn()` labels plus the
+extra storefront return handlers, **three already persist** the reference, **three were parsing it
+and dropping it**, and the rest parse none here:
+
+| rail | the reference | disposition |
+|---|---|---|
+| khalti | `payload.token` | **already persisted** — `gatewayTransactionIdentity()` |
+| cinetpay | `cpm_trans_id` | **already persisted** — same |
+| storefront-return (tap / benefit) | `tap_id` | **already persisted** — same (`GAP-285`) |
+| **authorizenet** | `$tresponse->getTransId()` | **NOW PERSISTED** — was parsed into the free text of a verification MESSAGE and nowhere else |
+| **powertranz** | `$request->SpiToken` | **NOW PERSISTED** — was POSTed to the provider, then dropped at the redirect |
+| **senangpay** | `$request->transaction_id` | **NOW PERSISTED** — the PLAN branch of the same method stores it as `plan_orders.txn_id`; the storefront branch dropped it |
+| paymera | — | not persisted: the field NAMES are config-driven and the repository records them as not knowable from here |
+| phonepe | — | not persisted: the handler reads only `success` and `state` |
+| paynow | — | not persisted: `paynowgetstatus()` answers a boolean |
+| payu, easebuzz | `txnid` | not persisted: platform-minted, not the provider's. `mihpayid` / `easepayid` appear nowhere in this repository |
+| skrill | `transaction_id` | not persisted: it is **this platform's** `md5(uniqid(...))`, not Skrill's |
+| iyzipay | `['id']` | not persisted: that `id` is the BUYER, not the payment |
+| nmi, dpo, paiementpro | — | not persisted: none parsed. paiementpro branches only on `responsecode` |
+| paypal, yookassa | `$response['id']` / `$payment['id']` | **deliberately not persisted** — see below |
+
+**PAYPAL AND YOOKASSA ARE A DESIGN REFUSAL, NOT AN OMISSION.** Both parse a provider id, but at
+**initiation**, before the shopper has approved anything. `GatewayReference::unreconciled()` is the
+operator's review queue for *"a capture with no order"* — so a row written there would put every
+abandoned checkout into the one place an operator looks for real money that went missing. Recording
+them needs a different column, which is a schema decision and not this slice.
+
+**TWO MECHANISMS, BECAUSE THE THREE RAILS FAIL IN TWO DIFFERENT SHAPES.**
+
+`authorizenet` is not a return at all: `AuthorizeNetPaymnetController::getOrderPaymentStatus()`
+BUILDS the authCaptureTransaction and sends it, so the gateway's id arrives roughly a thousand lines
+BELOW the `claimGatewayReturn()` at the top of the handler. It needs
+`GuardsGatewayReturn::recordProviderCaptureReference()`, a same-request recorder placed beside
+`recordVerification()` — and the POSITION is the control, not a style choice: that handler's own
+comment traces six reachable returns between the capture and that point, every one an ordinary HTTP
+200 that SAVES the session, so a record planted above them can be consumed by a different checkout.
+
+`powertranz` and `senangpay` parse theirs in a DIFFERENT request from the one that writes the order.
+`App\Support\Commerce\ProviderCaptureReference` carries the value in the checkout state the next
+request already reads, and `durableGatewayIdentities()` turns it into a claim. The state and not a
+row, for the `unreconciled()` reason above; `PendingGatewayClaim` cannot serve it because it is
+request-scoped by construction, deliberately, so a worker cannot leak one unit of work into the next.
+
+**IT RECORDS; IT NEVER REFUSES.** Every other use of `GatewayReference` in that trait is a gate. A
+gate in the recorder would be wrong in the one direction that costs real money — it runs after an
+approved capture, so refusing would leave the shopper's money taken and no order written, strictly
+worse than the duplicate it would prevent, and that duplicate is already refused by the claim at the
+top of the same handler. A replay is logged and the handler carries on.
+
+**A SIDE EFFECT WORTH NAMING: A NONCE-LESS RETURN IS NOW CLAIMABLE.** With no `checkout_nonce` in
+the state and a gateway that sends no reference on its return, `gatewayReturnClaimKeys()` answered
+`[]` — the logged *"falling back to the session control alone"* branch, which proceeds. A replay of
+such a return met **nothing** in either layer. The carried reference is an identity, so the second
+arrival is refused; and it is store-scoped, so a future gateway whose reference is a per-merchant
+sequence cannot let one tenant's payment deny another's.
+
+**ONE GUARD DELETED RATHER THAN KEPT.** The recorder's first cut opened with
+`if (! is_numeric($storeId) || (int) $storeId <= 0) { return; }` — `GatewayReference::usable()`'s
+predicate character for character. The mutation that deleted it **SURVIVED**, correctly, because the
+service refuses the same input one call later. That is the standing rule arriving in practice: two
+guards that make each other untestable are not twice as safe. The copy is gone, and the duplicate
+was worse than redundant rather than merely redundant — it returned **silently**, where `claimState()`
+logs the case at `warning` and names it a caller fault. The regression case is now keyed on that
+message.
+
+**AND A CENSUS HAD TO BE STRENGTHENED, IN THE DIRECTION THAT MATTERS.**
+`GatewayReplayGuardCensusTest::test_premise_both_claims_key_on_the_same_two_sources` discovers each
+claim helper's input sources by scanning for `self::` constants and `$this->…($request` calls. The
+carried reference is neither: it is a STATIC call on another class taking the stored state. Both
+helpers read it, so the comparison still matched — but it matched because the scan could not SEE it
+on either side, which is exactly the green-while-diverged failure that case was rebuilt to catch.
+A third branch was added and the floor raised from 2 to 3.
+
+`PendingPaymentGatewayCensusTest` was **broken** by this slice before it was fixed: it read raw
+`file_get_contents`, and the new support class's docblock explains why it does NOT create a checkout
+state — mentioning `storedCheckoutState()` in that sentence, which the census counts. The tenth
+recorded instance of the census-reads-comments trap. Both needles now run over comment-stripped
+source, which also closes the dangerous direction: a handler that does NOT settle a pending balance
+could previously have been classified as a SETTLER by a comment mentioning
+`PartialPayments::ManagePartialPayment()` — the khalti defect passing the census that exists to find
+it. Measured population change: writers **10 → 8** (`PaymentService`, which mentions the needle only
+in prose, and the new class) and settlers **10 → 8** (the two `Concerns` traits, both already
+declared MECHANISM) — a tightening; the premise floor of 6 still holds, and the unclassified set is
+still empty.
+
+**EVIDENCE.** `tests/Feature/Commerce/ProviderCaptureReferencePersistedTest` — **31 cases /
+88 assertions**. **MUTATION — ten, all caught:**
+
+| mutation | result |
+|---|---|
+| powertranz drops the carry again | **1 red** |
+| senangpay drops the carry again | **1 red** |
+| authorizenet keeps the id in prose only | **1 red** |
+| the carried reference is no longer a durable identity | **2 red** |
+| the carried reference is dropped from the CACHE claim only | **1 red** (the divergence census) |
+| the recorder REPLACES the claim instead of adding to it | **1 red** |
+| the recorder refuses a replay instead of recording and carrying on | **1 red** |
+| the `F9` length bound is dropped from the recorder | **1 red** |
+| the recorder names a hard-coded tenant instead of the state's | **1 red** |
+| the recorder reports the no-store refusal silently again | **1 red** |
+
+**NO OUTBOUND CALL WAS MADE, AND THAT IS A PROPERTY OF THE CONTAINER RATHER THAN OF THIS SLICE.**
+This container HAS egress — `https_proxy` is set — and a lane acting on a document that claimed
+otherwise sent a fabricated bearer token to a live payment provider. So the powertranz case uses
+`Http::fake()`, which answers inside the HTTP client, with `Http::assertSentCount(1)` so a case that
+stopped exercising the POST cannot pass quietly; the senangpay branch under test makes no call at
+all; and the authorizenet site is asserted over **comment-stripped source**, positionally (inside
+`getOrderPaymentStatus()` and ABOVE `recordVerification()`), because driving it means that gateway's
+SDK with credentials. What is unproven is the reachability of that one line, which is stated here
+rather than implied — the recorder it calls is driven behaviourally by six cases.
+
+**Suites run:** `tests/Unit/Security` **450 passed, 1 skipped** (the accepted one),
+`tests/Unit/Tenancy` **26 passed**, `tests/Unit/Governance` **145 passed**; and sixteen Feature and
+Unit files covering the replay guards, the reference service, the plan rails and the classification
+inventories — `GatewayReplayGuardCensusTest`, `GatewayReturnDurableClaimTest`,
+`GatewayReferenceClaimOutcomeTest`, `GatewayReferenceIdempotencyTest`,
+`GatewayReturnTrustBoundaryTest`, `BenefitChargeClaimTest`, `PayuReturnTakesItsReplayClaimTest`,
+`PaymeraPostCommitClaimTest`, `PaymeraCallbackIdempotencyTest`, `PendingPaymentGatewayCensusTest`,
+`GatewayClassificationInventoryTest`, `CrossRailCheckoutAdoptionTest`,
+`UnverifiedGatewayStaysPendingTest`, `UnreconciledCaptureReviewTest`,
+`GatewayIdentityNormalisationTest` and `PlanReturnReplayCensusTest` — **all green**.
+
+**REPORTED, NOT FIXED (out of this slice).** `PowertranzPaymentController::storeGetPowertranzStatus()`
+reads its merchant credentials — mode, merchant id, processing password, production URL — keyed on
+the **caller-supplied** `$request->store_id`. That is CLAUDE.md's named hazard: a predicate built
+from caller-supplied input is not a tenant check, it only compares the caller's own two values. The
+carry added here takes its store from the stored checkout state and is unaffected, which is why this
+is a separate row's work rather than a widening of this one. Also unchanged, and stated rather than
+left to be found: the senangpay **storefront** branch verifies no return hash, where the plan branch
+above it aborts 403 on a mismatch. Adding that check would change which payments are accepted, which
+is a decision and not a persistence fix.

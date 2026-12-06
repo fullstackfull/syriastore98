@@ -671,10 +671,32 @@ class GatewayReplayGuardCensusTest extends TestCase
              * neither, and is correctly invisible. A genuine third source would be one or the
              * other and would still show up — which is the property `M12`'s declared-survivor
              * argument needs.
+             *
+             * `P04-PAY-01` ADDED A THIRD BRANCH, BECAUSE THE PROPERTY IN THAT LAST SENTENCE HAD
+             * JUST STOPPED HOLDING. A real third source arrived that is neither shape: a STATIC
+             * call on another class taking the stored state —
+             * `ProviderCaptureReference::fromCheckoutState($state)`, the reference an earlier
+             * request parsed from the provider and left behind. Both helpers read it, so the
+             * comparison below still matched — but it matched because the scan could not SEE it
+             * on either side, which is exactly the green-while-diverged failure `F4` records, and
+             * a later edit adding such a source to one helper alone would have been invisible too.
+             *
+             * The branch is a static call whose argument is the stored state. It captures
+             * `Class::method` WITHOUT the namespace, so the fully qualified and the imported
+             * spellings of one call read as the SAME source rather than as a divergence; and it
+             * takes `$state` rather than `$request` for the reason that class exists — a value
+             * read from the request on this path would be the shopper's own choice of payment key,
+             * which is what the trait refuses.
              */
-            preg_match_all('/self::([A-Z_]+)|\$this->(\w+)\(\s*\$request\b/', $body, $found);
+            preg_match_all(
+                '/self::([A-Z_]+)|\$this->(\w+)\(\s*\$request\b|(\w+::\w+)\(\s*\$state\b/',
+                $body,
+                $found
+            );
 
-            $read = array_values(array_unique(array_filter(array_merge($found[1], $found[2]))));
+            $read = array_values(array_unique(array_filter(
+                array_merge($found[1], $found[2], $found[3])
+            )));
             sort($read);
 
             $sources[$method] = $read;
@@ -697,10 +719,18 @@ class GatewayReplayGuardCensusTest extends TestCase
             . '  durable claim reads: ' . implode(', ', $sources['durableGatewayIdentities'])
         );
 
-        /* And the count is stated, so "both empty" cannot satisfy the comparison. */
-        $this->assertGreaterThanOrEqual(2, count($sources['gatewayReturnClaimKeys']),
-            'both claims read at least the nonce and the gateway reference; a set of one means a '
-            . 'source was dropped from BOTH, which the comparison above cannot see');
+        /*
+         * And the count is stated, so "both empty" cannot satisfy the comparison.
+         *
+         * THREE SINCE `P04-PAY-01`: the checkout nonce, the return-borne gateway reference, and the
+         * reference an earlier request carried into the checkout state. The floor moves with the
+         * source rather than staying at two, because the comparison above is blind to a source
+         * dropped from BOTH helpers and a floor below the real count is the shape that lets one go.
+         */
+        $this->assertGreaterThanOrEqual(3, count($sources['gatewayReturnClaimKeys']),
+            'both claims read at least the nonce, the gateway reference and the carried provider '
+            . 'reference; a smaller set means a source was dropped from BOTH, which the comparison '
+            . 'above cannot see');
     }
 
     /**
