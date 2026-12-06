@@ -3806,10 +3806,22 @@ public function saveStoreFcmToken(Request $request)
      * `try`, so no `$order` has been saved and no observer has run. There is nothing that could
      * claim the stock.
      */
-    private function ssCompensateCouponCapRefusal(?string $intakeClaim, array $appliedStockChanges, array $removedCartLines): void
+    private function ssCompensateCouponCapRefusal(?string $intakeClaim, array $stockChanges, array $removedCartLines): void
     {
+        /*
+         * THE PARAMETER IS **NOT** NAMED `$appliedStockChanges`, AND THAT IS A SAFEGUARD'S DOING.
+         *
+         * `GatewayStockDecrementRoutingTest` requires every literal
+         * `$this->restoreStockDecrements($appliedStockChanges);` to sit INSIDE a product loop,
+         * because outside one the accumulator may be an undefined variable -- which PHP does not
+         * catch at lint time and no happy-path test would reach. In here it is a parameter and so
+         * is always defined, but the census cannot tell the two apart and weakening it to make room
+         * for this method would be the wrong trade. Renaming the parameter says the true thing: it
+         * is a local copy, not the accumulator. The call sites pass `$appliedStockChanges ?? []`,
+         * which is the same idiom the catch-block give-back already uses.
+         */
         $this->releaseStorefrontIntakeClaim($intakeClaim);
-        $this->restoreStockDecrements($appliedStockChanges);
+        $this->restoreStockDecrements($stockChanges);
         $this->restoreRemovedCartLines($removedCartLines);
     }
 

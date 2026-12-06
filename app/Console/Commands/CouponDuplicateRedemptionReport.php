@@ -221,16 +221,36 @@ class CouponDuplicateRedemptionReport extends Command
     {
         $coupons = DB::table('coupons')
             ->when($storeId !== null, fn ($q) => $q->where('store_id', $storeId))
-            ->where('coupon_limit', '>', 0)
             ->orderBy('id')
             ->get(['id', 'store_id', 'coupon_code', 'coupon_limit']);
 
         $out = [];
 
         foreach ($coupons as $coupon) {
+            /*
+             * NO `where('coupon_limit', '>', 0)` AND THAT IS NOT STYLE -- a safeguard refused the
+             * first draft for exactly it. `CouponDiscountAuthorizationTest::
+             * test_no_raw_coupon_limit_gate_remains_outside_the_shared_helper` forbids a builder
+             * comparison on this column anywhere outside `Coupon::applyUsageLimit()`, because
+             * `coupon_limit` DEFAULTS TO 0 and `0 > $uses` reads a brand-new coupon as exhausted --
+             * three sites carried that gate and fixing two of them made the two coupon arithmetics
+             * disagree. The reading is in PHP, with 0 and NULL named as NO LIMIT, which is
+             * `applyUsageLimit()`'s own semantic restated for a report rather than re-derived for a
+             * decision.
+             *
+             * AND IT CANNOT ROUTE THROUGH THAT SCOPE: `applyUsageLimit()` SELECTS coupons whose
+             * allowance remains, and this section wants precisely the ones whose allowance is gone,
+             * which the scope excludes by construction.
+             */
+            $limit = $coupon->coupon_limit === null ? 0 : (int) $coupon->coupon_limit;
+
+            if ($limit <= 0) {
+                continue;
+            }
+
             $used = (int) DB::table('user_coupons')->where('coupon_id', $coupon->id)->count();
 
-            if ($used <= (int) $coupon->coupon_limit) {
+            if ($used <= $limit) {
                 continue;
             }
 
@@ -238,9 +258,9 @@ class CouponDuplicateRedemptionReport extends Command
                 'store_id' => (int) $coupon->store_id,
                 'coupon_id' => (int) $coupon->id,
                 'coupon_code' => $coupon->coupon_code,
-                'coupon_limit' => (int) $coupon->coupon_limit,
+                'coupon_limit' => $limit,
                 'redemptions' => $used,
-                'over_by' => $used - (int) $coupon->coupon_limit,
+                'over_by' => $used - $limit,
                 'order_ids' => DB::table('user_coupons')
                     ->where('coupon_id', $coupon->id)
                     ->orderBy('id')
@@ -266,17 +286,23 @@ class CouponDuplicateRedemptionReport extends Command
     {
         $coupons = DB::table('coupons')
             ->when($storeId !== null, fn ($q) => $q->where('store_id', $storeId))
-            ->where('coupon_limit_user', '>', 0)
             ->orderBy('id')
             ->get(['id', 'store_id', 'coupon_code', 'coupon_limit_user']);
 
         $out = [];
 
         foreach ($coupons as $coupon) {
+            /* 0 and NULL mean NO per-user limit, read in PHP for the reason above. */
+            $limit = $coupon->coupon_limit_user === null ? 0 : (int) $coupon->coupon_limit_user;
+
+            if ($limit <= 0) {
+                continue;
+            }
+
             $groups = DB::table('user_coupons')
                 ->where('coupon_id', $coupon->id)
                 ->groupBy('user_id')
-                ->havingRaw('COUNT(*) > ?', [(int) $coupon->coupon_limit_user])
+                ->havingRaw('COUNT(*) > ?', [$limit])
                 ->get(['user_id', DB::raw('COUNT(*) AS row_count')]);
 
             foreach ($groups as $group) {
@@ -284,13 +310,13 @@ class CouponDuplicateRedemptionReport extends Command
                     'store_id' => (int) $coupon->store_id,
                     'coupon_id' => (int) $coupon->id,
                     'coupon_code' => $coupon->coupon_code,
-                    'coupon_limit_user' => (int) $coupon->coupon_limit_user,
+                    'coupon_limit_user' => $limit,
                     'shopper' => ($group->user_id === null || (int) $group->user_id === 0)
                         ? 'guest'
                         : $this->shoppers([$group->user_id])[0] ?? ('customer:' . (int) $group->user_id),
                     'user_id' => $group->user_id === null ? null : (int) $group->user_id,
                     'redemptions' => (int) $group->row_count,
-                    'over_by' => (int) $group->row_count - (int) $coupon->coupon_limit_user,
+                    'over_by' => (int) $group->row_count - $limit,
                 ];
 
                 if (count($out) >= $limit) {

@@ -16,18 +16,28 @@ use Tests\Support\ScansPhpMethods;
  *
  * The first slice put {@see CouponRedemptionGuard} inside the two storefront writers' transactions.
  * Ten further sites compare `coupon_limit_user` by hand and this file is their half of the work.
- * They are **not one population**, and treating them as one is how a mechanical sweep would have
- * made things worse:
  *
- *   - **TWO ARE PRE-CAPTURE** — `PaymentService::getProductStatus()`, the web checkout submit, and
- *     `PaymentController::whatsapp()`, which places an order to be sent over WhatsApp or Telegram.
- *     No provider has been called when the comparison runs, so a refusal costs the shopper nothing
- *     and these get {@see CouponRedemptionGuard::claim()} with a refusal.
- *   - **EIGHT ARE POST-CAPTURE** — the gateway returns. The shopper reaches seven of them by coming
- *     back from the provider's own page, and the eighth, `NMIPayController::getNMIProductStatus()`,
+ * **NOT ONE OF THE TEN REFUSES, AND THAT CONCLUSION WAS REACHED THE HARD WAY.** They were first
+ * classified by whether the shopper had already paid, and the two PRE-capture sites were given a
+ * refusal on that reasoning. Two existing safeguards then said no, each about a different thing:
+ *
+ *   - **EIGHT ARE POST-CAPTURE** — the gateway returns. Seven are reached by the shopper coming
+ *     back from the provider's own page; the eighth, `NMIPayController::getNMIProductStatus()`,
  *     charges the card ITSELF roughly 140 lines above its cap comparison. A refusal there is the
- *     worst available outcome: card charged, no order, shopper paid for nothing. They get
- *     {@see CouponRedemptionGuard::observe()}, which never refuses and records the overrun.
+ *     worst available outcome: card charged, no order, shopper paid for nothing.
+ *   - **AND THE TWO PRE-CAPTURE SITES MUST NOT REFUSE EITHER, because this application's rule is
+ *     "refuse the DISCOUNT, not the ORDER".** `WebCheckoutCouponRedemptionTest::
+ *     test_a_one_per_shopper_coupon_cannot_be_used_twice_through_the_web_checkout` states it in its
+ *     own premise — the second checkout *"wrote an order too… this case is about the DISCOUNT being
+ *     refused, not the order"* — and went red against the refusal. The guard was right about safety
+ *     and wrong about the action, which is a reminder that "is a refusal safe here" and "is a
+ *     refusal the rule here" are two questions. `PaymentController::whatsapp()` has no test pinning
+ *     it and was aligned anyway, so a shopper ordering over WhatsApp is not treated worse than a
+ *     web shopper by accident.
+ *
+ * So all ten get {@see CouponRedemptionGuard::observe()}: the verdict is recorded for the merchant
+ * and the operator, no refusal is added anywhere, and the three things the hand-rolled comparison
+ * never did are still measured — the TOTAL cap, a signed-in shopper's cap, and a normalised e-mail.
  *
  * ── HOW THESE ARE DRIVEN, AND THE CONSTRAINT THAT DECIDED IT ────────────────────────────────────
  *
@@ -62,10 +72,10 @@ final class GatewayCouponCapObservationTest extends SecurityTestCase
      * method name cannot drift and a grep finds it.
      */
     private const SITES = [
-        'app/Services/PaymentService.php' => ['getProductStatus' => 'claim'],
+        'app/Services/PaymentService.php' => ['getProductStatus' => 'observe'],
         'app/Http/Controllers/PaymentController.php' => [
             'getProductStatus' => 'observe',
-            'whatsapp' => 'claim',
+            'whatsapp' => 'observe',
         ],
         'app/Http/Controllers/PayUPaymentController.php' => ['getProductStatus' => 'observe'],
         'app/Http/Controllers/NMIPayController.php' => ['getNMIProductStatus' => 'observe'],
@@ -137,13 +147,15 @@ final class GatewayCouponCapObservationTest extends SecurityTestCase
     }
 
     /**
-     * THE CLASSIFICATION IS ASSERTED IN BOTH DIRECTIONS, because its whole value is the distinction.
+     * NO SITE MAY REFUSE ON THE GUARD'S VERDICT, ASSERTED RATHER THAN ASSUMED.
      *
-     * A post-capture site must not refuse. If somebody later "hardens" one of the eight by swapping
-     * `observe()` for `claim()` and a refusal, the card is charged and no order is written — so the
-     * absence of a refusal beside an `observe()` call is asserted, not assumed.
+     * This is the case that would have caught the slice's own first attempt. Swapping `observe()`
+     * for `claim()` plus a refusal looks like hardening and is not: at the eight gateway returns it
+     * charges the card and writes no order, and at the two order writers it takes away an order the
+     * application's own rule says the shopper keeps. Both failures are invisible to a reader of the
+     * call site, which is why the absence of a refusal is checked.
      */
-    public function test_no_post_capture_site_refuses_on_the_guards_verdict(): void
+    public function test_no_site_refuses_on_the_guards_verdict(): void
     {
         $checked = 0;
 
@@ -157,15 +169,18 @@ final class GatewayCouponCapObservationTest extends SecurityTestCase
 
                 $checked++;
 
-                $this->assertStringNotContainsString('CouponRedemptionGuard::TOTAL_SPENT', $bodies[$name],
-                    "{$file}::{$name}() runs after the shopper has paid and must not refuse on a cap verdict");
-                $this->assertStringNotContainsString('CouponRedemptionGuard::USER_SPENT', $bodies[$name],
-                    "{$file}::{$name}() runs after the shopper has paid and must not refuse on a cap verdict");
+                foreach (['TOTAL_SPENT', 'USER_SPENT'] as $verdict) {
+                    $this->assertStringNotContainsString("CouponRedemptionGuard::{$verdict}", $bodies[$name],
+                        "{$file}::{$name}() now refuses on a cap verdict. At a gateway return that "
+                        . 'charges the card and writes no order; at an order writer it takes away an '
+                        . "order this application's rule says the shopper keeps (refuse the DISCOUNT, "
+                        . 'not the ORDER). Record the verdict with observe() instead.');
+                }
             }
         }
 
-        $this->assertSame(8, $checked,
-            'the post-capture population is no longer eight, so this slice\'s classification needs re-measuring');
+        $this->assertSame(10, $checked,
+            'the observe population is no longer ten, so this slice\'s classification needs re-measuring');
     }
 
     public function test_observe_never_refuses_and_records_the_overrun(): void

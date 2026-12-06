@@ -249,7 +249,18 @@ class CouponRedemptionGuard
      *
      * So at those eight a refusal is not a safe default. It is the worst available outcome: the card
      * is charged, the order is not written, and the shopper has paid for nothing. **This method
-     * therefore NEVER REFUSES.** It answers the verdict {@see claim()} would have answered and, when
+     * therefore NEVER REFUSES.**
+     *
+     * **AND IT IS USED AT ALL TEN, INCLUDING THE TWO THAT ARE PRE-CAPTURE** -- which was not the
+     * first design and is the better one. Those two were given {@see claim()} and a refusal on the
+     * reasoning that a pre-capture refusal costs the shopper nothing, and
+     * `WebCheckoutCouponRedemptionTest::
+     * test_a_one_per_shopper_coupon_cannot_be_used_twice_through_the_web_checkout` went red: its own
+     * premise states this application's rule, which is **refuse the DISCOUNT, not the ORDER** -- the
+     * second checkout still writes an order, with `coupon_price` 0. "Is a refusal safe here" and "is
+     * a refusal the rule here" are two questions and only the first had been asked. So no refusal is
+     * added at any of the ten; the refusal lives only in the two storefront API writers, where
+     * `apply_coupon()`'s preview is the thing it must agree with. It answers the verdict {@see claim()} would have answered and, when
      * a cap is already spent, records it where an operator can see it. The decision is deliberate
      * and it is recorded here rather than in a document: at a post-capture site the correct
      * behaviour is to honour the order and surface the overrun, and the correct FIX is to move the

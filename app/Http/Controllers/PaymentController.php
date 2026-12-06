@@ -5982,30 +5982,29 @@ $result = app(\App\Services\StoreNotificationService::class)
             }
         }
         /*
-         * `P04-P2-02`, SECOND SLICE. THIS SITE IS **PRE-CAPTURE** -- no provider has been called
-         * and no card has been charged when this line runs -- so here the cap CAN refuse, and
-         * the two cases the comparison above misses are closed rather than merely reported:
-         * the TOTAL cap (`coupon_limit`), compared nowhere on this path, and a SIGNED-IN
-         * shopper, whose cap the guest-only wrapper above never reaches.
+         * `P04-P2-02`, SECOND SLICE -- **OBSERVE, AND FOR THE SAME REASON AS THE WEB CHECKOUT.**
          *
-         * The eight gateway-return siblings get {@see
-         * \App\Services\CouponRedemptionGuard::observe()} instead, for the reason recorded there.
+         * This site was classified PRE-capture and given a refusal, which was right about safety and wrong
+         * about the action. The rule in this application's order writers is **refuse the DISCOUNT, not the
+         * ORDER** -- `WebCheckoutCouponRedemptionTest::
+         * test_a_one_per_shopper_coupon_cannot_be_used_twice_through_the_web_checkout` states it in its own
+         * premise and went red against a refusal on the sibling path. No existing test pins it HERE, which
+         * is exactly why it is written down: diverging would mean a shopper ordering over WhatsApp or
+         * Telegram loses their order where a web shopper keeps theirs, decided by nothing but which
+         * handler a lane happened to have a red test for.
+         *
+         * So the verdict is RECORDED and not acted on, which still buys the TOTAL cap (compared nowhere on
+         * this path), a signed-in shopper's cap (the wrapper above is guest-only), and a normalised e-mail.
          */
         if (!empty($store) && $request->coupon_code != null) {
-            $ssCapVerdict = app(\App\Services\CouponRedemptionGuard::class)->claim(
+            app(\App\Services\CouponRedemptionGuard::class)->observe(
                 $store,
                 is_scalar($request->coupon_code) ? trim((string) $request->coupon_code) : null,
                 auth('customers')->id(),
                 is_array($request->billing_info) ? ($request->billing_info['email'] ?? null) : null,
+                null,
+                'PaymentController::whatsapp'
             );
-        
-            if ($ssCapVerdict === \App\Services\CouponRedemptionGuard::TOTAL_SPENT) {
-                return $this->error(['message' => __('This coupon has been fully redeemed.')]);
-            }
-        
-            if ($ssCapVerdict === \App\Services\CouponRedemptionGuard::USER_SPENT) {
-                return $this->error(['message' => __('This coupon has expired.')]);
-            }
         }
         if (!auth('customers')->user()) {
             $rules = [

@@ -2763,35 +2763,31 @@ private function processPaymera00000($request, $slug)
             }
         }
         /*
-         * `P04-P2-02`, SECOND SLICE. THIS SITE IS **PRE-CAPTURE** -- it is the checkout submit, so no
-         * provider has been called and no card has been charged when this line runs. Here the cap CAN
-         * refuse, and the two cases the arm above misses are closed rather than merely reported: the
-         * TOTAL cap (`coupon_limit`), compared nowhere on this path, and a SIGNED-IN shopper, whose cap
-         * the guest-only wrapper above never reaches.
+         * `P04-P2-02`, SECOND SLICE -- **OBSERVE, BECAUSE THIS HANDLER'S RULE IS "REFUSE THE DISCOUNT, NOT
+         * THE ORDER", AND AN EXISTING TEST SAYS SO.**
          *
-         * THE LOCK IS A NO-OP AT THIS POSITION AND THAT IS KNOWN, NOT OVERLOOKED: this method opens its
-         * transaction roughly 700 lines below, so `claim()` here is a correctness widening and not a
-         * race fix. {@see \App\Services\CouponRedemptionGuard::takesLockInside()} is how a caller can
-         * tell the difference, and the named residual is recorded in `observe()`'s docblock.
+         * This site was classified PRE-capture and given a refusal, which was right about safety and wrong
+         * about the action. `WebCheckoutCouponRedemptionTest::
+         * test_a_one_per_shopper_coupon_cannot_be_used_twice_through_the_web_checkout` states the rule in
+         * its own premise: the second checkout *"wrote an order too -- this case is about the DISCOUNT being
+         * refused, not the order"*, with `orders.coupon_price` 0. A refusal here turned that into no order
+         * at all and the test went red, which is the kinder rule being broken by a stricter guard -- the
+         * exact hazard `CouponRedemptionGuard`'s own header warns about in the other direction.
          *
-         * The eight gateway-return siblings get {@see \App\Services\CouponRedemptionGuard::observe()}
-         * instead, for the reason recorded there.
+         * So the verdict is RECORDED and not acted on, which still buys the three things the comparison
+         * above does not do: the TOTAL cap (compared nowhere on this path), a signed-in shopper's cap (the
+         * wrapper above is guest-only), and a normalised e-mail. The discount itself is dropped downstream,
+         * where it already was.
          */
         if (!empty($store) && $request->coupon_code != null) {
-            $ssCapVerdict = app(\App\Services\CouponRedemptionGuard::class)->claim(
+            app(\App\Services\CouponRedemptionGuard::class)->observe(
                 $store,
                 is_scalar($request->coupon_code) ? trim((string) $request->coupon_code) : null,
                 auth('customers')->id(),
                 is_array($request->billing_info) ? ($request->billing_info['email'] ?? null) : null,
+                null,
+                'PaymentService::getProductStatus'
             );
-        
-            if ($ssCapVerdict === \App\Services\CouponRedemptionGuard::TOTAL_SPENT) {
-                return redirect()->back()->with('error', __('This coupon has been fully redeemed.'));
-            }
-        
-            if ($ssCapVerdict === \App\Services\CouponRedemptionGuard::USER_SPENT) {
-                return redirect()->back()->with('error', __('This coupon has expired.'));
-            }
         }
         if (!auth('customers')->user()) {
             $rules = [

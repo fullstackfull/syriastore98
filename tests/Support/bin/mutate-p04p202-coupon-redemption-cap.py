@@ -328,7 +328,7 @@ MUTATIONS = [
     Mutation(
         name='M16 the stock give-back is removed from the cap refusal compensation',
         path=API,
-        old="""        $this->restoreStockDecrements($appliedStockChanges);
+        old="""        $this->restoreStockDecrements($stockChanges);
         $this->restoreRemovedCartLines($removedCartLines);""",
         new="""        $this->restoreRemovedCartLines($removedCartLines);""",
         test_file=FEAT,
@@ -337,9 +337,9 @@ MUTATIONS = [
     Mutation(
         name='M17 the cart give-back is removed, so a refused shopper loses their basket',
         path=API,
-        old="""        $this->restoreStockDecrements($appliedStockChanges);
+        old="""        $this->restoreStockDecrements($stockChanges);
         $this->restoreRemovedCartLines($removedCartLines);""",
-        new="""        $this->restoreStockDecrements($appliedStockChanges);""",
+        new="""        $this->restoreStockDecrements($stockChanges);""",
         test_file=FEAT,
         filter='test_a_refused_claim_writes_no_order_at_all',
     ),
@@ -347,8 +347,8 @@ MUTATIONS = [
         name='M18 the intake claim is left at writing, refusing the shopper own retry',
         path=API,
         old="""        $this->releaseStorefrontIntakeClaim($intakeClaim);
-        $this->restoreStockDecrements($appliedStockChanges);""",
-        new="""        $this->restoreStockDecrements($appliedStockChanges);""",
+        $this->restoreStockDecrements($stockChanges);""",
+        new="""        $this->restoreStockDecrements($stockChanges);""",
         test_file=FEAT,
         filter='test_a_refused_claim_writes_no_order_at_all',
     ),
