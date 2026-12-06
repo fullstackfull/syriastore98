@@ -96,15 +96,41 @@ final class SaleAvailability
     public const OUT_OF_STOCK = 'out_of_stock';
 
     /**
+     * `INV-002`, 2026-12-06: ON THE SHELF, AND PROMISED TO SOMEBODY ELSE.
+     *
+     * **A DIFFERENT SENTENCE FROM {@see OUT_OF_STOCK} BECAUSE IT IS A DIFFERENT FACT.** The
+     * coordinator's condition for the hold-binding ruling says so in terms: *"a unit held for
+     * someone else is not 'out of stock'"*. The two are also different in what the shopper can
+     * usefully do -- an empty shelf is a restock, a held unit is a hold that will lapse or be
+     * released, often within days -- so {@see note()} says *may become available again* for this
+     * state and nothing of the kind for the other.
+     *
+     * It is REPORTED ONLY WHERE THE CALLER PASSES THE FIGURE. Every pre-existing call site passes
+     * none and reads exactly as it did, which keeps a catalogue listing one query per page instead
+     * of one per row; the basket builders and the product page pass it because that is where a
+     * shopper is about to commit.
+     */
+    public const HELD_FOR_OTHERS = 'held_for_others';
+
+    /**
      * THE SHOPPER-FACING STATE FOR ONE ROW.
      *
      * @param  mixed  $row          a Product, a ProductVariant, or anything carrying the columns
      * @param  bool   $storeCounts  the store's `stock_management` setting — see {@see storeCountsStock()}
      * @param  bool   $isVariant    read `stock` rather than `product_stock`
+     * @param  ?int   $bindingHeld  `INV-002`: units on this line that will REFUSE a sale in this
+     *                              store, from {@see \App\Services\StockHolds::bindingHeldFor()}
+     *                              or one entry of {@see \App\Services\StockHolds::bindingHeldAcross()}.
+     *                              `null` means *do not ask*, which is what every call site did
+     *                              before 2026-12-06 and what a per-row listing still does.
      * @return array{state: string, available: int, sellable: bool, counted: bool}
      */
-    public static function forRow(mixed $row, bool $storeCounts, bool $isVariant = false): array
-    {
+    public static function forRow(
+        mixed $row,
+        bool $storeCounts,
+        bool $isVariant = false,
+        ?int $bindingHeld = null
+    ): array {
         /*
          * CLAUSE 1 — the store does not manage stock, so nothing refuses anything and the page must
          * not refuse either. Asked before everything, because no column's value can change the
@@ -128,20 +154,30 @@ final class SaleAvailability
          * `INV-009`'s clamp, from the ONE place it lives, so a negative can never read as a
          * quantity available for immediate sale.
          *
-         * `NO_HOLDS` IS PASSED EXPLICITLY, 2026-12-06, and it is a decision rather than a default.
-         * This method answers *what the sale gate will do with this row right now*, and that gate is
-         * `ProductStockService`'s conditional `UPDATE ... WHERE product_stock >= ?`, which reads the
-         * stock column and nothing else. `INV-002`'s hold ledger is a MERCHANT-side commitment: a
-         * held unit is not yet sold, so subtracting it here would tell a shopper a product is out of
-         * stock while the gate still accepted their order -- the page disagreeing with the thing
-         * that actually decides. It would also add a ledger query to every row of every listing,
-         * where this method is called per row.
+         * THE HELD FIGURE IS THE CALLER'S TO SUPPLY, AND THIS PARAGRAPH USED TO SAY IT COULD NOT
+         * EXIST. Until 2026-12-06 `NO_HOLDS` was passed here unconditionally, with the reason
+         * written out: the sale gate read the stock column and nothing else, so subtracting a held
+         * unit would have told a shopper a product was out of stock *while the gate still accepted
+         * their order* -- the page disagreeing with the thing that actually decides. **That reason
+         * expired when the coordinator ruled that a hold binds**: the gate's conditional `UPDATE`
+         * now carries `StockHolds`' own predicate, so for a store whose policy binds, the page
+         * agreeing with the gate means subtracting exactly that figure.
          *
-         * The merchant's «المتاحة» -- what is free to COMMIT to somebody else -- is
-         * `InventoryQuantities::forProduct()`, which passes the real held figure to this same
-         * method. One subtraction, two questions, and the one that is not asked here says so.
+         * `null` STILL MEANS *DO NOT ASK*, AND IT IS STILL THE DEFAULT, for the second reason the
+         * old paragraph gave and which has not expired: this method is called once per row of every
+         * catalogue listing, and a ledger query per row on a storefront page is not affordable. A
+         * caller that is about to take a commitment -- the product page, the basket, the checkout
+         * summary -- passes the figure; `StockHolds::bindingHeldAcross()` exists so that a basket
+         * can do it in one query for the whole page.
+         *
+         * STILL ONE SUBTRACTION. `InventoryQuantities::availableUnits()` is the only place it
+         * happens, for the merchant's «المتاحة» and for this.
          */
-        $available = InventoryQuantities::availableUnits($recorded, InventoryQuantities::NO_HOLDS);
+        $held = $bindingHeld === null
+            ? InventoryQuantities::NO_HOLDS
+            : max(InventoryQuantities::NO_HOLDS, $bindingHeld);
+
+        $available = InventoryQuantities::availableUnits($recorded, $held);
 
         if ($available > 0) {
             return self::result(self::IN_STOCK, $available, true, true);
@@ -156,9 +192,23 @@ final class SaleAvailability
          * The untracked arm of that method is unreachable from here: clause 2 above has already
          * returned for such a row, and a variant has no `track_stock` column to be 0.
          */
-        return BackorderPolicy::permitsOversell($row)
-            ? self::result(self::BACKORDER, 0, true, true)
-            : self::result(self::OUT_OF_STOCK, $available, false, true);
+        if (BackorderPolicy::permitsOversell($row)) {
+            return self::result(self::BACKORDER, 0, true, true);
+        }
+
+        /*
+         * `INV-002` — THE SHELF IS NOT EMPTY, THE UNITS ARE SPOKEN FOR, AND THE SHOPPER IS TOLD
+         * WHICH. Asked AFTER the backorder arm on purpose: a product whose merchant has explicitly
+         * permitted ordering beyond stock is not refused by a hold either
+         * (`ProductStockService`'s binding predicate sits inside the same `if` as the stock guard,
+         * so one oversell vocabulary decides both), and labelling such a row "held" would describe
+         * a refusal that will not happen.
+         */
+        if ($held > InventoryQuantities::NO_HOLDS && $recorded > 0) {
+            return self::result(self::HELD_FOR_OTHERS, 0, false, true);
+        }
+
+        return self::result(self::OUT_OF_STOCK, $available, false, true);
     }
 
     /**
@@ -186,11 +236,15 @@ final class SaleAvailability
      * @param  mixed  $variant  the line's variant row, or null for a simple line
      * @return array{state: string, available: int, sellable: bool, counted: bool}
      */
-    public static function forCartLine(mixed $product, mixed $variant, bool $storeCounts): array
-    {
+    public static function forCartLine(
+        mixed $product,
+        mixed $variant,
+        bool $storeCounts,
+        ?int $bindingHeld = null
+    ): array {
         return $variant === null || $variant === false
-            ? self::forRow($product, $storeCounts)
-            : self::forRow($variant, $storeCounts, true);
+            ? self::forRow($product, $storeCounts, false, $bindingHeld)
+            : self::forRow($variant, $storeCounts, true, $bindingHeld);
     }
 
     /**
@@ -234,6 +288,7 @@ final class SaleAvailability
         return match ($state) {
             self::BACKORDER => __('Available to order'),
             self::OUT_OF_STOCK => __('Out of Stock'),
+            self::HELD_FOR_OTHERS => __('Reserved for other orders'),
             default => __('In Stock'),
         };
     }
@@ -244,6 +299,11 @@ final class SaleAvailability
         return match ($state) {
             self::BACKORDER => __('This item is not in stock right now. You can still order it and we will send it as soon as it arrives.'),
             self::OUT_OF_STOCK => __('This item is not available to order at the moment.'),
+            /* A SHOPPER SENTENCE, NOT A STOCK FACT. It says what is true (the units exist, they
+               are spoken for), what the shopper can do (come back), and nothing about who holds
+               them or for what -- another customer's order is not this shopper's business, and
+               naming it would leak one customer's activity to another. */
+            self::HELD_FOR_OTHERS => __('The last of these is being kept for orders that were placed earlier. Please check again soon — reservations are released if they are not collected.'),
             default => '',
         };
     }

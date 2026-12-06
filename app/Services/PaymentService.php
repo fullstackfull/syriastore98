@@ -191,7 +191,31 @@ class PaymentService
             return null;
         }
 
-        if ($result['reason'] !== ProductStockService::INSUFFICIENT) {
+        /*
+         * NOT `=== INSUFFICIENT`: ask the service which reasons mean *the sale was refused*.
+         * `ProductStockService::refusedTheSale()` carries the measurement -- a new refusal reason
+         * took this *carry on* exit and would have placed an order with the units never taken off
+         * the shelf, while this comment read the refusal as "nothing to decrement".
+         *
+         * WHAT HAS ALREADY MOVED WHEN WE GET HERE, NAMED RATHER THAN ASSUMED, because
+         * *"nothing is written yet"* is the sentence that failed in the coupon-cap guard this
+         * convention was re-checked against:
+         *
+         *   * STOCK for the lines processed BEFORE this one -- yes, decremented, outside any
+         *     transaction. `$applied` is the accumulator and the caller's
+         *     `restoreStockDecrements($applied)` is the compensator; every refusing exit below
+         *     calls it, and that is the only reason a refusal here is safe.
+         *   * STOCK for THIS line -- no. The refusal IS the conditional `UPDATE` affecting zero
+         *     rows, so there is nothing to give back for the line that refused; the check and the
+         *     write are one statement rather than a read followed by a write.
+         *   * CART rows -- deleted for earlier lines on some of these paths, and NOT restorable.
+         *     That is why `$rejectOnShortfall` is false in exactly those writers: past that point
+         *     the refusal is converted into a forced decrement below rather than an abandonment.
+         *   * The HOLD this sale would consume -- untouched. `releaseConsumedHolds()` runs only
+         *     after a decrement is applied, so a refused sale leaves the promise standing, which is
+         *     the correct direction: a hold must outlive a sale that did not happen.
+         */
+        if (! ProductStockService::refusedTheSale($result['reason'])) {
             // Nothing to decrement (no quantity, or no row). Previously this
             // subtracted zero and saved, so carrying on matches the old
             // behaviour exactly.
@@ -234,12 +258,33 @@ class PaymentService
                 'model_id' => $model->id ?? null,
                 'requested_quantity' => $qty,
                 'outcome' => $forced['reason'] ?? null,
+                /* `INV-002`, 2026-12-06: WHICH REFUSAL WAS FORCED THROUGH. This line's message says
+                   *oversold*, and for a hold-bound refusal nothing is oversold at all -- the units
+                   were on the shelf and promised to somebody else, and forcing past the promise is
+                   correct here because money may already be taken. The message is a row in
+                   `docs/security/P01-OBSERVABILITY-INVENTORY.md` and is deliberately NOT reworded;
+                   the fact goes in a field instead, so an operator reading the line can tell a
+                   genuine oversell from an overridden reservation. */
+                'refused_because' => $result['reason'] ?? null,
             ]);
 
             return null;
         }
 
         $this->restoreStockDecrements($applied);
+
+        /* THE SENTENCE FOLLOWS THE REASON. An empty shelf and a unit promised to somebody else are
+           different facts, and `SaleAvailability::note()` owns the wording for both so the basket,
+           the product page, the pre-flight and this exit cannot drift into four sentences. The
+           pre-existing wording is kept byte for byte for every pre-existing refusal. */
+        if ($result['reason'] === \App\Services\ProductStockService::HELD_FOR_OTHERS) {
+            return [
+                'message' => \App\Support\Commerce\SaleAvailability::note(
+                    \App\Support\Commerce\SaleAvailability::HELD_FOR_OTHERS
+                ),
+                'availability' => \App\Support\Commerce\SaleAvailability::HELD_FOR_OTHERS,
+            ];
+        }
 
         return ['message' => __('Insufficient stock. Please review your cart and try again.')];
     }

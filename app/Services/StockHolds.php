@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Setting;
 use App\Support\Commerce\BackorderPolicy;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -20,22 +21,37 @@ use Illuminate\Support\Facades\Schema;
  *  WHAT THIS IS NOT, AND IT IS THE FIRST THING TO SAY ABOUT IT
  * -------------------------------------------------------------------------------------------------
  *
- * **IT IS NOT A SECOND STOCK TOTAL AND IT IS NOT IN THE SALE GATE.**
- * `ProductStockService`'s conditional `UPDATE ... WHERE product_stock >= ?` remains the only thing
- * that decides whether a sale proceeds, and the four mutation methods of that service remain the
- * only writers of `products.product_stock` / `product_variants.stock`. Nothing here is consulted by
- * either. So a hold cannot fail a checkout that is already under way, and no figure here can
- * disagree with the column, because no figure here is a stock total.
+ * **IT IS NOT A SECOND STOCK TOTAL.** `products.product_stock` / `product_variants.stock` remain
+ * the single authoritative sellable figures and the four mutation methods of `ProductStockService`
+ * remain their only writers. No figure here is a stock total, so no figure here can disagree with
+ * the column.
  *
- * What a hold changes is what a READER is told is available, and what the NEXT hold may claim:
+ * **IT IS NOW IN THE SALE GATE, AND IT WAS NOT UNTIL 2026-12-06.** This paragraph said *"it is not
+ * in the sale gate"* and that was true of the ledger as first built, deliberately: making a hold
+ * refuse a sale is a change to stock business rules, which `CLAUDE.md` §2 reserves to the owner,
+ * so the ledger shipped recording reservations and preventing nothing. **The coordinator ruled on
+ * 2026-12-06 that a hold binds**, in those words, with the reason: *"a ledger that records
+ * reservations and never prevents a second sale of the same unit is a reporting feature wearing a
+ * reservation's name"*. So {@see applyBindingTo()} adds a predicate to the gate's own conditional
+ * `UPDATE`, under a per-store policy whose default is decided by holder type
+ * ({@see COMMITMENT_HOLDER_TYPES}).
+ *
+ * THE OLD SENTENCE IS QUOTED RATHER THAN DELETED because its safety argument still holds in the
+ * part that matters: the gate is still ONE atomic statement, still the only thing that decides
+ * whether a sale proceeds, and the ledger is still not a second total. What changed is the
+ * statement's predicate, not the architecture.
+ *
+ * What a hold changes for a READER is what is available, and what the NEXT hold may claim:
  *
  *     available = max(0, recorded − held)
  *
  * computed in exactly one place — {@see \App\Support\Commerce\InventoryQuantities::availableUnits()}
  * — which every reader calls. **With no holds that is `max(0, recorded)`, byte-identical to the
- * behaviour before this ledger existed**, which is the requirement the instruction of 2026-12-06
- * states in those terms: the absence of holds must mean available equals actual. `StockHoldLedgerTest`
- * asserts that control positively rather than leaving it as prose.
+ * behaviour before this ledger existed** — and the same is true of the gate: the binding predicate
+ * is added only where the ledger exists and a matching row could be found, and in production the
+ * table does not exist at all, so {@see available()} is false and the `UPDATE` is the statement it
+ * has always been. That property is the coordinator's own stop-condition for this ruling and it is
+ * asserted positively by `StockHoldLedgerTest` and `StockHoldBindsTheSaleTest` rather than left as prose.
  *
  * -------------------------------------------------------------------------------------------------
  *  EVERY HOLD NAMES THE THING THAT JUSTIFIES IT, AND EVERY HOLD EXPIRES
@@ -149,6 +165,117 @@ final class StockHolds
     ];
 
     /**
+     * THE HOLDER TYPES THAT REPRESENT A REAL CUSTOMER COMMITMENT, AND THEREFORE BIND A SALE BY
+     * DEFAULT — the coordinator's ruling of 2026-12-06.
+     *
+     * The principle is theirs, verbatim: *"a hold that represents a real customer commitment binds
+     * by default... a speculative hold does not"*. One line each for why every type sits where it
+     * does, which is what they asked for:
+     *
+     *   * `order_fulfilment` — **BINDS.** An order the shop has accepted and not yet dispatched; the
+     *     customer is named, has a number, and in the COD case will be handed these exact units.
+     *   * `unpaid_order` — **BINDS.** The shopper has committed and the shop is waiting for money,
+     *     not for a decision; selling the units to somebody else turns their order into an apology.
+     *   * `merchant_commitment` — **BINDS.** The screen's own words for it are *"a promise I have
+     *     made to a customer"*, so a named person is already expecting them. A merchant who only
+     *     wants a note rather than a reservation has {@see BINDS_NOTHING}.
+     *   * `cart_line` — **DOES NOT BIND.** Nobody has committed to anything: it is a basket, and
+     *     `INV-005` decrements stock at order confirmation, so an abandoned one would otherwise
+     *     freeze inventory for the ninety days {@see MAX_DAYS} allows. The merchant who genuinely
+     *     wants a basket to hold a unit — the coordinator's scarce-handmade-stock shop — says so
+     *     with {@see BINDS_ALL}.
+     *
+     * **SO EVERY HOLD THAT ANY DOOR IN THIS REPOSITORY CAN PLACE TODAY BINDS**, and saying that
+     * plainly is the honest version of this list: `cart_line` is declared in the vocabulary and no
+     * code places one ({@see HOLDER_CART_LINE} records that), so the speculative class is empty in
+     * practice and binding-by-default is the whole of today's behaviour. The class exists because
+     * the cart-side producer is the obvious next one to be written, and the day it is, it must not
+     * silently acquire the power to stop sales.
+     *
+     * @var list<string>
+     */
+    public const COMMITMENT_HOLDER_TYPES = [
+        self::HOLDER_MERCHANT_COMMITMENT,
+        self::HOLDER_ORDER_FULFILMENT,
+        self::HOLDER_UNPAID_ORDER,
+    ];
+
+    /** @var list<string> the rest: held, reported, and not allowed to refuse a sale. */
+    public const SPECULATIVE_HOLDER_TYPES = [
+        self::HOLDER_CART_LINE,
+    ];
+
+    /**
+     * The per-store policy, as a `settings` row. `BackorderPromises::SETTING_NAME` is the precedent
+     * in every respect: a store-scoped row, read on demand, with the strict reading as the fallback.
+     */
+    public const BINDING_POLICY_SETTING = 'stock_hold_binding';
+
+    /** The default: a commitment stops a sale, a basket does not. */
+    public const BINDS_COMMITMENTS = 'commitments';
+
+    /** Every active hold stops a sale, baskets included — the scarce-stock shop. */
+    public const BINDS_ALL = 'all';
+
+    /** Nothing stops a sale: the ledger reports and never refuses — the high-turnover shop. */
+    public const BINDS_NOTHING = 'off';
+
+    /** @var list<string> */
+    public const BINDING_POLICIES = [
+        self::BINDS_COMMITMENTS,
+        self::BINDS_ALL,
+        self::BINDS_NOTHING,
+    ];
+
+    /**
+     * THE SALE-GATE PREDICATE, AS ONE CONSTANT STRING PER COLUMN.
+     *
+     * **IT IS A PREDICATE INSIDE THE WRITE, NOT A READ BEFORE IT, AND THAT IS THE WHOLE
+     * CONCURRENCY ARGUMENT.** A guard shaped *"read the held figure, then UPDATE with it as a
+     * constant"* is wrong in a way that a lock makes WORSE rather than better, measured on this
+     * project's own MariaDB 10.11.14 by the channels lane on a coupon cap of exactly this shape:
+     * unguarded gave 5 redemptions of a configured 1, **the version that took `lockForUpdate()` and
+     * then counted with a plain `SELECT` gave 8**, and no transaction at all gave 3. InnoDB's
+     * default REPEATABLE READ answers a plain read from the snapshot pinned by the transaction's
+     * FIRST consistent read, so every process queued on the lock woke holding a pre-queue snapshot
+     * and counted the world as it was before anyone queued — the lock turned an intermittent fault
+     * into a certain one. And the snapshot is pinned by whatever the CALLER read first: in this
+     * codebase `PaymentController` and `ProductStockService`'s own callers resolve the product rows
+     * before the gate runs, so a guard here that read the ledger would already be in the losing
+     * configuration whatever it locked.
+     *
+     * A subquery inside the `UPDATE` cannot be stale: a DML statement's reads are CURRENT reads,
+     * not snapshot reads, under every isolation level InnoDB offers. So this guard takes no lock,
+     * starts no transaction, and adds no `lockForUpdate()` — and
+     * `verify-inv002-stock-holds-on-mysql.php` keeps the half-locked version as a PERMANENT control
+     * beside it so that nobody can quietly reintroduce the shape that measured worse than nothing.
+     *
+     * TWO CONSTANTS BUILT FROM ONE TAIL, so the SQL exists once and the raw-query censuses still
+     * read it as STATIC: `tests/Feature/Tenancy/BuilderRawQueryVisibilityTest` whitelists a constant
+     * string joined only by `.`, and a `sprintf()` or an interpolated column name would be dynamic
+     * raw SQL by that census's own definition.
+     *
+     * THE HOLDER-TYPE LIST IS A FIXED FOUR PLACEHOLDERS whatever the policy, filled with `''` where
+     * a type does not bind. `holder_type` is validated against {@see HOLDER_TYPES} before any row is
+     * written, so it is never the empty string and an empty slot matches nothing — which keeps the
+     * statement's SHAPE constant instead of concatenating an `IN` list of policy-dependent length.
+     *
+     * @var array<string, string>
+     */
+    private const BINDING_TAIL =
+        ' - COALESCE((SELECT SUM(h.quantity) FROM product_stock_holds h'
+        . ' WHERE h.store_id = ? AND h.line_key = ?'
+        . ' AND h.released_at IS NULL'
+        . ' AND h.expires_at IS NOT NULL AND h.expires_at > ?'
+        . ' AND h.holder_type IN (?, ?, ?, ?)'
+        . ' AND NOT (h.holder_type = ? AND h.holder_id = ?)), 0) >= ?';
+
+    private const BINDING_SQL = [
+        'product_stock' => 'product_stock' . self::BINDING_TAIL,
+        'stock' => 'stock' . self::BINDING_TAIL,
+    ];
+
+    /**
      * The furthest ahead a hold may be kept, in days.
      *
      * A bound rather than none, for the reason the whole class exists: an unbounded hold is a hold
@@ -195,6 +322,30 @@ final class StockHolds
         } catch (\Throwable $theSchemaIsUnreadable) {
             return false;
         }
+    }
+
+    /**
+     * THE STORE A PRODUCT BELONGS TO, read from the product row and from nothing else.
+     *
+     * **THE ONE PLACE THIS CLASS'S RULE ABOUT A VARIANT'S STORE IS IMPLEMENTED.**
+     * `product_variants.store_id` is `->nullable()` and rows written by other paths leave it NULL,
+     * so reading it as a tenant predicate is the `null_tenant => 'open'` leak in a different
+     * costume -- and reading it as a FIGURE's key is worse, because it answers 0 for a real
+     * variant with real stock. A variant's store is its product's store, always.
+     *
+     * ASK ABOUT THE ROW, NOT THE VALUE: no store filter, so the caller can tell "another store's
+     * product" from "no such product" and refuse on the right one. The only thing this can produce
+     * is an integer the caller then compares.
+     */
+    public static function storeForProduct(mixed $productId): ?int
+    {
+        $product = self::id($productId);
+
+        if ($product === null) {
+            return null;
+        }
+
+        return self::id(DB::table('products')->where('id', $product)->value('store_id'));
     }
 
     /** The key for a product / variant pair. The same shape `InventoryQuantities::key()` uses. */
@@ -252,6 +403,212 @@ final class StockHolds
         }
 
         return $out;
+    }
+
+    /**
+     * THE STORE'S HOLD-BINDING POLICY. The coordinator's ruling of 2026-12-06: a hold binds, as a
+     * per-store policy, and the default is decided by holder type.
+     *
+     * {@see BINDS_COMMITMENTS} IS THE FALLBACK AND IT IS NOT A PREFERENCE. `INV-004` is *prevent
+     * selling above available by default*, so an absent row, an unreadable store and a stale word
+     * the vocabulary no longer contains all answer with the strict reading. Loosening it takes an
+     * explicit act by the merchant, recorded by {@see rememberBindingPolicy()}.
+     *
+     * This changes NOTHING for a store with no holds, in any policy: the predicate is only added
+     * when the ledger holds a matching row, and in production the table does not exist at all, so
+     * {@see available()} is false and the sale gate is the statement it has always been. That
+     * property is the coordinator's own stop-condition, asserted on the arithmetic by
+     * `StockHoldLedgerTest::test_with_no_holds_available_is_exactly_what_it_was_before()` and at the
+     * checkout by `StockHoldBindsTheSaleTest::test_a_store_with_no_holds_is_refused_exactly_what_it_was_before()`.
+     */
+    public static function bindingPolicyFor(mixed $storeId): string
+    {
+        $store = self::id($storeId);
+
+        if ($store === null) {
+            return self::BINDS_COMMITMENTS;
+        }
+
+        $stored = Setting::query()
+            ->where('store_id', $store)
+            ->where('name', self::BINDING_POLICY_SETTING)
+            ->value('value');
+
+        return is_string($stored) && in_array($stored, self::BINDING_POLICIES, true)
+            ? $stored
+            : self::BINDS_COMMITMENTS;
+    }
+
+    /** Store the policy. Returns `''` on success, else a reason. */
+    public static function rememberBindingPolicy(mixed $storeId, mixed $policy, mixed $createdBy = null): string
+    {
+        $store = self::id($storeId);
+
+        if ($store === null || ! is_string($policy) || ! in_array($policy, self::BINDING_POLICIES, true)) {
+            return self::MALFORMED;
+        }
+
+        $setting = Setting::query()
+            ->where('store_id', $store)
+            ->where('name', self::BINDING_POLICY_SETTING)
+            ->first() ?? new Setting();
+
+        $setting->name = self::BINDING_POLICY_SETTING;
+        $setting->value = $policy;
+        $setting->store_id = $store;
+
+        $owner = self::id($createdBy) ?? self::id(auth()->id());
+
+        /* `empty()` AHEAD OF THE ASSIGNMENT, so an UPDATE never re-homes a row -- the rule
+           `SettingOwnership` enforces -- and an owner is stamped on a NEW row or the INSERT fails
+           on a NOT NULL column. `BackorderPromises::write()` is the precedent, verbatim. */
+        if ($owner !== null && empty($setting->created_by)) {
+            $setting->created_by = $owner;
+        }
+
+        $setting->save();
+
+        return '';
+    }
+
+    /**
+     * WHICH HOLDER TYPES STOP A SALE IN THIS STORE.
+     *
+     * @return list<string>
+     */
+    public static function bindingHolderTypesFor(mixed $storeId): array
+    {
+        return match (self::bindingPolicyFor($storeId)) {
+            self::BINDS_ALL => self::HOLDER_TYPES,
+            self::BINDS_NOTHING => [],
+            default => self::COMMITMENT_HOLDER_TYPES,
+        };
+    }
+
+    /**
+     * UNITS ON ONE LINE THAT WOULD STOP A SALE IN THIS STORE — the figure the shopper-facing state
+     * and the refusal sentence are derived from.
+     *
+     * NOT THE SAME QUESTION AS {@see heldFor()} AND THE DIFFERENCE IS THE POLICY. `heldFor()`
+     * answers *what is promised*, which is what the merchant's «المحجوزة» means and what
+     * `InventoryQuantities` composes; this answers *what the gate will refuse over*, which is a
+     * subset. Keeping them apart is why the merchant screen can say "4 promised" while the shop
+     * still sells: a store on {@see BINDS_NOTHING} promises units and refuses nothing.
+     */
+    public static function bindingHeldFor(mixed $storeId, mixed $productId, mixed $variantId = self::NO_VARIANT): int
+    {
+        $store = self::id($storeId);
+        $product = self::id($productId);
+        $types = $store === null ? [] : self::bindingHolderTypesFor($store);
+
+        if ($store === null || $product === null || $types === [] || ! self::available()) {
+            return 0;
+        }
+
+        return (int) self::activeFor($store)
+            ->where('line_key', self::lineKey($product, self::id($variantId) ?? self::NO_VARIANT))
+            ->whereIn('holder_type', $types)
+            ->sum('quantity');
+    }
+
+    /**
+     * EVERY BINDING FIGURE IN ONE STORE, IN ONE PASS, keyed by {@see lineKey()}.
+     *
+     * The shape the basket builders need: `Cart::cart_list_cookie()` and
+     * `Api\ApiController::cart_list()` already read the store's stock setting ONCE outside their
+     * line loop for exactly this reason, and asking the ledger per line would be a query per basket
+     * row on the hottest storefront path there is.
+     *
+     * @return array<string, int>
+     */
+    public static function bindingHeldAcross(mixed $storeId): array
+    {
+        $store = self::id($storeId);
+        $types = $store === null ? [] : self::bindingHolderTypesFor($store);
+
+        if ($store === null || $types === [] || ! self::available()) {
+            return [];
+        }
+
+        $out = [];
+
+        foreach (
+            self::activeFor($store)
+                ->whereIn('holder_type', $types)
+                ->select('line_key', DB::raw('SUM(quantity) as units'))
+                ->groupBy('line_key')
+                ->get() as $row
+        ) {
+            $out[(string) $row->line_key] = (int) $row->units;
+        }
+
+        return $out;
+    }
+
+    /**
+     * BIND THE SALE GATE'S OWN CONDITIONAL `UPDATE` TO THE LEDGER. Returns whether a predicate was
+     * added, so the caller can say WHY a refusal happened without asking twice.
+     *
+     * **THE PREDICATE GOES INSIDE THE WRITE.** See {@see BINDING_SQL} for the measurement that
+     * decides this — a read-then-compare guard is wrong under InnoDB's REPEATABLE READ and a
+     * `lockForUpdate()` in front of it measured WORSE than no guard at all. Nothing here opens a
+     * transaction or takes a lock; the statement the service already ran is simply harder to
+     * satisfy.
+     *
+     * THE SALE THAT FULFILS A HOLD IS NOT BLOCKED BY ITS OWN HOLD. `$exemptType`/`$exemptId` are
+     * the same `hold_holder_type`/`hold_holder_id` evidence keys {@see releaseConsumed()} reads, so
+     * the hold a sale consumes and the hold a sale ignores are named by one vocabulary rather than
+     * two. Without this, an order whose units were reserved FOR it could never be fulfilled — the
+     * reservation would refuse the only sale it exists to protect.
+     *
+     * @param  \Illuminate\Database\Eloquent\Builder|\Illuminate\Database\Query\Builder  $query
+     * @param  string  $column  `product_stock` or `stock`; a constant at every call site
+     */
+    public static function applyBindingTo(
+        $query,
+        string $column,
+        mixed $storeId,
+        mixed $productId,
+        int $quantity,
+        mixed $variantId = self::NO_VARIANT,
+        mixed $exemptType = null,
+        mixed $exemptId = null
+    ): bool {
+        $store = self::id($storeId);
+        $product = self::id($productId);
+
+        if ($store === null || $product === null || $quantity < 1) {
+            return false;
+        }
+
+        if (! isset(self::BINDING_SQL[$column]) || ! self::available()) {
+            return false;
+        }
+
+        $types = self::bindingHolderTypesFor($store);
+
+        if ($types === []) {
+            return false;
+        }
+
+        /* ONE SLOT PER HOLDER TYPE IN THE VOCABULARY, padded with a value `holder_type` can never
+           hold. `StockHoldLedgerTest::test_the_binding_predicate_has_one_slot_for_every_holder_type()`
+           reddens if a fifth type is declared, because a silently dropped slot would be a hold that
+           should bind and does not -- a wrong answer in the direction that sells somebody else's
+           units. */
+        $slots = array_pad(array_values($types), count(self::HOLDER_TYPES), '');
+
+        $query->whereRaw(self::BINDING_SQL[$column], array_merge(
+            [$store, self::lineKey($product, self::id($variantId) ?? self::NO_VARIANT), now()->toDateTimeString()],
+            $slots,
+            [
+                is_string($exemptType) ? $exemptType : '',
+                $exemptId === null ? '' : (string) $exemptId,
+                $quantity,
+            ]
+        ));
+
+        return true;
     }
 
     /**

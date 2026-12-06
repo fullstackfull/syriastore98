@@ -375,15 +375,36 @@ final class InventoryQuantities
 
         if ($variantId > self::NO_VARIANT) {
             /*
-             * THE VARIANT'S OWN COLUMN, AND ITS OWN `store_id`. `product_variants` has no
-             * `track_stock` column at all (measured in its migration, and
+             * THE VARIANT'S OWN COLUMN, CONFINED THROUGH ITS PARENT PRODUCT.
+             *
+             * **THIS READ `->where('store_id', $storeId)` ON THE VARIANT ROW UNTIL 2026-12-06 AND
+             * THAT WAS A WRONG FIGURE ON A SCREEN, NOT MERELY AN INCONSISTENCY.**
+             * `product_variants.store_id` is `->nullable()` and rows written by other paths leave
+             * it NULL, so for such a variant this arm found nothing and reported `0 recorded` for
+             * stock that exists -- while `StockHolds::lockedTarget()` confined the SAME variant
+             * through its parent product and happily held units against it. One of the two had to
+             * move, and the coordinator's instruction of 2026-12-06 says which: *"confine through
+             * the parent product, which is both the safer predicate and the one your own holds path
+             * already uses"*. `StockHoldLedgerTest::test_a_variant_with_no_store_of_its_own_still_
+             * reports_the_stock_it_has` is the row that read 0.
+             *
+             * SAFER, NOT MERELY DIFFERENT: the parent's `store_id` is NOT NULL in practice and is
+             * the column every product-side predicate in this codebase already uses, and the pair
+             * `(id, product_id)` then makes another product's variant unreachable -- so a variant
+             * of another store's product resolves to nothing even though no store predicate is
+             * written on the variant table itself. `StockHolds::storeForProduct()` is the one place
+             * the rule lives; a second copy of it here would be a second tenancy predicate for one
+             * question.
+             *
+             * `product_variants` has no `track_stock` column at all (measured in its migration, and
              * `BackorderPolicy::permitsOversell()`'s `is_numeric` test exists for exactly that), so
-             * a variant always counts stock. `product_id` is named as well as the key: the pair must
-             * belong together, or a caller could read another product's variant figure under this
-             * product's heading.
+             * a variant always counts stock.
              */
+            if (StockHolds::storeForProduct($productId) !== $storeId) {
+                return [0, false, false];
+            }
+
             $row = DB::table('product_variants')
-                ->where('store_id', $storeId)
                 ->where('product_id', $productId)
                 ->where('id', $variantId)
                 ->first(['stock']);

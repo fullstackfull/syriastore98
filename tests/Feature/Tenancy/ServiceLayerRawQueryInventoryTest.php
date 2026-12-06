@@ -1233,8 +1233,29 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                rather than predicating on it" case the `settings` note above records, and it is
                counted in the scoped half for that reason alone.
                `StockHoldLedgerTest::test_another_stores_product_cannot_be_held` drives the
-               refusal rather than reading it. */
-            202,
+               refusal rather than reading it.
+
+               202 -> 203 ON 2026-12-06 [`INV-002`, the binding ruling, SAME LANE SAME DAY]: ONE
+               more `StockHolds` statement, `storeForProduct()`'s
+               `DB::table('products')->where('id', $product)->value('store_id')`, and it is the
+               SECOND of the two that only SELECT the column -- so the honest reading of the scoped
+               half is now 129 predicates + 2 projections, not 131 predicates. It is counted here
+               for the same reason `lockedTarget()`'s lock is, and it is the stronger case: this
+               statement's whole PURPOSE is to answer the tenancy question for its caller, so a
+               `store_id` predicate on it would be circular -- it would filter by the value it
+               exists to return and could then answer only *yes* or *nothing*, which is the
+               collapse CLAUDE.md's ask-about-the-row rule forbids.
+
+               WHO COMPARES IT, named rather than left as 'the caller checks':
+               `InventoryQuantities::recordedFor()` refuses a variant whose parent's store is not
+               the caller's, and `ProductStockService`'s variant limb takes the hold store from it
+               instead of from `product_variants.store_id`. Both are the coordinator's own
+               instruction of 2026-12-06 -- *"confine through the parent product, which is both the
+               safer predicate and the one your own holds path already uses"* -- and
+               `StockHoldLedgerTest::test_a_variant_with_no_store_of_its_own_still_reports_the_stock_it_has`
+               drives the NULL-store row, which is the one where a column predicate reads 0 for a
+               product that has stock. */
+            203,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -1322,7 +1343,13 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                            and the total's own note says which four predicate on `store_id` and
                            which one merely selects it, because this figure cannot distinguish
                            them and the honest reading of the +5 is 4 + 1. */
-                        $this->assertSame(130, $scoped, 'statements naming store_id');
+                        /* 130 -> 131 on 2026-12-06 [`INV-002`, the binding ruling]: the whole
+                           of the +1 above lands here and `$storeLess` is UNCHANGED at 72 -- which
+                           is the figure to read, because a binding predicate that reached the holds
+                           table without a tenant discriminator would have moved THAT one. The
+                           total's own note says why the new statement is a projection rather than a
+                           predicate, and that 131 therefore reads 129 + 2. */
+                        $this->assertSame(131, $scoped, 'statements naming store_id');
         /* 64 -> 70 ON 2026-12-05 [`SUPPORT-001`, lane B, measured at the lane B/G integration]:
            ALL SIX of that lane's new statements land here and `$scoped` did NOT move, which is
            the pair to read. Five are store-less in fact, by CALLER OWNERSHIP, and the sixth only
@@ -1335,7 +1362,12 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            variant lock, which are not the same reason. The figure to read beside it is `$scoped`,
            which moved by five in the same pass: a reservation ledger that reached the holds table
            with no tenant predicate would have moved THIS figure by seven, and the total alone
-           would have risen either way. 130 + 72 = 202. */
+           would have risen either way. 130 + 72 = 202.
+
+           STILL 72 ON 2026-12-06 AFTER THE BINDING RULING, and the unchanged figure is the whole
+           argument: the gate's own predicate is a `whereRaw()` on a query the CALLER already owns
+           rather than a new `DB::table()` statement, and the tenant it binds is the store the
+           caller resolved. 131 + 72 = 203. */
         $this->assertCount(72, $storeLess, 'statements naming store_id nowhere');
     }
 

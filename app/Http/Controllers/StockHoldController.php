@@ -26,13 +26,28 @@ use Illuminate\Support\Facades\DB;
  * WHAT THIS SCREEN CANNOT DO
  * -------------------------------------------------------------------------------------------------
  *
- * **IT CANNOT MAKE OR BREAK A SALE.** `products.product_stock` stays the single authoritative
- * sellable total and `ProductStockService`'s conditional `UPDATE ... WHERE product_stock >= ?` stays
- * the only gate that decides whether a sale proceeds. Neither reads the ledger. A hold changes what
- * the MERCHANT is told is free to commit and what the NEXT hold may claim — so the worst a mistake
- * here can do is make the shop look more committed than it is, which the merchant fixes by releasing
- * the hold on this same screen. A screen that could stop a checkout would be a stock business-rule
- * change on live data, which `CLAUDE.md` §2 reserves to the owner.
+ * **IT CAN NOW STOP A SALE, AND IT COULD NOT UNTIL 2026-12-06.** This section read:
+ *
+ *     **IT CANNOT MAKE OR BREAK A SALE.** `products.product_stock` stays the single authoritative
+ *     sellable total and `ProductStockService`'s conditional `UPDATE ... WHERE product_stock >= ?`
+ *     stays the only gate that decides whether a sale proceeds. Neither reads the ledger. A hold
+ *     changes what the MERCHANT is told is free to commit and what the NEXT hold may claim — so the
+ *     worst a mistake here can do is make the shop look more committed than it is, which the
+ *     merchant fixes by releasing the hold on this same screen. A screen that could stop a checkout
+ *     would be a stock business-rule change on live data, which `CLAUDE.md` §2 reserves to the
+ *     owner.
+ *
+ * The last sentence was the correct reason and it is the one that changed: the coordinator ruled on
+ * 2026-12-06 that *"a ledger that records reservations and never prevents a second sale of the same
+ * unit is a reporting feature wearing a reservation's name"*, which is the owner-level decision that
+ * paragraph was waiting for. A hold now refuses a checkout, as a PER-STORE policy whose default is
+ * decided by holder type — {@see StockHolds::BINDING_POLICIES} and {@see bindingPolicy()}.
+ *
+ * SO THE CONSEQUENCE OF A MISTAKE HERE IS LARGER THAN IT WAS, which is why this screen states the
+ * two figures separately: what is PROMISED, and what will REFUSE a sale. A merchant who cannot tell
+ * those apart cannot tell a shop that is sold out from a shop that is frozen by a stale promise.
+ * What has NOT changed is the escape: expiry is evaluated on read with no sweep, so a stuck or
+ * orphaned hold stops binding the moment it lapses, and releasing it here is still immediate.
  *
  * -------------------------------------------------------------------------------------------------
  * WHICH REQUEST KEY EACH HANDLER READS
@@ -131,7 +146,74 @@ class StockHoldController extends Controller
              * carries the same distinction for the same `D-15` reason.
              */
             'ledgerInstalled' => StockHolds::available(),
+            /*
+             * `INV-002`, 2026-12-06 — THE BINDING POLICY, AND THE FIGURE THAT MAKES IT READABLE.
+             *
+             * The coordinator's ruling made a hold refuse a sale, which means this screen is now a
+             * control over whether the shop can sell and not only a ledger. So the policy is shown
+             * and changeable here, where the holds are, rather than buried in store settings: a
+             * merchant looking at four promised units has to be able to see, in the same view,
+             * whether those four will stop a shopper.
+             *
+             * `bindingHeld` IS A DIFFERENT FIGURE FROM `held` AND BOTH ARE SHOWN. `held` is what
+             * is promised; this is what will refuse a sale. For the default policy they are equal
+             * today, and on `BINDS_NOTHING` the second is empty while the first is not -- which is
+             * exactly the state a merchant must be able to recognise, because the screen would
+             * otherwise look identical to a store whose reservations are enforced.
+             */
+            'bindingPolicy' => StockHolds::bindingPolicyFor($storeId),
+            'bindingPolicies' => StockHolds::BINDING_POLICIES,
+            'bindingHeld' => StockHolds::bindingHeldAcross($storeId),
         ]);
+    }
+
+    /**
+     * SET WHETHER A RESERVATION STOPS A SALE IN THIS STORE — the coordinator's ruling of 2026-12-06.
+     *
+     * `Edit Products`, THE SAME WRITE PERMISSION {@see store()} AND {@see release()} CARRY — and it
+     * was `Manage Products` in the first draft of this method, which is this class's own documented
+     * read permission. That would have let a read-only member change whether the shop may sell: a
+     * store moved to {@see StockHolds::BINDS_ALL} refuses checkouts over every promise including a
+     * basket's, and one moved to {@see StockHolds::BINDS_NOTHING} sells units already promised to a
+     * paid order. It is the most consequential write on this screen, not the least.
+     *
+     * AND NOT A NEW PERMISSION NAME, for the reason the class docblock gives: Laratrust can grant
+     * only a permission some row exists for, so gating on an invented name is a permanent 403 for
+     * every existing merchant rather than a tighter control.
+     *
+     * A REFUSAL IS KEYED ON ITS REASON. Every door here answers 302, so *"that is not a policy
+     * this platform knows"* must not be the same sentence as *"no store is selected"*.
+     */
+    public function bindingPolicy(Request $request): RedirectResponse
+    {
+        [$refusal, $storeId] = $this->gate('Edit Products');
+
+        if ($refusal) {
+            return $refusal;
+        }
+
+        if ($storeId === null) {
+            return redirect()->back()->with('error', __('No store is selected.'));
+        }
+
+        /*
+         * ITS OWN TWO ARMS RATHER THAN `answer()`, and the reason is that method's own rule.
+         * `rememberBindingPolicy()` returns `MALFORMED` for a word outside the vocabulary, and so
+         * does `place()` for a broken hold -- so `answer()`'s `default` arm says *"give a product,
+         * a quantity and what the units are for"*, which is a true sentence about a different form.
+         * One constant, two meanings, and the merchant can act on only one of them.
+         */
+        $outcome = StockHolds::rememberBindingPolicy($storeId, $request->input('binding_policy'), auth()->id());
+
+        return $outcome === ''
+            ? redirect()->back()->with(
+                'success',
+                __('Saved. This store now decides whether a reservation stops a sale as you asked.')
+            )
+            : redirect()->back()->with(
+                'error',
+                __('Choose one of the listed options for what a reservation does to a sale.')
+            );
     }
 
     /**

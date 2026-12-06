@@ -107,10 +107,30 @@ use PHPUnit\Framework\TestCase;
  * {@see \App\Support\Commerce\InventoryQuantities::availableUnits()} is the one subtraction every
  * reader goes through. Every other clause of that paragraph is UNCHANGED and each one is load-bearing:
  *
- *   - `products.product_stock` is still the only figure the sale gate names. The conditional
- *     `UPDATE ... WHERE product_stock >= ?` is untouched, so a hold does not change WHEN anything
- *     becomes unbuyable. {@see \Tests\Unit\Commerce\StockHoldLedgerTest::test_a_hold_does_not_change_what_the_shopper_is_told_or_what_the_gate_does}
- *     asserts exactly that, and it is the clause the owner's reservation is about.
+ *   - **THIS BULLET IS SUPERSEDED TOO, LATER THE SAME DAY, AND IT IS THE CLAUSE THE WHOLE
+ *     RESERVATION WAS ABOUT.** It read:
+ *
+ *         `products.product_stock` is still the only figure the sale gate names. The conditional
+ *         `UPDATE ... WHERE product_stock >= ?` is untouched, so a hold does not change WHEN
+ *         anything becomes unbuyable. [THE QUOTED SENTENCE CITED A TEST METHOD THAT NO LONGER
+ *         EXISTS, and it is written here as an absence rather than as a citation: the case lived
+ *         on `StockHoldLedgerTest` and its name began `test_a_hold_does_not_change`. Said in the
+ *         citation shape it would send a reader to run a method that is not there, which
+ *         `CitedTestMethodsExistTest` refuses even inside a quotation of superseded prose --
+ *         correctly, because a citation of a RENAMED test can assert the opposite of what the
+ *         code now does, which is exactly the inversion this bullet is recording.] That case
+ *         asserted exactly that, and it is the clause the owner's reservation is about.
+ *
+ *     The Phase 04 lane coordinator ruled on 2026-12-06 that *"a ledger that records reservations
+ *     and never prevents a second sale of the same unit is a reporting feature wearing a
+ *     reservation's name"*, so a hold now DOES decide when a unit becomes unbuyable — as a
+ *     per-store policy, by holder type. The cited case was INVERTED rather than deleted and its
+ *     original assertion survives inside it as the opt-out block:
+ *     {@see \Tests\Unit\Commerce\StockHoldLedgerTest::test_a_commitment_binds_the_sale_gate_and_the_opt_out_restores_the_old_behaviour}.
+ *     WHAT IS UNCHANGED, and it is what keeps the bullets below true: the predicate lives INSIDE
+ *     the same conditional `UPDATE` as a correlated subquery, so there is still exactly one
+ *     statement and still no second stock total; and with no holds the statement is byte-for-byte
+ *     the one that shipped.
  *   - The four mutation methods of `ProductStockService` remain the only writers of the recorded
  *     quantity. The ledger writes no column of `products` and no column of `product_variants`.
  *   - No figure is stored that could disagree with the recorded one: `held` is a `SUM()` over live

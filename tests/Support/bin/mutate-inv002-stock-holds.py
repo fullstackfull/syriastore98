@@ -16,7 +16,11 @@ The roster breaks these, one at a time:
   * the one subtraction, and the clamp inside it;
   * the release that an applied decrement performs, and the one a REFUSED decrement must not;
   * the permission gates and the merchant-only holder vocabulary on the screen;
-  * the two cells on the stock screen that explain a lowered available figure.
+  * the two cells on the stock screen that explain a lowered available figure;
+  * and, since the coordinator's ruling of 2026-12-06, THE BINDING ITSELF: the predicate inside the
+    conditional UPDATE, the per-store policy and its strict fallback, the safe set of reasons that
+    decides whether a refusal abandons the order, the pre-flight that is the only place a checkout
+    is really refused, and the variant's store coming from its PARENT product.
 
 Blade mutations restore the file's mtime and clear the compiled view cache both ways: Blade
 recompiles only when the source is NEWER, so a naive copy-back renders the mutant and reverses the
@@ -27,6 +31,7 @@ import io, os, subprocess, sys, shutil
 ROOT = '/home/user/wt/b-entitle'
 
 LEDGER = 'tests/Unit/Commerce/StockHoldLedgerTest.php'
+BINDS = 'tests/Feature/Commerce/StockHoldBindsTheSaleTest.php'
 SCREEN = 'tests/Feature/Commerce/StockHoldScreenTest.php'
 CENSUS = 'tests/Unit/Commerce/InventoryQuantitySourceAndWarehouseTest.php'
 
@@ -34,6 +39,7 @@ SERVICE = 'app/Services/StockHolds.php'
 QUANTITIES = 'app/Support/Commerce/InventoryQuantities.php'
 STOCK = 'app/Services/ProductStockService.php'
 CONTROLLER = 'app/Http/Controllers/StockHoldController.php'
+PRICING = 'app/Http/Controllers/PaymentController.php'
 VIEW = 'resources/views/stock_hold/index.blade.php'
 INVENTORY_VIEW = 'resources/views/inventory/index.blade.php'
 
@@ -182,6 +188,100 @@ MUTANTS = [
   "                                        <td data-ss-free=\"{{ $product->id }}\">",
   "                                        <td data-ss-nothing=\"{{ $product->id }}\">",
   SCREEN, 'a_merchant_reserves_units_and_sees_what_is_left'),
+ # ───────────────────────────────── THE BINDING (coordinator's ruling, 2026-12-06)
+ #
+ # Every guard here was added the day a hold stopped being a note and started refusing a sale, and
+ # two of these mutations correspond to defects that were REAL in the first draft of that change:
+ # the reason-code safe set (a held refusal took the "carry on" exit and would have placed an order
+ # with the units never taken off the shelf) and the pre-flight (binding only the service refused
+ # nothing a shopper could notice, because all 36 decrementStockOrFail sites force the decrement).
+ # TWO CALL SITES, TWO MUTATIONS. The first version of this entry anchored on
+ # `$bound = StockHolds::applyBindingTo(` and the roster reported ANCHOR (2 hits): the product limb
+ # and the variant limb are separate statements, and a roster that mutates "the first one" would
+ # leave the other unmeasured. Each is keyed on its own column argument, which is the only token
+ # that differs.
+ ("the binding predicate inside the product limb's conditional UPDATE",
+  STOCK,
+  "                $query,\n                'product_stock',",
+  "                $query->whereRaw('1 = 1'),\n                'not_a_column',",
+  LEDGER, 'a_commitment_binds_the_sale_gate_and_the_opt_out_restores_the_old_behaviour'),
+
+ # SECOND GAP THIS ROSTER FOUND: its first run pointed this mutation at
+ # `a_variant_hold_lowers_the_variants_own_available_figure`, which measures the FIGURE and not the
+ # GATE, and the mutation SURVIVED -- the variant limb of the sale gate was driven by nothing. The
+ # case it names now was written for it, and it uses a variant with a NULL `store_id` because that
+ # is the row where the limb's store must come from the parent product.
+ ("the binding predicate inside the variant limb's conditional UPDATE",
+  STOCK,
+  "                $query,\n                'stock',",
+  "                $query->whereRaw('1 = 1'),\n                'not_a_column',",
+  BINDS, 'the_variant_limb_of_the_sale_gate_refuses_a_promised_unit'),
+
+ ("the per-store policy's STRICT fallback, so an unreadable choice does not stop binding",
+  SERVICE,
+  "            ? $stored\n            : self::BINDS_COMMITMENTS;",
+  "            ? $stored\n            : self::BINDS_NOTHING;",
+  LEDGER, 'a_commitment_binds_the_sale_gate_and_the_opt_out_restores_the_old_behaviour'),
+
+ ("a speculative basket hold NOT binding unless the store asked for it",
+  SERVICE,
+  "            self::BINDS_ALL => self::HOLDER_TYPES,",
+  "            self::BINDS_ALL => self::HOLDER_TYPES,\n            self::BINDS_COMMITMENTS => self::HOLDER_TYPES,",
+  LEDGER, 'a_basket_hold_does_not_bind_unless_the_store_says_every_hold_binds'),
+
+ ("the safe set of reasons, so a hold-bound refusal does not take the 'carry on' exit",
+  STOCK,
+  "        return ! in_array($reason, [self::APPLIED, self::OVERSOLD, self::SKIPPED], true);",
+  "        return $reason === self::INSUFFICIENT;",
+  BINDS, 'a_held_refusal_is_not_read_as_nothing_to_decrement'),
+
+ ("the binding figure reaching the PRE-FLIGHT, the only place a checkout is really refused",
+  PRICING,
+  "            $recorded,\n            max(0, $bindingHeld)\n        );",
+  "            $recorded,\n            0\n        );",
+  BINDS, 'a_cart_whose_units_are_all_promised_is_refused_before_anything_moves'),
+
+ ("the held sentence, so a promised unit is not reported as an empty shelf",
+  PRICING,
+  "        if ($recorded >= $quantity && $bindingHeld > 0) {",
+  "        if (false) {",
+  BINDS, 'the_refusal_sentence_separates_a_promise_from_an_empty_shelf'),
+
+ # THIS MUTATION SURVIVED ON ITS FIRST RUN AND THAT IS HOW THE GAP WAS FOUND: every case in the
+ # binding suite drove a PLAIN PRODUCT line, so collapsing a variant line onto the product's hold
+ # changed no outcome any test looked at. `StockHoldBindsTheSaleTest::
+ # test_a_variant_line_is_judged_against_the_promise_on_the_row_that_holds_its_stock` was written
+ # for it and asserts both directions, because a key on the wrong row refuses a free variant AND
+ # sells a promised one.
+ ("the line key, so a variant line is judged against the row that holds its stock",
+  PRICING,
+  "                $kind === 'variant' ? (int) $variantId : \\App\\Services\\StockHolds::NO_VARIANT",
+  "                \\App\\Services\\StockHolds::NO_VARIANT",
+  BINDS, 'a_variant_line_is_judged_against_the_promise_on_the_row_that_holds_its_stock'),
+
+ ("the variant's recorded figure confining through its PARENT product",
+  QUANTITIES,
+  "        if (StockHolds::storeForProduct($productId) !== $storeId) {",
+  "        if (false) {",
+  LEDGER, 'a_variant_with_no_store_of_its_own_still_reports_the_stock_it_has'),
+
+ ("the policy door's own write permission",
+  CONTROLLER,
+  "    public function bindingPolicy(Request $request): RedirectResponse\n    {\n        [$refusal, $storeId] = $this->gate('Edit Products');",
+  "    public function bindingPolicy(Request $request): RedirectResponse\n    {\n        [$refusal, $storeId] = $this->gate('Manage Products');",
+  SCREEN, 'setting_the_policy_requires_the_write_permission'),
+
+ ("the policy door refusing a word outside the vocabulary",
+  SERVICE,
+  "        if ($store === null || ! is_string($policy) || ! in_array($policy, self::BINDING_POLICIES, true)) {",
+  "        if ($store === null || ! is_string($policy)) {",
+  SCREEN, 'an_unknown_policy_is_refused_with_its_own_sentence'),
+
+ ("the screen's three mutually exclusive sentences about one figure of zero",
+  VIEW,
+  "                                            @elseif ($ssLineBinding > 0)",
+  "                                            @elseif (false)",
+  SCREEN, 'the_screen_distinguishes_an_empty_shelf_from_an_enforced_promise'),
 ]
 
 

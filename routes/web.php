@@ -2362,6 +2362,13 @@ Route::get(
         ->name('stock-hold.store');
     Route::post('stock-hold/{hold}/release', [StockHoldController::class, 'release'])
         ->name('stock-hold.release');
+    /* `INV-002`, 2026-12-06: whether a reservation stops a sale in this store. A POST for the same
+       reason the two above are: it decides whether the shop can sell, which is the most effectful
+       thing on this screen, and a GET would make it reachable from a third-party page. No new named
+       GET, so `ContextualHelp`'s surface map is unchanged and `stock-hold` still has exactly one
+       declared entry. */
+    Route::post('stock-hold/binding-policy', [StockHoldController::class, 'bindingPolicy'])
+        ->name('stock-hold.binding-policy');
 
     /*
      * MKT-007 — THE RECOVERY QUEUE and the ages that fill it.

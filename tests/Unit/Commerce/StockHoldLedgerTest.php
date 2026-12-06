@@ -602,6 +602,60 @@ class StockHoldLedgerTest extends TestCase
         );
     }
 
+    /**
+     * THE RESIDUAL THIS SLICE DECLARED ON 2026-12-06 AND THE COORDINATOR THEN ASSIGNED, CLOSED.
+     *
+     * `InventoryQuantities::recordedFor()` keyed a variant on `product_variants.store_id`, which is
+     * `->nullable()`, while `StockHolds::lockedTarget()` confined the SAME variant through its
+     * parent product. So a variant row written with no store of its own -- which other write paths
+     * produce -- reported **0 recorded** on the merchant's screen while the ledger happily held
+     * units against it. The coordinator's words: *"a wrong figure on a screen, not merely an
+     * inconsistency"*. The fix confines through the parent, which is the predicate the holds path
+     * already used.
+     *
+     * THE FIXTURE PASSES NO `store_id` FOR THE VARIANT ON PURPOSE -- that is the row that read 0,
+     * and the case is worthless with a store on it. The case above this one carries a store, so
+     * both shapes are now driven.
+     */
+    public function test_a_variant_with_no_store_of_its_own_still_reports_the_stock_it_has(): void
+    {
+        $product = $this->product(self::STORE, 10);
+        $variant = $this->variant($product, 6);
+
+        $this->assertNull(
+            DB::table('product_variants')->where('id', $variant)->value('store_id'),
+            'the fixture gave the variant a store, so this case cannot measure the defect it exists '
+            . 'for -- the nullable column IS the premise'
+        );
+
+        $figures = InventoryQuantities::forProduct(self::STORE, $product, $variant);
+
+        $this->assertSame(
+            6,
+            $figures['recorded'],
+            'a variant with no store of its own reports no stock, so the merchant sees 0 for units '
+            . 'that exist and the holds path can promise what the screen says is not there'
+        );
+
+        $this->assertSame('', $this->hold(self::STORE, $product, 4, ['variant_id' => $variant]));
+        $this->assertSame(
+            2,
+            InventoryQuantities::forProduct(self::STORE, $product, $variant)['available'],
+            'the two halves still disagree: the hold was accepted and the figure it is subtracted '
+            . 'from is not the variant\'s own'
+        );
+
+        /* AND ANOTHER STORE STILL CANNOT READ IT. The variant table carries no store predicate now,
+           so the confinement is entirely the parent's -- which is the thing to assert, because a
+           predicate removed in the name of a fix is how an isolation defect arrives. */
+        $this->assertSame(
+            0,
+            InventoryQuantities::forProduct(self::OTHER_STORE, $product, $variant)['recorded'],
+            'another store read this variant\'s stock through its parent, so dropping the variant '
+            . 'store predicate widened the read instead of correcting it'
+        );
+    }
+
     public function test_one_stores_holds_are_invisible_to_another(): void
     {
         $mine = $this->product(self::STORE, 10);
@@ -633,35 +687,233 @@ class StockHoldLedgerTest extends TestCase
         $this->assertSame(4, StockHolds::heldFor(self::STORE, $mine));
     }
 
-    // ────────────────────────────────────────────────────── THE LEDGER IS NOT THE SALE GATE
+    // ──────────────────────────────────────────── THE LEDGER IS THE SALE GATE'S PREDICATE NOW
 
-    public function test_a_hold_does_not_change_what_the_shopper_is_told_or_what_the_gate_does(): void
+    /**
+     * INVERTED 2026-12-06, NOT DELETED, AND THE ORIGINAL ASSERTION IS KEPT AS THE OPT-OUT CASE.
+     *
+     * This method used to be called `test_a_hold_does_not_change_what_the_shopper_is_told_or_what_
+     * the_gate_does` and it asserted, in terms, that *"nothing in the ledger is in the sale gate's
+     * predicate, so a hold cannot refuse a checkout"*. That was the correct assertion for the
+     * ledger as first built: making a hold bind is a change to stock business rules, which
+     * `CLAUDE.md` §2 reserves to the owner, so it was escalated rather than taken.
+     *
+     * **THE COORDINATOR RULED ON 2026-12-06 THAT A HOLD BINDS**, with the reason: *"a ledger that
+     * records reservations and never prevents a second sale of the same unit is a reporting feature
+     * wearing a reservation's name"*. So the case is inverted to assert the ruling -- and the old
+     * assertion survives verbatim in the third block below, because `StockHolds::BINDS_NOTHING` is
+     * exactly the store that wanted the old behaviour and a merchant may choose it.
+     */
+    public function test_a_commitment_binds_the_sale_gate_and_the_opt_out_restores_the_old_behaviour(): void
     {
         $product = $this->product(self::STORE, 3);
         $this->hold(self::STORE, $product, 3);
 
         $row = \App\Models\Product::withoutGlobalScopes()->find($product);
 
-        $state = SaleAvailability::forRow($row, true);
-
+        /* THE DEFAULT POLICY IS NOT STORED ANYWHERE: no `settings` row was written by the fixture,
+           and a commitment binds all the same. `INV-004` is *prevent selling above available by
+           default*, so an absent policy reads strict. */
         $this->assertSame(
-            SaleAvailability::IN_STOCK,
-            $state['state'],
-            'a MERCHANT-side hold made the shopper\'s page say out of stock while the sale gate '
-            . 'still accepted their order -- the page disagreeing with the thing that actually '
-            . 'decides. The gate is the conditional UPDATE ... WHERE product_stock >= ?, which reads '
-            . 'the column alone, and `SaleAvailability` answers for that gate'
+            StockHolds::BINDS_COMMITMENTS,
+            StockHolds::bindingPolicyFor(self::STORE),
+            'the fallback policy is not the strict one, so a store that has never visited the '
+            . 'screen would sell units it has promised'
         );
-        $this->assertSame(3, $state['available']);
 
         $service = new \App\Services\ProductStockService();
         $outcome = $service->decrementProductStock($row, 3, false, false, ['store_id' => self::STORE]);
 
-        $this->assertTrue(
+        $this->assertFalse(
             $outcome['applied'],
-            'a hold FAILED a sale. Nothing in the ledger is in the sale gate\'s predicate, so a hold '
-            . 'cannot refuse a checkout that is already under way'
+            'a hold did NOT refuse the sale of the units it promised, which is the whole of the '
+            . 'coordinator\'s ruling of 2026-12-06'
         );
+        $this->assertSame(
+            \App\Services\ProductStockService::HELD_FOR_OTHERS,
+            $outcome['reason'],
+            'the refusal borrowed the empty-shelf reason. A unit held for somebody else is not out '
+            . 'of stock and the shopper must not be told that it is'
+        );
+        $this->assertSame(
+            3,
+            (int) \App\Models\Product::withoutGlobalScopes()->find($product)->product_stock,
+            'the refused sale moved the column anyway'
+        );
+
+        /* THE SALE THAT FULFILS THE HOLD IS NOT BLOCKED BY ITS OWN HOLD. Same units, same product,
+           and the evidence names the hold -- the same two keys `releaseConsumed()` reads. */
+        $itsOwnSale = $service->decrementProductStock($row, 3, false, false, [
+            'store_id' => self::STORE,
+            'hold_holder_type' => StockHolds::HOLDER_MERCHANT_COMMITMENT,
+            'hold_holder_id' => 'ref-' . $product,
+        ]);
+
+        $this->assertTrue(
+            $itsOwnSale['applied'],
+            'the reservation refused the only sale it exists to protect, so an order whose units '
+            . 'were reserved FOR it could never be fulfilled'
+        );
+
+        /* THE OPT-OUT, AND THIS IS THE ORIGINAL ASSERTION OF THIS CASE. A store on BINDS_NOTHING
+           gets the pre-ruling gate exactly: the ledger reports and refuses nothing. */
+        $second = $this->product(self::STORE, 3);
+        $this->hold(self::STORE, $second, 3);
+
+        $this->assertSame('', StockHolds::rememberBindingPolicy(self::STORE, StockHolds::BINDS_NOTHING, 1));
+
+        $secondRow = \App\Models\Product::withoutGlobalScopes()->find($second);
+
+        $this->assertTrue(
+            $service->decrementProductStock($secondRow, 3, false, false, ['store_id' => self::STORE])['applied'],
+            'a store that switched hold binding OFF was still refused, so the policy does nothing '
+            . 'and the high-turnover shop the coordinator described cannot opt out'
+        );
+        $this->assertSame(
+            3,
+            StockHolds::heldFor(self::STORE, $second),
+            'switching binding off released the holds. The policy decides what REFUSES a sale, not '
+            . 'what is promised -- a store may promise units and still sell them'
+        );
+    }
+
+    /**
+     * THE SHOPPER IS TOLD, AND NOT TOLD THE WRONG THING. The coordinator's condition of 2026-12-06:
+     * *"a unit held for someone else is not 'out of stock'"*.
+     */
+    public function test_the_shopper_facing_state_separates_a_promised_unit_from_an_empty_shelf(): void
+    {
+        $promised = $this->product(self::STORE, 3);
+        $this->hold(self::STORE, $promised, 3);
+
+        $row = \App\Models\Product::withoutGlobalScopes()->find($promised);
+
+        /* WITHOUT THE FIGURE, NOTHING CHANGES. Every pre-existing call site passes no holds, so a
+           listing is still one query per page rather than one per row, and reads as it always did. */
+        $this->assertSame(
+            SaleAvailability::IN_STOCK,
+            SaleAvailability::forRow($row, true)['state'],
+            'a call site that passes no held figure changed its answer, so every listing in the '
+            . 'storefront just acquired a ledger query per row'
+        );
+
+        $withFigure = SaleAvailability::forRow($row, true, false, StockHolds::bindingHeldFor(self::STORE, $promised));
+
+        $this->assertSame(
+            SaleAvailability::HELD_FOR_OTHERS,
+            $withFigure['state'],
+            'the shopper was told the shelf is empty when the units are on it and promised'
+        );
+        $this->assertSame(0, $withFigure['available']);
+        $this->assertFalse($withFigure['sellable']);
+        $this->assertNotSame(
+            SaleAvailability::label(SaleAvailability::OUT_OF_STOCK),
+            SaleAvailability::label(SaleAvailability::HELD_FOR_OTHERS),
+            'the two states print the same words, so the distinction the ruling asks for is not '
+            . 'visible to the shopper even though the state exists'
+        );
+
+        /* AN EMPTY SHELF IS STILL AN EMPTY SHELF. Same method, no holds, nothing recorded. */
+        $empty = $this->product(self::STORE, 0);
+        $emptyRow = \App\Models\Product::withoutGlobalScopes()->find($empty);
+
+        $this->assertSame(
+            SaleAvailability::OUT_OF_STOCK,
+            SaleAvailability::forRow($emptyRow, true, false, StockHolds::bindingHeldFor(self::STORE, $empty))['state'],
+            'a product with nothing on the shelf now reads as held for other orders, which is the '
+            . 'same conflation in the other direction'
+        );
+    }
+
+    /**
+     * A SPECULATIVE HOLD DOES NOT BIND, AND THE MERCHANT WHO WANTS IT TO CAN SAY SO.
+     *
+     * The classification is the coordinator's principle: a hold that represents a real customer
+     * commitment binds by default; a basket nobody has committed to does not.
+     */
+    public function test_a_basket_hold_does_not_bind_unless_the_store_says_every_hold_binds(): void
+    {
+        $product = $this->product(self::STORE, 3);
+
+        $this->assertSame('', $this->hold(self::STORE, $product, 3, [
+            'holder_type' => StockHolds::HOLDER_CART_LINE,
+            'holder_id' => 'basket-1',
+        ]));
+
+        $service = new \App\Services\ProductStockService();
+        $row = \App\Models\Product::withoutGlobalScopes()->find($product);
+
+        $this->assertSame(
+            3,
+            StockHolds::heldFor(self::STORE, $product),
+            'a basket hold is not counted as promised at all, so the merchant cannot see it'
+        );
+        $this->assertSame(
+            0,
+            StockHolds::bindingHeldFor(self::STORE, $product),
+            'a basket hold binds under the default policy, so an abandoned basket freezes stock for '
+            . 'up to MAX_DAYS -- the failure the coordinator named for the high-turnover shop'
+        );
+        $this->assertTrue(
+            $service->decrementProductStock($row, 3, false, false, ['store_id' => self::STORE])['applied'],
+            'the same, measured at the gate rather than at the figure'
+        );
+
+        /* THE SCARCE-STOCK SHOP. One explicit act and a basket does hold a unit. */
+        $second = $this->product(self::STORE, 3);
+        $this->assertSame('', $this->hold(self::STORE, $second, 3, [
+            'holder_type' => StockHolds::HOLDER_CART_LINE,
+            'holder_id' => 'basket-2',
+        ]));
+        $this->assertSame('', StockHolds::rememberBindingPolicy(self::STORE, StockHolds::BINDS_ALL, 1));
+
+        $secondRow = \App\Models\Product::withoutGlobalScopes()->find($second);
+
+        $this->assertFalse(
+            $service->decrementProductStock($secondRow, 3, false, false, ['store_id' => self::STORE])['applied'],
+            'a store that asked for every hold to bind still sold a basket\'s units'
+        );
+    }
+
+    /**
+     * THE PREDICATE HAS ONE SLOT PER HOLDER TYPE, so a fifth type cannot be silently dropped.
+     *
+     * `applyBindingTo()` pads the `IN` list to `count(HOLDER_TYPES)` to keep the statement's SHAPE
+     * constant -- the raw-SQL censuses whitelist a constant string and a policy-dependent `IN`
+     * length would be dynamic raw SQL. The cost of that trick is this assertion: a new holder type
+     * with no new placeholder would be a hold that SHOULD bind and does not, which sells somebody
+     * else's units.
+     */
+    public function test_the_binding_predicate_has_one_slot_for_every_holder_type(): void
+    {
+        $sql = (new \ReflectionClass(StockHolds::class))->getConstant('BINDING_SQL');
+
+        $this->assertIsArray($sql);
+        $this->assertSame(['product_stock', 'stock'], array_keys($sql), 'a column lost its predicate');
+
+        foreach ($sql as $column => $statement) {
+            /* THE `IN` LIST ALONE, not everything after it: the statement carries six further
+               placeholders and counting those too would make this assertion pass for any shape,
+               which is how a ratchet turns vacuous. */
+            $this->assertSame(
+                1,
+                preg_match('/h\.holder_type IN \(([^)]*)\)/', $statement, $list),
+                'the ' . $column . ' predicate has no holder-type IN list at all'
+            );
+            $this->assertSame(
+                count(StockHolds::HOLDER_TYPES),
+                substr_count($list[1], '?'),
+                'the holder-type IN list of the ' . $column . ' predicate does not have one '
+                . 'placeholder per holder type, so a declared type is dropped from the guard'
+            );
+        }
+
+        /* AND IT IS A CONSTANT, not an interpolated one: the census that classifies raw SQL
+           whitelists a constant string joined only by `.`, and anything else is dynamic BY
+           DEFAULT. A `sprintf()` here would be reported as a dynamic raw site. */
+        foreach ($sql as $statement) {
+            $this->assertStringNotContainsString('$', $statement, 'the predicate interpolates');
+        }
     }
 
     public function test_an_unknown_holder_type_is_refused(): void

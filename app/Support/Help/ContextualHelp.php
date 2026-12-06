@@ -526,7 +526,13 @@ final class ContextualHelp
                read first, `products/stock-and-availability` is already this surface's article about
                what the stock figures mean, and it gained a section on reserved stock in BOTH
                languages with this line. A merchant whose available figure is lower than their stock
-               figure asks exactly the question that article now answers. */
+               figure asks exactly the question that article now answers. **AND IT STILL ANSWERS
+               THE SCREEN AFTER THE BINDING RULING OF 2026-12-06**, which is the half worth
+               re-checking rather than assuming: the screen gained a control over whether a
+               reservation refuses a shopper, so the article gained *"Whether a reservation stops a
+               sale"* in both languages naming the three choices, the three sentences the screen
+               prints and the expiry escape. The route added that day is a POST
+               (`stock-hold.binding-policy`), so no new named GET surface exists to map here. */
             'stock-hold' => 'inventory',
 
             'setting' => 'settings',

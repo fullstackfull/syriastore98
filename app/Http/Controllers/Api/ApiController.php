@@ -536,6 +536,10 @@ public function saveStoreFcmToken(Request $request)
            the only truthful answer for all of its lines, and a per-line settings lookup would be a
            query per basket row. */
         $ssStoreCountsStock = \App\Support\Commerce\SaleAvailability::storeCountsStock($store);
+        /* `INV-002`: the basket's binding figures in ONE aggregate, for the same reason -- see the
+           matching read in `Cart::cart_list_cookie()`. Empty for a store with no holds, a store
+           whose policy binds nothing, and an installation with no ledger table. */
+        $ssBindingHeld = \App\Services\StockHolds::bindingHeldAcross($store->id ?? null);
 
         foreach ( $Carts as $key => $value ) {
             $ssLineProduct = Product::find($value->product_id);
@@ -1099,7 +1103,11 @@ public function saveStoreFcmToken(Request $request)
             $ssLineAvailability = \App\Support\Commerce\SaleAvailability::forCartLine(
                 $ssLineProduct,
                 $ssLineVariant,
-                $ssStoreCountsStock
+                $ssStoreCountsStock,
+                (int) ($ssBindingHeld[\App\Services\StockHolds::lineKey(
+                    (int) $value->product_id,
+                    $ssLineVariantId
+                )] ?? \App\Support\Commerce\InventoryQuantities::NO_HOLDS)
             );
             $cart_array[ 'product_list' ][ $key ][ 'availability' ] = $ssLineAvailability[ 'state' ];
             $cart_array[ 'product_list' ][ $key ][ 'availability_note' ] =

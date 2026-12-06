@@ -364,6 +364,14 @@ class Cart extends Model
            lines — and asking the `settings` table per line would be a query per basket row. */
         $ssStoreCountsStock = $store !== null
             && \App\Support\Commerce\SaleAvailability::storeCountsStock($store);
+        /* `INV-002`: THE BINDING FIGURES FOR THE WHOLE BASKET IN ONE QUERY, read here for the same
+           reason the line above is -- one aggregate per basket rather than one per row. Empty for a
+           store with no holds, for a store whose policy binds nothing, and for an installation
+           where the ledger table does not exist, so every such basket reads exactly as it did
+           before the ruling of 2026-12-06. {@see \App\Services\StockHolds::bindingHeldAcross()} */
+        $ssBindingHeld = $store === null
+            ? []
+            : \App\Services\StockHolds::bindingHeldAcross($store->id);
         // GAP-292: `$store` can be null here, and 12 `$store->slug` sites below dereference it.
         if (!empty($Carts) && $store !== null) {
             foreach ($Carts as $key => $cart_value) {
@@ -774,7 +782,13 @@ class Cart extends Model
                 $ssLineAvailability = \App\Support\Commerce\SaleAvailability::forCartLine(
                     $ssLineProduct,
                     $ssLineVariant,
-                    $ssStoreCountsStock
+                    $ssStoreCountsStock,
+                    /* THE BASKET IS WHERE A SHOPPER IS ABOUT TO COMMIT, so it asks. A catalogue
+                       listing passes nothing and stays one query per page. */
+                    (int) ($ssBindingHeld[\App\Services\StockHolds::lineKey(
+                        (int) $cart_value->product_id,
+                        $ssLineVariantId
+                    )] ?? \App\Support\Commerce\InventoryQuantities::NO_HOLDS)
                 );
                 $cart_array['product_list'][$key]['availability'] = $ssLineAvailability['state'];
                 $cart_array['product_list'][$key]['availability_note'] =
