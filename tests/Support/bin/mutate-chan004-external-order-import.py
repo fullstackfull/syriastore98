@@ -73,6 +73,14 @@ CTRL = 'app/Http/Controllers/MerchantChannelController.php'
 UNIT = 'tests/Unit/Commerce/ChannelOrderImportTest.php'
 FEAT = 'tests/Feature/Commerce/MerchantChannelImportScreenTest.php'
 
+# The independent review's findings reach three more files: the ledger whose claim key omits the
+# tenant, the import screen's date cell, and the namespace census whose file-wide exemption excused
+# the whole class.
+LEDGER = 'app/Support/Channels/ExternalOrderImport.php'
+VIEW_IMPORTS = 'resources/views/channels/imports.blade.php'
+CENSUS = 'tests/Unit/Commerce/ChannelOutboundSyncTest.php'
+CENSUS_TEST = 'tests/Unit/Commerce/ChannelOutboundSyncTest.php'
+
 F206_FETCH = """        if (\\App\\Services\\OperatorCatalogueWrite::refuses(auth()->user())) {
             return redirect()->route('merchant.channels')
                 ->with('error', \\App\\Services\\OperatorCatalogueWrite::message());
@@ -110,6 +118,26 @@ F206_RESOLVE = """        if (\\App\\Services\\OperatorCatalogueWrite::refuses(a
         }
 
         $lineId = $this->asId($request->input('exception_id'));"""
+
+# ──────────────────────────────────────────────────────────────────────────────────────────────────
+# THE SECOND BATCH (M16-M23, 2026-12-06) AND THE TWO THAT SURVIVED FIRST
+#
+# Both survivals were the TEST being wrong rather than the mutation, which is the same reading this
+# roster's first run produced three times:
+#
+#   M18, dropping the tenant from `linkTo()`'s UPDATE, survived against the rollback case -- because
+#   `import()`'s collision branch refuses a foreign claim BEFORE the transaction, so the write never
+#   meets one. Two predicates masking each other again: the guard is real and simply unreachable
+#   from above, so the discriminating case had to call `linkTo()` directly, with an owning-store
+#   control and an operator-level (no tenant at all) control beside it.
+#
+#   M23, widening the namespace census's exemption map by one method, survived because the premise
+#   test carries its OWN method list and never reads the map. An exemption that changes no outcome
+#   is exactly how a per-method list grows back into the file-wide one that excused `F1`, so the
+#   census now asserts that every exemption is NECESSARY -- each exempted method must have a
+#   statement that genuinely cannot name the tenant. Asserting the map's literal contents against
+#   itself would have been circular and would have caught nothing.
+# ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 MUTATIONS = [
     Mutation(
@@ -276,6 +304,99 @@ MUTATIONS = [
         $storeId = $this->admittedStore();""",
         test_file=FEAT,
         filter='test_the_operator_may_read_the_import_screen_and_may_not_import_or_resolve',
+    ),
+    # ------------------------------------------------------------------------------------------
+    # THE INDEPENDENT REVIEW'S FINDINGS (2026-12-06). Each mutation restores the exact pre-review
+    # source, so a later change that undoes the fix is caught here rather than by the next review.
+    # ------------------------------------------------------------------------------------------
+    Mutation(
+        name='M16 F1: the claim read loses its tenant, so one store is answered about another\'s claim',
+        path=LEDGER,
+        old="""        if ($storeId !== null) {
+            $query->where('store_id', $storeId);
+        }
+
+        $row = $query->first(['local_table', 'local_id', 'store_id']);""",
+        new="""        $row = $query->first(['local_table', 'local_id', 'store_id']);""",
+        test_file=UNIT,
+        filter='test_a_second_store_sharing_a_shop_identifier_is_refused_and_not_handed_the_first_stores_order',
+    ),
+    Mutation(
+        name='M17 F1: the collision branch removed, so a foreign claim is RESUMED instead of refused',
+        path=IMPORTER,
+        old="""            if ($link === null) {""",
+        new="""            if (false) {""",
+        test_file=UNIT,
+        filter='test_a_second_store_cannot_resume_another_stores_unfinished_claim',
+    ),
+    Mutation(
+        name='M18 F1: the link WRITE loses its tenant, so an order id is stamped on a foreign claim',
+        path=LEDGER,
+        old="""        if ($storeId !== null) {
+            $query->where('store_id', $storeId);
+        }
+
+        return $query->update([""",
+        new="""        return $query->update([""",
+        test_file=UNIT,
+        # RETARGETED after M18 SURVIVED against
+        # `test_an_order_whose_claim_cannot_be_linked_is_rolled_back_rather_than_left_resumable`:
+        # that case refuses at import()'s collision branch and never reaches the write, so the two
+        # predicates masked each other and neither was individually load-bearing. The
+        # discriminating case calls linkTo() directly.
+        filter='test_the_link_write_refuses_a_claim_row_that_belongs_to_another_store',
+    ),
+    Mutation(
+        name='M19 F2: the movement evidence reverts to the keys recordMovement() does not read',
+        path=IMPORTER,
+        old="""                ['store_id' => $storeId, 'order_id' => (int) $order->id, 'reason' => 'channel_import']""",
+        new="""                ['source' => 'channel_import', 'channel' => $code, 'external_order_id' => $externalId]""",
+        test_file=UNIT,
+        filter='test_an_import_records_the_stock_movement_it_made',
+    ),
+    Mutation(
+        name='M20 F6: linkTo()\'s false is discarded again, leaving a committed order resumable',
+        path=IMPORTER,
+        old="""        if (! $this->ledger->linkTo($code, $shop, $externalId, 'orders', (int) $order->id, $storeId)) {
+            throw new RuntimeException(""",
+        new="""        $this->ledger->linkTo($code, $shop, $externalId, 'orders', (int) $order->id, $storeId);
+
+        if (false) {
+            throw new RuntimeException(""",
+        test_file=UNIT,
+        filter='test_the_link_failure_branch_throws_inside_the_transaction',
+    ),
+    Mutation(
+        name='M21 F4: the import table reads claimed_at again, so the date cell is blank',
+        path=VIEW_IMPORTS,
+        old="""<td>{{ $import['first_seen_at'] ?? '' }}</td>""",
+        new="""<td>{{ $import['claimed_at'] ?? '' }}</td>""",
+        test_file=FEAT,
+        filter='test_the_import_tables_print_the_date_the_order_was_first_claimed',
+    ),
+    Mutation(
+        name='M22 the claim touch loses its tenant, writing to another store\'s claim row',
+        path=LEDGER,
+        old="""                if ($storeId !== null) {
+                    $touch->where('store_id', $storeId);
+                }
+
+                $touch->update(['last_seen_at' => now(), 'updated_at' => now()]);""",
+        new="""                $touch->update(['last_seen_at' => now(), 'updated_at' => now()]);""",
+        test_file=UNIT,
+        filter='test_a_failed_claim_does_not_touch_another_stores_claim_row',
+    ),
+    Mutation(
+        name='M23 the namespace census exemption goes back to file-wide, which excused F1',
+        path=CENSUS,
+        old="""                'rowExists' => ['channel_code', 'channel_store_id', 'external_order_id'],""",
+        new="""                'rowExists' => ['channel_code', 'channel_store_id', 'external_order_id'],
+                'importsForStore' => ['channel_code', 'channel_store_id', 'external_order_id'],""",
+        test_file=CENSUS_TEST,
+        # RETARGETED after M23 SURVIVED: the premise test carries its own method list and never
+        # reads the census's map, so widening the map changed no outcome. The census now asserts
+        # that every exemption is NECESSARY, which is what a widening breaks.
+        filter='test_every_statement_in_the_channels_namespace_names_the_tenant',
     ),
 ]
 

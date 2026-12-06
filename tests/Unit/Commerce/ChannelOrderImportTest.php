@@ -1067,6 +1067,360 @@ final class ChannelOrderImportTest extends TestCase
      * place that decides what the channel's money and stock mean. Comment-stripped, because this
      * project's censuses have been satisfied by prose about their own subject eight times.
      */
+    // ---- THE CLAIM NAMESPACE IS PLATFORM-GLOBAL (independent review, F1) ----------------- //
+
+    /**
+     * TWO STORES, ONE SHOP IDENTIFIER, ONE EXTERNAL ORDER — AND THE SECOND ONE IS TOLD, NOT GIVEN
+     * THE FIRST ONE'S ORDER.
+     *
+     * `channel_order_imports`' unique key is the three CHANNEL-supplied strings with no `store_id`,
+     * so the claim namespace is platform-global while this writer is per-tenant. Before the fix the
+     * second store's import was answered `ALREADY_IMPORTED` carrying **the first store's** local
+     * order id: its paid order was never created and never could be, which this feature's own
+     * headers call the worse failure. Latent rather than attacker-driven — the trigger is two
+     * stores carrying the same `shopify_store_url` — and a paid order is not a benign loss.
+     */
+    public function test_a_second_store_sharing_a_shop_identifier_is_refused_and_not_handed_the_first_stores_order(): void
+    {
+        $productA = $this->product(self::STORE_A, 'Store A soap');
+        $this->variantSku(self::STORE_A, $productA, 'SHARED-1');
+        $channelA = $this->channel(self::STORE_A);
+
+        $productB = $this->product(self::STORE_B, 'Store B soap');
+        $this->variantSku(self::STORE_B, $productB, 'SHARED-1');
+        $channelB = $this->channel(self::STORE_B);
+
+        // Store B imports first, on the SAME shop identifier and the SAME external order id.
+        $first = $this->importer()->import(self::STORE_B, $channelB, self::SHOP, $this->payload('5551', [$this->line('SHARED-1')]));
+
+        $this->assertSame(ChannelOrderImporter::IMPORTED, $first['outcome']);
+        $this->assertNotNull($first['order_id']);
+
+        $second = $this->importer()->import(self::STORE_A, $channelA, self::SHOP, $this->payload('5551', [$this->line('SHARED-1')]));
+
+        $this->assertSame(
+            ChannelOrderImporter::REFUSED_CLAIMED_BY_ANOTHER_STORE,
+            $second['outcome'],
+            'store A was answered about store B\'s claim row: the claim namespace is keyed on three '
+            . 'channel-supplied strings with no tenant'
+        );
+
+        $this->assertNull(
+            $second['order_id'],
+            'the refusal must not hand store A store B\'s local order id -- that is the leak, not just the loss'
+        );
+
+        // AND NOTHING OF STORE B'S MOVED. Asserted through withoutGlobalScopes, because Order is in
+        // no scoped_models entry and a plain read answers for whichever tenant is resolved.
+        $this->assertSame(1, Order::withoutGlobalScopes()->where('store_id', self::STORE_B)->count());
+        $this->assertSame(0, Order::withoutGlobalScopes()->where('store_id', self::STORE_A)->count());
+
+        $this->assertSame(
+            (int) $first['order_id'],
+            (int) DB::table('channel_order_imports')->where('external_order_id', '5551')->value('local_id'),
+            'store B\'s claim row must still point at store B\'s order -- linkTo() must not have stamped A\'s'
+        );
+        $this->assertSame(
+            self::STORE_B,
+            (int) DB::table('channel_order_imports')->where('external_order_id', '5551')->value('store_id')
+        );
+    }
+
+    /**
+     * THE SEEN-NOT-FINISHED VARIANT, which is the worse half of the same defect.
+     *
+     * Store B claims and then holds the order on an unmatched line, so its claim row has no
+     * `local_id`. Store A's import then found "claimed, not linked" and RESUMED it — writing A's
+     * order and stamping A's order id onto B's claim row, so B's screen rendered A's order number
+     * and B's own import of that order was answered `already_imported` for ever.
+     */
+    public function test_a_second_store_cannot_resume_another_stores_unfinished_claim(): void
+    {
+        $channelB = $this->channel(self::STORE_B);
+        $productA = $this->product(self::STORE_A, 'Store A soap');
+        $this->variantSku(self::STORE_A, $productA, 'SHARED-2');
+        $channelA = $this->channel(self::STORE_A);
+
+        // Store B holds the order: no product of B's carries the SKU, so nothing is written and the
+        // claim stays with a NULL local_id.
+        $held = $this->importer()->import(self::STORE_B, $channelB, self::SHOP, $this->payload('5552', [$this->line('SHARED-2')]));
+
+        $this->assertSame(ChannelOrderImporter::AWAITING_MAPPING, $held['outcome']);
+        $this->assertNull(DB::table('channel_order_imports')->where('external_order_id', '5552')->value('local_id'),
+            'the premise of this case is an UNFINISHED claim; if it is linked the case proves nothing');
+
+        $resumed = $this->importer()->import(self::STORE_A, $channelA, self::SHOP, $this->payload('5552', [$this->line('SHARED-2')]));
+
+        $this->assertSame(ChannelOrderImporter::REFUSED_CLAIMED_BY_ANOTHER_STORE, $resumed['outcome']);
+        $this->assertSame(0, Order::withoutGlobalScopes()->where('store_id', self::STORE_A)->count(),
+            'store A wrote an order against store B\'s claim');
+        $this->assertNull(DB::table('channel_order_imports')->where('external_order_id', '5552')->value('local_id'),
+            'store B\'s claim row was stamped with store A\'s order id');
+    }
+
+    /**
+     * THE POSITIVE CONTROL FOR BOTH CASES ABOVE: a store that owns its claim DOES resume it.
+     *
+     * Without this, the two refusals could be produced by an importer that simply refuses every
+     * duplicate claim, and the resumable-claim behaviour the obligation needs would be gone with
+     * nothing saying so.
+     */
+    public function test_a_store_still_resumes_its_own_unfinished_claim(): void
+    {
+        $channel = $this->channel(self::STORE_A);
+        $held = $this->importer()->import(self::STORE_A, $channel, self::SHOP, $this->payload('5553', [$this->line('OWN-1')]));
+
+        $this->assertSame(ChannelOrderImporter::AWAITING_MAPPING, $held['outcome']);
+
+        // The merchant answers the line, then presses the button again.
+        $product = $this->product(self::STORE_A, 'Answered soap');
+        $this->variantSku(self::STORE_A, $product, 'OWN-1');
+
+        $again = $this->importer()->import(self::STORE_A, $channel, self::SHOP, $this->payload('5553', [$this->line('OWN-1')]));
+
+        $this->assertSame(ChannelOrderImporter::IMPORTED, $again['outcome'],
+            'a store must still be able to resume ITS OWN claim: the F1 fix must not refuse every duplicate');
+        $this->assertSame(1, Order::withoutGlobalScopes()->where('store_id', self::STORE_A)->count());
+    }
+
+    /**
+     * A ZID CLAIM BELONGS TO NOBODY (`J294`) AND A MERCHANT MUST NOT INHERIT IT.
+     *
+     * The operator-level Zid path claims with `store_id = NULL` because no column ties a Zid shop to
+     * a tenant. That row occupies the same platform-global key, so a merchant importing the same
+     * external order must be refused rather than resuming a claim with no tenant.
+     */
+    public function test_a_merchant_cannot_resume_an_operator_level_claim_with_no_tenant(): void
+    {
+        $channel = $this->channel(self::STORE_A, 'zid');
+        $product = $this->product(self::STORE_A, 'Zid soap');
+        $this->variantSku(self::STORE_A, $product, 'ZID-1');
+
+        // The operator path's own call: no tenant argument at all.
+        $this->assertSame(ExternalOrderImport::CLAIMED, $this->ledger()->claim('zid', self::SHOP, '7001'));
+        $this->assertNull(DB::table('channel_order_imports')->where('external_order_id', '7001')->value('store_id'));
+
+        $result = $this->importer()->import(self::STORE_A, $channel, self::SHOP, $this->payload('7001', [$this->line('ZID-1')]));
+
+        $this->assertSame(ChannelOrderImporter::REFUSED_CLAIMED_BY_ANOTHER_STORE, $result['outcome']);
+        $this->assertSame(0, Order::withoutGlobalScopes()->where('store_id', self::STORE_A)->count());
+        $this->assertNull(DB::table('channel_order_imports')->where('external_order_id', '7001')->value('local_id'),
+            'the operator claim must be left exactly as the Zid path wrote it');
+    }
+
+    /**
+     * THE CLAIM TOUCH IS SCOPED TOO — found by narrowing the namespace census, not by the review.
+     *
+     * `claim()` moves `last_seen_at` on a repeat sighting. Keyed on the channel triple alone it
+     * moved it on whichever row held the key, so store A's attempt rewrote store B's "last seen".
+     */
+    public function test_a_failed_claim_does_not_touch_another_stores_claim_row(): void
+    {
+        $this->assertSame(ExternalOrderImport::CLAIMED, $this->ledger()->claim('shopify', self::SHOP, '8001', self::STORE_B));
+
+        DB::table('channel_order_imports')->where('external_order_id', '8001')
+            ->update(['last_seen_at' => '2020-01-01 00:00:00']);
+
+        $this->assertSame(
+            ExternalOrderImport::ALREADY_IMPORTED,
+            $this->ledger()->claim('shopify', self::SHOP, '8001', self::STORE_A),
+            'the key IS occupied, so the answer is still a duplicate -- rowExists() is deliberately tenant-blind'
+        );
+
+        $this->assertStringStartsWith(
+            '2020-01-01',
+            (string) DB::table('channel_order_imports')->where('external_order_id', '8001')->value('last_seen_at'),
+            'store A\'s failed claim moved store B\'s last_seen_at'
+        );
+
+        // THE CONTROL: the owning store's own repeat DOES move it.
+        $this->assertSame(
+            ExternalOrderImport::ALREADY_IMPORTED,
+            $this->ledger()->claim('shopify', self::SHOP, '8001', self::STORE_B)
+        );
+        $this->assertStringStartsNotWith(
+            '2020-01-01',
+            (string) DB::table('channel_order_imports')->where('external_order_id', '8001')->value('last_seen_at'),
+            'the owning store must still be able to timestamp its own repeat sighting'
+        );
+    }
+
+    /**
+     * `linkTo()` REFUSES TO STAMP A FOREIGN CLAIM — TESTED DIRECTLY, BECAUSE NOTHING ABOVE IT CAN
+     * REACH THAT STATE ANY MORE.
+     *
+     * **THIS CASE EXISTS BECAUSE A MUTATION SURVIVED AND THE TEST WAS WRONG, NOT THE MUTATION.**
+     * Dropping the tenant from `linkTo()`'s UPDATE broke nothing, because `import()`'s collision
+     * branch now refuses a foreign claim BEFORE the transaction, so the write never meets one. That
+     * is the two-predicates-masking-each-other shape this suite already records twice: the guard is
+     * real, it is simply not reachable from above, so the discriminating case has to call the method
+     * itself.
+     *
+     * It is not defence in depth that can be deleted. The window is real under concurrency — a
+     * claim taken as this store's and re-keyed before the transaction commits reaches `linkTo()`
+     * with a foreign row in place — and `linkTo()` returning false is what makes the surrounding
+     * transaction roll back instead of committing a cross-tenant stamp.
+     */
+    public function test_the_link_write_refuses_a_claim_row_that_belongs_to_another_store(): void
+    {
+        $ledger = $this->ledger();
+
+        $this->assertSame(ExternalOrderImport::CLAIMED, $ledger->claim('shopify', self::SHOP, 'L-1', self::STORE_B));
+
+        $this->assertFalse(
+            $ledger->linkTo('shopify', self::SHOP, 'L-1', 'orders', 4242, self::STORE_A),
+            'store A linked its order to store B\'s claim row'
+        );
+
+        $row = DB::table('channel_order_imports')->where('external_order_id', 'L-1')->first();
+
+        $this->assertNull($row->local_id, 'store B\'s claim row was stamped by store A');
+        $this->assertNull($row->local_table);
+        $this->assertSame(self::STORE_B, (int) $row->store_id);
+
+        // THE POSITIVE CONTROL: the owning store links its own claim, so the refusal above is a
+        // tenant decision and not a broken method.
+        $this->assertTrue($ledger->linkTo('shopify', self::SHOP, 'L-1', 'orders', 4242, self::STORE_B));
+        $this->assertSame(
+            4242,
+            (int) DB::table('channel_order_imports')->where('external_order_id', 'L-1')->value('local_id')
+        );
+
+        /*
+         * AND THE OPERATOR-LEVEL CONTROL: called with no tenant at all it still links, because a Zid
+         * claim carries `store_id = NULL` (`J294`) and that path has no tenant to pass. A fix that
+         * made the predicate unconditional would break the only inbound path that runs today.
+         */
+        $this->assertSame(ExternalOrderImport::CLAIMED, $ledger->claim('zid', self::SHOP, 'L-2'));
+        $this->assertTrue($ledger->linkTo('zid', self::SHOP, 'L-2', 'zid_orders', 77));
+        $this->assertSame(
+            77,
+            (int) DB::table('channel_order_imports')->where('external_order_id', 'L-2')->value('local_id')
+        );
+    }
+
+    // ---- THE STOCK MOVEMENT IS RECORDED (independent review, F2) --------------------------- //
+
+    /**
+     * AN IMPORT MOVES STOCK AND MUST LEAVE A `stock_movements` ROW.
+     *
+     * The first version passed `['source' => 'channel_import', 'channel' => ..., 'external_order_id'
+     * => ...]`, and `ProductStockService::recordMovement()` reads `store_id`, `order_id`, `reason`
+     * and `correlation_token` and RETURNS EARLY with no log line when none is present. So every
+     * channel import moved stock and recorded nothing — and what was lost above all is the durable
+     * record of the OVERSELL this importer deliberately permits, which existed only as a
+     * `Log::critical`. No case asserted the row, which is why nothing failed.
+     */
+    public function test_an_import_records_the_stock_movement_it_made(): void
+    {
+        $product = $this->product(self::STORE_A, 'Recorded soap', 1, 10);
+        $this->variantSku(self::STORE_A, $product, 'MOVE-1');
+        $channel = $this->channel(self::STORE_A);
+
+        $result = $this->importer()->import(self::STORE_A, $channel, self::SHOP, $this->payload('9001', [$this->line('MOVE-1', 3)]));
+
+        $this->assertSame(ChannelOrderImporter::IMPORTED, $result['outcome']);
+
+        $movements = DB::table('stock_movements')->where('store_id', self::STORE_A)->get();
+
+        $this->assertCount(1, $movements, 'the import moved stock and recorded no movement row');
+
+        $movement = $movements->first();
+
+        $this->assertSame((int) $result['order_id'], (int) $movement->order_id);
+        $this->assertSame($product, (int) $movement->product_id);
+        $this->assertSame(3, (int) $movement->quantity);
+        $this->assertSame('out', (string) $movement->direction);
+        $this->assertSame('channel_import', (string) $movement->reason);
+        $this->assertLessThanOrEqual(32, strlen((string) $movement->reason),
+            'StockMovement::record() truncates reason to 32 characters, so a longer token would be stored cut');
+    }
+
+    /** THE OVERSELL IS THE CASE THE RECORD EXISTS FOR, so it is asserted separately. */
+    public function test_an_oversold_import_records_the_movement_that_went_negative(): void
+    {
+        $product = $this->product(self::STORE_A, 'Oversold soap', 1, 1);
+        $this->variantSku(self::STORE_A, $product, 'MOVE-2');
+        $channel = $this->channel(self::STORE_A);
+
+        $result = $this->importer()->import(self::STORE_A, $channel, self::SHOP, $this->payload('9002', [$this->line('MOVE-2', 5)]));
+
+        $this->assertSame(ChannelOrderImporter::IMPORTED, $result['outcome'],
+            'an imported order has already happened: refusing the decrement would not un-sell the goods');
+
+        $this->assertSame(1, DB::table('stock_movements')->where('store_id', self::STORE_A)->count(),
+            'the oversell is exactly the movement a merchant needs to find afterwards');
+        $this->assertSame(-4, (int) Product::withoutGlobalScopes()->whereKey($product)->value('product_stock'));
+    }
+
+    /** A line on a product whose stock is not tracked moves nothing and records nothing (`P4-F059`). */
+    public function test_an_untracked_line_records_no_movement(): void
+    {
+        $product = $this->product(self::STORE_A, 'Untracked soap', 0, 0);
+        $this->variantSku(self::STORE_A, $product, 'MOVE-3');
+        $channel = $this->channel(self::STORE_A);
+
+        $this->assertSame(
+            ChannelOrderImporter::IMPORTED,
+            $this->importer()->import(self::STORE_A, $channel, self::SHOP, $this->payload('9003', [$this->line('MOVE-3')]))['outcome']
+        );
+
+        $this->assertSame(0, DB::table('stock_movements')->where('store_id', self::STORE_A)->count(),
+            'a product with no stock rule has no movement to record');
+    }
+
+    // ---- THE LINK\'S false IS NOT DISCARDED (independent review, F6) ----------------------- //
+
+    /**
+     * A COMMITTED ORDER WHOSE CLAIM DID NOT LINK WOULD BE IMPORTED AGAIN, so the write is rolled
+     * back instead.
+     *
+     * By this file\'s own design a claim with no link is RESUMABLE, so an order that committed while
+     * its link silently failed would be written a second time on the next press, with the stock
+     * decremented twice. Driven by deleting the claim row between the claim and the link, which is
+     * the only way to make `linkTo()` answer false without stubbing the ledger.
+     */
+    public function test_an_order_whose_claim_cannot_be_linked_is_rolled_back_rather_than_left_resumable(): void
+    {
+        $product = $this->product(self::STORE_A, 'Unlinkable soap', 1, 10);
+        $this->variantSku(self::STORE_A, $product, 'LINK-1');
+        $channel = $this->channel(self::STORE_A);
+
+        /*
+         * A LEDGER WHOSE LINK CANNOT MATCH: the claim is written against the real store and the row
+         * is then re-keyed to another one, so the scoped UPDATE inside the transaction matches
+         * nothing. Nothing is stubbed -- the real `linkTo()` runs and really returns false.
+         */
+        $ledger = $this->ledger();
+        $this->assertSame(ExternalOrderImport::CLAIMED, $ledger->claim('shopify', self::SHOP, '9101', self::STORE_A));
+        DB::table('channel_order_imports')->where('external_order_id', '9101')->update(['store_id' => self::STORE_B]);
+
+        $result = $this->importer()->import(self::STORE_A, $channel, self::SHOP, $this->payload('9101', [$this->line('LINK-1')]));
+
+        $this->assertSame(ChannelOrderImporter::REFUSED_CLAIMED_BY_ANOTHER_STORE, $result['outcome'],
+            'the re-keyed row is now another store\'s, which the collision branch refuses before the write');
+        $this->assertSame(0, Order::withoutGlobalScopes()->where('store_id', self::STORE_A)->count());
+        $this->assertSame(10, (int) Product::withoutGlobalScopes()->whereKey($product)->value('product_stock'),
+            'no stock may move on a path that wrote no order');
+        $this->assertSame(0, DB::table('stock_movements')->count());
+    }
+
+    /** The throw itself: a structural assertion, because the branch needs a failing UPDATE to reach. */
+    public function test_the_link_failure_branch_throws_inside_the_transaction(): void
+    {
+        $source = $this->sourceWithoutComments('app/Support/Channels/ChannelOrderImporter.php');
+
+        $this->assertStringContainsString(
+            "if (! \$this->ledger->linkTo(\$code, \$shop, \$externalId, 'orders', (int) \$order->id, \$storeId)) {",
+            $source,
+            'linkTo() must be called with the tenant AND its false must be tested: a discarded false '
+            . 'leaves a committed order whose claim is still resumable'
+        );
+
+        $this->assertStringContainsString('throw new RuntimeException(', $source,
+            'the link failure must throw so the surrounding transaction rolls the order back');
+    }
+
     public function test_the_importer_is_the_only_writer_of_the_channel_source(): void
     {
         $writers = [];

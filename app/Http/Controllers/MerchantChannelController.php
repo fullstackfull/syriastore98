@@ -620,8 +620,23 @@ class MerchantChannelController extends Controller
             $sentence .= ' ' . __(':count could not be read at all.', ['count' => $result['refused']]);
         }
 
+        /*
+         * THE COLLISION GETS ITS OWN SENTENCE AND IT NAMES THE SETTING TO CHECK. A claim collision
+         * means another store on this platform already holds the claim for that external order,
+         * which can only happen when two stores carry the same channel shop identifier -- so the
+         * merchant is told that rather than being told the order was unreadable.
+         */
+        if (($result['collided'] ?? 0) > 0) {
+            $sentence .= ' ' . __(
+                ':count are already claimed by another store on this platform. Check this channel\'s shop address: two stores cannot share one.',
+                ['count' => $result['collided']]
+            );
+        }
+
         return redirect()->route('merchant.channels.imports', $channelId)->with(
-            $result['awaiting'] > 0 || $result['refused'] > 0 ? 'warning' : 'success',
+            $result['awaiting'] > 0 || $result['refused'] > 0 || ($result['collided'] ?? 0) > 0
+                ? 'warning'
+                : 'success',
             $sentence
         );
     }

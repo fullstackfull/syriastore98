@@ -18,6 +18,7 @@ use App\Support\Channels\MerchantChannelAccess;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Tests\Feature\Security\SecurityTestCase;
 use Tests\Support\StripsSourceComments;
 
@@ -564,6 +565,48 @@ final class MerchantChannelImportScreenTest extends SecurityTestCase
      * It is a premise case and claims nothing about coverage: what it establishes is that the one
      * channel shape this file builds cannot send.
      */
+    /**
+     * THE "FIRST CLAIMED" COLUMN PRINTS A DATE — AND IT PRINTED NOTHING, IN BOTH TABLES.
+     *
+     * Both the import screen and the channel list read `$import['claimed_at']`. The table's column
+     * is `first_seen_at`; there is no `claimed_at` anywhere in `channel_order_imports`, and the
+     * `?? ''` swallowed the miss, so the cell was empty for every row on every run. The existing
+     * screen cases assert the table RENDERS and passed with it blank, which is why nothing failed —
+     * so this asserts the VALUE, not the markup.
+     *
+     * The review named one of the two views. Both were wrong and both are fixed.
+     */
+    public function test_the_import_tables_print_the_date_the_order_was_first_claimed(): void
+    {
+        [$merchant, $store] = $this->merchantWithStore();
+        $channel = $this->channelWithNoInboundClient($store->id);
+        $this->holdAnOrder($store->id, $channel, 'EXT-DATED');
+
+        /*
+         * A DATE NO CLOCK IN THIS TEST COULD PRODUCE BY ACCIDENT. Asserting "today" would pass
+         * against a cell printing `now()` from somewhere else entirely, and against a column this
+         * screen does not read.
+         */
+        DB::table('channel_order_imports')
+            ->where('external_order_id', 'EXT-DATED')
+            ->update(['first_seen_at' => '2019-03-04 05:06:07']);
+
+        $imports = $this->body($this->actingAs($merchant)->get(route('merchant.channels.imports', $channel)));
+        $this->assertStringContainsString('2019-03-04', $imports,
+            'the import screen\'s "first claimed" cell is blank: it reads a column that does not exist');
+
+        $list = $this->body($this->actingAs($merchant)->get(route('merchant.channels')));
+        $this->assertStringContainsString('2019-03-04', $list,
+            'the channel list\'s "first claimed" cell is blank for the same reason');
+
+        /*
+         * AND THE CONTROL: the column name that was being read is really absent, so this case is
+         * not passing because both names happen to work.
+         */
+        $this->assertFalse(Schema::hasColumn('channel_order_imports', 'claimed_at'),
+            'if claimed_at ever becomes a column, this case stops proving which one the views read');
+    }
+
     public function test_premise_no_fetch_this_file_drives_can_reach_a_transport(): void
     {
         [$merchant, $store] = $this->merchantWithStore();

@@ -280,8 +280,20 @@ final class ChannelImportExceptions
     /**
      * Are any of one external order's lines still unanswered?
      *
-     * The question the importer asks before it writes an order: a partial order is never written,
-     * so one unresolved line holds the whole document.
+     * **WHAT THIS IS NOT, BECAUSE THE FIRST VERSION OF THIS DOCBLOCK SAID IT WAS.** It claimed to be
+     * *"the question the importer asks before it writes an order"*. The importer does not call this
+     * method at all, and should not: `ChannelOrderImporter::matchLines()` counts the lines it could
+     * not match AS IT MATCHES THEM and decides from its own counter, which is both cheaper and
+     * correct — a read of this table would answer about a PREVIOUS attempt's rows and could not see
+     * a line the current payload has just failed to match.
+     *
+     * In this repository a load-bearing comment that is false is its own defect class (CLAUDE.md
+     * §3 records several), so the sentence is corrected rather than deleted: the rule it stated —
+     * no partial order is ever written, so one unresolved line holds the whole document — is TRUE
+     * and is enforced in `matchLines()`.
+     *
+     * Its real callers are merchant-facing readers that ask about an order already held: the import
+     * screen and anything that needs to know whether a held order is now answerable.
      */
     public function hasUnresolved(int $storeId, string $channelCode, string $channelStoreId, string $externalOrderId): bool
     {

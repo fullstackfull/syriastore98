@@ -92,6 +92,7 @@ config(['cache.default' => 'array']);
 const CONN = 'chan004';
 const SHOP = 'lane-e-verify.myshopify.test';
 const STORE_A = 9301;
+const STORE_B = 9302;
 
 $socket = getenv('CHAN004_MYSQL_SOCKET') ?: (getenv('SEC13_MYSQL_SOCKET') ?: '');
 $host = getenv('CHAN004_MYSQL_HOST') ?: (getenv('SEC13_MYSQL_HOST') ?: '127.0.0.1');
@@ -159,7 +160,10 @@ if ($childRole !== '') {
     $payload = ExternalOrderPayload::fromArray([
         'external_order_id' => $externalId,
         'lines' => [[
-            'ref' => 'line-1', 'sku' => $sku, 'name' => 'Raced line',
+            'ref' => 'line-1', 'sku' => getenv('CHAN004_CHILD') === 'import_b'
+                ? ((string) getenv('CHAN004_SKU_B') ?: $sku)
+                : $sku,
+            'name' => 'Raced line',
             'quantity' => 2, 'unit_price' => '125.5000',
         ]],
         'total' => '251.0000',
@@ -218,6 +222,15 @@ if ($childRole !== '') {
             ], ChannelImportExceptions::UNKNOWN_SKU);
         } elseif ($childRole === 'import') {
             $answer = $importer->import(STORE_A, $channelId, SHOP, $payload);
+            $verdict = $answer['outcome'].':'.($answer['order_id'] ?? 'null');
+        } elseif ($childRole === 'import_b') {
+            /*
+             * THE SAME EXTERNAL ORDER ON THE SAME SHOP IDENTIFIER, FROM A SECOND STORE. The claim
+             * namespace is keyed on the three CHANNEL strings with no tenant, so both stores race
+             * for one claim row -- which is `F1`. The second store must be REFUSED, never handed
+             * the first one's local order id.
+             */
+            $answer = $importer->import(STORE_B, (int) getenv('CHAN004_CHANNEL_ID_B'), SHOP, $payload);
             $verdict = $answer['outcome'].':'.($answer['order_id'] ?? 'null');
         }
     } catch (\Throwable $e) {
@@ -608,6 +621,39 @@ DB::connection(CONN)->statement(
 check('the no-index twin exists, so section [7] has a positive control',
     Schema::connection(CONN)->hasTable('chan004_nokey_twin'));
 
+/*
+ * A SECOND STORE WITH ITS OWN CHANNEL ON THE SAME SHOP IDENTIFIER -- the `F1` fixture. This is the
+ * misconfiguration the independent review named: two Store Syria stores whose
+ * `settings.shopify_store_url` holds one value, which is what makes the platform-global claim
+ * namespace a loss of a paid order rather than a theoretical shape.
+ */
+DB::connection(CONN)->table('stores')->insert([
+    'id' => STORE_B, 'name' => 'Lane E verify store B', 'email' => 'store-b@example.test',
+    'theme_id' => '1', 'slug' => 'lane-e-verify-b', 'created_by' => $ownerId,
+    'created_at' => now(), 'updated_at' => now(),
+]);
+
+$productB = (int) DB::connection(CONN)->table('products')->insertGetId([
+    'name' => 'Store B soap', 'slug' => 'store-b-soap',
+    'price' => 125.5, 'sale_price' => 0, 'status' => 1,
+    'product_stock' => 10, 'track_stock' => 1, 'variant_product' => 0,
+    'store_id' => STORE_B, 'created_by' => $ownerId,
+    'created_at' => now(), 'updated_at' => now(),
+]);
+
+DB::connection(CONN)->table('product_variants')->insert([
+    'product_id' => $productB, 'store_id' => STORE_B, 'variant' => 'default',
+    'sku' => 'RACE-SKU-B', 'price' => 125.5, 'stock' => 10,
+    'created_at' => now(), 'updated_at' => now(),
+]);
+
+$channelB = (int) (new ChannelCatalogue(DB::connection(CONN)))->registerChannel(STORE_B, [
+    'code' => 'shopify', 'name' => 'Shopify', 'is_ready' => true,
+]);
+
+check('store B has its own ready channel on the SAME shop identifier, which is the F1 fixture',
+    $channelB > 0 && $channelB !== $channelId, "A: {$channelId}, B: {$channelB}");
+
 // -------------------------------------------------------------------------------------------------
 echo "\n[6] SEQUENTIALLY, FIRST: the shape the SQLite suite already covers\n";
 // -------------------------------------------------------------------------------------------------
@@ -643,6 +689,8 @@ function race(string $role, int $children, string $externalId, int $channelId, s
             'CHAN004_EXTERNAL_ID' => $externalId,
             'CHAN004_CHANNEL_ID' => (string) $channelId,
             'CHAN004_SKU' => 'RACE-SKU-1',
+            'CHAN004_SKU_B' => 'RACE-SKU-B',
+            'CHAN004_CHANNEL_ID_B' => (string) ($conn['channel_b'] ?? 0),
             'CHAN004_MYSQL_SOCKET' => $conn['socket'],
             'CHAN004_MYSQL_HOST' => $conn['host'],
             'CHAN004_MYSQL_PORT' => $conn['port'],
@@ -729,6 +777,7 @@ function race(string $role, int $children, string $externalId, int $channelId, s
 }
 
 $conn = compact('socket', 'host', 'port', 'username', 'password');
+$conn['channel_b'] = $channelB;
 $children = 8;
 
 echo "\n[7] THE RACE ON THE CLAIM, {$children} real processes through ExternalOrderImport::claim()\n";
@@ -836,6 +885,98 @@ check('the one order records the channel as its source',
     (string) $order->order_source === Order::SOURCE_CHANNEL, 'order_source: '.$order->order_source);
 check('its total is the figure derived from the lines (2 x 125.5000 = 251), exact off a decimal column',
     (float) $order->final_price === 251.0, 'final_price: '.$order->final_price);
+
+echo "\n[10] `F1`: TWO STORES, ONE SHOP IDENTIFIER, ONE EXTERNAL ORDER\n";
+echo "    The claim namespace is keyed on three CHANNEL-supplied strings with NO store_id, so this\n";
+echo "    is the shape no single-store test can produce. Sequentially first, then raced.\n";
+
+$importerA = new ChannelOrderImporter(
+    DB::connection(CONN),
+    new ChannelCatalogue(DB::connection(CONN)),
+    new ExternalOrderImport(DB::connection(CONN)),
+    new ChannelImportExceptions(DB::connection(CONN)),
+    new ProductStockService(),
+    new OrderTotalReconciler()
+);
+
+$payloadFor = static function (string $externalId, string $sku): ?ExternalOrderPayload {
+    return ExternalOrderPayload::fromArray([
+        'external_order_id' => $externalId,
+        'lines' => [[
+            'ref' => 'line-1', 'sku' => $sku, 'name' => 'Shared-namespace line',
+            'quantity' => 2, 'unit_price' => '125.5000',
+        ]],
+        'total' => '251.0000', 'currency' => 'SYP',
+        'customer' => ['first_name' => 'Lina', 'email' => 'lina@example.test', 'city' => 'Damascus'],
+    ]);
+};
+
+$bFirst = $importerA->import(STORE_B, $channelB, SHOP, $payloadFor('F1-SEQ', 'RACE-SKU-B'));
+$aSecond = $importerA->import(STORE_A, $channelId, SHOP, $payloadFor('F1-SEQ', 'RACE-SKU-1'));
+
+check('store B imports the external order', $bFirst['outcome'] === ChannelOrderImporter::IMPORTED,
+    'outcome: '.$bFirst['outcome']);
+check('store A is REFUSED as claimed by another store, not answered `already_imported`',
+    $aSecond['outcome'] === ChannelOrderImporter::REFUSED_CLAIMED_BY_ANOTHER_STORE,
+    'outcome: '.$aSecond['outcome']);
+check('and store A is NOT handed store B\'s local order id -- that is the leak, not just the loss',
+    $aSecond['order_id'] === null, 'order_id: '.var_export($aSecond['order_id'], true));
+check('store B\'s claim row still points at store B\'s own order',
+    (int) DB::connection(CONN)->table(ExternalOrderImport::TABLE)->where('external_order_id', 'F1-SEQ')->value('local_id')
+        === (int) $bFirst['order_id']);
+check('and still records store B as its tenant, so linkTo() did not stamp a foreign row',
+    (int) DB::connection(CONN)->table(ExternalOrderImport::TABLE)->where('external_order_id', 'F1-SEQ')->value('store_id')
+        === STORE_B);
+check('store A wrote no order', (int) DB::connection(CONN)->table('orders')->where('store_id', STORE_A)
+    ->where('order_source', Order::SOURCE_CHANNEL)->where('id', '>', (int) $orderRows->first()->id)->count() === 0);
+
+echo "\n[10b] THE SAME COLLISION RACED: {$children} store-B processes against one claim\n";
+
+$stockBBefore = (int) DB::connection(CONN)->table('products')->where('id', $productB)->value('product_stock');
+$racedB = race('import_b', $children, 'F1-RACE', $channelB, $database, $conn);
+
+printf("    answers: %s\n    max concurrent: %d   entry spread: %.1f ms\n",
+    implode(' ', $racedB['answers']), $racedB['overlap'], $racedB['spread'] * 1000);
+
+$wroteB = count(array_filter($racedB['answers'], static fn ($a) => str_starts_with($a, ChannelOrderImporter::IMPORTED.':')));
+$stockBAfter = (int) DB::connection(CONN)->table('products')->where('id', $productB)->value('product_stock');
+
+check('at least two store-B children were inside import() at the same instant',
+    $racedB['overlap'] >= 2, 'max concurrent: '.$racedB['overlap']);
+check('exactly ONE store-B child wrote the order', $wroteB === 1, "imported: {$wroteB}");
+check('store B\'s stock moved exactly once under the race', $stockBAfter === $stockBBefore - 2,
+    "before {$stockBBefore}, after {$stockBAfter}");
+check('no child reported a foreign order id',
+    ! in_array(ChannelOrderImporter::ALREADY_IMPORTED.':null', $racedB['answers'], true),
+    'answers: '.implode(' ', $racedB['answers']));
+
+/*
+ * AND THE LAST WORD ON THE INDEX QUESTION, measured rather than argued: `channel_order_imports`'
+ * unique key really does omit the tenant, which is why the fix had to be the predicate and not the
+ * index. Asserted so that widening the index later fails HERE, where the Zid consequence is
+ * recorded, rather than silently.
+ */
+$claimUniques = [];
+
+foreach (DB::connection(CONN)->select('SHOW INDEX FROM '.ExternalOrderImport::TABLE) as $index) {
+    if ((int) $index->Non_unique === 0 && $index->Key_name !== 'PRIMARY') {
+        $claimUniques[$index->Key_name][(int) $index->Seq_in_index] = $index->Column_name;
+    }
+}
+
+$claimKey = [];
+
+foreach ($claimUniques as $cols) {
+    ksort($cols);
+    $claimKey = array_values($cols);
+}
+
+check('the claim key is the three CHANNEL columns and omits `store_id` -- the premise of section [10]',
+    $claimKey === ['channel_code', 'channel_store_id', 'external_order_id'],
+    'observed: '.json_encode($claimKey)
+    . ' -- if store_id has been added here, re-read ExternalOrderImport\'s header: Zid claims carry'
+    . ' NULL there and section [2] shows MySQL accepts many NULLs in a unique index, so Zid would'
+    . ' stop deduplicating');
 
 // -------------------------------------------------------------------------------------------------
 echo "\n".str_repeat('=', 99)."\n";

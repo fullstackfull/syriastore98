@@ -352,7 +352,7 @@
                                         <th scope="row">{{ $import['channel_code'] }}</th>
                                         <td>{{ $import['channel_store_id'] }}</td>
                                         <td>{{ $import['external_order_id'] }}</td>
-                                        <td>{{ $import['claimed_at'] ?? '' }}</td>
+                                        <td>{{ $import['first_seen_at'] ?? '' }}</td>
                                         <td>{{ $import['last_seen_at'] ?? '' }}</td>
                                     </tr>
                                 @endforeach

@@ -192,6 +192,7 @@ final class ChannelOrderFetcher
         $already = 0;
         $awaiting = 0;
         $refused = 0;
+        $collided = 0;
         $ids = [];
 
         foreach (array_slice($orders, 0, self::MAX_PER_FETCH) as $rawOrder) {
@@ -218,6 +219,15 @@ final class ChannelOrderFetcher
                 $already++;
             } elseif ($result['outcome'] === ChannelOrderImporter::AWAITING_MAPPING) {
                 $awaiting++;
+            } elseif ($result['outcome'] === ChannelOrderImporter::REFUSED_CLAIMED_BY_ANOTHER_STORE) {
+                /*
+                 * COUNTED APART FROM `refused`, BECAUSE THE SENTENCE IS DIFFERENT AND ACTIONABLE.
+                 * `refused` renders as *"could not be read at all"*, which is wrong here and would
+                 * send the merchant to look at the order: nothing was unreadable. Another store on
+                 * this platform holds the claim for this external order, which can only be a shared
+                 * shop identifier -- so the sentence names the setting to check.
+                 */
+                $collided++;
             } else {
                 $refused++;
             }
@@ -229,6 +239,7 @@ final class ChannelOrderFetcher
             'already' => $already,
             'awaiting' => $awaiting,
             'refused' => $refused,
+            'collided' => $collided,
             'orders' => $ids,
         ];
     }
@@ -300,6 +311,7 @@ final class ChannelOrderFetcher
             'already' => 0,
             'awaiting' => 0,
             'refused' => 0,
+            'collided' => 0,
             'orders' => [],
         ];
     }

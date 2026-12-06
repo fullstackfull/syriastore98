@@ -257,7 +257,7 @@
                                                                    :label="__('Order :id', ['id' => $import['local_id']])" />
                                             @endif
                                         </td>
-                                        <td>{{ $import['claimed_at'] ?? '' }}</td>
+                                        <td>{{ $import['first_seen_at'] ?? '' }}</td>
                                     </tr>
                                 @endforeach
                             </tbody>

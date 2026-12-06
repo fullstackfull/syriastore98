@@ -11,6 +11,7 @@ use App\Services\OrderTotalReconciler;
 use App\Services\ProductStockService;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\Log;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -151,6 +152,30 @@ final class ChannelOrderImporter
     public const REFUSED_WRITE_FAILED = 'refused_write_failed';
 
     /**
+     * ANOTHER STORE ON THIS PLATFORM HOLDS THE CLAIM FOR THIS EXTERNAL ORDER, so it cannot be
+     * imported here — and the merchant is TOLD, which is the whole point of the outcome existing.
+     *
+     * `channel_order_imports`' unique key spans only `(channel_code, channel_store_id,
+     * external_order_id)`, all three channel-supplied strings, so the claim namespace is
+     * PLATFORM-GLOBAL while this writer is per-tenant. Two stores whose
+     * `settings.shopify_store_url` holds the same value therefore share a namespace, and before
+     * this outcome existed the second one silently received the first one's local order id as
+     * `ALREADY_IMPORTED`: its paid order was never created and never could be.
+     *
+     * **WHY THIS RATHER THAN WIDENING THE UNIQUE INDEX, which was the other offered fix.** Adding
+     * `store_id` to that index would break the OPERATOR path. Zid claims carry `store_id = NULL`
+     * (`J294` — nothing ties a Zid shop to a tenant), and MySQL permits any number of NULLs in a
+     * unique index, which `verify-chan004-import-idempotence-on-mysql.php` §[2] measures directly:
+     * the same key was accepted 5 times out of 5 with one column NULL. So a widened index would
+     * stop deduplicating Zid deliveries altogether — it would convert a latent misconfiguration
+     * failure into a live duplicate-order one on the path that runs today.
+     *
+     * The condition is a MISCONFIGURATION and the refusal is the correct guidance: one shop
+     * identifier cannot legitimately belong to two tenants, so the merchant is told to check it.
+     */
+    public const REFUSED_CLAIMED_BY_ANOTHER_STORE = 'refused_claimed_by_another_store';
+
+    /**
      * The mapping table each channel keeps between its own product ids and this store's, measured
      * from the migrations rather than assumed.
      *
@@ -239,7 +264,7 @@ final class ChannelOrderImporter
              * is what stops a second importer starting). So the LINK decides: a claim with no
              * `local_id` is an import that was seen and not finished, and it is resumed.
              */
-            $link = $this->ledger->linkFor($code, $shop, $externalId);
+            $link = $this->ledger->linkFor($code, $shop, $externalId, $storeId);
 
             if ($link !== null && $link['local_id'] !== null) {
                 return [
@@ -247,6 +272,29 @@ final class ChannelOrderImporter
                     'order_id' => (int) $link['local_id'],
                     'unmatched' => 0,
                 ];
+            }
+
+            if ($link === null) {
+                /*
+                 * THE KEY IS TAKEN AND THE ROW IS NOT THIS STORE'S. The scoped read above answers
+                 * null for two different facts, so they are told apart here rather than both
+                 * falling through into a resume: a claim of ANOTHER store's (the shared-namespace
+                 * collision {@see REFUSED_CLAIMED_BY_ANOTHER_STORE} describes, including a Zid
+                 * claim whose tenant is NULL), or no row at all.
+                 *
+                 * The tenant-blind read is the DIAGNOSIS, never the decision — nothing downstream
+                 * is derived from the foreign row, and its order id is not returned to this caller.
+                 *
+                 * Both branches fail closed, and the second deliberately does not resume: `claim()`
+                 * has just told us the key is occupied, so a row that the very next read cannot
+                 * find has been deleted underneath us and nothing is known about whether this order
+                 * was imported. Importing hopefully there is the duplicate the obligation forbids.
+                 */
+                return $this->answer(
+                    $this->ledger->linkFor($code, $shop, $externalId) !== null
+                        ? self::REFUSED_CLAIMED_BY_ANOTHER_STORE
+                        : self::REFUSED_LEDGER_UNAVAILABLE
+                );
             }
         } elseif ($claim !== ExternalOrderImport::CLAIMED) {
             // `refused_write_failed` or `refused_no_external_id`: NOTHING is known about whether
@@ -367,7 +415,7 @@ final class ChannelOrderImporter
                  * would both have seen "claimed, not linked" above and both write an order. Re-read
                  * the claim with the row LOCKED and abort if it was linked meanwhile.
                  */
-                $link = $this->ledger->lockedLinkFor($code, $shop, $externalId);
+                $link = $this->ledger->lockedLinkFor($code, $shop, $externalId, $storeId);
 
                 if ($link !== null && $link['local_id'] !== null) {
                     return [(int) $link['local_id'], false];
@@ -523,7 +571,14 @@ final class ChannelOrderImporter
                 'name' => $line['name'],
                 'price' => $line['unit_price'],
                 'quantity' => $line['quantity'],
-                'final_price' => (string) ((float) $line['unit_price'] * $line['quantity']),
+                /*
+                 * FORMATTED, NOT A RAW FLOAT PRODUCT. `(string) ((float) 299.99 * 1)` renders
+                 * `299.99999999999994` on the merchant's order screen. The STORED money columns are
+                 * unaffected -- `orders.final_price` comes from `OrderTotalReconciler` and this
+                 * array is the order screen's line snapshot -- so this is presentation only, and a
+                 * merchant reading that number does not care that it is presentational.
+                 */
+                'final_price' => number_format((float) $line['unit_price'] * $line['quantity'], 4, '.', ''),
                 'orignal_price' => $line['catalogue_price'],
                 'variant_id' => 0,
                 'variant_name' => null,
@@ -591,6 +646,15 @@ final class ChannelOrderImporter
             'currency_symbol' => '',
         ]);
 
+        /*
+         * `store_id` BELOW IS INERT, AND IT IS KEPT WITH THIS NOTE RATHER THAN REMOVED. The
+         * `order_billing_details` table has no `store_id` column and the key is not in the model's
+         * `$fillable`, so `create()` discards it silently. Behaviour is correct either way -- the
+         * row is reachable only through its order, whose tenant IS recorded -- but the line READS
+         * like a tenant anchor that does not exist, and a census asking "does the order triple carry
+         * `store_id`" would be half wrong about this file. `AnalyticsEloquentTenancyCensusTest`
+         * already files this model's writes as `no_store_column` for the same reason.
+         */
         OrderBillingDetail::create([
             'order_id' => $order->id,
             'first_name' => $customer['first_name'],
@@ -643,18 +707,50 @@ final class ChannelOrderImporter
              * figure on the product screen is how the merchant finds out the channel sold something
              * they did not have. Suppressing that is the error.
              */
+            /*
+             * THE EVIDENCE KEYS ARE THE ONES `ProductStockService::recordMovement()` ACTUALLY
+             * READS, AND THE FIRST VERSION'S WERE NOT. It passed `source`, `channel` and
+             * `external_order_id`; that method reads `store_id`, `order_id`, `reason` and
+             * `correlation_token`, and RETURNS EARLY with no log line when none is present. So
+             * every channel import moved stock and wrote no `stock_movements` row, and the three
+             * keys were read by nobody. Nothing double-restored over it -- `movedOutFor()` answers
+             * UNKNOWN, which falls through and restores -- what was lost was the DURABLE RECORD of
+             * the decrement, and above all of the oversell the comment below argues must be
+             * visible, which existed only as a `Log::critical`.
+             *
+             * `reason` is truncated to 32 characters by `StockMovement::record()`, so it is a short
+             * machine token; the channel and the external order are already on the order's note and
+             * on the claim row, which is where a reader looks for them.
+             */
             $this->stock->decrementProductStock(
-                Product::withoutGlobalScopes()->whereKey($line['product_id'])->first(),
+                $this->productFor($storeId, (int) $line['product_id']),
                 $line['quantity'],
                 true,
                 false,
-                ['source' => 'channel_import', 'channel' => $code, 'external_order_id' => $externalId]
+                ['store_id' => $storeId, 'order_id' => (int) $order->id, 'reason' => 'channel_import']
             );
         }
 
-        // THE LINK. A claim with no link is "seen and not finished"; this is what makes it finished,
-        // and it is what a later import of the same external order reads to answer ALREADY_IMPORTED.
-        $this->ledger->linkTo($code, $shop, $externalId, 'orders', (int) $order->id);
+        /*
+         * THE LINK. A claim with no link is "seen and not finished"; this is what makes it finished,
+         * and it is what a later import of the same external order reads to answer ALREADY_IMPORTED.
+         *
+         * **ITS `false` IS THROWN ON RATHER THAN DISCARDED, AND DISCARDING IT WAS A MONEY DEFECT.**
+         * By this file's own design a committed order whose claim did NOT link is a RESUMABLE claim,
+         * so the next press of the button would write a second order and decrement the stock again.
+         * Throwing here rolls the whole transaction back -- no order, no decrement, the claim left
+         * exactly as it was -- and the caller answers `REFUSED_WRITE_FAILED`, which is a state a
+         * retry can act on. `claim()` and `ChannelImportExceptions::record()` both take care to
+         * distinguish written from not-written; this is the third place that has to.
+         *
+         * Scoped by `$storeId`, so the UPDATE cannot stamp this order's id onto another store's
+         * claim row -- which is the write half of the shared-namespace collision.
+         */
+        if (! $this->ledger->linkTo($code, $shop, $externalId, 'orders', (int) $order->id, $storeId)) {
+            throw new RuntimeException(
+                'the channel order was written but its claim could not be linked, so the write is rolled back'
+            );
+        }
 
         return (int) $order->id;
     }

@@ -88,16 +88,23 @@ PY;
             );
         }
 
+        /*
+         * 15 -> 23 [2026-12-06]: the independent review's findings each got a mutation, so a later
+         * change that undoes a fix is caught here rather than by the next review. The eight are
+         * `F1` in three limbs (the claim READ, the collision branch, the link WRITE), the claim
+         * touch's tenant, `F2`'s movement evidence, `F6`'s discarded `false`, `F4`'s date column,
+         * and the namespace census's exemption going back to file-wide.
+         */
         $this->assertGreaterThanOrEqual(
-            15,
+            23,
             (int) $size[1],
             'the roster has shrunk to ' . $size[1] . ' mutations. It covered fifteen when it was '
             . 'written: the resume check, the no-partial-order guard, both tenancy predicates in '
             . 'the match chain, the declared mapping names, the unverified payment status, the '
             . "reconciled total, the track_stock gate, obligation 5's inbound refusal, the source "
             . 'stamp, the provider-answer distinction, the inbound capability check and F206 on '
-            . "all three doors. Entries disappearing is how a slice quietly stops being "
-            . "mutation-proved.\n" . $output
+            . 'all three doors, and eight more for the 2026-12-06 review findings. Entries '
+            . "disappearing is how a slice quietly stops being mutation-proved.\n" . $output
         );
 
         $this->assertSame(
