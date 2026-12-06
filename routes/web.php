@@ -3279,10 +3279,13 @@ Route::get(
    * proper recorded shipments with an independent shipment data model. [...] Complete the intended
    * merchant-facing workflow"*.
    *
-   * TWO WRITES AND NO GET, like `ORD-008`'s stage door above: the parcels are listed and recorded on
-   * the order detail screen, which is where a human finds them, so there is no screen of its own for
-   * `DeliveredScreenReachabilityTest` to ask about — and a second place to go for one fact about the
-   * order in front of you is what that test records the cost of.
+   * TWO WRITES AND, SINCE 2026-12-06, ONE GET — and the reason the GET was absent is kept because it
+   * is still true of the screen it was about. *One order's* parcels are listed and recorded on the
+   * order detail screen, which is where a human finds them, so there is no PER-ORDER screen of its
+   * own for `DeliveredScreenReachabilityTest` to ask about — a second place to go for one fact about
+   * the order in front of you is what that test records the cost of. The GET added below answers a
+   * different question (*which of my parcels are waiting to go out*), which belongs to no order; see
+   * its own note.
    *
    * **THE ORDER ID IS A ROUTE SEGMENT ON BOTH**, because `Request::__get` reads `all()` before the
    * route parameters, so a posted `id` would win over the URL — measured on `order-status-change`,
@@ -3298,6 +3301,35 @@ Route::get(
    * door and the stage door, because a new permission name would be one `Utility::addNewData()` does
    * not seed and therefore one nobody holds.
    */
+  /*
+   * AND THE GET THAT THE NOTE ABOVE SAID THERE WAS NONE OF — THE DISPATCH QUEUE, added 2026-12-06.
+   *
+   * THE NOTE IS CORRECTED RATHER THAN DELETED, because its reasoning was right about the screen it
+   * was reasoning about and wrong only as a general claim. *"The parcels are listed and recorded on
+   * the order detail screen, which is where a human finds them"* holds for ONE ORDER's parcels, and
+   * a second place to go for a fact about the order in front of you is what
+   * `DeliveredScreenReachabilityTest` records the cost of. It does not hold for the OTHER question a
+   * merchant asks every morning — *which parcels of mine are waiting to go out* — which is not about
+   * an order in front of them and has no home on an order screen. The shipment table's own migration
+   * had already named that reader: `index(['store_id', 'state'])` is declared there as *"THE DISPATCH
+   * BOARD'S QUERY [...] which the merchant list screen pages"*, and until this route nothing paged it.
+   *
+   * A READ, AND IT ADDS NO WRITER. The per-row controls post to `order.shipment.state` below — the
+   * same route, the same `OrderPolicy::updateStatus` check inside the handler, the same state
+   * machine. The order board took the same posture (`order_kanban_view`: *"it creates NO update
+   * path"*).
+   *
+   * **IT CARRIES A SIDEBAR ENTRY IN THE SAME CHANGE** (`CompanyMenuListener`, `Manage Order`, order
+   * 4), because this one IS a screen of its own and `DeliveredScreenReachabilityTest` asks about
+   * exactly that. `Inv008DispatchQueueTest` asserts the entry and the route name together.
+   *
+   * NO `{id}` SEGMENT and no store parameter: the store comes from
+   * `OperatorStoreSelection::reportStoreId()` and the only thing read from the request is the
+   * `ss_shipment_state` filter, which the service narrows to its own vocabulary.
+   */
+  Route::get('order-shipments', [OrderShipmentController::class, 'index'])
+      ->name('order.shipment.queue')->middleware('themelanguage');
+
   Route::post('order-shipment/{id}', [OrderShipmentController::class, 'store'])
       ->name('order.shipment.store')->middleware('themelanguage');
   Route::post('order-shipment/{id}/state/{shipment}', [OrderShipmentController::class, 'transition'])

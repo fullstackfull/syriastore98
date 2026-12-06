@@ -6744,5 +6744,18 @@
     "Something went wrong, please try again.": "Something went wrong, please try again.",
     "This payment return does not name a store.": "This payment return does not name a store.",
     "This payment return does not belong to this checkout.": "This payment return does not belong to this checkout.",
-    "This store has not finished setting up card payments.": "This store has not finished setting up card payments."
+    "This store has not finished setting up card payments.": "This store has not finished setting up card payments.",
+    "Any state": "Any state",
+    "Every parcel you have recorded, newest first. A draft is packed and still with you; a dispatched parcel is with the carrier.": "Every parcel you have recorded, newest first. A draft is packed and still with you; a dispatched parcel is with the carrier.",
+    "Filter parcels": "Filter parcels",
+    "Go to your orders": "Go to your orders",
+    "Lines": "Lines",
+    "No parcel of yours is in that state. Clear the filter to see them all.": "No parcel of yours is in that state. Clear the filter to see them all.",
+    "Parcel state": "Parcel state",
+    "Parcels to dispatch": "Parcels to dispatch",
+    "Showing :shown of :total parcels": "Showing :shown of :total parcels",
+    "The order for this parcel could not be read.": "The order for this parcel could not be read.",
+    "You have not recorded a parcel yet. Open an order and record a shipment on it, and it will appear here.": "You have not recorded a parcel yet. Open an order and record a shipment on it, and it will appear here.",
+    "Your parcels could not be read just now. Please try again in a moment.": "Your parcels could not be read just now. Please try again in a moment.",
+    "Your recorded parcels, newest first": "Your recorded parcels, newest first"
 }

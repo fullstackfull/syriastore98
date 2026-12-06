@@ -366,6 +366,207 @@ class OrderShipments
         return $row;
     }
 
+    /**
+     * THE STORE'S PARCELS ACROSS EVERY ORDER, PAGED — WHAT THE `(store_id, state)` INDEX WAS FOR.
+     *
+     * `2026_12_05_000100_create_order_shipments_table.php` declares that index with the comment
+     * *"THE DISPATCH BOARD'S QUERY — what is in draft or in transit in this store — which the
+     * merchant list screen pages."* **Until this method there was no such reader**: measured on the
+     * tree before this slice, `where('state', ...)` occurred exactly once in this file, inside
+     * {@see transition()}'s conditional UPDATE, so the index paged nothing and the journey it names
+     * did not exist. A merchant could record a parcel on an order and then had no way to find the
+     * parcels waiting to be handed over except by opening every order in turn.
+     *
+     * -------------------------------------------------------------------------------------------
+     * A READ AND NOTHING ELSE, AND IT DERIVES NO ORDER-LEVEL FIGURE
+     * -------------------------------------------------------------------------------------------
+     *
+     * **It does not call {@see remainingFor()} and must not.** That answer needs the order's
+     * products JSON parsed and the returned and exchanged units subtracted — four reads per order —
+     * so a queue page holding 25 parcels would make a hundred of them. More importantly the queue
+     * is a list of PARCELS, not of orders: its unit of work is "this box", whose own state is a
+     * stored column and needs no derivation. The order-level `fulfilment` stays where it is
+     * computed once, on the order screen. `ARCH-002` forbids a second engine and this is the cheap
+     * half of not being one.
+     *
+     * **THE STORE PREDICATE IS THE WHOLE TENANCY CONTROL.** Neither table has a model, so neither
+     * is in `config/tenancy.php`'s `scoped_models` and no global scope could filter them even if
+     * they were (`null_tenant => 'open'`). Every statement below writes `where('store_id', $store)`
+     * itself, the `orders` lookup included — `Order` carries no scope either, and the id list it is
+     * given comes from rows of THIS store, so that predicate is what stops a shipment row whose
+     * `order_id` has drifted from presenting another tenant's order.
+     *
+     * **AN ORDER THAT DOES NOT COME BACK IS REPORTED AS SUCH, NOT SUBSTITUTED.** `order_reference`
+     * is `null` for a shipment whose order is missing or carries another store, and the screen says
+     * so in a sentence. The shopper leg's fourth mutation — substituting the store id when the
+     * order row carries none — survived its first test file, which is why this is stated here
+     * rather than left to the reader.
+     *
+     * @param  mixed  $storeId  the store, derived from the authenticated principal
+     * @param  list<string>  $states  narrow to these shipment states; anything outside
+     *                                {@see ShipmentState::RECORDED} is DROPPED rather than refused,
+     *                                and an empty ask means every recorded state
+     * @param  int  $perPage  clamped to 1..100
+     * @param  int  $page  clamped to 1 and up
+     * @return array{
+     *     available: bool, readable: bool, states: list<string>, rows: list<object>,
+     *     total: int, counts: array<string, int>, page: int, per_page: int, pages: int
+     * }
+     */
+    public function queueFor($storeId, array $states = [], int $perPage = 25, int $page = 1): array
+    {
+        $perPage = max(1, min(100, $perPage));
+        $page = max(1, $page);
+
+        /*
+         * THE ASKED STATES ARE NARROWED TO THE VOCABULARY AND NOT VALIDATED AWAY. A query string a
+         * merchant edited, a stale bookmark or a link pasted between colleagues must show the
+         * unfiltered queue rather than a refusal, and `ShipmentState::isState()` is the one place
+         * that vocabulary lives.
+         */
+        $wanted = [];
+
+        foreach ($states as $candidate) {
+            if (ShipmentState::isState($candidate) && ! in_array($candidate, $wanted, true)) {
+                $wanted[] = $candidate;
+            }
+        }
+
+        $empty = [
+            'available' => self::available(),
+            'readable' => false,
+            'states' => $wanted,
+            'rows' => [],
+            'total' => 0,
+            'counts' => array_fill_keys(ShipmentState::RECORDED, 0),
+            'page' => $page,
+            'per_page' => $perPage,
+            'pages' => 0,
+        ];
+
+        $store = filter_var($storeId, FILTER_VALIDATE_INT);
+
+        if ($store === false || $store <= 0 || ! $empty['available']) {
+            return $empty;
+        }
+
+        try {
+            /*
+             * HOW MANY PARCELS OF THIS STORE SIT IN EACH STATE: one indexed `count()` per state,
+             * and **no `selectRaw` with a `GROUP BY`**, which is what this started as.
+             *
+             * Four counts rather than one grouped projection, for two reasons that both point the
+             * same way. `(store_id, state)` is exactly the index these four reads use, so each is a
+             * key lookup and the engine never reads a row; and a raw projection would put this
+             * method into `BuilderRawQueryVisibilityTest`'s ratcheted census for a figure that
+             * needs no SQL expression at all. The vocabulary is fixed at four
+             * ({@see ShipmentState::RECORDED}, asserted as an exact list), so this cannot become a
+             * loop over an unbounded set.
+             */
+            $counts = $empty['counts'];
+
+            foreach (ShipmentState::RECORDED as $state) {
+                $counts[$state] = (int) DB::table(self::TABLE)
+                    ->where('store_id', $store)
+                    ->where('state', $state)
+                    ->count();
+            }
+
+            $query = DB::table(self::TABLE)->where('store_id', $store);
+
+            if ($wanted !== []) {
+                $query->whereIn('state', $wanted);
+            }
+
+            $total = (clone $query)->count();
+
+            /* NEWEST FIRST, BY `id` AND NOT BY `created_at`: that column is nullable on both
+               tables, and two parcels recorded in the same second are ordered arbitrarily by it. */
+            $rows = $query->orderByDesc('id')->forPage($page, $perPage)->get()->all();
+        } catch (\Throwable $theReadFailed) {
+            Log::warning('The store shipment queue could not be read', [
+                'store_id' => $store,
+                'error' => $theReadFailed->getMessage(),
+            ]);
+
+            return $empty;
+        }
+
+        if ($rows === []) {
+            return array_merge($empty, [
+                'readable' => true,
+                'counts' => $counts,
+                'total' => $total,
+                'pages' => (int) ceil($total / $perPage),
+            ]);
+        }
+
+        $shipmentIds = array_map(static fn ($row) => (int) $row->id, $rows);
+        $orderIds = array_values(array_unique(array_map(static fn ($row) => (int) $row->order_id, $rows)));
+
+        try {
+            /*
+             * THE PAGE'S UNITS IN ONE READ over the page's shipment ids rather than one per row —
+             * the N+1 rule `forOrder()` already states — and **summed in PHP rather than by a
+             * `SUM()` projection**, for the reason the state counts above give. The set is bounded
+             * by `$perPage`, which is clamped to 100, so this is at most a hundred parcels' lines.
+             */
+            $units = [];
+
+            foreach (
+                DB::table(self::LINES)
+                    ->where('store_id', $store)
+                    ->whereIn('shipment_id', $shipmentIds)
+                    ->get(['shipment_id', 'quantity']) as $line
+            ) {
+                $shipment = (int) $line->shipment_id;
+
+                $units[$shipment] ??= ['units' => 0, 'lines' => 0];
+                $units[$shipment]['units'] += (int) $line->quantity;
+                $units[$shipment]['lines']++;
+            }
+
+            $orders = DB::table('orders')
+                ->where('store_id', $store)
+                ->whereIn('id', $orderIds)
+                ->get(['id', 'product_order_id', 'delivered_status'])
+                ->keyBy('id');
+        } catch (\Throwable $theReadFailed) {
+            Log::warning('A shipment queue page could not be completed', [
+                'store_id' => $store,
+                'error' => $theReadFailed->getMessage(),
+            ]);
+
+            return $empty;
+        }
+
+        foreach ($rows as $row) {
+            $tally = $units[(int) $row->id] ?? ['units' => 0, 'lines' => 0];
+            $order = $orders->get((int) $row->order_id);
+
+            $row->units = (int) $tally['units'];
+            $row->line_count = (int) $tally['lines'];
+
+            /* `null` AND NOT THE ID: see the docblock. A reference the screen cannot vouch for is
+               an absence, and the screen prints a sentence for it. */
+            $row->order_reference = $order === null ? null : (string) $order->product_order_id;
+            $row->order_status = $order === null ? null : $order->delivered_status;
+            $row->targets = ShipmentState::targetsFrom($row->state ?? null);
+        }
+
+        return [
+            'available' => true,
+            'readable' => true,
+            'states' => $wanted,
+            'rows' => $rows,
+            'total' => $total,
+            'counts' => $counts,
+            'page' => $page,
+            'per_page' => $perPage,
+            'pages' => (int) ceil($total / $perPage),
+        ];
+    }
+
     /* ────────────────────────────────────────────────────────────────────────────── WRITES */
 
     /**

@@ -549,6 +549,38 @@ if (
             'permission' => 'Manage Order'
         ]);
 
+        /*
+         * `INV-008` — THE DISPATCH QUEUE, NAMED IN THE MENU IN THE SAME CHANGE AS ITS ROUTE.
+         *
+         * `DeliveredScreenReachabilityTest` refuses a delivered screen with no entry point from
+         * outside itself, and the project's own standard is that *"Backend code, an unreachable
+         * screen, or a passing isolated test is not complete product delivery"*. The parcel queue
+         * is the one surface `INV-008` lacked: both write doors sit on the order detail screen, so
+         * recording a parcel was reachable and FINDING the parcels waiting to go out was not.
+         *
+         * `order => 4`, THE NEXT FREE SLOT, and the refund request at 3 is deliberately not moved:
+         * `menuTree()` sorts on this value, and renumbering a sibling to make room is a change to a
+         * screen this slice is not about. The same reasoning `Warehouses` records for taking 10
+         * rather than 6.
+         *
+         * `Manage Order` is the permission the handler re-checks through `permits()`, so the menu
+         * cannot offer a screen the controller will refuse — and it is the name the order list
+         * already carries, not a new one. A permission absent from `Utility::addNewData()` is held
+         * by nobody.
+         */
+        $menu->add([
+            'title' => __('Parcels to dispatch'),
+            'icon' => 'truck',
+            'name' => 'order-shipment-queue',
+            'parent' => 'orders',
+            'order' => 4,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'order.shipment.queue',
+            'module' => $module,
+            'permission' => 'Manage Order'
+        ]);
+
         $menu->add([
             'title' => __('Order Refund Request'),
             'icon' => 'user',
