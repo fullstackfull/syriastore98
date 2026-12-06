@@ -337,7 +337,29 @@ final class ChannelOrderImporter
         }
 
         try {
-            $orderId = $this->db->transaction(function () use (
+            /*
+             * TWO VALUES COME BACK, NOT ONE, AND THE SECOND WAS ADDED AFTER A REAL MySQL MEASURED
+             * THE DIFFERENCE. The transaction answers the order id AND whether THIS call is the one
+             * that wrote it, because the locked re-check below can answer with an order this call
+             * did not create -- and reporting that as `imported` is a count the merchant reads.
+             *
+             * Measured 2026-12-06 by
+             * `tests/Support/Security/bin/verify-chan004-import-idempotence-on-mysql.php`, eight
+             * concurrent real processes importing one external order on MariaDB 10.11.14: ONE
+             * `orders` row, stock decremented ONCE, every child answering with the same order id --
+             * the safety property held exactly as designed -- and all EIGHT reporting `imported`.
+             * `MerchantChannelController::fetchSentenceFor()` builds the merchant's sentence from
+             * that count, so two concurrent fetches told them two orders had been imported when one
+             * had.
+             *
+             * **THIS BRANCH IS REACHABLE ONLY CONCURRENTLY, WHICH IS WHY THE SUITE COULD NOT SEE
+             * IT.** A sequential caller whose claim is a duplicate short-circuits on `linkFor()`
+             * above, and one whose claim is fresh finds no link here; only a resume that loses the
+             * row lock to another process arrives with `local_id` set. `FOR UPDATE` is a no-op on
+             * SQLite, so no `:memory:` test can produce the state at all. The harness is this
+             * branch's only regression guard and says so in its own header.
+             */
+            [$orderId, $wrote] = $this->db->transaction(function () use (
                 $storeId, $channelId, $code, $shop, $externalId, $payload, $matched, $reconciliation
             ) {
                 /*
@@ -348,10 +370,13 @@ final class ChannelOrderImporter
                 $link = $this->ledger->lockedLinkFor($code, $shop, $externalId);
 
                 if ($link !== null && $link['local_id'] !== null) {
-                    return (int) $link['local_id'];
+                    return [(int) $link['local_id'], false];
                 }
 
-                return $this->writeOrder($storeId, $channelId, $code, $shop, $externalId, $payload, $matched, $reconciliation);
+                return [
+                    $this->writeOrder($storeId, $channelId, $code, $shop, $externalId, $payload, $matched, $reconciliation),
+                    true,
+                ];
             });
         } catch (Throwable $e) {
             /*
@@ -372,7 +397,14 @@ final class ChannelOrderImporter
             return $this->answer(self::REFUSED_WRITE_FAILED);
         }
 
-        return ['outcome' => self::IMPORTED, 'order_id' => $orderId, 'unmatched' => 0];
+        return [
+            // `ALREADY_IMPORTED` means "a row exists and this call did not write it", which is the
+            // same thing the top-of-method link check means. One vocabulary, two places it can be
+            // decided, and the loser of the row lock belongs in the second.
+            'outcome' => $wrote ? self::IMPORTED : self::ALREADY_IMPORTED,
+            'order_id' => $orderId,
+            'unmatched' => 0,
+        ];
     }
 
     /**

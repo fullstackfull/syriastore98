@@ -1775,6 +1775,23 @@ run_one verify-return-window-boundary-on-mysql \
   "RETWIN_MYSQL_DATABASE=retwin_verify" "RETWIN_MYSQL_USERNAME=${USER_NAME}" \
   "RETWIN_MYSQL_PASSWORD=${PASS}"
 
+# CHAN-004. Two claims the SQLite suite is structurally unable to decide: that MySQL allows many
+# NULLs in a unique index (the migration header's whole reason for `external_line_ref` being
+# NOT NULL), and that the external-order import's idempotence is the INDEX plus a `FOR UPDATE`
+# re-check rather than luck -- `FOR UPDATE` is a no-op on SQLite, so no `:memory:` test can reach
+# the losing branch. It spawns eight real processes with a readiness handshake and carries its own
+# positive control: the same race against a twin table with NO unique index, which must produce
+# many winners or section [7] proves nothing. Its first run found a live reporting defect: the
+# safety property held (one order, stock once) while all eight children reported `imported`, so two
+# concurrent fetches told the merchant two orders had been imported when one had.
+#
+# It leaves its own database name unset so each run gets a fresh `chan004_verify_<random>`: two of
+# these processes are the parent and its children, and a fixed name would make two concurrent
+# ROSTER runs share one schema.
+run_one verify-chan004-import-idempotence-on-mysql \
+  "CHAN004_MYSQL_SOCKET=${SOCK}" "CHAN004_MYSQL_HOST=${HOST}" "CHAN004_MYSQL_PORT=${PORT}" \
+  "CHAN004_MYSQL_USERNAME=${USER_NAME}" "CHAN004_MYSQL_PASSWORD=${PASS}"
+
 
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"
