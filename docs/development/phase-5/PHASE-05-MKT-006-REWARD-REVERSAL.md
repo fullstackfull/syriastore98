@@ -193,6 +193,58 @@ demonstrated, the display half is an owner decision because fixing it produces a
 | **C. Disable the module** until reversal exists | Stops new leakage immediately; removes a feature merchants may use; points already awarded remain. |
 | **D. Accept and document** | Small per order, unbounded in aggregate. 3c's first two items should be fixed by whoever owns the module regardless: one is a dead check on a money comparison, the other a 500. |
 
+#### DECIDED AND BUILT, 2026-12-06 — **OPTION A**, as `D-L-MKT-006-1`
+
+**The superseded line is kept verbatim because it is what the decision overturned:** *"four remedy
+options with their consequences are in §3d — all of them change customer-visible loyalty balances, so
+none was taken."* That was true of the engineering report and is no longer true of the product.
+Option A is taken, on the grounds the lane's own tie-break order gives: B and D leave an
+owner-approved requirement permanently unbuilt with the leak running, and C stops new leakage by
+removing a feature merchants use while leaving every point already awarded against a cancelled order
+spendable. A is the only one that delivers `MKT-006`.
+
+**Built as** `App\Support\Loyalty\RewardPointReversal`, wired to the five triggers that already
+carry the referral half of this same requirement — `OrderObserver`'s four limbs (terminal state, the
+merchant's return approval, the line-level return, and an order that stopped being paid) and
+`OrderRefundObserver`'s settled refund, which the fulfilment limbs cannot see because a refund settles
+with no `delivered_status` moving. No vendored file is edited: the module's award log is READ and its
+balance column is written through the host's `Customer` model, so the existing ledger chokepoint
+records the movement and there is still exactly one writer of `loyalty_point_transactions`.
+
+**§3d's two conditions for option A, both answered.**
+
+- **Floor behaviour — `D-L-MKT-006-2`.** §3d put the dilemma exactly: *"a customer who already spent
+  the points goes negative unless the debit is clamped, and clamping silently forgives the leak."*
+  Both halves are answered rather than one. The debit is **clamped at zero**, because a negative
+  balance is points the shopper does not owe and `RewardPointDiscount` would price from it. And it is
+  **not silent**: what could not be recovered is an `audit_logs` row (`loyalty.points.shortfall`)
+  carrying the awarded, recovered and forgiven figures, so the leak is a number a merchant can total
+  rather than an absence — which is the whole of the objection to clamping.
+- **Idempotence.** The completed reversal writes `loyalty.points.reversed` against the order and that
+  row is the predicate, so a cancellation followed by a refund of the same order — a sequence this
+  product really produces, which the referral half has a test named for — debits once. An order whose
+  award this method could not see writes **no** marker, so a later trigger that can see it is not
+  refused by a marker left for a reversal that reversed nothing.
+
+**The amount is arithmetic over a record and no policy of this slice's own.** It is the vendored
+`reward_club_points.points` for that order. Recomputing `product_price * order_points /
+order_point_price` here would inherit both defects §3c records in that expression, and would drift the
+first time upstream changed a rounding.
+
+**A reporting defect was found and fixed inside this slice, which is worth recording because it was
+invisible from the reversal's own tests.** `LoyaltyPointActivity` publishes *"Times points were
+spent"* off `kind = 'redeem'`, and a reversal is a negative movement attributed to an order — exactly
+what the ledger observer labels `redeem` from the delta alone. So the first working version raised a
+merchant's "points spent" figure every time an order was cancelled. Fixed with a fifth ledger kind
+(`LoyaltyLedger::REVERSE`) and a seventh figure on both analytics panels; see
+`PHASE-05-METRIC-DEFINITIONS.md` §17.4.
+
+**Evidence.** `tests/Feature/Loyalty/RewardPointReversalTest.php` — 13 tests, including the premise
+that neither half of the vendored substrate is in this application's schema (without which every case
+would be driving the refusal rather than the reversal). `tests/Support/bin/mutate-mkt006-reward-point-reversal.py`
+— **14 mutations, all caught**, among them the clamp, the shortfall record, idempotence, each of the
+two triggers separately, and the kind that keeps a cancellation out of the spend count.
+
 **Historical balances are NOT proposed.** Whatever is decided for new cancellations, points already
 awarded against cancelled orders sit in `customers.total_club_point` today. Recomputing them is an
 irreversible change to live customer balances and is out of scope.
@@ -204,5 +256,9 @@ irreversible change to live customer balances and is out of scope.
 - **MKT-005** (loyalty points, VIP, referrals, transaction log) — **PARTIAL.** Points and the
   `RewardClubPoint` log exist. VIP tiers and referrals were not found in this pass and are not
   assessed here; they remain open, not closed.
-- **MKT-006** — **NOT MET.** Recorded as not met, not deferred: per `CLAUDE.md` §4.1 an engineering
-  report deferring something is not an owner decision.
+- **MKT-006** — **NOT MET** when this document was written, and **BUILT 2026-12-06** by §3d's
+  option A; see the decision block there for what was built and what it was decided against. The
+  original wording is kept because §4.1's rule is why it was recorded that way: *"Recorded as not
+  met, not deferred: per `CLAUDE.md` §4.1 an engineering report deferring something is not an owner
+  decision."* The same rule is why the option was eventually taken rather than left as a standing
+  question — a requirement cannot stay unbuilt on the strength of a report.

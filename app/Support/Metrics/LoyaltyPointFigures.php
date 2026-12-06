@@ -53,6 +53,8 @@ final class LoyaltyPointFigures
         private readonly int $spendMovements,
         private readonly int $unexplainedMovements,
         private readonly int $movementsWithARedemptionClaim,
+        private readonly int $reversalMovements,
+        private readonly float $pointsTakenBack,
         private readonly ?CarbonImmutable $observedFrom,
         private readonly MetricScope $scope,
         private readonly MetricWindow $window,
@@ -127,6 +129,31 @@ final class LoyaltyPointFigures
     public function movementsWithARedemptionClaim(): int
     {
         return $this->movementsWithARedemptionClaim;
+    }
+
+    /**
+     * `MKT-006` — movements in which points were taken back because an order was undone. §17.4.
+     *
+     * A `reverse` is NOT counted by {@see self::spendMovements()}: a cancellation is not a spend,
+     * and the two were one count until `RewardPointReversal` shipped, at which point "times points
+     * were spent" would have started rising every time an order was cancelled.
+     */
+    public function reversalMovements(): int
+    {
+        return $this->reversalMovements;
+    }
+
+    /**
+     * The points those reversals took back, as a POSITIVE quantity.
+     *
+     * `points_delta` is signed and a reversal is always a debit, so the metric negates the sum. The
+     * sign lives in the label — a minus figure beside "points awarded" invites a reader to add the
+     * two, which is the one arithmetic these rows do not support ({@see self::netMovement()} is the
+     * figure that does).
+     */
+    public function pointsTakenBack(): float
+    {
+        return $this->pointsTakenBack;
     }
 
     /**
@@ -212,6 +239,8 @@ final class LoyaltyPointFigures
             'spend_movements' => $this->spendMovements,
             'unexplained_movements' => $this->unexplainedMovements,
             'movements_with_a_redemption_claim' => $this->movementsWithARedemptionClaim,
+            'reversal_movements' => $this->reversalMovements,
+            'points_taken_back' => $this->pointsTakenBack,
             'observed_from' => $this->observedFrom?->toDateString(),
             'caveats' => $this->caveats,
             'authoritative' => $this->isAuthoritative(),

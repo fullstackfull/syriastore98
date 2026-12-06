@@ -1473,9 +1473,15 @@ it. This is the definition; `MerchantAnalyticsFigures::loyalty()` is the panel.
 **Definition.** Over a stated period, what the store's loyalty point log recorded: how many
 movements, how many customers' balances moved, **how many points were awarded by movements that
 award and nothing else**, the net change across every movement, how many times a balance was taken
-down by an order, and how many balances changed with no recorded cause. Six figures from one record,
-never collapsed into one — §3's rule, for §3's reason: loyalty has two opposite sides and a single
-number hides whichever one a merchant needs.
+down by an order, how many balances changed with no recorded cause, and **how many points were taken
+back because an order was undone** (§17.4). Seven figures from one record, never collapsed into one —
+§3's rule, for §3's reason: loyalty has two opposite sides and a single number hides whichever one a
+merchant needs.
+
+**This read "six figures" until 2026-12-06**, when `MKT-006`'s reversal gave the log a fourth class
+of movement. The count is stated here and in the table below only, and `LoyaltyPointFigures`'
+constructor arity is what a reader should check against: a figure count repeated in prose is the
+duplicated-figure hazard `CLAUDE.md` records, and this document already carries one instance of it.
 
 **Source.** `loyalty_point_transactions` alone, dated by `created_at`, scoped by an explicit
 `store_id`. Nothing is joined to `orders`, to `customers` or to the vendored `reward_club_points`.
@@ -1489,6 +1495,8 @@ number hides whichever one a merchant needs.
 | `spend_movements` | `COUNT(*)` over `kind = 'redeem'` |
 | `unexplained_movements` | `COUNT(*)` over `kind = 'adjust'` |
 | `movements_with_a_redemption_claim` | `COUNT(*)` over `redemption_claimed = 1` — the exclusion above, reported |
+| `reversal_movements` | `COUNT(*)` over `kind = 'reverse'` — §17.4 |
+| `points_taken_back` | `−SUM(points_delta)` over `kind = 'reverse'` — negated, so the figure is a positive quantity and the sign is in the label |
 
 ### 17.1 What is NOT derivable, and is therefore not reported
 
@@ -1641,6 +1649,48 @@ a business choice this document does not hold, and §11's rule applies: the quan
 the choice is left to whoever is entitled to make it.
 
 ---
+
+### 17.4 Points taken back when an order was undone (`MKT-006`)
+
+**Definition.** Movements in which this product took reward points off a balance because the order
+that earned them was cancelled, returned, refunded or stopped being paid — the count, and the points
+themselves as a positive quantity.
+
+**Source.** `loyalty_point_transactions` where `kind = 'reverse'`, written by
+`App\Support\Loyalty\RewardPointReversal` through the same chokepoint as every other movement
+(`App\Observers\CustomerLoyaltyPointObserver`, so there is still exactly one writer of the log).
+The amount is read from the vendored `reward_club_points.points` for that order and never recomputed:
+`D-L-MKT-006-1` in that class's docblock gives the reason, and `PHASE-05-MKT-006-REWARD-REVERSAL.md`
+§3c records two defects in the module's own award expression that a second copy would inherit.
+
+**Includes.** All four causes, and the whole recorded award for each — including a refund that was
+partial. A proportional rule would need the refunded share of the award basis, and `order_refunds`
+carries an amount in the order's currency against an award computed from `product_price` with no
+recorded link between them, so a proportion would be an invented policy rather than a measurement.
+The shipped referral half of the same requirement answers `refunded` the same way.
+
+**Excludes.** Points a shopper had already spent. The debit is **clamped at zero** (`D-L-MKT-006-2`),
+so no balance is driven negative, and what could not be taken back is written to `audit_logs` as
+`loyalty.points.shortfall` with its awarded, recovered and forgiven figures. **That shortfall is not
+part of this figure**: `points_taken_back` is what really left a balance, so a merchant adding it to
+`points_awarded` gets the truth. The forgiven remainder is a separate quantity with its own record,
+and it is deliberately not on the panel yet — `GAP`-style follow-up, stated here rather than left to
+be discovered as an absence.
+
+**Why a seventh figure and not a relabelling.** `spend_movements` is `kind = 'redeem'` and
+`unexplained_movements` is `kind = 'adjust'`. A reversal is a negative movement attributed to an
+order, which is exactly what the observer labels `redeem` from the delta alone — so the first working
+version of the reversal raised a merchant's *"Times points were spent"* count every time an order was
+cancelled. A fifth ledger kind (`LoyaltyLedger::REVERSE`) separates them, and the seventh figure is
+what keeps the classifications adding up: without it a cancelled order would move `movements` and
+`net_movement` while none of the classified counts changed, which is the `ANA-007` shape — a figure a
+merchant can watch move with nothing on the screen that says why.
+
+**Verification test.** `RewardPointReversalTest::test_a_reversal_is_reported_as_a_reversal_and_not_as_a_spend`
+drives the whole path and asserts all four classifications at once;
+`::test_a_kind_hint_that_disagrees_with_the_movement_is_discarded` holds the invariant that the kind
+still comes from the observed sign. `tests/Support/bin/mutate-mkt006-reward-point-reversal.py` is 14
+mutations, **all caught**, three of them on this figure.
 
 ## 18. Popular Plan — the operator's most-purchased subscription plan
 

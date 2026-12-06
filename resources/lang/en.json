@@ -7697,5 +7697,14 @@
     "This store does not require inspection before resale, so these items are not being held out of stock. Recording a damaged condition is what keeps one off sale.": "This store does not require inspection before resale, so these items are not being held out of stock. Recording a damaged condition is what keeps one off sale.",
     "This store requires inspection before resale, so an item with no recorded condition is held out of stock until you record one.": "This store requires inspection before resale, so an item with no recorded condition is held out of stock until you record one.",
     "You have nothing to inspect. When a shopper asks to send an item back, that order will appear here.": "You have nothing to inspect. When a shopper asks to send an item back, that order will appear here.",
-    "Your returns could not be read just now. Please try again in a moment.": "Your returns could not be read just now. Please try again in a moment."
+    "Your returns could not be read just now. Please try again in a moment.": "Your returns could not be read just now. Please try again in a moment.",
+    "Points taken back when an order was undone": "Points taken back when an order was undone",
+    "Times points were taken back": "Times points were taken back",
+    "Orders marked delivered, counted whatever their payment status. It is a count of orders and not a money figure.": "Orders marked delivered, counted whatever their payment status. It is a count of orders and not a money figure.",
+    "Every product row in your catalogue as it stands now, not a figure for a period. Variant rows are counted as well, so a product sold in several variants can count more than once.": "Every product row in your catalogue as it stands now, not a figure for a period. Variant rows are counted as well, so a product sold in several variants can count more than once.",
+    "One count for each of the last seven days, dated by when the order was recorded rather than by the order date shown on it, and counting orders whatever their status or value.": "One count for each of the last seven days, dated by when the order was recorded rather than by the order date shown on it, and counting orders whatever their status or value.",
+    "One count for each of the last fifteen days of visits recorded on your storefront. A visit is not a customer: the same person returning counts again, and the unique figure beside it counts distinct network addresses for that day, which is not the same as distinct people.": "One count for each of the last fifteen days of visits recorded on your storefront. A visit is not a customer: the same person returning counts again, and the unique figure beside it counts distinct network addresses for that day, which is not the same as distinct people.",
+    "as it stands now": "as it stands now",
+    "the last 7 days": "the last 7 days",
+    "the last 15 days": "the last 15 days"
 }

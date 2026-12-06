@@ -201,15 +201,61 @@ class CustomerLoyaltyPointObserver
              * movements it could explain would be silent in exactly the case a merchant most needs
              * it.
              */
-            kind: $note === null
-                ? LoyaltyLedger::ADJUST
-                : ($delta > 0 ? LoyaltyLedger::EARN : LoyaltyLedger::REDEEM),
+            kind: self::kindFor($note, $delta),
             delta: $delta,
             balanceBefore: $before,
             balanceAfter: $after,
             source: self::SOURCE,
             orderId: $note['order_id'] ?? null,
             redemptionClaimed: (bool) ($note['redemption_claimed'] ?? false),
+            /*
+             * `MKT-006` — THE CAUSE, WHERE THE WRITER LEFT ONE.
+             *
+             * `source` stays `self::SOURCE`: it answers "which code observed this movement", and
+             * that is still this observer whoever moved the balance. The note's own `source` and
+             * `reason` answer a different question — who moved it and why — and only `reason` is
+             * carried onto the row, because a second column meaning "source" with two different
+             * definitions is how a log stops being readable.
+             *
+             * `null` for the earn and redeem path, which passes no reason, so its rows are
+             * byte-identical to before. {@see \App\Support\Loyalty\RewardPointReversal} is the
+             * one writer that passes one, and without it a reversal and a redemption are the same
+             * row: a negative movement attributed to an order.
+             */
+            reason: $note['reason'] ?? null,
         );
+    }
+
+    /**
+     * THE KIND, FROM THE OBSERVED DELTA — AND FROM THE NOTE'S HINT ONLY WHERE THE SIGN AGREES.
+     *
+     * The invariant is unchanged and this is where it is now stated once instead of inline: a
+     * writer cannot tell this observer that a decrease was an increase. What it CAN do is say which
+     * kind of decrease it is, because `reverse` and `redeem` are indistinguishable from the delta
+     * alone — both are a negative movement attributed to an order — and `LoyaltyPointActivity`
+     * publishes "Times points were spent" off `redeem`, so a reversal filed there misstates a
+     * figure a merchant reads.
+     *
+     * An unattributed movement stays an `adjust`, which is what makes a balance change from outside
+     * the known paths visible rather than dropped.
+     */
+    private static function kindFor(?array $note, float $delta): string
+    {
+        if ($note === null) {
+            return LoyaltyLedger::ADJUST;
+        }
+
+        $hinted = $note['kind'] ?? null;
+
+        if (is_string($hinted) && in_array($hinted, LoyaltyLedger::KINDS, true)) {
+            $increase = $hinted === LoyaltyLedger::EARN;
+
+            /* The sign check. A hint that disagrees with what was observed is discarded, not obeyed. */
+            if ($increase === ($delta > 0)) {
+                return $hinted;
+            }
+        }
+
+        return $delta > 0 ? LoyaltyLedger::EARN : LoyaltyLedger::REDEEM;
     }
 }

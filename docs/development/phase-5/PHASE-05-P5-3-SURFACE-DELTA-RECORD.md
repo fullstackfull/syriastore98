@@ -344,3 +344,54 @@ false.
 **Appearance and contrast captures of this surface are not this lane's** (coordinator, 2026-12-05).
 The cell, its markup and its typography are unchanged — the handler answers the same JSON key and
 the page writes it into the same `<b>` inside the same cell.
+
+### 6.5 `D-L-MKT-006-1` — two rows join the loyalty panel, and a third figure stops being wrong
+
+**Surfaces touched:** the **Loyalty points** panel on `/analytics`
+(`MerchantAnalyticsFigures::loyalty()`) and its operator counterpart
+(`PlatformAnalyticsFigures`), plus the analytics CSV export, which builds from the same rows. Full
+definition and reasoning: `PHASE-05-METRIC-DEFINITIONS.md` §17.4.
+
+**TWO ROWS ARE ADDED** — *Points taken back when an order was undone* and *Times points were taken
+back* — in both languages. They are additive: no existing row's label, order or value changes.
+
+**AND ONE EXISTING ROW'S VALUE IS PROTECTED RATHER THAN CHANGED, which is the reason this entry
+exists at all.** `MKT-006`'s reversal writes a negative movement attributed to an order, and
+*"Times points were spent"* is keyed on `kind = 'redeem'`, which is exactly what the ledger observer
+labels a negative attributed movement from the delta alone. So shipping the reversal without a fifth
+ledger kind would have made that row rise every time a merchant cancelled an order — a row a
+merchant has been reading, moving for a reason that is not a spend. With `LoyaltyLedger::REVERSE` in
+place the row's value is **unchanged for every existing movement** and the reversals land in the two
+new rows instead.
+
+**No figure a merchant has already seen takes a different value from this slice.** The reversal is a
+new event in the product, so the first reversal row a panel shows is also the first cancellation
+that reversed any points; nothing recomputes history, and §3d's reservation against touching
+historical balances is why.
+
+### 6.6 `ANA-007`(f) — one key joins the admin app's dashboard contract
+
+**Surface touched:** `POST api/admin/dashboard`, the Flutter admin app's dashboard payload. Not a
+rendered screen in this repository. Full record: the `ANA-007`(f) clause on the traceability row.
+
+**ONE ADDITIVE KEY, `figure_notes`, AND NOTHING ELSE MOVES.** Every published key keeps its name,
+its position and its type. The notes are a **sibling** object describing the figures, never a wrapper
+around them, and that is the boundary the whole change rests on rather than a style preference: the
+shipped client declares `int? products; int? sales; int? order;` and assigns each with a bare
+`json['sales']` out of a `dynamic` with **no type check**, so an object where a scalar is declared is
+a Dart `TypeError` at parse time and the merchant's dashboard stops rendering — and the app cannot be
+redeployed alongside this server.
+
+**NO MERCHANT SEES ANYTHING DIFFERENT TODAY**, which is why this is a contract delta and not an
+appearance one. `DashboardData.fromJson` reads named keys only and ignores the new one, so every
+installed build renders exactly what it rendered before. The merchant-visible half arrives when
+`StoreSyria_app98` gains the widget slot, and that is recorded as outstanding.
+
+**A FIGURE THE CALLER WAS REFUSED GETS NO NOTE.** The notes are built from the payload that is about
+to be returned, so a staff member without `Manage Products` receives neither the `products` figure
+nor a note for it — otherwise the note set would publish which figures exist to somebody refused the
+figures themselves.
+
+**No new 401 and no new refusal shape**, asserted rather than assumed: the shipped app force-logs-out
+on any 401, so a refusal path is the one place where an additive change could still be a user-visible
+regression.
