@@ -301,11 +301,17 @@ test as a known failure.
    corpus. Adding a surface is one line; writing the article is owner copy, and
    `every_declared_article_resolves_in_both_languages` refuses a surface whose article does not exist
    in **both** languages.
-5. **The knowledge-base boundary stays open.** `SUPPORT-001`'s gap (c) records that a
-   platform→merchant knowledge base and videos **overlap Phase 03's separately scoped Documentation
-   Center**, and that the owner should say which phase owns them. This change does **not** settle
-   that: it adds no article and no second corpus. It is evidence for the question — contextual help
-   reads the Phase 03 centre and works — not an answer to it.
+5. **The knowledge-base boundary was open when this was written and is SETTLED as of
+   2026-12-06.** `SUPPORT-001`'s gap (c) recorded that a platform→merchant knowledge base and videos
+   **overlap Phase 03's separately scoped Documentation Center**, and that the owner should say which
+   phase owns them. This change did **not** settle that — it adds no article and no second corpus,
+   and it remains evidence for the question rather than an answer to it. **The answer came from the
+   Phase 03 lane that owns the centre: Phase 03 owns both.** The corpus this feature already reads
+   IS the platform→merchant knowledge base (the gap had compared against the storefront FAQ, which
+   is merchant→shopper), and the videos limb is built inside it as declared walkthroughs rather than
+   embeds. So the sentence above about *which surfaces get help next* is unchanged, and the thing
+   this item asked the owner for is no longer owed. See `SUPPORT-001`'s 2026-12-06 bullet in
+   `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`.
 
 ### 5.1 Two refinements the self-review against the tenancy skill produced
 

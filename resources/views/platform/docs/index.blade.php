@@ -16,6 +16,51 @@
         </div>
     </section>
 
+    {{-- `SUPPORT-001` gap (c). THE WALKTHROUGHS, BROWSABLE.
+
+         BEFORE THE CATEGORY GRID, because a reader who prefers watching to reading is looking for
+         exactly this and should not have to scan fifteen category cards first. After the hero, so
+         the page still says what it is.
+
+         RENDERS NOTHING WHEN NOTHING IS DECLARED, and that is deliberate rather than defensive: an
+         empty "Video walkthroughs" heading advertises a feature by showing none of it, which is
+         worse than not mentioning it. `$videos` is `[]` on a corpus with no declarations.
+
+         `$videos ?? []` because the editorial and search views do not pass it and a shared partial
+         is not worth one variable. --}}
+    @if (count($videos ?? []) > 0)
+        <section class="ss-ps-section ss-ps-section--plain" aria-labelledby="ss-docs-walkthroughs">
+            <div class="ss-ps-wrap">
+                <h2 class="ss-ps-h2" id="ss-docs-walkthroughs">{{ __('Walkthroughs') }}</h2>
+                <p class="ss-ps-lede">{{ __('Filmed where a recording exists and written where it does not. Each one belongs to an article, and the steps are on the same page.') }}</p>
+
+                <div class="ss-ps-grid ss-ps-grid--2">
+                    @foreach ($videos as $entry)
+                        <section class="ss-ps-card">
+                            <p class="ss-ps-tag">{{ $entry['video']['title'] }}</p>
+                            <h3 class="ss-ps-h3">
+                                <a class="ss-ps-link-plain"
+                                   href="{{ route('platform.docs.article', [$entry['category'], $entry['slug']]) }}">{{ $entry['title'] }}</a>
+                            </h3>
+                            @if (($entry['video']['summary'] ?? '') !== '')
+                                <p class="ss-ps-body">{{ $entry['video']['summary'] }}</p>
+                            @endif
+                            {{-- `<bdi>` for the same reason as the card partial: a clock value is
+                                 neutral characters the bidi algorithm may reorder inside an Arabic
+                                 line, and the ISO attribute is the only part a parser accepts. --}}
+                            @if (($entry['video']['duration'] ?? '') !== '')
+                                <p class="ss-ps-help">
+                                    {{ __('Length') }}:
+                                    <time datetime="{{ \App\Support\Docs\DocumentationVideo::isoDuration($entry['video']) }}"><bdi>{{ $entry['video']['duration'] }}</bdi></time>
+                                </p>
+                            @endif
+                        </section>
+                    @endforeach
+                </div>
+            </div>
+        </section>
+    @endif
+
     <section class="ss-ps-section ss-ps-section--plain">
         <div class="ss-ps-wrap">
             @if (count($categories) === 0)

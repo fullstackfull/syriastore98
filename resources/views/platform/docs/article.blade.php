@@ -190,6 +190,25 @@
                         </nav>
                     @endif
 
+                    {{-- `SUPPORT-001` gap (c). THE VIDEO WALKTHROUGH, ABOVE THE STEPS IT WALKS
+                         THROUGH.
+
+                         PLACED BEFORE THE BODY AND NOT AFTER IT, which is the one layout decision
+                         here. A reader who would rather watch than read must find that out before
+                         they have read the article; a card at the bottom is a card they reach by
+                         finishing the thing it was an alternative to. It sits after the lede and
+                         the audience badge so the page still introduces itself first.
+
+                         `$article['video']` IS ALWAYS PRESENT -- `DocumentationLibrary` builds the
+                         record for every article and sets `declared` false when there is none, so
+                         the partial's own guard is the only condition and this include is
+                         unconditional. The `?? []` is for the editorial preview, which renders
+                         this same view from a different controller. --}}
+                    @include('platform.docs._video', [
+                        'video' => $article['video'] ?? [],
+                        'articleId' => $article['slug'],
+                    ])
+
                     {{-- The only unescaped output on the platform site. The source is Markdown from
                          `resources/docs/`, rendered by `DocumentationRenderer` with CommonMark's
                          `html_input => strip` and `allow_unsafe_links => false`, so raw markup in a

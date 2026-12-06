@@ -5,6 +5,7 @@ summary: The fields that matter, and the ones that can wait.
 related: products/variants-and-options, products/import-from-a-file
 updated: 2026-11-25
 status: published
+video: Putting your first product on the shelf | | One product entered end to end, with the fields filled in the order the form asks for them and the ones that can wait left empty.
 ---
 
 ## The fields that matter

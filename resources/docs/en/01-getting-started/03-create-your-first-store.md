@@ -5,6 +5,7 @@ summary: Name, web address, language and currency.
 related: your-storefront/choose-a-theme, products/add-a-product
 updated: 2026-11-25
 status: published
+video: Opening a shop from an empty account | | Start to finish: the name, the web address, the language and the currency, with the two choices that are awkward to change later.
 ---
 
 ## The store is where everything lives
