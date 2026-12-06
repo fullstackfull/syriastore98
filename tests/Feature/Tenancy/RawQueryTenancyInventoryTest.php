@@ -1288,7 +1288,14 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            against an entitlement of 100.00 (`AsyncRefundDoublePayoutTest`, written failing first).
            So this is a raw statement that REDUCES financial reach rather than one that forgets to
            filter, like the refund rails' three siblings above. */
-        $this->assertSame(['app' => 409, 'packages' => 45], $perDir,
+        /* 409 -> 407 in app/ on 2026-12-06 [`P04-P5-02` residual, the money lane]: the LAST TWO
+           raw `insert into settings ... ON DUPLICATE KEY UPDATE` statements, in
+           `Api\DashboardController::EmailSetting()` and `::LoyalitySetting()`, now
+           `Setting::putForStore()`. Three siblings left the same way earlier the same day; this is
+           the remainder, and `DB::insert` no longer appears in that file at all. A REMOVAL here is
+           the improvement this message asks for, and it carried two value defects with it -- the
+           statement was MySQL-only, so no Feature test could reach either write. */
+        $this->assertSame(['app' => 407, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1523,7 +1530,9 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            `MollieRefundDriver::storeOfCapture()`.
            453 -> 454 [2026-12-06, `P04-P6-04`]: the same, for
            `RefundIntegrityService::refundsInFlightAtTheProvider()`. */
-        $this->assertSame(454, array_sum($perDir));
+        /* 454 -> 452 [2026-12-06, `P04-P5-02` residual]: DERIVED from the per-directory map above,
+           where the two departed settings writes are attributed. Never reconciled on its own. */
+        $this->assertSame(452, array_sum($perDir));
     }
 
     /**

@@ -69,20 +69,30 @@ final class GatewayCredentialWrite
     public const CLEAR_PREFIX = 'clear_';
 
     /**
-     * The subset of `$fields` this request really asked to write, as `name => value`.
+     * The subset of `$fields` this request really asked to write, as `setting name => value`.
      *
-     * Fed straight into the `$post` array the gateway handlers already build, so the write loop and
-     * the `ON DUPLICATE KEY UPDATE` beneath it are unchanged — a field that is not in the returned
-     * array simply has no statement made about it, and its row keeps the value it had.
+     * Fed straight into the `$post` array the settings handlers already build, so the write loop
+     * beneath it is unchanged — a field that is not in the returned array simply has no statement
+     * made about it, and its row keeps the value it had.
      *
-     * @param  list<string>  $fields
+     * TWO SHAPES OF `$fields`, BECAUSE THE SETTING NAME AND THE REQUEST KEY ARE NOT ALWAYS THE SAME
+     * WORD. The gateway handlers post `stripe_secret` and store `stripe_secret`, so a plain list
+     * says everything. `EmailSetting()` posts `mail_password` and stores `MAIL_PASSWORD`, so it
+     * passes `['MAIL_PASSWORD' => 'mail_password']`. The clear flag and the log line always follow
+     * the REQUEST key (`clear_mail_password`), because that is the word the caller writes and the
+     * one a merchant or an operator would look for.
+     *
+     * @param  array<string|int, string>  $fields  setting name => request key, or a plain list where they agree
      * @return array<string, string>
      */
     public static function writes(Request $request, array $fields): array
     {
         $writes = [];
 
-        foreach ($fields as $field) {
+        foreach ($fields as $settingName => $field) {
+            /* A plain list gives integer keys: the setting name IS the request key. */
+            $settingName = is_string($settingName) ? $settingName : $field;
+
             if (! $request->has($field)) {
                 /* INPUT 1 — absent. Nothing was said about this field. */
                 continue;
@@ -101,14 +111,14 @@ final class GatewayCredentialWrite
 
             if (trim($value) !== '') {
                 /* INPUT 2 — present and non-empty. The ordinary save. */
-                $writes[$field] = $value;
+                $writes[$settingName] = $value;
 
                 continue;
             }
 
             if (self::asksToClear($request, $field)) {
                 /* INPUT 3a — present, empty, and explicitly cleared. */
-                $writes[$field] = '';
+                $writes[$settingName] = '';
 
                 continue;
             }

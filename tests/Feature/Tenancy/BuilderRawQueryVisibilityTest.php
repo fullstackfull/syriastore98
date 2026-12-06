@@ -478,8 +478,15 @@ class BuilderRawQueryVisibilityTest extends TestCase
                file's sense either -- they were `DB::insert()` with a full SQL string and bound
                parameters, not `DB::raw`/`selectRaw`/`whereRaw`/`havingRaw` -- so the
                invisible-site count below does not move and no declared dynamic fragment is
-               withdrawn. */
-            ['app' => 409, 'packages' => 45],
+               withdrawn.
+               409 -> 407 in app/ on 2026-12-06 [`P04-P5-02` residual]: the last two raw
+               `insert into settings ... ON DUPLICATE KEY UPDATE` statements, in
+               `Api\DashboardController::EmailSetting()` and `::LoyalitySetting()`. Same shape as
+               the three the same lane removed earlier that day, so the paragraph above applies
+               unchanged: `DB::insert()` with a full SQL string, never builder-raw in this file's
+               sense, so no invisible-site figure and no dynamic fragment moves with them. THE LIVE
+               CENSUS MOVED FIRST and this premise follows it. */
+            ['app' => 407, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
