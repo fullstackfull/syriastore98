@@ -236,6 +236,44 @@ class RefundDriverRegistry
     public const NO_USABLE_DRIVER = 'the_refund_driver_for_this_gateway_did_not_resolve';
 
     /**
+     * THE SIXTH CAUSE, AND THE ONE THE FIRST THREE RAILS EARNED THE RIGHT TO STATE — `P04-P6-05`,
+     * 2026-12-06.
+     *
+     * `NO_CAPTURE_REFERENCE` says *"the capture it would name is not recorded"*, which is a
+     * statement about `order_gateway_references`. For three gateways that sentence is TRUE of the
+     * table and MISLEADING about the gateway, because the provider's identifier — or an identifier
+     * the provider accepts — is demonstrably in this server's hands and is dropped. A merchant
+     * reading the first cause concludes the provider gave this platform nothing; the truth is that
+     * this platform threw it away, which is a different problem with a different owner and no
+     * provider dependency at all.
+     *
+     * Each of the three was MEASURED, and the measurements are three different shapes:
+     *
+     *  - `AuthorizeNet` — `AuthorizeNetPaymnetController` holds `$tresponse->getTransId()`,
+     *    Authorize.Net's own id for money it has just taken, and interpolates it into a
+     *    verification MESSAGE STRING, so the strongest reference any gateway here produces is
+     *    discarded into prose. Its refund contract is fully present and is the same one the capture
+     *    already drives (`transactionType` `refundTransaction` with `refTransId`, through
+     *    `CreateTransactionController`). It needs no session handoff either: the capture and the
+     *    order write are in ONE method.
+     *  - `Xendit` — `PaymentService::processXendit()` ends `Session()->put('invoice', $invoice)`,
+     *    so Xendit's own invoice id is already persisted at initiation and merely unread; the
+     *    installed refund contract takes `invoice_id` (`Xendit\Refund\CreateRefund`). Mollie's
+     *    shape exactly.
+     *  - `midtrans` — a FOURTH shape, and the only one where nothing has to be caught from the
+     *    provider at all: `Midtrans\Transaction::refund()` documents its `$id` as *"Order ID or
+     *    transaction ID"*, so the usable reference is the `$orderID` THIS SERVER MINTS
+     *    (`$request->customer_id . date('YmdHis')`). It is passed to Midtrans at initiation and
+     *    then dropped.
+     *
+     * SO THIS CAUSE IS ACTIONABLE WITHOUT ASKING ANY PROVIDER ANYTHING, which is exactly what
+     * distinguishes it from the cause it was taken out of, and it is why it is worth a sixth
+     * constant rather than a footnote. `iyzipay` and `paypal` keep `NO_CAPTURE_REFERENCE` because
+     * they have NOT been re-measured for either shape — the honest statement, not a softer one.
+     */
+    public const REFERENCE_REACHABLE_BUT_UNRECORDED = 'the_capture_reference_is_reachable_and_is_not_recorded';
+
+    /**
      * Payment types whose refund CONTRACT is available here (the provider's own SDK is installed)
      * and whose capture reference is not recorded. Spelled as `orders.payment_type` stores them —
      * including the capitalisation `PaymentService::process()`'s own `case` labels use, because
@@ -267,17 +305,46 @@ class RefundDriverRegistry
            the wrong leg measured, or an identifier nobody reads — and only the first is what the
            list's own name says. {@see MollieCaptureHandoff} carries the measurement.
 
-           THE SEVEN BELOW HAVE NOT BEEN RE-MEASURED ON THEIR RETURN LEGS and have not been
+           `AuthorizeNet`, `Xendit` and `midtrans` LEFT IT ON 2026-12-06 TOO, AND NOT BECAUSE A
+           RAIL WAS BUILT — none of the three has one. The cause was simply measurably WRONG about
+           them: for each, the reference is in this server's own hands and is dropped, which is a
+           different problem with a different owner. {@see REFERENCE_REACHABLE_BUT_UNRECORDED}
+           carries the three measurements, which are three further distinct shapes.
+
+           `coingate` LEFT IT ON 2026-12-06 FOR THE OPPOSITE REASON, AND THIS LIST WAS WRONG ABOUT
+           IT ON BOTH AXES. The list's premise is *"the provider's refund contract is in this
+           repository"*, and for coingate it is NOT: the installed `coingate/coingate-php` offers
+           `create`, `checkout`, `get` and `list` on `OrderService` and **no refund method
+           anywhere** — the only occurrence of the word in the whole library is
+           `@property bool $is_refundable` on `Resources/Order.php`. Its capture reference is also
+           reachable (the created order's `id` is in hand at initiation and unpersisted), so it is
+           the mirror image of what it was filed as. With no contract and no recorded reference it
+           now takes {@see unsupportedReason()}'s DEFAULT answer, which is the safe-set inversion
+           this docblock describes working as designed: the gateway is not named, and the default
+           is true of it.
+
+           THE THREE BELOW HAVE NOT BEEN RE-MEASURED ON THEIR RETURN LEGS and have not been
            searched for an unread identifier either; `J261` is where that question belongs, and
            until it is answered the honest statement about each of them is the one
-           {@see unsupportedReason()} gives. ONE OF THE SEVEN IS DIFFERENT AND SHOULD NOT BE BUILT:
+           {@see unsupportedReason()} gives. ONE OF THE THREE IS DIFFERENT AND SHOULD NOT BE BUILT:
            `yookassa` is RETIRED BY THE OWNER (`App\Payments\RetiredGateways`, *"its callback
            cannot be verified"*), so a customer cannot select it and a refund rail for it would be
            engineering for a provider this platform no longer offers. That is a finding about the
            list, not a gap in it. */
-        'midtrans', 'Xendit', 'iyzipay',
-        'AuthorizeNet', 'yookassa', 'paypal', 'coingate',
+        'iyzipay', 'yookassa', 'paypal',
     ];
+
+    /**
+     * Payment types whose refund contract is here AND whose capture reference is **reachable in
+     * this server's own hands and not recorded** — {@see REFERENCE_REACHABLE_BUT_UNRECORDED} holds
+     * the per-gateway measurement for each.
+     *
+     * These three LEFT `CONTRACT_WITHOUT_A_CAPTURE_REFERENCE` on 2026-12-06 because that cause was
+     * measurably wrong about them, not because a rail was built: none of the three has one yet.
+     *
+     * @var list<string>
+     */
+    private const REFERENCE_IS_REACHABLE = ['AuthorizeNet', 'Xendit', 'midtrans'];
 
     /**
      * Payment types that DO record the provider's own capture reference at the gateway return, and
@@ -412,6 +479,11 @@ class RefundDriverRegistry
             \App\Services\RefundIntegrityService::OFFLINE_PAYMENT_TYPES
         ), true)) {
             return self::NO_GATEWAY_NEEDED;
+        }
+
+        if (in_array($type, $this->normaliseAll(self::REFERENCE_IS_REACHABLE), true)) {
+            /* More specific than the next branch, so it is asked first. See the constant. */
+            return self::REFERENCE_REACHABLE_BUT_UNRECORDED;
         }
 
         if (in_array($type, $this->normaliseAll(self::CONTRACT_WITHOUT_A_CAPTURE_REFERENCE), true)) {

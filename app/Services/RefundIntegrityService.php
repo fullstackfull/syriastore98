@@ -2956,10 +2956,21 @@ class RefundIntegrityService
                     . 'driver -- stripe, braintree and mollie, P04-P6-05, 2026-12-06 -- and not one '
                     . 'needed anything asked of a provider: each was already handed the identifier '
                     . 'and dropped it, mollie having gone one further and PERSISTED it on a path '
-                    . 'nothing read. The other seven record none, and the three rails that record '
-                    . 'one have no refund contract here. Of those seven, ONE is withdrawn by owner '
-                    . 'decision and must not be given a rail at all: yookassa (App\\Payments\\'
-                    . 'RetiredGateways, with payhere). So the buildable remainder is SIX.',
+                    . 'nothing read. THE REMAINDER WAS RE-MEASURED THE SAME DAY AND THE SINGLE '
+                    . 'CAUSE WAS WRONG ABOUT FOUR OF THE SIX. THREE have their reference reachable '
+                    . 'in this server\'s own hands and merely dropped -- AuthorizeNet (getTransId '
+                    . 'interpolated into a verification message), Xendit (the invoice already in '
+                    . 'the session) and midtrans (which accepts the order id this server mints) -- '
+                    . 'so they now carry RefundDriverRegistry::REFERENCE_REACHABLE_BUT_UNRECORDED, '
+                    . 'a cause with no provider dependency at all. ONE was wrong on both axes: '
+                    . 'coingate has NO refund method anywhere in its installed SDK, so the contract '
+                    . 'is not here either, and it takes the default cause. TWO keep the original '
+                    . 'cause because they have not been re-measured: iyzipay and paypal. And ONE '
+                    . 'is withdrawn by owner decision and must not be given a rail at all: '
+                    . 'yookassa (App\\Payments\\RetiredGateways, with payhere). So the buildable '
+                    . 'remainder is FIVE, of which THREE are a reading task and two are not yet '
+                    . 'measured. The three rails that record a reference without a contract '
+                    . '(khalti, cinetpay, Tap/benefit) are unchanged.',
                 'corrected_2026_12_06' => 'This row said "The intersection is EMPTY, so a driver '
                     . 'written today would have nothing to pass as the original captured payment" '
                     . 'and that `RefundDriverRegistry` "exists, is empty, and carries the matrix". '
@@ -2976,13 +2987,21 @@ class RefundIntegrityService
                     . 'never minted, from inside that table. The gateways that remain have been '
                     . 're-measured on NEITHER their return legs nor for that third shape.',
                 'needs' => [
-                    'for each of the six remaining BUILDABLE contract-bearing gateways (the seven '
-                        . 'that are left, less the owner-withdrawn yookassa): whether its '
-                        . 'capture is made on the initiation leg or the return leg, whether '
-                        . 'this server is already handed a provider identifier there (the braintree '
-                        . 'question, which the first census did not ask), and whether one is '
-                        . 'already persisted somewhere nothing reads (the mollie question, which '
-                        . 'neither census asked)',
+                    'TAKEN 2026-12-06 for all six, and it corrected four of them -- see '
+                        . 'consequence. What remains unmeasured is the same three-shape question '
+                        . 'for iyzipay and paypal only: is the capture taken at initiation or at '
+                        . 'the return, is this server already handed a provider identifier there '
+                        . '(the braintree question), and is one already persisted somewhere nothing '
+                        . 'reads (the mollie question)',
+                    'for AuthorizeNet, Xendit and midtrans: nothing to measure and nothing to ask '
+                        . 'a provider -- each needs its reference recorded at the point it is '
+                        . 'already in hand, then a driver over an injected API interface. '
+                        . 'AuthorizeNet needs no session handoff at all, its capture and its order '
+                        . 'write being in one method; what is NOT established for it is whether '
+                        . 'Authorize.Net accepts a linked refund without the card\'s last four '
+                        . 'digits, which this platform deliberately does not store '
+                        . '(AuthorizeNetPaymnetController sets orders.card_number to the empty '
+                        . 'string). That is a provider-contract question, not an engineering one',
                     'which gateways are contractually in use, so the reference field each return '
                         . 'already carries can be read for those rails (J261)',
                 ],

@@ -452,6 +452,127 @@ class GatewayRefundRailTest extends TestCase
             . 'happened to this case three times.');
     }
 
+    /*
+    |--------------------------------------------------------------------------
+    | THE MEASUREMENTS THE SIXTH CAUSE RESTS ON — 2026-12-06, `P04-P6-05`
+    |--------------------------------------------------------------------------
+    |
+    | `REFERENCE_REACHABLE_BUT_UNRECORDED` and coingate's reclassification are CLAIMS ABOUT SOURCE
+    | THIS REPOSITORY CONTAINS: three places that hold a usable reference and drop it, and one
+    | installed SDK that has no refund method at all. Written only in a docblock, each would be
+    | prose that decays the first time a vendor package is upgraded or a controller is edited —
+    | and the decay is silent, because a WRONG cause still renders a plausible sentence on a
+    | merchant's screen. CLAUDE.md's rule for exactly this: a duplicated figure is only safe if
+    | something checks it. These are the checks.
+    |
+    | They read `vendor/` deliberately, which no other case in this file does. The classification
+    | is a statement about what is installed, so a premise that did not read what is installed
+    | would be measuring something else. No provider is contacted: these are file reads.
+    */
+
+    /** AuthorizeNet's own transaction id is in hand at the capture — and goes into a MESSAGE. */
+    public function test_premise_authorizenet_holds_its_transaction_id_and_drops_it(): void
+    {
+        $capture = $this->sourceWithoutComments(
+            base_path('app/Http/Controllers/AuthorizeNetPaymnetController.php')
+        );
+
+        $this->assertStringContainsString('$tresponse->getTransId()', $capture,
+            'PREMISE: Authorize.Net\'s own id for money it has just taken is in this server\'s '
+            . 'hands. If this has gone, the sixth cause is no longer true of AuthorizeNet and the '
+            . 'classification must be re-measured rather than resynced.');
+
+        $this->assertStringNotContainsString('recordBoundCapture', $capture,
+            'AND IT IS NOT RECORDED, which is the other half of the cause. When a rail lands here '
+            . 'this assertion is what tells you to move AuthorizeNet out of '
+            . 'REFERENCE_IS_REACHABLE — it must not be left behind stating a solved problem.');
+
+        $this->assertStringContainsString('refundTransaction',
+            file_get_contents(base_path('vendor/authorizenet/authorizenet/AnetApiSchema.xsd')),
+            'and the refund contract really is present: `refundTransaction` is a transactionType '
+            . 'on the same request this controller already builds to capture.');
+    }
+
+    /** Xendit's invoice is already persisted at initiation and merely unread. */
+    public function test_premise_xendits_invoice_is_already_persisted_and_unread(): void
+    {
+        $initiation = $this->sourceWithoutComments(base_path('app/Services/PaymentService.php'));
+
+        $this->assertStringContainsString("Session()->put('invoice', \$invoice)", $initiation,
+            'PREMISE: Xendit\'s own invoice — whose `id` its refund contract takes — is put in the '
+            . 'server session at initiation. Mollie\'s shape exactly, and the reason Xendit carries '
+            . 'the sixth cause rather than the fifth.');
+
+        $this->assertFileExists(
+            base_path('vendor/xendit/xendit-php/lib/Refund/CreateRefund.php'),
+            'and the refund contract is installed.'
+        );
+
+        $this->assertStringContainsString("'invoice_id' => 'string'",
+            file_get_contents(base_path('vendor/xendit/xendit-php/lib/Refund/CreateRefund.php')),
+            'taking the invoice id specifically, which is the identifier this server already has.'
+        );
+    }
+
+    /** Midtrans accepts the order id THIS SERVER mints, so nothing must be caught at all. */
+    public function test_premise_midtrans_refunds_by_an_order_id_this_server_mints(): void
+    {
+        $sdk = file_get_contents(base_path('vendor/midtrans/midtrans-php/Midtrans/Transaction.php'));
+
+        $this->assertStringContainsString('@param string $id Order ID or transaction ID', $sdk,
+            'PREMISE, AND IT IS THE FOURTH SHAPE: Midtrans documents its refund id as the '
+            . 'MERCHANT\'s order id or its own transaction id, so the usable reference is a value '
+            . 'this server generates. Nothing has to be caught from the provider — the value only '
+            . 'has to be persisted. If this SDK changes to require the provider\'s id, midtrans '
+            . 'becomes an ordinary two-leg question again.');
+        $this->assertStringContainsString('public static function refund($id, $params)', $sdk);
+
+        $initiation = $this->sourceWithoutComments(base_path('app/Services/PaymentService.php'));
+
+        $this->assertStringContainsString("'order_id' => \$orderID", $initiation,
+            'and that minted id is what this server sends Midtrans at initiation.');
+    }
+
+    /**
+     * COINGATE HAS NO REFUND METHOD AT ALL, which is why it is no longer named as a gateway whose
+     * contract is here.
+     *
+     * Asserted over the WHOLE installed library rather than over one class, because the claim is an
+     * absence and an absence measured in one file is not an absence. If a future version of the SDK
+     * adds one, this fails and coingate's cause is re-read — which is the point: the gateway's
+     * classification currently rests on a provider not offering the capability.
+     */
+    public function test_premise_the_installed_coingate_sdk_offers_no_refund(): void
+    {
+        $library = base_path('vendor/coingate/coingate-php/lib');
+
+        $this->assertDirectoryExists($library, 'PREMISE: the coingate SDK is installed at all.');
+
+        $mentions = [];
+
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($library)) as $file) {
+            if (! $file->isFile() || $file->getExtension() !== 'php') {
+                continue;
+            }
+
+            foreach (preg_split('/\R/', (string) file_get_contents($file->getPathname())) as $line) {
+                if (stripos($line, 'refund') !== false) {
+                    $mentions[] = basename((string) $file->getPathname()) . ': ' . trim($line);
+                }
+            }
+        }
+
+        $this->assertSame(
+            ['Order.php: * @property bool $is_refundable'],
+            $mentions,
+            'the ONLY occurrence of the word in the whole installed library is a property on an '
+            . 'order resource. There is no refund method, so a coingate rail is not a reading task '
+            . 'like the other five -- it is an HTTP client written against documentation this '
+            . 'repository does not contain, which is the fabrication I6 forbids. If this list has '
+            . 'grown, the SDK was upgraded and coingate\'s cause must be re-measured.'
+        );
+    }
+
     /**
      * EVERY GATEWAY'S REFUSAL NAMES ITS OWN CAUSE, and the three causes are genuinely different
      * facts about different gateways.
@@ -489,16 +610,57 @@ class GatewayRefundRailTest extends TestCase
          * `order_gateway_references`, which is the measurement this cause is made from. The
          * remaining members of this loop have not been checked for that third shape either.
          */
-        foreach (['midtrans', 'Xendit', 'iyzipay',
-                  'AuthorizeNet', 'yookassa', 'paypal', 'coingate'] as $type) {
+        foreach (['iyzipay', 'yookassa', 'paypal'] as $type) {
             $this->assertSame(
                 RefundDriverRegistry::NO_CAPTURE_REFERENCE,
                 $registry->unsupportedReason($type),
                 $type . ': the provider SDK is a composer dependency, so a driver could be written '
                 . 'against the provider\'s own contract -- and it would have nothing to pass as the '
-                . 'original captured payment.'
+                . 'original captured payment. These three are the ones NOT re-measured for either '
+                . 'of the shapes the three rails found, which is why they keep this cause: it is '
+                . 'the honest statement, not a softer one.'
             );
         }
+
+        /*
+         * THE SIXTH CAUSE, AND THE THREE GATEWAYS THE FIFTH WAS MEASURABLY WRONG ABOUT (2026-12-06).
+         *
+         * `NO_CAPTURE_REFERENCE` is a statement about `order_gateway_references`, and for these
+         * three it is true of the table and MISLEADING about the gateway: the reference is in this
+         * server's own hands and is dropped. A merchant reading the old cause concludes the
+         * provider gave this platform nothing; the truth is that this platform threw it away,
+         * which has a different owner and no provider dependency. Measured per gateway in
+         * `RefundDriverRegistry::REFERENCE_REACHABLE_BUT_UNRECORDED`'s docblock — AuthorizeNet's
+         * `getTransId()` interpolated into a message string, Xendit's invoice already in the
+         * session, and midtrans accepting the order id THIS SERVER mints.
+         */
+        foreach (['AuthorizeNet', 'Xendit', 'midtrans'] as $type) {
+            $this->assertSame(
+                RefundDriverRegistry::REFERENCE_REACHABLE_BUT_UNRECORDED,
+                $registry->unsupportedReason($type),
+                $type . ': the refund contract is here AND the reference is reachable in this '
+                . 'server\'s hands without asking any provider anything. Saying "no capture '
+                . 'reference is recorded" for these three sends a reader looking for a provider '
+                . 'dependency that does not exist.'
+            );
+        }
+
+        /*
+         * AND `coingate`, WHICH THIS LOOP HAD WRONG ON BOTH AXES UNTIL 2026-12-06. It was filed as
+         * *"contract here, reference missing"*; measured, the installed `coingate/coingate-php` has
+         * NO refund method anywhere (`OrderService` is create/checkout/get/list, and the only
+         * occurrence of the word in the library is `@property bool $is_refundable`), while its
+         * order `id` IS in hand at initiation. So it is the mirror image of its filing, and with
+         * neither axis satisfied it correctly takes the DEFAULT cause — which is the safe-set
+         * inversion working: the gateway is not named anywhere and the default is true of it.
+         */
+        $this->assertSame(
+            RefundDriverRegistry::NO_CONTRACT_AND_NO_REFERENCE,
+            $registry->unsupportedReason('coingate'),
+            'coingate has no refund contract in this repository at all, so a rail for it is not a '
+            . 'reading task — it is an HTTP client written against documentation this repository '
+            . 'does not contain, which is the fabrication I6 forbids.'
+        );
 
         /* THE GATEWAY WITH A RAIL HAS NO REFUSAL, and a reason printed for it would produce a
            screen saying "unsupported" over a refund that worked -- which is why
