@@ -8057,7 +8057,8 @@ td.dataTables-empty:has(.ss-empty) {
    own, and `SuperAdminPremiumSurfaceTest`'s rule about hex literals applies here as everywhere.
    ============================================================================================== */
 .ss-maintenance-notice__body {
-=======
+    white-space: pre-line;
+}
 /* ==============================================================================================
    SUPPORT-002 — OPERATOR PROSE IN AN ANNOUNCEMENT KEEPS ITS LINE BREAKS.
    ==============================================================================================
