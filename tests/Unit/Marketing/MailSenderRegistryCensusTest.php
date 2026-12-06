@@ -225,8 +225,9 @@ class MailSenderRegistryCensusTest extends TestCase
         sort($marketingTemplates);
 
         $this->assertSame([
-            // P05-09. See the note in `test_every_decision_is_pinned`.
+            // P05-09 and MKT-007. See the note in `test_every_decision_is_pinned`.
             'App\\Mail\\MarketingCampaignMail',
+            'App\\Mail\\RecoveryNudgeMail',
             'Workdo\\CouponEmail\\app\\Emails\\CouponEmailTemplate',
         ], $marketingMailables);
         $this->assertSame(['Abandon Cart', 'Abandon Wishlist', 'Review Reminder'], $marketingTemplates);
@@ -277,6 +278,7 @@ class MailSenderRegistryCensusTest extends TestCase
             // is this census's own instruction: a decision about whether a kind of email may be
             // held belongs in a diff a person reads.
             'App\\Mail\\MarketingCampaignMail' => 'marketing',
+            'App\\Mail\\RecoveryNudgeMail' => 'marketing',
             'Workdo\\CouponEmail\\app\\Emails\\CouponEmailTemplate' => 'marketing',
             'Workdo\\EMailBox\\app\\Emails\\EmailsSendMail' => 'undecided',
             'Workdo\\EMailBox\\app\\Emails\\ReplyMail' => 'undecided',

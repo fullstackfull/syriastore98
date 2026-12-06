@@ -85,9 +85,31 @@ final class NudgeThrottle
      */
     public function check(int $storeId, string $channel, string $contactHash, ?CarbonImmutable $now = null): NudgeDecision
     {
-        $interval = $this->minIntervalSeconds();
+        return $this->checkAgainst($this->minIntervalSeconds(), $storeId, $channel, $contactHash, $now);
+    }
 
-        if ($interval === null) {
+    /**
+     * MKT-007 RELEASE — THE SAME COMPARISON AGAINST AN INTERVAL THE CALLER SUPPLIES.
+     *
+     * The automated recovery path has a cadence the MERCHANT set, so the number does not come from
+     * `config()`. What must not happen is a second copy of the comparison: this project's record is
+     * full of duplicated figures and duplicated walks that drifted, and a cadence rule that is
+     * subtly different on the automated path from the manual one is exactly that hazard on a path
+     * that mails shoppers. So `check()` above is now a call to this with the platform value, and
+     * `RecoveryNudgeReleaser` calls it with `RecoveryRelease::effectiveCadenceSecondsFor()` -- which
+     * is itself the LONGER of the store's rule and the platform floor, so a store can only ask for
+     * more restraint than the platform, never less.
+     *
+     * @param  ?int  $interval  seconds; null or non-positive means no cadence rule, which allows
+     */
+    public function checkAgainst(
+        ?int $interval,
+        int $storeId,
+        string $channel,
+        string $contactHash,
+        ?CarbonImmutable $now = null
+    ): NudgeDecision {
+        if ($interval === null || $interval <= 0) {
             return NudgeDecision::allow();
         }
 

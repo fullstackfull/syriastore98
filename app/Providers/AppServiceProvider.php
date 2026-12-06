@@ -237,6 +237,17 @@ class AppServiceProvider extends ServiceProvider
             \App\Support\Marketing\CampaignTransport::class,
             \App\Services\Marketing\MailCampaignTransport::class
         );
+
+        /*
+        | `MKT-007` — THE AUTOMATED RECOVERY NUDGE'S TRANSPORT. Same contract and same reasoning as
+        | the campaign one above: the shipped binding really mails, every test binds a recording
+        | double, and so no suite can reach a mail server by accident on a path that runs from the
+        | scheduler without a person watching it.
+        */
+        $this->app->bind(
+            \App\Support\Marketing\RecoveryNudgeTransport::class,
+            \App\Services\Marketing\MailRecoveryNudgeTransport::class
+        );
        
     }
 

@@ -94,7 +94,24 @@ final class RecoveryQueueScreenTest extends SecurityTestCase
 
         $response->assertOk();
         $response->assertSee(__('Nothing is sent automatically'), false);
-        $response->assertSee(__('Consent enforcement is off, so no promotional message may be sent automatically.'), false);
+
+        /*
+         * `MKT-007` RELEASE — THE SENTENCE CHANGED AND THE CLAIM DID NOT, which is why this
+         * assertion is updated rather than dropped.
+         *
+         * It read *"Consent enforcement is off, so no promotional message may be sent
+         * automatically."* -- a statement about a PLATFORM config, which was the only reason
+         * nothing was ever sent while there was no sender. There is one now, per store, so for
+         * THIS store the true reason is that its merchant has not switched it on; printing the
+         * platform sentence here would tell a merchant that no store can ever send, which is no
+         * longer true and is exactly the kind of stale reassurance this screen exists to avoid.
+         * What is asserted is unchanged: the heading says nothing is sent, and the line beneath it
+         * says WHY, for this store.
+         */
+        $response->assertSee(
+            __('Automatic follow-up is switched off for this store, so nothing below is messaged. You can still follow up on any basket yourself.'),
+            false
+        );
     }
 
     /**
@@ -115,10 +132,21 @@ final class RecoveryQueueScreenTest extends SecurityTestCase
             'premise: an activation point is configured, so this case is measuring the wrong branch'
         );
 
+        /*
+         * `MKT-007` RELEASE — AND THE STORE HAS NOT SWITCHED AUTOMATION ON, which is now the second
+         * half of this branch's premise. A store that HAS switched it on carries its own activation
+         * stamp and would take the other branch with no platform config at all, so without this
+         * assertion the case would silently stop measuring what it names.
+         */
+        $this->assertNull(
+            \App\Support\Marketing\AutomationPolicy::forStore((int) $store->id)->activatedAt,
+            'premise: this store has an activation stamp, so the no-start-date branch is not the one under test'
+        );
+
         $response = $this->actingAs($this->merchantOn($store, $merchant))->get(self::URI);
 
         $response->assertOk();
-        $response->assertSee(__('No start date for automatic follow-up has been approved yet. Until one is, nothing below can be sent automatically — not even if the other checks are switched on.'), false);
+        $response->assertSee(__('Automatic follow-up has no start date yet, so nothing below can be sent. It starts from the moment you switch it on, and never reaches back before then.'), false);
     }
 
     /**
@@ -169,7 +197,7 @@ final class RecoveryQueueScreenTest extends SecurityTestCase
         );
 
         $response->assertDontSee(
-            __('No start date for automatic follow-up has been approved yet. Until one is, nothing below can be sent automatically — not even if the other checks are switched on.'),
+            __('Automatic follow-up has no start date yet, so nothing below can be sent. It starts from the moment you switch it on, and never reaches back before then.'),
             false
         );
     }
@@ -267,7 +295,7 @@ final class RecoveryQueueScreenTest extends SecurityTestCase
          * English sentence here (`en.json` maps each key to itself), so the literal is both the key
          * and the expected English text, and it cannot be moved by a leaked locale.
          */
-        $english = 'No start date for automatic follow-up has been approved yet. Until one is, nothing below can be sent automatically — not even if the other checks are switched on.';
+        $english = 'Automatic follow-up has no start date yet, so nothing below can be sent. It starts from the moment you switch it on, and never reaches back before then.';
 
         $this->assertStringContainsString($english, $en, 'premise: the English page does not carry the sentence');
 

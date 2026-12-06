@@ -2353,15 +2353,29 @@ Route::get(
      * then the permission). It is the same seeded name the existing one-click recovery requires, so
      * the audience is the people who already follow baskets up -- neither widened nor narrowed.
      *
-     * TWO ROUTES AND NEITHER SENDS ANYTHING. There is deliberately no "send" or "release" route:
-     * automatic promotional sending stays disabled until the required consent enforcement is
-     * approved and active, and the per-basket follow-up a merchant can already do stays where it is
-     * (`carts.emailsend`), behind the ledger reservation it already uses.
+     * THREE ROUTES AND STILL NONE OF THEM SENDS ANYTHING, WHICH IS A STRONGER STATEMENT THAN THE
+     * ONE THIS COMMENT USED TO MAKE AND IS WORTH THE CORRECTION.
+     *
+     * It read: *"TWO ROUTES AND NEITHER SENDS ANYTHING. There is deliberately no send or release
+     * route: automatic promotional sending stays disabled until the required consent enforcement is
+     * approved and active."* `MKT-007`'s release slice built the sending, so the second sentence's
+     * premise is gone -- but the first sentence stays true BY DESIGN. There is still no route that
+     * sends: `recovery-queue.automation` writes a merchant's rules to `settings` and returns a
+     * redirect, and the sending happens in `marketing:release-recovery-nudges` on the scheduler,
+     * per store, with the consent ledger consulted per address. A web route that mailed a store's
+     * shoppers on a button press would be a request-shaped mass send, and nothing about this
+     * feature needs one.
+     *
+     * The per-basket follow-up a merchant can already do stays where it is (`carts.emailsend`),
+     * behind the same ledger reservation -- and the sweep now shares that reservation's identity
+     * key, so the two cannot double up on one basket.
      */
     Route::get('recovery-queue', [\App\Http\Controllers\RecoveryQueueController::class, 'index'])
         ->name('recovery-queue.index');
     Route::post('recovery-queue/ages', [\App\Http\Controllers\RecoveryQueueController::class, 'storeAges'])
         ->name('recovery-queue.ages');
+    Route::post('recovery-queue/automation', [\App\Http\Controllers\RecoveryQueueController::class, 'storeAutomation'])
+        ->name('recovery-queue.automation');
 
     // Customer Route
     /*

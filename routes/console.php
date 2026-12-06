@@ -136,3 +136,18 @@ Schedule::command('kyc:expire')->daily()->withoutOverlapping();
  * its time, rather than as silence.
  */
 Schedule::command('marketing:send-due-campaigns')->everyFiveMinutes()->withoutOverlapping();
+
+/*
+ * `MKT-007` — THE RECOVERY RELEASE SWEEP.
+ *
+ * `marketing:detect-recovery-candidates` (above) looks and queues; this sends. The split is why
+ * detection can run for every store with no consent question while sending runs only for stores
+ * whose merchant switched it on, and the two are scheduled separately so a merchant enabling
+ * automation does not have to wait for the next detection pass.
+ *
+ * `withoutOverlapping()` IS NOT THE DUPLICATE CONTROL and must not be mistaken for it. The control
+ * is the nudge ledger's identity key, which the sweep shares with the merchant's one-click button,
+ * so two overlapping passes -- or a pass overlapping a merchant's click -- lose the race cleanly.
+ * This flag only keeps a slow pass from stacking.
+ */
+Schedule::command('marketing:release-recovery-nudges')->everyFiveMinutes()->withoutOverlapping();

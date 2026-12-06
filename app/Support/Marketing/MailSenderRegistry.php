@@ -100,6 +100,15 @@ final class MailSenderRegistry
             'class' => MessageClass::Marketing,
             'basis' => 'P05-09. CampaignSender hands MailCampaignTransport one of these per recipient of a merchant-composed campaign: a promotional message to a customer segment, and nothing else',
         ],
+        /*
+         * `MKT-007`. THE AUTOMATED RECOVERY MESSAGE. Marketing beyond argument: a shopper who left
+         * a basket is written to because the store wants the sale, not because the shopper asked
+         * for this message. It carries its store, so a hold here is attributable.
+         */
+        'App\\Mail\\RecoveryNudgeMail' => [
+            'class' => MessageClass::Marketing,
+            'basis' => 'MKT-007. RecoveryNudgeReleaser hands MailRecoveryNudgeTransport one of these per queued recovery candidate a store has consent for: an unprompted follow-up on an abandoned basket or an unpaid order',
+        ],
         'Workdo\\CouponEmail\\app\\Emails\\CouponEmailTemplate' => [
             'class' => MessageClass::Marketing,
             'basis' => 'CouponEmail::sendCouponEmail mails a coupon on registration, on a first order and past an order-value threshold: a promotion (GAP-200). It carries NO store, so it cannot be attributed to one from the mail event',

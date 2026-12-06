@@ -11,16 +11,20 @@ use Illuminate\Console\Command;
 /**
  * `P05-09` — SEND THE CAMPAIGNS WHOSE SCHEDULE HAS COME. ONE TENANT AT A TIME, ITS OWN STORE ID.
  *
- * **THIS COMMAND DOES SEND, AND THE CONTRAST WITH `marketing:detect-recovery-candidates` IS
- * DELIBERATE RATHER THAN AN INCONSISTENCY.** That sweep sends nothing because automatic PROMOTIONAL
- * sending to a shopper who has taken no action is held by owner decision until consent enforcement
- * is approved: nobody asked for an abandoned-basket nudge. A campaign is the opposite case in both
- * halves. A merchant composed it, chose its audience and pressed a button, and every recipient has
- * an explicit `granted` consent event — {@see \App\Support\Marketing\CampaignAudience} requires one
- * in every enforcement mode and every environment, which is precisely the condition the recovery
- * sweep is waiting for and cannot yet assert. So a scheduled campaign is a deferred merchant
- * action, not an automatic one, and the schedule is only WHEN the action the merchant already took
- * takes effect.
+ * **THIS COMMAND DOES SEND, AND SO, SINCE `MKT-007`'s RELEASE SLICE, DOES
+ * `marketing:release-recovery-nudges`.** THIS PARAGRAPH SAID THE RECOVERY SWEEP SENDS NOTHING AND
+ * IS CORRECTED HERE RATHER THAN QUIETLY DELETED, because the argument it made was sound and its
+ * premise is what changed. It read: *automatic promotional sending to a shopper who has taken no
+ * action is held until consent enforcement is approved, so the recovery sweep is waiting for a
+ * condition it cannot yet assert.* That condition is now asserted, per store and per address:
+ * {@see \App\Support\Marketing\RecoveryRelease::verdictFor()} demands an explicit, current
+ * `granted` event for that exact address in that store before anything is released, and
+ * {@see \App\Support\Marketing\AutomationPolicy} requires the merchant to have switched the
+ * feature on and stamps the moment they did so, so nothing already in the queue is ever chased.
+ * What remains true, and is the distinction worth keeping, is that `marketing:detect-recovery-candidates`
+ * still sends nothing at all: detection needs no consent because it writes a row, not a message.
+ * A campaign is a deferred MERCHANT action -- composed, audienced and pressed -- and the schedule is
+ * only WHEN that action takes effect.
  *
  * NO TENANT IS RESOLVED. `Campaigns::due()` is the one method in that class with no store
  * predicate — it is this command's entry point — and every row it returns carries its own
