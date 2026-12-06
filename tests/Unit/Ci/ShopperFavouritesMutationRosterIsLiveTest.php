@@ -51,6 +51,7 @@ class ShopperFavouritesMutationRosterIsLiveTest extends TestCase
         'tests/Support/bin/mutate-prd005-refused-selection-restore.py' => 9,
         'tests/Support/bin/mutate-cust003-typeahead-and-price-band.py' => 15,
         'tests/Support/bin/mutate-cust005-favourites-mailer-tenancy.py' => 6,
+        'tests/Support/bin/mutate-cust005-order-mail-product-table.py' => 5,
     ];
 
     #[Test]

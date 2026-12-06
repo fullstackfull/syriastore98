@@ -2605,8 +2605,23 @@ class Utility extends Model
         $arrValue['order_status'] = isset($order->delivered_status_string) ? $order->delivered_status_string : '-';
         $arrValue['order_date'] = isset($order->order_date) ? self::dateFormat($order->order_date) : 0;
 
-        // Abandon Cart
-        $cart = Cart::where('customer_id', $user_id)->get();
+        /*
+         * `CUST-005` — THE ORDER MAIL'S PRODUCT TABLE, AND THE DEAD READ THAT STOOD ABOVE IT.
+         *
+         * REMOVED: `$cart = Cart::where('customer_id', $user_id)->get();`. The variable was read
+         * by nothing — the loop below iterates `$carts`, which comes from `orders.product_json` or
+         * from `$obj` — and `$user_id` is 0 on every live path (`replaceVariables()` has one
+         * caller and it passes four arguments), so the statement fetched nothing and handed it to
+         * nobody. It was also a second unscoped read of a model that IS in `scoped_models` but
+         * resolves no tenant in a mail context (`null_tenant => 'open'`), which is the worst kind
+         * of reassuring: a reader sees a scoped model and assumes a predicate.
+         *
+         * Removing a statement is itself a census edit — `CLAUDE.md` records a removal from THIS
+         * file reddening three inventories — so this was checked first: nothing in `tests/` keys on
+         * this line or on `cart_table`, and `EloquentScopeBypassInventoryTest`'s entries for
+         * `Utility.php` are method-keyed and name `city_insert()`, `state_insert()` and
+         * `country_insert()`, none of which is touched here.
+         */
         if (!is_array($obj) ||(isset($order->product_json) && !empty($order->product_json))) {
             if (!empty($order)) {
                 $carts = json_decode($order->product_json);
@@ -2621,18 +2636,74 @@ class Utility extends Model
             $listItems .= '    <th>'.__("Price").'</th>';
             $listItems .= '    </tr></thead><tbody>';
 
+            /*
+             * THE PAYLOAD IS THE RECORD; THE PRODUCT ROW IS ONLY A PICTURE.
+             *
+             * `orders.product_json` is written by three writers (`OrderController`,
+             * `Api\DashboardController`, `OrderReplacement`) and every row carries `name`,
+             * `quantity`, `price`, `final_price` and `image`. That is the HISTORICAL record of what
+             * was bought, which is what a receipt should state — and it is also why the tenancy
+             * question on the product read below has a better answer than a predicate alone: the
+             * line does not need the product to be nameable.
+             *
+             * FOUR DEFECTS MEASURED HERE, ALL ON A LIVE PATH. This block runs whenever
+             * `$order->product_json` is set, i.e. on every `Order Created` mail.
+             *
+             * 1. `Product::where('id', $item->product_id)->first()` carried NO store predicate.
+             *    `Product` registers `StoreScope` and is NOT in `config/tenancy.php`'s
+             *    `scoped_models`, so the scope adds no predicate for any principal — a product id
+             *    that is another store's resolved to that store's product, and a deleted one
+             *    resolved to null and was dereferenced on the next two lines.
+             *
+             * 2. **THE QUANTITY COLUMN WAS EMPTY IN EVERY ORDER MAIL.** The loop read `$item->qty`
+             *    and every writer stores `quantity`. On PHP 8.3 that is a warning evaluating to
+             *    `''`, so the column rendered blank rather than failing — a transactional email
+             *    with a Quantity heading and no quantities, invisible to any status assertion.
+             *
+             * 3. **THE PRICE FALLBACK WAS DEAD, BY OPERATOR PRECEDENCE.** `'<td>' .
+             *    $item->final_price ?? $item->price . '</td>'` parses as
+             *    `('<td>' . $item->final_price) ?? ($item->price . '</td>')`, and the left side is
+             *    a string — never null — so `?? $item->price` could never run. A row carrying only
+             *    `price` printed an empty cell. Parenthesised now, which is the whole fix.
+             *
+             * 4. The markup emitted a stray `</td>` before `</tr>`.
+             *
+             * WHAT THIS DELIBERATELY DOES NOT DO: drop a line it cannot name. A receipt that
+             * silently loses a row is worse than one naming a product the merchant has deleted, so
+             * the payload's own `name` is preferred, the product is the fallback, and only a row
+             * with neither — which renders blank today — is skipped.
+             */
             foreach ($carts as $item) {
-                if (isset($item->product_id)) {
-                    $product = Product::where('id', $item->product_id)->first();
-                    $listItems .= '<tr>';
-
-                    $listItems .= '<td>' . '<img src="' . get_file($product->cover_image_path) . '" height="60" width="80" ">' . '</td>';
-                    $listItems .= '<td>' . $product->name . '</td>';
-                    $listItems .= '<td>' . $item->qty . '</td>';
-                    $listItems .= '<td>' . $item->final_price ?? $item->price . '</td>';
-                    $listItems .= '</td>';
-                    $listItems .= '</tr>';
+                if (!is_object($item) || !isset($item->product_id)) {
+                    continue;
                 }
+
+                $product = Product::where('id', $item->product_id)
+                    ->where('store_id', $store->id)
+                    ->first();
+
+                $lineName = isset($item->name) ? trim((string) $item->name) : '';
+
+                if ($lineName === '') {
+                    $lineName = trim((string) ($product->name ?? ''));
+                }
+
+                if ($lineName === '') {
+                    continue;
+                }
+
+                $lineQuantity = $item->quantity ?? $item->qty ?? '';
+                $linePrice = $item->final_price ?? $item->price ?? '';
+                $lineImage = $product
+                    ? get_file($product->cover_image_path)
+                    : (isset($item->image) ? $item->image : '');
+
+                $listItems .= '<tr>';
+                $listItems .= '<td>' . (empty($lineImage) ? '' : '<img src="' . $lineImage . '" height="60" width="80">') . '</td>';
+                $listItems .= '<td>' . $lineName . '</td>';
+                $listItems .= '<td>' . $lineQuantity . '</td>';
+                $listItems .= '<td>' . $linePrice . '</td>';
+                $listItems .= '</tr>';
             }
             $listItems .= '</tbody></table>';
 

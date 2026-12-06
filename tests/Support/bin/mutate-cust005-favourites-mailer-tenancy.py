@@ -29,10 +29,18 @@ MUTATIONS = [
     Mutation(
         name="2. the product read loses its tenant predicate, so a foreign row names a foreign product",
         path=UTILITY,
+        # RE-POINTED 2026-12-06: the order-mail block above now carries a byte-identical product
+        # read, so this anchor became AMBIGUOUS and `check()` refused it. Re-pointed on this
+        # block's own next statement rather than on the shared one -- an anchor is only live while
+        # it names one site, and a fix applied twice in one file is how it stops doing so.
         old="""                $product = Product::where('id', $item->product_id)
                     ->where('store_id', $store->id)
-                    ->first();""",
-        new="""                $product = Product::where('id', $item->product_id)->first();""",
+                    ->first();
+
+                if (empty($product)) {""",
+        new="""                $product = Product::where('id', $item->product_id)->first();
+
+                if (empty($product)) {""",
         test_file=TEST,
         filter='test_a_row_naming_another_stores_product_is_not_listed',
     ),
