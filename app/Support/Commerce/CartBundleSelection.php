@@ -78,7 +78,7 @@ use Illuminate\Support\Facades\Schema;
  * authorised**. {@see available()} asks the LIVE schema and every entry point checks it first, so
  * with the column absent {@see forWrite()} returns `[]`, {@see on()} returns `[]`, the selector
  * refuses before it writes anything, and a production storefront behaves exactly as it did before
- * this feature existed. `ShopperBundleSelectorTest::test_the_selector_refuses_when_the_column_is_absent`
+ * this feature existed. `ShopperBundleSelectorTest::test_everything_still_works_with_the_column_absent`
  * drops the column and drives it, rather than asserting that in prose.
  *
  * -------------------------------------------------------------------------------------------------

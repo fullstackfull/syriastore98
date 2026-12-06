@@ -189,6 +189,16 @@ table exists, so requiring it made a bundle's price unresolvable for a reason un
 | `tests/Unit/Commerce/FlexibleBundleThroughTheExistingEngineTest` | 16 cases — the definition, the selection reasons, the engine's vocabulary, the ordering containment, the vendored-hazard pin, and the two "no second engine" censuses |
 | `tests/Feature/Commerce/ProductBundleDefinitionTenancyTest` | 14 cases — storage, both ownership questions, the module-absent path, and a round trip through **the engine's own `json_decode`** (no associative flag, which is what the engine does) |
 | `tests/Support/bin/mutate-j62-product-bundles.py` | **30 mutations, all caught** |
+| `tests/Unit/Commerce/ShopperBundleSelectionContractTest` | 18 cases — the stored document, the reason set measured against the constants the two producing classes DECLARE (so a new reason with no sentence fails), one distinct sentence per reason, the member locator agreeing with the engine, and four source ratchets: no money arithmetic beyond the one allowed statement, no stock vocabulary at all, no database read from the order-line reader, and exactly two `refusalForSelection(` sites |
+| `tests/Feature/Storefront/ShopperBundleSelectorTest` | 25 cases — both kinds rendered, the six refusal constants each as its own flash sentence WITH a positive control, Arabic/RTL, the dark-mode utility set read out of `storefront-appearance.css` rather than hard-coded, accessible names, two cross-store refusals, basket persistence and grouped removal with a loose-line control, re-validation after the merchant tightens or withdraws the definition, the order slice, and the column-absent arm driven by DROPPING the column |
+
+The shopper slice's own three defects were all found by those cases and none of them was visible to
+a status code — two instances of the Blade compiler trap inside the comments explaining the code
+(a raw-PHP directive named in a comment, then a comment delimiter quoted in a comment), and a
+directive named in a JavaScript comment, which Blade compiled into a push nothing closed and
+PHPUnit reported as nine RISKY tests with no failure and no error. The tenancy case was separately
+mutation-proved: `BundleSelectionController::basketOwner()`'s `P4-F003` comparison was replaced by
+`if (false)`, which reddened it, and the mutation reverted.
 
 Three of those mutations found real defects in this work, which is why they exist:
 
@@ -214,12 +224,42 @@ Three of those mutations found real defects in this work, which is why they exis
 | pricing through the existing engine, with no second engine | **built**, and ratcheted |
 | tenant isolation on products and on the pricing rule | **built**, mutation-proved |
 | **a merchant UI for composing a bundle** | **BUILT, 2026-12-05 (LATE NIGHT)** — `App\Http\Controllers\ProductBundleDefinitionController` on `product-bundle.{index,store,destroy}`, `resources/views/product_bundle/`, an entry point from the product row, 52 keys in both language files. The row's own prediction held: it was its own slice, it needed no vendored edit and no migration, and `ProductBundle`'s refusal vocabulary was already the validation contract. `ProductBundleComposerScreenTest` **20 cases** and `ProductBundleDefinitionTenancyTest` **15** (35 passed / 123 assertions); `mutate-j62-bundle-composer.py` **14 mutations, 13 caught + 1 declared survivor**, two of them on the Arabic half. **The independent authorization review of the slice found no cross-tenant access and one LIVE defect in THIS layer, confirmed by execution:** `ProductBundleDefinitions::forget()` wrote the document unconditionally with a `null` owner, so the first DELETE for a store with no `settings` row violated `settings.created_by`'s NOT NULL — invisible to every case in both suites, because each one calls `remember()` first. Fixed by an early return plus an `auth()->id()` fallback in `writeDocument()`, and both halves are now mutation-driven. It also found that `rulesFor()`'s store predicate and `destroy()`'s permission had no instrument at all, which is the point worth carrying: a mutation roster measures the TESTS, so a door with no test has no mutation either. Two read methods were added below it — `ProductBundleDefinitions::rulesFor()` and `ProductBundle::allowedRangeOf()` — and §6's three source censuses still pass (16 cases / 136 assertions). |
-| **a shopper-facing flexible selector** | **not built**, same reason. `refusalForSelection()` is the server-side contract it would post to. |
-| **a bundle as one purchasable cart line** | **not built, and not possible without a schema change** — see §3.3. A cart grouping column is a persistent migration and a checkout change. |
+| **a shopper-facing flexible selector** | **BUILT, 2026-12-06** — `resources/views/front_end/pages/bundle-selector.blade.php`, included by the product page, posting to `App\Http\Controllers\BundleSelectionController::add()`. Every submission goes through `ProductBundle::refusalForSelection()`, exactly as this cell predicted, and each of the six reasons reaches the shopper as its own sentence in both languages (`App\Support\Commerce\BundleRefusalMessages`). `ShopperBundleSelectorTest` **25 cases** with `ShopperBundleSelectionContractTest`'s **18** (43 passed / 459 assertions). |
+| **a bundle as one purchasable cart line** | **SUPERSEDED, 2026-12-06 — and the row's own second clause was the thing to drop, not its first.** It is still true that `carts` has no grouping column and that one line cannot carry a bundle. What was wrong was treating ONE LINE as the requirement: §2's finding 3 already says the engine prices LINES, so a bundle is **bought as its member lines** — each an ordinary `carts` row — and the grouping is one nullable TEXT column (`App\Support\Commerce\CartBundleSelection`, development and test only, `down()` a documented no-op). That shape needs **no change to pricing, to `ProductStockService`, or to any of the nine near-copies of the checkout block**: the merchant's named rule prices the lines through the existing engine, member stock is consumed by the unchanged checkout path, and the order records the selection because the two cart readers write one additive `bundle` key that `orders.product_json` already copies verbatim. |
 | **complementary products** (`PRD-005`'s third noun) | ~~still not located~~ **— STALE WHEN WRITTEN, corrected 2026-12-05.** They are built and reachable: `App\Http\Controllers\ProductComplementController` on four named routes with an entry point from the product row. This cell said otherwise for three days because it was copied from the gap register rather than measured, which is the duplicated-figure hazard arriving in a disposition table. |
 | human acceptance | absent |
 
-`PRD-005` therefore stays **partially implemented**, and no per-phase verified figure moves.
+`PRD-005` therefore stays **partially implemented** — human acceptance is absent and no per-phase
+verified figure moves — but the shopper journey is no longer the gap: clause (ii) is engineered end
+to end, from the product page to the order-detail screens.
+
+### 8.1 Decisions taken under lane authority, 2026-12-06
+
+Recorded here because the lane was instructed to decide rather than stop, and each one is a product
+rule a later reader would otherwise have to re-derive.
+
+1. **A bundle is bought as its member lines.** See the superseded row above. The alternative — one
+   synthetic cart line for the parent — would have needed a price of its own, which is the second
+   pricing engine the ruling forbids in bold, and a stock decrement the existing service does not
+   know how to make.
+2. **Re-validation on the way to checkout INFORMS; it does not block.** A definition can change
+   after a line was added, so `cart-bundle-notice` re-asks the engine on every basket render and
+   prints the refusal's own sentence with a one-click remove. It does not refuse the order: such a
+   basket is still priced CORRECTLY — it simply stops qualifying for the bundle rule and each line
+   is charged its ordinary price — and blocking would mean editing nine near-copies of the checkout
+   block to refuse a basket the money path already handles. The residual is therefore: a shopper
+   can check out a bundle that no longer matches its definition, undiscounted, having been told so.
+3. **A bundle member must be a non-variant product.** The composer collects a `product_id` and a
+   quantity and cannot name a variant, and `CartController::product_cartlist()` refuses a variant
+   product with no variant chosen — so such a member is un-addable by construction. The selector
+   says so on the member rather than reporting it as a stock problem.
+4. **An unsellable member makes the bundle unavailable, not the selection invalid.** The member is
+   listed with its reason (never hidden: a shopper shown four of five members reads the fifth as
+   never having existed) and has no control; when what remains cannot satisfy the definition the
+   whole chooser is replaced by one sentence.
+5. **The bundle block is on the cart page and the checkout summary; the narrow sidebar carries only
+   the per-line badge.** Three surfaces render the basket and the same shopper reaches all three,
+   so the badge is on every one — `GAP-241`'s own first fix was a key added on one arm only.
 
 ---
 
