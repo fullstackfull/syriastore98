@@ -2742,11 +2742,16 @@ class Utility extends Model
          *    above it this is belt and braces, and it makes a cross-store row a SKIPPED row rather
          *    than another store's product name in a customer's email.
          *
-         * THE CART READS TWO BLOCKS ABOVE ARE DELIBERATELY UNTOUCHED: `Cart::where('customer_id',
-         * $user_id)` is an unused variable on every path, and the cart loop's unscoped
-         * `Product::where('id', …)` reads ids out of THIS store's own `orders.product_json`. Both
-         * are reported rather than changed, because unlike this block they are on a live path and
-         * this slice's mandate is the favourites defect.
+         * THE TWO READS THIS PARAGRAPH USED TO DEFER ARE CLOSED, AND THE PARAGRAPH ITSELF WAS THE
+         * STALE THING. It said *"the cart reads two blocks above are deliberately untouched"* and
+         * named both, and the very commit it was written in took them: the dead
+         * `Cart::where('customer_id', $user_id)` was removed (the `CUST-005` note at the head of
+         * this block records it) and the cart loop's `Product::where('id', …)` now carries
+         * `where('store_id', $store->id)` like the one below. Corrected on 2026-12-06 rather than
+         * deleted, because a comment claiming a live defect is still open is worse than no
+         * comment: a reader goes looking for it, does not find it, and concludes the note is about
+         * something else they have not understood. This is `CLAUDE.md`'s stale-citation hazard in
+         * prose rather than in a line number, and nothing asserts prose.
          */
         $Wishlist = Wishlist::where('customer_id', $user_id)
             ->where('store_id', $store->id)
