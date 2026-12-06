@@ -90,7 +90,13 @@
                     <svg class="w-5 h-5" viewBox="0 0 21 21" fill="none" xmlns="http://www.w3.org/2000/svg">
                     <path d="M10.7235 18.291C10.4382 18.3917 9.96839 18.3917 9.68314 18.291C7.25009 17.4604 1.81348 13.9954 1.81348 8.12256C1.81348 5.53011 3.90254 3.43265 6.47822 3.43265C8.00517 3.43265 9.35593 4.17095 10.2033 5.31197C11.0507 4.17095 12.4098 3.43265 13.9284 3.43265C16.5041 3.43265 18.5931 5.53011 18.5931 8.12256C18.5931 13.9954 13.1565 17.4604 10.7235 18.291Z" stroke="#1A1616" stroke-width="1.23051" stroke-linecap="round" stroke-linejoin="round"></path>
                     </svg>
-                    <span class="cart-badge">{!! \App\Models\Wishlist::WishCount() !!}</span>
+                    {{-- `CUST-005` / ITEM 13 — `wishlist-count` ADDED. This theme was the only one
+                         rendering the real number, and the only one the SCRIPT could not update:
+                         `front-theme.js` sets `.wishlist-count`, which this span did not carry, so
+                         after saving or removing a favourite the badge here stayed at whatever the
+                         page was rendered with until a reload. The three themes now agree in both
+                         directions — server-rendered first, script-updated after. --}}
+                    <span class="cart-badge wishlist-count">{!! \App\Models\Wishlist::WishCount() !!}</span>
                 </a>
                 <!-- @include('front_end.hooks.header_button') -->
                 @endauth

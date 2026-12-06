@@ -95,7 +95,25 @@
                                     stroke="#1A1616" stroke-width="1.23051" stroke-linecap="round"
                                     stroke-linejoin="round" />
                             </svg>
-                            <span class="absolute -top-1 -right-1 bg-accent-dark text-white text-xs rounded-full w-4 h-4 flex items-center justify-center bg-red-500 wishlist-count">0</span>
+                            {{-- `CUST-005` / ITEM 13 — THE FAVOURITES BADGE IS SERVER-RENDERED.
+                 MEASURED: this span was the literal `0` and only `front-theme.js` ever changed it,
+                 so a shopper with saved favourites was told they had NONE until a script ran — and
+                 with no script at all, for ever. One theme of the three (stylique) did render the
+                 real number. `wishlist-count` STAYS on the element: it is the class the script
+                 updates after an add or a remove, so this is the first render, not a replacement
+                 for the live one. `WishCount()` takes the store from the request's own route — see
+                 its docblock for why that, and not `getCurrentStore()`.
+                 PRINTED ESCAPED, not as a raw print: the value is an integer, so escaping changes
+                 nothing a shopper sees, and a new raw-print site would need an entry and four
+                 moved figures in `UnescapedOutputCensusTest` for no benefit. stylique's existing
+                 raw print is left exactly as it is, so that census does not move in either
+                 direction. THIS PARAGRAPH ONCE SPELLED THE RAW-PRINT DELIMITERS OUT, and the
+                 census counted the two headers as raw-print files on the strength of the
+                 PROSE: `UnescapedOutputCensus::scannableFiles()` matches the delimiter in the
+                 file WITH COMMENTS IN, while `sites()` reads a comment-stripped source -- so a
+                 comment can move the file figure and no site figure, which is the
+                 census-reads-comments trap with a different shape at each level. --}}
+                            <span class="absolute -top-1 -right-1 bg-accent-dark text-white text-xs rounded-full w-4 h-4 flex items-center justify-center bg-red-500 wishlist-count">{{ \App\Models\Wishlist::WishCount() }}</span>
                         </a>
                     </li>
                 @endif

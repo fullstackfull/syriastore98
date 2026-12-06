@@ -190,6 +190,11 @@ Unchanged by this slice, and named so the row is not read as closed:
 - **`Wishlist` is still unscoped by the framework.** Its handlers carry their own predicates, which
   this slice measured and now tests, but the model is not in `scoped_models` and this slice did not
   change that: adding it is a tenancy-config decision with a blast radius beyond one requirement.
+  **One more unscoped read is still open, named here rather than left for a census to find:**
+  `Utility`'s abandoned-favourites email reads `Wishlist::where('customer_id', $user_id)->get()`
+  with no store limb — the same shape items 13 and 14 closed on the badge and §3 closed on the
+  list. It is a scheduled mailer rather than a shopper-facing surface, so it is reported, not
+  changed in a slice about the storefront.
 
 ---
 
@@ -240,3 +245,91 @@ scripted door**, which is the one a request-built url would have got wrong.
 `tests/Support/bin/mutate-item12-favourites-pagination.py` — **7 mutations, ALL CAUGHT**: the whole
 list restored, the total turned into a page size, the pager suppressed, the links rebuilt from the
 request, the ordering dropped, the store predicate dropped, and the paginator check removed.
+
+---
+
+## 9. The header badge, in every theme and for one store — items 13 and 14, built 2026-12-06
+
+These two were assigned separately and are recorded together because fixing either alone leaves the
+badge disagreeing with something.
+
+### 9.1 Each theme was broken in the half the other two had right
+
+| Theme | Before | After |
+|---|---|---|
+| greentic | the literal `0`, carrying `wishlist-count` so the script could update it | the real count, server-rendered, `wishlist-count` kept |
+| techzonix | the literal `0`, same shape | the same |
+| stylique | **the real count** — the only theme that printed one — in a span carrying `cart-badge` and **not** `wishlist-count`, so `front-theme.js` could never update it: after saving or removing a favourite the number stayed as rendered until a reload | both classes, so it is server-rendered **and** script-updated |
+
+So a shopper with saved favourites was told they had **none** in two themes of three until a script
+ran — and with no script at all, for ever — while the third theme showed a number that then went
+stale the moment they changed anything.
+
+**The fourth copy does not exist, and that is a measurement, not an omission.** There is no
+`resources/views/front_end/partison/header.blade.php`; the directory is absent. The fallback layout
+`@include`s `front_end.partison.header`, which resolves to the **active theme's** copy through
+`Theme::set()`'s `prependLocation()`, and `config('theme.active')` is `stylique`, so a store with an
+empty `theme_id` renders a theme's header today. The absence is asserted, so the day a fallback
+header appears it must join the three rather than ship a `0`.
+
+**Printed escaped, not as a raw print.** The value is an integer, so escaping changes nothing a
+shopper sees, and a new raw-print site would need an inventory entry and four moved figures in
+`UnescapedOutputCensusTest` for no benefit. stylique's existing raw print is left exactly as it is,
+so that census does not move in either direction.
+
+**AND THE CENSUS COUNTED THE TWO HEADERS AS RAW-PRINT FILES ON THE STRENGTH OF THE COMMENT SAYING
+THEY WERE NOT — the third instance of the census-reads-comments trap in this lane's day, and the
+one with a new shape.** The Blade comment above each badge spelled the raw-print delimiters out in
+prose. `UnescapedOutputCensus::scannableFiles()` matches those delimiters in the file **with
+comments in**, while `sites()` reads a comment-stripped source — so `scannableFiles` went 506 → 508
+and **no site figure moved at all**, i.e. the same census reads comments at the file level and not
+at the site level. It surfaced as *"the number of Blade files holding a raw print changed"* 50
+tests from the end of a 2,308-test run, which is also a reminder that PHPUnit stops a test at its
+first failed assertion: the three figures after it were never evaluated, so the failure said
+nothing about whether a real raw print had appeared. The prose is reworded; the census is green.
+
+### 9.2 Item 14 — the `store_id` limb
+
+`Wishlist::WishCount()` was `where('customer_id', …)` and nothing else, with `Wishlist` absent from
+`config/tenancy.php`'s `scoped_models` and carrying no `StoreScope` — so there was no predicate
+underneath it either. In the shipped product the number was usually right, because a `customers` row
+belongs to one store; **right by accident, and the accident had already failed on this very
+surface** (§3: the LIST handler had the same shape and showed a customer store A's products inside
+store B's storefront). The limb costs one clause and removes the class rather than the instance.
+
+**The store comes from `getRouteStoreId()`, not from an argument and not from `getCurrentStore()`.**
+Measured: none of the three headers has `$store` in scope — all three build their links from `$slug`
+— so an argument-only design would have had each header run its own `getStore()` lookup. And
+`getCurrentStore()` reads the **`web`** guard: null for a shopper, and for a shopper who also holds
+a merchant login it answers for **that merchant** (the measured shape of `P1-SEC-71`). The argument
+exists for a caller that already holds the id and for the tests; the route is the shipped path.
+
+**It returns 0 when no store resolves**, deliberately — a 0 is a wrong number, another store's rows
+is a disclosure. **And the measurement that keeps that honest:** the mutation removing the early
+return **SURVIVES**, because `where('store_id', 0)` already matches no row. It is a declared
+survivor rather than a deletion, because it states the refusal and fails closed if the `?? 0` ever
+becomes a null (`where('store_id', null)` compiles to `IS NULL`, which *would* match rows). The
+method's own docblock says so, so nobody trusts the guard more than it deserves.
+
+### 9.3 Tests and mutations
+
+`tests/Feature/Storefront/ShopperFavouritesBadgeAcrossThemesTest.php` — **17 cases, 101 assertions,
+green.** Four claims per theme as a `#[DataProvider]` (three favourites counted with no script; zero
+still zero; another store's rows not counted; the Arabic storefront under RTL), the three header
+copies enumerated as a safe set with the fallback's absence asserted, and four cases on the method
+itself (the explicit argument, a signed-out visitor, no store to resolve, and the route supplying it
+through a real request).
+
+**Every per-theme claim is a data-provider case, not a loop**, because `Theme::set()` prepends view
+locations within a process and the first match wins: a `foreach` over three themes inside one method
+measures the first theme three times. This lane has already lost a mutation to exactly that. Each
+dataset therefore also asserts it rendered **its own** header, by a string unique to that file —
+and the first draft of that premise used `bg-accent-dark`, which **all three** headers carry, so the
+premise would have been satisfied by the wrong theme's copy. Fingerprints are now measured one file
+at a time.
+
+`tests/Support/bin/mutate-item13-14-favourites-badge.py` — **9 mutations, ALL AS DECLARED** (1
+declared survivor, every other caught): each theme's badge reverted to a literal, stylique's class
+removed (caught twice, by the source census *and* by its own rendered case), the store limb removed
+(caught at the method **and** through a rendered page), the guard removed (the declared survivor),
+`getRouteStoreId()` swapped for `getCurrentStore()`, and the signed-in check dropped.
