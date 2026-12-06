@@ -1226,7 +1226,36 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            Stripe statement counted in the note above. And `ServiceLayerRawQueryInventoryTest` does
            not move either, because its census globs `app/Services/*.php` -- top level only -- and
            both drivers live in `app/Services/Payments/Refunds/`. */
-        $this->assertSame(['app' => 410, 'packages' => 45], $perDir,
+        /* 410 -> 407 ON 2026-12-06 [the money lane, `P04-P5-02` / the gateway-settings slice]:
+           THREE REMOVED, which is the direction this assertion's own message calls *"an
+           improvement worth recording here"*. `Api\DashboardController`'s `CodPayment()`,
+           `BankPayment()` and `StripePayment()` each ended in a raw
+           `\DB::insert('insert into settings ... ON DUPLICATE KEY UPDATE ...')`, and all three now
+           go through `Setting::putForStore()`.
+
+           FOUR THINGS WERE WRONG WITH THE STATEMENT AND ONLY THE LAST IS THIS CENSUS'S SUBJECT:
+           it is MySQL-only, so it THREW on the suite's SQLite and no Feature test could reach the
+           write at all (`AdminApiSettingsSecretsTest` drives that route and asserts
+           `assertNotContains($status, [401, 403])`, which a 500 satisfies); `settings` has no
+           unique index, so `ON DUPLICATE KEY UPDATE` had no key to conflict on and every save
+           APPENDED a row; `Setting` is `Cachable`, so a raw write left Eloquent reads serving the
+           pre-write row; and it bypassed the four `saving` guards the model applies to *"every
+           Eloquent writer of `settings`"* -- `HostClaims`, `StoredPathPolicy`,
+           `SettingOwnership` (P1-PLT-07) and `PlatformContentWriteGuard` (GAP-104).
+
+           SO THE REMOVAL REDUCES CROSS-TENANT REACH RATHER THAN MERELY MOVING A FIGURE: the three
+           statements wrote `settings` with a `store_id` taken from `$request->store_id`, and
+           CLAUDE.md records a predicate built from caller input as the cause of four separate
+           defects. `putForStore()` is passed `$store->id`, the row the handler authorised.
+
+           THE PER-TABLE MAP BELOW DOES NOT MOVE, and a first draft of this note claimed it lost
+           three `settings` rows -- MEASURED AND WITHDRAWN, because `LITERAL_TABLE_PATTERN` matches
+           `DB::table('x')` and these three were `DB::insert()` with the table named inside a SQL
+           STRING. So the map never saw them: the three most dangerous `settings` writes in the
+           application were counted in the total and invisible to the map that is *"where the
+           safety actually lives"*. That is worth carrying as a property of the instrument and not
+           only of this change. */
+        $this->assertSame(['app' => 407, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1454,8 +1483,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         /* 449 -> 454 [2026-12-06, the money lane's five]: DERIVED from the per-directory map
            above, so it is its sum and must never be reconciled on its own.
            454 -> 455 [2026-12-06, the second refund rail]: the same, for
-           `BraintreeRefundDriver::storeOfCapture()`. */
-        $this->assertSame(455, array_sum($perDir));
+           `BraintreeRefundDriver::storeOfCapture()`.
+           455 -> 452 [2026-12-06, the gateway-settings slice]: the same again, for the three
+           `settings` writers that became `Setting::putForStore()`. */
+        $this->assertSame(452, array_sum($perDir));
     }
 
     /**

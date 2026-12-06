@@ -457,7 +457,18 @@ class BuilderRawQueryVisibilityTest extends TestCase
                its tenancy argument against `RawQueryTenancyInventoryTest`'s own per-directory
                assertion. RELEVANT TO THIS FILE'S OWN SUBJECT: it is not builder-raw -- `where`
                with bound parameters and a `value()` -- so it moves no blind-spot figure below. */
-            ['app' => 410, 'packages' => 45],
+            /* 410 -> 407 in app/ on 2026-12-06 [the money lane's gateway-settings slice]: the
+               three raw `insert ... ON DUPLICATE KEY UPDATE` statements in
+               `Api\DashboardController`'s three payment handlers became
+               `Setting::putForStore()`. THE CENSUS THAT MOVED IS THE LIVE ONE AND THE REASON IS
+               RECORDED against `RawQueryTenancyInventoryTest`'s own assertion, including why the
+               removal reduces reach rather than only the count.
+               RELEVANT TO THIS FILE'S OWN SUBJECT: none of the three was builder-raw in this
+               file's sense either -- they were `DB::insert()` with a full SQL string and bound
+               parameters, not `DB::raw`/`selectRaw`/`whereRaw`/`havingRaw` -- so the
+               invisible-site count below does not move and no declared dynamic fragment is
+               withdrawn. */
+            ['app' => 407, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

@@ -115,7 +115,24 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 416 lines
+### `warning` — 417 lines
+> **[2026-12-06] 416 -> 417. ONE LINE, FROM THE GATEWAY-SETTINGS SLICE (`P04-P5-02`), AND IT IS
+> THE AUDIT TRAIL THE DEFECT DID NOT HAVE.** `Api\DashboardController::StripePayment()` wrote each
+> credential as `!empty($request->stripe_secret) ? $request->stripe_secret : ''`, so a save that
+> carried `is_stripe_enabled` and NOT the credential **wrote the empty string over a merchant's
+> live Stripe keys** and card payments on that storefront stopped — HTTP 200, no error, and no
+> record of the value that had been there. `App\Support\Payments\GatewayCredentialWrite` replaced
+> that with a presence test, and this line is what fires when a client posts a credential field
+> EMPTY and does not ask, with `clear_<field>`, for it to be cleared: the stored value survives and
+> the save says so. **It fires only for a field that was POSTED empty, never for one that was
+> absent** — asserted in both directions by
+> `GatewayCredentialWriteTest::test_an_absent_field_is_silent_and_an_empty_one_is_recorded`,
+> because a line that fires on every ordinary save is not an audit line. The distinction was found
+> by a mutation that SURVIVED: deleting the presence check changed no stored value anywhere, only
+> the log. **NO VALUE IS EVER LOGGED** — the context names the field and the flag that would clear
+> it, and `test_the_ignored_value_is_not_logged` pins that. **Destination**: the application log,
+> the same channel and retention as every row in this section; no new sink.
+>
 > **[2026-12-06] 410 -> 414. FOUR LINES, FROM THE FIRST GATEWAY REFUND RAIL THIS PLATFORM HAS
 > (`P04-P6-05`).** Until this slice no refund request could leave this server:
 > `RefundDriverRegistry` was empty and carried the measurement that made it so. It now holds a
@@ -682,6 +699,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Channels/ExternalOrderImport.php` | a repeat channel order sighting was not timestamped |
 | `app/Support/Channels/ChannelOutboundSync.php` | a channel push was refused before anything was sent |
 | `app/Support/Channels/ChannelOutboundSync.php` | a channel push reached the provider and failed |
+| `app/Support/Payments/GatewayCredentialWrite.php` | Gateway setting save ignored an empty value and kept the stored one |
 | `app/Support/Commerce/CartLineProduct.php` | shipping quote refused a basket line naming another store |
 | `app/Support/Shipping/OrderShippingMethod.php` | order refused a shipping method belonging to another store |
 | `app/Support/Commerce/VerifiedPurchaseReversal.php` (1 of 2) | Verified-purchase withdrawal failed; a review may still claim a purchase that was undone. |

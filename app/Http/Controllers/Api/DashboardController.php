@@ -6601,22 +6601,37 @@ public function DeleteReview($id)
 
         $user = Auth::user();
         if ($user) {
-            $rules = [
-                'CURRENCY_NAME' => 'required',
-                'CURRENCY' => 'required',
-            ];
-
-            $validator = \Validator::make($request->all(), $rules);
-            if ($validator->fails()) {
-                $messages = $validator->getMessageBag();
-                return $this->error([
-                    'message' => $messages->first()
-                ]);
-            }
-
-            $post['CURRENCY'] = $request->CURRENCY;
-            $post['CURRENCY_NAME'] = $request->CURRENCY_NAME;
-
+            /*
+             * `P04-P5-02` / 2026-12-06 -- THE STORE'S CURRENCY IS NOT GATEWAY CONFIGURATION, AND
+             * WRITING IT HERE WAS AN F206 BYPASS AS WELL AS AN ACCIDENT WAITING TO HAPPEN.
+             *
+             * This handler used to `require` CURRENCY and CURRENCY_NAME and write both to
+             * `settings` on EVERY save, so any client posting a gateway toggle rewrote the store's
+             * currency with whatever it happened to be holding. Three things are wrong with that
+             * and the third is the one that decided it:
+             *
+             *   1. A wrong currency on a store is worse than a dead gateway: the orders written
+             *      under it look valid.
+             *   2. It skips the conversion. `updateCurrencyApi()` routes a currency change through
+             *      `App\Services\StoreCurrencyChange`, which converts every product price, every
+             *      variant price, the wallet's five balances and the pending COD orders inside one
+             *      transaction. A raw `settings` write RELABELS the catalogue without converting
+             *      it -- the same numbers, a different denomination.
+             *   3. IT SKIPS F206. `SettingsRestrictedWriteTest::OPERATOR_REFUSED_BY_F206` records
+             *      the owner's decision of 2026-10-30: the platform operator READS a merchant's
+             *      catalogue and does not write it, and `updateCurrencyApi` answers them 403 for
+             *      exactly that reason. This handler admits the operator -- correctly, it is
+             *      gateway configuration -- so while it also wrote the currency it was the F206
+             *      hole reopened through a different door.
+             *
+             * SO THE WRITE IS GONE AND THE `required` RULES WITH IT. The validation is a
+             * RELAXATION: a client that still posts CURRENCY is accepted and the value ignored, so
+             * no shipped client breaks, and `updateCurrencyApi` is the one way to change a store's
+             * currency. Searched before cutting: no screen or client depends on this coupling --
+             * the two `Get*Payment` readers return CURRENCY but no writer other than these three
+             * handlers and `updateCurrencyApi`/`SettingController` sets it.
+             */
+            $post = [];
 
             $is_cod_enabled = !empty($request->is_cod_enabled) ? $request->is_cod_enabled : 'off';
 
@@ -6644,26 +6659,58 @@ public function DeleteReview($id)
                 }
             }
 
-            if ($request->is_cod_enabled == 'off') {
-                $request->cod_info = '';
+            $post['is_cod_enabled'] = $is_cod_enabled;
+
+            if ($is_cod_enabled === 'off') {
+                /*
+                 * DISABLE AND CLEAR, EXPLICITLY. Turning a gateway off wipes its stored
+                 * instructions, which is a deliberate product choice and is kept -- it is written
+                 * here as its own branch so it reads as the decision it is, rather than as a
+                 * side-effect of the `!empty() ? ... : ''` idiom the enable path used to share
+                 * with it. That shared idiom is the defect: see
+                 * `App\Support\Payments\GatewayCredentialWrite`.
+                 */
+                $post['cod_info'] = '';
+            } else {
+                /* PRESENCE, NOT EMPTINESS. A save that does not carry `cod_info` leaves the stored
+                   value alone instead of blanking the merchant's payment instructions. */
+                $post += \App\Support\Payments\GatewayCredentialWrite::writes($request, ['cod_info']);
             }
 
-            $post['is_cod_enabled'] = $is_cod_enabled;
-            $post['cod_info'] = $request->cod_info;
 
-
+            /*
+             * `Setting::putForStore()` AND NOT THE RAW `ON DUPLICATE KEY UPDATE` THAT WAS HERE.
+             * Four separate things were wrong with that statement, and the first is why nothing in
+             * the suite could ever have caught the credential-blanking defect above:
+             *
+             *  1. **IT IS MySQL-ONLY, SO EVERY TEST THAT DRIVES THIS HANDLER THREW.** Measured
+             *     2026-12-06 on the suite's SQLite: *"SQLSTATE[HY000]: General error: 1 near
+             *     \"DUPLICATE\": syntax error"*. `AdminApiSettingsSecretsTest` drives
+             *     `stripe-payment` and asserts `assertNotContains($status, [401, 403])`, which a
+             *     500 satisfies -- so the write path was photographed as reachable while it was
+             *     throwing. CLAUDE.md §3's "a test that passes for the wrong reason", exactly.
+             *  2. **IT NEVER UPDATED ANYTHING ON PRODUCTION EITHER.** `settings` HAS NO UNIQUE
+             *     INDEX (`2023_12_11_100148_create_settings_table.php`; P1-PLT-07 and P1-OWN-11
+             *     are the duplicate-row defects that followed), so there is no key for
+             *     `ON DUPLICATE KEY UPDATE` to conflict on and every save APPENDED A ROW. Readers
+             *     take the newest, so the behaviour looked like an update and the table grew.
+             *  3. **IT BYPASSED THE MODEL AND THEREFORE THE CACHE.** `Setting` is `Cachable`, and
+             *     CLAUDE.md §1 records that a raw write leaves Eloquent reads -- which is what
+             *     `Utility::GetValueByName()` is -- serving the pre-write row.
+             *  4. **IT BYPASSED FOUR SAVE-TIME GUARDS**: `HostClaims::assertFree()`,
+             *     `StoredPathPolicy::setting()`, `SettingOwnership::keep()` (P1-PLT-07) and
+             *     `PlatformContentWriteGuard::assertOperator()` (GAP-104), all of which the
+             *     `Setting` model's `saving` hook applies to *"every Eloquent writer of
+             *     `settings`"* in its own words.
+             *
+             * `putForStore()` is the existing house idiom for this exact problem -- its docblock
+             * records the readers-take-newest/writers-take-oldest mismatch and resolves the NEWEST
+             * row, which is the one a reader serves. `$store->id` and not `$request->store_id`:
+             * the same value, since `resolveOwnedStore()` answers null for an empty id, but this is
+             * the one the handler actually authorised.
+             */
             foreach ($post as $key => $data) {
-                $arr = [
-                    $data,
-                    $key,
-                    $request->store_id,
-                    $user->id,
-                ];
-
-                \DB::insert(
-                    'insert into settings (`value`, `name`,`store_id`,`created_by`) values (?, ?, ?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`) ',
-                    $arr
-                );
+                Setting::putForStore($key, $data, $store->id, $user->id);
             }
             return $this->success(['message' => __('Cod payment Setting successfully updated.')]);
         } else {
@@ -6736,22 +6783,12 @@ public function DeleteReview($id)
 
         $user = Auth::user();
         if ($user) {
-            $rules = [
-                'CURRENCY_NAME' => 'required',
-                'CURRENCY' => 'required',
-            ];
-
-            $validator = \Validator::make($request->all(), $rules);
-            if ($validator->fails()) {
-                $messages = $validator->getMessageBag();
-                return $this->error([
-                    'message' => $messages->first()
-                ]);
-            }
-
-            $post['CURRENCY'] = $request->CURRENCY;
-            $post['CURRENCY_NAME'] = $request->CURRENCY_NAME;
-
+            /*
+             * THE CURRENCY WRITE IS GONE -- see the note in `CodPayment()` for the three reasons
+             * and the F206 one that decided it. The `required` rules went with it, which is a
+             * RELAXATION: a client that still posts CURRENCY is accepted and the value ignored.
+             */
+            $post = [];
 
             $is_bank_transfer_enabled = !empty($request->is_bank_transfer_enabled) ? $request->is_bank_transfer_enabled : 'off';
 
@@ -6779,26 +6816,25 @@ public function DeleteReview($id)
                 }
             }
 
-            if ($request->is_bank_transfer_enabled == 'off') {
-                $request->bank_transfer = '';
+            $post['is_bank_transfer_enabled'] = $is_bank_transfer_enabled;
+
+            if ($is_bank_transfer_enabled === 'off') {
+                /* DISABLE AND CLEAR, EXPLICITLY -- the merchant's bank details are wiped when the
+                   method is turned off, which is deliberate and is kept. See `CodPayment()`. */
+                $post['bank_transfer'] = '';
+            } else {
+                /* PRESENCE, NOT EMPTINESS. A save that does not carry `bank_transfer` leaves the
+                   stored account details alone instead of blanking them. */
+                $post += \App\Support\Payments\GatewayCredentialWrite::writes($request, ['bank_transfer']);
             }
 
-            $post['is_bank_transfer_enabled'] = $is_bank_transfer_enabled;
-            $post['bank_transfer'] = $request->bank_transfer;
 
-
+            /* `Setting::putForStore()` -- see the four reasons in `CodPayment()`. The raw
+               `ON DUPLICATE KEY UPDATE` it replaces is MySQL-only (so the suite never reached this
+               write), appended a row rather than updating one (`settings` has no unique index),
+               left the `Cachable` model's cache stale, and bypassed the four `saving` guards. */
             foreach ($post as $key => $data) {
-                $arr = [
-                    $data,
-                    $key,
-                    $request->store_id,
-                    $user->id,
-                ];
-
-                \DB::insert(
-                    'insert into settings (`value`, `name`,`store_id`,`created_by`) values (?, ?, ?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`) ',
-                    $arr
-                );
+                Setting::putForStore($key, $data, $store->id, $user->id);
             }
             return $this->success(['message' => __('Bank payment Setting successfully updated.')]);
         } else {
@@ -6870,22 +6906,12 @@ public function DeleteReview($id)
 
         $user = Auth::user();
         if ($user) {
-            $rules = [
-                'CURRENCY_NAME' => 'required',
-                'CURRENCY' => 'required',
-            ];
-
-            $validator = \Validator::make($request->all(), $rules);
-            if ($validator->fails()) {
-                $messages = $validator->getMessageBag();
-                return $this->error([
-                    'message' => $messages->first()
-                ]);
-            }
-
-            $post['CURRENCY'] = $request->CURRENCY;
-            $post['CURRENCY_NAME'] = $request->CURRENCY_NAME;
-
+            /*
+             * THE CURRENCY WRITE IS GONE -- see the note in `CodPayment()` for the three reasons
+             * and the F206 one that decided it. The `required` rules went with it, which is a
+             * RELAXATION: a client that still posts CURRENCY is accepted and the value ignored.
+             */
+            $post = [];
 
             $is_stripe_enabled = !empty($request->is_stripe_enabled) ? $request->is_stripe_enabled : 'off';
 
@@ -6916,28 +6942,38 @@ public function DeleteReview($id)
 
 
             $post['is_stripe_enabled'] = $is_stripe_enabled;
-            $post['stripe_unfo'] = !empty($request->stripe_unfo) ? $request->stripe_unfo : '';
-            $post['publishable_key'] = !empty($request->publishable_key) ? $request->publishable_key : '';
-            $post['stripe_secret'] = !empty($request->stripe_secret) ? $request->stripe_secret : '';
 
-            if ($request->is_stripe_enabled == 'off') {
+            if ($is_stripe_enabled === 'off') {
+                /*
+                 * DISABLE AND CLEAR, EXPLICITLY. Turning Stripe off wipes both keys. That IS a
+                 * defensible product choice -- a disabled gateway holding live secrets is worse --
+                 * and it is kept exactly as it was, written as its own branch so it reads as the
+                 * decision it is.
+                 *
+                 * THE DEFECT WAS NEVER THIS BRANCH. It was that the ENABLE path, and any unrelated
+                 * save, reached the same blanking through
+                 * `!empty($request->stripe_secret) ? $request->stripe_secret : ''` -- so a request
+                 * carrying `is_stripe_enabled=on` and no credential wrote the empty string over a
+                 * merchant's live keys, answered 200, and stopped card payments on their
+                 * storefront. See `App\Support\Payments\GatewayCredentialWrite` for the three
+                 * inputs and why only an explicit clear clears.
+                 */
                 $post['stripe_unfo'] = '';
                 $post['publishable_key'] = '';
                 $post['stripe_secret'] = '';
+            } else {
+                $post += \App\Support\Payments\GatewayCredentialWrite::writes(
+                    $request,
+                    ['stripe_unfo', 'publishable_key', 'stripe_secret']
+                );
             }
 
+            /* `Setting::putForStore()` -- see the four reasons in `CodPayment()`. The raw
+               `ON DUPLICATE KEY UPDATE` it replaces is MySQL-only (so the suite never reached this
+               write), appended a row rather than updating one (`settings` has no unique index),
+               left the `Cachable` model's cache stale, and bypassed the four `saving` guards. */
             foreach ($post as $key => $data) {
-                $arr = [
-                    $data,
-                    $key,
-                    $request->store_id,
-                    $user->id,
-                ];
-
-                \DB::insert(
-                    'insert into settings (`value`, `name`,`store_id`,`created_by`) values (?, ?, ?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`) ',
-                    $arr
-                );
+                Setting::putForStore($key, $data, $store->id, $user->id);
             }
             return $this->success(['message' => __('Stripe payment Setting successfully updated.')]);
         } else {

@@ -983,22 +983,40 @@ class AdminApiRouteBehaviouralCensus4Test extends SecurityTestCase
     // ═══════════════════════════════════════════════════════════════════════════ 11. stripe-payment
 
     /**
-     * GATED FOR STAFF; THE OWNER LIMB IS `INCONCLUSIVE_FIXTURE` AND THE REASON IS WORTH RECORDING.
+     * GATED FOR STAFF; AND THE OWNER LIMB IS NO LONGER `INCONCLUSIVE_FIXTURE` — INVERTED 2026-12-06.
      *
      * The gate is `refuseUnlessMayAdministerStoreSettings()` → `StoreSettingsAccess::permits()`:
      * operator OR "I am my own tenant root" (type `admin`) OR `isAbleTo('Manage Setting')`. A staff
      * member is none of the first two, so an unpermissioned one is refused 403 and nothing is
-     * written. **That is the census verdict and it is fully established** — the gate runs before
-     * any write.
+     * written. **That is the census verdict and it has always been fully established** — the gate
+     * runs before any write.
      *
-     * PAST THE GATE THE HANDLER CANNOT EXECUTE UNDER THIS SUITE. The writer at
-     * `Api\DashboardController:5007` is a RAW
-     * `insert into settings (…) ON DUPLICATE KEY UPDATE …` — MySQL-only syntax, absent from
-     * SQLite, so the owner's request answers HTTP **500** with a syntax error. Exactly the
-     * structural blindness CLAUDE.md records for `ReportController`'s `MONTH(`/`YEAR(`, on a
-     * different route. The owner limb therefore asserts only what it can honestly establish: the
-     * gate did NOT refuse them (not a 403), and the failure that follows is the MySQL-only SQL and
-     * not an authorization decision. Measuring the write needs a real MySQL.
+     * WHAT CHANGED, AND WHY IT IS AN INVERSION AND NOT A RESYNC. This docblock used to say that
+     * *"past the gate the handler cannot execute under this suite"*, because
+     * `Api\DashboardController::StripePayment()` persisted through a raw
+     * `insert into settings (…) ON DUPLICATE KEY UPDATE …` — MySQL-only syntax, absent from SQLite,
+     * so the owner's request answered HTTP **500** with a syntax error. That was true, it was
+     * recorded honestly, and it was also **the measurement that let a live money defect through**:
+     * because the owner's leg could only ever reach a 500, nothing could assert what the handler
+     * WROTE — and the handler was blanking merchants' live Stripe credentials on any save that did
+     * not carry them (`!empty($x) ? $x : ''`, HTTP 200, no error, card payments stop). The old
+     * assertion's own message said what to do if it ever changed: *"if it now succeeds, replace
+     * this with assertAdmitted and read the settings row back"*. That is what this case now does.
+     *
+     * TWO CONSEQUENCES FOR THIS CASE'S FIXTURE, BOTH DELIBERATE:
+     *
+     *   - The witness is `stripe_unfo` and no longer `CURRENCY_NAME`. The same slice REMOVED the
+     *     currency write from all three gateway handlers — store-wide currency is not gateway
+     *     configuration, and writing it here was an F206 bypass (`updateCurrencyApi` refuses the
+     *     platform operator by owner decision; these handlers admit them). So a `CURRENCY_NAME`
+     *     witness would now read "nothing was written" for every principal, which is a fixture
+     *     that cannot fail. It is asserted in its own right instead.
+     *   - `is_stripe_enabled` is sent explicitly. An absent flag has always meant `off`, which
+     *     DISABLES and clears, and the census is about the admitted write rather than about that
+     *     branch (`GatewaySettingsOmissionTest` pins the branch itself).
+     *
+     * The line citation that was here (`DashboardController:5007`) is replaced by the METHOD, per
+     * CLAUDE.md §3: the handler moved by more than 150 lines in this very change.
      */
     public function test_stripe_payment_POST(): void
     {
@@ -1008,49 +1026,61 @@ class AdminApiRouteBehaviouralCensus4Test extends SecurityTestCase
 
         $call = fn (User $u) => $this->as($u)->postJson('/api/admin/stripe-payment', [
             'store_id' => $store->id,
+            'is_stripe_enabled' => 'on',
+            'stripe_unfo' => 'CENSUS4-WITNESS',
+            /* Sent and IGNORED by design — asserted below. */
             'CURRENCY_NAME' => 'CENSUS4-CURRENCY',
             'CURRENCY' => 'CS4',
         ]);
 
+        $witness = fn (): int => DB::table('settings')
+            ->where('store_id', $store->id)
+            ->where('value', 'CENSUS4-WITNESS')
+            ->count();
+
         $staffResponse = $call($staff);
         $this->assertRefused($staffResponse, 'unpermissioned staff');
         $this->assertSame(403, $staffResponse->status());
-        $this->assertSame(
-            0,
-            DB::table('settings')->where('store_id', $store->id)->where('value', 'CENSUS4-CURRENCY')->count(),
-            'no setting may be written for unpermissioned staff.'
-        );
+        $this->assertSame(0, $witness(), 'no setting may be written for unpermissioned staff.');
 
-        /*
-         * THE OWNER IS NOT REFUSED BY THE GATE. What they then hit is the MySQL-only upsert, and
-         * the test says so by name rather than calling a 500 a refusal.
-         */
+        /* THE OWNER IS ADMITTED AND THE WRITE LANDS. Both halves, because "admitted" alone is what
+           this case could establish before the write became portable. */
         $ownerResponse = $call($merchant);
         $this->assertNotSame(
             403,
             $ownerResponse->status(),
             'the owner was refused BY THE GATE, which would make this a lockout: ' . $this->describe($ownerResponse)
         );
+        $this->assertSame(200, $ownerResponse->status(), $this->describe($ownerResponse));
         $this->assertSame(
-            500,
-            $ownerResponse->status(),
-            'the owner path no longer dies on the MySQL-only upsert this row documents; if it now '
-            . 'succeeds, replace this with assertAdmitted and read the settings row back: '
-            . $this->describe($ownerResponse)
+            1,
+            (int) $ownerResponse->json('status'),
+            'the owner was admitted and the handler refused them: ' . $this->describe($ownerResponse)
         );
-        $this->assertStringContainsString(
-            'DUPLICATE',
-            (string) $ownerResponse->getContent(),
-            'the 500 the owner gets is no longer the ON DUPLICATE KEY UPDATE syntax error, so it '
-            . 'may now be hiding something else: ' . $this->describe($ownerResponse)
+        $this->assertSame(
+            1,
+            $witness(),
+            'the owner was admitted and the handler wrote nothing. Before 2026-12-06 this limb '
+            . 'could not be asserted at all, which is why a credential-blanking defect survived '
+            . 'a census that drives this exact route: ' . $this->describe($ownerResponse)
+        );
+
+        /* THE CURRENCY WRITE IS GONE, and that is asserted rather than assumed: this payload carries
+           CURRENCY and CURRENCY_NAME, and a gateway save must make no statement about either. */
+        $this->assertSame(
+            0,
+            DB::table('settings')->whereIn('value', ['CENSUS4-CURRENCY', 'CS4'])->count(),
+            'a gateway settings save rewrote the store currency. That skips the conversion '
+            . '`StoreCurrencyChange` performs AND F206, which refuses the platform operator on '
+            . '`updateCurrencyApi` while this route admits them.'
         );
 
         $foreignResponse = $call($foreign);
         $this->assertRefused($foreignResponse, 'a foreign-tenant merchant');
         $this->assertSame(
-            0,
-            DB::table('settings')->where('value', 'CENSUS4-CURRENCY')->count(),
-            'no setting may be written by a foreign-tenant merchant.'
+            1,
+            DB::table('settings')->where('value', 'CENSUS4-WITNESS')->count(),
+            'a foreign-tenant merchant wrote a setting; only the owner\'s own write above may exist.'
         );
     }
 
