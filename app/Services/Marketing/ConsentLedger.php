@@ -181,6 +181,105 @@ final class ConsentLedger
     }
 
     /**
+     * IS THERE AN AFFIRMATIVE, TIMESTAMPED, SOURCED CONSENT EVENT FOR THIS ADDRESS IN THIS STORE,
+     * NOT SUPERSEDED BY A WITHDRAWAL?  `MKT-008`, owner ruling of 2026-12-06.
+     * =============================================================================================
+     *
+     * THIS IS A STRICTER QUESTION THAN {@see self::stateOf()} AND THE DIFFERENCE IS THE WHOLE POINT.
+     * `stateOf()` reads the PROJECTION -- one row per contact, carrying a status. A row saying
+     * `granted` is the gate's fast path, and it is the right fast path: it is written under the
+     * contact's lock by {@see self::record()} and nothing else in `app/` writes that table. But a
+     * row is still only a row. An import, a seeder, a console command or a repair script can put
+     * `granted` in that column without one event behind it, and the gate could not tell the
+     * difference -- it would read the status and send.
+     *
+     * SO THE RULE IS THE EVIDENCE, NOT THE ROW. A send is permitted when the fold of this contact's
+     * OWN events ends in `granted` AND the event that granted it carries both a timestamp and a
+     * source. A projection row with no qualifying event behind it does not count, whatever it says.
+     *
+     * THIS IS A DECISION ABOUT OUR OWN RECORDS AND NOTHING MORE. It says what this product treats as
+     * a record of agreement before it sends on a merchant's behalf; it is not a determination about
+     * anybody's obligations, and no rule outside this product is its basis.
+     *
+     * WHY A TIMESTAMP AND A SOURCE, and not merely an event row:
+     *
+     *   * WITHOUT A TIME nobody can answer "when did they agree?", which is the first question a
+     *     merchant is asked about a message somebody did not want. `record()` always sets
+     *     `occurred_at`, and `created_at` is read as a fallback so an event written before that
+     *     column existed is not discarded for a reason that is this schema's fault rather than the
+     *     record's.
+     *   * WITHOUT A SOURCE nobody can answer "where did they agree?" -- and the source is what
+     *     distinguishes a checkout checkbox from a merchant typing somebody in. A blank or
+     *     whitespace-only value is no answer.
+     *
+     * EVERY EVENT THIS PRODUCT WRITES QUALIFIES, which is why this is a guard rather than a
+     * migration: {@see self::record()} sets `occurred_at` to `now()` and `source` is a required
+     * argument on every public recorder. What this excludes is exactly the row nobody can account
+     * for.
+     *
+     * THE FOLD IS BY `id`, like every other fold here -- see the `occurred_at` comment in the
+     * events migration. The granting event is tracked only on a transition INTO `granted`, so a
+     * `granted` written while the contact is `suppressed` (which leaves the state `suppressed`) is
+     * never mistaken for the one that permits the send.
+     *
+     * @return ?array{occurred_at: ?string, source: string, event_id: int}
+     *         the qualifying grant, or null. Never an address and never the evidence payload.
+     */
+    public function affirmativeGrant(
+        int $storeId,
+        Channel $channel,
+        ?string $address,
+        string $purpose = self::PURPOSE_MARKETING,
+    ): ?array {
+        $normalised = ContactAddress::normalise($channel, $address);
+
+        if ($storeId <= 0 || $normalised === null) {
+            return null;
+        }
+
+        $state = ConsentState::None;
+        $grant = null;
+
+        MarketingConsentEvent::query()
+            ->where('store_id', $storeId)
+            ->where('channel', $channel->value)
+            ->where('purpose', $purpose)
+            ->where('address_hash', ContactAddress::hash($storeId, $channel, $normalised))
+            ->orderBy('id')
+            ->lazyById(500)
+            ->each(function (MarketingConsentEvent $event) use (&$state, &$grant): void {
+                $kind = ConsentEvent::tryFrom((string) $event->event);
+
+                if ($kind === null) {
+                    return;
+                }
+
+                $before = $state;
+                $state = $state->after($kind);
+
+                if ($state === ConsentState::Granted && $before !== ConsentState::Granted) {
+                    $when = $event->getAttributes()['occurred_at'] ?? ($event->getAttributes()['created_at'] ?? null);
+
+                    $grant = [
+                        'occurred_at' => $when === null ? null : (string) $when,
+                        'source' => trim((string) $event->source),
+                        'event_id' => (int) $event->id,
+                    ];
+                }
+            });
+
+        if ($state !== ConsentState::Granted || $grant === null) {
+            return null;
+        }
+
+        if ($grant['occurred_at'] === null || $grant['occurred_at'] === '' || $grant['source'] === '') {
+            return null;
+        }
+
+        return $grant;
+    }
+
+    /**
      * EVERY CONTACT OF ONE STORE WHOSE PROJECTION DISAGREES WITH ITS EVIDENCE. Read-only.
      *
      * "If they disagree the events are right" is only a safety net if something can tell that they disagree, and the first

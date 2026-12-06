@@ -183,7 +183,7 @@
                         <div class="col-sm-3">
                             <label class="ss-field__label" for="min_interval_hours">
                                 {{ __('Wait at least') }} ({{ __('hours') }})
-                            </label>
+                            </label><span class="ss-label__required" aria-hidden="true">*</span>
                             <input class="form-control ss-num" type="number" min="1"
                                    max="{{ $automationMaxHours }}" step="1"
                                    id="min_interval_hours" name="min_interval_hours"
@@ -192,7 +192,7 @@
                         </div>
 
                         <div class="col-sm-3">
-                            <label class="ss-field__label" for="daily_cap">{{ __('At most per day') }}</label>
+                            <label class="ss-field__label" for="daily_cap">{{ __('At most per day') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
                             <input class="form-control ss-num" type="number" min="1"
                                    max="{{ $automationMaxCap }}" step="1"
                                    id="daily_cap" name="daily_cap"

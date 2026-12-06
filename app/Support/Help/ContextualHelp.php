@@ -175,6 +175,17 @@ final class ContextualHelp
             'promotions/discount-coupons',
             'promotions/flash-sales',
             'promotions/email-to-your-customers',
+            /* `MKT-003` / `MKT-004` / `MKT-005`, 2026-12-06 -- THREE ARTICLES THAT EXISTED AND WERE
+               REACHABLE ONLY BY BROWSING THE CENTRE. All three answer a question one of the
+               marketing screens raises and nothing else does: which unit a buy-and-get-free offer
+               makes free and how it meets a discount code; what a referral pays and when; what a
+               point is worth when it is spent. `ContextualHelpTest::every_published_article_is_reachable_from_at_least_one_surface()`
+               (an attribute-style case, so there is no `test_` prefix to cite)
+               is what found them -- the `marketing` segment already resolved to this surface, so
+               the screens had a panel; what they lacked was the writing that answers them. */
+            'promotions/buy-and-get-free',
+            'promotions/refer-a-friend',
+            'promotions/loyalty-points',
         ],
         'reports' => [
             'reports/reading-your-reports',

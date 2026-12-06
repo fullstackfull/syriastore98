@@ -290,8 +290,36 @@ class RequiredFieldMarkerTest extends TestCase
            required -- a hold with no product, no quantity, no justification, no reference or no
            expiry is refused by `StockHolds::place()` rather than stored, and the expiry in
            particular is what makes a hold collectable on read instead of forever. */
-        $this->assertSame(191, $withMarker + count($without), sprintf(
-            'The detector now finds %d required merchant fields; it measured 191 after '
+        /* 190 -> 193 [2026-12-06, lane G, `P05-09` + `MKT-007`], AND THE SPLIT IS MEASURED RATHER
+           THAN COUNTED FROM THE MARKUP, because the two disagree. The two screens add FIVE required
+           controls between them -- the campaign composer's name, subject and message
+           (`marketing/campaigns/create.blade.php`) and the recovery automation's minimum interval
+           and daily cap (`recovery_queue/index.blade.php`) -- and the detector finds THREE. Taken
+           out one at a time it reads 192 without the composer and 191 without the recovery queue,
+           so the composer's three controls resolve to ONE detected field and the queue's two to
+           two: this census judges per BLOCK, which its own note above records, and a reader
+           attributing the rise from the `required` attributes would have written 195 here and been
+           wrong by two in the direction that makes the ratchet vacuous.
+
+           BOTH RECOVERY-QUEUE LABELS SHIPPED UNMARKED and this ratchet is what caught them, which
+           is the fourth time this file records that happening: they now carry the marker, and the
+           `required` attribute on each input is what announces the constraint. */
+        /* 191 -> 194 AT LANE G's MERGE [2026-12-06], and the +3 is MEASURED on the merged tree rather
+           than summed. Two screens arrive with FIVE required controls between them -- the campaign
+           composer's name, subject and message (`marketing/campaigns/create.blade.php`) and the
+           recovery automation's minimum interval and daily cap (`recovery_queue/index.blade.php`) --
+           and the detector finds THREE, because it judges per BLOCK: the composer's three controls
+           resolve to one detected field and the queue's two to two. A reader attributing the rise from
+           the `required` attributes would have written 196 here and been wrong by two in the direction
+           that makes a ratchet vacuous. The arriving branch declared 190 -> 193 against its own base;
+           its +3 and mine agree, which BRACKETS the reading instead of summing. Both recovery-queue
+           labels shipped UNMARKED and this ratchet is what caught them -- the fourth time this file
+           records that -- and they now carry the marker, with the `required` attribute announcing the
+           constraint. */
+        $this->assertSame(194, $withMarker + count($without), sprintf(
+            'The detector now finds %d required merchant fields; it measured 194 after '
+            . 'lane G\'s marketing surfaces added three (the campaign composer resolving to one '
+            . 'detected block and the recovery queue to two) on top of 191 after '
             . '`INV-002` added one (the reserve form on stock_hold/index.blade.php, five required '
             . 'controls in one block) on top of 190 after '
             . '`SUPPORT-001` added one (the assignee picker on the ticket reply screen, '
@@ -357,6 +385,31 @@ class RequiredFieldMarkerTest extends TestCase
      * Bite-tested: deleting the marker from resources/views/tag/create.blade.php fails this with
      * that file and the label named.
      */
+    /**
+     * THE VISUALLY-HIDDEN-LABEL EXCLUSION, ASSERTED BY NAME AND NOT BY COUNT.
+     *
+     * One site, measured 2026-12-06: `channels/imports.blade.php`'s per-row product picker, where
+     * a merchant says which of their products an unmatched channel line is. Its visible name is
+     * the table's own column heading and its `<label class="visually-hidden" for=...>` exists so
+     * the control still has an accessible name; the `required` attribute conveys the constraint.
+     * A marker there would be an `aria-hidden` asterisk inside a hidden label -- drawn for nobody,
+     * announced to nobody, and worse than nothing because it reads as compliance.
+     *
+     * BY NAME, because a count is what let the exclusion's own first draft misfire: see the
+     * reordering note in `census()`. A named set says WHICH field stopped being asked for a
+     * marker, which is the only question worth asking of an exclusion.
+     */
+    public function test_the_visually_hidden_labelled_required_fields_are_exactly_these(): void
+    {
+        [, , , $hiddenLabelled] = $this->census();
+
+        $this->assertSame(['channels/imports.blade.php'], $hiddenLabelled,
+            'The set of required fields excused a visible marker by a visually-hidden label has '
+            . 'changed. A NEW entry means somebody hid a label that used to be visible, or added a '
+            . 'control whose only label is hidden -- read the field before accepting it. An entry '
+            . 'that LEFT means a marker is now owed there: ' . implode(', ', $hiddenLabelled));
+    }
+
     public function test_no_required_merchant_field_is_left_unmarked(): void
     {
         [, , $without] = $this->census();
@@ -461,6 +514,7 @@ class RequiredFieldMarkerTest extends TestCase
         $root = dirname(__DIR__, 3) . '/resources/views';
         $parsed = 0;
         $marked = 0;
+        $hiddenLabelled = [];
         $without = [];
 
         $it = new RecursiveIteratorIterator(
@@ -521,14 +575,46 @@ class RequiredFieldMarkerTest extends TestCase
                     continue;
                 }
 
+                /*
+                 * A VISUALLY-HIDDEN LABEL NEEDS NO VISIBLE MARKER, and this limb exists because
+                 * demanding one would have put an `aria-hidden` asterisk inside a `.visually-hidden`
+                 * label -- drawn for nobody and announced to nobody, which is worse than nothing
+                 * because it reads as compliance. Measured on the case that produced it: the
+                 * per-row product picker on `channels/imports.blade.php`, whose visible name is the
+                 * table's own column heading and whose `<label class="visually-hidden" for=...>`
+                 * exists so the control still HAS an accessible name. The constraint is conveyed by
+                 * the `required` attribute that `isRequired()` has already found on the control, so
+                 * nothing about the field goes unannounced.
+                 *
+                 * THE SITES ARE COLLECTED RATHER THAN SKIPPED, and asserted by name below, for the
+                 * reason this file's history gives twice over: an exclusion with no count is an
+                 * exclusion that grows. A block qualifies only if EVERY `<label` in it is
+                 * visually-hidden -- one visible label beside a hidden one puts the block back in
+                 * the ordinary population, where a marker is owed.
+                 *
+                 * AND IT RUNS AFTER THE MARKER CHECK, WHICH IS NOT COSMETIC. The first draft put it
+                 * BEFORE, and the named set immediately reported `superadmin/platform_incidents/
+                 * show.blade.php` -- a field whose label IS visually-hidden and whose marker sits
+                 * OUTSIDE the label, visible, exactly as it should be. Placed first, the exclusion
+                 * had silently taken a correctly-marked field out of `$marked`, which is the
+                 * "exclusion that grows" failure in its own paragraph, one draft later. It was
+                 * caught only because the set is asserted by NAME rather than by count: a count
+                 * would have been re-pointed and the reclassification never seen.
+                 */
+                if ($this->everyLabelIsVisuallyHidden($block)) {
+                    $hiddenLabelled[] = $relative;
+                    continue;
+                }
+
                 $label = preg_match("/__\(\s*'([^']{1,60})'/", $block, $m) ? $m[1] : '(unnamed)';
                 $without[] = $relative . ' -- ' . $label;
             }
         }
 
         sort($without);
+        sort($hiddenLabelled);
 
-        return [$parsed, $marked, $without];
+        return [$parsed, $marked, $without, $hiddenLabelled];
     }
 
     /** @return list<string> the body of each form-group / column wrapper */
@@ -598,5 +684,30 @@ class RequiredFieldMarkerTest extends TestCase
     private function hasLabel(string $block): bool
     {
         return (bool) preg_match('/\{\{\s*Form::label|\{!!\s*Form::label|<label\b/', $block);
+    }
+
+    /**
+     * Every `<label` in the block carries `visually-hidden`, so there is no visible label text for
+     * a marker to sit beside. `Form::label` is deliberately NOT accepted here: it renders a visible
+     * label unless a class is passed, and this limb must not be satisfied by a helper whose output
+     * the block does not show.
+     */
+    private function everyLabelIsVisuallyHidden(string $block): bool
+    {
+        if (preg_match('/\{\{\s*Form::label|\{!!\s*Form::label/', $block)) {
+            return false;
+        }
+
+        if (! preg_match_all('/<label\b[^>]*>/', $block, $tags)) {
+            return false;
+        }
+
+        foreach ($tags[0] as $tag) {
+            if (! str_contains($tag, 'visually-hidden')) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

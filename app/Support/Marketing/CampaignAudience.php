@@ -181,6 +181,32 @@ final class CampaignAudience
             ];
         }
 
+        /*
+         * THE PROJECTION SAYS YES; NOW ASK THE EVIDENCE. `MKT-008`, owner ruling of 2026-12-06.
+         *
+         * THE SECOND READ IS ONLY REACHED ON THE `granted` PATH, which is what keeps it affordable:
+         * a withdrawn, suppressed or never-recorded contact is already out by the branch above, and
+         * the fold runs over one contact's own events on the index built for exactly that
+         * (`mce_store_contact_index`). A store whose contacts all agreed through the product pays
+         * one short indexed read each; a store with no agreements pays nothing.
+         *
+         * AND IT IS ASKED HERE AS WELL AS AT THE SEAM ON PURPOSE. `MarketingSendGate` asks the same
+         * question when the mail is handed to the mailer, so a divergence between this walk and that
+         * gate would be a preview that disagrees with the send -- which the class docblock above
+         * names as the trap this whole arrangement exists to avoid. One rule, asked twice, with the
+         * same answer.
+         */
+        if ($this->ledger->affirmativeGrant($storeId, Channel::Email, $normalised) === null) {
+            return [
+                'customer_id' => $customerId,
+                'contact_hash' => $hash,
+                'contact_mask' => $mask,
+                'address' => $normalised,
+                'outcome' => CampaignOutcome::EXCLUDED,
+                'reason' => CampaignOutcome::REASON_NO_CONSENT_EVIDENCE,
+            ];
+        }
+
         return [
             'customer_id' => $customerId,
             'contact_hash' => $hash,

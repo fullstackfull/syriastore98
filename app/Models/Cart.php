@@ -926,6 +926,66 @@ class Cart extends Model
          * `PayUPaymentController.php:352` and `PaiementProPaymentController.php:557` all call this
          * with `$store->id ?? ''`, and `Store::find('')` is null. Found by independent review.
          */
+        /*
+         * `MKT-003` -- BOGO RESOLVES FIRST, AND THE COUPON THEN APPLIES TO WHAT REMAINS PAYABLE.
+         *
+         * Owner ruling of 2026-12-06. The order is not a preference: `$cart_final_price` below is
+         * the coupon's spend gate AND the base of its `flat` allowance, so a coupon resolved first
+         * would be measured against a subtotal the shopper is not going to pay. Reducing the line
+         * figures here means every consumer downstream -- the coupon allocator, the tax
+         * decomposition, `place_order`, which prices through this very method -- sees the basket as
+         * it will be charged, with no second discount engine and no new concept to read.
+         *
+         * THE VARIANT LINES ARE INCLUDED, WHICH IS THE WHOLE POINT OF THE ROW. The vendored
+         * `ProductPricing` engine is skipped for them (it contains the string `variant` zero times
+         * in 9,051 lines and would price them off the product row), so `MKT-003` recorded for a year
+         * that BOGO does not apply to variant products at all. {@see \App\Support\Promotions\BogoRule}
+         * carries the measurement and the one-authority boundary.
+         */
+        $ssBogoRule = \App\Support\Promotions\BogoRule::forStore((int) $store_id);
+
+        $ssBogo = \App\Support\Promotions\BogoRule::standsDownFor((int) $store_id)
+            ? \App\Services\Commerce\BogoBasketAllocator::none()
+            : \App\Services\Commerce\BogoBasketAllocator::forBasket($ssBogoRule, $coupon_lines);
+
+        foreach ($coupon_lines as $ssIndex => $ssBogoLine) {
+            $ssFree = $ssBogo->discountForLine($ssIndex);
+
+            if ($ssFree <= 0.0) {
+                continue;
+            }
+
+            $coupon_lines[$ssIndex]['final_price'] = max(0.0, (float) $ssBogoLine['final_price'] - $ssFree);
+            /*
+             * THE LINE IS CARRIED AS A DISCOUNT, NOT AS A LOWER PRICE, AND THE DIFFERENCE IS REAL
+             * MONEY. Measured 2026-12-06 on a 10% exclusive band.
+             *
+             * `SingleTaxApplication::lineComponents()` decides whether a line carries an embedded
+             * band by ASKING `Product::ProductPrice()` for the line and comparing its answer with
+             * the `pre_discount` it was handed -- the self-check that keeps it from inverting a
+             * price another engine produced. Reducing `final_price` alone therefore makes the
+             * comparison FAIL: the engine answers 330.00, the cart hands it 220.00, the line is
+             * reported as carrying no band, and the band is ADDED on top instead of extracted --
+             * 22.00 of tax where 20.00 is owed, on a basket whose Total row says 220.00. A
+             * promotion silently became a tax rise and an incoherent totals column.
+             *
+             * So the per-line figure is ALSO kept, and the tax call below adds it back into
+             * `pre_discount` while adding it to `discount` -- exactly how the coupon's share is
+             * already carried. `grossAfterDiscount` is unchanged, the self-check matches the engine
+             * again, and the band is extracted from what the shopper actually pays.
+             * `BogoBasketPricingTest::test_the_promotion_reduces_what_is_taxed_and_not_only_the_total`
+             * pins both figures.
+             */
+            $coupon_lines[$ssIndex]['bogo_discount'] = $ssFree;
+
+            if (isset($cart_array['product_list'][$ssIndex])) {
+                $cart_array['product_list'][$ssIndex]['bogo_discount'] = SetNumber($ssFree);
+            }
+        }
+
+        $ssBogoPrice = $ssBogo->total();
+        $cart_final_price = max(0.0, (float) $cart_final_price - $ssBogoPrice);
+
         $coupon = null;
 
         if (isset($data['coupon_code'])) {
@@ -1002,9 +1062,13 @@ class Cart extends Model
                 $tax_id = $line['tax_id'];
             }
 
+            /* MKT-003: the promotion is this line's FIRST discount -- see the note at the
+               allocation block above for the measured reason it is carried this way. */
+            $ssLineBogo = max(0.0, (float) ($line['bogo_discount'] ?? 0));
+
             $taxSplit = \App\Support\Commerce\SingleTaxApplication::lineComponents([
-                'pre_discount' => $linePrice,
-                'discount' => $discount,
+                'pre_discount' => $linePrice + $ssLineBogo,
+                'discount' => $discount + $ssLineBogo,
                 'product_id' => $line['product_id'],
                 'variant_id' => $line['variant_id'] ?? 0,
                 'qty' => $line['qty'] ?? 0,
@@ -1060,6 +1124,16 @@ class Cart extends Model
         $cart_array['tax_price'] = SetNumber($tax_price);
         $cart_array['tax_id'] = $tax_id ?? null;
         $cart_array['total_coupon_price'] = SetNumber($coupon_price);
+        /*
+         * `MKT-003` -- TWO ADDITIVE KEYS, so the shopper can see why the figure moved and a
+         * merchant can reconcile it. No existing key's meaning changes: `total_coupon_price` is
+         * still the COUPON alone, and `total_final_price` is still the subtotal the shopper pays
+         * -- now with the promotion already taken off, which is what makes it the figure they are
+         * charged.
+         */
+        $cart_array['total_bogo_price'] = SetNumber($ssBogoPrice);
+        $cart_array['bogo_free_units'] = $ssBogo->freeUnits();
+        $cart_array['bogo_sentence'] = $ssBogo->discountsAnything() ? $ssBogoRule->sentence() : '';
         $cart_array['total_sub_price'] = SetNumber($final_total);
         /*
          * GAP-143 (a) / owner ruling §1 Q2 -- THE NET MERCHANDISE, ADDITIVE WITH `total_tax_price`.

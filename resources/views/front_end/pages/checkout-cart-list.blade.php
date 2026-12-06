@@ -87,6 +87,38 @@
             </div>
         @endif
         @stack('clubPointPriceShow')
+        {{--
+            MKT-003 -- THE PROMOTION, SAID WHERE THE SHOPPER PAYS.
+
+            SHOWN ONLY WHEN IT TOOK SOMETHING OFF. A permanent "Promotion 0.00" row on every basket
+            is noise that teaches a shopper to stop reading the total, and this project also records
+            the opposite failure: a figure that moves with no line to explain it reads as a pricing
+            mistake. `total_bogo_price` is additive -- `total_coupon_price` below is still the COUPON
+            alone -- and `total_final_price` already has the promotion taken off.
+
+            THIS IS A SAVINGS LINE, NOT A SUBTRACTION, AND THE MINUS FORM WAS WITHDRAWN AFTER BEING
+            MEASURED. The `Subtotal` row above prints `final_price`, which the promotion has ALREADY
+            been taken off: rendered with a leading minus this column read
+            `Subtotal 200.00 / Promotion -100.00 / Total 200.00` on a real three-unit basket, i.e. a
+            shopper adding it up finds themselves overcharged by exactly the discount. Printing the
+            pre-promotion figure in `Subtotal` instead would need `get_shipping_data`'s `sub_total`
+            to move with it -- `front-theme.js` rewrites `.subtotal` from that response on every
+            shipping change, so the column would go incoherent again on the first refresh -- and that
+            figure is on live screens this slice has no business moving. So the saving is STATED
+            rather than subtracted, which is coherent on every refresh path and tells the shopper
+            exactly what the promotion gave them.
+        --}}
+        @if (($response->data->total_bogo_price ?? 0) > 0)
+            <div class="flex justify-between">
+                <span>
+                    {{ __('Promotion') }}
+                    @if (! empty($response->data->bogo_sentence))
+                        <span class="text-sm opacity-75">({{ $response->data->bogo_sentence }})</span>
+                    @endif
+                </span>
+                <span class="font-semibold bogo_amount_currency">{{ __('You saved') }} {{ currency_format_with_sym(($response->data->total_bogo_price ?? 0), $store->id) ?? SetNumberFormat($response->data->total_bogo_price ?? 0) }}</span>
+            </div>
+        @endif
         <input type="hidden" value="{{ $response->data->total_coupon_price ?? 0 }}" id="coupon_amount">
         <div class="flex justify-between">
             <span>{{ __('Coupon') }}</span>

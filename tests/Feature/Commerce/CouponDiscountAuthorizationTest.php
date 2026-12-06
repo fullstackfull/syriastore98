@@ -943,32 +943,36 @@ class CouponDiscountAuthorizationTest extends SecurityTestCase
     /**
      * THE DECLARED EXEMPTIONS from the code-lookup chokepoint below, as `file => how many`.
      *
-     * `LoyaltyProgramme::issueCode()` narrows by `coupon_code` and MUST NOT go through
-     * `Coupon::findByExactCode()`, which is the opposite of the usual disposition and is the
-     * reason this is a declaration rather than a path skip. It is not resolving a coupon to
-     * apply; it is asking whether a code it has just generated at random is already taken in
-     * this store, before minting a loyalty reward against it. Three consequences, each of which
-     * would be a defect if the statement were routed through the helper:
+     * EMPTY, AND IT WAS NOT EMPTY FOR LONG -- the history is kept because the two answers were
+     * both defensible and only one of them was best.
      *
-     *   1. THE STATUS GATE WOULD MAKE IT WRONG, not safer. `findByExactCode()`'s `activeOnly`
-     *      limb exists so a deactivated coupon cannot be SPENT; a taken code is taken whether
-     *      its row is active, inactive or expired, so a status-filtered probe would answer "free"
-     *      for a code that exists and mint a DUPLICATE. `coupons` has no unique index on
-     *      `coupon_code` (checked), so nothing downstream would refuse it, and the duplicate would
-     *      then be resolved by whichever row a later lookup's ordering happened to return.
-     *   2. It is an `exists()` probe, so it reads no row and can leak nothing.
-     *   3. Its tenant predicate is `store_id = $this->storeId`, taken from the programme's own
-     *      store rather than from request input, so the probe is confined to the minting store --
-     *      which is also why a code may legitimately repeat across two stores.
+     * `LoyaltyProgramme::issueCode()` narrowed by `coupon_code` with a raw `DB::table('coupons')`
+     * read: a mint-time uniqueness probe, asking whether a code it had just generated at random
+     * was already taken in this store before minting a loyalty reward against it. The census
+     * refused it, and the integrator declared it EXEMPT on the ground that routing it through
+     * `Coupon::findByExactCode()` would make it WRONG rather than safer -- that helper's status
+     * limb exists so a deactivated coupon cannot be SPENT, while a taken code is taken whether its
+     * row is active, inactive or expired, so a status-filtered probe would answer "free" for a code
+     * that exists and mint a DUPLICATE (`coupons` carries no unique index on `coupon_code`).
      *
-     * The COUNT is part of the key on purpose. A bare file key would wave through a SECOND
-     * `coupon_code` narrowing added to this class later -- a redemption lookup, say -- which is
-     * exactly the bypass the census exists to catch, and the file is in the marketing lane's
-     * surface rather than this one's.
+     * THE ARGUMENT WAS RIGHT AND THE CONCLUSION WAS NOT. `findByExactCode()`'s THIRD ARGUMENT is
+     * `bool $activeOnly = true`, so the helper already expresses exactly the semantics the
+     * exemption was arguing for: the marketing lane had, independently and on the same day, routed
+     * the probe through it as `findByExactCode($code, fn ($q) => $q->where('store_id', ...), false)`
+     * -- same semantics, one chokepoint, no exemption. Its answer replaced the integrator's at the
+     * merge, and the declaration emptied.
+     *
+     * THE MACHINERY IS KEPT rather than reverted, for two reasons. The emptiness is now ASSERTED,
+     * so a future site cannot be waved through silently; and the count being part of the key is
+     * what makes a bare file key insufficient -- a SECOND `coupon_code` narrowing added to an
+     * exempted class later, a redemption lookup say, is precisely the bypass this census exists to
+     * catch. Mutation-proved in both directions while the one entry was live.
+     *
+     * THE LESSON WORTH CARRYING: before writing an exemption for a chokepoint helper, read the
+     * helper's SIGNATURE. The parameter that makes the exemption unnecessary is likely already
+     * there, because whoever built the chokepoint met the same case.
      */
-    private const EXEMPT_CODE_LOOKUPS = [
-        'app/Support/Loyalty/LoyaltyProgramme.php' => 1,
-    ];
+    private const EXEMPT_CODE_LOOKUPS = [];
 
     /**
      * NO STOREFRONT COUPON RESOLUTION BYPASSES THE GATE.

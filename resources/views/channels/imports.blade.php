@@ -5,7 +5,7 @@
 @endsection
 
 @section('breadcrumb')
-    <li class="ss-breadcrumb__item"><a href="{{ route('merchant.channels') }}">{{ __('Sales channels') }}</a></li>
+    <li class="ss-breadcrumb__item"><a class="ss-breadcrumb__link" href="{{ route('merchant.channels') }}">{{ __('Sales channels') }}</a></li>
     <li aria-current="page" class="ss-breadcrumb__item">{{ __('Channel orders') }}</li>
 @endsection
 

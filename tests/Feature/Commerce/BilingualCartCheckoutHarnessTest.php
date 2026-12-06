@@ -226,6 +226,29 @@ class BilingualCartCheckoutHarnessTest extends SecurityTestCase
         'Example' => 'only inside the Paiementpro channel hint',
         // `checkout.blade.php:235` — `@if (isset($settings['additional_notes']) && ... == 'on')`.
         'Additional Notes' => 'behind the additional_notes store setting',
+        /*
+         * `checkout-cart-list.blade.php` — inside `@if (($response->data->total_bogo_price ?? 0) >
+         * 0)`. `MKT-003`'s promotion row is rendered only when the promotion actually took
+         * something off, deliberately: a permanent "Promotion - 0.00" line on every basket is noise
+         * that teaches a shopper to stop reading the total. This fixture's store has no
+         * `bogo_enabled` setting, so nothing is given away and the row is absent -- which is the
+         * SHIPPED state for every store, and the state a merchant has to opt out of.
+         *
+         * The label IS exercised in both languages, by
+         * `tests/Feature/Marketing/BogoBasketPricingTest`, which switches the promotion on and
+         * reads the rendered checkout.
+         */
+        'Promotion' => 'only rendered when the buy-x-get-y promotion discounted the basket',
+        /*
+         * THE SAVING'S LABEL, IN THE SAME ROW AND FOR THE SAME REASON. `MKT-003` states the saving
+         * rather than subtracting it -- the `Subtotal` above it already has the promotion taken off,
+         * so a leading minus made the column read as an overcharge of exactly the discount -- so the
+         * row carries `You saved <amount>` and is rendered under the same `@if`.
+         *
+         * THE SAME THREE VIEWS CARRY IT: the checkout, the cart page and the mini-cart, because a
+         * discount a shopper meets on one of them and not the others reads as a pricing mistake.
+         */
+        'You saved' => 'only rendered when the buy-x-get-y promotion discounted the basket',
     ];
 
     /** Deliberately empty. A label that reads the same in both languages must be declared here, with its reason. */
@@ -599,18 +622,27 @@ class BilingualCartCheckoutHarnessTest extends SecurityTestCase
         ], $this->plainKeysIn('front_end/pages/checkout.blade.php'));
 
         /* `Remove item` likewise -- it was `title="Remove item"`. */
+        /* `Promotion` and `You saved` are `MKT-003`'s savings row, declared in
+           NOT_REACHED_BY_THIS_FIXTURE with the reason: this fixture's store gives nothing away, so
+           the row is absent, and the labels are exercised in both languages by
+           `tests/Feature/Marketing/BogoBasketPricingTest`. */
         $this->assertSame([
-            'Price', 'Product', 'Quantity', 'Remove item', 'Subtotal',
-            'You have no items in your shopping cart.',
+            'Price', 'Product', 'Promotion', 'Quantity', 'Remove item', 'Subtotal',
+            'You have no items in your shopping cart.', 'You saved',
         ], $this->plainKeysIn('front_end/pages/cart-list.blade.php'));
 
         $this->assertSame([
-            'Continue Shopping', 'Proceed to Checkout', 'Subtotal', 'Tax', 'Total', 'Your Cart',
+            'Continue Shopping', 'Proceed to Checkout', 'Promotion', 'Subtotal', 'Tax', 'Total',
+            'You saved', 'Your Cart',
         ], $this->plainKeysIn('front_end/pages/cart-list-sidebar.blade.php'));
 
+        /* `Promotion` arrived with `MKT-003`'s buy-x-get-y row, which renders only when the
+           promotion took something off -- see NOT_REACHED_BY_THIS_FIXTURE below for why this
+           fixture does not reach it. */
         $this->assertSame([
-            'Apply', 'Coupon', 'Enter coupon code', 'Order Summary', 'Select Shipping', 'Shipping',
-            'Subtotal', 'Tax', 'Total', 'You have no items in your shopping cart.',
+            'Apply', 'Coupon', 'Enter coupon code', 'Order Summary', 'Promotion', 'Select Shipping',
+            'Shipping', 'Subtotal', 'Tax', 'Total', 'You have no items in your shopping cart.',
+            'You saved',
         ], $this->plainKeysIn('front_end/pages/checkout-cart-list.blade.php'));
     }
 

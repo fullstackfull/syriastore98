@@ -57,6 +57,22 @@ final class CampaignOutcome
      */
     public const REASON_ALREADY_RECORDED = 'already_recorded';
 
+    /**
+     * THE PROJECTION SAYS `granted` AND NO AFFIRMATIVE EVENT STANDS BEHIND IT. `MKT-008`, owner
+     * ruling of 2026-12-06.
+     *
+     * A SEPARATE REASON FROM `no_consent_recorded`, DELIBERATELY, because the two tell a merchant to
+     * do two different things. `no_consent_recorded` means nobody ever agreed and the remedy is to
+     * ask. This one means something in this store's records CLAIMS agreement that the evidence log
+     * cannot account for -- an import, a seeder, a repair script -- and the remedy is to find out
+     * where that row came from. Folding it into the other reason would make the second case look
+     * like the first and send the merchant to ask people who may already have said yes.
+     *
+     * See {@see \App\Services\Marketing\ConsentLedger::affirmativeGrant()} for what "affirmative,
+     * timestamped and sourced" means and why each half is required.
+     */
+    public const REASON_NO_CONSENT_EVIDENCE = 'no_affirmative_consent_event';
+
     /** The transport refused or threw. The message did not leave; this is not a consent outcome. */
     public const REASON_TRANSPORT_FAILED = 'transport_failed';
 
@@ -69,6 +85,7 @@ final class CampaignOutcome
      */
     public const EXCLUSION_REASONS = [
         self::REASON_NO_CONSENT,
+        self::REASON_NO_CONSENT_EVIDENCE,
         self::REASON_WITHDRAWN,
         self::REASON_SUPPRESSED,
         self::REASON_ADDRESS_UNUSABLE,
@@ -87,6 +104,10 @@ final class CampaignOutcome
     {
         return match ($reason) {
             self::REASON_NO_CONSENT => 'Has not agreed to receive offers from you.',
+            /* NAMES WHAT IS WRONG AND WHAT TO DO, because a merchant whose audience shrank is owed
+               both. It does not say the person refused -- nobody knows what they did -- and it does
+               not quote a rule: it says this store's records do not show them agreeing. */
+            self::REASON_NO_CONSENT_EVIDENCE => 'Your records show no dated agreement for this address, so it was left out. If this address came from an import, ask again before including it.',
             self::REASON_WITHDRAWN => 'Asked to stop receiving offers.',
             self::REASON_SUPPRESSED => 'Blocked after a bounce or a complaint.',
             self::REASON_ADDRESS_UNUSABLE => 'Has no usable email address on file.',

@@ -35,11 +35,18 @@ use Tests\TestCase;
  * Every figure in it has moved; the measured ones are in the sentence below, and the integer
  * assertions in `test_the_totals_this_file_states_are_the_measured_ones` are the oracle for each.
  *
- * **2,005 of the 2,382 raw-print sites are safe by shape. 377 are named here**, out of 1,425 Blade
- * files of which 505 hold a raw print at all. (1,414 and then 1,417 during the 2026-12-06
- * integration, which took four merges to settle; the
- * integrator note beside the `bladeFiles` assertion records why a branch's own total is not the
- * merged one, and the other four figures did NOT move -- measured, not inferred.) That is the same order as the two earlier partial
+ * SUPERSEDED READING, marked for the same reason as the one above it: *"2,003 of the 2,380
+ * raw-print sites are safe by shape. 377 are named here, out of 1,411 Blade files of which 503 hold
+ * a raw print at all."* Three of its five figures moved on 2026-12-06; `377` did not, and neither
+ * did the `Form::`/`Html::` figure below.
+ *
+ * **2,005 of the 2,382 raw-print sites are safe by shape. 377 are named here**, out of 1,426 Blade
+ * files of which 505 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426 during the
+ * 2026-12-06 integration, which took FIVE merges to settle -- and the other four figures did not
+ * move for any of the last three, measured each time rather than inferred. The integrator notes
+ * beside the `bladeFiles` assertion record why a branch's own total is not the merged one, and the
+ * one beside the marketing lane's eight views records the day those eight went uncounted because
+ * this census was in no per-merge set.) That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
  * dropped"*. This one differs from both in being executable, in covering all three rendered view
@@ -1282,7 +1289,35 @@ final class UnescapedOutputCensusTest extends TestCase
            tenancy and governance gates. Measured, not summed: 1,425 is what
            `Census::bladeFiles()` reports on this tree, and the other five figures were re-measured
            in the same run rather than assumed to have held. */
-        $this->assertSame(1425, count(Census::bladeFiles($this->root())),
+        /* 1,411 -> 1,419 ON 2026-12-06 [LANE G, `MKT-001`/`MKT-003`/`MKT-005`/`MKT-006` marketing]:
+           EIGHT new views -- `emails/marketing-campaign`, `emails/recovery-nudge`,
+           `marketing/campaigns/{create,index,show}`, `marketing/loyalty/index`,
+           `marketing/promotions/index`, `marketing/referrals/index`. TWO of the eight hold a raw
+           print, so `scannableFiles` moved 503 -> 505 and `sites` 2,380 -> 2,382 with them:
+           `emails/marketing-campaign.blade.php` and `marketing/campaigns/show.blade.php`, each one
+           `{!! nl2br(e($body)) !!}` -- the merchant's own campaign text, ESCAPED FIRST and then
+           given its line breaks, which is the canonical safe-by-shape form. So `unsafe` did NOT
+           move (377) and the inventory below needs no entry, while safe by shape rose 2,003 ->
+           2,005. The `Form::`/`Html::` figure is unchanged at 1,907: all eight views are plain
+           HTML forms rather than `Form::open()`.
+
+           THESE EIGHT WERE UNCOUNTED FOR A DAY, which is the thing worth recording rather than the
+           figures. They landed at an integration merge and this census was not run; the head was
+           wrong until a later merge happened to run it. THE ASYMMETRY THAT MAKES IT WORSE:
+           `scannableFiles()` matches the raw-print delimiters with COMMENTS STILL IN, while
+           `sites()` reads comment-stripped source -- so a Blade comment that merely MENTIONS
+           `{!! !!}` moves the FILE figure and no site figure at all. And PHPUnit stops at the
+           first failed assertion, so a wrong file figure leaves the three below it unevaluated and
+           the failure says nothing about whether a real raw print appeared. All five were measured
+           together here before any was edited. */
+        /* 1,425 -> 1,426 AT LANE G's MERGE [2026-12-06, `MKT-002`]: ONE new view,
+           `resources/views/marketing/promotions/index.blade.php`. The other seven marketing views were
+           already counted here -- they arrived at an earlier merge and the note above records that
+           they went uncounted for a day -- so this is a +1 and not a +8, which is why the figure was
+           re-derived by RUNNING the census rather than by trusting either the branch's note or mine.
+           The branch's own prose says 1,411 -> 1,419 against its base; that is honest for its tree and
+           is kept above whole. */
+        $this->assertSame(1426, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         /* 503 -> 505 ON 2026-12-06 AT INTEGRATION, AND THIS ONE IS NOT ARITHMETIC. Two of the eight
            new views DO hold a raw print, which is the question this census exists for, so both were
