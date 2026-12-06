@@ -3882,13 +3882,74 @@ public function store(Request $request)
 
         $this->authorize('updateStatus', $order);
 
-        if ($order->delivered_status == 0) {
+        /*
+         * `P04-P4-03`. THIS DOOR ASSIGNED `delivered_status` AND ASKED THE STATE MACHINE NOTHING,
+         * WHICH IS THE ONE THING `FulfilmentStateMachine::refusalForTargetState()`'s DOCBLOCK
+         * FORBIDS IN TERMS: *"COMPOSE ALL THREE AT EVERY DOOR THAT ASSIGNS `delivered_status`
+         * ITSELF"*. It is the quick-view modal's `Delivered` control
+         * (`order/order_show.blade.php`), the THIRD merchant order surface -- the board and the
+         * detail page were intersected with `permits()` under P4-F033 and this one was missed,
+         * because `OrderBoardOffersOnlyPermittedMovesTest` names only those two.
+         *
+         * WHAT IT DID. `if ($order->delivered_status == 0)` wrote Delivered out of Pending and
+         * nothing anywhere else -- then `$order->save()` and, unconditionally, *"Order Status
+         * change successfully."*. The caller shows a toast on any 2xx
+         * (`$(".delivered-button-status").click` in that view), so pressing it on a CANCELLED order
+         * told the merchant the order had been delivered. Measured in Arabic too: the row stayed at
+         * 2 and the response read *"تغيير حالة الطلب نجح"*.
+         *
+         * `0 -> 1` IS PERMITTED, so no illegal state was reachable; the hand-written guard agreed
+         * with the matrix by coincidence on the single transition it performed. The cost was in the
+         * other direction -- the matrix permits `delivered` out of 0, 4, 5, 6, 7 and 8, so five
+         * legitimate moves were unreachable from this surface -- and in the lie.
+         *
+         * AN UNRECOGNISED FROM-STATE IS ADMITTED, which widens this door to such rows on purpose.
+         * `refusalFor()` documents it: *"an unrecognised state is left as movable as it is today"*,
+         * because `Api\ApiController` writes the literal `-` into this column and stranding rows
+         * shipped code creates would be a new defect in place of a fix. Both integer doors take the
+         * same posture.
+         *
+         * THE ECHO IS NOT A REFUSAL. An order already at Delivered is already where this push would
+         * put it, so it answers success and writes nothing -- it does not re-stamp `delivery_date`,
+         * which `ReturnWindowPolicy` runs the return clock off and which a second press would
+         * otherwise move forward.
+         *
+         * HTTP 200 EITHER WAY, AND `status` IS ADDITIVE. The three keys this door has always
+         * answered with are kept byte for byte; the caller's error branch only hides the loader, so
+         * a refusal sent as 4xx would be a blank screen instead of a sentence. `status` =>
+         * `success`/`error` with `message` is this controller's own established shape (see
+         * `product_return()` above). Pinned by `OrderQuickViewDeliveredDoorTest`.
+         */
+        $alreadyDelivered = \App\Support\Orders\FulfilmentStateMachine::stateOf($order->delivered_status)
+            === \App\Support\Orders\FulfilmentStateMachine::STATE_DELIVERED;
+
+        $refusal = \App\Support\Orders\FulfilmentStateMachine::refusalForLeaving($order->delivered_status)
+            ?? \App\Support\Orders\FulfilmentStateMachine::refusalForTargetState(
+                $order->delivered_status,
+                \App\Support\Orders\FulfilmentStateMachine::STATE_DELIVERED
+            )
+            ?? \App\Support\Orders\FulfilmentStateMachine::refusalFor(
+                $order->delivered_status,
+                \App\Support\Orders\FulfilmentStateMachine::DELIVERED
+            );
+
+        if ($refusal !== null) {
+            return response()->json([
+                'status' => 'error',
+                'delivered_status' => $order->delivered_status,
+                'delivery_date' => $order->delivery_date,
+                'message' => $refusal,
+            ]);
+        }
+
+        if (! $alreadyDelivered) {
             $order->delivered_status = 1;
             $order->delivery_date = Carbon::now();
+            $order->save();
         }
-        $order->save();
 
         return response()->json([
+            'status' => 'success',
             'delivered_status' => $order->delivered_status,
             'delivery_date' => $order->delivery_date,
             'message' => __('Order Status change successfully.')
@@ -4040,7 +4101,7 @@ public function store(Request $request)
         $order->deliveryboy_id = $deliveryBoy->id;
         $order->save();
 
-        $shippingMethod = \App\Models\ShippingMethod::find($order->delivery_id);
+        $shippingMethod = \App\Support\Shipping\OrderShippingMethod::methodForStore($order->delivery_id, $order->store_id); // P04-RET-01 RESIDUAL: the fourteenth reader. `ShippingMethod` is not in `scoped_models`, and this row's `method_name` is the WHOLE gate on the driver's commission -- see `OrderShippingMethod::methodForStore()` for the arithmetic in both directions. Kept to ONE LINE so no `OrderController.php:<n>` citation moves.
 
         if (
             $shippingMethod &&

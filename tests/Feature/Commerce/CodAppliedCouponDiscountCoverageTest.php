@@ -157,10 +157,22 @@ class CodAppliedCouponDiscountCoverageTest extends SecurityTestCase
             'premise: and it must be recorded, or there is no row to carry the applied figure');
 
         $this->assertSame(self::RATE, (float) $f->order->coupon_price,
-            'MEASURED, NOT WANTED: `orders.coupon_price` records the configured RATE on this path, '
-            . 'against ' . self::MONEY . ' really taken off. `P4-F135` deliberately keeps the '
-            . 'configured number in this column and other readers depend on it, so correcting it '
-            . 'is not this file\'s business — it is pinned so a change to it is deliberate.');
+            'MEASURED, AND AS OF 2026-12-06 WANTED. `orders.coupon_price` is the LINE-LEVEL '
+            . 'COMPONENT of the recorded total, not the applied discount: owner decision `P4-F120` '
+            . 'is to leave these three columns alone, because `product_price` and `tax_price` have '
+            . 'already absorbed the rest of the discount. THE NAMED ARITHMETIC, which this message '
+            . 'carried as the vague "other readers depend on it" until that decision: on this '
+            . 'basket product_price is 190.00, tax_price 18.00, delivery_price 25.00 and this '
+            . 'column ' . self::RATE . ', and 190 + 18 + 25 - 10 = ' . self::CHARGED_WITH_COUPON
+            . ' — the row reconciles. Writing the applied ' . self::MONEY . ' here instead gives '
+            . '190 + 18 + 25 - 22 = 211.00 against a charged ' . self::CHARGED_WITH_COUPON . ', so '
+            . 'the "fix" would create the symptom. The two named readers of the pair are '
+            . '`OrderFinancialService::createForOrder()` (merchandise = product_price - '
+            . 'coupon_price = 180.00; it would read 168.00 and understate gross profit by 12.00) '
+            . 'and `RefundIntegrityService::howTheTaxWasCharged()` (whose `$excess === $coupon` match '
+            . 'would stop holding and report `charge_does_not_decompose`). The authoritative '
+            . 'applied figure is `AppliedCouponDiscount::capFor()`, asserted below. Pinned in both '
+            . 'directions by `CouponedOrderRecordReconcilesTest`.');
 
         $this->assertSame(self::RATE, (float) $f->printed->coupon_discount_amount,
             'and so does `order_coupon_details.coupon_discount_amount`, which `Metric::MONEY_COLUMNS` '

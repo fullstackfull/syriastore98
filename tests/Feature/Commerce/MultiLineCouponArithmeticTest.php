@@ -397,26 +397,44 @@ class MultiLineCouponArithmeticTest extends SecurityTestCase
      *
      * WHICH LINES EARN IT IS NOT WHAT THE MERCHANT FORM SAYS, and that is a separate finding this
      * fixture had to be built around rather than a thing this test endorses. The live arm is
-     * `Cart.php:1115-1123`, and its membership test is INVERTED:
+     * `Cart::getCouponTotalAmount()`'s `fixed product discount` arm -- cited by METHOD because this
+     * docblock said `Cart.php:1115-1123` and the arm has since moved several hundred lines, which is
+     * `GAP-304`'s rule arriving in a citation about a money rule.
+     *
+     * **THE FIXTURE AND THE DOCBLOCK WERE RE-BASED ON 2026-12-06. WHAT THIS CASE USED TO SAY, kept
+     * verbatim because it is the defect report that produced the ruling:** the arm's membership test
+     * was INVERTED --
      *
      *     if (! in_array($productId, $exclude_product) && ! in_array($productId, $coupon_applied))
      *
-     * — the discount is given to products NOT in `applied_product`. `$products[0]` is the one named
-     * by the coupon and is therefore the one line that does NOT get it. Three further facts
-     * measured while building this fixture:
+     * -- *"the discount is given to products NOT in `applied_product`. `$products[0]` is the one
+     * named by the coupon and is therefore the one line that does NOT get it."* So the 20.00 this
+     * case asserted was earned by the two UNNAMED lines, and the named one earned nothing. Three
+     * further facts were measured while building that fixture:
      *
      *   1. The other four arms are UNREACHABLE. Each needs some `count(explode(',', $column)) == 0`,
-     *      and `count(explode(',', ''))` is 1, never 0. Only the first arm can ever fire.
+     *      and `count(explode(',', ''))` is 1, never 0. Only the first arm could ever fire.
      *   2. `exclude_categories` must not be empty or nothing is discounted at all: the arm's last
-     *      limb is `! in_array($categoryId, $exclude_categories)`, and with an empty column that is
-     *      `in_array(null, [''])`, which PHP 8 reads as TRUE. An unset category silently refuses
-     *      every line. That is why this fixture sets a real `category_id` and a sentinel exclusion.
-     *   3. So the coupon as the merchant configures it in `coupon/create.blade.php` does not
-     *      describe what the shopper gets.
+     *      limb was `! in_array($categoryId, $exclude_categories)`, and with an empty column that is
+     *      `in_array(null, [''])`, which PHP 8 reads as TRUE. An unset category silently refused
+     *      every line. That is why this fixture set a real `category_id` and a sentinel exclusion.
+     *   3. So the coupon as the merchant configures it in `coupon/create.blade.php` did not describe
+     *      what the shopper got.
      *
-     * Recorded as P4-F118 in the register. NOT fixed here: it changes which products a merchant's
-     * existing coupons apply to, so it is a product decision, and conflating it with the flat-coupon
-     * arithmetic would make both impossible to review.
+     * RECORDED AS `P4-F118` AND NOW DECIDED. Owner decision 2026-12-06: *"A `fixed product discount`
+     * coupon applies to the products it NAMES, minus any the merchant has excluded. Fix both sites
+     * and unify them."* Both sites now ask
+     * `App\Support\Commerce\FixedProductDiscountScope::appliesTo()`, and all three facts above are
+     * closed by construction -- there is one predicate, no unreachable arms, and an empty exclusion
+     * column yields an empty id list rather than `['']`, so the sentinel at (2) is no longer load
+     * bearing and this fixture no longer sets one.
+     *
+     * WHAT THIS CASE MEASURES IS UNCHANGED AND THE NUMBER IS UNCHANGED WITH IT: that the discount
+     * is taken once per LINE, not once per basket. Under the inverted predicate two of three lines
+     * earned it by NOT being named; the coupon now names two of the three, so the total is still
+     * 2 x 10.00 and a reading of 10.00 still means the per-line arm collapsed into a per-basket one.
+     * The third line is named by nothing and excluded by nothing, and it is what keeps 20.00 from
+     * being satisfied by a predicate that admits everything.
      */
     public function test_a_fixed_product_discount_stays_per_line(): void
     {
@@ -434,15 +452,17 @@ class MultiLineCouponArithmeticTest extends SecurityTestCase
         }
         $this->coupon($store, 'FIXED10', [
             'coupon_type' => 'fixed product discount', 'discount_amount' => 10,
-            'applied_product' => (string) $products[0]->id,
-            'exclude_product' => '', 'applied_categories' => '', 'exclude_categories' => '999',
+            'applied_product' => $products[0]->id . ',' . $products[1]->id,
+            'exclude_product' => '', 'applied_categories' => '', 'exclude_categories' => '',
         ]);
 
         $data = $this->cartList($store, $customer, 'FIXED10');
 
         $this->assertEqualsWithDelta(20.0, (float) ($data['total_coupon_price'] ?? -1), 0.005,
-            'Two of the three lines earn this per-product discount, so the total is 2 x 10.00. '
-            . 'If this reads 10.00 the fix has collapsed the per-line arm into a per-basket one.');
+            'The coupon names two of the three lines, so the total is 2 x 10.00. If this reads '
+            . '10.00 the per-line arm has collapsed into a per-basket one; if it reads 30.00 the '
+            . 'scope predicate stopped reading `applied_product` and is discounting the line the '
+            . 'coupon does not name.');
     }
 
     // =============================================================================================

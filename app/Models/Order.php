@@ -303,7 +303,7 @@ class Order extends Model
     {
         $return = '';
         if (!empty($this->delivery_id)) {
-            $Shipping = Shipping::find($this->delivery_id);
+            $Shipping = \App\Support\Shipping\OrderShippingMethod::shippingClassForStore($this->delivery_id, $this->store_id); // P04-RET-01 RESIDUAL (Owner Decision 10's prerequisite clause): the thirteenth reader of `delivery_id`, and the one the sweep that closed the twelve writers and the two API readers left behind. `Shipping::find()` has NO predicate -- `Shipping` is absent from `config/tenancy.php`'s `scoped_models`, so `StoreScope::isActiveFor()` short-circuits for every principal -- and it reads the WRONG TABLE, since `orders.delivery_id` is a `shipping_methods` id (`shippingClassForStore()`'s docblock measured both halves at `14f514dcf`). MEASURED TODAY, and it is why this is a residual rather than a finding: `shippings` declares NO `image_path` column (`2023_12_19_054936_create_shippings_table` has id/name/description/slug/store_id/timestamps) and `Shipping` appends nothing, so `$Shipping->image_path` was ALWAYS null and this accessor ALWAYS answered `''` -- a cross-tenant read whose result was discarded, which is exactly the shape that becomes a disclosure the day somebody adds the column. `$this->store_id` is the ORDER's own column and never a request value. Kept to ONE LINE so no `Order.php:<n>` citation moves; pinned by `DeliveredImageIsScopedToTheOrdersStoreTest`.
             $return = !empty($Shipping->image_path) ? $Shipping->image_path : '';
         }
         return $return;
@@ -610,6 +610,31 @@ public function getFormattedSubTotalAttribute()
             $order_array['return_window_closes_on'] = $ssReturnWindow['closes_on'];
             $order_array['return_window_days_left'] = $ssReturnWindow['days_left'];
             $order_array['return_window_open'] = $ssReturnWindow['open'];
+
+            /*
+             * `INV-008` -- THE PARCELS THE SHOPPER CAN SEE. Owner ruling, 2026-12-05.
+             *
+             * *"Support order-line quantities and partial fulfilment."* `INV-008` delivered the
+             * merchant's recording workflow and the admin API's own `shipment*` keys; MEASURED
+             * before this block, the storefront had NONE -- so a shopper whose order was shipped in
+             * two parcels was told only the single `orders.delivered_status` label, which cannot
+             * express "part of it is on its way".
+             *
+             * Placed beside the return-window keys for the reason that block gives: this method is
+             * read by the merchant screen, by `Api\DashboardController::ViewOrder` (the shipped
+             * Flutter admin app) AND by `Api\ApiController::order_detail` (the storefront API), so
+             * one answer here is what makes the surfaces agree by construction.
+             *
+             * EVERY KEY IS PREFIXED `customer_shipment`, which is load-bearing rather than tidy:
+             * `ViewOrder` merges `ShipmentPayload::forOrder()` OVER this array, so a key of the same
+             * name would be silently replaced by the merchant's committed-basis figure.
+             * `ShopperShipments`' header has the worked example of why the two counts differ.
+             *
+             * ADDITIVE AND NULL-SAFE: seven new keys, no key removed, no key's type changed, empty and
+             * zero with the migrations absent. `OrderDetailCarriesTheShopperShipmentsTest` is the
+             * Contract test, in `OrderDetailCarriesTheReturnWindowTest`'s shape.
+             */
+            $order_array += \App\Support\Orders\ShopperShipments::payloadFor($order);
 
             if ($order->payment_type == 'POS') {
                 $order_array['tax_price'] = $order->tax_price;

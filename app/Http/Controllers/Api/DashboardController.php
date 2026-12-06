@@ -13720,7 +13720,7 @@ public function searchCustomerByName(Request $request)
             $order->deliveryboy_id = $request->delivery_boy;
             $order->save();
 
-            $shippingMethod = ShippingMethod::find($order->delivery_id);
+            $shippingMethod = \App\Support\Shipping\OrderShippingMethod::methodForStore($order->delivery_id, $order->store_id); // P04-RET-01 RESIDUAL: the fifteenth reader, inside `assignOrder()`, the Flutter admin app's door, same defect and same fix as `OrderController::order_assign()`. See `OrderShippingMethod::methodForStore()`. ONE LINE so no `DashboardController.php:<n>` citation moves.
 
             if (
                 $shippingMethod &&

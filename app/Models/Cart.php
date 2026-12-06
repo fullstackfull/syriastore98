@@ -1660,64 +1660,45 @@ class Cart extends Model
         } elseif ($coupon->coupon_type == 'flat') {
             $coupon_price = $subTotal - $coupon->discount_amount;
         } elseif ($coupon->coupon_type == 'fixed product discount') {
-            $coupon_applied = explode(',', ($coupon->applied_product));
-            $exclude_product = explode(',', $coupon->exclude_product);
-            $applied_categories = explode(',', $coupon->applied_categories);
-            $exclude_categories = explode(',', $coupon->exclude_categories);
-
-            // Check if coupon is applied
-            if (count($coupon_applied) > 0) {
-                // Check if exclude_product, applied_categories, and exclude_categories are not empty
-                if (count($exclude_product) > 0 && count($applied_categories) > 0 && count($exclude_categories) > 0) {
-                    // Check if productId is not in exclude_product and coupon_applied
-                    if (!in_array($productId, $exclude_product) && !in_array($productId, $coupon_applied)) {
-                        // Check if categoryId is in applied_categories and not in exclude_categories
-                        if (in_array($categoryId, $applied_categories) && !in_array($categoryId, $exclude_categories)) {
-                            $coupon_price = $subTotal - $coupon->discount_amount;
-                        } elseif (!in_array($categoryId, $exclude_categories)) {
-                            $coupon_price = $subTotal - $coupon->discount_amount;
-                        }
-                    }
-                }
-                // Check if exclude_product and applied_categories are not empty and exclude_categories is empty
-                elseif (count($exclude_product) > 0 && count($applied_categories) > 0 && count($exclude_categories) == 0) {
-                    // Check if productId is not in exclude_product and coupon_applied
-                    if (!in_array($productId, $exclude_product) && !in_array($productId, $coupon_applied)) {
-                        // Check if categoryId is in applied_categories
-                        if (in_array($categoryId, $applied_categories)) {
-                            $coupon_price = $subTotal - $coupon->discount_amount;
-                        }
-                    }
-                }
-                // Check if exclude_product is not empty and applied_categories is empty and exclude_categories is not empty
-                elseif (count($exclude_product) > 0 && count($applied_categories) == 0 && count($exclude_categories) > 0) {
-                    // Check if productId is not in exclude_product and coupon_applied
-                    if (!in_array($productId, $exclude_product) && !in_array($productId, $coupon_applied)) {
-                        // Check if categoryId is not in exclude_categories
-                        if (!in_array($categoryId, $exclude_categories)) {
-                            $coupon_price = $subTotal - $coupon->discount_amount;
-                        }
-                    }
-                }
-                // Check if exclude_product is empty and applied_categories is not empty and exclude_categories is not empty
-                elseif (count($exclude_product) == 0 && count($applied_categories) > 0 && count($exclude_categories) > 0) {
-                    // Check if productId is not in coupon_applied
-                    if (!in_array($productId, $coupon_applied)) {
-                        // Check if categoryId is in applied_categories and not in exclude_categories
-                        if (in_array($categoryId, $applied_categories) && !in_array($categoryId, $exclude_categories)) {
-                            $coupon_price = $subTotal - $coupon->discount_amount;
-                        } elseif (!in_array($categoryId, $exclude_categories)) {
-                            $coupon_price = $subTotal - $coupon->discount_amount;
-                        }
-                    }
-                }
-                // Check if exclude_product, applied_categories, and exclude_categories are empty
-                elseif (count($exclude_product) == 0 && count($applied_categories) == 0 && count($exclude_categories) == 0) {
-                    // Check if productId is in coupon_applied
-                    if (in_array($productId, $coupon_applied)) {
-                        $coupon_price = $subTotal - $coupon->discount_amount;
-                    }
-                }
+            /*
+             * `P4-F118`, OWNER DECISION 2026-12-06: *"a `fixed product discount` coupon applies to
+             * the products it NAMES, minus any the merchant has excluded"*.
+             *
+             * WHAT STOOD HERE WAS A FIVE-BRANCH NEST OF WHICH ONE BRANCH COULD FIRE, AND IT ASKED
+             * THE QUESTION BACKWARDS. The live limb was `! in_array($productId, $coupon_applied)`,
+             * so the discount went to the products the coupon did NOT name -- measured on a basket
+             * of three with the coupon naming one: the OTHER TWO were discounted. The four sibling
+             * branches each needed some `count(explode(',', $column)) == 0`, and
+             * `count(explode(',', ''))` is 1, so they were unreachable; the dead fifth one reads
+             * `if (in_array($productId, $coupon_applied))`, which is the direction now decided --
+             * the author's own intent, written in this method and contradicted by it. And the
+             * category limb `! in_array($categoryId, $exclude_categories)` against an EMPTY column
+             * is `in_array(null, [''])`, true in PHP 8, so a coupon with no exclusions discounted
+             * nothing at all.
+             *
+             * ONE PREDICATE, SHARED WITH THE PREVIEW. `Api\ApiController::apply_coupon()` carried
+             * an independent copy of this rule with the opposite sign, so the preview a shopper saw
+             * disagreed with what they were charged. Both now ask
+             * `App\Support\Commerce\FixedProductDiscountScope::appliesTo()` and cannot diverge;
+             * `FixedProductDiscountTwoAnswersTest` fails if they ever do again.
+             *
+             * THE ARITHMETIC IS UNCHANGED BY THAT RULING -- per matching line,
+             * `$subTotal - discount_amount`, floored at zero by this method's own
+             * `return max(0, ...)`. Only WHICH lines match changed.
+             *
+             * AND THE AMOUNT IS NOW SHARED TOO, under the SECOND owner ruling of 2026-12-06: *"the
+             * CHARGE is correct and the PREVIEW is wrong. Fix the preview."* The expression moved
+             * into `FixedProductDiscountScope::lineTotalAfter()` unchanged -- same subtraction, same
+             * floor, once per line -- so this side is the one that did not move and the preview's
+             * `* qty` is gone. Keeping the expression HERE and having the preview copy it is exactly
+             * how the scope rule came to have two signs, so there is one of each now: one scope,
+             * one amount.
+             */
+            if (\App\Support\Commerce\FixedProductDiscountScope::appliesTo($coupon, $productId, $categoryId)) {
+                $coupon_price = \App\Support\Commerce\FixedProductDiscountScope::lineTotalAfter(
+                    $coupon,
+                    $subTotal
+                );
             }
         }
         //}

@@ -115,7 +115,18 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 412 lines
+### `warning` — 414 lines
+
+> **[2026-12-06, INTEGRATION] 412 -> 414, AND BOTH CONTRIBUTING BRANCHES HONESTLY SAID 412.**
+> Two lanes each took 410 -> 412 by TWO DIFFERENT LINES — `INV-002`'s stock-hold pair and
+> `ORD-008`'s pick-list pair — so each branch's own paragraph below is right about its own tree
+> and two short against the merge. The heading is RE-DERIVED from the rows, not adjusted by the
+> difference: `SecurityLogInventoryTest::test_each_level_heading_states_the_number_of_rows_beneath_it`
+> counted 414 rows under this heading and its own failure message prescribes re-deriving, which is
+> how the figure drifted before. `resync-observability-inventory.py` reports 454 source lines and
+> 454 documented across all levels, 0 re-keyed, so no row needed a new destination or reader.
+> **THE RULE FOR THE NEXT MERGE: two branches that agree on a figure can still both be wrong about
+> the merged tree — count the rows.**
 > **[2026-12-06] 410 -> 412. TWO LINES, FROM `INV-002`, THE STOCK-HOLD LEDGER.** Both are
 > `warning`. `StockHolds::place()`'s *"stock hold not recorded: no store"* fires when a hold is
 > asked for with no resolvable store, which the service refuses rather than filing under a guessed
@@ -365,6 +376,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Api/CodCollectionRecordingController.php` | COD collection recording attempted over the admin API while the mechanism is unavailable |
 | `app/Http/Controllers/Api/CodCollectionRecordingController.php` | COD collection could not be written over the admin API although the event was verifiable |
 | `app/Http/Controllers/OrderController.php` | order packing list could not be rendered |
+| `app/Http/Controllers/OrderPickListController.php` | order pick list could not be built |
+| `app/Support/Orders/BarcodeImage.php` | a pick list barcode could not be rendered |
 | `app/Http/Controllers/OrderController.php` | COD settlement refused: no authoritative cash-collection evidence |
 | `app/Http/Controllers/OrderController.php` | Return approval withheld a line from sale: its recorded condition is not resellable |
 | `app/Http/Controllers/OrderController.php` | Return approval restored no stock: order carries no readable product_json |
@@ -941,6 +954,35 @@ settlement state that could not be stored) are not enumerated here, because this
 caller as named states with worded messages (`OrderController::exchangeRefusalMessage()`), so a
 merchant who quotes no price gets a sentence rather than a log line, and the log stays the place
 where something went wrong rather than the place where somebody mistyped.
+
+### The two rows added 2026-12-06 (`ORD-008`, the wave pick list), with their destination and reader
+
+**Two rows for one feature, and they are at different layers on purpose.** `ORD-008`'s first noun
+is «Picking». Four of its five nouns were already built; what was absent was a pick list across
+SEVERAL orders, which `App\Support\Orders\PickList` and `OrderPickListController` now print. Both
+lines below are on paths that produce **no** line in normal use, which is the property that keeps
+them out of the noise floor.
+
+| | |
+|---|---|
+| **line** | `app/Http/Controllers/OrderPickListController.php` :: *order pick list could not be built* |
+| **level** | `warning` |
+| **destination** | the application log, exactly as its sibling *"order packing list could not be rendered"* row above it — same channel, same retention, no new sink |
+| **reader** | whoever reads the log on the merchant's behalf. The handler answers the caller a generic *"Something was wrong."*, so without this line a merchant reporting "the pick list will not print" leaves no trace to diagnose. The context is the exception class, its message, its `file:line` and the `store_id` — **no customer field, no price, no credential**, and no order id, because the ids that could be in the request are the merchant's own and the store id is enough to find the wave. |
+| **it cannot become noise** | The builder's own refusals (a foreign id, an unreadable order, an empty wave) are ANSWERS and log nothing; this fires only on a thrown exception. |
+
+| | |
+|---|---|
+| **line** | `app/Support/Orders/BarcodeImage.php` :: *a pick list barcode could not be rendered* |
+| **level** | `warning` |
+| **destination** | the application log, same channel and retention; no new sink |
+| **reader** | whoever maintains the installation. This is the row that matters most of the two, because its failure is **otherwise completely silent**: the document falls back to printing the code as characters, which looks like a design choice rather than a fault. `gd` is not guaranteed on every host and `Code128` cannot encode every byte a `product_code` column may hold, so a host where every barcode silently stopped rendering would never be reported by a merchant. The context is the exception class, its message and the symbology — **not the code itself**, which is catalogue data and not needed to diagnose a renderer. |
+| **it cannot become noise** | An absent, empty or non-scalar code answers `null` without logging, so only a code that was genuinely offered to the renderer and rejected produces a line. A host with no `gd` would log once per SKU per print, which is the correct volume for a broken renderer: loud enough to notice, bounded by the document. |
+
+**Why `BarcodeImage` logs at all rather than letting the exception escape.** A picking list that
+answers HTTP 500 because one SKU has an odd code is worse than one that prints the code as text —
+and the handler's own `try` would swallow it into the generic refusal above, losing which SKU and
+which symbology. Catching at the renderer keeps the document printable and the cause nameable.
 
 ### The row added 2026-12-02 (the owner's `J40` inspection policy), with its destination and reader
 

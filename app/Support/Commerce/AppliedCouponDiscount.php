@@ -66,6 +66,47 @@ use App\Models\OrderCouponDetail;
  * written only from a server-derived figure, so no request can reach it.
  *
  * -------------------------------------------------------------------------------------------------
+ * AND THE DISTINCTION FROM `orders.coupon_price`, WHICH IS NOW A DECISION AND NOT AN ACCIDENT
+ * -------------------------------------------------------------------------------------------------
+ *
+ * OWNER DECISION, 2026-12-06, on `P4-F120` (*"`orders.coupon_price` records the coupon's headline
+ * amount, not the discount given"*), verbatim:
+ *
+ *     "`applied_discount_amount` is the authoritative applied-discount figure, and
+ *      `orders.coupon_price` is the line-level component -- not the total. Do not redefine
+ *      `product_price` as gross or `tax_price` as pre-coupon; three money columns that Phase 05
+ *      reads and one of which goes out on `/vieworder` are not worth re-basing to make one column
+ *      read more intuitively."
+ *
+ * THE ARITHMETIC THAT DECIDED IT, measured on a 2 x 100.00 basket at 10% tax with 25.00 carriage
+ * and a 10% coupon (`CouponedOrderRecordReconcilesTest`):
+ *
+ *     charged without the coupon   245.00
+ *     charged with it              223.00        so the coupon really took off  22.00
+ *     recorded: product 190.00  tax 18.00  delivery 25.00  coupon_price 10.00  final 223.00
+ *
+ * **190 + 18 + 25 - 10 = 223.** The row RECONCILES as recorded. The whole 22.00 IS reflected --
+ * 10.00 named in `coupon_price` and the other 12.00 already absorbed into `product_price` (10.00)
+ * and `tax_price` (2.00) by the cart's own per-line allocator. So writing the applied 22.00 into
+ * `coupon_price` and leaving the other columns alone gives **190 + 18 + 25 - 22 = 211.00 against a
+ * charged 223.00**: the obvious fix for `F120` would CREATE the `F120` symptom.
+ *
+ * SO THE TWO FIGURES ANSWER DIFFERENT QUESTIONS AND NEITHER IS A SUBSTITUTE FOR THE OTHER:
+ *
+ *   `applied_discount_amount`  what the coupon took off the ORDER. The authoritative applied
+ *                              figure, and what `capFor()` serves to the refund arithmetic.
+ *   `orders.coupon_price`      a COMPONENT of the recorded total, to be read only alongside
+ *                              `product_price` and `tax_price`, which already carry the rest.
+ *
+ * TWO READERS DEPEND ON IT BEING THE COMPONENT, and both would break quietly if it became the
+ * total -- which is why the dependency is named here instead of left as "other readers depend on
+ * it": `OrderFinancialService` computes merchandise as `product_price - coupon_price` (190 - 10 =
+ * 180, the true merchandise net; with 22.00 it would read 168.00 and understate gross profit by
+ * 12.00), and `RefundIntegrityService::howTheTaxWasCharged()` decomposes the charge with
+ * `$excess === $coupon`, which stops matching on ordinary orders and reports
+ * `charge_does_not_decompose`. Both carry a note at the read.
+ *
+ * -------------------------------------------------------------------------------------------------
  * WHAT A WRITER MUST PASS, STATED EXACTLY, BECAUSE THE TWO API WRITERS DISAGREE
  * -------------------------------------------------------------------------------------------------
  * The figure is *the amount by which this order's stored total is lower because of the coupon* --
@@ -134,13 +175,29 @@ use App\Models\OrderCouponDetail;
  *                                    1. The PartialPayments deposit arm (`GAP-1395`): `final_price`
  *                                       is the deposit and `ManageDeposit()` halves the coupon, so
  *                                       the drop in that figure can be half the cap.
- *                                    2. `fixed product discount`: `apply_coupon()` grants this type
- *                                       a discount it does not subtract, so the order is charged
- *                                       the no-coupon total and the cap is the whole of the
- *                                       reported discount. MEASURED, same fixture, same route:
- *                                       `final_price` **245.00** with the coupon and **245.00**
- *                                       without it, `coupon_price` and this column both **14.00**
- *                                       (`FixedProductDiscountAppliedFigureTest`).
+ *                                    2. `fixed product discount`: **CLOSED 2026-12-06, IN TWO
+ *                                       RULINGS, AND KEPT HERE RATHER THAN DELETED BECAUSE THE
+ *                                       HISTORY IS WHY THIS ENUMERATION EXISTS.** It was the worst
+ *                                       entry on the list: `apply_coupon()` granted the type a
+ *                                       discount it did not subtract at all, because its scope
+ *                                       predicate was inverted, so the order was charged the
+ *                                       no-coupon total and the cap was the WHOLE of the reported
+ *                                       discount -- measured at `final_price` **245.00** both with
+ *                                       and without the coupon beside a recorded **14.00**. The
+ *                                       scope ruling (`P4-F118`) made it apply: **238.00** charged,
+ *                                       still **14.00** recorded, because the two sites then
+ *                                       disagreed about the AMOUNT -- `apply_coupon()` multiplied
+ *                                       the configured figure by the line's quantity while
+ *                                       `Cart::getCouponTotalAmount()` took it once per line. The
+ *                                       amount ruling (*"the CHARGE is correct and the PREVIEW is
+ *                                       wrong"*) put both sides on
+ *                                       `FixedProductDiscountScope::lineTotalAfter()`. RE-MEASURED
+ *                                       after both, same fixture, same route: **245.00** without
+ *                                       the coupon, **238.00** with it, this column **7.00** --
+ *                                       exactly what the order lost, so the definition holds with
+ *                                       nothing left over (`FixedProductDiscountAppliedFigureTest`).
+ *                                       In all three states the cap was too HIGH or exact, never
+ *                                       too low, which is why none of it could raise an entitlement.
  *                                    3. `CinetPayController`'s plain arms and every reward arm with
  *                                       shipping off never subtract `$coupon_price` from
  *                                       `final_price` at all (`NMIPayController`'s own note records
@@ -250,8 +307,13 @@ final class AppliedCouponDiscount
      * really lost, which is the direction `GAP-1401`'s authorisation is about.
      *
      * 0.0 IS A REAL ANSWER HERE, not a missing one: a basket the allocator took nothing off lost
-     * nothing, and that is exactly the `GAP-1401` shape (a 7.00 flat coupon recorded beside a
-     * basket that dropped by zero, which refunded 93.00 for a 100.00 line). NULL is reserved for a
+     * nothing, and that was exactly the `GAP-1401` shape (a 7.00 flat coupon recorded beside a
+     * basket that dropped by zero, which refunded 93.00 for a 100.00 line). **THAT PARTICULAR SHAPE
+     * CLOSED ON `ordersave()` ON 2026-12-06** -- owner decision `P4-F118` made the coupon apply to
+     * the products it names, and a coupon whose scope refuses the basket now records 0.00 rather
+     * than its configured number (`RecordedCouponDoesNotInflateMerchandiseTest::test_a_coupon_whose_scope_refuses_the_basket_records_no_discount_at_all`,
+     * measured on both scopes). 0.0 is still a real answer, and a coupon whose scope names nothing
+     * in the basket is still how it arises; what no longer accompanies it is a recorded figure. NULL is reserved for a
      * payload that carries no such key or an unreadable one -- `is_numeric` for the reason
      * `capFor()` gives.
      *

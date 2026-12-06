@@ -161,6 +161,32 @@
                                     @if ($ssCount > $ssOrders->count())
                                         <a class="ss-board__more" href="{{ route('order.index', array_merge($ssBase, ['ss_status' => $ssStatus])) }}">{{ __('See all :count in the list', ['count' => $ssCount]) }}</a>
                                     @endif
+                                    {{--
+                                        ORD-008 — THE WAVE PICK LIST FOR THIS COLUMN.
+                                        A warehouse picks a wave, and a board column IS a wave: the
+                                        orders sitting at one fulfilment state. This is the merchant
+                                        entry point to `order.pick_list`, which otherwise has no
+                                        door onto it.
+
+                                        OFFERED ONLY WHEN THE COLUMN IS WHOLE, and that is the
+                                        point rather than a convenience. The cards are capped at
+                                        `OrderController::BOARD_COLUMN_CAP`, so on a truncated
+                                        column this link would hand a picker a wave silently short
+                                        of orders -- the exact failure `PickList`'s `refused` count
+                                        exists to surface. A truncated column already carries the
+                                        "See all" link above, which is where a merchant narrows the
+                                        filter until the wave is a wave. The second bound is
+                                        `PickList::MAX_ORDERS`, which the handler enforces anyway;
+                                        checked here too so the control is never offered for a
+                                        request it would silently trim.
+
+                                        An `<a>`, never a form: this screen has one writer and it is
+                                        `order.status.change`. The pick list writes nothing at all.
+                                    --}}
+                                    @if ($ssOrders->count() > 0 && $ssCount <= $ssOrders->count() && $ssOrders->count() <= \App\Support\Orders\PickList::MAX_ORDERS)
+                                        <a class="ss-board__more" data-pick-list-wave="{{ $ssStatus }}"
+                                           href="{{ route('order.pick_list', ['orders' => $ssOrders->pluck('id')->all()]) }}">{{ __('Pick list') }}</a>
+                                    @endif
                                 </header>
 
                                 <div class="ss-board__cards">

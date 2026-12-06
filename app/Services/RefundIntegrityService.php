@@ -1559,6 +1559,16 @@ class RefundIntegrityService
          * acted on anywhere else. "The charge does not decompose from a partial return's
          * components" is in any case the true statement.
          */
+        /*
+         * `P4-F120`, OWNER DECISION 2026-12-06: this reads `orders.coupon_price` as the LINE-LEVEL
+         * COMPONENT it is, not as the applied total, and the decomposition below depends on that.
+         * Measured: on a 10% coupon that took 22.00 off, this column holds 10.00 while
+         * `product_price` and `tax_price` have already absorbed the other 12.00 -- so `$excess ===
+         * $coupon` matches. Were the column to carry the applied 22.00, neither comparison would
+         * match on an ordinary order and every such row would report `charge_does_not_decompose`.
+         * The authoritative applied figure is `AppliedCouponDiscount::capFor()`, which this service
+         * already uses where an applied TOTAL is what is wanted; the two are not interchangeable.
+         */
         $coupon = max(0, $this->cents(max(0.0, (float) ($order->coupon_price ?? 0))));
 
         /* TESTED FIRST, and the order matters -- see the constants' docblock: an order whose coupon

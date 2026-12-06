@@ -248,7 +248,27 @@
     </div>
     <div class="row modal-bottom-btn-wrapper">
         <div class="col-md-3 co-12">
-            @if ($order['order_status'] == 0)
+            {{-- P04-P4-03. THIS WAS `$order['order_status'] == 0`, A HAND-WRITTEN INTEGER, which is
+                 the same shape P4-F033 removed from the board and the detail page -- and this
+                 third surface was missed, because the test that closed that half names only those
+                 two. The matrix permits `delivered` out of 0, 4, 5, 6, 7 and 8, so the comparison
+                 hid five legitimate moves; it also drew the control on a row whose status the
+                 machine has nothing to say about only by accident of `'-' == 0` being false.
+                 The echo is excluded for the shipped app's own reason: an order already at
+                 Delivered is already where this control would put it, so offering it is not a move.
+                 One question, asked once, of the same machine the handler now asks.
+                 Pinned by OrderQuickViewDeliveredDoorTest. --}}
+            @php
+                $ssDeliveredPermitted =
+                    \App\Support\Orders\FulfilmentStateMachine::stateOf($order['order_status'])
+                        !== \App\Support\Orders\FulfilmentStateMachine::STATE_DELIVERED
+                    && \App\Support\Orders\FulfilmentStateMachine::refusalForLeaving($order['order_status']) === null
+                    && \App\Support\Orders\FulfilmentStateMachine::permits(
+                        $order['order_status'],
+                        \App\Support\Orders\FulfilmentStateMachine::DELIVERED
+                    );
+            @endphp
+            @if ($ssDeliveredPermitted)
                 <a href="#" class="btn btn-sm btn-info me-2 delivered-button-status">
                     {{ __('Delivered') }}
                 </a>
@@ -286,6 +306,19 @@
                         "_token": csrfToken
                     },
                     success: function(response) {
+                        /* P04-P4-03. THIS SHOWED A SUCCESS TOAST ON ANY 2xx, and the handler
+                           answered 200 whether or not it moved the order -- so a merchant pressing
+                           Delivered on a settled order was told it had been delivered. The handler
+                           now composes the state machine's three refusals and answers
+                           `status: 'error'` with the machine's own sentence, already translated;
+                           this prints that sentence rather than inventing a second wording. The
+                           page is only reloaded when something actually changed. */
+                        if (response && response.status === 'error') {
+                            show_toastr('{{ __('Error') }}', response.message, 'error');
+                            $('#loader').fadeOut();
+                            return;
+                        }
+
                         show_toastr('{{ __('Success') }}',
                             '{{ __('Status Updated Successfully!') }}', 'success');
                         $('#commanModel').modal('hide');

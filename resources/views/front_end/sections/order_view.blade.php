@@ -89,6 +89,12 @@
                                 </tbody>
                             </table>
                         </div>
+                        {{-- INV-008 (owner ruling, 2026-12-05) -- THE PARCELS, DIRECTLY UNDER THE
+                             ITEMS THEY CARRY. Placed here and not beside "Shipping Information",
+                             which is the delivery ADDRESS: a shopper reading a part-shipped order
+                             needs the parcel list against the line items, and the two cards answer
+                             different questions. --}}
+                        @include('front_end.sections.order_shipments', ['order' => $order])
                         <div class="row">
                             <div class="col-md-6 col-sm-12 col-lg-6 ">
                                 <div class="card">

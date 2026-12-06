@@ -180,9 +180,9 @@ and that is where a claim about the code meets the code's actual behaviour.
 
 | id | domain | severity | finding |
 |---|---|---|---|
-| **P4-F118** | pricing-discounts | HIGH | `fixed product discount` gives the discount to the products **not** named in `applied_product`, and an empty `exclude_categories` refuses every line |
+| **P4-F118** | pricing-discounts | HIGH | `fixed product discount` gives the discount to the products **not** named in `applied_product`, and an empty `exclude_categories` refuses every line — **DECIDED BY THE OWNER AND FIXED 2026-12-06** |
 | **P4-F119** | storefront-catalogue | HIGH | **Editing** a variant product empties its storefront variant selectors, so the product silently stops selling — FIXED in this branch |
-| **P4-F120** | pricing-discounts | MEDIUM | `orders.coupon_price` records the coupon's headline amount, not the discount actually given, when the coupon is worth more than the basket |
+| **P4-F120** | pricing-discounts | MEDIUM | `orders.coupon_price` records the coupon's headline amount, not the discount actually given, when the coupon is worth more than the basket — **DECIDED BY THE OWNER 2026-12-06: the three columns stay as they are; the distinction is now named at both readers** |
 | **P4-F121** | order-write | HIGH | `orders.product_price` / `final_price` truncated to whole currency units on `order-save` — up to 0.99 lost per order — FIXED in this branch |
 | **P4-F122** | tax-shipping | MEDIUM | the cart sidebar quotes a shipping row from a plan no order writer will honour |
 | **P4-F123** | customer-identity | MEDIUM | `Utility::CustomerAuthCheck()` memoised its answer in process statics keyed on nothing — it decides which cart reader prices a basket — FIXED in this branch |
@@ -196,7 +196,9 @@ and that is where a claim about the code meets the code's actual behaviour.
 ### P4-F118 — the `fixed product discount` arm does not do what the merchant form says
 
 Measured while writing `MultiLineCouponArithmeticTest::test_a_fixed_product_discount_stays_per_line`,
-whose fixture had to be built around it. The live arm is `Cart.php:1115-1123`:
+whose fixture had to be built around it. The live arm is `Cart::getCouponTotalAmount()`'s `fixed product discount` branch (cited by METHOD
+from 2026-12-06: this read `Cart.php:1115-1123` and the arm has since moved several hundred lines,
+so the citation sent readers into the tax helper above it):
 
 ```php
 if (! in_array($productId, $exclude_product) && ! in_array($productId, $coupon_applied)) {
@@ -217,10 +219,86 @@ Three separate things are wrong, and only the first is obvious from reading:
    coupon with no exclusions, silently discounts nothing. This is why the first version of the
    fixture measured 0.00 and looked like a test bug.
 
-**Not fixed, deliberately.** It changes which of a merchant's products their existing coupons apply
-to — live catalogue behaviour, not an internal arithmetic — so it is an owner decision, and
-bundling it with the flat-coupon arithmetic would make both impossible to review. Current behaviour
-is pinned by the test above so that whichever way the decision goes, the change is visible.
+**Not fixed when recorded, deliberately.** It changes which of a merchant's products their existing
+coupons apply to — live catalogue behaviour, not an internal arithmetic — so it was an owner
+decision, and bundling it with the flat-coupon arithmetic would have made both impossible to review.
+Current behaviour was pinned by the test above so that whichever way the decision went, the change
+would be visible.
+
+**DECIDED AND FIXED, 2026-12-06.** Owner decision, verbatim: *"A `fixed product discount` coupon
+applies to the products it NAMES, minus any the merchant has excluded. Fix both sites and unify
+them."* The ground given with it: *"the charge's predicate is **inverted** … it is not a defensible
+alternative scope rule, it is a sign error, and the merchant form's own label (applied products)
+says so. The preview is right about direction and wrong about exclusions."* And on the cost of
+re-pricing: *"financial correctness ranks above backward compatibility in this phase's order, and
+the present behaviour is not a compatible contract but a wrong number … **No backfill of existing
+orders** — historical rows stay exactly as recorded."*
+
+Implemented as ONE predicate, `App\Support\Commerce\FixedProductDiscountScope::appliesTo()`:
+exclusions first, then the named sets, and a coupon naming nothing applies to everything. **There
+were THREE copies of the scope rule, not two** — `Cart::getCouponTotalAmount()`'s arm and *both*
+nests in `Api\ApiController::apply_coupon()` (the second in the `$shipping_Methods != null` arm,
+found by this lane's own `$coupon_applied` census after the first two were unified). All three now
+call it, 212 and 218 lines of nested condition replaced by one call each. Defects (1), (2) and (3)
+above are closed **by construction**: there is one predicate so there is no inversion to disagree
+about, no unreachable arm, and an empty exclusion column yields an empty id list rather than `['']`.
+
+**The first decision did not settle the AMOUNT, and a SECOND RULING THE SAME DAY DID: *"the CHARGE
+is correct and the PREVIEW is wrong. Fix the preview."*** The two sites also disagreed about how
+much came off each matching line — `apply_coupon()` multiplied the configured figure by the line's
+quantity, `Cart::getCouponTotalAmount()` took it once per line — so on a two-unit line with the
+coupon at 10.00 the preview **offered 20.00 and the charge took 10.00**. The ground, from the
+codebase rather than from preference: per line is the established semantic, pinned by name in
+`MultiLineCouponArithmeticTest::test_a_fixed_product_discount_stays_per_line`, and the preview was
+the outlier *on the side that overstates what the shopper receives*, which misleads at the moment of
+payment. The expression moved into `FixedProductDiscountScope::lineTotalAfter()` — the charge's
+subtraction and the charge's `max(0, …)` floor, unchanged — and all three sites call it, so there is
+now **one scope and one amount**. `FixedProductDiscountTwoAnswersTest`'s divergence case became
+`::test_the_two_sites_take_the_same_amount_on_a_line_with_a_quantity` (both 10.00 where the preview
+offered 20.00), its shared-predicate census gained the amount axis, and a new case covers a coupon
+worth more than the line: **both sides now cap at the line** where the preview had no floor at all
+and would have put a negative line price into its own `array_sum()`.
+
+**AND THAT CLOSED THE `GAP-1401` EXCEPTION ON THE GATEWAY PATH.** Re-measured, same fixture, same
+route: `coupon_price` and `applied_discount_amount` **14.00 → 7.00**, which is exactly what the
+order lost, so *"the amount by which this order's stored total is lower"* now holds with nothing left
+over; `final_price` 238.00 unchanged (the charge was the side that was already right);
+`product_price` **207.64 → 200.64**. The 0.64 residue is the tax-allocated share of the discount —
+the charge allocates 6.36 to the goods and 0.64 to the tax while the gateway's back-derivation adds
+the whole coupon column into merchandise — and it is left alone because removing it is exactly the
+component re-basing `P4-F120` ruled against. `AppliedCouponDiscount`'s exception entry is
+**corrected, not deleted**: all three measured states are on the record, and in each the cap was too
+high or exact, never too low, which is why none of it could ever raise a refund entitlement.
+
+**Still out of scope, named in the predicate's docblock:** `coupon_limit_x_item`, and the preview's
+flash-sale exemption, which the charge has no counterpart for — a *fourth* candidate divergence in
+the same pair, to be measured under `P04-P2-03`'s preview-versus-charge sweep rather than assumed.
+
+**The figures that moved, named rather than absorbed** (the decision required this explicitly):
+
+| where | before | after |
+|---|---|---|
+| `FixedProductDiscountTwoAnswersTest` — charge, product the coupon NAMES | 0.00 | **10.00** |
+| `FixedProductDiscountTwoAnswersTest` — charge, product it does not name | 10.00 | **0.00** |
+| `FixedProductDiscountTwoAnswersTest` — preview on an EXCLUDED product | 10.00 accepted | **refused**, `status: 0` |
+| `FixedProductDiscountTwoAnswersTest` — preview on a two-unit line (amount ruling) | 20.00 | **10.00**, the charge's figure |
+| `FixedProductDiscountAppliedFigureTest` — `coupon_price` / `applied_discount_amount` (amount ruling) | 14.00 | **7.00** |
+| `FixedProductDiscountAppliedFigureTest` — `final_price` (gateway return) | 245.00 | **238.00** |
+| `FixedProductDiscountAppliedFigureTest` — `product_price` | 214.00 | **207.64**, then **200.64** after the amount ruling |
+| `RecordedCouponDoesNotInflateMerchandiseTest` — `final_price` (`order-save`) | 100.00 | **93.00** |
+| `RecordedCouponDoesNotInflateMerchandiseTest` — does the row reconcile | no, deliberately | **yes** |
+| `MultiLineCouponArithmeticTest` — total on the 3-line basket | 20.00, earned by the two UNNAMED lines | **20.00**, earned by the two the coupon now names |
+
+The last row is the one to read twice: the number did not move, the fixture did. It named one
+product and measured the two that were not named; it now names two and measures those, so the
+per-line property it exists for is still what 20.00 proves.
+
+**And on `order-save` the fix closed an inconsistency class rather than moving a figure.** Measured
+on both scopes, same route, same basket: a coupon that names the basket's product charges 93.00 and
+records 7.00 (the row reconciles); a coupon that names something else charges 100.00 and records
+**0.00**, because `apply_coupon()` answers `status: 0`, `$verified_coupon` stays empty and the money
+columns come from the handler's own verdict (`P01-SEC-14` D1). So "a discount recorded but never
+subtracted" — the shape `GAP-1401` was opened on — is no longer producible through that door.
 
 ### P4-F119 — editing a variant product makes it unsellable
 
@@ -283,6 +361,45 @@ Pre-existing, unchanged by P4-2, and bounded: the **charge** is right (`final_pr
 figure), so no money moves wrongly. What is wrong is the financial record, and anything built on it
 — merchant reporting, coupon analytics, `user_coupons.amount`. Fixing it changes a money column's
 meaning on existing rows, so it is its own slice.
+
+**DECIDED BY THE OWNER, 2026-12-06, AND THE DECISION IS TO LEAVE THE THREE COLUMNS ALONE.**
+Verbatim: *"`applied_discount_amount` is the authoritative applied-discount figure, and
+`orders.coupon_price` is the line-level component — not the total. Do not redefine `product_price`
+as gross or `tax_price` as pre-coupon; three money columns that Phase 05 reads and one of which goes
+out on `/vieworder` are not worth re-basing to make one column read more intuitively."*
+
+**THE MEASUREMENT THE DECISION RESTS ON**, taken on this lane's cash-on-delivery fixture — 2 x
+100.00 at 10% tax exclusive, 25.00 carriage, a 10% coupon, charged 245.00 without the coupon and
+223.00 with it, so 22.00 really came off:
+
+```
+product_price   190.00   (200.00 less 10.00 of the discount)
+tax_price        18.00   (20.00 less 2.00 of it)
+delivery_price   25.00
+coupon_price     10.00   the configured rate -- and the remaining 10.00 of the discount
+final_price     223.00
+```
+
+`190 + 18 + 25 - 10 = 223`: **the row reconciles, and the whole 22.00 is reflected — distributed
+across three columns rather than named in one.** Writing the applied 22.00 into `coupon_price` and
+leaving the others alone gives `190 + 18 + 25 - 22 = 211.00` against a charged 223.00, so the
+obvious fix would **create** the symptom the finding describes. The two readers of the pair, named
+with what each would read:
+
+| reader | reads | with the component (correct) | with the applied total |
+|---|---|---|---|
+| `OrderFinancialService::createForOrder()` | `product_price - coupon_price` as merchandise, then less product cost | **180.00** | 168.00 — understates merchandise, and gross profit, by 12.00 |
+| `RefundIntegrityService::howTheTaxWasCharged()` | `$excess === $coupon` to decompose the charge | matches | stops matching; every such row reports `charge_does_not_decompose` |
+
+**No reader was found treating `coupon_price` as the applied total**, which was the one thing that
+would have made this a defect rather than a definition. The distinction is now named rather than
+implicit: in `AppliedCouponDiscount`'s docblock, beside both reads above, and in
+`CodAppliedCouponDiscountCoverageTest`, whose message carried the vague *"other readers depend on
+it"* until this decision and now carries the arithmetic. Pinned in both directions by
+`CouponedOrderRecordReconcilesTest`, including
+`::test_the_merchandise_net_is_the_pair_and_not_either_column`, which asserts the 180.00 and the
+168.00 the alternative reading would produce. **No historical row is touched**, per the 2026-12-04
+ruling's second half.
 
 ### Two review findings on the P4-2 fix itself, both fixed in the same branch
 
@@ -1560,3 +1677,117 @@ reason) and its gated set to twenty-eight. Each inverted pin asserts the refusal
 subject of the door read back — the product name, the category name and the variant name absent from
 the refusal and present for the owner — so neither case can pass on a payload that never carried the
 data.
+
+## P04-P2-03 — preview versus charge, swept across every coupon type (2026-12-06)
+
+Owner instruction, after three divergences had been found in this one pair of handlers — scope,
+exclusions and amount, each invisible until both sides were driven on the same basket:
+
+> for each coupon type the product supports, drive `apply_coupon()` and the charge path on one
+> identical basket and assert they agree, on both the figure and which lines carry it. Enumerate the
+> types from their own definition rather than a list you write by hand … Where a type diverges,
+> report the figures before changing anything … Where a type agrees, the agreement is the deliverable
+> and a passing case is the evidence.
+
+**THE ENUMERATION.** There is no `Coupon` constant and no enum column — `coupons.coupon_type` is a
+`string` whose migration comment says *"percentage / flat"* and is already short by one. What a
+merchant can create is the `Form::select('coupon_type', [...])` option list in
+`coupon/create.blade.php` and `coupon/edit.blade.php`, so **both** are parsed by balanced brackets,
+compared with each other, and compared with the test's own case map:
+**`percentage`, `flat`, `fixed product discount`** — three, confirmed against a census of every
+`coupon_type ==` arm in `app/` and `packages/workdo/`, which recognises no fourth string. A type
+added to either form now reddens `PreviewAndChargeAgreePerCouponTypeTest::test_premise_the_types_are_enumerated_from_the_merchant_forms_and_not_by_hand`
+(mutation-proved: a fourth option in the create form fails it, naming the type and the form that
+disagrees). **The first version of that parser took a fixed-length window after `'coupon_type'` and
+read the control's ATTRIBUTE array too, reporting `class`, `id` and `data-role` as coupon types** —
+a census matching more than its subject, caught by its own form-against-form comparison.
+
+**THE BASKET, identical for every row below:** two 100.00 lines at quantity 1, 10% tax exclusive, so
+the pre-coupon basket is **220.00**. The charge is `POST api/{slug}/cart-list`'s
+`total_coupon_price` (what every order writer reduces the basket by); the preview is
+`POST api/{slug}/apply-coupon`'s `amount` (what the shopper and the shipped Flutter app are shown).
+
+### The three agreements — the deliverable
+
+| type | coupon | charge | preview | note |
+|---|---|---|---|---|
+| `percentage` | 10% | **22.00** | **22.00** | and the BASE agrees: both take 10% of 220.00, tax inside. A preview taking 10% of the 200.00 of goods would read 20.00 |
+| `flat` | 30.00 | **30.00** | **30.00** | once per basket, where the basket can afford it |
+| `fixed product discount` | 10.00, one line named | **10.00** | **10.00** | bought by the two rulings of 2026-12-06 rather than found |
+
+Falsified: dividing the preview's percentage base by 200 instead of 100 reddens two cases.
+
+### P4-F149 — a `flat` coupon larger than the basket: the charge caps it, the preview does not, and the preview publishes a negative figure
+
+MEASURED on a 5000.00 flat coupon against the 220.00 basket:
+
+```
+charge  total_coupon_price      220.00    the P4-2 cap, min(basket, discount_amount)
+preview amount                 5000.00
+preview coupon_discount_amount 5000.00
+preview discount_price        -4780.00    (220.00 - 5000.00)
+preview final_price               0.00    in the same payload as the -4780.00
+```
+
+So the response contradicts the charge **and itself**: it says the shopper pays nothing and that the
+discount is negative four thousand. This is **`P4-F120`'s first half arriving on the preview** — same
+root expression, the raw `$coupon->discount_amount` — and the owner's 2026-12-06 `F120` ruling was
+about the ORDER columns and does not reach this payload. The charge is safe (`P4-2`'s cap holds, and
+`ordersave()` refuses a figure larger than the basket), so no money moves wrongly; what is wrong is
+what the shopper is told and a negative money field reaching the shipped app. **Reported with its
+figures, not fixed** — the figure a shopper is shown is a product decision and the payload is one
+the app decodes.
+
+### P4-F150 — on a `percentage` coupon the preview publishes the configured RATE in a money-named field, beside the money
+
+MEASURED, same basket, 10% coupon: `amount` **22.00** (agrees with the charge) while
+`coupon_discount_amount` is **10.00** — the percent. Both are true to their own source:
+`apply_coupon()` assigns `$coupon_array['coupon_discount_amount'] = $coupon->discount_amount` on the
+non-fixed arm and `$coupon_array['amount']` after the percentage has been resolved to money, so one
+response carries two different numbers for one discount. `coupon_info.coupon_discount_amount` is
+built from the same value and **that is the field a client posts back to `order-save`** — harmless
+for the charge, because `P01-SEC-14` D1 writes the money from the server's own verdict, and a
+display question otherwise. **Reported, not fixed:** which field a client should read is a contract
+question about a payload the shipped app decodes.
+
+### P4-F151 — `coupons.sale_items`, the merchant's "do not stack on flash-sale products" switch, is honoured by the PREVIEW ALONE
+
+**CENSUS, not a reading of one handler:** with comments stripped, `sale_items` occurs in `app/` in
+exactly two files — `Api\ApiController::apply_coupon()` (five arms) and `CouponController`'s two
+writers. **`Cart`, which is the whole of the charge arithmetic for every order writer, never
+mentions it.** `DiscountStackPolicy` calls the flag *"the approved business flag"* for precisely this
+purpose. The set of two is asserted, so a third file — the fix, or a second copy of the flag's
+meaning — reddens it.
+
+MEASURED on this basket with `sale_items = 1` and an active flash sale:
+
+| flash sale covers | coupon | preview | charge |
+|---|---|---|---|
+| both lines | `flat` 30.00 | **REFUSED**, *"This coupon has expired."* | **30.00** |
+| both lines | `fixed product discount` 10.00 | **REFUSED**, same message | **10.00** |
+| the named line only | `fixed product discount` 10.00 | **REFUSED**, *" Sorry, this coupon is not applicable to selected products."* | **10.00** |
+| the named line only | `flat` 30.00 | 30.00 | 30.00 (agrees — the flat arm uses the sale set only for the whole-basket refusal) |
+
+**THE DIRECTION IS THE OPPOSITE OF THE OTHER THREE DIVERGENCES AND THAT IS WHY IT IS ITS OWN
+FINDING:** here the shopper is told the coupon is dead and is then charged as though it applied, so
+the **MERCHANT** pays a discount their own coupon excluded. Scope, exclusions and amount all
+overstated what the shopper would receive; this one understates it and costs the merchant. The
+refusal wording is reported with the figures because *"This coupon has expired."* is what the
+shopper actually reads about a coupon that is live. **Reported, not fixed:** making the charge honour
+`sale_items` changes what every such coupon takes off a live basket, which is the re-pricing class
+the owner has ruled on twice already.
+
+### P4-F152 — the first `sale_items` arm still spreads an unguarded `array_merge`
+
+`apply_coupon()`'s earliest flash-sale block builds `array_merge(...$saleEnableArray)` from
+`json_decode($sale->sale_product, true)` with no `is_array()` guard, so a `flash_sales` row whose
+`sale_product` is null or not a JSON array is a **TypeError**, not a refused coupon. The same
+expression inside the `fixed product discount` arm was guarded while unifying the scope rule; this
+copy was not, because it is in a different arm of the same method. Not a divergence and not a figure
+— a crash — so it is recorded here for routing rather than fixed inside a ruling about numbers.
+
+**Pinned by** `tests/Feature/Commerce/PreviewAndChargeAgreePerCouponTypeTest` — 8 cases / 71
+assertions: the type enumeration, the three agreements, the three divergences as measurements that
+say what a change in them would mean, and the `sale_items` file census. Every divergence case states
+*"MEASURED, NOT WANTED"* and names the figure a fix would produce, so closing one reddens it with
+the ruling in hand rather than silently.

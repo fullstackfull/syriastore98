@@ -67,6 +67,23 @@ class OrderFinancialService
                 return;
             }
 
+            /*
+             * `P4-F120`, OWNER DECISION 2026-12-06: `orders.coupon_price` IS A LINE-LEVEL
+             * COMPONENT, NOT THE APPLIED TOTAL, and this pair must be read together.
+             *
+             * Measured on a 2 x 100.00 basket at 10% tax with a 10% coupon that really took 22.00
+             * off: `product_price` is 190.00 and `coupon_price` is 10.00, because the cart's
+             * per-line allocator had already absorbed 10.00 of the discount into the product
+             * subtotal and 2.00 into the tax. So `190 - 10 = 180` IS the merchandise net, and the
+             * subtraction below is right.
+             *
+             * IT WOULD BE WRONG IF `coupon_price` EVER BECAME THE APPLIED TOTAL: `190 - 22 = 168`
+             * understates merchandise by 12.00 and with it the gross profit on this row. The
+             * authoritative applied figure is `order_coupon_details.applied_discount_amount`
+             * through `AppliedCouponDiscount::capFor()`; do not swap it in here, because this
+             * expression wants the component. Pinned by
+             * `CouponedOrderRecordReconcilesTest::test_the_merchandise_net_is_the_pair_and_not_either_column`.
+             */
             $productAmount = (float) ($order->product_price ?? 0);
             $discountAmount = (float) ($order->coupon_price ?? 0);
             $taxAmount = (float) ($order->tax_price ?? 0);

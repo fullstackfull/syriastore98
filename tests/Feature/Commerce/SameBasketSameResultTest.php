@@ -374,4 +374,83 @@ class SameBasketSameResultTest extends SecurityTestCase
                 . 'proved nothing: ' . substr($body, 0, 300));
         }
     }
+
+    /**
+     * `P04-P8-02`'S ACCEPTANCE CLAUSE, FOR THE TWO WRITERS THE ROW SCOPE-LIMITED AWAY.
+     *
+     * The clause is verbatim: *"Acceptance: totals reconcile against `OrderTotalReconciler` with
+     * shipping and tax present."* `Gap143ShippingTaxOrderTotalsTest` answers it for the shared web
+     * cod/bank-transfer writer, and the row records its own bound — *"Reconciled for the shared web
+     * cod/bank-transfer writer only; the ~20 gateway-return writers and the two API writers belong
+     * to `P04-P8-03`"*. The case above proves the three writers record the SAME components, which
+     * is a different and weaker statement: three rows can agree with each other and none of them
+     * add up. This runs the reconciler on each row.
+     *
+     * ADDED HERE RATHER THAN IN A FILE OF ITS OWN, deliberately. The alternative was a new test
+     * class, which would have meant a second copy of this file's three-writer fixture — and
+     * CLAUDE.md's standing lesson is that a second copy of a thing is the hazard, measured twice on
+     * figures and once on a brace-walking scanner where the copy was wrong AND passing. One case
+     * against the verified fixture is the smaller risk.
+     *
+     * THE RECONCILER IS ASKED, NOT RE-IMPLEMENTED. A hand-written `product + tax + delivery -
+     * coupon === final` here would be a second definition of the identity the shipped service
+     * owns, and the one that matters is the shipped one: `PaymentVerificationService`,
+     * `OrderTaxResolver` and `PaymentService` all call it, so a change to its rule must move this
+     * assertion too rather than leaving a private copy agreeing with nothing.
+     *
+     * READ RAW, through `latestOrder()`'s `DB::table()`: `Order` is `Cachable`, so an Eloquent read
+     * can serve a mutated in-memory instance and an "it reconciles" assertion would then be about
+     * the object this process built rather than about the row the shopper is charged from.
+     */
+    public function test_every_writers_stored_row_reconciles_with_shipping_and_tax_present(): void
+    {
+        $reconciler = new \App\Services\OrderTotalReconciler();
+
+        $this->webCharge('cod');
+        $rows = ['web cod' => $this->latestOrder()];
+
+        $this->storefrontApiCharge();
+        $rows['storefront API place-order'] = $this->latestOrder();
+
+        $this->relayCharge();
+        $rows['the whatsapp relay'] = $this->latestOrder();
+
+        foreach ($rows as $who => $row) {
+            $this->assertNotNull($row, "premise: {$who} wrote an order row");
+
+            /* THE PREMISE THAT MAKES THE RECONCILIATION THE ACCEPTANCE CLAUSE: shipping AND tax
+               must both be PRESENT on the row. A reconciliation with either at 0.00 is a weaker
+               statement than the clause asks for, and it is the shape that would pass if a
+               jurisdiction or a shipping method silently stopped resolving. */
+            $this->assertGreaterThan(
+                0.0,
+                (float) $row->delivery_price,
+                "{$who} recorded no carriage, so reconciling it does not answer the clause"
+            );
+            $this->assertGreaterThan(
+                0.0,
+                (float) $row->tax_price,
+                "{$who} recorded no tax, so reconciling it does not answer the clause"
+            );
+
+            $verdict = $reconciler->reconcile([
+                'product_price' => $row->product_price,
+                'tax_price' => $row->tax_price,
+                'delivery_price' => $row->delivery_price,
+                'coupon_price' => $row->coupon_price,
+            ], $row->final_price);
+
+            $this->assertTrue(
+                $verdict['matches'],
+                sprintf(
+                    "%s STORED A ROW THAT DOES NOT ADD UP: product %s + tax %s + delivery %s - "
+                    . 'coupon %s against a charged %s. Owner ruling 2026-12-03 §1 Q2 requires every '
+                    . 'newly calculated order to reconcile, and `P04-P8-02`\'s acceptance clause is '
+                    . 'this reconciliation with shipping and tax present.',
+                    $who, $row->product_price, $row->tax_price, $row->delivery_price,
+                    $row->coupon_price, $row->final_price
+                )
+            );
+        }
+    }
 }
