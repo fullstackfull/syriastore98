@@ -492,7 +492,12 @@ class BuilderRawQueryVisibilityTest extends TestCase
                basket. The removed one is `LoyaltyProgramme::issueCode()`'s raw `coupons` read,
                which now goes through `Coupon::findByExactCode()`; it was refused by
                `CouponDiscountAuthorizationTest` and the chokepoint is the right answer. */
-            ['app' => 432, 'packages' => 45],
+            /* 432 -> 433 in `app/` on 2026-12-06 [`GAP-964`, lane G]: ONE
+               `DB::table('loyalty_point_transactions')` read in
+               `LoyaltyProgramme::alreadyReversedForExchange()`. THE CENSUS THAT MOVED IS THE LIVE
+               ONE and the reason is known; the sibling's own provenance note carries the reasoning,
+               and this figure is here only to prove the two instruments still agree. */
+            ['app' => 433, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

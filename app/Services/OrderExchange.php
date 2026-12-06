@@ -1182,6 +1182,34 @@ class OrderExchange
          * success.
          */
         if ($outcome->isGenuineSettlement()) {
+            /*
+             * `GAP-964` -- THE LOYALTY POINTS THAT ANSWER TO THIS DIFFERENCE GO BACK WITH IT.
+             *
+             * THIS ARM, AND NOT `storeSettlement()`, IS THE ONLY PLACE THAT MEANS "REFUND
+             * DIRECTION, GENUINELY SETTLED, AND NOTHING ELSE": that writer is shared with
+             * `SETTLEMENT_NOT_REQUIRED`, `SETTLEMENT_AWAITING_PROVIDER` and
+             * `SETTLEMENT_REFUND_REJECTED`, so a limb there would over-fire on the states where no
+             * money moved -- and it would under-fire too, because {@see settleCollectionFrom()}
+             * writes its own settled row without going through it. Here `$amount` is already the
+             * caller's `abs($difference)`, `$original->id` is the order and `$storeId` is the
+             * exchange row's own store, so nothing has to be re-read or re-signed.
+             *
+             * IT RUNS BEFORE THE COLUMN IS WRITTEN AND THAT IS THE RIGHT ORDER. The fact the
+             * reversal answers to is the provider's genuine settlement, which has already happened;
+             * `storeSettlement()` swallows its own write failure, so making the points conditional
+             * on that write would make them conditional on a column rather than on the money.
+             *
+             * IT CANNOT FAIL THIS SETTLEMENT. Everything inside it is caught and reported --
+             * `LoyaltyProgramme`'s standing posture, because points bookkeeping must never roll
+             * back a refund a customer has been paid.
+             */
+            \App\Support\Loyalty\LoyaltyProgramme::reverseForExchangeDifference(
+                (int) $original->id,
+                $exchangeId,
+                $amount,
+                (int) $storeId
+            );
+
             return self::storeSettlement(
                 $storeId,
                 $exchangeId,

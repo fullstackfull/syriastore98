@@ -6834,7 +6834,7 @@
     "A customer earns :points points for every unit they spend on an order you have been paid for. Each point is worth :value when they spend it.": "يكسب الزبون :points نقطة عن كل وحدة يدفعها في طلبٍ استلمتَ قيمته. وتساوي كل نقطة :value عند صرفها.",
     "Nobody is earning points. Your customers are not shown a points balance while this is off.": "لا أحد يكسب نقاطاً. ولا يُعرض على زبائنك رصيد نقاط ما دام البرنامج متوقّفاً.",
     "The reward club point add-on is installed for this store and manages points itself. Two things keeping one balance would disagree, so this programme stays off while that add-on is in place.": "إضافة نقاط نادي المكافآت مثبّتة لهذا المتجر وهي تدير النقاط بنفسها. ولمّا كان وجود جهتين تحفظان رصيداً واحداً يؤدي إلى اختلافهما، يبقى هذا البرنامج متوقّفاً ما دامت تلك الإضافة قائمة.",
-    "Points are taken back automatically if the order they came from is cancelled, returned, refunded, or stops being paid for. A customer who has already spent them keeps the difference.": "تُسترجع النقاط تلقائياً إذا أُلغي الطلب الذي جاءت منه أو أُعيد أو استُرد ثمنه أو لم تبقَ قيمته مدفوعة. والزبون الذي صرفها قبل ذلك يبقى له الفرق.",
+    "Points are taken back automatically if the order they came from is cancelled, returned, refunded, stops being paid for, or has part of it exchanged for something cheaper. A customer who has already spent them keeps the difference.": "تُسترجع النقاط تلقائياً إذا أُلغي الطلب الذي جاءت منه أو أُعيد أو استُرد ثمنه أو لم تبقَ قيمته مدفوعة أو استُبدل جزءٌ منه بشيء أرخص. والزبون الذي صرفها قبل ذلك يبقى له الفرق.",
     "Points never expire.": "النقاط لا تنتهي صلاحيتها أبداً.",
     "Customers with points": "الزبائن الذين لديهم نقاط",
     "Anyone who has ever earned.": "كل من كسب نقاطاً يوماً.",
@@ -6843,7 +6843,7 @@
     "Points spent": "النقاط المصروفة",
     "Points outstanding": "النقاط القائمة",
     "Worth :value if every customer spent them today.": "تساوي :value لو صرفها كل الزبائن اليوم.",
-    "Points taken back after a cancellation, a return, a refund or an unpaid order: :points.": "النقاط المسترجَعة بعد إلغاءٍ أو إعادةٍ أو استرداد ثمنٍ أو طلبٍ غير مدفوع: :points.",
+    "Points taken back after a cancellation, a return, a refund, an exchange or an unpaid order: :points.": "النقاط المسترجَعة بعد إلغاءٍ أو إعادةٍ أو استرداد ثمنٍ أو استبدالٍ أو طلبٍ غير مدفوع: :points.",
     "Your rules": "قواعدك",
     "These decide what a customer earns and what it is worth. Changing them does not change points already earned.": "هذه القواعد تحدّد ما يكسبه الزبون وما يساويه. وتغييرها لا يغيّر النقاط المكتسبة سابقاً.",
     "Give my customers loyalty points": "امنح زبائني نقاط ولاء",
@@ -6871,7 +6871,7 @@
     "Earned on an order": "مكتسبة على طلب",
     "Turned into a discount code": "محوّلة إلى رمز خصم",
     "Taken back": "مسترجَعة",
-    "Points are taken back if an order is cancelled, returned, refunded, or stops being paid for. Points never expire.": "تُسترجع النقاط إذا أُلغي طلبٌ أو أُعيد أو استُرد ثمنه أو لم تبقَ قيمته مدفوعة. والنقاط لا تنتهي صلاحيتها أبداً.",
+    "Points are taken back if an order is cancelled, returned, refunded, stops being paid for, or if part of it is exchanged for something cheaper. Points never expire.": "تُسترجع النقاط إذا أُلغي طلبٌ أو أُعيد أو استُرد ثمنه أو لم تبقَ قيمته مدفوعة، أو إذا استُبدل جزءٌ منه بشيء أرخص. والنقاط لا تنتهي صلاحيتها أبداً.",
     "A programme that is switched on has to earn points. Set how many points a customer earns per unit they spend.": "البرنامج العامل لا بدّ أن يكسب نقاطاً. حدّد عدد النقاط التي يكسبها الزبون عن كل وحدة يدفعها.",
     "A programme that is switched on has to be worth something. Set what one point is worth.": "البرنامج العامل لا بدّ أن تكون له قيمة. حدّد قيمة النقطة الواحدة.",
     "The reward club point add-on is installed for this store and manages points itself, so this programme cannot be switched on as well.": "إضافة نقاط نادي المكافآت مثبّتة لهذا المتجر وهي تدير النقاط بنفسها، فلا يمكن تشغيل هذا البرنامج معها.",
@@ -6924,5 +6924,6 @@
     "How points may be spent": "كيف يمكن إنفاق النقاط",
     "Sensible values are already set. Change them only if you want a different minimum balance, a different share of an order, or a different life for a discount code.": "تم تعيين قيم مناسبة بالفعل. غيّرها فقط إذا أردت حدًّا أدنى مختلفًا للرصيد، أو نسبة مختلفة من الطلب، أو مدة صلاحية مختلفة لرمز الخصم.",
     "How the free items are chosen": "كيف تُختار العناصر المجانية",
-    "Which items count as the same thing, and your own ceiling on one basket. The usual answers are already set.": "أي العناصر تُحتسب شيئًا واحدًا، وسقفك الخاص للسلة الواحدة. الإجابات المعتادة مُعيَّنة بالفعل."
+    "Which items count as the same thing, and your own ceiling on one basket. The usual answers are already set.": "أي العناصر تُحتسب شيئًا واحدًا، وسقفك الخاص للسلة الواحدة. الإجابات المعتادة مُعيَّنة بالفعل.",
+    "Adjusted for an exchange": "تعديل بسبب استبدال"
 }

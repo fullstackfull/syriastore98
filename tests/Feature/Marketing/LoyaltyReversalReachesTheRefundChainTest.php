@@ -697,9 +697,10 @@ final class LoyaltyReversalReachesTheRefundChainTest extends SecurityTestCase
      * A reversal the product performs and does not explain is a balance that drops for no stated
      * reason, and `MKT-008`'s ruling on the send path makes the general rule: a change a merchant
      * can see the effect of must be visible, in both languages, not a silently different figure.
-     * Two sentences carried the old three causes -- the standing explanation and the reversed-points
-     * figure's own caption -- and a fourth cause had to be added to both or the screen would say
-     * one thing while the ledger did another.
+     * Two sentences carry the causes -- the standing explanation and the reversed-points figure's
+     * own caption -- and each new cause has to be added to both or the screen says one thing while
+     * the ledger does another. It has happened twice: `MKT-006` added the refund, and `GAP-964`
+     * added a settled exchange difference.
      *
      * THE ARABIC IS ASSERTED AS WELL AS THE ENGLISH, and not as a translation-file lookup: the
      * rendered page is what a merchant reads, and a key present in `ar.json` that no view reaches
@@ -711,8 +712,8 @@ final class LoyaltyReversalReachesTheRefundChainTest extends SecurityTestCase
      * word, which is the "does this string exist anywhere" shape `CLAUDE.md` records a mutation
      * surviving. The sentences are long enough to be unambiguous and short enough to read.
      *
-     * @testWith ["en", "Points are taken back automatically if the order they came from is cancelled, returned, refunded, or stops being paid for.", "Points taken back after a cancellation, a return, a refund or an unpaid order:"]
-     *           ["ar", "تُسترجع النقاط تلقائياً إذا أُلغي الطلب الذي جاءت منه أو أُعيد أو استُرد ثمنه أو لم تبقَ قيمته مدفوعة.", "النقاط المسترجَعة بعد إلغاءٍ أو إعادةٍ أو استرداد ثمنٍ أو طلبٍ غير مدفوع:"]
+     * @testWith ["en", "Points are taken back automatically if the order they came from is cancelled, returned, refunded, stops being paid for, or has part of it exchanged for something cheaper.", "Points taken back after a cancellation, a return, a refund, an exchange or an unpaid order:"]
+     *           ["ar", "تُسترجع النقاط تلقائياً إذا أُلغي الطلب الذي جاءت منه أو أُعيد أو استُرد ثمنه أو لم تبقَ قيمته مدفوعة أو استُبدل جزءٌ منه بشيء أرخص.", "النقاط المسترجَعة بعد إلغاءٍ أو إعادةٍ أو استرداد ثمنٍ أو استبدالٍ أو طلبٍ غير مدفوع:"]
      */
     public function test_the_loyalty_screen_names_a_refund_among_the_causes(
         string $locale,
@@ -755,10 +756,11 @@ final class LoyaltyReversalReachesTheRefundChainTest extends SecurityTestCase
         $this->assertIsString($view);
 
         $this->assertStringContainsString(
-            'Points are taken back if an order is cancelled, returned, refunded, or stops being '
-            . 'paid for.',
+            'Points are taken back if an order is cancelled, returned, refunded, stops being paid '
+            . 'for, or if part of it is exchanged for something cheaper.',
             $view,
-            'the shopper panel still lists three causes while the ledger now has four. A storefront '
+            'the shopper panel still lists four causes while the ledger now has five -- `GAP-964` '
+            . 'added a settled exchange difference. A storefront '
             . 'page is rendered through four theme copies of its layout and the panel itself is '
             . 'reached by a customer session, so the sentence is asserted on the view source; the '
             . 'translation pair is asserted separately below.'
@@ -772,8 +774,9 @@ final class LoyaltyReversalReachesTheRefundChainTest extends SecurityTestCase
 
             $this->assertIsArray($strings);
 
-            $key = 'Points are taken back if an order is cancelled, returned, refunded, or stops '
-                . 'being paid for. Points never expire.';
+            $key = 'Points are taken back if an order is cancelled, returned, refunded, stops '
+                . 'being paid for, or if part of it is exchanged for something cheaper. Points '
+                . 'never expire.';
 
             $this->assertArrayHasKey(
                 $key,
@@ -787,7 +790,7 @@ final class LoyaltyReversalReachesTheRefundChainTest extends SecurityTestCase
                     'استُرد ثمنه',
                     (string) $strings[$key],
                     'the Arabic rendering must name the refund too, or an Arabic shopper is told '
-                    . 'three of the four causes.'
+                    . 'four of the five causes.'
                 );
             }
         }

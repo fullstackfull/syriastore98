@@ -1249,7 +1249,12 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            place that arithmetic lives. */
         /* 422 -> 428 on 2026-12-06 [`MKT-005`, lane G, the loyalty programme]: SIX statements in
            `App\Support\Loyalty\LoyaltyProgramme`, the first-party programme that earns, redeems and
-           reverses loyalty points. Five read `loyalty_point_transactions` and one reads `coupons`;
+           reverses loyalty points. (That file now holds SEVEN, and the shape of the figure is why
+           this clause is worth re-reading rather than trusting: the `coupons` read below LEFT for
+           `Coupon::findByExactCode()` and two arrived afterwards, `reverseForOrderId()`'s `orders`
+           read and `GAP-964`'s idempotency check, so the composition changed three times while the
+           sentence stood still. The per-table map is the measured statement; this is its history.)
+           Five read `loyalty_point_transactions` and one reads `coupons`;
            the per-table map below moves with them (1 -> 6 and 2 -> 3) and in BOTH tables the second
            figure -- the sites with no store discriminator -- is unchanged, because every one of the
            six carries `->where('store_id', $storeId)` with the store taken from the order or from
@@ -1285,7 +1290,18 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            caller -- the same shape as the `orders` reads already in the unscoped set below, and for
            the same reason: a `store_id` predicate here would be circular, since there is nothing to
            compare against until this read answers. */
-        $this->assertSame(['app' => 432, 'packages' => 45], $perDir,
+        /* 432 -> 433 in app/ on 2026-12-06 [`GAP-964`, lane G]: ONE
+           `DB::table('loyalty_point_transactions')` read in
+           `App\Support\Loyalty\LoyaltyProgramme::alreadyReversedForExchange()`, the idempotency
+           check behind an exchange's settled refund difference. It states `store_id`, `order_id`,
+           `source` AND `kind`, so it adds nothing to the unscoped set below. It reads the adjusting
+           rows' `reason` and tests the marker in PHP rather than with a `LIKE`, which keeps a
+           caller-shaped string out of a SQL pattern on a money path and keeps the statement STATIC
+           for this census -- the safe-set rule `CLAUDE.md` records for the concatenation blind
+           spot. The same change MOVED two existing statements into
+           `LoyaltyProgramme::headroomOn()` and one into `LoyaltyProgramme::ownerOf()` without
+           changing their shape or their count. */
+        $this->assertSame(['app' => 433, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1524,7 +1540,11 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // 476 -> 477 [2026-12-06, `MKT-006`, lane G]: `LoyaltyProgramme::reverseForOrderId()`'s
         // `orders` read -- 432 + 45. Follows the per-directory map above and is its sum by
         // construction.
-        $this->assertSame(477, array_sum($perDir));
+        // 477 -> 478 [2026-12-06, `GAP-964`, lane G]: `alreadyReversedForExchange()`'s
+        // `loyalty_point_transactions` read -- 433 + 45. Follows the per-directory map above and is
+        // its sum by construction; DERIVED from it, not confirmed against it, which is the mistake
+        // the note forty lines above this one records being made twice.
+        $this->assertSame(478, array_sum($perDir));
     }
 
     /**
@@ -1706,8 +1726,12 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
          * THE INDENTATION OF THIS ROW IS WRONG AND IS LEFT WRONG ON PURPOSE: it is the visible
          * trace of the four re-declarations the lines above record, and a tidy-up here would be an
          * edit to a ratcheted map made for cosmetic reasons, which is how a census edit stops being
-         * reviewed as one. */
-        'loyalty_point_transactions' => [6, 0],
+         * reviewed as one.
+         *
+         * 6 -> 7 [2026-12-06, `GAP-964`, lane G]: the exchange limb's idempotency check,
+         * `LoyaltyProgramme::alreadyReversedForExchange()`. It states the store, the order, the
+         * source and the kind, so the second figure still holds at 0. */
+        'loyalty_point_transactions' => [7, 0],
         'migrations' => [1, 1],
             // `notify_users` USED TO BE LISTED HERE AT [2, 1] AND HAS LEFT THIS POPULATION
             // ALTOGETHER: it now has no literal raw statement at all. P01-SEC-14 Work Package C
@@ -2414,7 +2438,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // 283 -> 284 [2026-12-06, `MKT-006`, lane G]: `LoyaltyProgramme::reverseForOrderId()` names
         // `orders` as a quoted literal, so it reaches this attributable subtotal too. Derived from
         // the map above.
-        $this->assertSame(284, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        // 284 -> 285 [2026-12-06, `GAP-964`, lane G]: `alreadyReversedForExchange()` names
+        // `loyalty_point_transactions` as a quoted literal, so it reaches this subtotal as well as
+        // the entry-point total. Derived from the map above.
+        $this->assertSame(285, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '

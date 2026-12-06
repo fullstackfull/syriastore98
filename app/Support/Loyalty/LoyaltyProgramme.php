@@ -429,6 +429,15 @@ final class LoyaltyProgramme
      *
      * IDEMPOTENT THE SAME WAY EARNING IS: a second reversal of the same order finds its own row and
      * does nothing, so a cancellation written from four screens cannot debit twice.
+     *
+     * **AND THAT IDEMPOTENCY IS NOW ARITHMETIC RATHER THAN A REFUSAL, WHICH `GAP-964` NEEDED.** This
+     * method used to refuse outright when ANY reversing row existed for the order. That is the right
+     * answer for a second FULL reversal -- and it is the wrong answer the moment a PARTIAL one can
+     * exist, because {@see self::reverseForExchangeDifference()} writes one: the first exchange
+     * adjustment would have blocked the later refund from taking the rest, stranding points on a
+     * balance for an order whose money had gone back in full. {@see self::headroomOn()} answers both
+     * cases in one rule -- what the order earned, less what has already been taken back -- and a
+     * second full reversal still takes nothing, because its headroom is zero.
      */
     public static function reverseForOrder(int $storeId, int $customerId, int $orderId, string $reason): float
     {
@@ -437,73 +446,14 @@ final class LoyaltyProgramme
                 return 0.0;
             }
 
-            $earned = (float) DB::table('loyalty_point_transactions')
-                ->where('store_id', $storeId)
-                ->where('order_id', $orderId)
-                ->where('source', self::SOURCE)
-                ->where('kind', LoyaltyLedger::EARN)
-                ->sum('points_delta');
-
-            if ($earned < LoyaltyLedger::EPSILON) {
-                return 0.0;
-            }
-
-            $alreadyReversed = (float) DB::table('loyalty_point_transactions')
-                ->where('store_id', $storeId)
-                ->where('order_id', $orderId)
-                ->where('source', self::SOURCE)
-                ->where('kind', LoyaltyLedger::ADJUST)
-                ->sum('points_delta');
-
-            if ($alreadyReversed <= -LoyaltyLedger::EPSILON) {
-                return 0.0;
-            }
-
-            $before = self::balanceFor($storeId, $customerId);
-            $take = min($earned, $before);
-
-            if ($take < LoyaltyLedger::EPSILON) {
-                /*
-                 * NOTHING LEFT TO TAKE, AND THE ROW IS STILL WORTH WRITING -- a zero movement is
-                 * refused by the ledger, so the fact is recorded where it can be read instead: the
-                 * shortfall is the whole of what the order earned.
-                 */
-                report(new \RuntimeException(
-                    'A loyalty reversal for order ' . $orderId . ' in store ' . $storeId
-                    . ' could take back nothing: ' . round($earned, 2) . ' points were earned and '
-                    . 'the balance is ' . round($before, 2) . '.'
-                ));
-
-                return 0.0;
-            }
-
-            $shortfall = round($earned - $take, 2);
-
-            $movement = LoyaltyLedger::observe(
-                storeId: $storeId,
-                customerId: $customerId,
-                kind: LoyaltyLedger::ADJUST,
-                delta: -$take,
-                balanceBefore: $before,
-                balanceAfter: round($before - $take, 2),
-                source: self::SOURCE,
-                orderId: $orderId,
-                reason: $shortfall >= LoyaltyLedger::EPSILON
-                    ? $reason . ' (short by ' . $shortfall . ' points already spent)'
-                    : $reason,
-            );
-
             /*
-             * AND THE SAME HERE: NOTHING TAKEN BACK IS REPORTED AS NOTHING TAKEN BACK.
-             * {@see self::earnForOrder()} carries the reasoning. A reversal whose row was not
-             * written left the points on the balance, so answering with the figure it meant to take
-             * would be a claim the table contradicts.
+             * THE WHOLE REMAINDER, WHICH IS WHAT "TAKE BACK WHAT THIS ORDER EARNED" MEANS ONCE
+             * SOMETHING ELSE MAY ALREADY HAVE TAKEN PART OF IT. {@see self::headroomOn()} carries
+             * the arithmetic and {@see self::takeBack()} both the clamp and the refusal of a
+             * remainder too small to move -- a second copy of that refusal here would be a guard
+             * no test could kill, which is the shape this project's standing rule names.
              */
-            if ($movement === null) {
-                return 0.0;
-            }
-
-            return round($take, 2);
+            return self::takeBack($storeId, $customerId, $orderId, self::headroomOn($storeId, $orderId), $reason);
         } catch (\Throwable $e) {
             report($e);
 
@@ -546,33 +496,20 @@ final class LoyaltyProgramme
                 return 0.0;
             }
 
-            /*
-             * THE WHOLE ROW, NOT A TWO-COLUMN PROJECTION, AND THAT IS A MEASUREMENT.
-             *
-             * This read was `->first(['store_id', 'customer_id'])`. A test that renamed
-             * `orders.customer_id` to prove the failure path PASSED, and the reason is a SQLite
-             * misfeature rather than anything in this method: Laravel's grammar quotes a projected
-             * column with DOUBLE quotes, and SQLite resolves a double-quoted identifier it does not
-             * recognise as a STRING LITERAL. So the query returned a column literally named
-             * `"customer_id"` holding the text `customer_id`, with NO error -- the accessor read
-             * null, the guard below refused, and the case was green for a reason it did not claim.
-             * MySQL would have raised an unknown-column error, which is `CLAUDE.md`'s "SQLite hides
-             * real MySQL defects" arriving on identifier quoting rather than on type affinity.
-             *
-             * Reading the row whole costs one row's columns and removes that interaction from a
-             * money path entirely: a missing column is then a missing PROPERTY, which the two casts
-             * below turn into `0` and the guard refuses, on either engine.
-             */
-            $order = DB::table('orders')->where('id', $orderId)->first();
+            $owner = self::ownerOf($orderId, $storeId);
 
-            if ($order === null) {
+            if ($owner === null) {
                 return 0.0;
             }
 
-            $ownerStoreId = (int) ($order->store_id ?? 0);
-            $customerId = (int) ($order->customer_id ?? 0);
+            [$ownerStoreId, $customerId] = $owner;
 
             /*
+             * THE CLAIMED STORE IS COMPARED INSIDE {@see self::ownerOf()} NOW, which is the one
+             * owner of "derive the pair from the row, refuse a claim that disagrees" for this method
+             * and for {@see self::reverseForExchangeDifference()}. The paragraph below is why there
+             * is no second copy of the degenerate-value guard here either.
+             *
              * THE DEGENERATE CASES ARE NOT RE-CHECKED HERE, AND THAT IS A MEASUREMENT RATHER THAN
              * AN OVERSIGHT. {@see self::reverseForOrder()} already refuses a store, customer or
              * order of `0` at its own first guard, and a copy of that check here is the shape the
@@ -584,16 +521,333 @@ final class LoyaltyProgramme
              * ({@see self::earnForOrder()} never credits customer `0`, so there is nothing to
              * reverse), and one owner for one rule is what makes the rule testable.
              */
-            if ($storeId !== null && $storeId > 0 && $storeId !== $ownerStoreId) {
-                return 0.0;
-            }
-
             return self::reverseForOrder($ownerStoreId, $customerId, $orderId, $reason);
         } catch (\Throwable $e) {
             report($e);
 
             return 0.0;
         }
+    }
+
+    /**
+     * `GAP-964` — AN EXCHANGE'S SETTLED REFUND DIFFERENCE TAKES BACK THE POINTS THAT ANSWER TO IT.
+     *
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     * WHY THIS IS NOT {@see self::reverseForOrderId()} AND MUST NOT BECOME IT
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * An exchange returns PART of an order and sends part of its money back. The order itself is not
+     * refunded, is not cancelled and keeps being a paid order, so every limb that answers to the
+     * order's own state is silent — measured, and `ExchangeRewardNeutralityTest` holds the four
+     * structural facts that make it silent. What moved is a figure: the difference the merchant owed
+     * and has now genuinely paid.
+     *
+     * **IT MUST NOT ROUTE THROUGH `order_refunds`, AND THAT IS THE DEFECT THIS METHOD EXISTS TO
+     * AVOID RATHER THAN A STYLE PREFERENCE.** Writing an `order_refunds` row for an exchange
+     * difference would reach {@see self::reverseForOrderId()} through `OrderRefundObserver`, whose
+     * basis is the WHOLE order: a 10.00 difference on a 280.00 order would take back every point
+     * the order earned. `ExchangeRewardNeutralityTest` keeps a case that fails on exactly that
+     * change, so the shortcut cannot be taken later by accident.
+     *
+     * **LINEAR, NOT APPORTIONED.** The points come from the merchant's own stored rule applied to
+     * the settled difference — `pointsFor($refunded)` — because this programme's earning rule is
+     * itself linear in money (`points = total × pointsPerUnit`), so the points a part of an order
+     * is answerable for need no per-line basis to be derived. That is the difference between this
+     * and the referral COMMISSION, which is a percentage of a whole-order figure and whose
+     * exchange treatment is correctly still an open question (`J381`): there is no apportionment
+     * decision here to get wrong.
+     *
+     * **BOUNDED BY WHAT THE ORDER ACTUALLY EARNED**, through the same {@see self::headroomOn()} the
+     * full reversal uses, for a reason that is not hypothetical: the rate is a `settings` row a
+     * merchant can change at any time, so a rate raised after the order was placed would otherwise
+     * let a 10.00 difference take back more points than the 280.00 order ever earned.
+     *
+     * **IDEMPOTENT ON THE EXCHANGE, NOT ON THE ORDER.** The reason column carries a machine-written
+     * marker naming the exchange ({@see self::exchangeReason()}), so a settlement recorded twice
+     * moves points once, while a SECOND exchange on the same order — and a later full refund of
+     * that order — are each still able to take what they are owed. An idempotency key on the order
+     * alone would have made those three cases block each other.
+     *
+     * **IT CANNOT FAIL THE SETTLEMENT IT RUNS INSIDE.** The caller is
+     * `OrderExchange::settleRefundDifference()`, in the arm where a provider has already moved a
+     * customer's money. Everything here is caught and reported: points that stayed on a balance are
+     * a smaller defect than a settled refund this platform then failed to record.
+     *
+     * @param  float  $refunded  the settled difference, already unsigned by the caller — the stored
+     *         `difference` column is signed and NEGATIVE when the merchant owes the customer, and
+     *         `settleRefundDifference()` is handed `abs($difference)` by `record()`.
+     * @return float the points taken back, or 0.0
+     */
+    public static function reverseForExchangeDifference(
+        int $orderId,
+        int $exchangeId,
+        float $refunded,
+        ?int $storeId = null
+    ): float {
+        try {
+            if (! self::substrateAvailable() || $orderId <= 0 || $exchangeId <= 0) {
+                return 0.0;
+            }
+
+            if ($refunded < LoyaltyLedger::EPSILON) {
+                return 0.0;
+            }
+
+            $owner = self::ownerOf($orderId, $storeId);
+
+            if ($owner === null) {
+                return 0.0;
+            }
+
+            [$ownerStoreId, $customerId] = $owner;
+
+            $reason = self::exchangeReason($exchangeId);
+
+            if (self::alreadyReversedForExchange($ownerStoreId, $orderId, $exchangeId)) {
+                return 0.0;
+            }
+
+            /*
+             * THE RATE IS READ EVEN IF THE PROGRAMME IS NOW OFF, AND THAT IS DELIBERATE. The points
+             * being taken back were granted while it was on and are sitting on a balance; a toggle
+             * flipped afterwards must not strand them. {@see self::rewardsAnything()} is the
+             * question "may this programme grant anything NOW", which is not the question here —
+             * the mirror of {@see self::reverseForOrder()}, which has never consulted it either.
+             *
+             * A store with no rate at all still answers `DEFAULT_POINTS_PER_UNIT`, so the figure is
+             * never derived from nothing; the headroom below is what keeps it honest.
+             */
+            $points = self::forStore($ownerStoreId)->pointsFor($refunded);
+
+            if ($points < LoyaltyLedger::EPSILON) {
+                return 0.0;
+            }
+
+            /*
+             * NO DEGENERATE-VALUE GUARD ON THE PAIR AND NO SECOND REFUSAL OF AN EMPTY REMAINDER,
+             * for the reason {@see self::reverseForOrderId()} records at length: a guest order
+             * (customer `0`) earned nothing, so the headroom below is zero, and
+             * {@see self::takeBack()} already refuses an entitlement too small to move. A second
+             * copy of a guard that cannot be reached is a guard no test can kill.
+             */
+            return self::takeBack(
+                $ownerStoreId,
+                $customerId,
+                $orderId,
+                min($points, self::headroomOn($ownerStoreId, $orderId)),
+                $reason
+            );
+        } catch (\Throwable $e) {
+            report($e);
+
+            return 0.0;
+        }
+    }
+
+    /**
+     * THE MACHINE-WRITTEN MARKER THAT MAKES AN EXCHANGE ADJUSTMENT IDEMPOTENT AND NAMEABLE.
+     *
+     * ONE OWNER FOR THE STRING. The idempotency check, the shopper's history row and the tests all
+     * ask this method rather than spelling the sentence again — a second copy of a key is the same
+     * hazard as a second copy of a figure.
+     *
+     * **THE TRAILING FULL STOP IS LOAD-BEARING.** {@see self::takeBack()} may append its shortfall
+     * note, so the stored reason is this string or this string plus a suffix, and the check is a
+     * prefix test. Without the terminator, exchange `1` would match the row written for exchange
+     * `12` and the second exchange's adjustment would be silently skipped.
+     */
+    public static function exchangeReason(int $exchangeId): string
+    {
+        return 'Refund difference settled on exchange ' . $exchangeId . '.';
+    }
+
+    /** Is a stored ledger reason one of {@see self::exchangeReason()}'s? The shopper's panel asks. */
+    public static function isExchangeReversal(?string $reason): bool
+    {
+        return $reason !== null && str_starts_with($reason, 'Refund difference settled on exchange ');
+    }
+
+    /**
+     * HAS THIS EXCHANGE ALREADY TAKEN ITS POINTS BACK?
+     *
+     * THE LEDGER IS THE IDEMPOTENCY STORE, for the reason {@see self::alreadyEarned()} states: the
+     * row that records the movement is the row that proves it happened. The prefix test runs in PHP
+     * over the adjusting rows of ONE order — a handful at most — rather than as a `LIKE`, which
+     * keeps a caller-shaped string out of a SQL pattern on a money path and keeps this statement
+     * static for the raw-query census.
+     */
+    private static function alreadyReversedForExchange(int $storeId, int $orderId, int $exchangeId): bool
+    {
+        $marker = self::exchangeReason($exchangeId);
+
+        $written = DB::table('loyalty_point_transactions')
+            ->where('store_id', $storeId)
+            ->where('order_id', $orderId)
+            ->where('source', self::SOURCE)
+            ->where('kind', LoyaltyLedger::ADJUST)
+            ->pluck('reason');
+
+        foreach ($written as $reason) {
+            if (str_starts_with((string) $reason, $marker)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * WHAT ONE ORDER'S POINTS STILL OWE: what it earned, less what has already been taken back.
+     *
+     * ONE OWNER FOR THE REVERSAL BASIS. Both reversing entry points ask this, so "how much of this
+     * order's grant is still reversible" is stated once and a change to it cannot apply to one
+     * caller and not the other.
+     *
+     * **NEGATIVE ADJUSTING ROWS ONLY**, which narrows what the refusal this replaced measured. An
+     * `adjust` row is not necessarily a reversal: `CustomerLoyaltyPointObserver` writes one for any
+     * balance movement it cannot attribute, and such a row can be POSITIVE. Those rows carry that
+     * observer's own `source` and so are already outside this sum — the narrowing costs nothing
+     * today and means a future positive adjustment on this source cannot read as points taken back.
+     *
+     * Never negative: an order whose adjustments exceed its grant (possible only through a manual
+     * row) has no headroom rather than negative headroom.
+     */
+    private static function headroomOn(int $storeId, int $orderId): float
+    {
+        $earned = (float) DB::table('loyalty_point_transactions')
+            ->where('store_id', $storeId)
+            ->where('order_id', $orderId)
+            ->where('source', self::SOURCE)
+            ->where('kind', LoyaltyLedger::EARN)
+            ->sum('points_delta');
+
+        $takenBack = (float) DB::table('loyalty_point_transactions')
+            ->where('store_id', $storeId)
+            ->where('order_id', $orderId)
+            ->where('source', self::SOURCE)
+            ->where('kind', LoyaltyLedger::ADJUST)
+            ->where('points_delta', '<', 0)
+            ->sum('points_delta');
+
+        return max(0.0, round($earned + $takenBack, 2));
+    }
+
+    /**
+     * WRITE ONE ADJUSTING MOVEMENT, CLAMPED AT THE BALANCE, AND RECORD THE SHORTFALL.
+     *
+     * ONE OWNER FOR THE CLAMP. A shopper who earned 120 and spent 100 cannot be driven to −80: the
+     * movement takes the 20 that remain and says so in its reason. A negative balance is a debt
+     * with no mechanism to collect it, and the project's standing rule is that two copies of a rule
+     * are not twice as safe — this is the only place in the programme that debits.
+     *
+     * $owed IS THE CALLER'S ENTITLEMENT AND IS NOT RE-DERIVED HERE: the full reversal passes the
+     * whole headroom, the exchange limb passes the lesser of its linear figure and that headroom.
+     *
+     * @param  float  $owed  what this reversal is entitled to take, already bounded by
+     *         {@see self::headroomOn()}
+     */
+    private static function takeBack(
+        int $storeId,
+        int $customerId,
+        int $orderId,
+        float $owed,
+        string $reason
+    ): float {
+        if ($owed < LoyaltyLedger::EPSILON) {
+            return 0.0;
+        }
+
+        $before = self::balanceFor($storeId, $customerId);
+        $take = min($owed, $before);
+
+        if ($take < LoyaltyLedger::EPSILON) {
+            /*
+             * NOTHING LEFT TO TAKE, AND THE FACT IS STILL WORTH WRITING -- a zero movement is
+             * refused by the ledger, so it is recorded where it can be read instead: the shortfall
+             * is the whole of what this reversal was owed.
+             */
+            report(new \RuntimeException(
+                'A loyalty reversal for order ' . $orderId . ' in store ' . $storeId
+                . ' could take back nothing: ' . round($owed, 2) . ' points were owed and '
+                . 'the balance is ' . round($before, 2) . '.'
+            ));
+
+            return 0.0;
+        }
+
+        $shortfall = round($owed - $take, 2);
+
+        $movement = LoyaltyLedger::observe(
+            storeId: $storeId,
+            customerId: $customerId,
+            kind: LoyaltyLedger::ADJUST,
+            delta: -$take,
+            balanceBefore: $before,
+            balanceAfter: round($before - $take, 2),
+            source: self::SOURCE,
+            orderId: $orderId,
+            reason: $shortfall >= LoyaltyLedger::EPSILON
+                ? $reason . ' (short by ' . $shortfall . ' points already spent)'
+                : $reason,
+        );
+
+        /*
+         * NOTHING TAKEN BACK IS REPORTED AS NOTHING TAKEN BACK. {@see self::earnForOrder()} carries
+         * the reasoning: a reversal whose row was not written left the points on the balance, so
+         * answering with the figure it meant to take would be a claim the table contradicts.
+         */
+        if ($movement === null) {
+            return 0.0;
+        }
+
+        return round($take, 2);
+    }
+
+    /**
+     * DERIVE AN ORDER'S STORE AND SHOPPER FROM THE ORDER ROW, AND REFUSE A CLAIM THAT DISAGREES.
+     *
+     * ONE OWNER FOR THE RULE THAT MAKES BOTH ID-ONLY ENTRY POINTS SAFE.
+     * {@see self::reverseForOrderId()}'s docblock carries the whole argument: the pair is derived
+     * from the record and never taken from the caller, and a caller that asserts a store is
+     * COMPARED rather than trusted, because discarding a disagreeing claim turns an attempt to aim
+     * a debit at another tenant into a successful foreign debit. A caller that asserts no store
+     * asserts nothing and is not refused for it.
+     *
+     * THE WHOLE ROW, NOT A TWO-COLUMN PROJECTION, AND THAT IS A MEASUREMENT.
+     *
+     * This read was `->first(['store_id', 'customer_id'])`. A test that renamed
+     * `orders.customer_id` to prove the failure path PASSED, and the reason is a SQLite
+     * misfeature rather than anything in this method: Laravel's grammar quotes a projected
+     * column with DOUBLE quotes, and SQLite resolves a double-quoted identifier it does not
+     * recognise as a STRING LITERAL. So the query returned a column literally named
+     * `"customer_id"` holding the text `customer_id`, with NO error -- the accessor read
+     * null, the caller's guard refused, and the case was green for a reason it did not claim.
+     * MySQL would have raised an unknown-column error, which is `CLAUDE.md`'s "SQLite hides
+     * real MySQL defects" arriving on identifier quoting rather than on type affinity.
+     *
+     * Reading the row whole costs one row's columns and removes that interaction from a
+     * money path entirely: a missing column is then a missing PROPERTY, which the two casts
+     * below turn into `0`, which every caller of this method refuses, on either engine.
+     *
+     * @return array{0: int, 1: int}|null the store and customer, or null for no such order or a
+     *         claim that disagrees
+     */
+    private static function ownerOf(int $orderId, ?int $claimedStoreId): ?array
+    {
+        $order = DB::table('orders')->where('id', $orderId)->first();
+
+        if ($order === null) {
+            return null;
+        }
+
+        $ownerStoreId = (int) ($order->store_id ?? 0);
+        $customerId = (int) ($order->customer_id ?? 0);
+
+        if ($claimedStoreId !== null && $claimedStoreId > 0 && $claimedStoreId !== $ownerStoreId) {
+            return null;
+        }
+
+        return [$ownerStoreId, $customerId];
     }
 
     /*
