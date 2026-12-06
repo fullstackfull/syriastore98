@@ -55,6 +55,7 @@ class ShopperFavouritesMutationRosterIsLiveTest extends TestCase
         'tests/Support/bin/mutate-prd003-shopper-journey.py' => 31,
         'tests/Support/bin/mutate-prd004-order-record.py' => 27,
         'tests/Support/bin/mutate-prd006-storefront-slot.py' => 17,
+        'tests/Support/bin/mutate-memo-view-finder.py' => 7,
     ];
 
     #[Test]

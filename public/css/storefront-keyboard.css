@@ -185,11 +185,20 @@
    WHERE THE CLAIM LIVES INSTEAD: `StorefrontKeyboardMeasurementTest`'s
    `test_every_keyboard_stop_the_storefront_renders_matches_this_focus_rule()` renders the surface
    matrix, enumerates every element that is a keyboard stop by the live harness's own definition,
-   reads THIS list out of THIS file, and compares. Measured 2026-12-06 over 36 pages and 2.4 MB of
-   markup: 1,546 anchors, 516 buttons, 282 inputs, 42 selects, 6 textareas, 84 labels, and ZERO
-   elements of any kind the list does not match -- so the storefront has no hole of the platform
-   site's shape today, and the day a theme adds an `<iframe>` or a `role="switch"` the test says so
-   instead of a shopper finding the UA ring.
+   reads THIS list out of THIS file, and compares. Read the figure there, not here: it is asserted
+   where it is measured, and the day a theme adds an `<iframe>` or a `role="switch"` that test says
+   so instead of a shopper finding the UA ring.
+
+   AND THAT IS A DELIBERATE OMISSION, NOT AN OVERSIGHT. This comment used to carry the page and
+   element counts itself, ending *"so the storefront has no hole of the platform site's shape
+   today"* -- and the matrix behind them was measured WRONG: every page in it rendered ONE theme's
+   chrome, because `Illuminate\View\FileViewFinder` memoises resolved view names and `Theme::set()`
+   does not clear the memo, so in one test process the first theme to resolve
+   `front_end/layouts/app.blade.php` owned it (2026-12-06; the census is
+   docs/development/evidence/theme-view-finder-memo-census-2026-12-06.md). A shipped stylesheet
+   quoting a coverage count as the authority for an accessibility claim is a duplicated figure that
+   nothing can check -- the repository's model-caching figure in eleven stale docblocks, in CSS.
+   This block therefore names the instrument and never the number.
 
    AND A RING THAT DOES NOT PAINT IS WORSE THAN A RING WITH POOR CONTRAST, which is why that test
    is a premise for the two-tone arithmetic above it rather than a nicety beside it: perfect
@@ -203,10 +212,10 @@ select:focus-visible,
 textarea:focus-visible,
 summary:focus-visible,
 label:focus-visible,
-/* THE REST OF HTML'S NATIVELY FOCUSABLE SET, none of which the storefront renders today (measured,
-   36 pages: zero of each) and all of which would otherwise draw the user agent's ring. Seven names
-   are cheaper than the defect, and they are not a substitute for the enumerating test: no fixed
-   list can cover a `role="switch"` somebody adds next month, which is what that test is for. */
+/* THE REST OF HTML'S NATIVELY FOCUSABLE SET, which the storefront does not render today -- the
+   enumerating test named above holds that measurement and asserts it -- and all of which would
+   otherwise draw the user agent's ring. Seven names are cheaper than the defect, and they are not a
+   substitute for that test: no fixed list can cover a `role="switch"` somebody adds next month. */
 area:focus-visible,
 iframe:focus-visible,
 object:focus-visible,

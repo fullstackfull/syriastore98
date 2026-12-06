@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Storefront;
 
+use App\Models\Category;
+use App\Models\Product;
 use App\Models\Store;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -245,11 +247,14 @@ final class ThemeViewFinderMemoGuardTest extends TestCase
         $this->assertSame(
             ['tests/Feature/Storefront/ThemeViewFinderMemoGuardTest.php' => 2],
             $callers,
-            'ThemeViewFinderMemo::forget() discards what the guard recorded, so a new caller is a '
+            'The escape hatch discards what the guard recorded, so a new caller is a '
             . 'test switching the guard off for itself. The two expected calls are the two cases '
             . 'in this file that trip the guard on purpose. If a new test '
-            . 'legitimately needs to render two themes, it flushes the memo -- it does not forget '
-            . 'the evidence.'
+            . 'legitimately needs to render two themes, it flushes the memo -- it does not discard '
+            . 'the evidence. (This message deliberately does not spell the call: comments are '
+            . 'stripped before the count above, but STRING LITERALS ARE NOT, so prose naming the '
+            . 'thing being counted would be counted -- the census-reads-its-own-text trap one step '
+            . 'along from the comment one.)'
         );
     }
 
@@ -281,7 +286,7 @@ final class ThemeViewFinderMemoGuardTest extends TestCase
             'email_verified_at' => now(),
         ]);
 
-        return Store::forceCreate([
+        $store = Store::forceCreate([
             'name' => 'Store ' . $slug,
             'email' => 'store-' . $slug . '@example.test',
             'slug' => $slug,
@@ -290,6 +295,33 @@ final class ThemeViewFinderMemoGuardTest extends TestCase
             'is_active' => 1,
             'default_language' => 'en',
         ]);
+
+        /* A PRODUCT, BECAUSE THE PRODUCT CARD IS PART OF THE BLAST RADIUS. All three themes carry
+           their own `components/product-card.blade.php`, so a store with an empty catalogue would
+           exercise the layout and the header and leave the card -- the view a listing page renders
+           most of -- out of the measurement. */
+        $category = Category::forceCreate([
+            'name' => 'Memo Category ' . $slug,
+            'slug' => 'memo-category-' . $slug,
+            'store_id' => $store->id,
+            'status' => 1,
+        ]);
+
+        Product::forceCreate([
+            'name' => 'Memo Laurel Soap',
+            'slug' => 'memo-laurel-soap-' . $slug,
+            'price' => 40.00,
+            'product_stock' => 5,
+            'track_stock' => 0,
+            'variant_product' => 0,
+            'status' => 1,
+            'stock_status' => 'in_stock',
+            'category_id' => $category->id,
+            'store_id' => $store->id,
+            'created_by' => $owner->id,
+        ]);
+
+        return $store;
     }
 
     /** The store's home page, deliberately WITHOUT a flush: each case says what it wants. */

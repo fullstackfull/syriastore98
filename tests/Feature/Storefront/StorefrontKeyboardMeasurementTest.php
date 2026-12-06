@@ -37,10 +37,19 @@ use Tests\TestCase;
  *     screen they were captioned with. So each case asserts HTTP 200 (never a 3xx) and a marker
  *     that only that surface carries.
  *
- *  2. THE THEME. `Theme::set()` → `prependLocation()` means the active theme's own
+ *  2. THE THEME -- AND THIS PREMISE WAS WRONG IN A WAY THAT READ AS DILIGENCE UNTIL 2026-12-06.
+ *     `Theme::set()` → `prependLocation()` means the active theme's own
  *     `front_end/layouts/app.blade.php` wins over the `resources/views` copy, and there are FOUR
  *     copies. A case that believes it is driving techzonix while stylique rendered is measuring
- *     the wrong file, so the theme's own stylesheet path must be in the document.
+ *     the wrong file -- all true. The conclusion drawn from it, *"so the theme's own stylesheet
+ *     path must be in the document"*, DOES NOT FOLLOW AND CANNOT DETECT IT: the layouts build
+ *     every asset URL from `$currentTheme`, which `ViewServiceProvider`'s composer sets from the
+ *     ROUTE'S STORE rather than from the file that rendered. A page served out of greentic's
+ *     layout still links `themes/techzonix/assets/...`, and this premise passed on all 36 pages
+ *     of a matrix in which greentic and techzonix never rendered at all. The premise is now a
+ *     string only that theme's layout carries (`LAYOUT_MARKER`), and the fetch goes through
+ *     {@see surface()}, which clears the memo. The asset URL is still asserted -- it is a real
+ *     property, just not this one.
  *
  *  3. THE DIRECTION. Tab order in RTL is a real question and not a mirror: a sequence that reads
  *     correctly left-to-right can tab in an order that makes no sense right-to-left. An Arabic case
@@ -76,6 +85,30 @@ final class StorefrontKeyboardMeasurementTest extends TestCase
         'greentic' => '#39843c',
         'stylique' => '#f8796c',
         'techzonix' => '#9952e0',
+    ];
+
+    /**
+     * A STRING EACH THEME'S LAYOUT HAS AND THE OTHER TWO DO NOT -- THE PREMISE THE ASSET URL
+     * COULD NEVER BE, AND THE CORRECTION THAT PRODUCED IT.
+     *
+     * This file's premise 2 used to be *"the theme's own stylesheet path must be in the document"*,
+     * and that check CANNOT DETECT THE THING IT IS FOR. The layouts build every stylesheet and
+     * script URL as `asset('themes/' . $currentTheme . '/assets/...')`, and
+     * `ViewServiceProvider`'s composer sets `$currentTheme` from the ROUTE'S STORE -- not from the
+     * file that is rendering. So a page served from greentic's `front_end/layouts/app.blade.php`
+     * still links `themes/techzonix/assets/css/main-style.css`, and the premise passes while the
+     * capture is of another theme. Measured 2026-12-06; see
+     * `Tests\Support\Storefront\ThemeViewFinderMemo` for the memo that makes it happen and
+     * `docs/development/evidence/theme-view-finder-memo-census-2026-12-06.md` for the census.
+     *
+     * These three come from DIFFERENCING the three layout sources, and
+     * {@see test_premise_each_layout_marker_is_unique()} re-differences them on every run, so the
+     * day two layouts converge this fails here rather than making every theme check vacuous.
+     */
+    private const LAYOUT_MARKER = [
+        'greentic' => '<!-- Then load Select2 -->',
+        'stylique' => '<style id="store-custom-css">',
+        'techzonix' => "'accordion-down': 'accordion-down 0.2s ease-out'",
     ];
 
     /**
@@ -209,6 +242,60 @@ final class StorefrontKeyboardMeasurementTest extends TestCase
     }
 
     /**
+     * ONE SURFACE OF THE MATRIX, FETCHED SO THAT IT REALLY IS THE THEME IT NAMES.
+     * =============================================================================================
+     *
+     * `Illuminate\View\FileViewFinder` MEMOISES resolved view names in `$this->views`, and
+     * `Theme::set()` -> `ThemeViewFinder::setActiveTheme()` -> `prependLocation()` does not clear
+     * that memo. One PHPUnit test METHOD serves every request from one application instance
+     * (`refreshApplication()` runs per method), so without this flush the FIRST theme to resolve
+     * `front_end.layouts.app` owns it for the rest of the method -- and all three themes carry
+     * their own layout, header, footer and `components/product-card`.
+     *
+     * MEASURED CONSEQUENCE IN THIS FILE, 2026-12-06, and it is the reason this helper exists:
+     * {@see test_every_keyboard_stop_the_storefront_renders_matches_this_focus_rule()} and
+     * {@see test_the_captures_of_a_surface_are_not_all_the_same_document()} each render the whole
+     * matrix inside ONE method, and every page in both came from stylique's files. The first
+     * claimed 36 pages across three themes and measured one theme's chrome three times; the
+     * second recorded, in its own docblock, that three surfaces are "byte-IDENTICAL between
+     * stylique and greentic" -- a measurement of the memo rather than of the product, since the
+     * layout is one of the per-theme files and the three layouts are not the same length.
+     *
+     * The data-provider cases do not need this (one theme per method), and they call it anyway, so
+     * that no case in this file can be weakened by being the one that forgot.
+     *
+     * `Tests\TestCase`'s teardown now FAILS a test whose renders disagree with the active theme,
+     * so a future edit that drops this flush is caught rather than quietly measuring one theme.
+     */
+    private function surface(string $theme, string $lang, string $path): \Illuminate\Testing\TestResponse
+    {
+        $this->app['view']->getFinder()->flush();
+
+        return $this->get("/{$theme}-{$lang}/{$path}");
+    }
+
+    /**
+     * THE THREE LAYOUT MARKERS REALLY DISCRIMINATE -- the premise `LAYOUT_MARKER` depends on.
+     */
+    #[Test]
+    public function test_premise_each_layout_marker_is_unique(): void
+    {
+        foreach (self::LAYOUT_MARKER as $theme => $marker) {
+            foreach (self::THEMES as $other) {
+                $source = (string) file_get_contents(
+                    base_path("themes/{$other}/views/front_end/layouts/app.blade.php")
+                );
+
+                $this->assertSame($theme === $other, str_contains($source, $marker), sprintf(
+                    '`%s` should appear in %s\'s layout and in no other; %s\'s layout disagrees, '
+                    . 'so every per-theme premise in this file would be vacuous.',
+                    $marker, $theme, $other
+                ));
+            }
+        }
+    }
+
+    /**
      * EVERY SURFACE THIS MEASUREMENT CLAIMS TO COVER REALLY IS THAT SURFACE, in both directions and
      * on the theme named — and the documents are written out for the browser stage.
      *
@@ -237,7 +324,7 @@ final class StorefrontKeyboardMeasurementTest extends TestCase
                `/stylique-en/product/keyboard-probe-laurel-soap` -- a message that sends the reader
                to a route that does not exist. */
             $url = "/{$slug}/{$spec['path']}";
-            $response = $this->get($url);
+            $response = $this->surface($theme, $lang, $spec['path']);
 
             /* 1. THE LANDED PATH. Asserted as "exactly 200", not "not an error": a 302 to the
                   dashboard is a successful HTTP exchange and renders a real page somewhere else. */
@@ -255,10 +342,22 @@ final class StorefrontKeyboardMeasurementTest extends TestCase
                 $url, $marker
             ));
 
-            /* 2. THE THEME. Four copies of the layout exist and the theme's own wins. */
+            /* 2. THE THEME, AND THIS CHECK IS THE CORRECTED ONE. The layout FILE that rendered
+                  is identified by a string only that theme's layout carries -- see
+                  `LAYOUT_MARKER`. The stylesheet URL below cannot do this job and used to be
+                  asked to: it is built from `$currentTheme`, which the view composer sets from
+                  the route's store, so it names the right theme even when another theme's layout
+                  file rendered. Both are asserted, because an asset URL for the wrong theme is a
+                  different defect worth keeping under measurement. */
+            $this->assertStringContainsString(self::LAYOUT_MARKER[$theme], $html, sprintf(
+                '%s was not rendered from %s\'s own front_end/layouts/app.blade.php, so this '
+                . 'capture is of another theme and a layout-level finding from it would be '
+                . 'misattributed. (The asset URLs would still say %s: see LAYOUT_MARKER.)',
+                $url, $theme, $theme
+            ));
+
             $this->assertStringContainsString("themes/{$theme}/assets/css/main-style.css", $html,
-                "{$url} did not load {$theme}'s own stylesheet, so this capture is of "
-                . 'some other theme and a layout-level finding from it would be misattributed.');
+                "{$url} did not load {$theme}'s own stylesheet.");
 
             /* 3. THE DIRECTION. */
             $this->assertMatchesRegularExpression(
@@ -672,12 +771,23 @@ final class StorefrontKeyboardMeasurementTest extends TestCase
      * equality is the cheapest way to say so and it is enough — two themes whose layouts differ at
      * all cannot produce identical bytes.
      *
-     * MEASURED WHILE WRITING THIS, AND IT CHANGED THE CLAIM THIS FILE MAKES: `product-list`,
-     * `collections` and `cart` are byte-IDENTICAL between stylique and greentic (68120, 57142 and
-     * 56224 bytes), because those CONTENT views are not theme-specific — only the layout and a few
-     * screens are. So the six captures of a surface differ by LANGUAGE always, and by theme only
-     * where the theme really ships that view. The assertion is written to that measurement rather
-     * than to the assumption that three themes means three documents.
+     * THE MEASUREMENT THIS DOCBLOCK USED TO RECORD WAS A MEASUREMENT OF A FRAMEWORK MEMO, NOT OF
+     * THE PRODUCT, AND IT IS KEPT HERE BECAUSE IT IS THE CLEAREST INSTANCE OF THE HAZARD. It read:
+     * *"`product-list`, `collections` and `cart` are byte-IDENTICAL between stylique and greentic
+     * (68120, 57142 and 56224 bytes), because those CONTENT views are not theme-specific — only
+     * the layout and a few screens are."* The second half refutes the first: the LAYOUT is one of
+     * the per-theme files, and the three `front_end/layouts/app.blade.php` are 165, 178 and 259
+     * lines. Two themes' pages cannot be byte-identical in production. They were identical here
+     * because this method rendered all six captures in ONE process and
+     * `Illuminate\View\FileViewFinder` memoises resolved view names, so greentic's and
+     * techzonix's pages were served from stylique's layout — recorded by the ledger in
+     * `docs/development/evidence/theme-view-finder-memo-census-2026-12-06.md` as
+     * `themes rendered = ['stylique']` for this very method.
+     *
+     * The fetch now goes through {@see surface()}, which clears the memo, and each capture is
+     * asserted to carry its own theme's layout marker before its hash is taken — without that
+     * premise the two assertions below are satisfied by the LANGUAGE split alone, which is exactly
+     * why neither of them failed while the method was measuring one theme three times.
      */
     #[Test]
     public function test_the_captures_of_a_surface_are_not_all_the_same_document(): void
@@ -688,9 +798,19 @@ final class StorefrontKeyboardMeasurementTest extends TestCase
 
             foreach (self::THEMES as $theme) {
                 foreach (['en', 'ar'] as $lang) {
-                    $html = (string) $this->get(
-                        "/{$theme}-{$lang}/" . self::SURFACES[$surface]['path']
+                    $html = (string) $this->surface(
+                        $theme,
+                        $lang,
+                        self::SURFACES[$surface]['path']
                     )->getContent();
+
+                    /* THE PREMISE THAT WAS MISSING, and whose absence is what let the docblock
+                       above record a measurement of the view finder memo as a fact about the
+                       product: each capture must come from its OWN theme's layout file. */
+                    $this->assertStringContainsString(self::LAYOUT_MARKER[$theme], $html,
+                        "the {$surface} capture for {$theme}-{$lang} was rendered from another "
+                        . "theme's layout, so comparing these hashes compares one theme with "
+                        . 'itself.');
                     $hashes["{$theme}-{$lang}"] = md5($html);
                     $byLanguage[$lang][] = md5($html);
                 }
@@ -940,7 +1060,7 @@ final class StorefrontKeyboardMeasurementTest extends TestCase
         foreach (self::THEMES as $theme) {
             foreach (['en', 'ar'] as $lang) {
                 foreach (self::SURFACES as $surface => $spec) {
-                    $response = $this->get("/{$theme}-{$lang}/{$spec['path']}");
+                    $response = $this->surface($theme, $lang, $spec['path']);
 
                     if ($response->getStatusCode() !== 200) {
                         /* The surface premise is a case of its own
@@ -951,6 +1071,18 @@ final class StorefrontKeyboardMeasurementTest extends TestCase
                     }
 
                     $pages++;
+
+                    /* THE COVERAGE CLAIM IS NOW CHECKED RATHER THAN STATED. Until 2026-12-06 this
+                       sweep rendered 36 pages that were ALL stylique's chrome -- the view finder
+                       memo -- so "zero uncovered stops across three themes" was one theme measured
+                       three times. The marker is the only instrument that can say otherwise: the
+                       asset URLs name the route's theme whatever file rendered. */
+                    $this->assertStringContainsString(
+                        self::LAYOUT_MARKER[$theme],
+                        (string) $response->getContent(),
+                        "/{$theme}-{$lang}/{$spec['path']} was rendered from another theme's "
+                        . 'layout file, so this census does not cover the theme it says it does.'
+                    );
 
                     foreach ($this->keyboardStops((string) $response->getContent()) as $stop) {
                         $counted[$stop['tag']] = ($counted[$stop['tag']] ?? 0) + 1;
