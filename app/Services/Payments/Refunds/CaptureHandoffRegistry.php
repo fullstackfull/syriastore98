@@ -54,6 +54,7 @@ class CaptureHandoffRegistry
         StripeCaptureHandoff::class,
         BraintreeCaptureHandoff::class,
         MollieCaptureHandoff::class,
+        XenditCaptureHandoff::class,
     ];
 
     /**

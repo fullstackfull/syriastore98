@@ -111,7 +111,7 @@ class BraintreeGatewayRefundTest extends SecurityTestCase
     public function test_premise_braintree_is_the_second_gateway_with_a_refund_rail(): void
     {
         $this->assertSame(
-            ['stripe', 'braintree', 'mollie'],
+            ['stripe', 'braintree', 'mollie', 'xendit'],
             app(RefundDriverRegistry::class)->paymentTypes(),
             'asserted as the whole SET and not as a count: which gateway has a rail decides whose '
             . 'refunds can be made at all.'

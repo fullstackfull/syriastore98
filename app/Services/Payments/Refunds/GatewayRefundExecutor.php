@@ -130,6 +130,7 @@ class GatewayRefundExecutor
         StripeCaptureHandoff::GATEWAY,
         BraintreeCaptureHandoff::GATEWAY,
         MollieCaptureHandoff::GATEWAY,
+        XenditCaptureHandoff::GATEWAY,
     ];
 
     public function __construct(private RefundDriverRegistry $registry)

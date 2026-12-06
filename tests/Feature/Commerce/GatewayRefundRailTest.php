@@ -445,7 +445,7 @@ class GatewayRefundRailTest extends TestCase
                 var_export($spelling, true) . ': mollie has a refund rail since P04-P6-05.');
         }
 
-        $this->assertSame(['stripe', 'braintree', 'mollie'], app(RefundDriverRegistry::class)->paymentTypes(),
+        $this->assertSame(['stripe', 'braintree', 'mollie', 'xendit'], app(RefundDriverRegistry::class)->paymentTypes(),
             'the registry holds exactly these drivers, in this order. When THIS stops being '
             . 'true, every case in this file that asserts "no rail" for a particular gateway is '
             . 'stating something else and must be re-read rather than resynced -- which is what '
@@ -633,8 +633,13 @@ class GatewayRefundRailTest extends TestCase
          * `RefundDriverRegistry::REFERENCE_REACHABLE_BUT_UNRECORDED`'s docblock — AuthorizeNet's
          * `getTransId()` interpolated into a message string, Xendit's invoice already in the
          * session, and midtrans accepting the order id THIS SERVER mints.
+         *
+         * `Xendit` LEFT THIS LOOP LATER THE SAME DAY, AND IT IS THE FIRST GATEWAY TO LEAVE A CAUSE
+         * BECAUSE A RAIL WAS BUILT RATHER THAN BECAUSE THE CAUSE WAS WRONG. It is asserted as
+         * SUPPORTED below. The reading task this cause described was real and took one slice; the
+         * two that remain are the same task on two other files.
          */
-        foreach (['AuthorizeNet', 'Xendit', 'midtrans'] as $type) {
+        foreach (['AuthorizeNet', 'midtrans'] as $type) {
             $this->assertSame(
                 RefundDriverRegistry::REFERENCE_REACHABLE_BUT_UNRECORDED,
                 $registry->unsupportedReason($type),
@@ -666,7 +671,7 @@ class GatewayRefundRailTest extends TestCase
            screen saying "unsupported" over a refund that worked -- which is why
            `unsupportedReason()` answers null for a supported type and why `unsupportedMatrix()`
            leaves it out. */
-        foreach (['stripe', 'Braintree', 'mollie'] as $supported) {
+        foreach (['stripe', 'Braintree', 'mollie', 'Xendit'] as $supported) {
             $this->assertNull($registry->unsupportedReason($supported),
                 $supported . ' is supported since P04-P6-05, so there is no cause to name.');
             $this->assertArrayNotHasKey($supported, $registry->unsupportedMatrix(),

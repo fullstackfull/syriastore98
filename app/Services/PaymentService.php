@@ -2545,6 +2545,34 @@ private function processPaymera00000($request, $slug)
         }
         Session()->put('invoice', $invoice);
 
+        /*
+         * `P04-P6-05` -- THE SAME IDENTIFIER, CARRIED WHERE A REFUND CAN READ IT.
+         *
+         * The line above has always run, and `$invoice['id']` is Xendit's own invoice id, minted in
+         * the server-to-server `Invoice::create()` a few lines up. What it lacks is a reader on the
+         * storefront return: the only reader of that key is
+         * `XenditPaymentController::planGetXenditStatus()`, the PLAN purchase path. So the blocking
+         * half of `RefundDriverRegistry`'s axis B was not a missing identifier here -- it was this
+         * one, persisted and unread, which is Mollie's shape exactly.
+         *
+         * A SEPARATE KEY AND NOT A REUSE OF THAT ONE. `App\Services\Payments\Refunds\CaptureHandoff`
+         * forgets its record on every return whatever the verdict, which would delete a value the
+         * plan path expects to find -- and NOTHING forgets `invoice` today (`GAP-440` measured that
+         * and called it the longest-lived of the three). The handoff record also carries the store
+         * and the checkout nonce, which the bare array does not.
+         * {@see \App\Services\Payments\Refunds\XenditCaptureHandoff} has the whole measurement,
+         * including the `GAP-449` defect the shared key really did carry.
+         *
+         * IT CANNOT AFFECT THIS CHARGE: the call is total, writes one session key, and sits after
+         * the invoice has been created at Xendit, so nothing here can stop the shopper reaching the
+         * url this method returns.
+         */
+        app(\App\Services\Payments\Refunds\XenditCaptureHandoff::class)->remember(
+            is_array($invoice) ? ($invoice['id'] ?? null) : null,
+            $store->id ?? null,
+            $request->input(self::CHECKOUT_NONCE_KEY)
+        );
+
         return $invoice['invoice_url'];
     }
 

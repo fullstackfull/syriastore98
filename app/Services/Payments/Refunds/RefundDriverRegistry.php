@@ -149,11 +149,14 @@ class RefundDriverRegistry
      * KEYED LOWER-CASE, which {@see normalise()} is what makes safe: `orders.payment_type` stores
      * `PaymentService::process()`'s own `case` labels and seven of those carry a capital.
      *
-     * THREE ENTRIES. A gateway joins this map only when a driver meets {@see RefundDriver}'s whole
-     * contract WITH EVIDENCE, and the evidence is `tests/Feature/Commerce/StripeGatewayRefundTest`,
-     * `BraintreeGatewayRefundTest` and `MollieGatewayRefundTest` driving every branch of each
-     * against a fake provider — no egress, because this container has it and a lane has already
-     * sent a fabricated credential to a live payment provider from here.
+     * A gateway joins this map only when a driver meets {@see RefundDriver}'s whole contract WITH
+     * EVIDENCE, and the evidence is `tests/Feature/Commerce/StripeGatewayRefundTest`,
+     * `BraintreeGatewayRefundTest`, `MollieGatewayRefundTest` and `XenditGatewayRefundTest` driving
+     * every branch of each against a fake provider — no egress, because this container has it and
+     * a lane has already sent a fabricated credential to a live payment provider from here. (THE
+     * COUNT IS DELIBERATELY NOT WRITTEN HERE. This sentence read *"THREE ENTRIES"* and went stale
+     * the moment a fourth landed; the array below is the statement, and `CaptureHandoffCoverageTest`
+     * is what asserts which rails exist.)
      *
      * NO TWO OF THEM ARE THE SAME SHAPE, AND READING THIS MAP AS "ONE SHAPE, THRICE" IS THE MISTAKE
      * IT IS WRITTEN TO PREVENT:
@@ -169,6 +172,13 @@ class RefundDriverRegistry
      *     outcome is `PENDING` and not `SETTLED`; and Mollie will deliberately permit a refund
      *     LARGER than the capture, so its `amountRemaining` is a permission that must not be used
      *     as the `I6` ceiling. {@see MollieRefundDriver} states each of those.
+     *   - **xendit** is Mollie's handoff shape and nobody else's refund shape: the invoice id was
+     *     persisted at initiation under a key only the PLAN path read, the refund names that
+     *     invoice with no provider hop at all — and **the installed client declares no refund
+     *     status**, so `RefundOutcome::SETTLED` is UNREACHABLE on this rail and every accepted
+     *     refund is `PENDING`. Its ceiling also takes TWO calls, because the invoice model carries
+     *     no refunded or remaining figure. {@see XenditRefundDriver} states each of those, and
+     *     measuring it is what found `GAP-449`.
      *
      * Each driver's own class note is where its provider's capabilities are recorded, because that
      * is the file a reader is in when it matters.
@@ -177,6 +187,7 @@ class RefundDriverRegistry
         'stripe' => StripeRefundDriver::class,
         'braintree' => BraintreeRefundDriver::class,
         'mollie' => MollieRefundDriver::class,
+        'xendit' => XenditRefundDriver::class,
     ];
 
     /**
@@ -344,7 +355,13 @@ class RefundDriverRegistry
      *
      * @var list<string>
      */
-    private const REFERENCE_IS_REACHABLE = ['AuthorizeNet', 'Xendit', 'midtrans'];
+    private const REFERENCE_IS_REACHABLE = [
+        /* `Xendit` LEFT THIS LIST ON 2026-12-06, and unlike the departures above it left because a
+           RAIL WAS BUILT: the invoice id is recorded by {@see XenditCaptureHandoff} and
+           {@see XenditRefundDriver} refunds against it. So this cause is now about two gateways,
+           and both remain a reading task with no provider dependency. */
+        'AuthorizeNet', 'midtrans',
+    ];
 
     /**
      * Payment types that DO record the provider's own capture reference at the gateway return, and
@@ -369,7 +386,7 @@ class RefundDriverRegistry
      *
      * @var list<string>
      */
-    private const CONTRACT_AND_CAPTURE_REFERENCE = ['stripe', 'Braintree', 'mollie'];
+    private const CONTRACT_AND_CAPTURE_REFERENCE = ['stripe', 'Braintree', 'mollie', 'Xendit'];
 
     /**
      * MEMOISED PER INSTANCE, because `supports()` is asked up to three times in one

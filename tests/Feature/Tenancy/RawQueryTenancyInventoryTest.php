@@ -1294,8 +1294,19 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            `Setting::putForStore()`. Three siblings left the same way earlier the same day; this is
            the remainder, and `DB::insert` no longer appears in that file at all. A REMOVAL here is
            the improvement this message asks for, and it carried two value defects with it -- the
-           statement was MySQL-only, so no Feature test could reach either write. */
-        $this->assertSame(['app' => 407, 'packages' => 45], $perDir,
+           statement was MySQL-only, so no Feature test could reach either write.
+
+           407 -> 408 [2026-12-06, the FOURTH refund rail]: ONE `DB::table()` statement in
+           `App\Services\Payments\Refunds\XenditRefundDriver::storeOfCapture()`. Identical to the
+           three rails before it, for the identical reason, and the disposition recorded against
+           the Mollie entry above applies unchanged: the store is the ANSWER rather than the
+           question, so a tenant-scoped read would need the store to find the store. The predicate
+           is the provider's own invoice id under a unique `(store_id, gateway, reference)`, and the
+           tenant it yields is the only one whose Xendit credential the refund can be drawn from.
+           DRIVEN:
+           `XenditGatewayRefundTest::test_the_credential_comes_from_the_captures_own_store`, which
+           seeds a SECOND store with its own Xendit key and asserts it is not the one used. */
+        $this->assertSame(['app' => 408, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1529,10 +1540,14 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            452 -> 453 [2026-12-06, the THIRD refund rail]: the same, for
            `MollieRefundDriver::storeOfCapture()`.
            453 -> 454 [2026-12-06, `P04-P6-04`]: the same, for
-           `RefundIntegrityService::refundsInFlightAtTheProvider()`. */
+           `RefundIntegrityService::refundsInFlightAtTheProvider()`.
+           454 -> 455 [2026-12-06, the FOURTH refund rail]: the same, for
+           `XenditRefundDriver::storeOfCapture()`. */
         /* 454 -> 452 [2026-12-06, `P04-P5-02` residual]: DERIVED from the per-directory map above,
-           where the two departed settings writes are attributed. Never reconciled on its own. */
-        $this->assertSame(452, array_sum($perDir));
+           where the two departed settings writes are attributed. Never reconciled on its own.
+           452 -> 453 [2026-12-06, the FOURTH refund rail]: the same again, and for the fourth time
+           the same one-line read. */
+        $this->assertSame(453, array_sum($perDir));
     }
 
     /**

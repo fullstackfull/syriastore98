@@ -190,6 +190,13 @@ class BuilderRawQueryVisibilityTest extends TestCase
                `RefundIntegrityService::refundsInFlightAtTheProvider()`, the read that lets the
                entitlement cap subtract a refund already on its way to the customer. The live
                census moved first and this premise follows it.
+               407 -> 408 in app/ on 2026-12-06 [`P04-P6-05`, the FOURTH gateway refund rail]:
+               `XenditRefundDriver::storeOfCapture()`, the fourth copy of the identical one-line
+               read, for the identical reason. RELEVANT TO THIS FILE'S OWN SUBJECT, as the bundle
+               entry below puts it: the statement is NOT builder-raw -- `where`/`orderByDesc`/
+               `value` with bound parameters, no `DB::raw`, `selectRaw`, `whereRaw` or `havingRaw`
+               anywhere in the file -- so the invisible-site count below does not move and no new
+               dynamic fragment needs declaring. THE LIVE CENSUS MOVED FIRST.
                407 -> 408 in app/ on 2026-12-06 [`P04-P6-05`, the THIRD gateway refund rail]:
                `MollieRefundDriver::storeOfCapture()`, which reads `order_gateway_references` to
                learn which store took the capture a refund names. Raw for the reason the live
@@ -485,8 +492,11 @@ class BuilderRawQueryVisibilityTest extends TestCase
                the three the same lane removed earlier that day, so the paragraph above applies
                unchanged: `DB::insert()` with a full SQL string, never builder-raw in this file's
                sense, so no invisible-site figure and no dynamic fragment moves with them. THE LIVE
-               CENSUS MOVED FIRST and this premise follows it. */
-            ['app' => 407, 'packages' => 45],
+               CENSUS MOVED FIRST and this premise follows it.
+               407 -> 408 in app/ on 2026-12-06 [`P04-P6-05`, the FOURTH refund rail]:
+               `XenditRefundDriver::storeOfCapture()`. The reason, and the fact that it is not
+               builder-raw, are recorded in the premise note at the head of this file. */
+            ['app' => 408, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

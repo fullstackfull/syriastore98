@@ -99,6 +99,28 @@ class AppServiceProvider extends ServiceProvider
         );
 
         /*
+         * THE FOURTH RAIL'S PROVIDER CONVERSATION. `bind` for the same reason a fourth time, and
+         * here the reason is the sharpest yet AND it is measured rather than inferred:
+         * `Xendit\Configuration::getDefaultConfiguration()` is a PROCESS-GLOBAL SINGLETON
+         * (`private static $defaultConfiguration`) and EVERY generated API object's constructor
+         * falls back to it, while `RefundApi::setApiKey()` writes into whatever configuration the
+         * object holds. So a `singleton` here -- or a bare `new RefundApi()` anywhere -- would set
+         * one store's key for every later Xendit object in the process, which is the shape in which
+         * one merchant's refund goes out on another's account. `Configuration::setXenditKey()` is
+         * that mistake as a one-liner, and `App\Xendit\Xendit::setApiKey()` (the in-app legacy
+         * client the CHARGE uses) is static too.
+         *
+         * `App\Services\Payments\Refunds\XenditSdkRefundApi` builds a FRESH `Configuration` per
+         * call from the credential it was passed and touches neither static; it is also the only
+         * class in that rail that names a Xendit client, both halves asserted by
+         * `XenditGatewayRefundTest`.
+         */
+        $this->app->bind(
+            \App\Services\Payments\Refunds\XenditRefundApi::class,
+            \App\Services\Payments\Refunds\XenditSdkRefundApi::class
+        );
+
+        /*
          * `J28` / `GAP-1193`. `scoped` FOR THE SAME REASON AS THE TWO LINES ABOVE, and it is the
          * third money control in this shape.
          *

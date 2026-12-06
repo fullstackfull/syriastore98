@@ -104,13 +104,13 @@ class CaptureHandoffCoverageTest extends SecurityTestCase
             . 'comparison becomes satisfied by its own exceptions.');
     }
 
-    /** The three rails, named — so a lost one is a red test and not a quieter platform. */
+    /** The rails, named — so a lost one is a red test and not a quieter platform. */
     public function test_the_platform_has_exactly_these_rails_on_both_halves(): void
     {
-        $this->assertSame(['stripe', 'braintree', 'mollie'],
+        $this->assertSame(['stripe', 'braintree', 'mollie', 'xendit'],
             app(RefundDriverRegistry::class)->paymentTypes());
 
-        $this->assertSame(['stripe', 'braintree', 'mollie'], $this->handoffGateways(),
+        $this->assertSame(['stripe', 'braintree', 'mollie', 'xendit'], $this->handoffGateways(),
             'the SET and the ORDER, on both halves. A rail is two lines in two files and this is '
             . 'the one place that says which rails exist at all.');
     }
@@ -133,7 +133,9 @@ class CaptureHandoffCoverageTest extends SecurityTestCase
 
         $bound = app(CaptureHandoffRegistry::class)->bindToOrder($order, 'one-nonce');
 
-        $this->assertSame(['stripe' => false, 'braintree' => false, 'mollie' => true], $bound,
+        $this->assertSame(
+            ['stripe' => false, 'braintree' => false, 'mollie' => true, 'xendit' => false],
+            $bound,
             'the order was paid with Mollie, so only Mollie\'s handoff may bind it. A second '
             . 'binding would put another gateway\'s reference on this order and a refund would '
             . 'name a payment at a provider the customer never paid.');
@@ -161,7 +163,9 @@ class CaptureHandoffCoverageTest extends SecurityTestCase
         app(CaptureHandoffRegistry::class)->bindToOrder($first, 'one-nonce');
         $second = app(CaptureHandoffRegistry::class)->bindToOrder($second, 'one-nonce');
 
-        $this->assertSame(['stripe' => false, 'braintree' => false, 'mollie' => false], $second,
+        $this->assertSame(
+            ['stripe' => false, 'braintree' => false, 'mollie' => false, 'xendit' => false],
+            $second,
             'the Stripe record was discarded when it was offered the Mollie order and refused, so '
             . 'the next order in the session does not inherit it. That is '
             . 'CaptureHandoff::bindToOrder()\'s single-use rule, and the sequential blocks this '

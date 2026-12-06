@@ -251,7 +251,7 @@ class RefundIntegrityTest extends TestCase
                 . 'let a settlement be labelled on a gateway nobody can ask');
         }
 
-        foreach (['stripe', 'Braintree', 'mollie'] as $type) {
+        foreach (['stripe', 'Braintree', 'mollie', 'Xendit'] as $type) {
             $this->assertTrue($this->refunds->hasGatewayRefundDriver($type),
                 $type . ' has one since P04-P6-05. A false negative here is that rail silently '
                 . 'switched off, with every refund on it recorded as approved and not settled.');
@@ -260,7 +260,7 @@ class RefundIntegrityTest extends TestCase
         /* THE COUNT, ASSERTED. See the docblock: without this line the name is the only thing
            carrying it, and a name is not an assertion. */
         $this->assertSame(
-            ['stripe', 'braintree', 'mollie'],
+            ['stripe', 'braintree', 'mollie', 'xendit'],
             app(\App\Services\Payments\Refunds\RefundDriverRegistry::class)->paymentTypes(),
             'THE SET, not a count (changed 2026-12-06 with the third rail). A count is satisfied by '
             . 'any three drivers, including three for one gateway or a rail swapped for another; '

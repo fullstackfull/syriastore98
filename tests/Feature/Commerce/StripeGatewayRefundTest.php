@@ -118,7 +118,7 @@ class StripeGatewayRefundTest extends SecurityTestCase
      */
     public function test_premise_the_registry_holds_every_rail_and_the_rest_have_none(): void
     {
-        $this->assertSame(['stripe', 'braintree', 'mollie'], app(RefundDriverRegistry::class)->paymentTypes());
+        $this->assertSame(['stripe', 'braintree', 'mollie', 'xendit'], app(RefundDriverRegistry::class)->paymentTypes());
 
         $this->assertInstanceOf(
             StripeRefundDriver::class,
