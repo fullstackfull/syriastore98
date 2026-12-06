@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use App\Models\AuditLog;
 use App\Models\Plan;
 use App\Models\User;
 use App\Models\PlanOrder;
@@ -242,6 +243,52 @@ class PlanRequestController extends Controller
                             ]
                         );
 
+                        /*
+                         * `J35` — THE OPERATOR'S DECISION IS RECORDED, ON A PATH WHERE IT WAS NOT.
+                         *
+                         * THE PLACEMENT BEFORE `delete()` IS DEFENSIVE AND IS **NOT** LOAD-BEARING,
+                         * measured rather than assumed: moving this call after the delete writes
+                         * the SAME row, because the model instance keeps its attributes in memory
+                         * and `record()` reads the key and class from the instance, not from the
+                         * table. That mutation was applied and the suite stayed green, so the test
+                         * does not claim an ordering it cannot see — the comment that did claim it
+                         * was removed rather than left to mislead the next reader.
+                         *
+                         * MEASURED 2026-12-06 while building the operator decision queue: of the
+                         * six populations that queue lists, five already record who decided, when
+                         * and why — `operator_action_approvals` (`approved_by`, `decided_at`,
+                         * `refusal_reason`), `support_access_approvals` (`approver_id`, `reason`,
+                         * a declined row kept rather than deleted), `kyc_verifications` and
+                         * `kyc_documents` (`reviewed_by`, `reviewed_at`, `review_note`) and
+                         * `module_review_records` (the same three). **`plan_requests` recorded
+                         * NOTHING**: its table is `user_id`, `plan_id`, `duration` and timestamps,
+                         * and both arms of this handler `delete()` the row — so an ACCEPTED request
+                         * left a `plan_orders` row that does not say who approved it, and a
+                         * REJECTED one left no trace at all. That is the one operator decision in
+                         * this product that was unattributable, on a path that assigns a paid plan.
+                         *
+                         * `AuditLog::record()` is the central trail (`IAM-004`) and is NOT
+                         * `Cachable`, so nothing here serves a stale read; it resolves the actor
+                         * from the `web` guard explicitly and carries the impersonation marker, so
+                         * an operator approving a plan while impersonating is attributable rather
+                         * than filed under the merchant. No migration, no new table and no new
+                         * model: the trail this needed already existed and was not called.
+                         *
+                         * WHAT THIS DOES NOT DO, said plainly rather than implied: there is no
+                         * reason FIELD on either arm — the screen offers none — so the row records
+                         * the outcome, the actor, the moment and what was asked, and the words of a
+                         * refusal are still nowhere. Adding them is a form and a merchant-facing
+                         * notification, recorded as the residual on `SAAS-003` rather than invented
+                         * here.
+                         */
+                        AuditLog::record('plan_request.accepted', $plan_request, [], [
+                            'plan_id' => $plan->id,
+                            'plan_name' => $plan->name,
+                            'duration' => $plan_request->duration,
+                            'merchant_id' => $user->id,
+                            'order_id' => $orderID,
+                        ]);
+
                         $plan_request->delete();
 
                         return redirect()->back()->with('success', __('Plan successfully upgraded.'));
@@ -251,6 +298,18 @@ class PlanRequestController extends Controller
                 } else {
                     $user['requested_plan'] = '0';
                     $user->update();
+
+                    /* THE REFUSAL ARM IS THE ONE THAT LEFT NO TRACE AT ALL — the row is deleted
+                       and no order is written, so before this call an operator could decline a
+                       merchant's plan request and nothing anywhere said it had happened. The
+                       requested plan is named from the request rather than from a `Plan` lookup,
+                       which may be gone; see the accepted arm for the full measurement, including
+                       why this call's position relative to the delete does not matter. */
+                    AuditLog::record('plan_request.rejected', $plan_request, [], [
+                        'plan_id' => $plan_request->plan_id,
+                        'duration' => $plan_request->duration,
+                        'merchant_id' => $user->id,
+                    ]);
 
                     $plan_request->delete();
 

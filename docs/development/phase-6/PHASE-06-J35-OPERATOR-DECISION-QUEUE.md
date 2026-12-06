@@ -77,16 +77,46 @@ the parallel system `ADM-002`'s «وإدارته من أنظمته الأصلي�
 absence against the booted route table, with an anti-vacuity check that the scan is finding this
 screen at all. Mutation-proved: adding a POST under that path reddens it.
 
-### 2b. Deciding is already a recorded act, and the refusal is already bilingual
+### 2b. Deciding is a recorded act at FIVE of the six executors — and the sixth was measured, not assumed
 
 The ruling's requirement that *"deciding is a recorded act with an actor, a timestamp and a reason,
-and a refusal must carry its reason in both languages"* is satisfied by the executors this queue
-routes to, which is why routing rather than re-implementing was the correct design: each of the six
-already records its decider and its reason, and each already refuses in both languages. Building a
-seventh recorder would have added a second set of those facts, not a first.
+and a refusal must carry its reason in both languages"* is the reason routing beat re-implementing:
+an executor that already records those facts does not need a seventh recorder beside it.
 
-What was genuinely missing was **visibility** — nothing told the operator that any of it was
-waiting — and that is what this ruling builds.
+**This section first claimed all six did, and that claim was wrong — so each was measured.** Five
+record the decider, the moment and the words:
+
+| Executor | What it records |
+|---|---|
+| `operator_action_approvals` | `approved_by`, `decided_at`, `refusal_reason` |
+| `support_access_approvals` | `approver_id`, `reason`, and a DECLINED row kept rather than deleted |
+| `kyc_verifications` | `reviewed_by`, `reviewed_at`, `review_note` |
+| `kyc_documents` | the same three |
+| `module_review_records` | the same three |
+| **`plan_requests`** | **nothing: `user_id`, `plan_id`, `duration`, timestamps** |
+
+And **both arms of `PlanRequestController::acceptRequest()` delete the row**. So an ACCEPTED plan
+request left a `plan_orders` row that does not name its approver, and a REFUSED one left **no trace
+anywhere** — the one operator decision in this product that was unattributable, on the path that
+assigns a paid plan. Both arms now call `AuditLog::record()` (`IAM-004`, not `Cachable`) **before**
+the delete, under `plan_request.accepted` and `plan_request.rejected`, with no migration, no column
+and no new model: the central trail already existed and this path had never called it.
+`tests/Feature/Saas/PlanRequestDecisionIsRecordedTest` — 6 cases.
+
+**Two halves of that clause are still open and are named rather than implied.** There is no reason
+FIELD on either arm of the plan-request screen, so the trail carries the outcome, the actor, the
+moment and what was asked, and the WORDS of a refusal are nowhere; and nothing tells the merchant
+their request was refused at all. A test pins the absence, so the field cannot be added without
+coming through it. Recorded on `SAAS-002`; the increment is a form plus a merchant-facing notice,
+which is engineering's and not an owner decision.
+
+**The lesson worth carrying out of this section: the queue's value was never only the list.**
+Measuring the claim the design rested on is what found an unattributable decision on a
+money path (`plan_requests` has shipped since its 2023 migration and no slice had read it this way), and no census could have — a census over records finds tables that exist, not the
+executor that deletes the only evidence it had.
+
+What was genuinely missing on the screen side was **visibility** — nothing told the operator that
+any of it was waiting — and that is what this ruling builds.
 
 ## 3. THE TWO EXCLUSIONS, both measured rather than preferred
 

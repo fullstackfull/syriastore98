@@ -929,7 +929,13 @@ class OperatorPlanDeletionApprovalTest extends SecurityTestCase
            than one gated route is the `Closure` key, which the two `zid/{storeId}/*` diagnostics
            share -- 63 routes - 1 collapsed duplicate = 62 handlers. `gatedClosureRouteCount()` is
            pinned below for that reason, so the reconciliation cannot rot silently. */
-        $this->assertSame(62, count($gated),
+        /* 62 -> 63 on 2026-12-06: `OperatorDecisionQueueController@index`, `J35`'s operator
+           decision queue, classified `route_dispositions.safe` in the same change that added the
+           route -- this census was RUN on that change rather than skipped, which is what the
+           2026-12-01 note above records going wrong. The new handler is a pure read whose
+           read-only-ness is itself asserted against the route table, so the disposition rests on a
+           test and not on a sentence. Re-measured by running this test, not added up. */
+        $this->assertSame(63, count($gated),
             'the count of distinct handlers behind `PlatformOperatorOnly` has changed. That is not '
             . 'a defect by itself, but re-measure it here and classify any new handler in '
             . '`config/operator_approvals.php`\'s `route_dispositions`.');
@@ -939,7 +945,14 @@ class OperatorPlanDeletionApprovalTest extends SecurityTestCase
            member is a RESTRAINT on the operator and not a capability of one -- classified
            `route_dispositions.safe` with that reasoning written out there. Re-measured by running
            this test, not added up. */
-        $this->assertSame(37, count($handlerGated),
+        /* 37 -> 39 on 2026-12-06: `SubscriptionController@cancel` and `@resume`, which arrived with
+           the merchant subscription screens and were NOT classified, because that slice did not run
+           this census -- the third time this file records that exact omission. Both are
+           RESTRAINTS in the `OrderController@store` sense: each tests `isOperator` in order to
+           REFUSE the operator and say the subscription belongs to the merchant's own account, so
+           neither is an operator capability at all. Classified `route_dispositions.safe` with that
+           reasoning written out there. Re-measured by running this test, not added up. */
+        $this->assertSame(39, count($handlerGated),
             'the count of non-gated write routes whose handler tests `isOperator` has changed. '
             . 'This is the census that found `plan.destroy`, the two wallet doors and the real '
             . 'handler behind `module.disable`; re-measure and classify each new one.');
