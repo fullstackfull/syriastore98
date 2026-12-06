@@ -248,6 +248,39 @@ list · visually-hidden and skip-link utilities.
 
 See the gallery for every variant and state rendered live.
 
+### Which table vehicle — the one decision this system makes twice
+
+**The merchant admin has two table systems, and picking the wrong one leaves a class that is
+inert.** Both are part of the design system; neither is a fallback for the other. The question
+that decides it is not how the table looks, it is **whether a library initialises it**.
+
+| | the table is initialised by a library | the table is static markup |
+|---|---|---|
+| vehicle | **`.ss-dt-card-body` on an ancestor** of the table | **`.ss-table ss-table--stack` on the table itself** |
+| why | every rule is keyed `` `.ss-dt-card-body table.dataTable` ``, and `dataTable` only exists at run time — simple-datatables adds it via `public/js/custom.js`, jQuery DataTables via `.DataTable()` | `table.dataTable` never matches static markup, so `.ss-dt-card-body` would be a class that does nothing |
+| what it brings | 13px semibold sentence-case headers, dark-safe row rule, row hover, tabular figures, pinned action column, themed empty state | `text-align: start` (mirrors with no RTL arm), sticky muted header, dark-safe row rule, `.ss-table__num` for money, `.ss-table__sort` as a real `<button>` |
+| phone | `--stack` is implicit: `observeStackedTables()` selects `.ss-dt-card-body table` | `--stack` is explicit and must be asked for |
+
+Three rules come with it, each of which has cost a defect here:
+
+- **The class must be on an ANCESTOR in the parsed tree, not merely present in the file.** A
+  wrapper added to the wrong element reads identically to a grep and does nothing on the page.
+- **Never `ss-table--stack` without the `ss-table` base.** The stacked CSS keys on
+  `.ss-table.ss-table--stack` and goes inert, while `observeStackedTables()` still matches
+  `.ss-table--stack` and states ARIA roles on a table that was never set to `display: block`.
+- **A scroll wrapper holding a visually hidden element needs `.ss-table-wrap`, not only
+  Bootstrap's `.table-responsive`.** `.ss-visually-hidden` is `position: absolute`, so inside a
+  static scroll container its containing block sits *outside* the scroller: measured at +484px of
+  document overflow at 390px from one hidden label. `.ss-table-wrap` is the positioning context.
+  Add it alongside `.table-responsive`; do not replace Bootstrap's class, which the vendored
+  modules' escaping dropdowns rely on.
+
+Both vehicles are deliberately **scoped**. An unscoped table rule reaches every table in all 70
+vendored WorkDo modules, which `DesignSystemStylesheetScopeTest` refuses — so joining a table to
+the system is always an opt-in, one table at a time. The census that says which merchant tables
+are in neither system is `tests/Unit/Ui/MerchantResidualTablesUseDesignSystemTest`, and it
+enumerates the **safe** set, so a merchant table added tomorrow is a finding by default.
+
 ### Conventions worth knowing
 
 - **State comes from ARIA, not from classes.** Invalid fields key off `aria-invalid="true"`,

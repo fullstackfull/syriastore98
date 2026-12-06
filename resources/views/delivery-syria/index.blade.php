@@ -49,7 +49,11 @@
 
                     @if (!empty($walletDetails))
                         <div class="table-responsive mt-3">
-                            <table class="table table-bordered">
+                            {{-- P2.5-TBL-RESIDUAL: see the note on the second table below. `table-bordered` is
+                                 dropped: the design system rules the rows instead of boxing
+                                 every cell, and a full grid of borders fights the stacked
+                                 card this table becomes on a phone. --}}
+                            <table class="table ss-table ss-table--stack">
                                 <thead>
                                     <tr>
                                         <th>{{ __('Type') }}</th>
@@ -113,7 +117,12 @@
                     @endif
 
                     <div class="table-responsive">
-                        <table class="table table-hover align-middle">
+                        {{-- P2.5-TBL-RESIDUAL: static markup no library initialises, so the vehicle is the design
+                     system's own `.ss-table` (mirrors with `text-align: start`, dark-safe row
+                     rule, sentence-case header) plus `.ss-table--stack`, which turns each row
+                     into one labelled block below 768px and is what observeStackedTables()
+                     selects to state the ARIA roles `display: block` would otherwise destroy. --}}
+                        <table class="table ss-table ss-table--stack align-middle">
                             <thead>
                                 <tr>
                                     <th>{{ __('Tracking ID') }}</th>

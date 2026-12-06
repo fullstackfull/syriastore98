@@ -19,7 +19,9 @@
     <div class="row">
         <div class="col-md-12">
             <div class="card">
-                <div class="card-body table-border-style">
+                {{-- P2.5-TBL-RESIDUAL: `.ss-dt-card-body` carries P2.5-WAVE-1's 51 rules, and this
+                     table is really initialised by a library, so `table.dataTable` matches. --}}
+                    <div class="card-body table-border-style ss-dt-card-body">
                     <h5></h5>
                     <div class="table-responsive">
                         <table class="table mb-0 dataTable" id="pc-dt-export">

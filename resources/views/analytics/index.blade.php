@@ -183,8 +183,29 @@
             </p>
 
             @if (! empty($schedules) && count($schedules) > 0)
-                <div class="table-responsive">
-                    <table class="table">
+                {{-- P2.5-TBL-RESIDUAL, and it is two changes for two reasons.
+
+                     `.ss-table ss-table--stack` on all three tables of this screen: static markup
+                     no library initialises, so `table.dataTable` would never match and
+                     `.ss-dt-card-body` would be inert. `.ss-table` mirrors by `text-align: start`
+                     with no RTL arm, rules its rows in both themes, and drops the vendored
+                     uppercase that Arabic cannot render; `--stack` turns each row into one
+                     labelled block below 768px and is what observeStackedTables() selects in
+                     order to state the ARIA roles that `display: block` destroys.
+
+                     `.ss-table-wrap` ALONGSIDE Bootstrap's `.table-responsive`, not instead of
+                     it, because each of these three tables holds a `<caption
+                     class="ss-visually-hidden">`. That class is `position: absolute !important`,
+                     and GAP-378 measured what an absolutely positioned descendant of a STATIC
+                     scroll container does to a phone layout: +484px of document overflow on
+                     /platform/approvals, from a single visually hidden label whose containing
+                     block sat outside the wrapper. `.ss-table-wrap` is `position: relative`, so
+                     the caption resolves inside the scroller. Bootstrap's own `.table-responsive`
+                     is deliberately NOT changed -- it wraps the grids of all 70 vendored modules,
+                     whose action dropdowns rely on escaping it -- so the two classes sit together
+                     and `ScrollWrapperIsAPositioningContextTest` keeps that division. --}}
+                <div class="table-responsive ss-table-wrap">
+                    <table class="table ss-table ss-table--stack">
                         <caption class="ss-visually-hidden">{{ __('Scheduled exports') }}</caption>
                         <thead>
                             <tr>
@@ -611,8 +632,8 @@
                 @if ($figures[$key]['rows'] === [])
                     <p>{{ __('Not available') }}</p>
                 @else
-                    <div class="table-responsive">
-                        <table class="table">
+                    <div class="table-responsive ss-table-wrap">
+                        <table class="table ss-table ss-table--stack">
                             <caption class="ss-visually-hidden">
                                 {{ $meta['heading'] }} — {{ $figures[$key]['period'] }}
                             </caption>
@@ -675,8 +696,8 @@
             @if ($figures['deviceChannels']['rows'] === [])
                 <p>{{ __('Not available') }}</p>
             @else
-                <div class="table-responsive">
-                    <table class="table">
+                <div class="table-responsive ss-table-wrap">
+                    <table class="table ss-table ss-table--stack">
                         <caption class="ss-visually-hidden">
                             {{ __('Devices by referring page') }} — {{ $figures['deviceChannels']['period'] }}
                         </caption>
