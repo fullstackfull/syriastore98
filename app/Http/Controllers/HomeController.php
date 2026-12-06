@@ -1681,8 +1681,33 @@ class HomeController extends Controller
                     ->first();
             }
 
+            /*
+             * `P01-LEDGER-ORD-09`, 2026-12-06. THE ORDER-DOCUMENT CREDENTIAL IS MINTED HERE
+             * BECAUSE THIS IS THE ONE PLACE A CALLER HAS ALREADY PROVED ENTITLEMENT.
+             *
+             * `P01-SEC-11` closed anonymous access to `{storeSlug}/order/{id}`, and the disclosed
+             * cost was that a guest's link stopped working -- including THIS one, which the
+             * order-status page then showed to a caller who had just satisfied `P1-ORD-08`'s
+             * gate: the order number AND the e-mail the order was placed with, compared
+             * `hash_equals` against `order_billing_details` forty lines above. So the page offered
+             * a link that `OrderDocumentAccessGuard` would refuse, to the very caller who had
+             * earned it.
+             *
+             * The credential is bound to this order and expires (30 days; see
+             * `config/order_documents.php`). It is minted AFTER the proof, inside the branch that
+             * resolved `$order` by matching both fields -- never on the no-match branch, which
+             * returns the same page with no order and no url, so a wrong e-mail still yields
+             * nothing to replay.
+             *
+             * This mints for the `orders` table because that is the table `TARGETS` names for
+             * this uri; the two must agree, and the guard compares against its own entry.
+             */
             $storeUrl = getFrontThemeUrl($store);
             $url =  $storeUrl .'/'. $slug . '/order/' . encrypt($order->id ?? '');
+
+            if (! empty($order->id)) {
+                $url = \App\Services\Orders\OrderDocumentToken::appendTo($url, 'orders', (int) $order->id);
+            }
             return view('front_end.pages.order-status', compact('order', 'url', 'order_detail', 'customer', 'slug', 'store'));
         } else {
             return view('front_end.pages.order-status', compact('slug', 'store'));

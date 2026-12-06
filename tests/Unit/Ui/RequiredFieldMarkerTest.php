@@ -316,7 +316,24 @@ class RequiredFieldMarkerTest extends TestCase
            labels shipped UNMARKED and this ratchet is what caught them -- the fourth time this file
            records that -- and they now carry the marker, with the `required` attribute announcing the
            constraint. */
-        $this->assertSame(194, $withMarker + count($without), sprintf(
+        /* 190 -> 194 on 2026-12-06 [`P01-LEDGER-SEC-32` (d), lane M]: the FOUR required fields
+           on the operator's host-claim release form (`superadmin/host_claims.blade.php`) --
+           the host, the kind, the reason and the ownership acknowledgement. The last two are
+           required because owner decision `D4` names the reason as one of the five fields the
+           audit record must carry and requires the release to follow "verifying ownership".
+           AND THE RATCHET EARNED ITS KEEP AGAIN: the acknowledgement checkbox shipped
+           `required` with NO marker and this test is what found it, which is the fourth time
+           this file records that -- it now carries the asterisk and `aria-required="true"`. */
+        /* 194 -> 198 AT LANE M's MERGE [2026-12-06]: the FOUR required fields on the operator's
+           host-claim release form (`superadmin/host_claims.blade.php`) -- the host, the kind, the
+           reason and the ownership acknowledgement. The last two are required because owner
+           decision `D4` names the reason as one of the five fields the audit record must carry and
+           requires the release to follow "verifying ownership". The arriving branch declared
+           190 -> 194 against its own base; its +4 and the +4 measured here AGREE, which brackets
+           the reading. AND THE RATCHET EARNED ITS KEEP AGAIN, which is now the FIFTH time this file
+           records it: the acknowledgement checkbox shipped `required` with NO marker and this test
+           is what found it -- it now carries the asterisk and `aria-required="true"`. */
+        $this->assertSame(198, $withMarker + count($without), sprintf(
             'The detector now finds %d required merchant fields; it measured 194 after '
             . 'lane G\'s marketing surfaces added three (the campaign composer resolving to one '
             . 'detected block and the recovery queue to two) on top of 191 after '

@@ -50,10 +50,32 @@ use PHPUnit\Framework\Attributes\Test;
  * premise below asserts the column's ABSENCE first and then adds it, so each case measures the
  * guard and the finding is recorded where somebody will read it.
  *
- * THE COLUMN IS NOT CHANGED TO `customer_id` BY THIS FIX, and that is deliberate: production has
- * `user_id` populated, so re-pointing the write is a schema and data decision, not a lane's. It is
- * reported instead, together with `store_id` — a declared column this handler never writes, so a
- * newsletter subscription is attributed to no store.
+ * -------------------------------------------------------------------------------------------------
+ * `P01-LEDGER-MIG-04`, 2026-12-06 — THE WRITE IS NOW `customer_id`, AND THIS FILE'S OWN REASON FOR
+ * LEAVING IT ALONE TURNED OUT TO BE WRONG.
+ * -------------------------------------------------------------------------------------------------
+ *
+ * This paragraph used to read: *"THE COLUMN IS NOT CHANGED TO `customer_id` BY THIS FIX, and that
+ * is deliberate: production has `user_id` populated, so re-pointing the write is a schema and data
+ * decision, not a lane's."* The premise is true and the conclusion did not follow — re-pointing the
+ * write requires no schema change and no data operation at all:
+ *
+ *   - `newsletters` ALREADY DECLARES `customer_id`, and the docblock above says `user_id` *"names a
+ *     CUSTOMER"*, so the declared column is for exactly this value;
+ *   - `NewsletterController::store()` — the endpoint the storefront themes actually post to —
+ *     already writes `customer_id` and `store_id`;
+ *   - `NewsletterDataTable` and `NewsletterExport`, the only readers, read `customer_id` and
+ *     `store_id`;
+ *   - and NOTHING anywhere read `user_id`. Measured across `app/`, `packages/workdo/` and
+ *     `resources/`: the handler's own line was its only occurrence on this table.
+ *
+ * So production's populated `user_id` values are untouched — no backfill, no destructive operation
+ * — and no reader loses anything, because there was no reader. **THE CASES BELOW ARE UNCHANGED IN
+ * SUBSTANCE**: each still asserts WHICH PRINCIPAL is recorded, which is what F3 was about; only the
+ * column they read moves, and each has gained a `store_id` assertion because that half is fixed
+ * too. The column-adding helper is gone, because the handler no longer writes an undeclared column
+ * — that prop existed only to keep these cases from measuring a missing column, and removing it
+ * means they now drive the route exactly as production does.
  */
 final class NewsletterSubscribeGuardTest extends SecurityTestCase
 {
@@ -81,23 +103,6 @@ final class NewsletterSubscribeGuardTest extends SecurityTestCase
         ]);
     }
 
-    /**
-     * THE COLUMN THE HANDLER WRITES, ADDED FOR THE RUN. See the class docblock: it is a GATE F skip
-     * with no migration, so without this every case below would measure a missing column instead of
-     * the guard. The pattern is `CredentialBoundaryTest`'s — add it, then assert it is there.
-     */
-    private function giveTheTableTheProductionColumn(): void
-    {
-        if (! Schema::hasColumn('newsletters', 'user_id')) {
-            Schema::table('newsletters', function ($table) {
-                $table->string('user_id')->nullable();
-            });
-        }
-
-        $this->assertTrue(Schema::hasColumn('newsletters', 'user_id'),
-            'the column could not be added, so no case in this file is measuring the guard.');
-    }
-
     private function subscribe(string $email)
     {
         return $this->postJson('/add-newsletter', ['email' => $email]);
@@ -122,25 +127,34 @@ final class NewsletterSubscribeGuardTest extends SecurityTestCase
     // =============================================================================================
 
     /**
-     * THE FINDING INSIDE THE PREMISE. If a migration ever declares `user_id`, this case fails and
-     * the person reading it learns that the GATE F skip has been closed — at which point the
-     * column-adding helper above becomes dead and should go.
+     * THE PREMISE THE WHOLE FIX RESTS ON, IN BOTH DIRECTIONS, AND ITS NAME IS NOW ACCURATE.
+     *
+     * It used to be `test_premise_the_column_this_handler_writes_is_declared_by_no_migration`, and
+     * after `P01-LEDGER-MIG-04` that name states the opposite of what it checks: the column the
+     * handler writes IS declared now, and the UNDECLARED one is the one it stopped writing. The
+     * claim is unchanged; the name was rotting the way a line citation rots.
+     *
+     * `user_id` must stay undeclared — if a migration ever declares it, somebody has guessed a type
+     * GATE F forbids guessing, and this case says so. `customer_id` must stay declared, because the
+     * handler now writes it and a fresh environment would otherwise 500 exactly as it used to.
      */
     #[Test]
-    public function test_premise_the_column_this_handler_writes_is_declared_by_no_migration(): void
+    public function test_premise_the_handler_writes_a_declared_column_and_the_undeclared_one_stays_undeclared(): void
     {
         $this->assertFalse(Schema::hasColumn('newsletters', 'user_id'),
-            '`newsletters.user_id` is now declared by a migration. That is a change for the better '
-            . '— it was a GATE F skip, so in every fresh environment this handler 500s on an '
-            . 'undeclared column — but the helper in this file that adds it is now dead code and '
-            . 'the class docblock is stale.');
+            '`newsletters.user_id` is now declared by a migration. It is a GATE F skip whose type was '
+            . 'never measured, so declaring it is the guess GATE F exists to forbid — and the handler '
+            . 'no longer needs it: it writes `customer_id`, which this table has always declared.');
+
+        $this->assertTrue(Schema::hasColumn('newsletters', 'customer_id'),
+            '`newsletters.customer_id` is gone, so the handler writes an undeclared column again and '
+            . 'every fresh environment 500s on newsletter signup.');
 
         $this->assertSame(
             ['id', 'customer_id', 'email', 'store_id', 'created_at', 'updated_at'],
             Schema::getColumnListing('newsletters'),
             'the declared shape of `newsletters` has changed. Re-read it before trusting this file: '
-            . 'the handler writes `user_id` and never writes `store_id`, and both halves of that are '
-            . 'reported rather than fixed here.'
+            . 'the handler writes `customer_id` and `store_id`, and the cases below assert both.'
         );
     }
 
@@ -148,7 +162,6 @@ final class NewsletterSubscribeGuardTest extends SecurityTestCase
     #[Test]
     public function test_premise_the_route_is_reachable_without_signing_in(): void
     {
-        $this->giveTheTableTheProductionColumn();
 
         $response = $this->subscribe('anonymous-' . uniqid() . '@example.test');
 
@@ -166,7 +179,6 @@ final class NewsletterSubscribeGuardTest extends SecurityTestCase
     #[Test]
     public function test_a_panel_only_session_does_not_crash_the_newsletter_form(): void
     {
-        $this->giveTheTableTheProductionColumn();
         [, $merchant] = $this->tenant();
         $email = 'panel-only-' . uniqid() . '@example.test';
 
@@ -185,16 +197,19 @@ final class NewsletterSubscribeGuardTest extends SecurityTestCase
         $row = $this->rowFor($email);
 
         $this->assertNotNull($row, 'the subscription was not recorded at all.');
-        $this->assertSame('0', (string) $row->user_id,
-            'a merchant\'s panel session was recorded as the newsletter\'s owner. `user_id` names a '
+        $this->assertSame('0', (string) $row->customer_id,
+            'a merchant\'s panel session was recorded as the newsletter\'s owner. `customer_id` names a '
             . 'CUSTOMER; a merchant is not one, and the `users` and `customers` id spaces are '
             . 'different tables — so a merchant id here silently names some other shopper.');
+        $this->assertNull($row->store_id,
+            'a merchant\'s panel session supplied the STORE. `add-newsletter` declares no slug, so the '
+            . 'only sources are request input or the mutable default guard, and both are wrong: the '
+            . 'subscriber here is not a customer of that merchant\'s store, or of any store.');
     }
 
     #[Test]
     public function test_a_guest_is_still_recorded_with_no_owner(): void
     {
-        $this->giveTheTableTheProductionColumn();
         $email = 'guest-' . uniqid() . '@example.test';
 
         $this->subscribe($email);
@@ -202,14 +217,14 @@ final class NewsletterSubscribeGuardTest extends SecurityTestCase
         $row = $this->rowFor($email);
 
         $this->assertNotNull($row, 'a guest subscription was not recorded.');
-        $this->assertSame('0', (string) $row->user_id, 'a guest must be recorded with no owner.');
+        $this->assertSame('0', (string) $row->customer_id, 'a guest must be recorded with no owner.');
+        $this->assertNull($row->store_id, 'a guest subscription must not be attributed to a store nothing could derive.');
     }
 
     /** THE CONTROL: a signed-in shopper must still be attributed. The fix must not blank everyone. */
     #[Test]
     public function test_a_signed_in_shopper_is_still_recorded_as_the_owner(): void
     {
-        $this->giveTheTableTheProductionColumn();
         [$store] = $this->tenant();
         $shopper = $this->shopperIn($store);
         $email = 'shopper-' . uniqid() . '@example.test';
@@ -219,10 +234,14 @@ final class NewsletterSubscribeGuardTest extends SecurityTestCase
         $row = $this->rowFor($email);
 
         $this->assertNotNull($row, 'a shopper subscription was not recorded.');
-        $this->assertSame((string) $shopper->id, (string) $row->user_id,
+        $this->assertSame((string) $shopper->id, (string) $row->customer_id,
             'the shopper is no longer attributed, so the fix traded a crash for a lost attribution. '
             . 'The principal must come from `auth(\'customers\')`, which is exactly what the broken '
             . 'branch was already reading — only the QUESTION was asked of the wrong guard.');
+        $this->assertSame((int) $store->id, (int) $row->store_id,
+            'the subscription was not attributed to the SHOPPER\'S OWN store. That store comes from the '
+            . 'authenticated principal, never from the request, and before `P01-LEDGER-MIG-04` it was '
+            . 'never written at all — so every row was invisible to the merchant\'s own list.');
     }
 
     /**
@@ -232,7 +251,6 @@ final class NewsletterSubscribeGuardTest extends SecurityTestCase
     #[Test]
     public function test_in_a_dual_session_the_shopper_is_the_owner_and_not_the_merchant(): void
     {
-        $this->giveTheTableTheProductionColumn();
         [$store, $merchant] = $this->tenant();
         $shopper = $this->shopperIn($store);
         $email = 'dual-' . uniqid() . '@example.test';
@@ -243,8 +261,11 @@ final class NewsletterSubscribeGuardTest extends SecurityTestCase
         $row = $this->rowFor($email);
 
         $this->assertNotNull($row, 'the dual-session subscription was not recorded.');
-        $this->assertSame((string) $shopper->id, (string) $row->user_id,
+        $this->assertSame((string) $shopper->id, (string) $row->customer_id,
             'in a dual session the owner recorded was not the shopper. This is the case a fix that '
             . 'merely swapped `auth()` for `auth()->guard(...)` by accident would get wrong.');
+        $this->assertSame((int) $store->id, (int) $row->store_id,
+            'in a dual session the STORE recorded was not the shopper\'s. The merchant\'s own selected '
+            . 'store is what `getCurrentStore()` would have answered here, which is why it is not used.');
     }
 }

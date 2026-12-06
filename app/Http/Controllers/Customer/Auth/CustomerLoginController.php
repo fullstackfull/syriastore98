@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Customer\Auth;
 use App\Events\CreateCustomer;
 use App\Models\Blog;
 use App\Http\Controllers\Controller;
+use App\Services\CustomerPasswordResetService;
 use App\Services\OtpTransport;
 use App\Models\PageOption;
 use App\Models\Store;
@@ -171,8 +172,50 @@ $phone = $this->normalizePhone($customer->mobile);
     // lock the customer out of the code they just asked for.
     session()->forget('password_otp_attempts_' . $customer->id);
 
-    // نخزن OTP مشفر
-    $customer->password_otp = Hash::make((string) $otp);
+    /*
+     * `P01-LEDGER-SEC-13` / `P1-MIG-02` -- THE CREDENTIAL NO LONGER GOES INTO THE BROKEN COLUMN,
+     * AND THAT IS WHY THIS FLOW NOW WORKS ON MYSQL WITHOUT A MIGRATION.
+     *
+     * This line used to be `$customer->password_otp = Hash::make((string) $otp)`.
+     * `customers.password_otp` is declared `integer()` in
+     * `2023_12_15_112855_create_customers_table.php` and NO migration alters it, so on MySQL a
+     * 60-character bcrypt string is stored as `0` (non-strict) or raises (strict) -- and
+     * `Hash::check()` could then never match. **THE SECURE WEB RESET WAS BROKEN FOR EVERY CUSTOMER
+     * ON THE PRODUCTION ENGINE, 100% OF THE TIME**, and SQLite's dynamic typing is the only reason
+     * the suite did not say so. That is `P01-SEC-13`, whose remedy was recorded as a prepared,
+     * unapplied migration gated on owner decision `D-15`.
+     *
+     * THE DECISION TAKEN HERE (2026-12-06, under the directive that put this row's open decision
+     * to engineering): **do not wait for the column, stop using it.** The API flow already
+     * reached that conclusion -- `CustomerPasswordResetService`'s own docblock says it keeps its
+     * state in the cache precisely because it "must work on both engines today and must not
+     * require a migration the running server has not had applied" -- and the web flow was the one
+     * consumer still writing a hash into the integer column. Reusing that service rather than
+     * writing a second OTP store is deliberate: a second cache-based credential store is the
+     * duplicated-mechanism hazard this codebase records paying for repeatedly, and this one is
+     * already locked, attempt-counted and expiring.
+     *
+     * WHAT THE REUSE ALSO BUYS, stated because it is a behaviour change and not a refactor: the
+     * service caps SENDS per account per window (`MAX_SENDS_PER_WINDOW`), which this flow did not
+     * have -- `throttle:auth` on the route bounds a client, not an account -- so an attacker can
+     * no longer spend the attempt budget and mint a fresh code indefinitely. `issueOtp()` returns
+     * false when that cap is reached, and the refusal below is the SAME shape as the other
+     * failures on this screen.
+     *
+     * `password_otp` IS WRITTEN NULL rather than left alone, which is what `Api\AuthController`
+     * already does: a stale value from before this change must not be readable as a live
+     * credential, and the column is now carried by the schema and used by nothing.
+     * `password_otp_datetime` IS STILL STAMPED, because this flow's own five-minute window and its
+     * "no active verification code" branch read it, and because the merchant-facing UI shows it.
+     */
+    if (! app(CustomerPasswordResetService::class)->issueOtp($customer, (int) $store->id, (string) $otp)) {
+        return redirect()->back()->with(
+            'error',
+            __('Too many verification codes have been requested. Please try again later.')
+        );
+    }
+
+    $customer->password_otp = null;
     $customer->password_otp_datetime = now();
     $customer->save();
 
@@ -461,10 +504,16 @@ public function verifyPasswordOtp(Request $request, $storeSlug)
             ->with('error', __('Customer not found.'));
     }
 
-    if (
-        empty($customer->password_otp) ||
-        empty($customer->password_otp_datetime)
-    ) {
+    /*
+     * `P1-MIG-02`: THE ACTIVE-CODE TEST IS THE TIMESTAMP, NOT THE COLUMN. `password_otp` is now
+     * always NULL -- the credential lives in `CustomerPasswordResetService`'s cache record, for
+     * the reason written at the send site -- so an `empty($customer->password_otp)` test would
+     * refuse EVERY verification. `password_otp_datetime` is still stamped on every send and is
+     * what the five-minute window below already reads, so it is the honest marker for "a code was
+     * sent to this account". The credential itself is checked by the service, which fails closed
+     * on an absent record, so a timestamp without a record cannot admit anybody.
+     */
+    if (empty($customer->password_otp_datetime)) {
         return back()->withErrors([
             'otp' => __('No active verification code found.')
         ]);
@@ -475,6 +524,11 @@ public function verifyPasswordOtp(Request $request, $storeSlug)
     )->addMinutes(5);
 
     if (now()->greaterThan($expiresAt)) {
+        // The cache record goes too, so the code cannot be spent after this screen has declared
+        // it dead. The service's own TTL is longer than this flow's five minutes, so without
+        // this line an expired-here code would still verify if the flow were re-entered.
+        app(CustomerPasswordResetService::class)->forgetOtp((int) $customer->id, (int) $store->id);
+
         $customer->password_otp = null;
         $customer->password_otp_datetime = null;
         $customer->save();
@@ -503,6 +557,8 @@ public function verifyPasswordOtp(Request $request, $storeSlug)
     $attemptKey = 'password_otp_attempts_' . $customer->id;
 
     if ((int) session($attemptKey, 0) >= self::MAX_OTP_ATTEMPTS) {
+        app(CustomerPasswordResetService::class)->forgetOtp((int) $customer->id, (int) $store->id);
+
         $customer->password_otp = null;
         $customer->password_otp_datetime = null;
         $customer->save();
@@ -514,7 +570,25 @@ public function verifyPasswordOtp(Request $request, $storeSlug)
         ]);
     }
 
-    if (!Hash::check((string) $request->otp, $customer->password_otp)) {
+    /*
+     * `P1-MIG-02`: THE COMPARISON MOVED TO THE SERVICE, AND IT IS STRICTLY STRONGER THAN THE LINE
+     * IT REPLACES -- which was `Hash::check((string) $request->otp, $customer->password_otp)`
+     * against an INTEGER column, i.e. a comparison that could never succeed on MySQL.
+     *
+     * `verifyOtp()` runs the read, the attempt check, the increment and the write as ONE critical
+     * section under a cache lock, so concurrent guesses cannot each spend the same attempt -- the
+     * session counter kept below cannot do that, because two parallel requests read the same
+     * session value. BOTH bounds are kept: the service's is the real one and the session counter
+     * is this screen's own, which existing tests assert and which still destroys the code when it
+     * is exhausted.
+     *
+     * The returned reset token is DELIBERATELY DISCARDED. This flow authorises the password change
+     * with the session flags written below (`P1-SEC-01` item B), not with a token, and minting a
+     * second live authorisation that nothing consumes would be a credential left lying around.
+     * Calling `verifyOtp()` still CONSUMES the record, so the code is single-use here exactly as
+     * it is in the API flow.
+     */
+    if (app(CustomerPasswordResetService::class)->verifyOtp($customer, (int) $store->id, (string) $request->otp) === null) {
         session([$attemptKey => (int) session($attemptKey, 0) + 1]);
 
         return back()->withErrors([

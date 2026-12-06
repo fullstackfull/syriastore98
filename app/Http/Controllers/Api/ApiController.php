@@ -10668,10 +10668,23 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         if (!$store) {
             return $this->error(['message' => __('Something went wrong.')], __('Something went wrong.'));
         }
+        /*
+         * D-27 (`P01-LEDGER-MIG-04`, 2026-12-06). UNIQUENESS IS PER STORE, NOT PLATFORM-WIDE.
+         *
+         * This read `['required', 'unique:newsletters']`, with no tenant term, so one merchant's
+         * subscriber was refused by every other merchant on the platform -- and the refusal text
+         * told the second merchant that the address already exists somewhere. The rule lives in
+         * `App\Services\NewsletterSubscription` because `NewsletterController::store()` and
+         * `AccountProfileController::add_newsletter()` share it. `$store` is the row `getStore()`
+         * resolved from the route slug and is the same store the insert below records.
+         */
         $validator = \Validator::make(
             $request->all(),
             [
-                'email' => ['required', 'unique:newsletters'],
+                'email' => [
+                    'required',
+                    \App\Services\NewsletterSubscription::uniqueEmailRule((int) $store->id),
+                ],
             ]
         );
         if ($validator->fails()) {

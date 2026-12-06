@@ -24,7 +24,7 @@
 | (160), and the daily job would end up below the settings.
 |
 | UNKNOWN NAMES GO TO 'other', NEVER MISSING. There are 70 WorkDo modules and
-| each may register its own top-level entry; the map below covers the 23 that
+| each may register its own top-level entry; the map below covers the 24 that
 | CompanyMenuListener registers. Anything else -- another module, a future
 | entry, a typo in this file -- falls into the 'other' zone and still renders.
 | An item must never disappear because a config file did not mention it.
@@ -91,7 +91,15 @@ return [
         'storefront' => [
             'title' => 'Storefront',
             'order' => 40,
-            'items' => ['themecustomize', 'cms', 'storesetting', 'mobilescreensetting'],
+            /*
+         | `domainverification` JOINS THE STOREFRONT ZONE, directly after `storesetting`,
+         | because it is the same task seen from the other side: `storesetting` is where a
+         | merchant saves a custom domain and this is where they are told which DNS record
+         | to publish before it can be switched on (`P01-LEDGER-SEC-32` (c), owner decision
+         | `D-07`). A merchant refused the switch-on with a message about a TXT record has
+         | to find the record NEXT TO the screen that refused them, not under "More".
+         */
+        'items' => ['themecustomize', 'cms', 'storesetting', 'domainverification', 'mobilescreensetting'],
         ],
         'channels' => [
             'title' => 'Channels',

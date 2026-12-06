@@ -715,7 +715,7 @@ XML);
         // THE FAILURE SET IS NOW EMPTY, AND THAT IS A RATCHET POSITION, NOT AN INVITATION. An
         // empty list means the next red test is a REGRESSION until somebody proves otherwise --
         // which is exactly what the manifest's own README says and what this assertion enforces in
-        // both directions. The skip set is unchanged and still holds one entry.
+        // both directions. THE SKIP SET IS NOW EMPTY TOO, as of 2026-12-06 -- see below.
         $expectedFailureIds = [];
 
         // GATE F CLOSED ON 2026-11-02, so SIXTEEN of the seventeen entries that used to be in
@@ -730,13 +730,30 @@ XML);
         // became nine real tests in FinancialSurfaceCoverageTest (22 tests, 120 assertions, 0
         // skips), and the nine conditional ones now run.
         //
-        // THE ONE THAT REMAINS IS NOT GATE F. newsletters.user_id is an undeclared COLUMN whose
-        // type was never measured -- the verified-schema document covers the 15 tables and 3
-        // columns and not this one -- so declaring it would be exactly the guess GATE F exists to
-        // forbid. It stays skipped on purpose, and its manifest entry says what closing it takes.
-        $expectedSkipIds = [
-            'Tests\Feature\Security\CustomerAccountBoundaryTest::test_an_anonymous_visitor_is_not_gated_out_of_newsletter_signup',
-        ];
+        // AND THE SEVENTEENTH WENT ON 2026-12-06, with the proof this list demands produced
+        // before it went -- so BOTH SETS ARE NOW EMPTY. The entry was
+        // CustomerAccountBoundaryTest::test_an_anonymous_visitor_is_not_gated_out_of_newsletter_signup,
+        // recorded as blocked on the undeclared COLUMN `newsletters.user_id`, whose type "was
+        // never measured" and whose remedy the entry gave as measuring it on a restored
+        // production copy. `P01-LEDGER-MIG-04` MEASURED THAT THE REMEDY WAS AIMED AT THE WRONG
+        // THING, which is why no GATE F guess was needed to close it: `newsletters` ALREADY
+        // declares `customer_id` and `store_id`; `NewsletterController::store()` -- the endpoint
+        // the storefront themes actually post to -- already writes both; `NewsletterDataTable`
+        // and `NewsletterExport` read only those columns; and `user_id` occurred NOWHERE in the
+        // codebase except the one assignment in `AccountProfileController::add_newsletter`, which
+        // is the line that made the insert fail. That assignment now writes `customer_id` (0 for
+        // an anonymous visitor, as a guest order does) and `store_id` when the shopper's row
+        // names one. So the column was never needed, nothing was declared on a guess, and the
+        // skip is deleted here and from the manifest in the same commit -- which this gate
+        // requires rather than permits.
+        //
+        // Measured BOTH ways, because "it passes now" is the weaker claim: with the fix the test
+        // passes (CustomerAccountBoundaryTest, 51 passed) and with the assignment reverted to
+        // `user_id` it fails on the insert. `NewsletterSubscribeGuardTest` was re-pointed to the
+        // declared columns in the same change and its own premise test now asserts that `user_id`
+        // stays UNDECLARED -- so a future migration that quietly adds the column reddens a test
+        // instead of passing silently.
+        $expectedSkipIds = [];
 
         $declaredFailures = array_keys($manifest['expected_failures']);
         $declaredSkips    = array_keys($manifest['expected_skips']);
@@ -752,8 +769,8 @@ XML);
             "The committed manifest's accepted-failure SET is not the recorded one.\n"
             . "  ADDED to the manifest    : " . implode(', ', array_diff($declaredFailures, $expectedFailureIds)) . "\n"
             . "  REMOVED from the manifest: " . implode(', ', array_diff($expectedFailureIds, $declaredFailures)) . "\n"
-            . 'The MEASURED Feature baseline is 2 failures / 0 errors / 1 skip -- 8 failures and '
-            . '17 skips originally: '
+            . 'The MEASURED Feature baseline is now 0 failures / 0 errors / 0 skips -- 8 '
+            . 'failures and 17 skips originally: '
             . 'the six NEW-ADDON-SCHEMA-02 page renders were fixed in '
             . 'app/Providers/PackageServiceProvider.php and their entries deleted, leaving two '
             . 'real defects in app/. If an entry genuinely belongs here now, add it to BOTH this list '
@@ -768,10 +785,12 @@ XML);
             "The committed manifest's accepted-skip SET is not the recorded one.\n"
             . "  ADDED to the manifest    : " . implode(', ', array_diff($declaredSkips, $expectedSkipIds)) . "\n"
             . "  REMOVED from the manifest: " . implode(', ', array_diff($expectedSkipIds, $declaredSkips)) . "\n"
-            . 'ONE entry remains, blocked on the undeclared COLUMN newsletters.user_id. The '
-            . 'other sixteen were GATE F and were deleted on 2026-11-02 when the fifteen '
-            . 'tables gained measured migrations. A skipped test is NOT a passed test, and a '
-            . 'NEW skip is not something to park here to get green.'
+            . 'NO entry remains. Sixteen were GATE F and were deleted on 2026-11-02 when the '
+            . 'fifteen tables gained measured migrations; the seventeenth was the '
+            . 'newsletters.user_id skip, deleted on 2026-12-06 when P01-LEDGER-MIG-04 made the '
+            . 'handler write the columns the table already declares. An EMPTY set is a ratchet '
+            . 'position, not an invitation: a skipped test is NOT a passed test, and a NEW skip '
+            . 'is not something to park here to get green.'
         );
 
         // Every entry must carry its evidence. A bare name in this file would be an accepted
@@ -845,6 +864,19 @@ XML);
     {
         $manifest = json_decode((string) file_get_contents($this->realManifestPath()), true);
 
+        if ($retargeted === '') {
+            // The sentinel set -- see committedSkipIds(). There is no declared skip to retarget,
+            // so the premise is asserted directly instead of the case vanishing.
+            $this->assertSame(
+                [],
+                array_keys($manifest['expected_skips'] ?? []),
+                'The manifest declares a skip again, so the sentinel data set should not have '
+                . 'been produced. Re-read committedSkipIds().'
+            );
+
+            return;
+        }
+
         $cases   = [];
         $reasons = [];
 
@@ -868,6 +900,20 @@ XML);
         $this->assertStringContainsString($retargeted, $output);
     }
 
+    /**
+     * THE SAME SENTINEL AS committedFailureIds(), AND FOR THE SAME MEASURED REASON.
+     *
+     * `expected_skips` became EMPTY on 2026-12-06 when its last entry was deleted for passing,
+     * which this gate requires. PHPUnit treats a provider that returns no sets as an ERROR, so
+     * emptying the manifest ERRORED the very test that proves the manifest is right -- measured:
+     * *"The data provider specified for ...::test_the_real_manifest_rejects_a_retargeted_skip is
+     * invalid / Empty data set provided by data provider"*. A conditional skip is the worse
+     * alternative: this suite's declared outcome set is asserted in both directions, so a new
+     * skip would itself have to be declared, i.e. closing one accepted skip by opening another.
+     *
+     * The sentinel makes the empty case ASSERT its own premise. The moment a skip is declared
+     * again the real ids are yielded and the retargeting check resumes with no further edit.
+     */
     public static function committedSkipIds(): array
     {
         $manifest = json_decode(
@@ -879,6 +925,10 @@ XML);
 
         foreach (array_keys($manifest['expected_skips'] ?? []) as $id) {
             $sets[$id] = [$id];
+        }
+
+        if ($sets === []) {
+            $sets['(the manifest declares no skips)'] = [''];
         }
 
         return $sets;

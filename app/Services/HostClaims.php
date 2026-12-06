@@ -37,8 +37,11 @@ use Illuminate\Validation\ValidationException;
  * such character is ignorable, that two of them are equal only as a case pair and that no two equal one -- so those take the PHP path;
  * anything else is put to the engine. The name is judged as it will be STORED (cut to the column's 255 characters).
  *
- * Six host lookups in app/ go through row(); a seventh, in the vendored ThemeCustomizer module's view composer, cannot be edited
- * (P1-SEC-31).
+ * Six host lookups in app/ go through row(). THE SEVENTH -- in the vendored ThemeCustomizer module's view composer, which cannot be
+ * edited (P1-SEC-31) -- now applies the same predicate without being edited: `HostRowClaimScope` is a global scope on `App\Models\Setting`
+ * that recognises the host question (`name` = one of the two names AND a `value` predicate) and narrows the query through
+ * `enabledHolderExists()` below, so all seven are one rule. That class carries why the three other seams considered cannot close it.
+ * This class itself reads through `DB::table()`, so the definition of a claim is not constrained by its own rule.
  */
 final class HostClaims
 {
@@ -99,6 +102,55 @@ final class HostClaims
         return rtrim(str_replace('www.', '', $host), '.');
     }
 
+    /**
+     * The flag that switches `$name` on, or null when `$name` does not hold a host.
+     *
+     * THE SINGLE STATEMENT OF THE MAPPING, exposed because `HostRowClaimScope` needs it to decide
+     * whether a query is asking the host question. A second copy of this list in that class would
+     * be the duplicated-figure hazard in table form: a name added here and not there would be
+     * governed by `row()` and bypassed by the scope, which is the exact split `P1-SEC-31` is.
+     */
+    public static function flagFor(string $name): ?string
+    {
+        return self::FLAGS[$name] ?? null;
+    }
+
+    /**
+     * ONLY A ROW WHOSE OWN STORE HAS THE FLAG ON -- as a `whereExists` callback, for any builder.
+     *
+     * Factored out of `row()` so that the SEVENTH host lookup -- the vendored ThemeCustomizer
+     * composer's, intercepted by `HostRowClaimScope` on the `Setting` model -- applies the
+     * identical predicate rather than a second copy of it. `$table` is a parameter because the
+     * scope runs against the Eloquent model's own table name while `row()` names `settings`
+     * directly; everything else is the same statement.
+     *
+     * TWO THINGS ABOUT ITS SHAPE ARE LOAD-BEARING, AND BOTH WERE LEARNED BY REDDENING A CENSUS.
+     *
+     *   IT RETURNS A CALLBACK rather than taking the query. Written as
+     *   `constrainToEnabledHolder($query, ...)` it split `row()`'s single chained statement in two,
+     *   and `ServiceLayerRawQueryInventoryTest` -- which recognises a statement by its `DB::table(`
+     *   entry point and then asks whether that statement names `store_id` -- reported `row()` as a
+     *   raw statement with no tenant term at all.
+     *
+     *   AND THE CALLER NAMES THE COLUMN, which is why this takes `settings.store_id` and not
+     *   `settings`. With the table name alone, the `store_id` appeared only INSIDE this method and
+     *   `row()`'s statement still read as store-less to that census and to the per-table one. The
+     *   predicate was no weaker in either arrangement -- the CENSUS could no longer see it, which
+     *   is precisely the read-then-compare hazard those censuses record elsewhere, arriving in the
+     *   code that was trying to share a predicate. A figure that stops being visible is a figure
+     *   that stops being checked, so the join column is written where the statement is.
+     */
+    public static function enabledHolderExists(string $storeIdColumn, string $flag): \Closure
+    {
+        return function ($q) use ($storeIdColumn, $flag) {
+            $q->select(DB::raw(1))
+                ->from('settings as f')
+                ->whereColumn('f.store_id', $storeIdColumn)
+                ->where('f.name', $flag)
+                ->where('f.value', 'on');
+        };
+    }
+
     /** The row that makes `$host` this store's, when its store has the matching flag on; null otherwise. A stdClass (properties as the columns). */
     public static function row(string $name, string $host): ?object
     {
@@ -108,9 +160,7 @@ final class HostClaims
         return DB::table('settings')
             ->where('settings.name', $name)
             ->where('settings.value', $host)
-            ->whereExists(function ($q) use ($flag) {
-                $q->select(DB::raw(1))->from('settings as f')->whereColumn('f.store_id', 'settings.store_id')->where('f.name', $flag)->where('f.value', 'on');
-            })
+            ->whereExists(self::enabledHolderExists('settings.store_id', $flag))
             ->orderBy('settings.id')
             ->first();
     }
@@ -278,7 +328,89 @@ final class HostClaims
             if (self::heldByAnotherStore((string) $host, $storeId)) {
                 throw ValidationException::withMessages([$name => [__('This domain is already used by another store.')]]);
             }
+
+            /*
+             * P1-SEC-32 (c), D-07: PROOF OF CONTROL. {@see HostControlProof} has the full
+             * reasoning; three things about this call site in particular.
+             *
+             * IT IS LAST, after the reservation and the held-by-another-store refusals, because
+             * those two are about the host and this one is about this store: telling a merchant to
+             * publish a TXT record for a name the platform reserves, or that somebody else holds,
+             * would send them to do work that cannot succeed.
+             *
+             * IT READS A STORED FACT AND MAKES NO DNS QUERY. A settings save that waited on a
+             * resolver would hang the merchant's screen for its timeout, and a slow or unreachable
+             * resolver would read as "not proven" against a claim that IS proven -- i.e. somebody
+             * else's nameserver taking a merchant's storefront down. The lookup happens only when
+             * the merchant presses Verify.
+             *
+             * BOTH WRITES THAT MAKE A CLAIM EFFECTIVE ARRIVE HERE, which is the half a check on
+             * the flag alone would miss: `$hosts` above is the posted value for a `domains` write
+             * and EVERY saved host for a flag write, and {@see claimWouldBeLive()} is what decides
+             * that a `domains` write by a store whose flag is already on is itself a live claim. A
+             * store that only saves the host with the flag off is not claiming anything and is not
+             * challenged -- that is what lets it obtain the challenge at all.
+             */
+            if (self::isCustomDomainName($name)
+                && self::claimWouldBeLive($name, $storeId)
+                && HostControlProof::required((string) $host)
+                && ! HostControlProof::proven((int) $storeId, (string) $host)) {
+                throw ValidationException::withMessages([$name => [__('Add the DNS verification record for this domain and verify it before switching it on.')]]);
+            }
         }
+    }
+
+    /**
+     * Is this write about a CUSTOM DOMAIN rather than a platform subdomain?
+     *
+     * ONLY THE CUSTOM-DOMAIN PAIR IS CHALLENGED, and it is decided here rather than left to
+     * `HostControlProof::required()`'s zone test, which would reach the right answer for the wrong
+     * reason and fail in the one configuration that matters. A `subdomain` value is a name this
+     * platform publishes -- there is nothing for a merchant to prove and no zone they could
+     * publish a record in -- so it is out of scope by the feature's own definition. The zone test
+     * ALONE would agree only while `APP_URL` names a host: with none configured it answers "not
+     * inside the zone" for everything, which is the safe direction for a custom domain and a
+     * DEADLOCK for a subdomain, because no TXT record under a platform host that does not exist
+     * can ever be published. One screen's misconfiguration would then lock every store out of its
+     * own subdomain.
+     */
+    private static function isCustomDomainName(string $name): bool
+    {
+        return $name === 'domains' || $name === self::FLAGS['domains'];
+    }
+
+    /**
+     * Would this write leave the store HOLDING the host -- row AND flag -- rather than merely
+     * having saved it?
+     *
+     * `row()` and `heldByAnotherStore()` both require the store's own flag to be `on`, so a saved
+     * host with the flag off is served nowhere and excludes nobody. Two shapes make a claim live:
+     *
+     *   * the FLAG being switched on (`assertFree()` has already returned for a flag written
+     *     `off`), which makes every host the store has saved under the matching name live; and
+     *   * the HOST being written while that flag is ALREADY on, which is the shape a check on the
+     *     flag alone would miss entirely -- a store with a proven `acme.com` could then retype the
+     *     value as `victim.com` and hold it unproven, because the flag row never moved.
+     */
+    private static function claimWouldBeLive(string $name, $storeId): bool
+    {
+        if (in_array($name, self::FLAGS, true)) {
+            return true;
+        }
+
+        $flag = self::FLAGS[$name] ?? null;
+
+        if ($flag === null) {
+            return false;
+        }
+
+        $current = DB::table('settings')
+            ->where('store_id', $storeId)
+            ->whereRaw('LOWER(TRIM(name)) = ?', [$flag])
+            ->orderBy('id')
+            ->value('value');
+
+        return is_string($current) && self::isOn($current);
     }
 
     /**

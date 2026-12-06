@@ -1825,6 +1825,52 @@ run_one verify-chan004-import-idempotence-on-mysql \
 run_one verify-coupon-redemption-cap-on-mysql \
   "COUPONCAP_MYSQL_SOCKET=${SOCK}" "COUPONCAP_MYSQL_HOST=${HOST}" "COUPONCAP_MYSQL_PORT=${PORT}" \
   "COUPONCAP_MYSQL_USERNAME=${USER_NAME}" "COUPONCAP_MYSQL_PASSWORD=${PASS}"
+# -------------------------------------------------------------------------------------------
+# verify-web-otp-credential-on-mysql
+#
+# `P1-MIG-02` / `P01-SEC-13`. The storefront password reset used to write a 60-character bcrypt
+# hash into `customers.password_otp`, which is `int(11)` and which no migration alters -- so on
+# MySQL the write RAISED under STRICT_TRANS_TABLES and was silently coerced to `0` without it, and
+# the secure web reset was broken for every customer, 100% of the time. SQLite's type affinity
+# stores the string as text, which is the only reason nine thousand tests never said so.
+#
+# IT SETS BOTH sql_modes ITSELF ON TWO SEPARATE CONNECTIONS rather than inheriting the server's,
+# because a harness that merely connects measures whichever mode the build happened to default to
+# -- the decay this directory has already seen. It prints both modes, so the report says which
+# mode each half was measured under, and it checks the strict/loose premises before using them.
+#
+# It also measures something the finding UNDERSTATED: `Hash::check('123456', '0')` does not return
+# false, it THROWS (`BcryptHasher::check()` with `verifyAlgorithm` on), so the old verify step
+# answered an unhandled 500 rather than "incorrect code". Still a refusal, so the defect was
+# availability and never a bypass -- but not the clean failure the record implied.
+run_one verify-web-otp-credential-on-mysql \
+  "MIG02_MYSQL_SOCKET=${SOCK}" "MIG02_MYSQL_HOST=${HOST}" "MIG02_MYSQL_PORT=${PORT}" \
+  "MIG02_MYSQL_DATABASE=mig02_verify" "MIG02_MYSQL_USERNAME=${USER_NAME}" \
+  "MIG02_MYSQL_PASSWORD=${PASS}"
+
+# -------------------------------------------------------------------------------------------
+# verify-null-store-order-report-on-mysql
+#
+# `P1-PLT-02`. The row's outstanding criterion is "Existing NULL-store rows are COUNTED and
+# reported (not modified)", and the run that satisfies it is an OPERATOR'S, against production,
+# which is MySQL. `NullStoreOrderReportScriptTest` proves the counting logic and the read-only
+# behaviour on SQLite; this proves the SQL is accepted by a real engine -- the script issues a
+# GROUP BY with a count(*) projection and two aggregates over a nullable column, and `P05-GATE-01`
+# in this same phase is a measured case of exactly that shape dying on MariaDB (SQLSTATE 1463)
+# while passing on SQLite every time.
+#
+# It builds the table from the product's own create_orders_table migration, runs the report twice
+# -- once under a sql_mode containing ONLY_FULL_GROUP_BY and once under a deliberately empty one --
+# and hashes every row and the DDL before and after, so a repair shows up as loudly as a deletion.
+#
+# It also keeps one finding visible: this application's `mysql` connection ships 'strict' => false,
+# which Laravel implements as `set session sql_mode='NO_ENGINE_SUBSTITUTION'` -- it REMOVES whatever
+# the server had. So an operator running the report through DB_CONNECTION=mysql measures under a
+# weakened mode however the server is configured; DB_CONNECTION=mariadb ships 'strict' => true.
+run_one verify-null-store-order-report-on-mysql \
+  "PLT02_MYSQL_SOCKET=${SOCK}" "PLT02_MYSQL_HOST=${HOST}" "PLT02_MYSQL_PORT=${PORT}" \
+  "PLT02_MYSQL_DATABASE=plt02_verify" "PLT02_MYSQL_USERNAME=${USER_NAME}" \
+  "PLT02_MYSQL_PASSWORD=${PASS}"
 
 
 echo "==========================================================================="

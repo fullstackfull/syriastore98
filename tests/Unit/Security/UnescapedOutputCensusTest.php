@@ -40,10 +40,10 @@ use Tests\TestCase;
  * a raw print at all."* Three of its five figures moved on 2026-12-06; `377` did not, and neither
  * did the `Form::`/`Html::` figure below.
  *
- * **2,005 of the 2,382 raw-print sites are safe by shape. 377 are named here**, out of 1,426 Blade
- * files of which 505 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426 during the
- * 2026-12-06 integration, which took FIVE merges to settle -- and the other four figures did not
- * move for any of the last three, measured each time rather than inferred. The integrator notes
+ * **2,005 of the 2,382 raw-print sites are safe by shape. 377 are named here**, out of 1,429 Blade
+ * files of which 505 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
+ * 1,429 during the 2026-12-06 integration, which took SIX merges to settle -- and the other four
+ * figures did not move for any of the last four, measured each time rather than inferred. The integrator notes
  * beside the `bladeFiles` assertion record why a branch's own total is not the merged one, and the
  * one beside the marketing lane's eight views records the day those eight went uncounted because
  * this census was in no per-merge set.) That is the same order as the two earlier partial
@@ -1317,7 +1317,33 @@ final class UnescapedOutputCensusTest extends TestCase
            re-derived by RUNNING the census rather than by trusting either the branch's note or mine.
            The branch's own prose says 1,411 -> 1,419 against its base; that is honest for its tree and
            is kept above whole. */
-        $this->assertSame(1426, count(Census::bladeFiles($this->root())),
+        /* 1,411 -> 1,414 ON 2026-12-06 [`P01-LEDGER-SEC-32` and `P01-F7`]: THREE new views, and
+           ALL THREE WERE THE SAME LANE'S -- `resources/views/domain_verification/index.blade.php`
+           and `resources/views/superadmin/host_claims.blade.php` arrived with the host-claim slice
+           and LEFT THIS CENSUS RED, found two commits later by the lane that had broken it while
+           checking its NEXT change. That is the census-breaks-in-somebody-else's-file shape
+           `CLAUDE.md` records, caught here only because the third view
+           (`resources/views/superadmin/security_log.blade.php`, the operator's security log) was
+           checked against this file before being committed. The lesson is the one the Blade total
+           exists to teach: a view is not a self-contained addition.
+           ALL THREE HOLD ZERO RAW PRINTS -- checked rather than assumed, and `scannableFiles`
+           standing still at 503 is this census's own confirmation of it, so `sites`, `unsafe`,
+           `safe by shape` and the `Form::`/`Html::` figure did NOT move and the inventory below
+           needs no entry. All three print through `{{ }}` only; the security log prints log
+           messages and JSON context, which is the content most tempting to render raw and is
+           deliberately escaped. */
+        /* 1,426 -> 1,429 AT LANE M's MERGE [2026-12-06]: THREE new views, and this is the SIXTH
+           time this row moved in one day. `resources/views/domain_verification/index.blade.php`,
+           `resources/views/superadmin/host_claims.blade.php` and
+           `resources/views/superadmin/security_log.blade.php`. The arriving branch declared
+           1,411 -> 1,414 against ITS base: its +3 and the +3 measured here AGREE, which BRACKETS
+           the reading rather than summing it -- 1,426 + 3 would have been right by luck and wrong
+           as method. Lane M's own note records that two of the three LEFT THIS CENSUS RED on its
+           branch and were found two commits later by the lane that had broken it, while checking
+           its NEXT change; that note is kept below whole. All three hold ZERO raw prints, which is
+           why the four figures under this one did not move -- measured in the same pass, not
+           inferred from this row standing still. */
+        $this->assertSame(1429, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         /* 503 -> 505 ON 2026-12-06 AT INTEGRATION, AND THIS ONE IS NOT ARITHMETIC. Two of the eight
            new views DO hold a raw print, which is the question this census exists for, so both were

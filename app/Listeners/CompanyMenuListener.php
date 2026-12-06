@@ -88,6 +88,37 @@ class CompanyMenuListener
             'permission' => 'Manage Store Setting'
         ]);
 
+        /*
+         * `P01-LEDGER-SEC-32` (c) — DOMAIN VERIFICATION, owner decision `D-07`.
+         *
+         * DIRECTLY AFTER `Store Setting` AND ON THE SAME PERMISSION, because the two are one task
+         * in the merchant's head: the Domain tab (in the vendored `Marketing` module, which must
+         * not be edited) is where the host is saved, and this is where the DNS record to publish
+         * is shown. A merchant refused the switch-on with a message about a TXT record has to be
+         * able to FIND the record, and `CLAUDE.md`'s rule that a built screen nobody can reach is
+         * not delivered applies to the merchant side exactly as it does to the operator's.
+         *
+         * `certificate` IS THE SUBJECT — proving a claim — and deliberately NOT a padlock or a
+         * tick: the screen's commonest state is "not verified yet", and a glyph asserting
+         * verification beside that row would say the opposite of the row. It resolves in the
+         * pinned `tabler-icons.min.css`.
+         *
+         * `order 50` sits between `Store Setting` (40) and `Mobile App Settings` (60), both of
+         * which are left alone, so nothing renumbers and no other entry moves.
+         */
+        $menu->add([
+            'title' => __('Domain verification'),
+            'icon' => 'certificate',
+            'name' => 'domainverification',
+            'parent' => null,
+            'order' => 50,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'domain.verification.index',
+            'module' => $module,
+            'permission' => 'Manage Store Setting'
+        ]);
+
         $menu->add([
             'title' => __('Mobile App Settings'),
             'icon' => 'settings-automation',

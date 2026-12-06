@@ -1,6 +1,38 @@
-# P01-SEC-13 — PREPARED, NOT APPLIED
+# P01-SEC-13 — PREPARED, NOT APPLIED, AND AS OF 2026-12-06 NO LONGER NEEDED BY THE PRODUCT
 
 One migration: widen `customers.password_otp` from `INTEGER` to a nullable `VARCHAR(255)`.
+
+## READ THIS FIRST (2026-12-06): NOTHING IN THE APPLICATION DEPENDS ON THIS DRAFT ANY MORE
+
+**The defect this draft was prepared to repair has been repaired a different way: the web password
+reset stopped using the column.** `CustomerLoginController::sendPasswordOtp()` now issues the code
+through `CustomerPasswordResetService::issueOtp()` — the cache-backed store the API flow already
+used, locked, attempt-counted, expiring and single-use — and writes `password_otp = NULL`.
+`verifyPasswordOtp()` checks the presented code with `CustomerPasswordResetService::verifyOtp()`.
+So no bcrypt hash is written into an `int(11)` column on any engine, and the mismatch is gone
+without a schema change. Measured on 10.11.14-MariaDB by
+`tests/Support/Security/bin/verify-web-otp-credential-on-mysql.php` — **19 checks, 0 failures** —
+which sets its own `sql_mode` on two separate connections rather than inheriting the server's,
+because a harness that merely connects measures whichever default the build happened to have.
+
+**Three consequences, stated so nobody acts on the old plan by mistake:**
+
+1. **DO NOT APPLY THIS DRAFT BECAUSE `P01-LEDGER-MIG-02` ASKED FOR IT.** That row is
+   `VERIFIED COMPLETE` as of 2026-12-06 and its `D-15` apply is **unnecessary, not outstanding**.
+   Applying this file would now be optional schema tidying on a production column, which is a
+   GATE F decision on its own merits and not a repair of anything.
+2. **The sequencing hazard the row recorded is gone with it.** The previous entry warned that
+   applying SEC-13 without the session rotation would arm a takeover. There is nothing to apply.
+3. **The containment is unchanged and stays.** The draft keeps its `.php.draft` name, its
+   `CustomerPasswordOtpSchema::assertAlterIsSafe()` precondition check and its documented no-op
+   `down()`, and all three containment cases in
+   `tests/Feature/Security/CustomerPasswordOtpColumnMigrationTest` stay green. The file is kept as
+   the measured record of what the column change would be, should the owner ever decide to make
+   `customers.password_otp` honest, or to drop it — it is now written by nothing and read by
+   nothing.
+
+Everything below this section is the 2026-12-05 record and is left verbatim. Read it as the history
+of the route that was **not** taken.
 
 ## Why it is here and not in `database/migrations/`
 

@@ -646,7 +646,21 @@ class OwnedPathRawQueryInventoryTest extends TestCase
            `MarketingConsentLogOwnershipTest`. The count is raised because the sites are real and accounted for, not
            to make this pass. The COLUMN half -- `stores.slug` has no character rule anywhere in the application --
            is `P1-SEC-99` and is NOT closed by these two reads. */
-        $this->assertCount(49, $sites, "The owned-path raw query inventory changed:\n  "
+        /* 49 -> 51 on 2026-12-06, `P01-B1`/`P01-B2`: `ModuleStorefrontInputGuard::orderReview()` adds
+           two reads -- the slug's `stores` row and the `orders` row's `store_id` -- for the
+           `orderreview.store` rule. The file is already classified 'comparison' above and both
+           statements earn that category rather than taking an exemption: the first resolves the
+           tenant FROM the slug (a `store_id` predicate on a `stores` row would compare the column
+           with itself, the reason the two reads at 47 -> 49 took no exemption either), and the
+           second reads the order's own `store_id` in order to compare it with that store -- the
+           comparison IS the control, so a store predicate in the statement would presuppose the
+           answer. Raw rather than Eloquent for the reason this file's other reads are: `Store` and
+           `Order` are both absent from `config/tenancy.php` `scoped_models`, so a model read adds
+           no predicate, and `Order` is `Cachable`. Driven by
+           `ReviewReminderOrderReviewTenantBindingTest`, five cases, all five red with the route
+           removed from `ROUTE_NAMES`. The count is raised because the sites are real and accounted
+           for, not to make this pass. */
+        $this->assertCount(51, $sites, "The owned-path raw query inventory changed:\n  "
             . implode("\n  ", array_keys($sites)));
 
         // Why `$relatedColumn` counts as a tenant predicate: every DERIVED_OWNERSHIP entry

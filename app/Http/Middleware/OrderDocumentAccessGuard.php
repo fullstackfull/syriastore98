@@ -228,6 +228,31 @@ class OrderDocumentAccessGuard
         '{storeSlug?}/order/{id}' => ['table' => 'orders', 'param' => 'id'],
         '{storeSlug?}/customerpayment/{id}' => ['table' => 'orders', 'param' => 'id'],
 
+        /*
+         * `P01-LEDGER-ORD-09`, 2026-12-06. ONE OF THE TWO CONSUMER ROUTES THAT ROW NAMES AS STILL
+         * OUTSIDE THIS GUARD.
+         *
+         * `AuctionProduct`'s `{storeSlug}/auction-order/{id}` is the shopper's auction order detail
+         * page, declared in a `['web']`-only group. `AuctionOrdersController::orderdetails()`
+         * `Crypt::decrypt`s the parameter and then narrows by `where('store_id', $store->id)` --
+         * where `$store` comes from the SLUG, i.e. from the caller. So an anonymous caller mints
+         * the ciphertext (APP_KEY is in git history) and names the matching slug, and the page
+         * renders the order's customer name, street, city, country, postcode, line items and
+         * totals. A caller-supplied slug is not a tenant check, which `CLAUDE.md` records as having
+         * produced four separate defects.
+         *
+         * THE SISTER ROUTES WERE ALREADY HERE -- `auction-order-view/{id}` and
+         * `auction-order-receipt/{id}` -- so this is the merchant's own screens guarded and the
+         * SHOPPER's left open, which is the wrong way round.
+         *
+         * NO LEGITIMATE CALLER LOSES ANYTHING, and that was checked rather than assumed:
+         * `AuctionBidIdentityGuard` refuses a bid unless `auth('customers')->user()` is present, so
+         * an auction order always names a real customer, and `shopperOwns()` admits them.
+         * `auction_product_orders` has `customer_id` and `store_id` and no guest concept at all.
+         * An emailed link for a caller with no session is served by the per-order credential above.
+         */
+        '{storeSlug}/auction-order/{id}' => ['table' => 'auction_product_orders', 'param' => 'id'],
+
         // ---------------------------------------------------------------------------------
         // AUTHENTICATED BUT NOT TENANT-SCOPED -- live with no module enabled at all, and
         // therefore the half of this defect that is reachable on the server as it stands.
@@ -364,7 +389,30 @@ class OrderDocumentAccessGuard
         $user = auth('web')->user();
         $customer = auth('customers')->user();
 
-        if ($user === null && $customer === null) {
+        /*
+         * `P01-LEDGER-ORD-09`, 2026-12-06. THE EMAILED-LINK CREDENTIAL, AND WHY THE ANONYMOUS
+         * REFUSAL ABOVE IS NO LONGER UNCONDITIONAL.
+         *
+         * Closing `P01-SEC-11` had a disclosed cost, recorded in that ledger row: *"a GUEST's
+         * emailed link stops working, because orders.customer_id is 0 on a guest order"*. It has
+         * been live ever since, on every guest order. `App\Services\Orders\OrderDocumentToken`
+         * is the per-order expiring credential the row asks for, and this is where it is spent.
+         *
+         * READ HERE, SPENT BELOW, AND THE ORDER MATTERS. The token is read before the anonymous
+         * refusal so an anonymous holder is not turned away before the guard has resolved WHICH
+         * order they are asking for -- a token is only ever checked against that resolved order.
+         * It does NOT short-circuit anything: the uri must still be in TARGETS, the method must
+         * still be GET, the order id must still resolve and the row must still exist, and the
+         * token is compared against the table and id the guard itself derived, never against
+         * anything the caller named.
+         *
+         * NOT ON THE invoice_preview BRANCH, deliberately: that target carries no order, so there
+         * is nothing for a per-order credential to be bound to, and it stays a `web`-user surface.
+         */
+        $presentedToken = $request->query(\App\Services\Orders\OrderDocumentToken::PARAMETER);
+        $presentedToken = is_string($presentedToken) && $presentedToken !== '' ? $presentedToken : null;
+
+        if ($user === null && $customer === null && $presentedToken === null) {
             return $this->deny($request);
         }
 
@@ -428,6 +476,27 @@ class OrderDocumentAccessGuard
         }
 
         if ($row === null) {
+            return $this->deny($request);
+        }
+
+        /*
+         * THE CREDENTIAL IS SPENT AGAINST THE ROW THIS GUARD RESOLVED, not against a route
+         * parameter. `$orderId` is `resolveOrderId()`'s answer and `$target['table']` is this
+         * uri's own table, so a token minted for one order cannot open another, cannot cross from
+         * `orders` to `auction_product_orders`, and cannot be replayed past its expiry.
+         *
+         * A VALID TOKEN ADMITS AN IDENTIFIED PRINCIPAL TOO, and that is not a widening. A guest
+         * who later registers, or a shopper whose own session belongs to a different store, holds
+         * a link that is legitimately theirs; refusing it because they happen to be signed in as
+         * somebody the order does not name would reproduce the false denial this guard's
+         * `authorises()` docblock already records having had to repair once.
+         */
+        if ($presentedToken !== null
+            && \App\Services\Orders\OrderDocumentToken::admits((string) $target['table'], $orderId, $presentedToken)) {
+            return $next($request);
+        }
+
+        if ($user === null && $customer === null) {
             return $this->deny($request);
         }
 

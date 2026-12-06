@@ -595,31 +595,53 @@ class SessionHygieneTest extends SecurityTestCase
     }
 
     /**
+     * ISSUE A LIVE OTP THE WAY THE SEND HANDLER NOW DOES. `P1-MIG-02`, 2026-12-06.
+     *
+     * The two tests below used to plant `$customer->password_otp = Hash::make('123456')` and
+     * assert that the hash round-tripped, with a docblock saying the success path was reachable
+     * HERE ONLY BECAUSE OF SQLITE -- on MySQL a 60-character bcrypt string cannot round-trip
+     * through an INTEGER column, which is `P01-SEC-13` and is why the whole flow was inert in
+     * production.
+     *
+     * IT IS NO LONGER INERT, AND THAT IS WHY THIS HELPER EXISTS. The web flow now keeps its
+     * credential in `CustomerPasswordResetService`'s cache record instead of the broken column,
+     * so the fixture issues the code through the same service the handler reads -- which is
+     * strictly BETTER than what it replaced: the path these tests drive is now the path a real
+     * customer takes on the production engine, rather than one SQLite's type affinity was
+     * propping up. Every assertion in both tests is unchanged.
+     */
+    private function issueOtpFor($customer, $store, string $otp = '123456'): void
+    {
+        $this->assertTrue(
+            app(\App\Services\CustomerPasswordResetService::class)
+                ->issueOtp($customer, (int) $store->id, $otp),
+            'PREMISE: the OTP could not be issued, so the verify path below is unreachable and '
+            . 'these tests would prove nothing.'
+        );
+
+        // Stamped by the send handler, and what the verify handler reads for its own five-minute
+        // window and its "no active verification code" branch.
+        $customer->password_otp = null;
+        $customer->password_otp_datetime = now();
+        $customer->save();
+    }
+
+    /**
      * ITEM B, EXECUTED, down the REAL SUCCESS PATH of `verifyPasswordOtp()`.
      *
-     * THIS PATH IS REACHABLE IN THIS SUITE ONLY BECAUSE OF SQLITE, AND THAT HAS TO BE SAID OUT
-     * LOUD. `customers.password_otp` is an INTEGER column; on MySQL a 60-char bcrypt hash cannot
-     * round-trip through it, which is P01-SEC-13 and is why this whole flow is inert in
-     * production. SQLite's type affinity stores the unconvertible string AS TEXT, so `Hash::check`
-     * succeeds here and the handler runs to completion. That is engine-hiding in the direction
-     * that HELPS the test: it lets the rotation be driven today, before SEC-13 is applied. The
-     * dependency runs the other way -- applying SEC-13 without this rotation arms the takeover --
-     * and `test_the_sec13_migration_is_still_unapplied_and_records_the_dependency` pins it.
+     * THE PATH IS NOW REACHABLE ON BOTH ENGINES, which it was not when this test was written: it
+     * used to depend on SQLite's type affinity storing a bcrypt hash in an INTEGER column, so the
+     * flow it drove was inert in production (`P01-SEC-13`). `P1-MIG-02` moved the credential out
+     * of that column, so {@see issueOtpFor()} issues it the way the send handler does and this
+     * test drives what a real customer reaches. The dependency it was written to record still
+     * holds in the same direction -- the session rotation must be in place before any change that
+     * makes the flow live -- and it IS in place, which is what this asserts.
      */
     public function test_invoking_the_otp_verify_rotates_the_session_before_writing_the_flags(): void
     {
         [$store, $customer] = $this->shopper();
 
-        $customer->password_otp = Hash::make('123456');
-        $customer->password_otp_datetime = now();
-        $customer->save();
-
-        $this->assertTrue(
-            Hash::check('123456', $customer->fresh()->password_otp),
-            'The OTP hash did not round-trip through customers.password_otp, so the success path '
-            . 'below is unreachable and this test would prove nothing. On MySQL this is expected '
-            . '(P01-SEC-13); under SQLite it means the column changed.'
-        );
+        $this->issueOtpFor($customer, $store);
 
         $session = $this->bindRequest(
             '/' . $store->slug . '/forgot-password/otp/verify',
@@ -966,14 +988,7 @@ class SessionHygieneTest extends SecurityTestCase
     {
         [$store, $customer] = $this->shopper();
 
-        $customer->password_otp = Hash::make('123456');
-        $customer->password_otp_datetime = now();
-        $customer->save();
-
-        $this->assertTrue(Hash::check('123456', $customer->fresh()->password_otp),
-            'PREMISE: the OTP hash did not round-trip, so the verify path is unreachable and this '
-            . 'oracle proves nothing. Expected on MySQL (P01-SEC-13); under SQLite it means the '
-            . 'column changed.');
+        $this->issueOtpFor($customer, $store);
 
         $hashBefore = Customer::withoutGlobalScopes()->find($customer->id)->password;
 

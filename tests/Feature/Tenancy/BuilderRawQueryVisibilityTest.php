@@ -544,7 +544,6 @@ class BuilderRawQueryVisibilityTest extends TestCase
                none of the four is builder-raw -- they are plain `where(...)->value()`/`->exists()` calls
                -- so no blind-spot or bucket figure below moves, and the removed statement was not
                builder-raw either. */
-            ['app' => 462, 'packages' => 45],
             /* 412 -> 413 in app/ on 2026-12-06 [`INV-002`, the BINDING ruling, same lane same
                day]: ONE new `DB::table()` statement, `StockHolds::storeForProduct()`'s read of the
                parent product's `store_id`. The live census moved with it and the reason is recorded
@@ -556,6 +555,14 @@ class BuilderRawQueryVisibilityTest extends TestCase
                `where(...)->value(...)` -- so it moves no blind-spot figure below. The two figures
                that DO move below belong to the binding predicate and to the policy-aware aggregate,
                and each says so at its own line. */
+            /* 408 -> 424 on 2026-12-06 [`P01-LEDGER-SEC-32` (c)/(d), lane M] -- the sixteen
+               `settings` statements of the DNS-control challenge and the operator release path.
+               The per-table row in `RawQueryTenancyInventoryTest` carries the full reasoning. */
+            /* 424 -> 426 on 2026-12-06 [`P01-LEDGER-ORD-09` residual, lane M] -- the two
+               ownership-proof statements in `StampOrderDocumentCredentialOnMail::storeOwnsOrder()`,
+               which the host-side rewrite of the vendored modules' emailed order links must pass
+               before it mints a credential. The live census's own note carries the reasoning. */
+            ['app' => 484, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
@@ -750,7 +757,6 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    `whereRaw()`. The branch's own note is the reason it adds no store-less statement
                    to the service-layer census: the predicate goes on a query the CALLER already
                    owns rather than on a new `DB::table()` of its own. */
-                'app builder-raw' => 94,
                 /* 87 -> 88 [2026-12-06, `INV-002`, the binding ruling]: ONE new builder-raw
                    site, `StockHolds::applyBindingTo()`'s `whereRaw(self::BINDING_SQL[$column], ...)`
                    -- the correlated subquery that makes a reservation refuse a sale, placed INSIDE
@@ -778,7 +784,6 @@ class BuilderRawQueryVisibilityTest extends TestCase
                 /* 28 -> 29 [2026-12-06, `INV-002`'s binding ruling]: one `DB::raw()` aggregate.
                    Counted here and not in `app builder-raw` for the standing reason -- `DB::raw()`
                    inside a select list is not one of the builder's own raw methods. */
-                'app DB::raw' => 29,
                 /* 24 -> 25 [2026-12-06, `INV-002`, the binding ruling]: a SECOND
                    `DB::raw('SUM(quantity) as units')`, in `bindingHeldAcross()`. It is deliberately
                    a second copy of `heldAcross()`'s aggregate and not a shared one, because the two
@@ -789,6 +794,16 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    refuse everything. Same properties: constant string, nothing interpolated, and
                    the `store_id` predicate is a bound `where` on `activeFor($store)`. A PROJECTION,
                    so it cannot add a row. */
+                /* 87 -> 89 on 2026-12-06 [`P01-LEDGER-SEC-32` (c)/(d)]: TWO of the sixteen new
+                   `settings` statements use a raw fragment -- `HostClaimRelease::release()`'s
+                   `whereRaw("REPLACE(LOWER(TRIM(value)), 'www.', '') = ?")` host lookup, which
+                   is `HostClaims::heldByAnotherStore()`'s own comparison copied so the release
+                   path and the claim rule agree on every spelling of a host, and
+                   `HostClaims::claimWouldBeLive()`'s `whereRaw('LOWER(TRIM(name)) = ?')`, which
+                   is the same file's existing name comparison. BOTH are parameter-bound, with
+                   the only interpolation-free constants in the SQL; neither concatenates. */
+                'app builder-raw' => 96,
+                'app DB::raw' => 29,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
             ],
@@ -845,16 +860,19 @@ class BuilderRawQueryVisibilityTest extends TestCase
         /* 132 -> 142 [2026-12-06, `P04-P2-02`]: the six builder-raw sites and the four `DB::raw()`
            aggregates attributed in the map above. DERIVED from that map, so it is its sum and must
            never be reconciled on its own. */
-        $this->assertSame(
             /* 142 -> 144 [2026-12-06, lane B's second merge]: the one builder-raw site and the one
                `DB::raw()` aggregate above. DERIVED from the map, so it is its sum and must never be
                reconciled on its own. */
-            144,
         /* 132 -> 134 [2026-12-06, `INV-002`, the binding ruling]: TWO more -- the binding
            predicate and the policy-aware aggregate, each itemised on its own figure above. DERIVED
            from the map, so it is its sum and must never be reconciled on its own; it surfaced only
            on the RE-RUN after the two bucket figures were moved, which is this total's own stated
            hazard arriving once more. */
+        /* 131 -> 133 [2026-12-06, `P01-LEDGER-SEC-32` (c)/(d), lane M]: the two bound raw
+           fragments named beside the `app builder-raw` figure. DERIVED from the map, so it is its
+           sum and must never be reconciled on its own. */
+        $this->assertSame(
+            146,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -1499,7 +1517,6 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    movement would be a finding rather than bookkeeping. */
                 /* 89 -> 90 [2026-12-06]: the binding gate's `whereRaw()`, which NARROWS. `can
                    widen` stayed at 2, which is the key whose movement would be a finding. */
-                'conjunctive filter' => 90,
                 /* 85 -> 86 [2026-12-06, `INV-002`, the binding ruling]: the binding predicate,
                    classified. IT IS IN THIS BUCKET AND NOT IN `can widen`, and that is the claim
                    worth checking rather than the count: the fragment's own text is
@@ -1509,6 +1526,10 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    names `product_stock_holds` only, carries that table's own `store_id` as a bound
                    parameter, and appears in a SELECT position where it can contribute a NUMBER and
                    not a row. `can widen` is UNCHANGED at 2. */
+                /* 85 -> 87 on 2026-12-06: the two raw fragments named beside the
+                   `app builder-raw` figure above. Both are conjunctive filters -- a bound
+                   comparison ANDed into a builder query, never a projection and never dynamic. */
+                'conjunctive filter' => 92,
                 'can widen' => 2,
             ],
             $counts,

@@ -291,6 +291,45 @@ if (!class_exists('App\Support\MerchantDashboardAbilities')) {
     require_once $__ssAbilities;
 }
 
+/* AND THE THIRD INSTANCE OF EXACTLY THE SAME DEFECT, WHICH HAD THE HARNESS DEAD. 2026-12-06.
+ *
+ * `App\Support\DesignSystemAssets::version()` derives the design-system asset cache key from the
+ * file's own bytes, and `layouts/includes/store-syria-ds.blade.php` -- which every Phase 02 screen
+ * and the pilot both include -- calls it in a `<link>` and a `<script>` tag. This harness has no
+ * Composer autoloader, so that move killed EVERY fixture outright: `render-preview.php` exited 255
+ * with *"Class \"App\Support\DesignSystemAssets\" not found"*, which means `browser-checks.cjs`
+ * and `browser-checks-p02.cjs` could not run at all. Measured 2026-12-06 while wiring them into
+ * CI; the two notes above record the same thing happening to `OrderStatusTone` and
+ * `MerchantDashboardAbilities`, so this is the third time a class extracted out of a view has
+ * silently taken the browser suites down. THE DANGEROUS PART IS NOT THE BREAKAGE: it is that the
+ * previous occurrence then reported **159/159 against the previous run's HTML**, a false green, and
+ * `render-all-fixtures.sh` deletes its output directory first for that reason.
+ *
+ * THE REAL FILE IS LOADED, not shimmed, for the reason the `OrderStatusTone` note gives: the class
+ * exists specifically so that two call sites cannot carry different version keys, and a preview
+ * holding a second copy would be that defect wearing a harness. Its only host dependency is
+ * `public_path()`, stubbed below if the harness has not defined it -- the real one would resolve to
+ * the same directory this harness already serves its stylesheets from.
+ *
+ * If this require is ever removed, every fixture dies with "class not found" rather than rendering
+ * something plausible -- which is how all three of these were found. */
+if (!function_exists('public_path')) {
+    function public_path($p = '')
+    {
+        return dirname(__DIR__, 3) . '/public' . ($p === '' ? '' : '/' . ltrim($p, '/'));
+    }
+}
+
+if (!class_exists('App\Support\DesignSystemAssets')) {
+    $__ssDsAssets = dirname(__DIR__, 3) . '/app/Support/DesignSystemAssets.php';
+    if (!is_file($__ssDsAssets)) {
+        fwrite(STDERR, "HARNESS: app/Support/DesignSystemAssets.php is missing -- no preview can "
+            . "resolve the design-system asset cache key, so no fixture can render.\n");
+        exit(3);
+    }
+    require_once $__ssDsAssets;
+}
+
 if (!function_exists('getStoreById')) {
     function getStoreById($id)
     {
