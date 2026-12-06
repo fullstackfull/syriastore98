@@ -47,6 +47,7 @@ use App\Http\Controllers\ShippingZoneController;
 use App\Http\Controllers\ShippingMethodController;
 use App\Http\Controllers\CountryController;
 use App\Http\Controllers\StateController;
+use App\Http\Controllers\SubscriptionController;
 use App\Http\Controllers\CityController;
 use Illuminate\Support\Facades\Artisan;
 use App\Http\Controllers\PixelFieldsController;
@@ -579,6 +580,28 @@ Route::middleware(['web'])->group(function () {
     Route::get('/get-all-city', [StateController::class, 'getAllState'])->name('get.all.state');
 
     Route::resource('plan', PlanController::class);
+
+    /*
+     * SAAS-001 / SAAS-002 — THE MERCHANT'S OWN SUBSCRIPTION AND BILLING SCREEN.
+     *
+     * `plan.index` above is the plan CATALOGUE. These four are the merchant's own account: what
+     * they are on, until when, what they are using of it, what they have paid, and the
+     * end-of-term cancellation. Operator-first authorization on the EXISTING `Manage Plan`
+     * permission is inside the controller; both write doors refuse a platform operator outright,
+     * because `creatorId()` resolves an operator to their own row and `getCurrentStore()` answers
+     * a hard-coded `1` for one with no `current_store` -- and store 1 is a real merchant's shop.
+     *
+     * THE INVOICE NUMBER IS CONSTRAINED TO THE SERIES ALPHABET. It is a path segment, so a value
+     * carrying a slash would change which route matched; `SubscriptionInvoices::find()` also
+     * predicates on the owner, so a guessed number answers null rather than another merchant's
+     * document.
+     */
+    Route::get('subscription', [SubscriptionController::class, 'index'])->name('subscription.index');
+    Route::get('subscription/invoice/{number}', [SubscriptionController::class, 'invoice'])
+        ->where('number', '[A-Za-z0-9\-]+')
+        ->name('subscription.invoice');
+    Route::post('subscription/cancel', [SubscriptionController::class, 'cancel'])->name('subscription.cancel');
+    Route::post('subscription/resume', [SubscriptionController::class, 'resume'])->name('subscription.resume');
 
     //strip
     Route::get('/stripe/{code}', [StripePaymentController::class, 'stripe'])->name('stripe.plan');

@@ -1,0 +1,365 @@
+{{-- SAAS-001 / SAAS-002 — THE MERCHANT'S OWN SUBSCRIPTION AND BILLING SCREEN.
+
+     WHAT A MERCHANT COULD SEE ABOUT THEIR OWN SUBSCRIPTION BEFORE THIS SCREEN: the plan catalogue
+     (`plan.index`), a name and a date on the dashboard, and one bank-transfer payment's modal
+     behind `PlatformOperatorOnly`. No surface answered "what am I on, until when, what am I using
+     of it, and what have I paid" — see `SubscriptionController`'s docblock for the measurement.
+
+     NOTHING HERE COMPUTES A SUBSCRIPTION FACT. The state is `SubscriptionLifecycle::stateFor()`,
+     the quotas are `PlanEntitlements::rows()`, the grace length is `graceDays()`, and each
+     invoice's period came from `PaidPeriod` at issue. `GAP-353` records six surfaces each doing
+     their own expiry arithmetic and three of them cutting a merchant off on a day they had paid
+     for; a seventh spelling on the billing screen is the one thing this file must not contain.
+
+     A LIMIT OF NULL IS RENDERED AS "not recorded" AND NEVER AS ZERO. `<x-ss.stat>`'s docblock
+     states the rule — "`value` of null means the system cannot produce this figure, which must not
+     look like a zero" — and it matters most here: `plans.max_users` is a string column, so an
+     imported plan can hold a value that is not a number, and showing it as `0 of 0` would tell a
+     merchant their plan includes nothing.
+
+     THE PROGRESS BAR IS NEVER THE ONLY CARRIER. `<x-ss.progress>` prints its own percentage and
+     every row restates "x of y" in text, because colour and a bar length alone fail WCAG 1.4.1 —
+     and an unlimited quota gets no bar at all rather than a full one, which would read as
+     exhausted.
+
+     `@extends('layouts.app')`, not the `<x-app-layout>` slot shape: the WorkDo layouts contain
+     zero `$slot` references, so the slot shape renders empty chrome at HTTP 200
+     (`tests/Unit/Ui/SlotLayoutViewsRenderTest`).
+
+     EVERY STRING GOES THROUGH `__()` and has a key in BOTH `resources/lang/en.json` and
+     `resources/lang/ar.json`; `SubscriptionScreenLanguageKeyTest` asserts both files in both
+     directions, because a missing Arabic key renders the English source silently. --}}
+@extends('layouts.app')
+
+@section('page-title', __('Subscription'))
+
+@section('breadcrumb')
+    <li aria-current="page" class="ss-breadcrumb__item">{{ __('Subscription') }}</li>
+@endsection
+
+@php
+    use App\Support\Saas\PlanEntitlements;
+    use App\Support\Saas\SubscriptionLifecycle;
+
+    /* THE STATE VOCABULARY IS `SubscriptionLifecycle`'s OWN, mapped to a tone and a sentence here
+       and nowhere else. A view that invented its own words for these would be a second answer to
+       "where is this subscription in its lifecycle", which is the class that exists to be the
+       only one. */
+    $stateTone = match ($state) {
+        SubscriptionLifecycle::ACTIVE, SubscriptionLifecycle::NO_EXPIRY => 'success',
+        SubscriptionLifecycle::TRIALLING => 'info',
+        SubscriptionLifecycle::IN_GRACE => 'warning',
+        SubscriptionLifecycle::PAST_GRACE => 'danger',
+        default => 'neutral',
+    };
+
+    $stateLabel = match ($state) {
+        SubscriptionLifecycle::ACTIVE => __('Active'),
+        SubscriptionLifecycle::NO_EXPIRY => __('Active, with no end date'),
+        SubscriptionLifecycle::TRIALLING => __('Trial'),
+        SubscriptionLifecycle::IN_GRACE => __('Ended — in the grace period'),
+        SubscriptionLifecycle::PAST_GRACE => __('Ended — new selling is stopped'),
+        SubscriptionLifecycle::NO_PLAN => __('No subscription'),
+        SubscriptionLifecycle::EXPIRED_GRACE_UNDEFINED => __('Ended'),
+        SubscriptionLifecycle::EXPIRY_UNREADABLE => __('We cannot read this subscription\'s end date'),
+        default => __('Not available'),
+    };
+@endphp
+
+@section('content')
+    <x-ss.page-header :title="__('Subscription')"
+        :subtitle="__('Your plan, what you are using of it, and what you have paid.')">
+        <x-slot:actions>
+            <a class="btn btn-primary" href="{{ route('plan.index') }}">{{ __('Change plan') }}</a>
+        </x-slot:actions>
+    </x-ss.page-header>
+
+    @if ($isOperator)
+        {{-- THE OPERATOR IS TOLD WHOSE SUBSCRIPTION THEY ARE LOOKING AT, which is their OWN row.
+             `creatorId()` answers `$this->id` for a `super admin`, so this screen can never show a
+             merchant's subscription to an operator — and an operator who assumed otherwise would
+             read their own empty state as a merchant's. Both write doors refuse them outright. --}}
+        <x-ss.attention :title="__('This is your own account, not a merchant\'s')" severity="warning" class="mb-3">
+            <x-ss.attention-item :count="1"
+                :text="__('A merchant\'s subscription is read from their own account. Open the store in Store 360.')" />
+        </x-ss.attention>
+    @endif
+
+    <div class="row">
+        {{-- ------------------------------------------------------------------ the plan itself --}}
+        <div class="col-xl-5">
+            <x-ss.card :title="__('Your plan')">
+                @if ($plan === null)
+                    <x-ss.empty icon="inbox" :title="__('No subscription')"
+                        :body="__('This account holds no plan, so nothing new can be created. Choose a plan to continue.')" />
+                    <a class="btn btn-primary mt-3" href="{{ route('plan.index') }}">{{ __('Choose a plan') }}</a>
+                @else
+                    <dl class="ss-deflist mb-0">
+                        <dt class="ss-deflist__key">{{ __('Plan') }}</dt>
+                        <dd class="ss-deflist__val">{{ $plan->name }}</dd>
+
+                        <dt class="ss-deflist__key">{{ __('Status') }}</dt>
+                        <dd class="ss-deflist__val">
+                            <x-ss.status-badge :tone="$stateTone" :label="$stateLabel" />
+                        </dd>
+
+                        <dt class="ss-deflist__key">{{ __('Term') }}</dt>
+                        <dd class="ss-deflist__val">
+                            @switch($plan->duration)
+                                @case('Month') {{ __('One month') }} @break
+                                @case('Year') {{ __('One year') }} @break
+                                @case('Unlimited') {{ __('No fixed term') }} @break
+                                @default {{ $plan->duration }}
+                            @endswitch
+                        </dd>
+
+                        <dt class="ss-deflist__key">{{ __('Paid up to') }}</dt>
+                        <dd class="ss-deflist__val">
+                            @if ($expiry === null)
+                                {{ __('No end date') }}
+                            @else
+                                <span class="ss-num">{{ $expiry->format('Y-m-d') }}</span>
+                                @if ($daysRemaining !== null)
+                                    <span class="ss-page-header__subtitle d-block">
+                                        {{ trans_choice('{0}today is the last day|{1}:count day left, today included|[2,*]:count days left, today included', $daysRemaining, ['count' => $daysRemaining]) }}
+                                    </span>
+                                @endif
+                            @endif
+                        </dd>
+
+                        @if ($graceDays !== null)
+                            <dt class="ss-deflist__key">{{ __('Grace period') }}</dt>
+                            <dd class="ss-deflist__val">
+                                {{ trans_choice('{1}:count day after the end date|[2,*]:count days after the end date', $graceDays, ['count' => $graceDays]) }}
+                                <span class="ss-page-header__subtitle d-block">
+                                    {{ __('Your shop keeps selling during it. After it, new selling stops and nothing is deleted.') }}
+                                </span>
+                            </dd>
+                        @endif
+                    </dl>
+                @endif
+
+                <x-slot:footer>
+                    <a class="btn btn-outline-secondary btn-sm" href="{{ route('plan.index') }}">{{ __('Change plan') }}</a>
+                    <a class="btn btn-outline-secondary btn-sm" href="{{ route('plan-request.index') }}">{{ __('Ask for a custom plan') }}</a>
+                </x-slot:footer>
+            </x-ss.card>
+
+            {{-- ------------------------------------------------------- features the plan includes --}}
+            <x-ss.card :title="__('Features your plan includes')"
+                :note="__('A feature your plan does not include is not available on your account.')"
+                class="mt-3">
+                @if ($features === [])
+                    <x-ss.empty icon="inbox" :title="__('No extra features')"
+                        :body="__('This plan includes no optional features. The core shop, products, orders and customers are always available.')" />
+                @else
+                    <ul class="list-unstyled mb-0 d-flex flex-wrap gap-2">
+                        @foreach ($features as $feature)
+                            <li><x-ss.chip :label="$feature" /></li>
+                        @endforeach
+                    </ul>
+                @endif
+            </x-ss.card>
+        </div>
+
+        {{-- -------------------------------------------------------------------- usage vs limits --}}
+        <div class="col-xl-7">
+            <x-ss.card :title="__('What you are using')"
+                :note="__('These are the same counts the platform checks when you add something.')">
+                <div class="ss-table-wrap">
+                    <table class="table ss-table ss-table--stack mb-0">
+                        <caption class="visually-hidden">
+                            {{ __('Each of your plan limits, what you are using of it, and whether it is full') }}
+                        </caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">{{ __('Limit') }}</th>
+                                <th scope="col">{{ __('Using') }}</th>
+                                <th scope="col">{{ __('Included') }}</th>
+                                <th scope="col">{{ __('State') }}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($quotaRows as $row)
+                                @php
+                                    $usedText = $row['used'] === null
+                                        ? __('Not available')
+                                        : rtrim(rtrim(number_format($row['used'], 2, '.', ''), '0'), '.');
+                                    $limitText = $row['unlimited']
+                                        ? __('Unlimited')
+                                        : ($row['limit'] === null
+                                            ? __('Not recorded')
+                                            : rtrim(rtrim(number_format($row['limit'], 2, '.', ''), '0'), '.'));
+                                @endphp
+                                <tr>
+                                    <th scope="row" data-label="{{ __('Limit') }}">
+                                        {{ $row['label'] }}
+                                        @if ($row['unit'])
+                                            <span class="ss-page-header__subtitle d-block">{{ $row['unit'] }}</span>
+                                        @endif
+                                    </th>
+                                    <td data-label="{{ __('Using') }}"><span class="ss-num">{{ $usedText }}</span></td>
+                                    <td data-label="{{ __('Included') }}"><span class="ss-num">{{ $limitText }}</span></td>
+                                    <td data-label="{{ __('State') }}">
+                                        @if ($row['limit'] === null)
+                                            <x-ss.status-badge tone="neutral" :label="__('Not recorded')" />
+                                        @elseif ($row['unlimited'])
+                                            {{-- NO BAR FOR AN UNLIMITED QUOTA: a full bar would read as exhausted. --}}
+                                            <x-ss.status-badge tone="success" :label="__('Unlimited')" />
+                                        @elseif ($row['exhausted'])
+                                            <x-ss.status-badge tone="danger" :label="__('Full')" />
+                                        @else
+                                            <x-ss.status-badge tone="success" :label="__('Room left')" />
+                                        @endif
+
+                                        @if (! $row['unlimited'] && $row['limit'] !== null && $row['limit'] > 0 && $row['used'] !== null)
+                                            <x-ss.progress :value="$row['used']" :max="$row['limit']"
+                                                :tone="$row['exhausted'] ? 'danger' : null"
+                                                :label="$row['label'] . ': ' . $usedText . ' / ' . $limitText" />
+                                        @endif
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+
+                <p class="ss-page-header__subtitle mt-3 mb-0">
+                    {{ __('Reaching a limit refuses the next one you add. Nothing already there is removed or hidden.') }}
+                    {{-- A PLAIN LINK AND NOT `<x-ss.contextual-help-link>`: that component renders
+                         an `<li class="dash-h-item">` for the header bar, so nesting it in a
+                         paragraph would put a list item where no list is. Same destination, same
+                         surface key. --}}
+                    <a href="{{ route('merchant.help', ['surface' => 'subscription']) }}">{{ __('Read more about your subscription') }}</a>
+                </p>
+            </x-ss.card>
+
+            {{-- --------------------------------------------------------------------- stopping --}}
+            <x-ss.card :title="__('Stopping your subscription')" class="mt-3">
+                @if ($cancellation !== null)
+                    <x-ss.attention :title="__('This subscription is marked not to renew')" severity="warning">
+                        <x-ss.attention-item :count="1"
+                            :text="$cancellation['effective_at']
+                                ? __('It stays active until :date. Nothing is deleted on that day.', ['date' => $cancellation['effective_at']])
+                                : __('Your plan has no end date, so nothing changes until you choose a different plan.')" />
+                    </x-ss.attention>
+
+                    <form method="POST" action="{{ route('subscription.resume') }}" class="mt-3">
+                        @csrf
+                        <button type="submit" class="btn btn-primary">{{ __('Keep my subscription') }}</button>
+                    </form>
+                @else
+                    <p class="mb-2">
+                        {{ __('There is no automatic charge on this platform, so stopping is a statement that you will not renew.') }}
+                    </p>
+                    <p class="mb-3">
+                        @if ($effectiveAt === null)
+                            {{ __('Your plan has no end date, so nothing would change until you choose a different plan.') }}
+                        @else
+                            {{ __('Your subscription would stay active until :date and nothing would be deleted.', ['date' => $effectiveAt]) }}
+                        @endif
+                    </p>
+
+                    {{-- WHAT CHANGES IS STATED IN THE FREE PLAN'S OWN FIGURES, not in prose, and
+                         when there is no free plan row the screen says it cannot tell rather than
+                         inventing an allowance. --}}
+                    @if ($fallbackEntitlements !== null)
+                        <p class="ss-page-header__subtitle mb-2">
+                            {{ __('After that your account moves to :plan. Anything beyond its limits is switched off, not deleted:', ['plan' => $fallbackPlan->name]) }}
+                        </p>
+                        <ul class="mb-3">
+                            @foreach ($fallbackEntitlements as $quota => $limit)
+                                <li>
+                                    {{ PlanEntitlements::label($quota) }}:
+                                    <span class="ss-num">{{ $limit === null ? __('Not recorded') : ($limit == -1 ? __('Unlimited') : rtrim(rtrim(number_format($limit, 2, '.', ''), '0'), '.')) }}</span>
+                                </li>
+                            @endforeach
+                        </ul>
+                    @else
+                        <p class="ss-page-header__subtitle mb-3">
+                            {{ __('We cannot show what changes afterwards, because this platform records no free plan.') }}
+                        </p>
+                    @endif
+
+                    <form method="POST" action="{{ route('subscription.cancel') }}">
+                        @csrf
+                        <div class="mb-3">
+                            <label class="form-label" for="ss-cancel-reason">{{ __('Why are you stopping? (optional)') }}</label>
+                            <input class="form-control" id="ss-cancel-reason" name="reason" type="text" maxlength="500">
+                        </div>
+                        <button type="submit" class="btn btn-outline-danger">{{ __('Do not renew') }}</button>
+                    </form>
+                @endif
+            </x-ss.card>
+        </div>
+    </div>
+
+    {{-- --------------------------------------------------------------------------- invoices --}}
+    <div class="row mt-3">
+        <div class="col-12">
+            <x-ss.card :title="__('Invoices')"
+                :note="__('One invoice for each plan payment the platform has settled.')">
+                @if ($invoices === [])
+                    <x-ss.empty icon="inbox" :title="__('No invoices yet')"
+                        :body="__('An invoice appears here for each plan payment once the platform has settled it. A bank transfer awaiting approval does not have one yet.')" />
+                @else
+                    <div class="ss-table-wrap">
+                        <table class="table ss-table ss-table--stack mb-0">
+                            <caption class="visually-hidden">
+                                {{ __('Your plan invoices, with the plan, the period paid for and the total') }}
+                            </caption>
+                            <thead>
+                                <tr>
+                                    <th scope="col">{{ __('Invoice') }}</th>
+                                    <th scope="col">{{ __('Issued') }}</th>
+                                    <th scope="col">{{ __('Plan') }}</th>
+                                    <th scope="col">{{ __('Period paid for') }}</th>
+                                    <th scope="col">{{ __('Total') }}</th>
+                                    <th scope="col">{{ __('Action') }}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach ($invoices as $invoice)
+                                    <tr>
+                                        <th scope="row" data-label="{{ __('Invoice') }}">
+                                            <span class="ss-num">{{ $invoice['number'] }}</span>
+                                        </th>
+                                        <td data-label="{{ __('Issued') }}">
+                                            <span class="ss-num">{{ \Illuminate\Support\Str::before((string) $invoice['issued_at'], ' ') }}</span>
+                                        </td>
+                                        <td data-label="{{ __('Plan') }}">{{ $invoice['plan_name'] }}</td>
+                                        <td data-label="{{ __('Period paid for') }}">
+                                            @if ($invoice['period_start'] && $invoice['period_end'])
+                                                <span class="ss-num">{{ $invoice['period_start'] }} — {{ $invoice['period_end'] }}</span>
+                                            @elseif ($invoice['period_start'])
+                                                <span class="ss-num">{{ $invoice['period_start'] }}</span>
+                                                <span class="ss-page-header__subtitle d-block">{{ __('No fixed term') }}</span>
+                                            @else
+                                                {{ __('Not available') }}
+                                            @endif
+                                        </td>
+                                        <td data-label="{{ __('Total') }}">
+                                            {{-- THE CURRENCY IS PRINTED BESIDE EVERY FIGURE AND NO TWO
+                                                 ARE ADDED. `SAAS-007` records the platform revenue
+                                                 screen's rule: receipts are never summed across
+                                                 currencies, because the schema records no rate per
+                                                 payment date. A total column with no code would be
+                                                 that defect on a merchant's own screen. --}}
+                                            <span class="ss-num">{{ number_format((float) $invoice['net_amount'], 2) }}</span>
+                                            <span>{{ $invoice['currency_code'] }}</span>
+                                        </td>
+                                        <td data-label="{{ __('Action') }}">
+                                            <a href="{{ route('subscription.invoice', ['number' => $invoice['number']]) }}">
+                                                {{ __('Open invoice') }}
+                                            </a>
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @endif
+            </x-ss.card>
+        </div>
+    </div>
+@endsection

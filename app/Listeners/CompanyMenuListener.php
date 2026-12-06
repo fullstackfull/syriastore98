@@ -1245,6 +1245,36 @@ $menu->add([
         ]);
         /**CMS End */
 
+        /*
+         * SAAS-001 / SAAS-002 — THE MERCHANT'S OWN SUBSCRIPTION, BESIDE THE PLAN CATALOGUE AND NOT
+         * INSTEAD OF IT. `plan` below is "what could I buy"; this is "what am I on, until when,
+         * what am I using of it, what have I paid". Both are Administration, and this sorts first
+         * because a merchant arrives at the catalogue FROM their own account rather than the other
+         * way round.
+         *
+         * THE PERMISSION IS THE EXISTING `Manage Plan`. A name no `permissions` row exists for can
+         * be held by no role, so an invented one would hide this entry from every merchant;
+         * `Utility::addNewData()` seeds `Manage Plan` into the merchant `admin` role, and
+         * `SubscriptionController` gates on the same name with the operator tested first.
+         *
+         * `name` IS `subscription`, THE ROUTE'S OWN FIRST DOT SEGMENT, which is also the
+         * `ContextualHelp` surface key and the `config/merchant-navigation.php` zone item. Those
+         * three agreeing is what `MenuZoneCoverageTest` and `ContextualHelpPanelCoverageTest`
+         * check, in opposite directions.
+         */
+        $menu->add([
+            'title' => __('Subscription'),
+            'icon' => 'receipt',
+            'name' => 'subscription',
+            'parent' => null,
+            'order' => 335,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'subscription.index',
+            'module' => $module,
+            'permission' => 'Manage Plan'
+        ]);
+
         $menu->add([
             'title' => __('Plan'),
             'icon' => 'trophy',
