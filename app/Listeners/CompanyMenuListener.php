@@ -1140,6 +1140,30 @@ $menu->add([
             'module' => $module,
             'permission' => 'Manage Support Ticket'
         ]);
+        /**
+         * `SUPPORT-001` — THE SUPPORT QUEUE. A third sibling at 282, under the teams entry.
+         *
+         * A SIBLING AND NOT A CHILD, for the reason the teams entry records: the theme draws a
+         * parent as a group header and the parent's own `route` stops opening anything, so making
+         * the ticket desk a parent would add a step to a merchant's most-used screen.
+         *
+         * THE SAME PERMISSION AGAIN, `Manage Support Ticket`. The handler's own refusal asks for
+         * it too, so the menu never offers a screen its door would turn away — and a third
+         * permission name would be a third thing to grant for one job.
+         */
+        $menu->add([
+            'title' => __('Support Queue'),
+            'icon' => 'list-check',
+            'name' => 'support_queue.index',
+            'parent' => null,
+            'order' => 282,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'support_queue.index',
+            'module' => $module,
+            'permission' => 'Manage Support Ticket'
+        ]);
+        /**Support queue End */
         /**Support team End */
         /**Support ticket End */
         /**POS start */

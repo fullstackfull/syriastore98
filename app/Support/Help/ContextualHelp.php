@@ -602,6 +602,15 @@ final class ContextualHelp
              * (`support_ticket/{id}`), and `stockReport` records the same lesson in camel case.
              */
             'support_team' => 'support',
+
+            /* `SUPPORT-001` — THE QUEUE SCREEN, on the same surface and for the same reason as the
+               team screen above it: *"what my desk owes and who owes it"* is the desk's own
+               question, and `support/your-customers-tickets` answers it. A fourth support surface
+               would restate the desk's explanation and then drift from it. Underscore again, for
+               the reason spelled out above — the URI is `support-queue` and the name is
+               `support_queue.index`, and this map keys on the NAME. */
+            'support_queue' => 'support',
+
             'support-access' => 'support',
 
             /* `lynomia` — the first-party chat and campaign module, mapped 2026-12-06 after being

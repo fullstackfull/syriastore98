@@ -79,6 +79,7 @@ use App\Http\Controllers\ProductQuestionController;
 use App\Http\Controllers\AccountProfileController;
 use App\Http\Controllers\AddonController;
 use App\Http\Controllers\WishlistController;
+use App\Http\Controllers\SupportQueueController;
 use App\Http\Controllers\SupportTeamController;
 use App\Http\Controllers\SupportTicketController;
 use App\Http\Controllers\PaymentController;
@@ -2291,6 +2292,29 @@ Route::get(
     Route::post('support-team/{team}/members', [SupportTeamController::class, 'members'])->name('support_team.members');
     Route::post('support-team/{team}/queues', [SupportTeamController::class, 'routes'])->name('support_team.queues');
     Route::delete('support-team/{team}', [SupportTeamController::class, 'destroy'])->name('support_team.destroy');
+
+    /**
+     * `SUPPORT-001` — THE SUPPORT QUEUE, the fourth of gap (a): what the desk owes, and who owes it.
+     *
+     * TWO ROUTES, inside this group so `auth` answers an anonymous request first. The authorization
+     * is `SupportQueueController::refuse()`'s and is asserted by CALLING the handlers, for
+     * `GAP-307`'s reason: a handler-level check behind a redirecting middleware is invisible to an
+     * HTTP test, because the route answers the same whether or not the handler checks anything.
+     *
+     * THE ROUTE NAME'S FIRST SEGMENT IS `support_queue`, WITH AN UNDERSCORE, while the URI is
+     * `support-queue` with a hyphen — deliberately matching `support_team` and `support_ticket`,
+     * because `ContextualHelp::surfaceForRoute()` splits the NAME on a dot and keys on the first
+     * segment, so a hyphenated name would resolve no help surface however the map is written. That
+     * is recorded in `ContextualHelp`'s own map beside the `support_team` entry.
+     *
+     * `support-queue/reassign` IS A POST AND CARRIES NO IDENTIFIER IN THE PATH, which is the one
+     * place this block departs from the team routes' *"the id is a route parameter"* rule — and it
+     * is not an exception to it: the hand-over names a person it is moving tickets FROM and a person
+     * it is moving them TO, and neither is the resource the URL addresses. The tickets are selected
+     * from the tenant-confined query, never from the path.
+     */
+    Route::get('support-queue', [SupportQueueController::class, 'index'])->name('support_queue.index');
+    Route::post('support-queue/reassign', [SupportQueueController::class, 'reassign'])->name('support_queue.reassign');
 
     //Question-answer
     Route::resource('product-question', ProductQuestionController::class);

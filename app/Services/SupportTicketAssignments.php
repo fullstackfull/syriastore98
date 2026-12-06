@@ -139,6 +139,56 @@ final class SupportTicketAssignments
     }
 
     /**
+     * HAND A TICKET THAT ALREADY HAS AN OWNER TO SOMEBODY ELSE, LEAVING ITS DEADLINE ALONE.
+     *
+     * `SUPPORT-001`'s hand-over path, for the one case that produced it: a colleague leaves, and
+     * every ticket they owned is still theirs with nothing on any screen saying so
+     * ({@see \App\Services\SupportQueue}'s header has the measurement).
+     *
+     * WHY NOT {@see assign()}, WHICH ALREADY REPLACES AN OWNER. Because it also writes
+     * `response_due_at = now() + hours` on every call, so handing over a BREACHED ticket through it
+     * would move the deadline into the future and the SLA state would flip from `breached` to
+     * `pending`. The desk's record of a promise already broken would be repaired by an
+     * administrative action that has nothing to do with whether the shopper was answered, and a
+     * merchant reassigning a departed colleague's twelve late tickets would clear twelve breaches
+     * by doing the right thing. `slaStateFor()` reads `response_due_at` and the first merchant
+     * reply, so leaving the column untouched is the whole of the fix.
+     *
+     * `created_at` IS UNTOUCHED FOR THE REASON `assign()` RECORDS: it means *when this ticket first
+     * got an owner*, and a hand-over is not that moment either.
+     *
+     * NO TENANT PREDICATE HERE, and that is the caller's job rather than an omission — the same
+     * division `assign()` states: a service cannot see who is asking.
+     * {@see \App\Http\Controllers\SupportQueueController::reassign()} selects the ticket ids from a
+     * query already confined to the acting principal's tenant and checks the new owner against
+     * `assignableUserIds()` before calling this at all.
+     *
+     * @return bool  whether a row was handed over — false when the ticket has no owner to move,
+     *               which is not an error: an UNASSIGNED ticket is the absence of a row, so there is
+     *               nothing to hand over and {@see assign()} is the door for giving it one.
+     */
+    public static function handOver(int $ticketId, int $assignedTo, ?int $assignedBy): bool
+    {
+        if (! self::available() || $ticketId <= 0 || $assignedTo <= 0) {
+            return false;
+        }
+
+        $existing = DB::table(self::TABLE)->where('support_ticket_id', $ticketId)->first();
+
+        if ($existing === null) {
+            return false;
+        }
+
+        DB::table(self::TABLE)->where('id', $existing->id)->update([
+            'assigned_to' => $assignedTo,
+            'assigned_by' => $assignedBy,
+            'updated_at' => Carbon::now(),
+        ]);
+
+        return true;
+    }
+
+    /**
      * Drop a ticket's assignment. Called when the ticket itself is deleted.
      *
      * UN-ASSIGNED IS THE ABSENCE OF A ROW, not a row with a null assignee, so there is one state

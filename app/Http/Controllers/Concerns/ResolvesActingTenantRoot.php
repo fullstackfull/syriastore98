@@ -24,6 +24,11 @@ namespace App\Http\Controllers\Concerns;
  * teams are keyed on the tenant ROOT precisely because `support_tickets.store_id` is nullable and
  * null-store rows exist (the team migration's header has the full argument). Moving them here would
  * put a store predicate in front of a screen that must not have one.
+ *
+ * SO WHERE THEY LIVE NOW: {@see ConfinesSupportTicketsToTenant}, a SECOND trait, created 2026-12-06
+ * when the support queue screen became a third caller of them. The queue needs both questions and
+ * uses both traits, which keeps the decision above intact rather than editing it into a
+ * half-truth — and keeps the ticket desk off a second copy of the P1-SEC-67b condition.
  */
 trait ResolvesActingTenantRoot
 {

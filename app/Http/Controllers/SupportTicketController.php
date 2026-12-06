@@ -14,91 +14,18 @@ use App\DataTables\SupportTicketDataTable;
 class SupportTicketController extends Controller
 {
     /*
-     * `SUPPORT-001`. `actingTenantRoot()`, `assignableUsers()` and `assignableUserIds()` MOVED HERE
+     * `SUPPORT-001`. `actingTenantRoot()`, `assignableUsers()` and `assignableUserIds()` MOVED OUT
      * VERBATIM on 2026-12-06, so the team screen asks the same two questions through the same code
      * rather than through a second copy — which is the lesson `actingTenantRoot()`'s own docblock
-     * records: *"a second copy of a rule is the copy nobody updates."* No answer changed; only the
-     * visibility, `private` to `protected`, which a trait needs. `actingTenantStoreIds()` and
-     * `confineToTenant()` stay here, because they are about STORES and the team screen must not
-     * carry a store predicate.
+     * records: *"a second copy of a rule is the copy nobody updates."* `actingTenantStoreIds()` and
+     * `confineToTenant()` MOVED OUT THE SAME WAY LATER THAT DAY, when the support QUEUE screen
+     * became a third caller of them; they are in their OWN trait rather than in that one, because
+     * `ResolvesActingTenantRoot`'s header states as a decision that the team screen must not be
+     * offered a store predicate, and that is still true. Both traits came with their docblocks and
+     * no answer changed; only the visibility, `private` to `protected`, which a trait needs.
      */
     use \App\Http\Controllers\Concerns\ResolvesActingTenantRoot;
-
-    /**
-     * THE STORE IDS THIS PRINCIPAL MAY ACT WITHIN -- `null` for the operator's deliberate bypass,
-     * and an EMPTY ARRAY meaning REFUSE.
-     *
-     * WHY THIS EXISTS, AND IT CORRECTS A CLAIM OF MINE. Both this controller and
-     * `TicketStatusChangeAudienceTest` stated that these doors are tenant-safe because
-     * `SupportTicket` is in `config/tenancy.php`'s `scoped_models` and registers `StoreScope`. That
-     * holds only FOR A PRINCIPAL THAT RESOLVES A TENANT. Independent review challenged it and
-     * execution settled it against me: `StoreScope` adds NO predicate on two paths --
-     * `MODE_SUPER_ADMIN` (deliberate) and `MODE_UNRESOLVED`, which falls to
-     * `applyNullTenantPolicy()` and `null_tenant => 'open'`, which adds nothing. That second one is
-     * precisely CLAUDE.md's standing warning: never let the scope be the only tenant check.
-     *
-     * A `web` principal resolves no tenant when `getCurrentStore()` answers null -- an empty
-     * `current_store` AND no store of their own. `UserController` copies the creator's
-     * `current_store` onto a new sub-user and the operator's own column is normally empty, so an
-     * operator-created staff row starts in exactly that state. Measured before this fix, as a staff
-     * member of tenant A against tenant B: the status writer answered `{"status":"success"}` and
-     * changed B's row, `edit()` returned 200 with B's ticket TITLE and BODY in the page, and
-     * `destroy()` removed B's row.
-     *
-     * THE TENANT IS DERIVED FROM THE PRINCIPAL'S ROOT, NOT FROM `current_store`, which is what makes
-     * this a confinement rather than a lockout: a staff member with an empty column whose tenant
-     * does own stores still works normally. `creatorId()` is the user's own id for `admin` and
-     * `created_by` for everyone else, and the root must be a type-`admin` merchant -- the P1-SEC-67b
-     * rule, because every merchant has `created_by = 1` and a merchant who demotes their own `type`
-     * would otherwise resolve the OPERATOR as their root and inherit the operator's stores.
-     *
-     * IT IS DELIBERATELY NOT `->where('store_id', getCurrentStore())`. That helper returns the
-     * hardcoded `1` for the operator, so it would silently confine the platform operator to store 1
-     * -- the exact failure `StoreScope`'s operator bypass was written to avoid.
-     *
-     * `D-P6-14`, whether the status writer should have a permission gate at all, is UNCHANGED and
-     * still the owner's. This closes a tenancy hole and decides no audience.
-     *
-     * @return array<int, int>|null
-     */
-    private function actingTenantStoreIds(): ?array
-    {
-        $user = auth('web')->user();
-
-        /*
-         * UNREACHABLE BY CONSTRUCTION ON THESE ROUTES, AND NO TEST COVERS IT -- said here because a
-         * mutation flipping this to `return null` (fail open) SURVIVED, and the honest reading of
-         * that is "dead defensive code", not "tested". Every route on this controller carries `auth`
-         * (`routes/web.php` group), so an anonymous request never arrives, and `CustomAuth` logs a
-         * `Customer` into the `customers` guard rather than `web`. The branch is kept because it
-         * costs nothing and because `auth('web')->user()` is typed `?Authenticatable`, not `?User`.
-         */
-        if (! $user instanceof \App\Models\User) {
-            return [];
-        }
-
-        if (\App\Policies\UserPolicy::isOperator($user)) {
-            return null;
-        }
-
-        $root = $this->actingTenantRoot();
-
-        if ($root === null) {
-            return [];
-        }
-
-        return Store::withoutGlobalScopes()
-            ->where('created_by', $root->id)
-            ->pluck('id')
-            ->map(fn ($id) => (int) $id)
-            ->all();
-    }
-
-    /** Narrow a ticket query to the acting principal's tenant. Callers refuse on an empty set. */
-    private function confineToTenant($query, ?array $storeIds)
-    {
-        return $storeIds === null ? $query : $query->whereIn('store_id', $storeIds);
-    }
+    use \App\Http\Controllers\Concerns\ConfinesSupportTicketsToTenant;
 
     public function index(SupportTicketDataTable $dataTable)
     {
