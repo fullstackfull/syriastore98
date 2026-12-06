@@ -40,13 +40,19 @@ use Tests\TestCase;
  * a raw print at all."* Three of its five figures moved on 2026-12-06; `377` did not, and neither
  * did the `Form::`/`Html::` figure below.
  *
- * **2,005 of the 2,382 raw-print sites are safe by shape. 377 are named here**, out of 1,429 Blade
+ * **2,005 of the 2,382 raw-print sites are safe by shape. 377 are named here**, out of 1,430 Blade
  * files of which 505 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
- * 1,429 during the 2026-12-06 integration, which took SIX merges to settle -- and the other four
+ * 1,429, then 1,430 during the 2026-12-06 integration, which took SEVEN merges to settle -- and the other four
  * figures did not move for any of the last four, measured each time rather than inferred. The integrator notes
  * beside the `bladeFiles` assertion record why a branch's own total is not the merged one, and the
  * one beside the marketing lane's eight views records the day those eight went uncounted because
  * this census was in no per-merge set.) That is the same order as the two earlier partial
+ * **2,003 of the 2,380 raw-print sites are safe by shape. 377 are named here**, out of 1,418 Blade
+ * files of which 503 hold a raw print at all. (1,414 until the 2026-12-06 integration and 1,417
+ * until `INV-003`'s stock-history view later the same day, which holds no raw print of any
+ * spelling and so moved this figure alone; the
+ * integrator note beside the `bladeFiles` assertion records why a branch's own total is not the
+ * merged one, and the other four figures did NOT move -- measured, not inferred.) That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
  * dropped"*. This one differs from both in being executable, in covering all three rendered view
@@ -1343,7 +1349,21 @@ final class UnescapedOutputCensusTest extends TestCase
            its NEXT change; that note is kept below whole. All three hold ZERO raw prints, which is
            why the four figures under this one did not move -- measured in the same pass, not
            inferred from this row standing still. */
-        $this->assertSame(1429, count(Census::bladeFiles($this->root())),
+        /* 1,417 -> 1,418 ON 2026-12-06 [`INV-003`, lane B]: ONE new view,
+           `resources/views/inventory/history.blade.php`, the merchant-facing read of the stock
+           movement record. **THE OTHER FOUR FIGURES DID NOT MOVE AND THAT IS MEASURED RATHER THAN
+           ARGUED:** the file's RAW bytes hold no `{!!`, no `<?=` and no `<?php echo`, so it never
+           reaches `scannableFiles` (503) and cannot contribute a site (2,380), a disposition (377)
+           or a safe-by-shape print (2,003). It prints every value through `{{ }}`, which is the
+           whole point on a screen whose content is a merchant's own note text.
+           AND THE ASYMMETRY IS WHY THE RAW BYTES WERE CHECKED RATHER THAN THE STRIPPED SOURCE:
+           `scannableFiles()` matches the delimiters WITH COMMENTS IN while `sites()` reads
+           comment-stripped source, so a Blade comment merely MENTIONING the raw-print spelling
+           moves the file figure and no site figure -- and PHPUnit stops at the first failed
+           assertion, so the three figures after it would go unevaluated and the failure would say
+           nothing about whether a real raw print had appeared. This view's prose names no
+           delimiter. */
+        $this->assertSame(1430, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         /* 503 -> 505 ON 2026-12-06 AT INTEGRATION, AND THIS ONE IS NOT ARITHMETIC. Two of the eight
            new views DO hold a raw print, which is the question this census exists for, so both were

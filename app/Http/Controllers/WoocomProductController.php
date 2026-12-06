@@ -227,6 +227,30 @@ class WoocomProductController extends Controller
                 $product->created_by            = auth()->user()->id;
                 $product->save();
 
+                /*
+                 * `INV-003` -- AND THIS DOOR IS THE REASON THE RECORD EXISTS AT ALL.
+                 *
+                 * Measured 2026-12-06: this file called NOTHING. Not `StockMovement::record()`
+                 * (`grep -c` answered 0), not `CatalogueAudit` (the IAM-004 seam has call sites on
+                 * the two panel doors and none here). So an import that overwrote a merchant's
+                 * carefully counted shelf with a figure from a WooCommerce store left no trace
+                 * anywhere in this application, and the merchant's only way to find out was to
+                 * remember the old number.
+                 *
+                 * The external id goes in the note, because *"an import did it"* and *"THIS
+                 * WooCommerce product did it"* are different amounts of help when a merchant is
+                 * deciding whether to reconnect the channel.
+                 */
+                \App\Services\StockCorrections::noteProductFigure(
+                    $product,
+                    \App\Services\StockCorrections::SOURCE_WOOCOMMERCE_IMPORT,
+                    \App\Services\StockCorrections::EVENT_PRODUCT_CREATE,
+                    null,
+                    isset($jsonData['id']) && is_scalar($jsonData['id'])
+                        ? 'woocommerce:' . $jsonData['id']
+                        : null
+                );
+
                 $products                    = new WoocommerceConection();
                 $products->store_id          = getCurrentStore();
                 $products->module            = 'product';
@@ -517,7 +541,36 @@ class WoocomProductController extends Controller
                  * whoever last ran an import loses the original author for no stated benefit.
                  * The create path (`store()`) still sets both, which is where they belong.
                  */
+                /*
+                 * `INV-003`: THE PRIOR FIGURE, READ BEFORE THE SAVE AND AFTER `applyInbound()`.
+                 *
+                 * That ordering is safe and worth stating: `getOriginal()` answers with the value
+                 * as LOADED FROM THE DATABASE, so `applyInbound()` setting an attribute above does
+                 * not move it -- only `save()`'s `syncOriginal()` does, which is why this line is
+                 * above the save and not below it.
+                 *
+                 * **AND THIS IS THE RESYNC OVERWRITE, WHICH IS THE SINGLE MOST CONFUSING EVENT A
+                 * MERCHANT CAN MEET IN THIS PRODUCT:** their own counted figure replaced by a
+                 * channel's, with `ChannelDataOwnership` deciding whether it may. If the ownership
+                 * rule declines the write the figure does not move and the `!==` below records
+                 * nothing, so this row appears only when the shelf really changed.
+                 */
+                $ssWooStockBefore = $product->getOriginal('product_stock');
+
                 $product->save();
+
+                if (is_numeric($ssWooStockBefore)
+                    && (int) $ssWooStockBefore !== (int) ($product->product_stock ?? 0)) {
+                    \App\Services\StockCorrections::noteProductFigure(
+                        $product,
+                        \App\Services\StockCorrections::SOURCE_WOOCOMMERCE_IMPORT,
+                        \App\Services\StockCorrections::EVENT_PRODUCT_UPDATE,
+                        (int) $ssWooStockBefore,
+                        isset($jsonData['id']) && is_scalar($jsonData['id'])
+                            ? 'woocommerce:' . $jsonData['id']
+                            : null
+                    );
+                }
 
                 if (isset($attribute['variant']) && !empty($attribute['variant'])) {
                     // Create Product Variations
@@ -605,11 +658,34 @@ class WoocomProductController extends Controller
                 
                 $product_stock['store_id'] = getCurrentStore();
                
+                /*
+                 * `INV-003`: THE PRIOR FIGURE, CAPTURED BEFORE EITHER BRANCH WRITES.
+                 *
+                 * This writer is MASS ASSIGNMENT rather than attribute-by-attribute -- the sixth
+                 * stock-mutation shape in `app/`, which is why `Inv005ReservationPointTest`'s
+                 * census carries a `mass_assignment` pattern and why this file is in its declared
+                 * set. `update()` syncs the model's original just as `save()` does, so a figure
+                 * read afterwards is the new one.
+                 */
+                $ssWooVariantWasThere = $existVariant !== null;
+                $ssWooVariantStockBefore = $ssWooVariantWasThere ? $existVariant->stock : null;
+
                 if (!$existVariant) {
                     $existVariant = (clone $variantQuery)->create($product_stock);
                 } else {
                     $existVariant->update($product_stock);
                 }
+
+                /* `INV-003`: this variant row's figure. The store comes from the parent product,
+                   not from the variant's own nullable column. */
+                \App\Services\StockCorrections::noteVariantFigure(
+                    $existVariant,
+                    $product,
+                    \App\Services\StockCorrections::SOURCE_WOOCOMMERCE_IMPORT,
+                    $ssWooVariantWasThere ? \App\Services\StockCorrections::EVENT_VARIANT_UPDATE : \App\Services\StockCorrections::EVENT_VARIANT_CREATE,
+                    is_numeric($ssWooVariantStockBefore) ? (int) $ssWooVariantStockBefore : null,
+                    is_scalar($variant_name) ? (string) $variant_name : null
+                );
              
                
                 if ($existVariant->stock_status == 'in_stock' || $existVariant->stock_status == 'instock') {

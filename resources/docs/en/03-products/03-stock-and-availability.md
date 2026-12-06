@@ -89,3 +89,30 @@ out of stock*, or *promised, but not enforced* — which is what the third optio
 
 Stock in the dashboard is the same number the shop uses. If it says two, there are two. The admin
 app shows the same figure, so you can check it from the counter without going to a computer.
+
+## Why is this figure what it is?
+
+Every recorded change to a product's stock is kept, and the stock levels screen has a link on each
+product — **Why is this figure what it is?** — that opens the whole list, newest first.
+
+Two different kinds of thing appear there, and the screen tells them apart because the difference
+matters when you are trying to work out where units went:
+
+- **An order took units, or gave them back.** These say *an order took 3 units* and name the order
+  where one is known. A line that says *an order asked for 3 units and the stock was not moved* is
+  an order that could not be served — it asked and was refused, so nothing left the shelf.
+- **Somebody set the figure.** These say *the figure changed from 40 to 2*, and they name where it
+  came from: typed on your product page, sent from your mobile app, or written by a Shopify or
+  WooCommerce import. An import that overwrites your own count is the one that surprises people
+  most, and it is now written down with the external product's id beside it.
+
+The list is a record of what happened. It is **not** a running total, and the screen deliberately
+does not add the rows up: the figure on your product is the only authoritative one, and it is
+printed once at the top of the history so you can see what the shop will actually sell.
+
+Variants have their own lines, because a variant holds its own stock. A change to *Large* appears
+against *Large* and not against the product's own figure.
+
+If your shop was set up before this record existed, older changes are not in it. The screen says so
+rather than showing an empty list, because "we have no record of that" and "nothing happened" are
+different answers.

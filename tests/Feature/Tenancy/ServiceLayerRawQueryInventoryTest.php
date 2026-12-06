@@ -1392,6 +1392,7 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                `StockHoldLedgerTest::test_another_stores_product_cannot_be_held` drives the
                refusal rather than reading it.
 
+               /*
                202 -> 203 ON 2026-12-06 [`INV-002`, the binding ruling, SAME LANE SAME DAY]: ONE
                more `StockHolds` statement, `storeForProduct()`'s
                `DB::table('products')->where('id', $product)->value('store_id')`, and it is the
@@ -1427,7 +1428,28 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                figure: 210 was already the total here after `INV-002`. The number below is what the
                census REPORTS on the merged tree, not 210 + 14, because adding one branch's delta to
                another branch's total is the mistake this file's own history records. */
-            224,
+               /*
+               202 -> 207 ON 2026-12-06 [`INV-003`, lane B]: five statements across two files,
+               and EVERY ONE OF THE FIVE NAMES `store_id` AS A PREDICATE, so the whole of the +5
+               lands in `$scoped` (130 -> 135) and `$storeLess` is UNCHANGED at 72 --
+               135 + 72 = 207, so no statement fell between the buckets. THE STORE-LESS FIGURE IS
+               THE ONE TO READ: an audit trail that reached two new tables with no tenant
+               predicate would have moved THAT one, and the total alone would have risen either
+               way. The five are `StockCorrections::record()`'s insert,
+               `StockCorrections::forLine()`, `StockCorrections::forProduct()`,
+               `StockMovement::forLine()` and `StockMovement::forProductLines()`. Unlike
+               `lockedTarget()` above, not one of them is an ask-about-the-row lookup: the store
+               arrives as a PARAMETER that `InventoryController::resolveStore()` derived from the
+               authenticated principal, never from request input, and the two readers serve the
+               merchant-facing stock-history screen.
+               WHY THESE TWO TABLES ARE RAW RATHER THAN ELOQUENT, since that is the whole reason
+               they are in this census at all: `app/Models/` is asserted against `glob()` by
+               `ClaudeMdCachableModelClaimTest`, so no workstream can add a model there without an
+               edit to CLAUDE.md's census paragraph, and making a new model `Cachable` to dodge
+               that paragraph's exception list reintroduces the stale-read hazard `AuditLog`
+               exists to avoid. A record whose entire purpose is to answer "why is this 7 and not
+               9" must never be served out of a cache warmed before the write it is explaining. */
+            229,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -1532,13 +1554,18 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            without a predicate would have moved `$storeLess` by fourteen instead of four -- which
            is why the two halves are asserted separately and their sum is checked against the
            total. */
-        $this->assertSame(141, $scoped, 'statements naming store_id');
                         /* 130 -> 131 on 2026-12-06 [`INV-002`, the binding ruling]: the whole
                            of the +1 above lands here and `$storeLess` is UNCHANGED at 72 -- which
                            is the figure to read, because a binding predicate that reached the holds
                            table without a tenant discriminator would have moved THAT one. The
                            total's own note says why the new statement is a projection rather than a
                            predicate, and that 131 therefore reads 129 + 2. */
+                        /* 130 -> 135 on 2026-12-06 [`INV-003`]: all five of the stock-record
+                           statements -- three in `StockCorrections`, two in `StockMovement` --
+                           and unlike the `INV-002` +5 directly above, this one needs no 4 + 1
+                           reading: every one of the five PREDICATES on `store_id` and not one of
+                           them merely selects it. `$storeLess` is UNCHANGED at 72. */
+        $this->assertSame(146, $scoped, 'statements naming store_id');
         /* 64 -> 70 ON 2026-12-05 [`SUPPORT-001`, lane B, measured at the lane B/G integration]:
            ALL SIX of that lane's new statements land here and `$scoped` did NOT move, which is
            the pair to read. Five are store-less in fact, by CALLER OWNERSHIP, and the sixth only
@@ -1568,6 +1595,11 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
         /* MEASURED AT LANE M's MERGE [2026-12-06]: the four primary-key writes declared above.
            The two halves must still sum to the total; if they do not, a statement fell between the
            buckets and neither figure means anything. */
+        /* UNCHANGED AT 72 ON 2026-12-06 [`INV-003`]: the stock-correction record and the two
+           stock-history readers added five raw statements and this roster did not move, because
+           every one of the five predicates on `store_id`; `$scoped` went 130 -> 135 and
+           135 + 72 = 207. That an audit trail added nothing HERE is the fact worth reading -- the
+           total would have risen either way. */
         $this->assertCount(83, $storeLess, 'statements naming store_id nowhere');
     }
 

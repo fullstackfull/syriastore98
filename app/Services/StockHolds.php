@@ -307,6 +307,16 @@ final class StockHolds
     public const NOTHING_TO_RELEASE = 'no_such_hold';
 
     /**
+     * A HOLD THAT EXISTS IN ANOTHER TENANT'S STORE.
+     *
+     * Added 2026-12-06 because `refusalPhrase()` became the one vocabulary and BOTH release doors
+     * were spelling this sentence out themselves -- found by the place door's own census, in code
+     * written the same day. `release()` never returns it (it returns a row count); it is the
+     * CALLER's outcome, named here so the sentence has one home.
+     */
+    public const FOREIGN_HOLD = 'hold_belongs_to_another_store';
+
+    /**
      * Is the ledger installed at all?
      *
      * **This is the method that keeps the development-and-test status honest.** In production the
@@ -352,6 +362,82 @@ final class StockHolds
     public static function lineKey(int $productId, int $variantId = self::NO_VARIANT): string
     {
         return $productId . ':' . $variantId;
+    }
+
+    /**
+     * THE MERCHANT-FACING PHRASE FOR A HOLDER TYPE — the translation KEY, never the translation.
+     *
+     * One vocabulary for both clients, which is the same rule `ShipmentState::fulfilmentPhrase()`
+     * follows and for the same measured reason: `resources/views/stock_hold/index.blade.php` spelled
+     * these four phrases out in an `@if` chain of its own, and the admin API door added on
+     * 2026-12-06 would have been a SECOND copy. A phrase map duplicated across a Blade and a JSON
+     * payload is how a merchant's phone and their browser come to describe the same hold
+     * differently — and the app's copy would be the one nobody reviews.
+     *
+     * IT RETURNS THE KEY AND DOES NOT TRANSLATE. The web door is inside `SetLocate` and wants
+     * `__()`; the admin API never runs that middleware, so a bare `__()` there would answer in the
+     * application default language rather than the merchant's and must be
+     * `trans($key, [], $locale)`. Returning the key lets each caller translate in its own way
+     * without either one owning the words.
+     *
+     * ALL FOUR DECLARED TYPES ARE NAMED AND THE DEFAULT SAYS NOTHING IT CANNOT SUPPORT, which is a
+     * CORRECTION of the Blade this replaces: its `@else` limb printed *"An order awaiting
+     * payment"* for every type it had not listed, so an unrecognised holder type would have been
+     * described to the merchant as an unpaid order — a false statement about somebody's money
+     * rather than a missing one. {@see place()} refuses to write a type outside
+     * {@see HOLDER_TYPES}, so the default limb is unreachable for any row this code created; a row
+     * that got there another way is reported as a commitment of an unnamed kind, which is all that
+     * is known about it.
+     */
+    public static function holderPhrase(mixed $holderType): string
+    {
+        return match ((string) $holderType) {
+            self::HOLDER_ORDER_FULFILMENT => 'An order waiting to be fulfilled',
+            self::HOLDER_MERCHANT_COMMITMENT => 'A promise I have made to a customer',
+            self::HOLDER_CART_LINE => 'A basket',
+            self::HOLDER_UNPAID_ORDER => 'An order awaiting payment',
+            default => 'Another commitment',
+        };
+    }
+
+    /**
+     * THE SENTENCE FOR ONE REFUSAL OUTCOME — the TRANSLATION KEY, not the translated string.
+     *
+     * **ONE VOCABULARY FOR BOTH DOORS, FOR THE REASON {@see holderPhrase()} EXISTS.** The web
+     * controller spelled all ten of these out in a `match`, which left an API door a choice between
+     * a second copy and none — and a second copy is how a merchant's phone and their browser come
+     * to describe one refusal differently, which is worse than either describing it badly. The key
+     * is returned rather than the string because the two doors translate differently: the web runs
+     * inside `SetLocate` and uses `__()`, while the API, which never runs it, must pass the
+     * merchant's own locale explicitly.
+     *
+     * EVERY OUTCOME HAS ITS OWN SENTENCE AND THE DEFAULT IS THE MALFORMED ONE, because these are
+     * different FACTS and a merchant can act on only one of them: *"that is not your product"* and
+     * *"you do not have that many free"* are the same HTTP status on both doors — a 302 on the web
+     * and a 200 with `status: 0` on the API — so the status can tell neither apart and the words
+     * are the whole of the answer.
+     *
+     * @param  string  $outcome  one of this class's refusal constants
+     */
+    public static function refusalPhrase(string $outcome): string
+    {
+        return match ($outcome) {
+            self::LEDGER_UNAVAILABLE => 'Reserved stock is not available on this installation.',
+            self::UNKNOWN_PRODUCT => 'That product no longer exists.',
+            self::FOREIGN_PRODUCT => 'That product is not in your store.',
+            self::UNKNOWN_VARIANT => 'That option does not belong to that product.',
+            self::NOT_ENOUGH_AVAILABLE => 'You do not have that many units free to reserve.',
+            self::NO_EXPIRY => 'Say when the reservation ends.',
+            self::EXPIRY_IN_THE_PAST => 'Choose a date that has not already passed.',
+            self::EXPIRY_TOO_FAR_AHEAD => 'A reservation cannot be kept that long.',
+            self::UNKNOWN_HOLDER_TYPE => 'Choose what the units are being held for.',
+            /* THE RELEASE DOORS' TWO, which are a CALLER's outcomes rather than `place()`'s -- see
+               FOREIGN_HOLD. They live here so that one vocabulary covers every refusal either door
+               can give about a hold, which is what makes the census over both doors meaningful. */
+            self::NOTHING_TO_RELEASE => 'That reservation no longer exists.',
+            self::FOREIGN_HOLD => 'That reservation is not in your store.',
+            default => 'Give a product, a quantity and what the units are for.',
+        };
     }
 
     /**

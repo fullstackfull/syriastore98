@@ -318,6 +318,23 @@ class ShopifyProductController extends Controller
 
                             $product->save();
 
+                            /*
+                             * `INV-003` -- this door recorded NOTHING before (measured 2026-12-06:
+                             * no `StockMovement`, no `CatalogueAudit` call site in this file), so a
+                             * Shopify import that set a merchant's shelf left no trace anywhere.
+                             * The external id is in the note: *"an import did it"* and *"THIS
+                             * Shopify product did it"* are different amounts of help.
+                             */
+                            $SC::noteProductFigure(
+                                $product,
+                                $SC::SOURCE_SHOPIFY_IMPORT,
+                                $SC::EVENT_PRODUCT_CREATE,
+                                null,
+                                isset($products['products'][0]['id']) && is_scalar($products['products'][0]['id'])
+                                    ? 'shopify:' . $products['products'][0]['id']
+                                    : null
+                            );
+
                             if ($products['products'][0]['variants'][0]['title'] != 'Default Title') {
 
                                 foreach ($products['products'][0]['variants'] as $variants) {
@@ -337,6 +354,18 @@ class ShopifyProductController extends Controller
                                     $productVariant->variation_option = 'manage_stock';
                                     $productVariant->store_id            = $storeId;
                                     $productVariant->save();
+
+                                    /* `INV-003`: this variant row's figure, as a correction.
+                                       The store comes from the parent product -- see
+                                       `StockCorrections::noteVariantFigure()`. */
+                                    \App\Services\StockCorrections::noteVariantFigure(
+                                        $productVariant,
+                                        $product,
+                                        \App\Services\StockCorrections::SOURCE_SHOPIFY_IMPORT,
+                                        \App\Services\StockCorrections::EVENT_VARIANT_CREATE,
+                                        null,
+                                        isset($title) && is_scalar($title) ? (string) $title : null
+                                    );
                                 }
                             }
 
@@ -635,7 +664,31 @@ class ShopifyProductController extends Controller
                             }
 
 
+                            /* `INV-003`: the prior figure, read before `save()` syncs it away. */
+                            $ssShopifyStockBefore = $product->getOriginal('product_stock');
                             $product->save();
+
+                            /*
+                             * `INV-003`: the RE-IMPORT path, and the prior figure is real here
+                             * because the product already existed --
+                             * `ImportMappingOwnership::owned()` resolved it above. Read from
+                             * `getOriginal()` BEFORE this save would have been wrong: `save()`
+                             * runs `syncOriginal()`. So the pair is captured on the line above
+                             * the save instead, and a re-import that changed nothing records
+                             * nothing.
+                             */
+                            if (is_numeric($ssShopifyStockBefore)
+                                && (int) $ssShopifyStockBefore !== (int) ($product->product_stock ?? 0)) {
+                                \App\Services\StockCorrections::noteProductFigure(
+                                    $product,
+                                    \App\Services\StockCorrections::SOURCE_SHOPIFY_IMPORT,
+                                    \App\Services\StockCorrections::EVENT_PRODUCT_UPDATE,
+                                    (int) $ssShopifyStockBefore,
+                                    isset($products['products'][0]['id']) && is_scalar($products['products'][0]['id'])
+                                        ? 'shopify:' . $products['products'][0]['id']
+                                        : null
+                                );
+                            }
 
                             if ($products['products'][0]['variants'][0]['title'] != 'Default Title') {
                                 foreach ($products['products'][0]['variants'] as $variants) {
@@ -680,6 +733,29 @@ class ShopifyProductController extends Controller
                                         $productVariant->variation_option = 'manage_stock';
                                         $productVariant->store_id            = $storeId;
                                         $productVariant->save();
+
+                                        /*
+                                         * `INV-003`: this variant row's figure. Recorded in
+                                         * THIS branch only, and that is a deliberate
+                                         * boundary rather than an omission -- see the
+                                         * `$productVariant != null` branch above, which
+                                         * assigns `stock` and NEVER SAVES. Recording there
+                                         * would put a row in the merchant's history for a
+                                         * figure that was never written, which is exactly the
+                                         * dishonesty this record exists to prevent. The
+                                         * missing `save()` is a pre-existing defect of this
+                                         * importer and fixing it would change stock
+                                         * behaviour, which CLAUDE.md reserves to the owner;
+                                         * it is reported rather than repaired here.
+                                         */
+                                        \App\Services\StockCorrections::noteVariantFigure(
+                                            $productVariant,
+                                            $product,
+                                            \App\Services\StockCorrections::SOURCE_SHOPIFY_IMPORT,
+                                            \App\Services\StockCorrections::EVENT_VARIANT_CREATE,
+                                            null,
+                                            isset($title) && is_scalar($title) ? (string) $title : null
+                                        );
                                     }
                                 }
                             }

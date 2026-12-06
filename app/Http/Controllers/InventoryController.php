@@ -144,10 +144,107 @@ class InventoryController extends Controller
         ]);
     }
 
+    /**
+     * `INV-003` — WHY IS THIS 7 AND NOT 9: one product's whole stock history, newest first.
+     *
+     * The lane coordinator's instruction of 2026-12-06: *"If a merchant cannot answer 'why is this
+     * 7 and not 9', the record is not doing its job."* Two records answer halves of it and
+     * {@see \App\Support\Commerce\StockHistory} interleaves them; this handler is a DOOR, in the
+     * same posture as `index()` above -- no arithmetic, no new figure, and **not one write**.
+     *
+     * -------------------------------------------------------------------------------------------
+     * THE PRODUCT IS CONFINED EXPLICITLY, BECAUSE NOTHING CONFINES IT FOR FREE
+     * -------------------------------------------------------------------------------------------
+     *
+     * `Product` carries a `StoreScope` and is NOT in `config/tenancy.php`'s `scoped_models`, so
+     * `isActiveFor()` short-circuits and the scope adds no predicate for ANY principal. CLAUDE.md
+     * records what that has cost: `Product::find($id)` reaching every tenant's catalogue was the
+     * S19 stock drain, and a bare `find($id)` deleted any store's review (`GAP-242`).
+     *
+     * **THE LOOKUP IS DELIBERATELY UNFILTERED AND THE COMPARISON IS THE CONTROL** -- the
+     * ask-about-the-ROW shape this codebase settled on. A `where('store_id', …)` here would make
+     * *"not yours"* and *"no such product"* the same answer, and they are opposite facts; the
+     * refusal below names which, so a merchant chasing a bad link is not told their own product
+     * does not exist.
+     *
+     * Route-model binding is NOT used, for the reason the route block states: a bound model is
+     * resolved before this method runs and before any store is known.
+     */
+    public function history(Request $request, $product)
+    {
+        $resolved = $this->resolveStore();
+
+        if (! is_int($resolved)) {
+            return $resolved;
+        }
+
+        if (! is_numeric($product) || (int) $product <= 0) {
+            return redirect()->route('inventory.index')->with('error', __('Product not found.'));
+        }
+
+        /* UNFILTERED BY DESIGN — see the docblock. The comparison on the next lines is the whole
+           tenancy control for this handler. */
+        $row = Product::query()->whereKey((int) $product)->first(['id', 'name', 'product_stock', 'variant_product', 'store_id']);
+
+        if ($row === null) {
+            return redirect()->route('inventory.index')->with('error', __('Product not found.'));
+        }
+
+        if ((int) $row->store_id !== $resolved) {
+            /* A DIFFERENT SENTENCE FROM "not found", on purpose. The two facts are opposite and a
+               refusal keyed on the reason is the one this project requires -- every door here
+               answers 302 either way, so the status cannot carry the difference. */
+            return redirect()->route('inventory.index')->with('error', __('That product belongs to another store.'));
+        }
+
+        /*
+         * THE VARIANT IDS ARE READ AND PASSED, and this is the one thing in this handler that is
+         * not obvious. A variant's movement row carries `variant_id` with **`product_id` NULL**
+         * (`ProductStockService::decrementVariantStock()` records only the variant), so a history
+         * keyed on `product_id` alone returns nothing at all for a variant product -- the products
+         * whose history matters most. {@see \App\Services\StockMovement::forProductLines()}
+         * records the measurement.
+         */
+        $variants = DB::table('product_variants')
+            ->where('product_id', (int) $row->id)
+            ->orderBy('id')
+            ->get(['id', 'variant', 'sku', 'stock']);
+
+        $labels = [];
+
+        foreach ($variants as $variant) {
+            $labels[(int) $variant->id] = trim((string) ($variant->variant ?? '')) !== ''
+                ? (string) $variant->variant
+                : (string) ($variant->sku ?? '');
+        }
+
+        return view('inventory.history', [
+            'product' => $row,
+            'variantLabels' => $labels,
+            'variantStock' => $variants->mapWithKeys(fn ($v) => [(int) $v->id => (int) $v->stock])->all(),
+            'history' => \App\Support\Commerce\StockHistory::forProduct(
+                $resolved,
+                (int) $row->id,
+                array_map('intval', array_keys($labels))
+            ),
+            /* WHICH HALVES CAN SPEAK AT ALL. Both tables are development-and-test only, so the
+               screen must be able to say "no record is available" rather than "nothing happened" —
+               `StockMovement`'s own three-state reader exists to keep that distinction and a screen
+               that loses it undoes the whole design. */
+            'recordsAvailable' => \App\Support\Commerce\StockHistory::available(),
+        ]);
+    }
+
     // ---------------------------------------------------------------------------------------------
 
     /**
      * One row's figures, taking the reserved half out of the single pass.
+     *
+     * DELEGATES SINCE 2026-12-06. The body moved to {@see \App\Support\Commerce\InventoryFigures}
+     * when `Api\StockHoldApiController` became the second reader of the nine figures: this method
+     * was private, so the API door's only alternatives were a second copy of the two agreement
+     * checks or none at all on the payload a merchant's phone renders. The signature and the
+     * returned keys are unchanged, which is what keeps this screen's behaviour the same.
      *
      * @param  array<string, array{reserved: int, undetermined_orders: int}>  $reserved
      * @param  array<string, int>  $held  `INV-002`: {@see \App\Services\StockHolds::heldAcross()}
@@ -155,29 +252,13 @@ class InventoryController extends Controller
      */
     private function figures(int $storeId, int $productId, int $variantId, array $reserved, array $held = []): array
     {
-        $figures = InventoryQuantities::forProduct($storeId, $productId, $variantId, $held);
-
-        /*
-         * ASSERTED RATHER THAN ASSUMED, in the one place both numbers exist at once: the batch pass
-         * and the single read must agree, or the screen is a second source of truth for a figure the
-         * merchant will act on. They are the same function; this is cheap and it is the difference
-         * between "they cannot disagree" being a claim and being a check.
-         */
-        $fromBatch = $reserved[InventoryQuantities::key($productId, $variantId)]['reserved'] ?? 0;
-
-        $figures['reserved_agrees'] = (int) $fromBatch === (int) $figures['reserved'];
-
-        /*
-         * THE SAME CHECK FOR `INV-002`'s HELD FIGURE, and it asks a sharper question than the one
-         * above: the batch map and the per-line read are DIFFERENT queries here (a grouped `SUM` and
-         * a single `SUM`), where `reserved` is the same function called twice. So this is the place a
-         * disagreement between the aggregate and the line would surface, and a held figure the
-         * merchant acts on must not have two values.
-         */
-        $figures['held_agrees'] = (int) \App\Services\StockHolds::heldFor($storeId, $productId, $variantId)
-            === (int) $figures['held'];
-
-        return $figures;
+        return \App\Support\Commerce\InventoryFigures::forLine(
+            $storeId,
+            $productId,
+            $variantId,
+            $reserved,
+            $held
+        );
     }
 
     /**

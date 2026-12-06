@@ -662,6 +662,104 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     Route::get('help-topics', [\App\Http\Controllers\Api\MerchantHelpController::class, 'helpTopics'])
     ->middleware(['custom.auth','AdminApiLog']);
 
+    /*
+     * `INV-002` -- THE FLUTTER HALF OF HELD STOCK: ONE READ DOOR FOR THE NINE FIGURES.
+     *
+     * WHY IT HAD TO BE DECLARED HERE, MEASURED: `held`, `available` and `over_committed` occur
+     * ZERO times in `Api\DashboardController`. This API publishes `products.product_stock` and
+     * nothing else, so on a store with holds the merchant's browser shows one number and their
+     * phone shows a bigger one, with nothing on the phone able to explain why -- and what a
+     * merchant concludes is that the smaller figure is broken. The web half shipped the same day
+     * (`routes/web.php`'s `stock-hold` block and `InventoryController::index`); this is the read.
+     *
+     * `available` CLAMPS AT ZERO AND IS THEREFORE SILENT, so `over_committed` travels in the SAME
+     * payload rather than behind a second endpoint: "0 free" and "nothing is promised" are one
+     * reading, and a door that published the clamp alone would replace one unexplained number with
+     * another. `App\Support\Api\StockHoldPayload` holds that argument and
+     * `Inv002StockHoldApiDoorTest` asserts every line carries all nine figures.
+     *
+     * NO EXISTING ROUTE, KEY OR RESPONSE SHAPE CHANGES. `GET admin/stock-holds` is declared
+     * nowhere else in this file -- checked, because a later same-method+URI declaration REPLACES
+     * the earlier one and silently drops its middleware -- and no installed copy of the app calls
+     * it yet, so it cannot regress one.
+     *
+     * `['custom.auth','AdminApiLog']`, the pair every sibling in this group carries. **`custom.auth`
+     * IS NOT THE GATE**: it logs a token's owner into the guard matching the TOKENABLE CLASS, so a
+     * shopper's and a driver's token both pass it here. The handler therefore derives its principal
+     * (`auth('web')` + `instanceof User`), asks the EXISTING seeded `Manage Products` -- a new
+     * permission name would be a row `Utility::addNewData()` never seeds, which no role could hold
+     * -- and refuses with `ApiResponser::error()`'s HTTP 200 + `status: 0`. **Never a 401 on any
+     * path**: the shipped app force-clears its session on one, so a driver's token touching a stock
+     * endpoint would log a merchant out of the whole app.
+     *
+     * GET, because it reads and writes nothing. It is NOT given a route name, matching every
+     * sibling in this group.
+     */
+    Route::get('stock-holds', [\App\Http\Controllers\Api\StockHoldApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `INV-002` -- THE WRITE DOOR: END ONE HOLD. Declared beside the read door it completes, because
+     * a merchant who can see what is held and cannot end it has been shown a problem and given no
+     * button. The web screen was the only place a hold could be released until this route existed.
+     *
+     * **POST, NOT DELETE AND CERTAINLY NOT GET.** A state-changing GET is refused outright by
+     * `StateChangingGetInventoryTest`, and every sibling write in this group is a POST -- so POST is
+     * also what the shipped app's client already knows how to send. DELETE would be tidier REST and
+     * would buy a new verb for the Flutter networking layer to learn for one endpoint.
+     *
+     * `{hold}` IS READ AS A METHOD ARGUMENT, never as `$request->hold`: `Request::__get` reads
+     * `all()` BEFORE route parameters, so a POSTED body key of the same name would win and the
+     * handler would authorise one row while releasing another. NO ROUTE-MODEL BINDING -- nothing is
+     * bound to `product_stock_holds`, and a bound model resolves before any gate runs.
+     *
+     * A SECOND RELEASE OF THE SAME HOLD IS A SUCCESS, not a refusal: the idempotence key is the
+     * row's own `released_at` and no client token is accepted. The handler's docblock records that
+     * decision and why a caller-supplied `Idempotency-Key` was rejected.
+     *
+     * `['custom.auth','AdminApiLog']` as every sibling carries, and `custom.auth` IS NOT THE GATE --
+     * it logs a token's owner into the guard matching the TOKENABLE CLASS, so a shopper's and a
+     * driver's token both pass it. The handler derives its principal and asks the EXISTING seeded
+     * `Edit Products`, the write half of the pair the web door uses. **Never a 401 on any path**,
+     * because the shipped app force-clears its session on one.
+     *
+     * NO EXISTING ROUTE, KEY OR RESPONSE SHAPE CHANGES: `POST admin/stock-holds/{hold}/release` is
+     * declared nowhere else in this file -- checked, because a later same-method+URI declaration
+     * REPLACES the earlier one and silently drops its middleware.
+     */
+    Route::post('stock-holds/{hold}/release', [\App\Http\Controllers\Api\StockHoldApiController::class, 'release'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `INV-002` -- PLACING A HOLD FROM THE APP. The third and last door of the slice.
+     *
+     * **`POST admin/stock-holds` AND `GET admin/stock-holds` ARE THE SAME URI AND DO NOT COLLIDE**,
+     * because the replacement rule CLAUDE.md records is per method+URI -- checked rather than
+     * assumed, and `Inv002StockHoldPlaceDoorTest` asserts BOTH survive with their own actions and
+     * middleware, since a declaration that collapsed them would silently drop one's gate.
+     *
+     * TEN REFUSAL SENTENCES, one per reason, all HTTP 200 with `status: 0`. The vocabulary is
+     * `StockHolds::refusalPhrase()` -- the same one the web screen reads, moved there in this
+     * commit, because a second `match` is how a phone and a browser come to describe one refusal
+     * differently.
+     *
+     * THE STORE AND THE OWNER COME FROM THE PRINCIPAL. `store_id` is resolved from the authenticated
+     * user and `held_by` is their id; the body carries only the hold's own content, and a `store_id`
+     * in the BODY selects nothing, which is asserted rather than left to be inferred.
+     *
+     * **THE HANDLER OPENS NO TRANSACTION, AND THAT IS LOAD-BEARING.** `StockHolds::place()` takes a
+     * `lockForUpdate()` as its transaction's FIRST statement and sums the other holds plain
+     * afterwards, so the sum sees the latest committed version. An outer transaction here would pin
+     * the snapshot before that lock and reintroduce oversell -- the shape measured writing 8
+     * redemptions of a coupon capped at 1. A source census asserts the absence.
+     *
+     * `['custom.auth','AdminApiLog']`, and `custom.auth` IS NOT THE GATE: a shopper's and a
+     * driver's token both pass it, so the handler derives its principal and asks the EXISTING seeded
+     * `Edit Products`. Never a 401 on any path.
+     */
+    Route::post('stock-holds', [\App\Http\Controllers\Api\StockHoldApiController::class, 'place'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
 });
 
 

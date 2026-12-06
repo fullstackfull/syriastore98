@@ -5045,6 +5045,23 @@ public function AddProduct(Request $request)
          */
         \App\Support\Audit\CatalogueAudit::created($Product);
 
+        /*
+         * `INV-003`: the same absolute write, recorded for the merchant's own stock history. The
+         * overlap with the audit log above is deliberate and the argument is in
+         * `ProductController::update()`'s matching call -- different question, different reader,
+         * and this one covers lines the audit log does not hold at all. `null` is the prior figure
+         * because the product did not exist a moment ago.
+         *
+         * THE SOURCE IS `admin_api` AND NOT `merchant_form`, because a merchant reading their
+         * history needs to know whether the figure came from the panel or from the phone app, and
+         * those two have different people and different remedies behind them.
+         */
+        \App\Services\StockCorrections::noteProductFigure(
+            $Product,
+            \App\Services\StockCorrections::SOURCE_ADMIN_API,
+            \App\Services\StockCorrections::EVENT_PRODUCT_CREATE
+        );
+
         return $this->success(['message' => __('Product added successfully!')]);
     } else {
         return $this->error(['message' => __('Your Product limit is over, Please upgrade plan')]);
@@ -5349,6 +5366,22 @@ public function UpdateProduct(Request $request)
 
     /* PHASE 06 `IAM-004` — the diff against the snapshot taken before the mutations above. */
     \App\Support\Audit\CatalogueAudit::updated($product, $ssCatalogueBefore);
+
+    /*
+     * `INV-003`: as in the create door above, and the pair comes from the snapshot rather than
+     * from `getOriginal()` -- `save()` has already run `syncOriginal()` by this line. A save that
+     * did not move the figure records nothing.
+     */
+    $ssStockBefore = $ssCatalogueBefore['product_stock'] ?? null;
+
+    if (is_numeric($ssStockBefore) && (int) $ssStockBefore !== (int) ($product->product_stock ?? 0)) {
+        \App\Services\StockCorrections::noteProductFigure(
+            $product,
+            \App\Services\StockCorrections::SOURCE_ADMIN_API,
+            \App\Services\StockCorrections::EVENT_PRODUCT_UPDATE,
+            (int) $ssStockBefore
+        );
+    }
 
     return $this->success(['message' => __('Product Updated Successfully!')]);
 }

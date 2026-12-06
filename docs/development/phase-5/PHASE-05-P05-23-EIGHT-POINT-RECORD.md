@@ -73,7 +73,7 @@ a directly re-executable artefact, which is why it gets its own column.
 | `P5-10` | `/finance` profit figures — **ADDED AND SHIPPED 2026-11-17** | 1 | `ARTEFACT` (1/1) | `NONE MAPPED` (0/1) |
 | `P5-11` | `<x-ss.stat>` could not display a caveat — **SHIPPED 2026-11-17** | 1 | `ARTEFACT` (1/1) | `NONE MAPPED` (0/1) |
 | `P5-12` | the vendored reward listener destroys balances on orders that redeemed nothing — **SHIPPED 2026-11-17** | 2 | `ARTEFACT` (2/2) | `NONE MAPPED` (0/2) |
-| `P5-13` | D6 server-side redemption eligibility — **STAGE 1 WIRED LOCALLY (quote + WhatsApp writer); GATEWAY RETURNS NOT WIRED — OWNER DECISION (GAP-214); D6 NOT CLOSED** | 6 | `ARTEFACT` (6/6) | `ARTEFACT` (3/6) |
+| `P5-13` | D6 server-side redemption eligibility — **STAGE 1 WIRED LOCALLY (quote + WhatsApp writer); GATEWAY RETURNS NOT WIRED — OWNER DECISION (GAP-214); D6 NOT CLOSED** | 6 | `ARTEFACT` (6/6) | `ARTEFACT` (4/6) |
 | `P5-14` | the PR #140 deletion audit — **FIXES LANDED LOCALLY; OWNER ITEMS RECORDED, NOT DECIDED** | 2 | `ARTEFACT` (2/2) | `NONE MAPPED` (0/2) |
 | `P5-16` | D1 and D2 on `/finance` — **BUILT LOCALLY; THE REPORTS AND EXPORTS ARE NOT DONE** | 4 | `ARTEFACT` (4/4) | `ARTEFACT` (2/4) |
 | `P5-15` | D8 first-party consent store — **BUILT LOCALLY, UNWIRED, GAP-200 STAYS OPEN** | 4 | `ARTEFACT` (4/4) | `ARTEFACT` (2/4) |
@@ -96,7 +96,7 @@ commit message, which is exactly the evidence `P05-23` says is not re-runnable.
 - **`P5-10`** — `FinanceInventoryValuationTest`
 - **`P5-11`** — `StatHintIsVisibleTest`
 - **`P5-12`** — `RewardRedemptionFlagTest`, `EventServiceProvider`
-- **`P5-13`** — `RewardRedemptionCheckoutGateTest`, `RewardRedemptionEligibilityTest`, `StockMovement`
+- **`P5-13`** — `RewardRedemptionCheckoutGateTest`, `RewardRedemptionEligibilityTest`
 - **`P5-14`** — `ReturnHandlerPlanInitialiserTest`, `SecondReturnTotalTest`
 - **`P5-16`** — `FinanceLedgerFiguresTest`, `LedgerCoverageTest`
 - **`P5-15`** — `Phase05BilingualAppearanceGateTest`, `AbandonedMessageDispatch`
@@ -159,6 +159,7 @@ the cell asks whether there is something to run, not for a bibliography.
   - `tests/Support/bin/mutate-j63-payment-refusal-correlation.py` (mapped by `PaymentService`)
   - `tests/Support/bin/mutate-p4f144-aamarpay-cancel-leg.py` (mapped by `PaymentService`)
   - `tests/Support/bin/mutate-payment-path-logging.py` (mapped by `PaymentService`)
+  - `tests/Support/bin/mutate-inv003-stock-corrections.py` (mapped by `StockMovement`)
 - **`P5-16`** — D1 and D2 on `/finance` — **BUILT LOCALLY; THE REPORTS AND EXPORTS ARE NOT DONE**
   - `tests/Support/bin/mutate-gap152.py` (mapped by `StoreRevenueMargin`)
   - `tests/Support/bin/mutate-audit-reader-store-scope.py` (mapped by `refund`)
