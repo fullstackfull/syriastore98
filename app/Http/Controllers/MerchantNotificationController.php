@@ -354,16 +354,31 @@ class MerchantNotificationController extends Controller
      * endpoint would have answered for the same store, which is a new refusal for a client that
      * is already coherent with itself.
      *
-     * 404 IS WHAT THE CONTRACT ASKS FOR AND IT HAS A COST IN THE CLIENT — SAID HERE BECAUSE IT IS
-     * NOT VISIBLE FROM THIS FILE. `LANE-J-BACKEND-CONTRACT-REQUESTS.md` requests *"absent row /
-     * unreadable type: 404"*, and that is both the HTTP-correct answer and the one `markRead()`
-     * already gives. But the client reads **404 alone** as *"this server does not have the
-     * endpoint"* (`NotificationReadState.supportAfterFailure`: only `FailureReason.notFound`
-     * latches `NotificationReadSupport.deviceOnly`) and then sends no further write that session.
-     * The degradation is to exactly the pre-slice behaviour rather than to an error, and the
-     * client only ever posts an id it is holding in an unread list, so an absent row is rare —
-     * but the two readings of 404 are a real cross-repo disagreement and are reported rather than
-     * silently resolved in either direction.
+     * 404 IS WHAT THE CONTRACT ASKS FOR, AND THE COST IT USED TO HAVE IN THE CLIENT IS NOW A
+     * REQUIREMENT ON THIS BODY — CORRECTED 2026-12-06, AND THE CORRECTION IS THE POINT.
+     * `LANE-J-BACKEND-CONTRACT-REQUESTS.md` requests *"absent row / unreadable type: 404"*, which
+     * is both the HTTP-correct answer and the one `markRead()` already gives.
+     *
+     * THIS PARAGRAPH USED TO SAY the client reads *404 alone* as "this server does not have the
+     * endpoint" and then sends no further write that session. That was true when it was measured
+     * and is **no longer true**: re-read from the shipped app (read-only) on 2026-12-06,
+     * `NotificationReadState.supportAfterFailure(current, reason, {required carriedApiEnvelope})`
+     * latches `NotificationReadSupport.deviceOnly` only when `FailureReason.notFound` arrives
+     * **without** this API's envelope, and `carriedApiEnvelope` comes from `apiEnvelopePresent()`
+     * (`lib/network/result.dart`), which whitelists a recognised `status`/`success` key and reads
+     * every other shape — an empty body, a proxy's HTML, a JSON array, Laravel's own
+     * `{"message":"The route … could not be found."}` — as a routing answer. So the app has closed
+     * its half, and a stale notification id now costs one row rather than the session.
+     *
+     * WHAT THAT LEAVES HERE IS AN OBLIGATION, NOT A DISAGREEMENT: this door's 404 must carry the
+     * envelope. `error(..., 404)` does; an `abort(404)` or a `noContent(404)` in its place would be
+     * the same status code, would satisfy every status-code assertion in
+     * `NotificationReadStateApiDoorTest`, and would turn server-backed read state off for a whole
+     * session in the shipped app. That is why it is pinned by REASON rather than by code, in
+     * `tests/Contract/NotificationRefusalCarriesTheApiEnvelopeContractTest`, which is red on
+     * exactly that substitution (measured). The cross-repo entry for Lane J's document — which
+     * lives in the app repository, readable from here but not writable — is
+     * `docs/development/phase-2/LANE-N-CLIENT-SIDE-FINDINGS-FOR-LANE-J.md`.
      */
     public function apiMarkRead(Request $request)
     {
