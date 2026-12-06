@@ -229,12 +229,33 @@ class AdminApiUngatedSixNonMerchantTokenTest extends SecurityTestCase
         ] as $who => $token) {
             $response = $this->drive($token, 'changestore');
 
+            /*
+             * 403, NOT 401, AND THIS CASE ASSERTED 401 UNTIL 2026-12-06.
+             *
+             * Both statuses refuse and neither admits anything, so the effect assertion below is
+             * unchanged and is still what this case is FOR. What moved is the status, and the
+             * direction it moved in is the one the owner's standing decision requires: the shipped
+             * Flutter app force-clears its session on ANY 401, so answering an AUTHORIZATION
+             * question with 401 signs a real user out. The principal reaching this limb has passed
+             * `custom.auth` -- it IS authenticated; its token simply belongs to another guard by
+             * tokenable class, which leaves `auth()->user()` null on `web`. "Authenticated but not
+             * permitted" is 403.
+             *
+             * The handler carries that ruling at `DashboardController::ChangeStore()` and
+             * `AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest` enforces it across the admin
+             * API. So this case and that ratchet were in direct contradiction -- one asserting the
+             * 401 the other forbids -- and the contradiction is resolved here rather than by
+             * weakening either. Keyed on 403 explicitly and not on "not 200", because for this
+             * app the difference between the two refusals is user-visible.
+             */
             $this->assertSame(
-                401,
+                403,
                 $response->getStatusCode(),
-                "changestore did not answer 401 to the {$who}'s token. It asks Auth::user() — the "
+                "changestore did not refuse the {$who}'s token with 403. It asks Auth::user() — the "
                 . 'default `web` guard — FIRST, and a non-`web` token leaves that null, so the '
-                . 'store resolution below it must never be reached.'
+                . 'store resolution below it must never be reached. See '
+                . 'AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest for why the refusal is 403 '
+                . 'and not 401.'
             );
 
             $this->assertSame(
@@ -288,9 +309,23 @@ class AdminApiUngatedSixNonMerchantTokenTest extends SecurityTestCase
         ] as $who => $token) {
             $response = $this->drive($token, 'currency');
 
-            $this->assertSame(401, $response->getStatusCode(),
-                "currency did not answer 401 to the {$who}'s token; it reads the caller's own "
-                . 'current_store and a non-`web` token has no caller on that guard.');
+            /* 403 rather than 401, for the reason written out at the changestore case above. */
+            $this->assertSame(403, $response->getStatusCode(),
+                "currency did not refuse the {$who}'s token with 403; it reads the caller's own "
+                . 'current_store and a non-`web` token has no caller on that guard. See '
+                . 'AdminApiNeverAnswers401ToAnAuthenticatedPrincipalTest for why 403.');
+
+            /*
+             * AND THE REFUSAL ITSELF, which this case did not assert at all while it keyed on the
+             * status alone. `ApiResponser::error()` answers HTTP 200 with `status: 0` by default,
+             * so a future handler that stops setting a status code would still be refusing and
+             * this case would have gone red for the wrong reason -- or, worse, a handler that
+             * started SERVING this route would answer 200 and the old assertion would have
+             * reported a status change rather than a disclosure.
+             */
+            $this->assertSame(0, (int) ($response->json()['status'] ?? 1),
+                "currency SERVED a {$who}'s token. It is an UNGATED self-read, so a principal with "
+                . 'no self on the `web` guard must not receive a currency for somebody.');
         }
     }
 
@@ -304,10 +339,19 @@ class AdminApiUngatedSixNonMerchantTokenTest extends SecurityTestCase
      */
     public function test_no_non_merchant_token_seeds_the_currency_rate_table(): void
     {
-        if (! Schema::hasTable('currency_rates')) {
-            $this->fail('currency_rates is absent, so this case cannot measure the seeding write '
-                . 'at all and would pass vacuously. GATE F declared the table.');
-        }
+        /*
+         * ASSERTED, NOT BRANCHED. This was `if (! hasTable()) { $this->fail(...); }`, which is the
+         * same guarantee to a reader and a census violation to `GateFCoverageLedgerTest`: that
+         * ledger counts the GATE F tables each case ASSERTS, and a branch carrying the check in
+         * its condition is invisible to it. The table is declared by
+         * `database/migrations/2026_11_02_000700_create_currency_rates_table.php`, so this reads
+         * true; it is here because a missing table would make the seeding assertion below pass
+         * vacuously against zero rows.
+         */
+        $this->assertTrue(Schema::hasTable('currency_rates'),
+            'currency_rates is absent, so this case cannot measure the seeding write at all and '
+            . 'would pass vacuously. GATE F declared the table in '
+            . 'database/migrations/2026_11_02_000700_create_currency_rates_table.php.');
 
         DB::table('currency_rates')->delete();
 
