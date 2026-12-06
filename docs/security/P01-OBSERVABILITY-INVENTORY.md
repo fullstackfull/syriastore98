@@ -115,7 +115,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 419 lines
+### `warning` — 420 lines
 > **[2026-12-06] 416 -> 417. ONE LINE, FROM THE GATEWAY-SETTINGS SLICE (`P04-P5-02`), AND IT IS
 > THE AUDIT TRAIL THE DEFECT DID NOT HAVE.** `Api\DashboardController::StripePayment()` wrote each
 > credential as `!empty($request->stripe_secret) ? $request->stripe_secret : ''`, so a save that
@@ -383,6 +383,22 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation refused: provider is disabled pending verification. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation not re-run: the period this payment bought has already ended. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | A plan coupon was redeemed beyond its limit |
+| `app/Support/Delivery/DeliverySyriaEndpoint.php` | Delivery Syria parcel request is going to the hardcoded tunnel |
+
+> **[2026-12-06] 419 -> 420. ONE LINE, AND IT IS THE PRODUCT OF ITS OWN SLICE RATHER THAN A
+> BY-PRODUCT: `GAP-447`, found by inverting an instrument.** Two live first-party calls POSTed and
+> GETed to `https://jingle-name-buddhism.ngrok-free.dev` — a FREE, re-registrable `ngrok` tunnel
+> subdomain — carrying the customer's name, phone, address and order value, under the merchant's own
+> `deliverysyria_secret` bearer token. The destination now comes from
+> `config('delivery_syria.base_url')` through one shared resolver, and this line fires on every
+> parcel request that still falls back to the tunnel. **It is deliberately one line per REQUEST, not
+> one per process:** each parcel push is a discrete disclosure of one customer's address to a third
+> party, and a once-per-boot notice would under-report exactly the thing being reported. DESTINATION:
+> the operator's log. READER: whoever deploys this platform — the remedy is one line of `.env`, which
+> the context names. The line disappears when `DELIVERY_SYRIA_BASE_URL` is set to the courier's
+> confirmed API base; it is NOT silently repointed here, because the two parcel paths are known in
+> this repository only from the tunnel and guessing a provider's API base on a fulfilment path is
+> the class of invention this project forbids.
 
 > **[2026-12-06] 418 -> 419. ONE LINE, FROM `F-2`, AND IT RECORDS A DISCOUNT THAT WAS GIVEN AND
 > SHOULD NOT HAVE BEEN.** `GuardsPlanActivation::recordPlanCouponRedemption()` is the shared

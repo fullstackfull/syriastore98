@@ -5335,6 +5335,48 @@ narrowed; no new permission was invented.
 > is the destination decision and whichever queue entry really carries it**, and that is for the
 > security queue's owner to re-read.
 
+> **2026-12-06 — THE INSTRUMENT THAT GUARDS THIS ROW WAS A LIST OF ONE DANGEROUS SPELLING, AND
+> INVERTING IT FOUND A LIVE SECOND DESTINATION ON THE FIRST RUN (`GAP-447`).** Nothing about this
+> was a deduction from the code's shape: the shipped guard,
+> `GatewayCallbackDestinationTest::test_no_new_third_party_callback_bin_appears_in_first_party_code()`,
+> counts occurrences of the literal `webhook.site` per file against a declared map, and that map is
+> now empty, so the test is green and will stay green for every destination that is not spelled
+> `webhook.site`. `CLAUDE.md` §3: *"a list of dangerous spellings is always short by the one nobody
+> thought of"*, and *"when a census hunts for something dangerous, enumerate the SAFE set instead"*.
+>
+> `tests/Feature/Security/OutboundDestinationSafeSetTest.php` does that: **93 declared destinations**
+> in first-party PHP, each with a category and each category with a rationale, recognised
+> STRUCTURALLY (a URL scheme followed by the characters a host may contain) rather than by a list of
+> host spellings — so **both** axes are inverted, which `CLAUDE.md` records as the half that gets
+> forgotten and that cost a figure in an owner-facing report. A host absent from the map fails the
+> test whatever it is, and a declared host that LEAVES the code fails it too.
+>
+> **WHAT IT FOUND.** `https://jingle-name-buddhism.ngrok-free.dev` — a free, re-registrable `ngrok`
+> tunnel subdomain — hardcoded as the destination of two LIVE first-party calls:
+> `PaymentService::webhook()`'s parcel creation, which POSTs the customer's name, phone, address,
+> governorate and the order's value under the merchant's own `deliverysyria_secret` bearer token, and
+> `DeliverySyriaController::index()`'s parcel list, which sends that token. Whoever registers that
+> name next receives both. Fixed as far as it can be fixed here — one shared resolver behind
+> `config('delivery_syria.base_url')`, a `warning` on every request that still falls back to the
+> tunnel (`P01-OBSERVABILITY-INVENTORY.md` `warning` 419 -> 420) — and deliberately NOT repointed,
+> because the courier's real host appears in this repository for a different endpoint family and the
+> two parcel paths are known here only from the tunnel: guessing a provider's API base on a
+> fulfilment path would either break every merchant's parcel push on deploy or send the same customer
+> data to a host that does not serve those paths. `GAP-447` carries the residual and the remedy.
+>
+> **THE OLD TEST IS KEPT, not replaced.** A per-file COUNT of a known bin says something the safe-set
+> census does not: that a bin somebody already found has not come back in a file whose host set the
+> new census would otherwise merely re-declare. Two instruments, two questions.
+>
+> **AND THE STATUS DOES NOT MOVE.** The row's own second limb — the destination DECISION — is still
+> not engineering's, and the block above records that its cited escalation `P1-SEC-55` reads CLOSED
+> against an unrelated subject. What changed is that the guard can now see a destination nobody
+> declared. Evidence: 6 cases / 6,009 assertions, **6 mutations, 6 caught**, including the control
+> that must stay GREEN — the same host written inside a comment, because `webhook.site` appears 11
+> times in `app/` and every one is a docblock saying the bin was removed, and `169.254.169.254`, the
+> cloud metadata endpoint, appears only in prose about SSRF defence. No outbound request is made by
+> any of it.
+
 - **Requirement (original wording / faithful reference):** P4-F046 — 'Storefront Benefit/Tap charge sets its server-to-server callback to a hardcoded public webhook.site bin, and the storefront return performs no capture verification for benefit at all'. Owner principle 6: 'Payment callbacks require trusted destinations and server-side verification'.
 - **Source:** `docs/development/phase-4/PHASE-04-FINDINGS-REGISTER.md high table; PHASE-04-FINAL-REPORT.md §4; docs/finance/P4-FINANCIAL-POLICY-DECISION-PACKAGE.md §1 principle 6`
 - **Owner decisions:** Escalated, unanswered. Listed in PHASE-04-FINAL-REPORT.md §4 as one of the six questions that are 'the owner's, not engineering's'.

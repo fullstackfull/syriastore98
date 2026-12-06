@@ -4353,7 +4353,16 @@ private function webhook(
                 throw: false
             )
             ->post(
-                'https://jingle-name-buddhism.ngrok-free.dev/api/parcel/create-with-security',
+                /*
+                 * GAP-447. This was the tunnel URL written out here. The destination now comes
+                 * from `config('delivery_syria.base_url')` through ONE resolver shared with
+                 * `DeliverySyriaController`, which warns on every push that still uses the
+                 * tunnel fallback -- see `App\Support\Delivery\DeliverySyriaEndpoint`. The
+                 * payload below is the customer's name, phone, address and the order's value,
+                 * sent under the merchant's own bearer token, which is why the destination of
+                 * this one line is worth a class.
+                 */
+                \App\Support\Delivery\DeliverySyriaEndpoint::url('/api/parcel/create-with-security'),
                 $payload
             );
     } catch (\Illuminate\Http\Client\ConnectionException $e) {
