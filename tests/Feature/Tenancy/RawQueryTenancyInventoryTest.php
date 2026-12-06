@@ -1220,7 +1220,20 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            in this directory are red; CLAUDE.md records the same shape costing a day when
            `ReportController`'s raw projections left. This was found by running the directory for
            an unrelated slice, two commits after the first of the two that moved it. */
-        $this->assertSame(['app' => 427, 'packages' => 45], $perDir,
+        /* 427 -> 429 in app/ on 2026-12-06 [`SUPPORT-001`, lane I]: the support QUEUE and the
+           HAND-OVER used when a staff member leaves. Both statements are in
+           {@see \App\Services\SupportTicketAssignments::handOver()} -- the confined ticket's
+           existing assignment row read, then the single update that re-owns it. Neither names
+           `store_id`, for this service's standing reason: `support_ticket_assignments.store_id`
+           MIRRORS the ticket's and the ticket's is NULLABLE, so a predicate on it would make an
+           operator-owned assignment unreadable by its own door. The check is the CALLER's
+           confinement and it is ratcheted across three callers by
+           `ServiceLayerRawQueryInventoryTest::test_every_support_assignment_caller_confines_the_ticket_first()`,
+           which asserts each caller's shape and not merely its presence. The slice's other two new
+           files, `app/Services/SupportQueue.php` and
+           `app/Support/SupportAccess/SupportAccessTrail.php`, add NO raw entry point: the queue
+           reads the builder its caller confined and the trail reads `AuditLog` through Eloquent. */
+        $this->assertSame(['app' => 429, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1448,7 +1461,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // 449 -> 472 [2026-12-06, `SUPPORT-001` and `IAM-001`, lane I]: the twenty-three
         // statements attributed file by file on the per-directory assertion above; this figure
         // only follows that map and is its sum by this test's own construction.
-        $this->assertSame(472, array_sum($perDir));
+        // 472 -> 474 [2026-12-06, `SUPPORT-001`, lane I]: the hand-over writer's two statements,
+        // attributed on the per-directory assertion above; this figure only follows that map and is
+        // its sum by this test's own construction.
+        $this->assertSame(474, array_sum($perDir));
     }
 
     /**

@@ -291,9 +291,19 @@ class RequiredFieldMarkerTest extends TestCase
            The capability fieldset's legend carries the marker too and is NOT one of the six: the
            detector keys on the `required` attribute, and a group of checkboxes cannot carry one
            without requiring EVERY box. The handler enforces "at least one" instead. */
-        $this->assertSame(198, $withMarker + count($without), sprintf(
-            'The detector now finds %d required merchant fields; it measured 198 after '
-            . '`SUPPORT-001`\'s support-teams screen added two (support_team/index.blade.php -- '
+        /* 198 -> 199 ON 2026-12-06 [`SUPPORT-001`, the support QUEUE screen]: ONE, on
+           `support_queue/index.blade.php` -- the "hand these tickets to" colleague picker on the
+           hand-over form, which is the one control on the screen that writes anything. It is
+           refused by name rather than marked to satisfy this census: `SupportQueueController::reassign()`
+           answers *"Choose who the tickets are moving from and to."* for a missing or non-integer
+           value and *"That is not a member of this team."* for one outside `assignableUserIds()`,
+           both driven. The hidden `from` field carries no marker and is not one of the one: it is
+           not a control a merchant fills in, and marking it would draw an asterisk beside nothing. */
+        $this->assertSame(199, $withMarker + count($without), sprintf(
+            'The detector now finds %d required merchant fields; it measured 199 after '
+            . '`SUPPORT-001`\'s support queue screen added one (support_queue/index.blade.php -- '
+            . 'the colleague picker on the hand-over form) on top of '
+            . '`SUPPORT-001`\'s support-teams screen adding two (support_team/index.blade.php -- '
             . 'the team name on the add form, and the rename field on each team card; the queue '
             . 'checkboxes and the member checkboxes carry no `required` attribute, for the same '
             . 'reason the capability fieldset below does not) on top of '
