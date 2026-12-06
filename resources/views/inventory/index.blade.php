@@ -11,7 +11,11 @@
         Recorded   `products.product_stock` exactly as stored. The ONLY figure the sale gate reads.
                    It can be NEGATIVE and it is shown as it really is, because that is the merchant's
                    only signal that the shop oversold.
-        Available  `max(0, recorded)` — `INV-009` «عدم اعتبار المخزون السالب متاحاً للبيع الفوري».
+        Available  `max(0, recorded - held)` — `INV-009` «عدم اعتبار المخزون السالب متاحاً للبيع
+                   الفوري», now less `INV-002`'s reservation ledger. With no holds that is
+                   `max(0, recorded)` exactly as before, and the held figure is printed in the
+                   same cell whenever it is not zero, because it is the whole explanation of
+                   why available is lower than recorded.
         Reserved   units promised to orders that have not left. A FLOOR, never a guess: see below.
         On hand    recorded + reserved — the units physically still in the shop (الفعلية).
 
@@ -68,6 +72,13 @@
         <p class="ss-stat__hint">
             {{ __('What happens when a product runs out is a choice you make once for the shop, and a date you can promise per product.') }}
             <a class="ss-link" href="{{ route('backorder-policy.index') }}">{{ __('Backorder policy') }}</a>
+        </p>
+        {{-- INV-002 — THE WAY IN TO RESERVED STOCK. Same reasoning as the line above: a ledger with
+             no door is a set of rows a merchant cannot see or end, and this is the screen they are
+             already on when they notice that what is free is less than what they have. --}}
+        <p class="ss-stat__hint">
+            {{ __('Units you have promised to somebody are reserved, so you can see what is really free to sell.') }}
+            <a class="ss-link" href="{{ route('stock-hold.index') }}">{{ __('Reserved stock') }}</a>
         </p>
     </div>
 </div>
@@ -155,6 +166,17 @@
                                             <span class="ss-num"
                                                   data-ss-inventory-figure="{{ $product->id }}-0-available">{{ $f['available'] }}</span>
 
+                                            @if ($f['held'] > 0)
+                                                {{-- `INV-002`. PRINTED IN THE AVAILABLE CELL AND NOT AS A
+                                                     FIFTH COLUMN, for the reason the name cell above gives:
+                                                     three arms of this table carry `colspan="4"`. It also
+                                                     belongs here on the merits -- this figure is the whole
+                                                     explanation of why available is lower than recorded, which
+                                                     is the one question a merchant asks at this cell. --}}
+                                                <span class="ss-stat__hint"
+                                                      data-ss-held-figure="{{ $product->id }}-0">{{ __(':count reserved for something, so not free to sell.', ['count' => $f['held']]) }}</span>
+                                            @endif
+
                                             @if ($f['recorded'] < 0)
                                                 {{-- `INV-009`. The recorded figure is shown as it really is in the
                                                      next column and the words here say it is not sellable.
@@ -200,6 +222,17 @@
                                         <td>
                                             <span class="ss-num"
                                                   data-ss-inventory-figure="{{ $product->id }}-{{ $variant['id'] }}-available">{{ $vf['available'] }}</span>
+
+                                            @if ($vf['held'] > 0)
+                                                {{-- `INV-002`. PRINTED IN THE AVAILABLE CELL AND NOT AS A
+                                                     FIFTH COLUMN, for the reason the name cell above gives:
+                                                     three arms of this table carry `colspan="4"`. It also
+                                                     belongs here on the merits -- this figure is the whole
+                                                     explanation of why available is lower than recorded, which
+                                                     is the one question a merchant asks at this cell. --}}
+                                                <span class="ss-stat__hint"
+                                                      data-ss-held-figure="{{ $product->id }}-{{ $variant['id'] }}">{{ __(':count reserved for something, so not free to sell.', ['count' => $vf['held']]) }}</span>
+                                            @endif
 
                                             @if ($vf['recorded'] < 0)
                                                 <span class="ss-stat__hint">

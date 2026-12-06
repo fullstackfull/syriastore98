@@ -279,8 +279,21 @@ class RequiredFieldMarkerTest extends TestCase
            this file records that happening (see the notes above). They now carry the marker AND
            `aria-required="true"`, because the marker is `aria-hidden` and the constraint has to be
            announced as well as drawn. */
-        $this->assertSame(190, $withMarker + count($without), sprintf(
-            'The detector now finds %d required merchant fields; it measured 190 after '
+        /* 190 -> 191 [2026-12-06, `INV-002`]: ONE new block, the reserve form on
+           `stock_hold/index.blade.php`. It holds FIVE required controls -- the product, the units,
+           what they are held for, the reference and the expiry -- and this figure counts BLOCKS,
+           so the +1 is right and the five are not five. ALL FIVE SHIPPED WITH THE `required`
+           ATTRIBUTE AND NO MARKER, and this ratchet is what caught them rather than a reviewer,
+           which is now the fourth time this file records that. They carry the marker AND
+           `aria-required="true"`, for the reason the note above gives: the marker is `aria-hidden`,
+           so the constraint has to be announced as well as drawn. Every one of the five really is
+           required -- a hold with no product, no quantity, no justification, no reference or no
+           expiry is refused by `StockHolds::place()` rather than stored, and the expiry in
+           particular is what makes a hold collectable on read instead of forever. */
+        $this->assertSame(191, $withMarker + count($without), sprintf(
+            'The detector now finds %d required merchant fields; it measured 191 after '
+            . '`INV-002` added one (the reserve form on stock_hold/index.blade.php, five required '
+            . 'controls in one block) on top of 190 after '
             . '`SUPPORT-001` added one (the assignee picker on the ticket reply screen, '
             . 'support/edit.blade.php -- the ticket\'s owner, beside its SLA deadline) on top of '
             . '`PRD-005` adding one (the complementary-product picker on '

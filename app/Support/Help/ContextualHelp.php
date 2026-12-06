@@ -522,6 +522,12 @@ final class ContextualHelp
                promised date in BOTH languages with this line, rather than this map being
                padded with a surface that does not answer the screen. */
             'backorder-policy' => 'inventory',
+            /* `stock-hold` (`INV-002`) joins the same group, and on the same terms: the guide was
+               read first, `products/stock-and-availability` is already this surface's article about
+               what the stock figures mean, and it gained a section on reserved stock in BOTH
+               languages with this line. A merchant whose available figure is lower than their stock
+               figure asks exactly the question that article now answers. */
+            'stock-hold' => 'inventory',
 
             'setting' => 'settings',
             'app-setting' => 'settings',

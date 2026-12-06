@@ -41,6 +41,28 @@ quietly expires rather than becoming untrue.
 allowing backorders does not turn pre-orders on. They are two permissions and each one is yours to
 give.
 
+## Reserving units for somebody
+
+Sometimes units are promised before there is an order: a customer who rang up and is coming in
+tomorrow, a repeat buyer you are holding a box for, goods set aside for a shop event. **Reserved
+stock** is where you record that, from the stock screen.
+
+A reservation is a note to yourself and to your staff, not a change to your stock. The recorded
+figure does not move — the units are still in the shop, and the shop will still sell them. What it
+changes is the figure on your own screens: beside what you have, you now see what is **free to
+reserve**, so you do not promise the same box twice.
+
+Every reservation names who or what it is for and when it ends. The date is not optional, and it is
+the part that keeps the feature honest: a reservation runs out by itself, so the figure corrects
+itself when a customer never comes back. You can end one early at any time, and ending one puts the
+units straight back into what is free. A reservation that was ended is kept in the record rather
+than erased, because "we released it when the order was paid" and "there was never a reservation"
+are different answers to an unhappy customer.
+
+**It does not stop a sale.** A shopper can still buy a unit you have reserved — the shop sells
+against your recorded stock, exactly as it did before. If that is what you want, say so and it can
+be looked at; today the reservation is your record, not a lock on the shelf.
+
 ## Checking before you promise
 
 Stock in the dashboard is the same number the shop uses. If it says two, there are two. The admin

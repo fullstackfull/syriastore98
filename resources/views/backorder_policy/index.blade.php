@@ -163,7 +163,7 @@
                     </div>
 
                     <div class="mt-3">
-                        {{ $products->links() }}
+                        {{ $products->withQueryString()->links('layouts.global-pagination') }}
                     </div>
                 @endif
             </x-ss.card>

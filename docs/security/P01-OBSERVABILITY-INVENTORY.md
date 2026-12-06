@@ -115,7 +115,26 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 410 lines
+### `warning` — 412 lines
+> **[2026-12-06] 410 -> 412. TWO LINES, FROM `INV-002`, THE STOCK-HOLD LEDGER.** Both are
+> `warning`. `StockHolds::place()`'s *"stock hold not recorded: no store"* fires when a hold is
+> asked for with no resolvable store, which the service refuses rather than filing under a guessed
+> tenant — the same reasoning, and deliberately the same message shape, as
+> `StockMovement::record()`'s *"stock movement not recorded: no store"* two rows below it.
+> `ProductStockService::releaseConsumedHolds()`'s *"INV-002: a consumed stock hold could not be
+> released"* is the one that matters operationally, and it is logged rather than thrown ON PURPOSE:
+> the stock decrement it follows has already been applied and committed, so raising there would
+> report a sale as failed that really succeeded — the F121/F123 shape this project has been bitten
+> by twice. The worst case the line represents is a hold that outlives the sale it was for, which
+> makes the free-to-reserve figure PESSIMISTIC and is correctable by the merchant from the
+> stock-hold screen; nothing is oversold by it. **DESTINATION: the single unrotated
+> `storage/logs/laravel.log`, with no retention and no alerting — §2's finding applies to these two
+> exactly as it does to the other 410, and nothing in `INV-002` improves it.** **READER: the
+> platform operator, when a merchant reports that the reserved figure on the stock-hold screen does
+> not match what they expect** — the second line is the only record of a hold that survived its own
+> sale, and the screen's over-committed figure is the surface a merchant sees instead. Neither line
+> carries a customer name, an address or a price: the context is the store id, the product and
+> variant ids, the holder type and id, and the units.
 > **[2026-12-05] 386 -> 390. FOUR LINES, AND ONLY TWO OF THEM WERE NEW — THE OTHER TWO HAD ALREADY
 > MERGED AND THIS RATCHET WAS RED ON THE INTEGRATION HEAD.** Measured on `dfc8fc04e`:
 > `OrderFulfilment`'s *"Order fulfilment stages could not be read; they read as not started"* and
@@ -573,6 +592,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/ProductStockService.php` | Variant stock decrement rejected: insufficient stock |
 | `app/Services/ProductStockService.php` | Warehouse sourcing was not recorded for a stock decrement |
 | `app/Services/ProductStockService.php` | Could not flush the model cache after a stock change |
+| `app/Services/ProductStockService.php` | INV-002: a consumed stock hold could not be released |
 | `app/Services/RefundIntegrityService.php` | Refund recorded as approved but NOT settled: no gateway refund was made |
 | `app/Services/RefundIntegrityService.php` | Refund recorded as approved but NOT settled: a driver exists and was not asked |
 | `app/Services/RefundIntegrityService.php` | Refund recorded as approved but NOT settled: no provider settlement evidence |
@@ -610,6 +630,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/ShopifyAdminApi.php` | a Shopify Admin API write used a method this client does not make |
 | `app/Services/SocialIdentity/JwksProvider.php` | social-identity: provider key fetch failed |
 | `app/Services/SocialIdentity/SocialIdentityVerifier.php` | social-identity: facebook debug_token call failed |
+| `app/Services/StockHolds.php` | stock hold not recorded: no store |
 | `app/Services/StockMovement.php` | stock movement not recorded: no store |
 | `app/Services/StockMovement.php` | stock movement not recorded |
 | `app/Services/StockMovement.php` | stock movement not readable |

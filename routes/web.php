@@ -113,6 +113,7 @@ use App\Http\Controllers\ProductBundleDefinitionController;
 use App\Http\Controllers\ProductComplementController;
 use App\Http\Controllers\ProductTemplateController;
 use App\Http\Controllers\BackorderPolicyController;
+use App\Http\Controllers\StockHoldController;
 use App\Http\Controllers\AuthorizeNetPaymnetController;
 use App\Http\Controllers\TapPaymnetController;
 use App\Http\Controllers\PhonePePaymentController;
@@ -2334,6 +2335,33 @@ Route::get(
         ->name('backorder-policy.default');
     Route::post('backorder-policy/{product}', [BackorderPolicyController::class, 'promise'])
         ->name('backorder-policy.promise');
+
+    /*
+     * `INV-002` — RESERVED STOCK: the ledger of units promised to something that has not taken them.
+     *
+     * A SIBLING OF `inventory` AND NOT A SECTION OF IT, for the reason the block above gives: that
+     * screen is a pure READ door asserted on writing no column, and this one writes a ledger row.
+     *
+     * NEITHER WRITE IS A GET -- see `product-brand-status`: four handlers on the product pages were
+     * once GETs that wrote a column from query input, so an `<img src>` on any page a signed-in
+     * merchant visited flipped a row with no token and no click. Releasing a reservation makes
+     * units sellable again, which is precisely the kind of effect that must not be reachable from a
+     * third-party page.
+     *
+     * `stock-hold` IS ITS OWN FIRST SEGMENT, which `ContextualHelp::surfaceForRoute()` compares
+     * whole, so `inventory`'s mapping does not claim it and it has its own declared entry.
+     *
+     * The hold id in the path is checked against the caller's store IN THE HANDLER and route-model
+     * binding is deliberately not used: `product_stock_holds` has no Eloquent model at all (see
+     * `StockHolds`), so there is nothing for the router to bind and nothing that would carry a
+     * tenant predicate if there were.
+     */
+    Route::get('stock-hold', [StockHoldController::class, 'index'])
+        ->name('stock-hold.index');
+    Route::post('stock-hold', [StockHoldController::class, 'store'])
+        ->name('stock-hold.store');
+    Route::post('stock-hold/{hold}/release', [StockHoldController::class, 'release'])
+        ->name('stock-hold.release');
 
     /*
      * MKT-007 — THE RECOVERY QUEUE and the ages that fill it.

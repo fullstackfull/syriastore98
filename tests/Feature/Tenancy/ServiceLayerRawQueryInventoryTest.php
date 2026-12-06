@@ -98,7 +98,17 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
             . 'reference the caller already holds; the only thing it can produce is a refusal, and '
             . 'the platform-wide UNIQUE key is the authority when two confirmations race.',
 
-        "DB::table(self::TABLE)->where('id', \$id)->first()" =>
+        /* THE KEY CARRIES THE ASSIGNMENT TOKEN, which is unusual here and is not decoration.
+           `StockHolds::rowById()` writes a statement whose builder half is IDENTICAL to this one
+           to the character -- `DB::table(self::TABLE)->where('id', $id)->first()` -- because both
+           classes name their own table `self::TABLE`, so on 2026-12-06 this single declaration
+           credited a store-less statement in a SECOND service, approved by a reason written about
+           exchange payment requests. `test_no_declared_fragment_credits_statements_in_two_different_services()`
+           is what said so, and the `$undeclared` assertion was satisfied either way -- which is
+           the whole reason that test exists. There is no distinguishing token AFTER either
+           statement, so both keys are narrowed by the token BEFORE it: `$row =` here, `return`
+           in the `StockHolds` entry at the bottom of this list. */
+        "\$row = DB::table(self::TABLE)->where('id', \$id)->first()" =>
             'The subject read of confirm(): it resolves the payment request BEFORE anything '
             . 'compares a tenant, because the store is then taken FROM THE ROW and never from the '
             . "caller -- a predicate built from caller input compares the caller's own two values "
@@ -639,6 +649,37 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
             . 'caller has confined the ticket, and `support_conversions.store_id` held the ACTOR\'s '
             . 'store on rows written before `conversion_store()` was fixed, so a predicate on it '
             . 'would understate the response and report a breach against a merchant who answered.',
+
+        /* ---- INV-002 (2026-12-06): the STOCK-HOLD LEDGER, the single source for the reserved
+           quantity. Seven raw statements, five of which name `store_id`; these are the two that
+           do not, and they rest on two DIFFERENT arguments rather than one. */
+
+        "return DB::table(self::TABLE)->where('id', \$id)->first()" =>
+            'StockHolds::rowById(). It resolves the hold BEFORE anything compares a tenant, '
+            . 'because the store is then read FROM THE ROW: `StockHoldController::release()` '
+            . 'compares the row\'s own `store_id` against the merchant\'s store and refuses, so a '
+            . '`store_id` predicate taken from the caller would not be a tenant check at all -- it '
+            . 'would compare the caller\'s own two values, which CLAUDE.md records as having '
+            . 'produced four separate defects. Asked WITHOUT the predicate, "another store\'s '
+            . 'hold" and "no such hold" stay distinguishable to the caller and indistinguishable '
+            . 'to the merchant, who gets one refusal for both. The method exists because '
+            . '`InventoryQuantitySourceAndWarehouseTest::test_the_reserved_quantity_has_exactly_one_source` '
+            . 'refused the controller\'s own read of the table, so the single-source ratchet and '
+            . 'this declaration are the same change. '
+            . '`StockHoldScreenTest::test_another_stores_hold_is_neither_listed_nor_releasable` '
+            . 'drives the refusal rather than reading it.',
+
+        "\$variant = DB::table('product_variants') ->where('id', \$variantId)" =>
+            'StockHolds::lockedTarget()\'s variant lock. Store-less for the reason the product '
+            . 'form already is: `product_variants` carries no dependable `store_id` -- the column '
+            . 'is nullable and rows written by other paths leave it NULL -- so a predicate on it '
+            . 'would silently drop a merchant\'s own variants and report 0 available for stock '
+            . 'that exists. The confinement is the statement above it: the parent `products` row '
+            . 'has already been compared against the caller\'s store and answered '
+            . '`FOREIGN_PRODUCT`, and this statement then requires `product_id` to BE that parent, '
+            . 'so a variant id belonging to another store resolves to nothing. '
+            . '`StockHoldLedgerTest::test_a_variant_of_another_product_cannot_be_held` is the '
+            . 'ratchet for exactly that pairing.',
     ];
 
     /**
@@ -1173,8 +1214,27 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                figure moved with is paired with a CALLER RATCHET
                (`test_every_support_assignment_caller_confines_the_ticket_first`), because this
                test's own failure message says an unratcheted caller is the whole shape of the
-               risk and five of the six statements rest on exactly that reason. */
-            195,
+               risk and five of the six statements rest on exactly that reason.
+
+               195 -> 202 ON 2026-12-06 [`INV-002`, lane B]: all seven are `StockHolds`', the one
+               file that names the stock-hold ledger, and the split is 5 scoped / 2 store-less --
+               130 + 72 = 202, so no statement fell between the buckets. THE FIVE ARE NOT ALL THE
+               SAME STRENGTH AND THIS CENSUS CANNOT TELL THEM APART, so it is said here rather
+               than left to the figure: FOUR really do predicate on `store_id` (the existence
+               probe, the `updateOrInsert()` whose match array names it, the holder query, and
+               `activeFor()`, which is the one released-or-lapsed predicate every read shares),
+               while the FIFTH only SELECTS `store_id` in its column list -- `lockedTarget()`'s
+               `products` lock. That one is deliberate and is CLAUDE.md's ask-about-the-row shape:
+               the lookup runs WITHOUT a tenant predicate so that "another store's product" and
+               "no such product" stay distinguishable to the service, and the three lines beneath
+               it compare the row's own `store_id` against the caller's store and answer
+               `FOREIGN_PRODUCT`. A predicate there would collapse the two answers into one and
+               hand a probing merchant the cheaper reading; it is exactly the "contains the string
+               rather than predicating on it" case the `settings` note above records, and it is
+               counted in the scoped half for that reason alone.
+               `StockHoldLedgerTest::test_another_stores_product_cannot_be_held` drives the
+               refusal rather than reading it. */
+            202,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -1258,7 +1318,11 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                            `$undeclared` assertion below is empty on this tree, which is what makes
                            64 a roster rather than a tally. 125 + 64 = 189, so the split accounts
                            for the whole total and no statement fell between the two buckets. */
-                        $this->assertSame(125, $scoped, 'statements naming store_id');
+                        /* 125 -> 130 on 2026-12-06 [`INV-002`]: five of `StockHolds`' seven,
+                           and the total's own note says which four predicate on `store_id` and
+                           which one merely selects it, because this figure cannot distinguish
+                           them and the honest reading of the +5 is 4 + 1. */
+                        $this->assertSame(130, $scoped, 'statements naming store_id');
         /* 64 -> 70 ON 2026-12-05 [`SUPPORT-001`, lane B, measured at the lane B/G integration]:
            ALL SIX of that lane's new statements land here and `$scoped` did NOT move, which is
            the pair to read. Five are store-less in fact, by CALLER OWNERSHIP, and the sixth only
@@ -1266,7 +1330,13 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            by name with its reason, and the five that rest on "the caller checks" are ratcheted by
            `test_every_support_assignment_caller_confines_the_ticket_first()`. 125 + 70 = 195, so
            the split still accounts for the whole total and no statement fell between the buckets. */
-        $this->assertCount(70, $storeLess, 'statements naming store_id nowhere');
+        /* 70 -> 72 ON 2026-12-06 [`INV-002`]: both of `StockHolds`' store-less statements,
+           each declared by name above on its own argument -- the hold's subject read and the
+           variant lock, which are not the same reason. The figure to read beside it is `$scoped`,
+           which moved by five in the same pass: a reservation ledger that reached the holds table
+           with no tenant predicate would have moved THIS figure by seven, and the total alone
+           would have risen either way. 130 + 72 = 202. */
+        $this->assertCount(72, $storeLess, 'statements naming store_id nowhere');
     }
 
     public function test_every_store_less_service_statement_is_declared_with_its_reason(): void

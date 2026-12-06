@@ -5,6 +5,7 @@ namespace App\Support\Commerce;
 use App\Models\Order;
 use App\Support\Orders\FulfilmentStateMachine;
 use App\Support\Orders\OrderStateDimensions;
+use App\Services\StockHolds;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -111,20 +112,49 @@ final class InventoryQuantities
     public const NO_VARIANT = 0;
 
     /**
+     * NO UNITS ARE HELD — passed EXPLICITLY by a caller that is answering a different question.
+     *
+     * {@see \App\Support\Commerce\SaleAvailability::forRow()} is the one such caller and the
+     * reason is in its own comment: it answers *what the sale gate will do with this row right now*,
+     * and the gate reads the stock column alone. A hold is a MERCHANT-side commitment, so
+     * subtracting it there would make the shopper's page disagree with the gate that accepts their
+     * order, and would add a ledger query to every row of every listing. The constant exists so that
+     * choice is written at the call site instead of arriving as a silent default.
+     */
+    public const NO_HOLDS = 0;
+
+    /**
      * THE THREE QUANTITIES FOR ONE PRODUCT, OR ONE VARIANT, IN ONE STORE.
      *
      * @param  int  $variantId  {@see self::NO_VARIANT} for the product's own stock column
+     * @param  array<string, int>|null  $heldAcross  `INV-002`: a pre-fetched {@see StockHolds::heldAcross()}
+     *         map, for a caller listing a whole catalogue. Null asks the ledger for this one line.
+     *         It is a BATCHING parameter and not a second source: the arithmetic below is the same
+     *         either way, and `InventoryController::figures()` asserts the two agree in the one place
+     *         both numbers exist at once — the check it already makes for `reserved`.
      * @return array{
-     *     recorded: int, available: int, reserved: int, on_hand: int,
-     *     undetermined_orders: int, tracked: bool, exists: bool
+     *     recorded: int, available: int, held: int, over_committed: int, reserved: int,
+     *     on_hand: int, undetermined_orders: int, tracked: bool, exists: bool
      * }
      */
-    public static function forProduct(int $storeId, int $productId, int $variantId = self::NO_VARIANT): array
-    {
+    public static function forProduct(
+        int $storeId,
+        int $productId,
+        int $variantId = self::NO_VARIANT,
+        ?array $heldAcross = null
+    ): array {
         [$recorded, $tracked, $exists] = self::recordedFor($storeId, $productId, $variantId);
 
         $reserved = self::reservedAcross($storeId)[self::key($productId, $variantId)]
             ?? ['reserved' => 0, 'undetermined_orders' => 0];
+
+        /* `INV-002`'s LEDGER half, added 2026-12-06. Zero for a store with no holds, for a line
+           whose holds have lapsed or been released, and for an installation where the ledger table
+           does not exist -- so `available` below is `max(0, recorded)` exactly as before in all
+           three cases. {@see \App\Services\StockHolds} */
+        $held = $heldAcross === null
+            ? StockHolds::heldFor($storeId, $productId, $variantId)
+            : (int) ($heldAcross[StockHolds::lineKey($productId, $variantId)] ?? 0);
 
         return [
             'recorded' => $recorded,
@@ -133,8 +163,36 @@ final class InventoryQuantities
                merchant's only signal that the shop oversold -- the same reasoning the warehouse
                breakdown screen already carries for its derived remainder. Clamping the stored
                figure would hide the signal; calling it available is what the decision forbids. */
-            'available' => self::availableUnits($recorded),
+            'available' => self::availableUnits($recorded, $held),
+            'held' => $held,
+            /* `INV-002`, THE DISAGREEMENT NOBODY ELSE WOULD REPORT, added 2026-12-06 with the
+               importer disposition.
+
+               A catalogue write sets `product_stock` ABSOLUTELY -- the merchant's own product form
+               and both channel importers (`WoocomProductController`, `ShopifyProductController`)
+               all do, and each is a correct catalogue edit rather than a stock movement. So a
+               merchant who corrects 10 down to 2 while 5 units are promised now holds MORE than
+               they have.
+
+               THE HOLDS ARE NOT TRIMMED, and that is the decision: a hold is the merchant's own
+               record of a promise to a named person, nothing reconstructs it, and silently cutting
+               it to fit a stocktake would delete the promise while leaving the customer. What
+               `available` does is clamp to zero, which is honest and also SILENT -- "0 free" looks
+               identical to "nothing is promised". This figure is the sentence instead: how many
+               units are promised beyond what is now recorded.
+
+               IT IS A DIFFERENT QUESTION FROM `available`, not a second answer to it. `available`
+               asks how many units may still be promised and is computed by the one method every
+               reader calls; this asks how far past the shelf the promises already go, which cannot
+               be read off `available` because the clamp has thrown the magnitude away. */
+            'over_committed' => max(0, $held - max(0, $recorded)),
             'reserved' => (int) $reserved['reserved'],
+            /* `on_hand` DOES NOT SUBTRACT HELD UNITS, and that is the whole reason `held` is a
+               separate figure rather than added to `reserved`. A hold is a PROMISE: the goods are
+               still physically in the shop, so taking them off `on_hand` would put units on a
+               shelf-count that are standing right there. `reserved` means something else here --
+               units on orders that already took stock and whose goods provably have not left -- and
+               merging the two would make one figure answer two questions. */
             'on_hand' => $recorded + (int) $reserved['reserved'],
             'undetermined_orders' => (int) $reserved['undetermined_orders'],
             'tracked' => $tracked,
@@ -150,9 +208,18 @@ final class InventoryQuantities
      * NOT delegated to that class: it is gated on `WarehouseInventory::available()` in every caller
      * and this question has nothing to do with whether the dimension is installed.
      */
-    public static function availableUnits(int $recorded): int
+    public static function availableUnits(int $recorded, int $held = self::NO_HOLDS): int
     {
-        return max(0, $recorded);
+        /*
+         * THE ONE SUBTRACTION IN THE CODEBASE, and `StockHoldLedgerTest` asserts by source census
+         * that there is no second one. A reservation ledger fails by double-counting, and the way it
+         * double-counts is a second reader doing its own arithmetic.
+         *
+         * `max(0, $held)` first, so a negative held figure -- which no writer can produce, the
+         * column being UNSIGNED and `StockHolds::place()` refusing it in PHP as well -- could never
+         * ADD availability. That is the direction that oversells.
+         */
+        return max(0, $recorded - max(0, $held));
     }
 
     /**

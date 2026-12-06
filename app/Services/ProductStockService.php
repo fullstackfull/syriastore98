@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Support\Commerce\InventoryQuantities;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -148,6 +149,9 @@ class ProductStockService
            below -- see sourceFromWarehouse(). */
         $this->sourceFromWarehouse($product, false, $quantity, $evidence);
 
+        /* INV-002 — THE SALE IS THE EVENT THAT ENDS A HOLD. See releaseConsumedHolds(). */
+        $this->releaseConsumedHolds($evidence, (int) $product->id, StockHolds::NO_VARIANT);
+
         // A negative remainder on a product that forbids overselling means the
         // guard was deliberately bypassed and the shop is now oversold. That is a
         // real operational exception for the merchant to resolve, so it is reported
@@ -262,6 +266,13 @@ class ProductStockService
         /* INV-001 / INV-007 — see the matching call in decrementProductStock(). */
         $this->sourceFromWarehouse($variant, true, $quantity, $evidence);
 
+        /* INV-002 — see the matching call in decrementProductStock(). */
+        $this->releaseConsumedHolds(
+            $evidence,
+            (int) ($variant->product_id ?? 0),
+            (int) $variant->id
+        );
+
         // A negative remainder on a product that forbids overselling means the
         // guard was deliberately bypassed and the shop is now oversold. That is a
         // real operational exception for the merchant to resolve, so it is reported
@@ -344,6 +355,96 @@ class ProductStockService
             'applied' => $affected > 0,
             'outcome' => $affected > 0 ? self::APPLIED : self::SKIPPED,
         ]);
+    }
+
+    /**
+     * `INV-002` — UNITS FREE TO COMMIT: `max(0, recorded − held)`, from the one place that computes it.
+     *
+     * The service's own door onto the figure, so a caller that already holds this object does not
+     * have to know which projection owns the arithmetic. It delegates and adds nothing:
+     * {@see \App\Support\Commerce\InventoryQuantities::forProduct()} is the single source and a
+     * second computation here would be the double-count a reservation ledger fails by.
+     *
+     * **IT IS NOT THE SALE GATE AND MUST NOT BECOME ONE.** The gate is the conditional
+     * `UPDATE ... WHERE product_stock >= ?` in the two decrement methods above, which reads the
+     * column alone — so a hold can never fail a checkout that is already under way. What this
+     * answers is what the merchant may promise to somebody ELSE.
+     */
+    public function freeToCommit(mixed $storeId, mixed $productId, mixed $variantId = StockHolds::NO_VARIANT): int
+    {
+        $store = filter_var($storeId, FILTER_VALIDATE_INT);
+        $product = filter_var($productId, FILTER_VALIDATE_INT);
+
+        if ($store === false || $store < 1 || $product === false || $product < 1) {
+            return 0;
+        }
+
+        return (int) InventoryQuantities::forProduct(
+            $store,
+            $product,
+            (int) (filter_var($variantId, FILTER_VALIDATE_INT) ?: StockHolds::NO_VARIANT)
+        )['available'];
+    }
+
+    /**
+     * `INV-002` — PLACE OR EXTEND A HOLD. Returns `''` on success, else a {@see StockHolds} reason.
+     *
+     * The ledger's writes go through {@see StockHolds::place()}, which owns the availability check,
+     * the idempotence and the row lock; this is the door, so that a caller holding this service does
+     * not acquire a second way in. It adds no rule of its own — a second availability rule here
+     * would be the second vocabulary `ARCH-002` forbids.
+     */
+    public function hold(array $hold): string
+    {
+        return StockHolds::place($hold);
+    }
+
+    /** `INV-002` — release every live hold for one justification. See {@see StockHolds::release()}. */
+    public function releaseHold(mixed $storeId, mixed $holderType, mixed $holderId, ?string $lineKey = null): int
+    {
+        return StockHolds::release($storeId, $holderType, $holderId, $lineKey);
+    }
+
+    /**
+     * `INV-002` — THE SALE HAS TAKEN THE UNITS, SO THE HOLD THAT PROMISED THEM IS OVER.
+     *
+     * **A NO-OP FOR EVERY CALLER THAT HOLDS NOTHING**, which is every caller on the platform as it
+     * stands: it reads `hold_holder_type` / `hold_holder_id` out of the evidence array and returns 0
+     * when they are absent. So this is additive in the strict sense and no existing stock path
+     * changes behaviour — asserted by `StockHoldLedgerTest`, not assumed.
+     *
+     * WHY IT MATTERS THE MOMENT A HOLD EXISTS: the units have now left the column, so a hold that
+     * survived the sale would subtract them a SECOND time and the shop would stop selling stock it
+     * physically has. Double-counting is the hazard a reservation ledger actually fails by, and the
+     * sale is the event that ends the hold.
+     *
+     * POSITIONED PAST THE `$affected === 0` RETURN in both callers, like the warehouse sourcing
+     * beside it: a REFUSED decrement must leave the hold alone, because the units were never taken
+     * and whoever was promised them still is.
+     *
+     * It cannot change the figure this service returns, the oversell decision or the movement
+     * record — it runs after all three and returns nothing to either caller.
+     */
+    private function releaseConsumedHolds(array $evidence, int $productId, int $variantId): void
+    {
+        if ($productId < 1) {
+            return;
+        }
+
+        try {
+            StockHolds::releaseConsumed($evidence, $productId, $variantId);
+        } catch (\Throwable $theLedgerIsUnreadable) {
+            /* ADVISORY, for the reason `flushModelCache()` beside it is: the stock write has already
+               happened, so raising here would turn a successful order into an error after money may
+               have been taken -- the F121/F123 shape this project has been bitten by twice. Worst
+               case a hold outlives the sale it was for and the merchant releases it by hand from the
+               screen, which is a figure being pessimistic rather than a sale being lost. */
+            Log::warning('INV-002: a consumed stock hold could not be released', [
+                'product_id' => $productId,
+                'variant_id' => $variantId,
+                'error' => $theLedgerIsUnreadable->getMessage(),
+            ]);
+        }
     }
 
     /**

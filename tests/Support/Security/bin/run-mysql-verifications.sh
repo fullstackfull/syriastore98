@@ -1095,10 +1095,22 @@ for label in \
   verify-theme-order-theme-id-migration-on-mysql \
   verify-theme-publish-concurrency-on-mysql \
   verify-theme-version-concurrency-on-mysql \
-  verify-theme-version-integrity-on-mysql
+  verify-theme-version-integrity-on-mysql \
+  verify-inv002-stock-holds-on-mysql
 do
   run_one "${label}" "SESSION_DRIVER=array" -- "${CLI_CONN[@]}"
 done
+
+# `verify-inv002-stock-holds-on-mysql` (added 2026-12-06 with `INV-002`) is in the loop above
+# because it parses the same `--socket=`/`--user=`/`--pass=` flags. What it measures that no other
+# harness does: TWO HOLDERS RACING THE LAST UNIT of a reservation ledger, with a real child process
+# on its own connection. The suite cannot: `lockForUpdate()` compiles to NOTHING on SQLite and each
+# `:memory:` connection is a separate database, so a race test there passes identically against an
+# implementation with the lock removed. Its §G1 drives the unguarded read-then-write on the same
+# engine and REQUIRES it to oversell, so a pass in §G2 cannot be the instrument being blind, and its
+# §G3 is a positive control -- with two units both holders must succeed, or a too-tight version that
+# refused every second holder would pass. It also re-measures `ProductStockHoldSchema::MEASURED`
+# byte for byte and proves the migration's guard is not vacuous by dropping the unique key.
 
 # THE FOUR THAT TAKE ENVIRONMENT VARIABLES. `SESSION_DRIVER=array` is kept from their previous
 # invocation; the database names are each harness's own default, written out so the roster says
