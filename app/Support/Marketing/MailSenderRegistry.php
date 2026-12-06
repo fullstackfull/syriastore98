@@ -80,6 +80,26 @@ final class MailSenderRegistry
             'class' => MessageClass::Operational,
             'basis' => 'ANA-003. ScheduledReportRunner::send() mails a merchant their OWN store\'s analytics CSV, on a schedule they created themselves, to the address on their own user row -- re-read from that row on every run and deliberately not a parameter, so neither request input nor a hand-edited column can redirect it. No shopper is addressed and nothing is promoted, so no consent question arises; the nearest precedent in this table is TestMail',
         ],
+        /*
+         * `P05-09`. THE CAMPAIGN COMPOSER'S OWN MESSAGE. A merchant writes a promotional message to
+         * a customer segment and sends it; there is no reading of that under which it is anything
+         * but marketing, which is why this is the one new entry in this table that needed no
+         * judgement call. It is the FIRST first-party Mailable classified `Marketing` -- the other
+         * marketing senders here are a vendored coupon mail and three `CommonEmailTemplate`
+         * templates -- so with enforcement on, {@see \App\Services\Marketing\EnforceMarketingConsentOnMail}
+         * asks the ledger about each recipient at the seam. That is deliberately a SECOND check:
+         * `CampaignAudience` has already required an explicit `granted` for every address, in every
+         * mode, so the seam can only ever narrow the result further and neither check is the only one.
+         *
+         * IT CARRIES A STORE ATTRIBUTION IN ITS OWN BODY AND AN UNSUBSCRIBE LINK OF ITS OWN, so --
+         * unlike the vendored coupon mail, whose basis line records that it *"carries NO store, so
+         * it cannot be attributed to one from the mail event"* -- a held decision here is about a
+         * contact of a known store.
+         */
+        'App\\Mail\\MarketingCampaignMail' => [
+            'class' => MessageClass::Marketing,
+            'basis' => 'P05-09. CampaignSender hands MailCampaignTransport one of these per recipient of a merchant-composed campaign: a promotional message to a customer segment, and nothing else',
+        ],
         'Workdo\\CouponEmail\\app\\Emails\\CouponEmailTemplate' => [
             'class' => MessageClass::Marketing,
             'basis' => 'CouponEmail::sendCouponEmail mails a coupon on registration, on a first order and past an order-value threshold: a promotion (GAP-200). It carries NO store, so it cannot be attributed to one from the mail event',

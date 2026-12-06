@@ -127,7 +127,10 @@ final class MarketingSectionRegistryTest extends TestCase
             'premise: the overview no longer has a sidebar entry, so `MKT-001`(c) has lost half of '
             . 'itself and a merchant cannot reach the page from the menu');
 
-        $this->assertCount(7, MarketingSection::CAPABILITIES,
+        // 7 -> 8 with `P05-09`'s campaign composer, which is exactly the "ordinary work" the
+        // message below describes: the figure moved WITH a tile, a sidebar entry, a route, a
+        // controller and both translations, in one change.
+        $this->assertCount(8, MarketingSection::CAPABILITIES,
             'the capability list changed size. That is ordinary work — update this figure WITH a '
             . 'tile and a translation, rather than letting the comparison below shrink quietly.');
     }
@@ -331,8 +334,13 @@ final class MarketingSectionRegistryTest extends TestCase
             . '(`CustomerSegmentController::permits()` and `RecoveryQueueController::permits()`, '
             . 'both operator OR tenant owner OR permission). Re-read both before changing this.');
 
-        $this->assertCount(5, $shared,
-            'five tiles call the destinations\' own shared predicate; that count moved');
+        // 5 -> 6 with `P05-09`'s campaign composer, whose destination
+        // (`MarketingCampaignController::resolveStore()`) literally calls
+        // `MarketingScreenAccess::refusal()`. The ASYMMETRY this test exists to pin is unchanged:
+        // it is still the same TWO tiles that ask a narrower question than their destination, which
+        // the assertion above holds by name. This count is the other side of the same set.
+        $this->assertCount(6, $shared,
+            'six tiles call the destinations\' own shared predicate; that count moved');
     }
 
     /**

@@ -107,3 +107,32 @@ Schedule::command('marketing:detect-recovery-candidates')->hourly()->withoutOver
  * development and test; it is not a production deployment and does not imply one.
  */
 Schedule::command('kyc:expire')->daily()->withoutOverlapping();
+
+/*
+ * `P05-09` — THE MERCHANT CAMPAIGNS WHOSE SCHEDULED TIME HAS PASSED.
+ *
+ * EVERY FIVE MINUTES, NOT HOURLY, AND THE DIFFERENCE IS THE PRODUCT RATHER THAN THE COST. Its four
+ * siblings above are hourly because an hour's lateness is invisible in a daily report, a threshold
+ * check or a KYC lapse. A merchant who schedules a campaign for 09:00 and sees it go at 09:58 has
+ * been given a schedule that does not work; a five-minute window is the coarsest one in which
+ * "scheduled for 9" still means nine. The query is one indexed read over
+ * (`status`, `scheduled_at`) and answers nothing almost every time.
+ *
+ * **THIS ONE SENDS, UNLIKE `marketing:detect-recovery-candidates` ABOVE, AND THAT IS A DECISION
+ * RATHER THAN AN INCONSISTENCY.** The recovery sweep is held because nobody asked for an
+ * abandoned-basket nudge and consent enforcement is not yet approved. A campaign was composed by a
+ * merchant, aimed at an audience they chose, and reaches only addresses with an explicit `granted`
+ * consent event — `App\Support\Marketing\CampaignAudience` requires one in every enforcement mode,
+ * which is the condition the recovery sweep is waiting on. The schedule only defers an action the
+ * merchant has already taken. The command's own docblock carries the full argument.
+ *
+ * `withoutOverlapping()` IS NOT THE DUPLICATION CONTROL. `CampaignSender` claims a campaign with a
+ * conditional `UPDATE` and writes each recipient through a unique index before handing the message
+ * over, so a concurrent run loses the race cleanly. This flag only keeps the process table tidy.
+ *
+ * SAME CAVEAT AS ALL FIVE ABOVE: `php artisan schedule:run` must be in the server's crontab, which
+ * this product cannot verify. The campaign screen shows each campaign's status and its due time for
+ * exactly that reason — a schedule that never fires reads as a row still saying "Scheduled" past
+ * its time, rather than as silence.
+ */
+Schedule::command('marketing:send-due-campaigns')->everyFiveMinutes()->withoutOverlapping();

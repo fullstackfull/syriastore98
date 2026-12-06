@@ -103,6 +103,23 @@ final class MarketingSection
      * @var list<array{name: string, title: string, route: string, permission: string, icon: string, description: string, gate: string}>
      */
     public const CAPABILITIES = [
+        /*
+         * `P05-09`. THE CAMPAIGN COMPOSER, FIRST, because it is the thing a merchant comes to this
+         * section to do and `MKT-002`'s «تجربة بسيطة افتراضياً» puts it before the discount
+         * mechanics. Its gate is `screen_access` -- the SHARED predicate, literally called by
+         * `MarketingCampaignController::resolveStore()` -- so the question this tile asks IS the
+         * question the route answers, which is the property the class docblock above calls the rule
+         * and which five of the other tiles also meet.
+         */
+        [
+            'name' => 'marketing_campaigns',
+            'title' => 'Campaigns',
+            'route' => 'marketing.campaigns.index',
+            'permission' => 'Manage Marketing',
+            'icon' => 'send',
+            'description' => 'A message written once and sent to a group of shoppers who agreed to hear from you.',
+            'gate' => 'screen_access',
+        ],
         [
             'name' => 'coupon',
             'title' => 'Coupons',

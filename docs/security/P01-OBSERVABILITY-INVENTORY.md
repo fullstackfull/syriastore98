@@ -115,7 +115,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 410 lines
+### `warning` — 413 lines
 > **[2026-12-05] 386 -> 390. FOUR LINES, AND ONLY TWO OF THEM WERE NEW — THE OTHER TWO HAD ALREADY
 > MERGED AND THIS RATCHET WAS RED ON THE INTEGRATION HEAD.** Measured on `dfc8fc04e`:
 > `OrderFulfilment`'s *"Order fulfilment stages could not be read; they read as not started"* and
@@ -498,10 +498,13 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/GatewayReference.php` | gateway capture replayed (23000): the reference is already recorded |
 | `app/Services/ImageVariants.php` | an image variant could not be generated |
 | `app/Services/ImageVariants.php` | an image variant directory does not resolve to the folder beside its original and was not used |
+| `app/Services/Marketing/CampaignSender.php` | A campaign recipient could not be sent to |
 | `app/Services/Marketing/EnforceMarketingConsentOnMail.php` | Marketing email held by consent enforcement |
 | `app/Services/Marketing/EnforceMarketingConsentOnMail.php` | Marketing email would be held by consent enforcement (report mode; it was sent) |
 | `app/Services/Marketing/EnforceMarketingConsentOnMail.php` | Email sender is not classified for marketing consent |
 | `app/Services/Marketing/EnforceMarketingConsentOnMail.php` | Marketing consent listener failed |
+| `app/Services/Marketing/MailCampaignTransport.php` | A campaign message could not be sent |
+| `app/Services/Marketing/MailCampaignTransport.php` | A campaign unsubscribe link could not be issued |
 | `app/Services/Marketing/MarketingSendGate.php` | Marketing consent store could not be read |
 | `app/Services/Marketing/MarketingSendGate.php` | Marketing message held by consent enforcement |
 | `app/Services/Marketing/MarketingSendGate.php` | Marketing message would be held by consent enforcement (report mode; it was sent) |
@@ -664,6 +667,51 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 <!-- counts: error=95 info=22 debug=1 -->
 
 ---
+
+### The three rows added 2026-12-06 (`P05-09`, the campaign composer), with their destination and reader
+
+`app/Services/Marketing/CampaignSender.php` — *A campaign recipient could not be sent to*
+`app/Services/Marketing/MailCampaignTransport.php` — *A campaign message could not be sent*
+`app/Services/Marketing/MailCampaignTransport.php` — *A campaign unsubscribe link could not be issued*
+
+**Why they exist.** `P05-09` gives a merchant a campaign composer: one message, one customer
+segment, one send. Three things can go wrong on that path that are **not** consent refusals, and the
+whole design rests on a merchant being able to tell the two apart — a consent exclusion is the
+product working correctly, a send failure is it not working, and a merchant who reads them as one
+line draws the wrong conclusion in both directions. Each of these three records the second kind.
+
+- **The sender's line** fires when the transport *throws* rather than answering false. The shipped
+  transport catches its own exceptions, so this names a replacement transport or a bug in one; the
+  recipient is still recorded `failed` and the campaign continues, because one recipient's mail
+  server must not end everybody else's campaign.
+- **The transport's send line** fires when Laravel's mailer throws. The merchant sees the recipient
+  as `failed`, with the sentence *"The message could not be sent. This is not a consent refusal."*
+- **The transport's unsubscribe line** fires when no unsubscribe token could be minted — the store
+  has no slug, or the consent migrations have not reached this environment. **The message is then
+  NOT sent**, which is where this transport departs from
+  `StampUnsubscribeLinkOnMail`: that seam stamps opportunistically on behalf of senders it does not
+  own and is inert while the gate's mode is `off` (the shipped default), whereas a bulk promotional
+  message that cannot carry a way out is refused. So this line is the only record of a campaign
+  recipient dropped for a reason that is neither consent nor a mail failure.
+
+**What they carry, and what they do not.** The store id, the campaign id where the sender knows it,
+and the exception CLASS. **No address, and no exception message**: a `QueryException`'s message is
+the failing statement with its bound values substituted, which on this path includes the contact
+hash. That is the same rule `MarketingSendGate` and `StampUnsubscribeLinkOnMail` already follow, and
+it is why the class is logged rather than the text.
+
+**Every one of the three writes is guarded by its own `try`/`catch`, and the decision is taken
+before the line is written.** A log channel that throws — an unwritable file, a full disk — must not
+be able to turn a failed send into an exception out of the loop, or a refused message into a sent
+one. Both existing consent classes record the same discipline after a measured incident.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). These are read
+when a merchant asks why a campaign's result shows failures, alongside the campaign's own screen,
+which lists every recipient with its outcome and reason.
+`tests/Feature/Marketing/CampaignSendTest` and `CampaignMailTransportTest` drive all three paths.
+
 
 ### The row added 2026-12-03 (owner ruling `J181`, a coupon's unusable spend ceiling), with its destination and reader
 

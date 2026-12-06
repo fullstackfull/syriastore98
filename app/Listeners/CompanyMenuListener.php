@@ -893,12 +893,40 @@ $menu->add([
             'permission' => 'Manage Marketing'
         ]);
 
+        /*
+         * `P05-09`. THE CAMPAIGN COMPOSER, as the second child, directly after the overview.
+         *
+         * `order => 1` AND COUPON MOVES TO 2, which is a reordering rather than an append: a
+         * campaign is the thing a merchant comes to "Marketing" to do, and `MKT-002`'s
+         * «تجربة بسيطة افتراضياً» is why it is met before the discount mechanics. Nothing keys on
+         * these numbers but the sort.
+         *
+         * `Manage Marketing` -- THE PARENT'S OWN NAME, reused and not invented, and it is the name
+         * the handler enforces through `MarketingScreenAccess::refusal()`. `CompanyMenuListener`'s
+         * own note on naming a different permission here applies: it *"would either hide the screen
+         * from people who may open it or advertise it to people who may not"*, and
+         * `MarketingSectionRegistryTest` compares this entry with the overview tile in both
+         * directions so the two cannot drift.
+         */
+        $menu->add([
+            'title' => __('Campaigns'),
+            'icon' => 'send',
+            'name' => 'marketing_campaigns',
+            'parent' => 'marketing',
+            'order' => 1,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'marketing.campaigns.index',
+            'module' => $module,
+            'permission' => 'Manage Marketing'
+        ]);
+
         $menu->add([
             'title' => __('Coupon'),
             'icon' => 'home',
             'name' => 'coupon',
             'parent' => 'marketing',
-            'order' => 1,
+            'order' => 2,
             'ignore_if' => [],
             'depend_on' => [],
             'route' => 'coupon.index',
@@ -911,7 +939,7 @@ $menu->add([
             'icon' => 'home',
             'name' => 'newsletter',
             'parent' => 'marketing',
-            'order' => 2,
+            'order' => 3,
             'ignore_if' => [],
             'depend_on' => [],
             'route' => 'newsletter.index',
@@ -923,7 +951,7 @@ $menu->add([
             'icon' => 'home',
             'name' => 'flashsale',
             'parent' => 'marketing',
-            'order' => 3,
+            'order' => 4,
             'ignore_if' => [],
             'depend_on' => [],
             'route' => 'flash-sale.index',
@@ -936,7 +964,7 @@ $menu->add([
             'icon' => 'home',
             'name' => 'wishlist',
             'parent' => 'marketing',
-            'order' => 4,
+            'order' => 5,
             'ignore_if' => [],
             'depend_on' => [],
             'route' => 'wishlist.index',
@@ -949,7 +977,7 @@ $menu->add([
             'icon' => 'home',
             'name' => 'abandon_cart',
             'parent' => 'marketing',
-            'order' => 5,
+            'order' => 6,
             'ignore_if' => [],
             'depend_on' => [],
             'route' => 'abandon.carts.handled',

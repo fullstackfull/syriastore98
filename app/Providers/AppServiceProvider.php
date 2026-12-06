@@ -218,6 +218,25 @@ class AppServiceProvider extends ServiceProvider
          | across tests in one process and across queued jobs in one worker.
          */
         $this->app->singleton(\App\Support\Loyalty\LoyaltyAttribution::class);
+
+        /*
+         | `P05-09` -- THE CAMPAIGN TRANSPORT, BOUND SO THAT A TEST CAN STAND IN FOR IT.
+         |
+         | CLAUDE.md records that this container has real outbound egress and that a document
+         | claiming otherwise led to a fabricated credential reaching a live payment provider. The
+         | lesson taken from it here is structural rather than procedural: the only way a campaign
+         | message leaves is through this interface, so a test binds a recording implementation and
+         | NOTHING resolves a real sender. The suite's `MAIL_MAILER=array` is a second, independent
+         | stop, and the shipped implementation is the one that goes through Laravel's Mailable path
+         | so the two consent `MessageSending` listeners stay in front of it.
+         |
+         | NOT a singleton: it holds no cross-call state, and a per-resolution instance means a test
+         | that rebinds mid-run gets what it asked for.
+         */
+        $this->app->bind(
+            \App\Support\Marketing\CampaignTransport::class,
+            \App\Services\Marketing\MailCampaignTransport::class
+        );
        
     }
 

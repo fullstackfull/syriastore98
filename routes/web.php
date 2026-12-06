@@ -2233,6 +2233,48 @@ Route::get(
         ->name('customer-segments.members.remove');
 
     /*
+     * `P05-09` / `MKT-001` — THE CAMPAIGN COMPOSER. Write, preview, schedule, send, read the result.
+     *
+     * `Manage Marketing` IS THE GATE, through `MarketingScreenAccess::refusal()` — the ONE predicate
+     * the Marketing overview and five of its tiles already share. Operator first (Laratrust has no
+     * super-admin bypass), then the permission, then the two store guards that make `GAP-223(b)`'s
+     * refusal happen instead of store 1 being served to an operator who selected nothing. The name
+     * is seeded by `Utility::addNewData()` and granted to the `admin` role, so the tenant owner holds
+     * it; a new name would be a permanent 403 for everybody, which has happened here.
+     *
+     * NO `store_id` IS A PARAMETER on any of these, and every id is a METHOD ARGUMENT rather than a
+     * body field — `Request::__get` reads `all()` BEFORE route parameters, so a posted `id` would
+     * otherwise win over the URL, which is the project skill's §4 in one sentence.
+     *
+     * `campaigns/create` AND `campaigns/preview` ARE DECLARED BEFORE `campaigns/{id}` and that
+     * ordering is load-bearing: both are two-segment GETs/POSTs under the same prefix, and Laravel
+     * matches in declaration order, so `{id}` would otherwise swallow the literal. The ordering note
+     * on `platform/docs/search` in this file records the same trap arriving the other way round.
+     *
+     * NOTHING HERE SENDS TO ANYBODY THE LEDGER HAS NOT RECORDED AN EXPLICIT AGREEMENT FOR.
+     * `App\Support\Marketing\CampaignAudience` decides that, in every enforcement mode — see its
+     * docblock for why a composer built in this change does not inherit the send gate's `off`
+     * default — and the preview calls the same object, so the figure on the screen is the figure the
+     * send uses.
+     */
+    Route::get('marketing/campaigns', [\App\Http\Controllers\MarketingCampaignController::class, 'index'])
+        ->name('marketing.campaigns.index');
+    Route::get('marketing/campaigns/create', [\App\Http\Controllers\MarketingCampaignController::class, 'create'])
+        ->name('marketing.campaigns.create');
+    Route::post('marketing/campaigns/preview', [\App\Http\Controllers\MarketingCampaignController::class, 'preview'])
+        ->name('marketing.campaigns.preview');
+    Route::post('marketing/campaigns', [\App\Http\Controllers\MarketingCampaignController::class, 'store'])
+        ->name('marketing.campaigns.store');
+    Route::get('marketing/campaigns/{id}', [\App\Http\Controllers\MarketingCampaignController::class, 'show'])
+        ->name('marketing.campaigns.show');
+    Route::post('marketing/campaigns/{id}/schedule', [\App\Http\Controllers\MarketingCampaignController::class, 'schedule'])
+        ->name('marketing.campaigns.schedule');
+    Route::post('marketing/campaigns/{id}/send', [\App\Http\Controllers\MarketingCampaignController::class, 'send'])
+        ->name('marketing.campaigns.send');
+    Route::post('marketing/campaigns/{id}/cancel', [\App\Http\Controllers\MarketingCampaignController::class, 'cancel'])
+        ->name('marketing.campaigns.cancel');
+
+    /*
      * `P04-P4-02` / `INV-001` — THE MERCHANT'S DOOR ONTO THE WAREHOUSE DIMENSION.
      *
      * `App\Services\WarehouseInventory` carried the whole engine and nothing reached it: the

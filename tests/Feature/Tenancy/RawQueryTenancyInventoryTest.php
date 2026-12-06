@@ -1197,7 +1197,35 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            (`order_refund_settings` 1 -> 2, `orders` 16 -> 17) moved their TOTAL and left their
            no-`store_id` count exactly where it was, at 0 and 2. So 36 new raw statements added
            ZERO new cross-tenant reach, which is the only thing this census is for. */
-        $this->assertSame(['app' => 404, 'packages' => 45], $perDir,
+        /* 404 -> 417 on 2026-12-06 [`P05-09`, the campaign composer]: THIRTEEN statements, twelve in
+           `App\Support\Marketing\Campaigns` and one in `App\Services\Marketing\CampaignSender`.
+           THE CENSUS THAT MOVED IS THE LIVE ONE AND THE REASON IS KNOWN -- the thirteen were located
+           and read before this figure moved, which is what this assertion's own message asks for.
+
+           WHY RAW AT ALL, which is the question this census exists to make somebody answer: CLAUDE.md
+           forbids adding a file to `app/Models/` without editing a paragraph in CLAUDE.md itself, and
+           a global scope would be inert on the path that matters anyway -- `null_tenant => 'open'`,
+           and the scheduler command that sends due campaigns resolves no tenant. `ReferralRewards`
+           made the same choice on the same grounds and recorded it. So the predicate is explicit, and
+           it is written once per statement rather than once per call site.
+
+           TWELVE OF THE THIRTEEN CARRY `->where('store_id', $storeId)`, with the store coming from
+           `OperatorStoreSelection::reportStoreId()` on the merchant side and from the CAMPAIGN ROW'S
+           OWN `store_id` on the scheduler side, never from `$request->store_id`.
+
+           THE THIRTEENTH IS `Campaigns::due()`, AND IT HAS NO STORE PREDICATE ON PURPOSE. It is the
+           scheduler's entry point: it answers across every tenant because a console command resolves
+           none, and every row it returns carries its own `store_id`, which is the value the sender is
+           then given. `DueCampaignSweepTest::test_each_tenants_campaign_is_sent_with_its_own_store`
+           drives two tenants in one sweep and asserts each message carries its own store, and
+           `test_the_other_tenant_cannot_send_this_campaign` asserts the sender refuses a foreign id.
+
+           PER-TABLE CLASSIFICATION: NONE, and that is a blindness rather than a clean bill. Both
+           tables are named through class constants (`self::TABLE`, `self::RECIPIENTS_TABLE`), so they
+           are invisible to the literal-keyed map below -- exactly the artifact the `ProductComplements`
+           note above records for nine of its ten statements, and the `TopSellersByOrderCount` note for
+           a `$table` variable. This per-directory total is the only place they show. */
+        $this->assertSame(['app' => 417, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1422,7 +1450,11 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // 443 -> 449 [2026-12-05, `SUPPORT-001`, lane B, measured at the lane B/G integration]:
         // the six `SupportTicketAssignments` statements; this figure only follows the
         // per-directory map above and is its sum by this test's own construction.
-        $this->assertSame(449, array_sum($perDir));
+        // 449 -> 462 [2026-12-06, `P05-09`, lane G, the campaign composer]: the thirteen
+        // `App\Support\Marketing\Campaigns` / `App\Services\Marketing\CampaignSender`
+        // statements -- 417 + 45. This figure only follows the per-directory map above and is
+        // its sum by this test's own construction; the attribution is on that map.
+        $this->assertSame(462, array_sum($perDir));
     }
 
     /**

@@ -224,7 +224,11 @@ class MailSenderRegistryCensusTest extends TestCase
         $marketingTemplates = array_keys(array_filter(MailSenderRegistry::TEMPLATES, fn (array $e) => $e['class'] === MessageClass::Marketing));
         sort($marketingTemplates);
 
-        $this->assertSame(['Workdo\\CouponEmail\\app\\Emails\\CouponEmailTemplate'], $marketingMailables);
+        $this->assertSame([
+            // P05-09. See the note in `test_every_decision_is_pinned`.
+            'App\\Mail\\MarketingCampaignMail',
+            'Workdo\\CouponEmail\\app\\Emails\\CouponEmailTemplate',
+        ], $marketingMailables);
         $this->assertSame(['Abandon Cart', 'Abandon Wishlist', 'Review Reminder'], $marketingTemplates);
     }
 
@@ -267,6 +271,12 @@ class MailSenderRegistryCensusTest extends TestCase
             // schedule. Operational, so marketing consent never applies -- and it is NOT undecided:
             // CI caught it as an UNDECIDED sender, which is this census doing exactly its job.
             'App\\Mail\\ScheduledAnalyticsReport' => 'operational',
+            // P05-09. The campaign composer's own message, and the FIRST first-party Mailable in
+            // this table classified `marketing`. Added WITH the registry entry and with
+            // `test_the_marketing_decisions_are_pinned_so_changing_one_is_deliberate` below, which
+            // is this census's own instruction: a decision about whether a kind of email may be
+            // held belongs in a diff a person reads.
+            'App\\Mail\\MarketingCampaignMail' => 'marketing',
             'Workdo\\CouponEmail\\app\\Emails\\CouponEmailTemplate' => 'marketing',
             'Workdo\\EMailBox\\app\\Emails\\EmailsSendMail' => 'undecided',
             'Workdo\\EMailBox\\app\\Emails\\ReplyMail' => 'undecided',

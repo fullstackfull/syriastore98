@@ -442,7 +442,23 @@ class BuilderRawQueryVisibilityTest extends TestCase
                census, and the point of mirroring it is that both had to move together -- the six
                new statements are `SupportTicketAssignments`', and the live census's own note
                attributes them. `packages` is unchanged. */
-            ['app' => 404, 'packages' => 45],
+            /* 404 -> 417 on 2026-12-06 [`P05-09`, the campaign composer]: the thirteen raw entry
+               points of `App\Support\Marketing\Campaigns` and `App\Services\Marketing\CampaignSender`.
+               THE CENSUS THAT MOVED IS THE LIVE ONE AND THE REASON IS KNOWN, recorded in full
+               against `RawQueryTenancyInventoryTest`'s own per-directory assertion, which also
+               carries why the tables cannot go through a model and which one statement deliberately
+               has no store predicate.
+
+               RELEVANT TO THIS FILE'S OWN SUBJECT: NOT ONE OF THE THIRTEEN IS BUILDER-RAW. They are
+               `where`/`first`/`count`/`update`/`insertGetId`/`insertOrIgnore`/`paginate` calls with
+               bound parameters, and neither file contains `DB::raw`, `selectRaw`, `whereRaw`,
+               `havingRaw` or `orderByRaw` at all -- an early draft of `countsFor()` DID use a raw
+               projection with a `GROUP BY`, which would have landed in the blind spot this file
+               measures, and it was rewritten as bounded indexed counts for exactly that reason (the
+               method's own docblock records it). So the invisible-site count below does not move and
+               no new dynamic fragment needs declaring -- same disposition as the `SaasOperationsProbe`
+               note above, which is the precedent that prompted the rewrite. */
+            ['app' => 417, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
