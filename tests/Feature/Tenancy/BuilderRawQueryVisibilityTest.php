@@ -677,7 +677,15 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    (`coupon_id`, `COUNT(DISTINCT orders.id)`). It cannot add a row to any result:
                    the tenant predicate is a bound `where('orders.store_id', $storeId)` on the
                    builder beside it, and the raw string names no value at all. */
-                'app builder-raw' => 87,
+                /* 87 -> 88 [2026-12-06, lane G / `GAP-966`]: the one `havingRaw()` of
+                   `SegmentDefinition::applyLoyaltyPoints()`, which is how the VIP tier reads the
+                   FIRST-PARTY loyalty balance -- a balance that is stored nowhere and is the sum of
+                   its own log, so the threshold is an aggregate comparison and `having()` names a
+                   column. It is a CONJUNCTIVE FILTER inside a `whereIn` subquery and cannot widen
+                   any result: the string is the constant `SUM(points_delta) >= ?`, the threshold is
+                   bound (and coerced by `nonNegativeInt` before it gets there), and the subquery's
+                   own tenant and source predicates are bound `where()` calls beside it. */
+                'app builder-raw' => 88,
                 'app DB::raw' => 23,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
@@ -731,7 +739,9 @@ class BuilderRawQueryVisibilityTest extends TestCase
         /* 130 -> 131 [2026-12-05, lane P-MKT2 / `MKT-001` (d)]: the one `CouponRedemptionsByCoupon`
            projection. DERIVED from the map, so it is its sum and must never be reconciled on its own. */
         $this->assertSame(
-            131,
+        /* 131 -> 132 [2026-12-06, lane G / `GAP-966`]: the one `SegmentDefinition::applyLoyaltyPoints()`
+           `havingRaw()`, itemised at the per-directory figure above. */
+            132,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -1305,7 +1315,11 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    siblings records a removal, which is the half of the line-keyed hazard
                    `CLAUDE.md` §3 names as the one nobody expects -- a removal reads as a tidy-up
                    rather than as a census edit. */
-                'conjunctive filter' => 85,
+                /* 85 -> 86 [2026-12-06, lane G / `GAP-966`]: the `havingRaw()` itemised at the
+                   `app builder-raw` figure above. It NARROWS the customer set a VIP segment
+                   resolves to and names no value of its own, so `can widen` is unmoved at 2 --
+                   which is the key that matters here, by the paragraph above. */
+                'conjunctive filter' => 86,
                 'can widen' => 2,
             ],
             $counts,
