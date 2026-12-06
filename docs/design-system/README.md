@@ -275,11 +275,31 @@ Three rules come with it, each of which has cost a defect here:
   Add it alongside `.table-responsive`; do not replace Bootstrap's class, which the vendored
   modules' escaping dropdowns rely on.
 
+- **A COLUMN table stacks; a LABEL/VALUE table must not.** `labelTableCells()` reads a cell's
+  label from `thead tr` — not from `scope`, which it never looks at. So a table with a
+  `<thead><tr>` stacks correctly and every card cell carries its column name, while a table whose
+  rows are `<th scope="row">` label + value has no column headings to read and stacking it
+  produces cards of unlabelled values. Those get `.ss-table` for the typography and deliberately
+  **not** `--stack`; they are already two columns wide and fit a phone. And write the `<tr>`
+  explicitly: the HTML parser inserts one for a bare `<th>` inside `<thead>`, so the browser is
+  fine either way, but a stacked table whose headings depend on parser error recovery is a
+  contract no source census — and no reader — can verify from the markup.
+
 Both vehicles are deliberately **scoped**. An unscoped table rule reaches every table in all 70
 vendored WorkDo modules, which `DesignSystemStylesheetScopeTest` refuses — so joining a table to
-the system is always an opt-in, one table at a time. The census that says which merchant tables
-are in neither system is `tests/Unit/Ui/MerchantResidualTablesUseDesignSystemTest`, and it
-enumerates the **safe** set, so a merchant table added tomorrow is a finding by default.
+the system is always an opt-in, one table at a time.
+
+**The census is `tests/Unit/Ui/EveryTableIsOnATableVehicleTest`, and this paragraph used to name
+the wrong one.** It said `MerchantResidualTablesUseDesignSystemTest` *"enumerates the safe set, so
+a merchant table added tomorrow is a finding by default"*, which was not true of it: its
+population is **fifteen file names**, so a table on a sixteenth screen was invisible to it. That
+was measured, not argued — the operator's Phase 05 and 06 dashboards were carrying **twenty**
+tables on neither vehicle, `/platform/analytics` among them, on screens that list was never going
+to name. The replacement walks **every Blade file under `resources/views`** and requires each
+table to be on a vehicle or its file to be declared in an exemption list with a written reason, so
+a new screen with a bare table fails without anybody remembering the test exists. The older test
+is kept: it holds the fifteen screens' other properties (numeric alignment, `scope`, the
+`ss-dt-num` treatment) that the wider census does not ask about.
 
 ### Conventions worth knowing
 

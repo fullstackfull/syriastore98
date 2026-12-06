@@ -64,8 +64,22 @@
                 <p class="ss-muted">{{ $incident->summary }}</p>
             @endif
 
-            <div class="table-responsive mt-3">
-                <table class="table">
+            {{-- `P05-17` -- RESPONSIVE PREMIUM DASHBOARDS. Every figure table on this screen is on the
+                 design system's own table vehicle: `.ss-table` for the typography and `.ss-table--stack` so
+                 `observeStackedTables()` + `labelTableCells()` turn each row into a labelled card below the
+                 breakpoint, instead of a 1,200px grid scrolling sideways inside a 316px wrapper. The wrapper
+                 also carries `.ss-table-wrap`, whose `position: relative` is the containing block that
+                 `.ss-visually-hidden`'s docblock requires of any new scrolling component holding one (GAP-378;
+                 Bootstrap's own `.table-responsive` is deliberately left alone because the 70 vendored
+                 modules' action dropdowns rely on escaping it -- there are none on this screen, which is why
+                 it is safe here).
+
+                 A LABEL/VALUE TABLE DOES NOT GET `--stack`: `labelTableCells()` reads a cell's label from
+                 `thead tr`, and a table whose rows are `<th scope="row">` label + value has no column
+                 headings, so stacking it would produce cards of unlabelled values. Pinned in both directions
+                 by `tests/Unit/Ui/EveryTableIsOnATableVehicleTest`. --}}
+            <div class="table-responsive ss-table-wrap mt-3">
+                <table class="table ss-table">
                     <caption class="ss-visually-hidden">{{ __('What is recorded about this incident.') }}</caption>
                     <tbody>
                         <tr>
@@ -221,8 +235,8 @@
             {{ __('Everything that has happened to this incident, in the order it happened. Nothing in this list can be changed or removed.') }}
         </p>
 
-        <div class="table-responsive">
-            <table class="table">
+        <div class="table-responsive ss-table-wrap">
+            <table class="table ss-table ss-table--stack">
                 <caption class="ss-visually-hidden">
                     {{ __('The incident audit trail: every move and every note, oldest first.') }}
                 </caption>
@@ -310,8 +324,8 @@
             @forelse ($groups as $name => $rows)
                 <h3 class="h6 mb-2"><code class="ss-code">{{ $name }}</code></h3>
 
-                <div class="table-responsive mb-4">
-                    <table class="table">
+                <div class="table-responsive ss-table-wrap mb-4">
+                    <table class="table ss-table ss-table--stack">
                         <caption class="ss-visually-hidden">
                             {{ __('Measurements saved with this incident.') }}
                         </caption>

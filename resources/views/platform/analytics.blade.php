@@ -102,8 +102,22 @@
         @if ($figures['payments']['rows'] === [])
             <p>{{ __('Not available') }}</p>
         @else
-            <div class="table-responsive">
-                <table class="table">
+            {{-- `P05-17` -- RESPONSIVE PREMIUM DASHBOARDS. Every figure table on this screen is on the
+                 design system's own table vehicle: `.ss-table` for the typography and `.ss-table--stack` so
+                 `observeStackedTables()` + `labelTableCells()` turn each row into a labelled card below the
+                 breakpoint, instead of a 1,200px grid scrolling sideways inside a 316px wrapper. The wrapper
+                 also carries `.ss-table-wrap`, whose `position: relative` is the containing block that
+                 `.ss-visually-hidden`'s docblock requires of any new scrolling component holding one (GAP-378;
+                 Bootstrap's own `.table-responsive` is deliberately left alone because the 70 vendored
+                 modules' action dropdowns rely on escaping it -- there are none on this screen, which is why
+                 it is safe here).
+
+                 A LABEL/VALUE TABLE DOES NOT GET `--stack`: `labelTableCells()` reads a cell's label from
+                 `thead tr`, and a table whose rows are `<th scope="row">` label + value has no column
+                 headings, so stacking it would produce cards of unlabelled values. Pinned in both directions
+                 by `tests/Unit/Ui/EveryTableIsOnATableVehicleTest`. --}}
+            <div class="table-responsive ss-table-wrap">
+                <table class="table ss-table ss-table--stack">
                     <caption class="ss-visually-hidden">
                         {{ __('Payments collected across all stores, one row per currency. The rows are not added together.') }}
                     </caption>
@@ -149,8 +163,8 @@
         @if ($figures['profit']['rows'] === [])
             <p>{{ __('Not available') }}</p>
         @else
-            <div class="table-responsive">
-                <table class="table">
+            <div class="table-responsive ss-table-wrap">
+                <table class="table ss-table ss-table--stack">
                     <caption class="ss-visually-hidden">
                         {{ __('Estimated gross profit across all stores, one row per currency. The rows are not added together.') }}
                     </caption>
@@ -195,8 +209,8 @@
         @if ($figures['sources']['rows'] === [])
             <p>{{ __('Not available') }}</p>
         @else
-            <div class="table-responsive">
-                <table class="table">
+            <div class="table-responsive ss-table-wrap">
+                <table class="table ss-table ss-table--stack">
                     <caption class="ss-visually-hidden">
                         {{ __('Orders across all stores, one row per channel, busiest first.') }}
                     </caption>
@@ -244,8 +258,8 @@
         @if ($figures['devices']['rows'] === [])
             <p>{{ __('Not available') }}</p>
         @else
-            <div class="table-responsive">
-                <table class="table">
+            <div class="table-responsive ss-table-wrap">
+                <table class="table ss-table ss-table--stack">
                     <caption class="ss-visually-hidden">
                         {{ __('Page views across all stores, one row per device. It counts requests rather than people.') }}
                     </caption>
@@ -307,8 +321,8 @@
         @if ($figures['loyalty']['rows'] === [])
             <p>{{ __('Not available') }}</p>
         @else
-            <div class="table-responsive">
-                <table class="table">
+            <div class="table-responsive ss-table-wrap">
+                <table class="table ss-table ss-table--stack">
                     <caption class="ss-visually-hidden">
                         {{ __('Loyalty point movements across all stores, one row per quantity. Points are not money and no money figure is shown.') }}
                     </caption>

@@ -33,8 +33,18 @@
                      selects to state the ARIA roles `display: block` would otherwise destroy. --}}
                         <table class="table ss-table ss-table--stack">
                             <thead>
+                                {{-- THE `<tr>` IS EXPLICIT, and it was missing. The HTML parser
+                                     inserts one for a bare `<th>` inside `<thead>`, so the browser
+                                     DOM was fine and nothing broke -- but `labelTableCells()`
+                                     selects `thead tr` to read this table's column names, and a
+                                     stacked table whose headings depend on parser error recovery
+                                     is a contract nobody can verify from the markup.
+                                     `EveryTableIsOnATableVehicleTest` reads the source and called
+                                     this table a label/value one for exactly that reason. --}}
+                                <tr>
                                 <th>{{ __('Page URL') }}</th>
                                 <th class="text-end">{{ __('Views') }}</th>
+                                </tr>
                             </thead>
                             <tbody>
                                 @if (count($visitor_url) > 0)

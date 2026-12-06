@@ -6,8 +6,22 @@
     screen reader moving across a cell needs it announced. A plain `<td>` leaves every figure in the
     row unattributed.
 --}}
-<div class="table-responsive">
-    <table class="table">
+{{-- `P05-17` -- RESPONSIVE PREMIUM DASHBOARDS. Every figure table on this screen is on the
+     design system's own table vehicle: `.ss-table` for the typography and `.ss-table--stack` so
+     `observeStackedTables()` + `labelTableCells()` turn each row into a labelled card below the
+     breakpoint, instead of a 1,200px grid scrolling sideways inside a 316px wrapper. The wrapper
+     also carries `.ss-table-wrap`, whose `position: relative` is the containing block that
+     `.ss-visually-hidden`'s docblock requires of any new scrolling component holding one (GAP-378;
+     Bootstrap's own `.table-responsive` is deliberately left alone because the 70 vendored
+     modules' action dropdowns rely on escaping it -- there are none on this screen, which is why
+     it is safe here).
+
+     A LABEL/VALUE TABLE DOES NOT GET `--stack`: `labelTableCells()` reads a cell's label from
+     `thead tr`, and a table whose rows are `<th scope="row">` label + value has no column
+     headings, so stacking it would produce cards of unlabelled values. Pinned in both directions
+     by `tests/Unit/Ui/EveryTableIsOnATableVehicleTest`. --}}
+<div class="table-responsive ss-table-wrap">
+    <table class="table ss-table ss-table--stack">
         <caption class="ss-visually-hidden">
             {{ __('Platform incidents. Each row links to its own full history.') }}
         </caption>

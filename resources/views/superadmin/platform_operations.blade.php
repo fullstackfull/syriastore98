@@ -86,8 +86,22 @@
             <div class="col-12">
                 <h2 class="h5 mb-3">{{ $group['heading'] }}</h2>
 
-                <div class="table-responsive">
-                    <table class="table">
+                {{-- `P05-17` -- RESPONSIVE PREMIUM DASHBOARDS. Every figure table on this screen is on the
+                     design system's own table vehicle: `.ss-table` for the typography and `.ss-table--stack` so
+                     `observeStackedTables()` + `labelTableCells()` turn each row into a labelled card below the
+                     breakpoint, instead of a 1,200px grid scrolling sideways inside a 316px wrapper. The wrapper
+                     also carries `.ss-table-wrap`, whose `position: relative` is the containing block that
+                     `.ss-visually-hidden`'s docblock requires of any new scrolling component holding one (GAP-378;
+                     Bootstrap's own `.table-responsive` is deliberately left alone because the 70 vendored
+                     modules' action dropdowns rely on escaping it -- there are none on this screen, which is why
+                     it is safe here).
+
+                     A LABEL/VALUE TABLE DOES NOT GET `--stack`: `labelTableCells()` reads a cell's label from
+                     `thead tr`, and a table whose rows are `<th scope="row">` label + value has no column
+                     headings, so stacking it would produce cards of unlabelled values. Pinned in both directions
+                     by `tests/Unit/Ui/EveryTableIsOnATableVehicleTest`. --}}
+                <div class="table-responsive ss-table-wrap">
+                    <table class="table ss-table ss-table--stack">
                         <caption class="ss-visually-hidden">{{ $group['caption'] }}</caption>
                         <thead>
                             <tr>
@@ -131,8 +145,8 @@
         <div class="col-12">
             <h2 class="h5 mb-3">{{ __('Payment gateways') }}</h2>
 
-            <div class="table-responsive">
-                <table class="table">
+            <div class="table-responsive ss-table-wrap">
+                <table class="table ss-table ss-table--stack">
                     <caption class="ss-visually-hidden">
                         {{ __('Payment gateway enablement across every store on the platform. No credential is read or shown; only whether a value is present.') }}
                     </caption>
@@ -175,8 +189,8 @@
                     {{ __('One row per gateway at least one store has switched on. A gateway nobody has switched on is not listed; the count of all the gateways this product integrates is in the table above.') }}
                 </p>
 
-                <div class="table-responsive">
-                    <table class="table">
+                <div class="table-responsive ss-table-wrap">
+                    <table class="table ss-table ss-table--stack">
                         <caption class="ss-visually-hidden">
                             {{ __('Per-gateway enablement. Complete means every field the gateway\'s own registry entry marks required has a value stored for that store.') }}
                         </caption>
@@ -245,8 +259,8 @@
                 {{ __('Five decisions about how this platform watches itself. Each can be configured; none has been, so each line below says what that means today.') }}
             </p>
 
-            <div class="table-responsive">
-                <table class="table ss-table mb-0">
+            <div class="table-responsive ss-table-wrap">
+                <table class="table ss-table mb-0 ss-table--stack">
                     <caption class="ss-visually-hidden">{{ __('Operational controls') }}</caption>
                     <thead>
                         <tr>
