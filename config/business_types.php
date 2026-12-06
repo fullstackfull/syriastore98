@@ -24,8 +24,38 @@
 |    product-template architecture. Do not invent an authoritative market
 |    taxonomy. Preserve extensibility and explicit owner configuration."
 |
-| SO `types` IS EMPTY, AND THE EMPTINESS IS THE DECISION — NOT AN OVERSIGHT
-| AND NOT UNFINISHED WORK.
+| `types` WAS EMPTY UNTIL 2026-12-06 AND THE EMPTINESS WAS THE DECISION. IT IS
+| NOW POPULATED, AND THE PROVENANCE OF THE LIST MATTERS MORE THAN ITS CONTENT:
+|
+|   WHO DECIDED IT. The Phase 04 lane coordinator, on 2026-12-06, under the
+|   owner's directive of the same date, §2 — *that content of this kind is the
+|   coordinator's to decide* — and delegated the writing of it to this lane in
+|   those words, with the sixteen categories named in the instruction. It is
+|   recorded here because a reader finding a list of trades in a file whose
+|   header cites an owner ruling will otherwise assume the OWNER supplied it.
+|   **THE OWNER DID NOT.** `J61` is unchanged and is not overruled: it forbids
+|   inventing an *authoritative market taxonomy*, and this is not offered as
+|   one.
+|
+|   WHAT IT IS. A WORKING DEFAULT for Syrian and regional retail — the trades a
+|   merchant signing up here plausibly runs, each with the attributes a merchant
+|   of that trade genuinely repeats on every product. It is configuration, it is
+|   replaceable in one edit, and nothing in the product depends on a particular
+|   entry: `BusinessTypeRegistry::forStore()` re-validates a store's stored
+|   choice against THIS list on every read, so removing a type simply stops it
+|   being reported and stops its templates being offered, with no migration and
+|   no sweep.
+|
+|   WHAT IT IS NOT. It is not a legal, statistical or licensing classification,
+|   it is not derived from any register of trades, and no figure anywhere is
+|   computed from it. A merchant whose trade is not here chooses `general`, which
+|   is why that entry exists and is last.
+|
+|   IF THE OWNER REPLACES IT, the replacement is this list's successor and needs
+|   no code change — only the matching strings in
+|   `resources/lang/{en,ar}/business_type.php`, which is a ratchet rather than a
+|   convention because a missing string renders humanised ENGLISH on the Arabic
+|   product form with no error and no log line.
 |
 | `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`'s `PRD-002` row measured, in both
 | directions, that the plan NAMES ZERO BUSINESS TYPES: «نوع النشاط» appears
@@ -74,8 +104,13 @@ return [
     | translation key (`business_type.<name>`), a form value and a stored
     | setting.
     |
-    | The human label is the translation key `business_type.<name>`, with the
-    | Arabic and English strings in `resources/lang/{ar,en}.json`.
+    | The human label is the translation key `business_type.<name>`, and a
+    | TEMPLATE's or FIELD's is `business_type.field.<name>` — both resolved by
+    | `BusinessTypeRegistry::fieldLabel()`, which is why those two share one
+    | namespace. **The strings live in `resources/lang/{en,ar}/business_type.php`
+    | and NOT in the JSON catalogue**: Laravel resolves a DOTTED key through a
+    | group file, so a `"business_type.groceries"` entry in `en.json` would never
+    | be read. That is the measured `kyc.php` precedent.
     | `BusinessTypeRegistry::labelFor()` humanises a name it cannot translate,
     | so a type added here WITHOUT both strings renders as English words on the
     | Arabic product form with no error and no log line — which is why that
@@ -109,10 +144,208 @@ return [
     */
 
     'types' => [
-        // `J61`: "Do not invent an authoritative market taxonomy."
-        //
-        // The owner supplies this list. Until they do it is empty, every value
-        // is refused with a reason, and no template is offered anywhere.
+
+        /* Groceries and foodstuffs / بقالة ومواد غذائية */
+        'groceries' => [
+            'templates' => [
+                'packaged_food' => ['fields' => [
+                    'brand', 'net_quantity', 'expiry_date', 'storage_instructions',
+                    'ingredients', 'country_of_origin',
+                ]],
+                'fresh_produce' => ['fields' => [
+                    'weight', 'grade', 'country_of_origin', 'storage_instructions',
+                ]],
+            ],
+        ],
+
+        /* Clothing and textiles / ألبسة ومنسوجات */
+        'clothing' => [
+            'templates' => [
+                'garment' => ['fields' => [
+                    'brand', 'size', 'colour', 'fabric', 'fit', 'intended_wearer',
+                    'care_instructions', 'country_of_origin',
+                ]],
+                'home_textile' => ['fields' => [
+                    'dimensions', 'colour', 'fabric', 'care_instructions', 'weight',
+                ]],
+            ],
+        ],
+
+        /* Electronics and mobile / إلكترونيات وموبايلات */
+        'electronics' => [
+            'templates' => [
+                'mobile_device' => ['fields' => [
+                    'brand', 'model', 'colour', 'storage_capacity', 'screen_size',
+                    'connectivity', 'warranty_period',
+                ]],
+                'appliance' => ['fields' => [
+                    'brand', 'model', 'power_rating', 'voltage', 'dimensions', 'warranty_period',
+                    'country_of_origin',
+                ]],
+            ],
+        ],
+
+        /* Home and furniture / أثاث ومفروشات */
+        'home_and_furniture' => [
+            'templates' => [
+                'furniture' => ['fields' => [
+                    'material', 'colour', 'dimensions', 'assembly_required', 'room', 'finish',
+                    'weight',
+                ]],
+                'kitchenware' => ['fields' => [
+                    'material', 'colour', 'pack_size', 'dimensions', 'care_instructions',
+                ]],
+            ],
+        ],
+
+        /* Beauty and personal care / مستحضرات تجميل وعناية شخصية */
+        'beauty' => [
+            'templates' => [
+                'skincare' => ['fields' => [
+                    'brand', 'volume', 'skin_type', 'ingredients', 'expiry_date',
+                    'country_of_origin',
+                ]],
+                'fragrance' => ['fields' => [
+                    'brand', 'volume', 'occasion', 'country_of_origin', 'expiry_date',
+                ]],
+            ],
+        ],
+
+        /* Pharmacy and health / صيدلية ومستلزمات طبية */
+        'pharmacy' => [
+            'templates' => [
+                'medicine' => ['fields' => [
+                    'brand', 'active_ingredient', 'dosage_form', 'pack_size', 'expiry_date',
+                    'prescription_required', 'storage_instructions',
+                ]],
+                'medical_supply' => ['fields' => [
+                    'brand', 'size', 'material', 'pack_size', 'expiry_date', 'country_of_origin',
+                ]],
+            ],
+        ],
+
+        /* Books and stationery / مكتبة وقرطاسية */
+        'books_and_stationery' => [
+            'templates' => [
+                'book' => ['fields' => [
+                    'author', 'publisher', 'language', 'page_count', 'age_range', 'dimensions',
+                ]],
+                'stationery' => ['fields' => [
+                    'brand', 'colour', 'size', 'pack_size', 'material',
+                ]],
+            ],
+        ],
+
+        /* Toys / ألعاب أطفال */
+        'toys' => [
+            'templates' => [
+                'toy' => ['fields' => [
+                    'brand', 'age_range', 'material', 'safety_certification', 'batteries_needed',
+                    'dimensions',
+                ]],
+                'game' => ['fields' => [
+                    'brand', 'age_range', 'language', 'pack_size', 'duration',
+                ]],
+            ],
+        ],
+
+        /* Sports and outdoors / مستلزمات رياضية ورحلات */
+        'sports' => [
+            'templates' => [
+                'equipment' => ['fields' => [
+                    'brand', 'sport', 'size', 'material', 'weight', 'warranty_period',
+                ]],
+                'outdoor_gear' => ['fields' => [
+                    'brand', 'material', 'dimensions', 'weight', 'coverage', 'care_instructions',
+                ]],
+            ],
+        ],
+
+        /* Jewellery and accessories / مصاغ وإكسسوارات */
+        'jewellery' => [
+            'templates' => [
+                'fine_jewellery' => ['fields' => [
+                    'metal', 'carat', 'weight_in_grams', 'stone', 'size', 'occasion',
+                ]],
+                'accessory' => ['fields' => [
+                    'brand', 'material', 'colour', 'size', 'occasion',
+                ]],
+            ],
+        ],
+
+        /* Auto parts / قطع تبديل سيارات */
+        'auto_parts' => [
+            'templates' => [
+                'spare_part' => ['fields' => [
+                    'part_number', 'vehicle_make', 'vehicle_model', 'model_years', 'brand',
+                    'country_of_origin',
+                ]],
+                'car_care' => ['fields' => [
+                    'brand', 'volume', 'grade', 'expiry_date', 'country_of_origin',
+                ]],
+            ],
+        ],
+
+        /* Hardware and building supplies / أدوات ومواد بناء */
+        'hardware' => [
+            'templates' => [
+                'building_material' => ['fields' => [
+                    'grade', 'weight', 'coverage', 'dimensions', 'country_of_origin',
+                    'pack_size',
+                ]],
+                'tool' => ['fields' => [
+                    'brand', 'model', 'power_rating', 'voltage', 'warranty_period', 'weight',
+                ]],
+            ],
+        ],
+
+        /* Agricultural supplies / مستلزمات زراعية */
+        'agriculture' => [
+            'templates' => [
+                'seed_or_seedling' => ['fields' => [
+                    'crop', 'net_quantity', 'country_of_origin', 'storage_instructions',
+                    'expiry_date',
+                ]],
+                'input' => ['fields' => [
+                    'brand', 'active_ingredient', 'net_quantity', 'crop', 'coverage',
+                    'expiry_date', 'storage_instructions',
+                ]],
+            ],
+        ],
+
+        /* Crafts and gifts / صناعات يدوية وهدايا */
+        'crafts' => [
+            'templates' => [
+                'handmade' => ['fields' => [
+                    'made_by', 'material', 'colour', 'dimensions', 'occasion', 'weight',
+                ]],
+                'gift_set' => ['fields' => [
+                    'pack_size', 'occasion', 'material', 'dimensions', 'colour',
+                ]],
+            ],
+        ],
+
+        /* Digital goods and services / منتجات وخدمات رقمية */
+        'digital_goods' => [
+            'templates' => [
+                'digital_download' => ['fields' => [
+                    'licence_type', 'delivery_method', 'language', 'duration',
+                ]],
+                'service' => ['fields' => [
+                    'duration', 'delivery_method', 'language', 'occasion',
+                ]],
+            ],
+        ],
+
+        /* General store / متجر عام */
+        'general' => [
+            'templates' => [
+                'anything' => ['fields' => [
+                    'brand', 'size', 'colour', 'material', 'weight', 'country_of_origin',
+                    'warranty_period',
+                ]],
+            ],
+        ],
     ],
 
     /*

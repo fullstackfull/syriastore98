@@ -11,7 +11,11 @@
         Recorded   `products.product_stock` exactly as stored. The ONLY figure the sale gate reads.
                    It can be NEGATIVE and it is shown as it really is, because that is the merchant's
                    only signal that the shop oversold.
-        Available  `max(0, recorded)` — `INV-009` «عدم اعتبار المخزون السالب متاحاً للبيع الفوري».
+        Available  `max(0, recorded - held)` — `INV-009` «عدم اعتبار المخزون السالب متاحاً للبيع
+                   الفوري», now less `INV-002`'s reservation ledger. With no holds that is
+                   `max(0, recorded)` exactly as before, and the held figure is printed in the
+                   same cell whenever it is not zero, because it is the whole explanation of
+                   why available is lower than recorded.
         Reserved   units promised to orders that have not left. A FLOOR, never a guess: see below.
         On hand    recorded + reserved — the units physically still in the shop (الفعلية).
 
@@ -57,6 +61,25 @@
                 <a class="ss-link" href="{{ route('warehouses.stock') }}">{{ __('Where your stock is') }}</a>
             </p>
         @endif
+
+        {{-- INV-006. THE WAY IN TO THE BACKORDER POLICY, from the screen that answers the question
+             a merchant is holding when they want it: this one says a product is out, and the policy
+             screen says whether it may still be sold and when it comes back. The link is the whole
+             reason that screen is not a service layer -- `J62`'s bundle engine shipped with no
+             route and `BusinessTypeRegistry` with no caller, and no census here can ask about a
+             screen nothing links to. `Manage Products` is what that screen itself requires, so the
+             link is gated on nothing narrower; this screen already asks for the same name. --}}
+        <p class="ss-stat__hint">
+            {{ __('What happens when a product runs out is a choice you make once for the shop, and a date you can promise per product.') }}
+            <a class="ss-link" href="{{ route('backorder-policy.index') }}">{{ __('Backorder policy') }}</a>
+        </p>
+        {{-- INV-002 — THE WAY IN TO RESERVED STOCK. Same reasoning as the line above: a ledger with
+             no door is a set of rows a merchant cannot see or end, and this is the screen they are
+             already on when they notice that what is free is less than what they have. --}}
+        <p class="ss-stat__hint">
+            {{ __('Units you have promised to somebody are reserved, so you can see what is really free to sell.') }}
+            <a class="ss-link" href="{{ route('stock-hold.index') }}">{{ __('Reserved stock') }}</a>
+        </p>
     </div>
 </div>
 
@@ -85,6 +108,23 @@
                                 <tr>
                                     <th scope="row">
                                         {{ $product->name }}
+
+                                        {{-- INV-006. THE PROMISED DATE SITS IN THE NAME CELL AND NOT
+                                             IN A COLUMN OF ITS OWN, for a measured reason: the three
+                                             arms below carry `colspan="4"`, so a fifth column would
+                                             have to be counted in three places and a later arm would
+                                             be the one that forgot. It is a fact about the product
+                                             rather than a quantity anyway, and the quantities are
+                                             what the columns are for.
+
+                                             It is printed only where a promise exists -- which
+                                             `BackorderPromises::promises()` answers only for a date
+                                             that has not passed, so a stale promise simply stops
+                                             appearing with no sweep and no migration. --}}
+                                        @if (isset($promises[$product->id]))
+                                            <span class="ss-stat__hint"
+                                                  data-ss-backorder-promise="{{ $product->id }}">{{ __('Backorders allowed; available from :date', ['date' => $promises[$product->id]]) }}</span>
+                                        @endif
 
                                         @if ($product->variant_product)
                                             <span class="ss-stat__hint">
@@ -125,6 +165,17 @@
                                         <td>
                                             <span class="ss-num"
                                                   data-ss-inventory-figure="{{ $product->id }}-0-available">{{ $f['available'] }}</span>
+
+                                            @if ($f['held'] > 0)
+                                                {{-- `INV-002`. PRINTED IN THE AVAILABLE CELL AND NOT AS A
+                                                     FIFTH COLUMN, for the reason the name cell above gives:
+                                                     three arms of this table carry `colspan="4"`. It also
+                                                     belongs here on the merits -- this figure is the whole
+                                                     explanation of why available is lower than recorded, which
+                                                     is the one question a merchant asks at this cell. --}}
+                                                <span class="ss-stat__hint"
+                                                      data-ss-held-figure="{{ $product->id }}-0">{{ __(':count reserved for something, so not free to sell.', ['count' => $f['held']]) }}</span>
+                                            @endif
 
                                             @if ($f['recorded'] < 0)
                                                 {{-- `INV-009`. The recorded figure is shown as it really is in the
@@ -171,6 +222,17 @@
                                         <td>
                                             <span class="ss-num"
                                                   data-ss-inventory-figure="{{ $product->id }}-{{ $variant['id'] }}-available">{{ $vf['available'] }}</span>
+
+                                            @if ($vf['held'] > 0)
+                                                {{-- `INV-002`. PRINTED IN THE AVAILABLE CELL AND NOT AS A
+                                                     FIFTH COLUMN, for the reason the name cell above gives:
+                                                     three arms of this table carry `colspan="4"`. It also
+                                                     belongs here on the merits -- this figure is the whole
+                                                     explanation of why available is lower than recorded, which
+                                                     is the one question a merchant asks at this cell. --}}
+                                                <span class="ss-stat__hint"
+                                                      data-ss-held-figure="{{ $product->id }}-{{ $variant['id'] }}">{{ __(':count reserved for something, so not free to sell.', ['count' => $vf['held']]) }}</span>
+                                            @endif
 
                                             @if ($vf['recorded'] < 0)
                                                 <span class="ss-stat__hint">

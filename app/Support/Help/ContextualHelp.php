@@ -464,6 +464,13 @@ final class ContextualHelp
                mattered: padding this map with a surface that does not answer the screen is worse
                than declaring the screen unhelped. */
             'product-bundle' => 'products',
+            /* `product-template` (`PRD-002`) joins the catalogue group for the same reason the
+               bundle did, and the guide was read before this line was written: a template is a set
+               of catalogue defaults — category, tags, taxes, brand, label, shipping — so the
+               screen's whole subject matter is `organise-your-catalogue`'s. That guide gained a
+               section on templates in BOTH languages with this line, rather than this map being
+               padded with a surface that does not answer the screen. */
+            'product-template' => 'products',
             'product-question' => 'products',
 
             'order' => 'orders',
@@ -508,6 +515,19 @@ final class ContextualHelp
 
             'warehouses' => 'inventory',
             'inventory' => 'inventory',
+            /* `backorder-policy` (`INV-006`) joins the stock group, and the guide was read
+               before this line was written: `products/stock-and-availability` is already one
+               of this surface's articles and it is where a merchant asks what happens when
+               a product runs out. It gained a section on the backorder default and the
+               promised date in BOTH languages with this line, rather than this map being
+               padded with a surface that does not answer the screen. */
+            'backorder-policy' => 'inventory',
+            /* `stock-hold` (`INV-002`) joins the same group, and on the same terms: the guide was
+               read first, `products/stock-and-availability` is already this surface's article about
+               what the stock figures mean, and it gained a section on reserved stock in BOTH
+               languages with this line. A merchant whose available figure is lower than their stock
+               figure asks exactly the question that article now answers. */
+            'stock-hold' => 'inventory',
 
             'setting' => 'settings',
             'app-setting' => 'settings',

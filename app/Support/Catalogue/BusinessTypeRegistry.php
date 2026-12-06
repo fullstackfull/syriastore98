@@ -248,8 +248,33 @@ final class BusinessTypeRegistry
         $setting->value = (string) $type;
         $setting->store_id = (int) $storeId;
 
-        if (is_numeric($createdBy) && (int) $createdBy > 0 && empty($setting->created_by)) {
-            $setting->created_by = (int) $createdBy;
+        /*
+         * AN OWNER IS STAMPED ON A NEW ROW OR THE INSERT FAILS, AND THIS FALLBACK CLOSED A LATENT
+         * 500 AT THE MOMENT THIS METHOD GOT ITS FIRST CALLER (PRD-002, 2026-12-06).
+         *
+         * `settings.created_by` is `$table->string()` with no `nullable()` and no default
+         * (`create_settings_table`; nothing alters it since), and `SettingOwnership::keep()` returns
+         * early for a NEW row whose writer did not stamp itself — so an unresolved owner is not "no
+         * owner recorded", it is a NOT NULL violation at INSERT: *"NOT NULL constraint failed:
+         * settings.created_by"* on SQLite, 1364 on MySQL in strict mode.
+         *
+         * This was recorded as LATENT rather than fixed when `ProductBundleDefinitions::forget()`
+         * was found to have the identical shape — `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`'s
+         * `PRD-005` row says so in those words, and the argument was that this method *"has NO
+         * caller in `app/` at all"*, its only three call sites naming an owner inside its own test.
+         * `ProductTemplateController::businessType()` is now that caller. It passes `auth()->id()`,
+         * so the reachable path is covered either way; the fallback is here because the NEXT caller
+         * is the one that would not, and the defect's whole history is that nobody noticed a `null`
+         * owner until a door existed.
+         */
+        $owner = filter_var($createdBy, FILTER_VALIDATE_INT);
+
+        if ($owner === false || $owner < 1) {
+            $owner = filter_var(auth()->id(), FILTER_VALIDATE_INT);
+        }
+
+        if ($owner !== false && $owner > 0 && empty($setting->created_by)) {
+            $setting->created_by = $owner;
         }
 
         $setting->save();

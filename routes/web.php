@@ -111,6 +111,9 @@ use App\Http\Controllers\ProductCollectionController;
 use App\Http\Controllers\ProductCustomisationController;
 use App\Http\Controllers\ProductBundleDefinitionController;
 use App\Http\Controllers\ProductComplementController;
+use App\Http\Controllers\ProductTemplateController;
+use App\Http\Controllers\BackorderPolicyController;
+use App\Http\Controllers\StockHoldController;
 use App\Http\Controllers\AuthorizeNetPaymnetController;
 use App\Http\Controllers\TapPaymnetController;
 use App\Http\Controllers\PhonePePaymentController;
@@ -2305,6 +2308,62 @@ Route::get(
     Route::get('inventory', [InventoryController::class, 'index'])->name('inventory.index');
 
     /*
+     * `INV-006` — THE BACKORDER POLICY: the store's default for new products, and the date a
+     * permitted backorder is promised for.
+     *
+     * A SIBLING OF `inventory` AND NOT A SECTION OF IT, deliberately: that screen is a pure READ
+     * door whose own docblock says it writes nothing to any column, and hanging a write on it would
+     * contradict the posture it is asserted on. This one writes a `settings` document and never
+     * `products.stock_order_status`.
+     *
+     * THE TWO WRITES ARE POST, never GET -- see the note on `product-brand-status`: four handlers on
+     * the product pages were once GETs that wrote a column from query input, so an `<img src>` on
+     * any page a signed-in merchant visited flipped a row with no token and no click.
+     *
+     * `backorder-policy` IS ITS OWN FIRST SEGMENT, which `ContextualHelp::surfaceForRoute()`
+     * compares whole -- so `inventory`'s mapping does not claim it and it has its own declared
+     * entry. The product id in the path is checked against the caller's store IN THE HANDLER:
+     * `Product` registers `StoreScope` and is NOT in `scoped_models`, so the scope adds no
+     * predicate and route-model binding would hand over any tenant's product.
+     *
+     * `POST backorder-policy` and `POST backorder-policy/{product}` are different URIs, so neither
+     * can take the other's slot -- `RouteCollection` keys on method+domain+uri.
+     */
+    Route::get('backorder-policy', [BackorderPolicyController::class, 'index'])
+        ->name('backorder-policy.index');
+    Route::post('backorder-policy', [BackorderPolicyController::class, 'storeDefault'])
+        ->name('backorder-policy.default');
+    Route::post('backorder-policy/{product}', [BackorderPolicyController::class, 'promise'])
+        ->name('backorder-policy.promise');
+
+    /*
+     * `INV-002` — RESERVED STOCK: the ledger of units promised to something that has not taken them.
+     *
+     * A SIBLING OF `inventory` AND NOT A SECTION OF IT, for the reason the block above gives: that
+     * screen is a pure READ door asserted on writing no column, and this one writes a ledger row.
+     *
+     * NEITHER WRITE IS A GET -- see `product-brand-status`: four handlers on the product pages were
+     * once GETs that wrote a column from query input, so an `<img src>` on any page a signed-in
+     * merchant visited flipped a row with no token and no click. Releasing a reservation makes
+     * units sellable again, which is precisely the kind of effect that must not be reachable from a
+     * third-party page.
+     *
+     * `stock-hold` IS ITS OWN FIRST SEGMENT, which `ContextualHelp::surfaceForRoute()` compares
+     * whole, so `inventory`'s mapping does not claim it and it has its own declared entry.
+     *
+     * The hold id in the path is checked against the caller's store IN THE HANDLER and route-model
+     * binding is deliberately not used: `product_stock_holds` has no Eloquent model at all (see
+     * `StockHolds`), so there is nothing for the router to bind and nothing that would carry a
+     * tenant predicate if there were.
+     */
+    Route::get('stock-hold', [StockHoldController::class, 'index'])
+        ->name('stock-hold.index');
+    Route::post('stock-hold', [StockHoldController::class, 'store'])
+        ->name('stock-hold.store');
+    Route::post('stock-hold/{hold}/release', [StockHoldController::class, 'release'])
+        ->name('stock-hold.release');
+
+    /*
      * MKT-007 — THE RECOVERY QUEUE and the ages that fill it.
      *
      * `Abandon Cart` IS THE GATE and the controller enforces it (operator, then the tenant owner,
@@ -2876,6 +2935,39 @@ Route::get(
         ->name('product-bundle.store');
     Route::delete('product/{product}/bundle', [ProductBundleDefinitionController::class, 'destroy'])
         ->name('product-bundle.destroy');
+
+    /*
+     * PRD-002 (`GAP-183`) — REUSABLE PRODUCT TEMPLATES, and the store's business type.
+     *
+     * NOT nested under `product/`, unlike the bundle, the complements and the customisations above:
+     * a template exists BEFORE any product does and is the thing a new product is spawned FROM, so
+     * hanging it off `product/{product}` would make it unreachable in the one state a merchant most
+     * needs it — an empty catalogue.
+     *
+     * `product-template` IS ITS OWN FIRST SEGMENT and that is load-bearing twice over.
+     * `ContextualHelp::surfaceForRoute()` compares the whole first dot segment of the route NAME,
+     * so `product` does not claim this and the mapping is declared for it explicitly; and
+     * `RouteCollection` keys on method+domain+uri, so `product-template` cannot shadow — or be
+     * shadowed by — the `product` resource, whatever order they are declared in.
+     *
+     * THE TWO WRITES ARE POST AND DELETE, never GET — see the note on `product-brand-status` above:
+     * four handlers on the product pages were once GETs that wrote a column from query input, so an
+     * `<img src>` on any page a signed-in merchant visited flipped a row with no token and no click.
+     * `business-type` is declared on POST and the key DELETE is on a different verb, so neither can
+     * take the other's slot.
+     *
+     * APPLYING a template is NOT a route here. It is `product.create?template=<key>`, read by
+     * `ProductController::create()` — a GET that writes nothing, so the create form is the one place
+     * a product is written from and there is no second write path into `products`.
+     */
+    Route::get('product-template', [ProductTemplateController::class, 'index'])
+        ->name('product-template.index');
+    Route::post('product-template', [ProductTemplateController::class, 'store'])
+        ->name('product-template.store');
+    Route::post('product-template/business-type', [ProductTemplateController::class, 'businessType'])
+        ->name('product-template.business-type');
+    Route::delete('product-template/{key}', [ProductTemplateController::class, 'destroy'])
+        ->name('product-template.destroy');
 
     // Product Label
     Route::resource('product-label', ProductLabelController::class);

@@ -3,7 +3,7 @@ title: Stock and availability
 order: 3
 summary: What happens as stock falls, and at zero.
 related: products/variants-and-options, orders/how-an-order-moves
-updated: 2026-11-25
+updated: 2026-12-06
 status: published
 ---
 
@@ -20,6 +20,48 @@ the stock it reserved is given back. You do not have to correct it by hand.
 A product with no stock is shown as unavailable rather than removed. The page keeps working, which
 matters: the link may be in somebody's message, on a social post, or in a search result, and a
 dead link is worse than an honest "out of stock".
+
+## Selling past zero, if you choose to
+
+A shop refuses a sale past its recorded stock unless you have said otherwise. That is the default
+and it does not change on its own. Each product carries the choice on its own page: do not allow,
+allow and tell the shopper, or allow quietly.
+
+**Backorder policy** sets what a *new* product starts with, so a shop that always accepts
+backorders says so once instead of on every product. It changes nothing about the products you
+already have — each of those keeps the choice on its own page.
+
+The same screen is where you promise a date. For any product you already allow backorders on, set
+**Available from** and the shopper is told what they are waiting for rather than only that they are
+waiting. A date is not a permission: it does not allow a sale the product refuses, and clearing it
+simply removes the promise. A date that has passed stops being shown, so a promise you forget about
+quietly expires rather than becoming untrue.
+
+**Pre-orders are a separate setting.** Turning pre-orders on does not allow backorders, and
+allowing backorders does not turn pre-orders on. They are two permissions and each one is yours to
+give.
+
+## Reserving units for somebody
+
+Sometimes units are promised before there is an order: a customer who rang up and is coming in
+tomorrow, a repeat buyer you are holding a box for, goods set aside for a shop event. **Reserved
+stock** is where you record that, from the stock screen.
+
+A reservation is a note to yourself and to your staff, not a change to your stock. The recorded
+figure does not move — the units are still in the shop, and the shop will still sell them. What it
+changes is the figure on your own screens: beside what you have, you now see what is **free to
+reserve**, so you do not promise the same box twice.
+
+Every reservation names who or what it is for and when it ends. The date is not optional, and it is
+the part that keeps the feature honest: a reservation runs out by itself, so the figure corrects
+itself when a customer never comes back. You can end one early at any time, and ending one puts the
+units straight back into what is free. A reservation that was ended is kept in the record rather
+than erased, because "we released it when the order was paid" and "there was never a reservation"
+are different answers to an unhappy customer.
+
+**It does not stop a sale.** A shopper can still buy a unit you have reserved — the shop sells
+against your recorded stock, exactly as it did before. If that is what you want, say so and it can
+be looked at; today the reservation is your record, not a lock on the shelf.
 
 ## Checking before you promise
 

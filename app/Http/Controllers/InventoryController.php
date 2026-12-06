@@ -105,13 +105,22 @@ class InventoryController extends Controller
 
         $reserved = InventoryQuantities::reservedAcross($resolved);
 
+        /*
+         * `INV-002`'s HELD figures, in ONE aggregate query for the whole store, for the same reason
+         * `reservedAcross()` is one pass: asking per row would be a query per product and per
+         * variant on a paged catalogue. It is a BATCHING read and not a second source -- the
+         * arithmetic stays in `InventoryQuantities::availableUnits()`, and `figures()` below asserts
+         * the batch and the single read agree, which is the check it already makes for `reserved`.
+         */
+        $held = \App\Services\StockHolds::heldAcross($resolved);
+
         $rows = [];
 
         foreach ($products as $product) {
             $rows[$product->id] = [
-                'product' => $this->figures($resolved, (int) $product->id, InventoryQuantities::NO_VARIANT, $reserved),
+                'product' => $this->figures($resolved, (int) $product->id, InventoryQuantities::NO_VARIANT, $reserved, $held),
                 'variants' => $product->variant_product
-                    ? $this->variantFigures($resolved, (int) $product->id, $reserved)
+                    ? $this->variantFigures($resolved, (int) $product->id, $reserved, $held)
                     : [],
             ];
         }
@@ -123,6 +132,15 @@ class InventoryController extends Controller
                answered for every store whether or not the warehouse dimension is installed — it is
                a different question from *where* the units are. */
             'warehousesInstalled' => \App\Services\WarehouseInventory::available(),
+            /*
+             * `INV-006`. The dates this store has promised, as `productId => 'Y-m-d'`, for the hint
+             * in each product's name cell. A READ, consistent with this class's stated posture:
+             * nothing here writes the document, and the date decides no figure and no permission —
+             * `BackorderPolicy::permitsOversell()` is still the whole sale decision and does not
+             * read it. `promises()` drops a date that has already passed, so a stale promise is
+             * never printed and no sweep exists to forget.
+             */
+            'promises' => \App\Services\Commerce\BackorderPromises::promises($resolved),
         ]);
     }
 
@@ -132,11 +150,12 @@ class InventoryController extends Controller
      * One row's figures, taking the reserved half out of the single pass.
      *
      * @param  array<string, array{reserved: int, undetermined_orders: int}>  $reserved
+     * @param  array<string, int>  $held  `INV-002`: {@see \App\Services\StockHolds::heldAcross()}
      * @return array<string, mixed>
      */
-    private function figures(int $storeId, int $productId, int $variantId, array $reserved): array
+    private function figures(int $storeId, int $productId, int $variantId, array $reserved, array $held = []): array
     {
-        $figures = InventoryQuantities::forProduct($storeId, $productId, $variantId);
+        $figures = InventoryQuantities::forProduct($storeId, $productId, $variantId, $held);
 
         /*
          * ASSERTED RATHER THAN ASSUMED, in the one place both numbers exist at once: the batch pass
@@ -147,6 +166,16 @@ class InventoryController extends Controller
         $fromBatch = $reserved[InventoryQuantities::key($productId, $variantId)]['reserved'] ?? 0;
 
         $figures['reserved_agrees'] = (int) $fromBatch === (int) $figures['reserved'];
+
+        /*
+         * THE SAME CHECK FOR `INV-002`'s HELD FIGURE, and it asks a sharper question than the one
+         * above: the batch map and the per-line read are DIFFERENT queries here (a grouped `SUM` and
+         * a single `SUM`), where `reserved` is the same function called twice. So this is the place a
+         * disagreement between the aggregate and the line would surface, and a held figure the
+         * merchant acts on must not have two values.
+         */
+        $figures['held_agrees'] = (int) \App\Services\StockHolds::heldFor($storeId, $productId, $variantId)
+            === (int) $figures['held'];
 
         return $figures;
     }
@@ -162,7 +191,7 @@ class InventoryController extends Controller
      * @param  array<string, array{reserved: int, undetermined_orders: int}>  $reserved
      * @return list<array<string, mixed>>
      */
-    private function variantFigures(int $storeId, int $productId, array $reserved): array
+    private function variantFigures(int $storeId, int $productId, array $reserved, array $held = []): array
     {
         /* `DB::table()` READ, so a large variant set is not pulled through the model cache. A raw
            read is safe; CLAUDE.md's hazard is a raw WRITE leaving Eloquent reads stale. Both ids are
@@ -182,7 +211,7 @@ class InventoryController extends Controller
                 'label' => trim((string) ($variant->variant ?? '')) !== ''
                     ? (string) $variant->variant
                     : (string) ($variant->sku ?? ''),
-                'figures' => $this->figures($storeId, $productId, (int) $variant->id, $reserved),
+                'figures' => $this->figures($storeId, $productId, (int) $variant->id, $reserved, $held),
             ];
         }
 

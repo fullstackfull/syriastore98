@@ -88,29 +88,105 @@ class BusinessTypeAllowlistDecisionTest extends TestCase
      * and the comment that says why it is blank. `KycDocumentKindsDecisionTest` makes exactly this
      * distinction for the same reason.
      */
-    public function test_the_allowlist_is_present_and_empty(): void
+    /**
+     * INVERTED 2026-12-06. This read `test_the_allowlist_is_present_and_empty` and asserted
+     * `config('business_types.types') === []`.
+     *
+     * **WHAT CHANGED IS THE AUTHORITY, NOT THE RULE.** `J61` still forbids inventing an
+     * authoritative market taxonomy and is not overruled. The Phase 04 lane coordinator decided, on
+     * 2026-12-06 under the owner's directive of that date §2, that content of this kind is theirs,
+     * and delegated the writing of this list. So the list is a WORKING DEFAULT for Syrian and
+     * regional retail, replaceable in one edit, and the config header says so in those words —
+     * which {@see test_the_config_file_records_who_decided_the_list} asserts, because a reader
+     * finding trades in a file citing an owner ruling would otherwise assume the owner wrote them.
+     *
+     * The ASSERTIONS are the ones the emptiness never needed: a well-formed list, every machine
+     * name usable as a translation key and a form value, and a general fallback for a merchant whose
+     * trade is not on it.
+     */
+    public function test_the_allowlist_is_present_and_well_formed(): void
     {
-        $this->assertSame(
-            [],
-            config('business_types.types', '(absent)'),
-            'config/business_types.php must carry an EMPTY `types` array. `J61` authorises the '
-            . 'MECHANISM and withholds the taxonomy: "Do not invent an authoritative market '
-            . 'taxonomy." Filling this from any plausible list of trades would be taking a decision '
-            . 'the owner explicitly did not take, and the recovered plan names zero business types.'
-        );
+        $types = config('business_types.types', '(absent)');
+
+        $this->assertIsArray($types, 'config/business_types.php must carry a `types` array');
+
+        $this->assertNotSame([], $types,
+            'the business-type list is EMPTY again. It was populated on 2026-12-06 under delegated '
+            . 'authority; an empty list makes `PRD-002`\'s whole surface -- the chooser, the '
+            . 'template region on both product forms, and the per-template field hints -- render '
+            . 'nothing at all, with no error anywhere.');
+
+        foreach ($types as $name => $body) {
+            $this->assertSame(1, preg_match('/^[a-z0-9_]{1,64}$/', (string) $name),
+                "'{$name}' cannot be a business type: the name reaches a translation key, a form "
+                . 'value and a stored setting.');
+
+            $this->assertIsArray($body['templates'] ?? null,
+                "'{$name}' has no `templates` array, so the type is offered and then offers "
+                . 'nothing.');
+
+            $this->assertNotSame([], $body['templates'],
+                "'{$name}' offers zero templates. The product form's region is gated on a type "
+                . 'having at least one, so such a type is a chooser entry that changes nothing.');
+
+            foreach ($body['templates'] as $template => $spec) {
+                $this->assertSame(1, preg_match('/^[a-z0-9_]{1,64}$/', (string) $template),
+                    "'{$name}.{$template}' cannot be a template name.");
+
+                $this->assertNotSame([], $spec['fields'] ?? [],
+                    "'{$name}.{$template}' names no fields, so selecting it tells the merchant "
+                    . 'nothing.');
+            }
+        }
+
+        /*
+         * THE FALLBACK IS PART OF THE DESIGN AND NOT A SPARE ENTRY. A merchant whose trade is not
+         * on the list must be able to choose something: without `general` the chooser is a refusal
+         * for every unlisted trade, and `forStore()` then answers null and no template is ever
+         * offered to them.
+         */
+        $this->assertArrayHasKey('general', $types,
+            'the general fallback is gone, so a merchant whose trade is not listed can choose '
+            . 'nothing at all');
+
+        $this->assertSame('general', array_key_last($types),
+            'the fallback must be LAST. It is what a merchant reads past the trades, not before '
+            . 'them.');
     }
 
     /** And through the registry, so an empty config really reaches every reader. */
-    public function test_the_registry_serves_no_types(): void
+    /**
+     * INVERTED 2026-12-06 from `test_the_registry_serves_no_types`.
+     *
+     * The registry must now SERVE the configured list and still refuse everything else — and the
+     * second half is the one that matters, because a registry that served its config by returning
+     * whatever it was asked for would satisfy the first half too.
+     */
+    public function test_the_registry_serves_the_configured_types_and_nothing_else(): void
     {
-        $this->assertSame([], BusinessTypeRegistry::types(),
-            'the registry invented a type from somewhere');
+        $served = BusinessTypeRegistry::types();
 
-        $this->assertFalse(BusinessTypeRegistry::isKnown('example_trade'));
-        $this->assertFalse(BusinessTypeRegistry::isKnown(''));
+        $this->assertSame(
+            array_keys(config('business_types.types')),
+            $served,
+            'the registry does not serve the configured list in the configured ORDER. The order is '
+            . 'what a merchant reads down the chooser.'
+        );
 
-        $this->assertSame([], BusinessTypeRegistry::templatesFor('example_trade'),
-            'a template was offered for a business type that does not exist');
+        foreach ($served as $type) {
+            $this->assertTrue(BusinessTypeRegistry::isKnown($type));
+            $this->assertNotSame([], BusinessTypeRegistry::templatesFor($type),
+                "'{$type}' is served with no templates");
+            $this->assertNotSame('', BusinessTypeRegistry::labelFor($type),
+                "'{$type}' has no label at all");
+        }
+
+        // STILL AN ALLOWLIST: anything not on the list is refused, whatever it looks like.
+        foreach (['example_trade', '', 'GROCERIES', 'groceries ', 'general;', 'بقالة'] as $stranger) {
+            $this->assertFalse(BusinessTypeRegistry::isKnown($stranger),
+                var_export($stranger, true) . ' was admitted, so the list is not an allowlist');
+            $this->assertSame([], BusinessTypeRegistry::templatesFor($stranger));
+        }
     }
 
     /**
@@ -147,6 +223,11 @@ class BusinessTypeAllowlistDecisionTest extends TestCase
      */
     public function test_the_refusal_distinguishes_an_empty_list_from_an_unknown_type(): void
     {
+        /* THE EMPTY LIST IS NOW STAGED, because the shipped one is populated (2026-12-06). The
+           refusal it produces is still a shipped code path: a deployer who empties the config, or
+           an owner who replaces the list with their own and gets it wrong, lands here. */
+        $this->withOwnerSuppliedTypes([]);
+
         $empty = BusinessTypeRegistry::refusalFor('example_trade');
 
         $this->withOwnerSuppliedTypes(self::FIXTURE);
@@ -316,7 +397,7 @@ class BusinessTypeAllowlistDecisionTest extends TestCase
      * would look like finishing the work"*. The same hazard is larger here, because a plausible
      * list of trades is much easier to write than a list of legal documents.
      */
-    public function test_the_config_file_records_the_owner_ruling_that_keeps_it_empty(): void
+    public function test_the_config_file_records_the_owner_ruling_it_still_obeys(): void
     {
         /*
          * THE SOURCE IS UNWRAPPED FIRST, AND A MUTATION IS WHY.
@@ -362,5 +443,38 @@ class BusinessTypeAllowlistDecisionTest extends TestCase
 
         $this->assertStringContainsString('J61', $source,
             'the config file does not name the owner decision it carries');
+    }
+
+    /**
+     * WHO DECIDED THE LIST MUST BE IN THE FILE, and this is the case added with the inversion.
+     *
+     * The header cites an owner ruling (`J61`) and now also carries sixteen trades. A reader who
+     * finds those two together will assume the OWNER supplied the trades unless the file says
+     * otherwise — and the owner did not. Nothing else in the repository records the delegation at
+     * the place a reader actually looks, which is why this is asserted rather than left to a commit
+     * message.
+     */
+    public function test_the_config_file_records_who_decided_the_list(): void
+    {
+        $source = (string) preg_replace(
+            '/\s*\n\s*\|?\s*/',
+            ' ',
+            (string) file_get_contents(config_path('business_types.php'))
+        );
+
+        $this->assertStringContainsString('**THE OWNER DID NOT.**', $source,
+            'the config file no longer says plainly that the owner did not supply this list, so a '
+            . 'reader finding trades under a cited owner ruling will read them as the owner\'s');
+
+        $this->assertStringContainsString('2026-12-06', $source,
+            'the file does not date the decision, so a reader cannot tell which instruction it '
+            . 'came from');
+
+        $this->assertStringContainsString('WORKING DEFAULT', $source,
+            'the file does not say what the list IS -- a working default, replaceable in one edit '
+            . '-- which is the whole distinction from the authoritative taxonomy `J61` forbids');
+
+        $this->assertStringContainsString('`general`', $source,
+            'the file does not explain the fallback entry, so a tidying reader will delete it');
     }
 }

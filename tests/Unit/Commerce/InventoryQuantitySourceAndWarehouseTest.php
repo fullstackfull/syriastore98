@@ -35,9 +35,10 @@ use PHPUnit\Framework\TestCase;
  *
  *   `INV-001`  **BUILT** (was not tracked here at all; it belongs to `P04-P4-02`'s row).
  *              `warehouses` + `product_warehouse_stock`, `App\Services\WarehouseInventory`.
- *   `INV-002`  **STILL ONE THIRD BUILT, and the fraction did not move.** The warehouse dimension
- *              adds no reserved quantity and no stored available quantity — see below.
- *              **SUPERSEDED AGAIN, 2026-12-04 — see the `INV-002` section, which is rewritten.**
+ *   `INV-002`  **BUILT, 2026-12-06 — all three quantities, the reserved one included.** This read
+ *              *"STILL ONE THIRD BUILT, and the fraction did not move"*, then *"SUPERSEDED AGAIN,
+ *              2026-12-04"*. The hold ledger is the last third; see the `INV-002` section below,
+ *              which is rewritten for the third time and says what was NOT built as well.
  *   `INV-003`  **UNCHANGED.** Still one of four nouns, still order-events-only, still absent in
  *              production. A transfer between two warehouses is now *expressible* in the schema
  *              and is still not *implemented*: there is no transfer surface, no movement reason for
@@ -96,6 +97,40 @@ use PHPUnit\Framework\TestCase;
  * and is the point** — the three quantities arrived with no schema at all.
  *
  * -------------------------------------------------------------------------------------------------
+ * `INV-002`: THE RESERVED THIRD IS NOW A LEDGER, AND WHAT THE OWNER RESERVED IS STILL NOT DONE
+ * (2026-12-06).
+ *
+ * **THE PARAGRAPH ABOVE IS SUPERSEDED IN ONE CLAUSE ONLY — *"IT IS STILL NOT A RESERVATION
+ * LEDGER"*.** It now is. `product_stock_holds` + {@see \App\Services\StockHolds} hold one row per
+ * hold, each tied to the thing that justifies it (a cart line, an unpaid order, a pending
+ * fulfilment, a merchant commitment), each with an owner and an expiry, and
+ * {@see \App\Support\Commerce\InventoryQuantities::availableUnits()} is the one subtraction every
+ * reader goes through. Every other clause of that paragraph is UNCHANGED and each one is load-bearing:
+ *
+ *   - `products.product_stock` is still the only figure the sale gate names. The conditional
+ *     `UPDATE ... WHERE product_stock >= ?` is untouched, so a hold does not change WHEN anything
+ *     becomes unbuyable. {@see \Tests\Unit\Commerce\StockHoldLedgerTest::test_a_hold_does_not_change_what_the_shopper_is_told_or_what_the_gate_does}
+ *     asserts exactly that, and it is the clause the owner's reservation is about.
+ *   - The four mutation methods of `ProductStockService` remain the only writers of the recorded
+ *     quantity. The ledger writes no column of `products` and no column of `product_variants`.
+ *   - No figure is stored that could disagree with the recorded one: `held` is a `SUM()` over live
+ *     rows and `available` is arithmetic, kept in no column anywhere.
+ *   - **WITH NO HOLDS, EVERY FIGURE IS BYTE-FOR-BYTE WHAT IT WAS BEFORE THE TABLE EXISTED**, which
+ *     `StockHoldLedgerTest::test_with_no_holds_available_is_exactly_what_it_was_before` asserts as a
+ *     positive control. There is NO BACKFILL and no migration against live data: the table ships
+ *     empty, so the feature's absence is the current behaviour exactly.
+ *   - Expiry is honoured ON READ, in `StockHolds::activeFor()` and nowhere else, so "no cron" is a
+ *     property of the code rather than an intention. A hold whose justification has vanished stops
+ *     counting by itself.
+ *
+ * **WHAT WAS NOT BUILT, AND IT IS THE HALF THE TRACEABILITY ROW RESERVED TO THE OWNER:** the sale
+ * gate does not consult the ledger. A shopper can still buy a unit a merchant has reserved. That is
+ * the *"a reservation changes **when** stock becomes unbuyable, i.e. oversell behaviour"* decision,
+ * and a hold that blocked a sale would be exactly it. The ledger is a MERCHANT-SIDE commitment
+ * record and the screens say so in those words. Making it binding is one predicate in
+ * `ProductStockService` and an owner decision, in that order.
+ *
+ * -------------------------------------------------------------------------------------------------
  * `INV-003`: ONE OF ITS FOUR NOUNS EXISTS, AND IT IS NARROWER THAN THE WORD SUGGESTS.
  *
  *   MOVEMENTS    PARTIAL. `stock_movements` exists, but its own migration docblock declares it
@@ -124,18 +159,28 @@ use PHPUnit\Framework\TestCase;
  * (`product_warehouse_stock`) and an automatic fulfilment selector with an authorised override.
  * `INV-007` is built. **`INV-008` IS NOT, AND ITS BLOCKER IS UNCHANGED:** there is still no
  * `shipments` table and no `shipment_id` column anywhere, which
- * {@see test_the_schema_knows_nothing_of_reservations_or_shipments} still asserts over the whole
+ * {@see test_every_reservation_shipment_or_warehouse_name_is_declared} still asserts over the whole
  * schema. A partial shipment also changes what `orders.delivered_status` means, which is
  * `P04-P4-03`'s open owner question `H4`, so it is not an engineering choice to make.
  *
  * -------------------------------------------------------------------------------------------------
  * WHAT IS STILL NOT BUILT, AND THAT IS A DISPOSITION RATHER THAN A SHORTFALL.
  *
- * A reservation ledger and a stocktake/transfer/adjustment workflow are each a subsystem, and
- * building them beside the existing one is the "parallel commerce engine" `EX-002` and `ARCH-002`
- * forbid without a decision. They also change stock arithmetic on existing data, which CLAUDE.md
- * §2 puts in the escalate-to-owner set: a reservation changes WHEN stock becomes unbuyable, and an
- * adjustment moves `products.product_stock` itself.
+ * **THE RESERVATION LEDGER LEFT THIS LIST ON 2026-12-06 AND THE ARGUMENT THAT LET IT IS WORTH
+ * KEEPING, because it is the same argument the warehouse dimension used.** It was built INSIDE
+ * `ProductStockService` as an additive dimension — `hold()`, `releaseHold()` and `freeToCommit()`
+ * are doors on the existing service, not a second engine — and it changes no stock arithmetic on
+ * existing data: the table ships empty, nothing is backfilled, the sale gate is untouched, and with
+ * no rows every figure is what it was. What remains the owner's is the clause that would change
+ * oversell behaviour, named in the `INV-002` section above. The paragraph that stood here read:
+ * *"A reservation ledger and a stocktake/transfer/adjustment workflow are each a subsystem, and
+ * building them beside the existing one is the 'parallel commerce engine' `EX-002` and `ARCH-002`
+ * forbid without a decision."* The `EX-002`/`ARCH-002` objection is to building one BESIDE the
+ * existing engine, which is why this one is inside it.
+ *
+ * A stocktake/transfer/adjustment workflow is still a subsystem and still unbuilt. It changes stock
+ * arithmetic on existing data, which CLAUDE.md §2 puts in the escalate-to-owner set: an adjustment
+ * moves `products.product_stock` itself.
  *
  * **THE WAREHOUSE DIMENSION IS NOT ONE OF THOSE, AND THE DISTINCTION IS THE WHOLE ARGUMENT FOR WHY
  * IT COULD BE BUILT WITHOUT A NEW DECISION.** `products.product_stock` REMAINS the single
@@ -158,7 +203,19 @@ class InventoryQuantitySourceAndWarehouseTest extends TestCase
      * Whole snake_case words, so `transferred_at` matches but `pilot` does not. Dangerous by
      * default: every hit must be declared.
      */
-    private const CANDIDATE = '/(^|_)(reserved|reservation|reservations|available|availability|onhand|on_hand|warehouse|warehouses|shipment|shipments|stocktake|stock_take|stocktakes|transfer|transfers|adjustment|adjustments)(_|$)/i';
+    private const CANDIDATE = '/(^|_)(reserved|reservation|reservations|available|availability|onhand|on_hand|warehouse|warehouses|shipment|shipments|stocktake|stock_take|stocktakes|transfer|transfers|adjustment|adjustments|hold|holds|held|holder|holding)(_|$)/i';
+
+    /* THE HOLD VOCABULARY WAS ADDED TO THAT PATTERN ON 2026-12-06 WITH `INV-002`, AND THE REASON IS
+       THE MOST IMPORTANT LINE IN THIS FILE. The reservation ledger this slice built is called
+       `product_stock_holds`, and its columns are `holder_type`, `holder_id` and `held_by`. NOT ONE
+       OF THOSE NAMES MATCHED THE PATTERN AS IT STOOD -- so the census that exists to fail on the
+       first commit that starts `INV-002` would have stayed GREEN through the commit that finished
+       it, purely because the words chosen were `hold` and `held` rather than `reserved`. That is
+       CLAUDE.md §3's dangerous-spellings failure in the census written to catch it: a list of
+       guilty words is always short by the one nobody thought of. The pattern now carries both
+       vocabularies, every hit is DECLARED below with its argument, and
+       {@see test_the_census_reads_the_migrations_and_the_pattern_discriminates} drives the hold
+       spellings as guilty controls so the addition cannot be quietly dropped again. */
 
     /**
      * EVERY schema name matching that pattern, across all 277 migrations, and why each is not one
@@ -184,6 +241,25 @@ class InventoryQuantitySourceAndWarehouseTest extends TestCase
            `INV-009`'s derived clamp and is computed, never stored, so it cannot drift. */
         'warehouse_id' => 'the warehouse dimension\'s key (INV-001/INV-007) — a PLACE, not a '
             . 'reserved or available quantity',
+        /* DECLARED 2026-12-06 -- `INV-002`, the reservation ledger. These three name WHOSE hold a
+           row is, never a quantity: `holder_type` is one of four justifications (a cart line, an
+           unpaid order, a pending fulfilment, a merchant commitment), `holder_id` is the thing on
+           the other end of it, and `held_by` is the user who typed it. The only quantity column on
+           that table is `quantity`, which is UNSIGNED and is units HELD, not units available --
+           `test_the_reserved_quantity_has_exactly_one_source` asserts that the available figure is
+           still computed and still stored nowhere. */
+        'holder_type' => 'INV-002: which kind of thing justifies a hold -- not a quantity',
+        'holder_id' => 'INV-002: the cart line, order or customer reference a hold belongs to',
+        'held_by' => 'INV-002: the user who placed a merchant-side hold, for the audit trail',
+
+        /* DECLARED 2026-12-06. NOT STOCK AT ALL, and it is a DEFAULT VALUE rather than a column
+           name: `marketing_recovery_candidates.send_state` defaults to the string `'held'`, and the
+           column census reads every `->method('...')` argument, so a default is indistinguishable
+           from a name here. `held_reason` beside it records WHICH gate withheld an abandoned-basket
+           nudge. Both belong to the marketing consent gates and neither names a unit of stock. */
+        'held' => "the marketing nudge queue's default send_state -- a string value, not a column",
+        'held_reason' => 'which consent gate withheld a marketing nudge (not stock)',
+
         'shipment_id' => 'INV-008: the parcel a shipment LINE belongs to (`order_shipment_lines.shipment_id`). A foreign key to `order_shipments` above, not a quantity of any kind -- and the reason this column had to be declared at all is that the table assertion runs FIRST, so declaring only the two tables would have left this one to fail on the next run',
     ];
 
@@ -209,6 +285,16 @@ class InventoryQuantitySourceAndWarehouseTest extends TestCase
             . 'stock, because the units left the sellable total when the order was placed; '
             . 'shipping them a second time would double-count, which is what `INV-002`\'s '
             . 'reserved/available split is for and this table deliberately is not',
+        'product_stock_holds' => 'INV-002 (2026-12-06): the reservation ledger -- one row per hold, '
+            . 'each tied to the thing that justifies it, each with an owner and an expiry. It is '
+            . 'NOT a second sellable total and cannot become one: `products.product_stock` remains '
+            . 'the only figure the sale gate names, the four mutation methods of '
+            . '`ProductStockService` remain the only writers of it, and the available figure is '
+            . 'computed by `InventoryQuantities::availableUnits()` and stored in no column. With no '
+            . 'rows the arithmetic is byte-for-byte what it was before the table existed, which is '
+            . 'what `StockHoldLedgerTest::test_with_no_holds_available_is_exactly_what_it_was_before` '
+            . 'asserts. Development and test only, like `stock_movements`: `StockHolds::available()` '
+            . 'answers false where the table is absent and every reader treats that as "no holds"',
         'order_shipment_lines' => 'INV-008: which units of the order went in which parcel. A '
             . 'BREAKDOWN of quantities already counted on the order line -- the same relationship '
             . '`product_warehouse_stock` has to `products.product_stock` above -- so the over-ship '
@@ -244,6 +330,11 @@ class InventoryQuantitySourceAndWarehouseTest extends TestCase
         foreach ([
             'reserved_qty', 'reserved_quantity', 'available_qty', 'warehouse_id',
             'shipment_id', 'stocktake_id', 'stock_transfer', 'adjustment_reason', 'on_hand',
+            // ADDED 2026-12-06: the spellings the pattern missed through the whole of `INV-002`.
+            // Each of these is a name a reservation ledger really gets given, and the first three
+            // are the names the one in this repository really has.
+            'holder_type', 'holder_id', 'held_by', 'product_stock_holds', 'stock_hold',
+            'holding_quantity', 'units_held',
         ] as $guilty) {
             $this->assertSame(
                 1,
@@ -252,7 +343,11 @@ class InventoryQuantitySourceAndWarehouseTest extends TestCase
             );
         }
 
-        foreach (['pilot', 'variant_id', 'product_stock', 'delivered_status', 'availables'] as $innocent) {
+        foreach ([
+            'pilot', 'variant_id', 'product_stock', 'delivered_status', 'availables',
+            // The hold vocabulary must still be WHOLE-WORD: a householder is not a stock hold.
+            'householder', 'threshold', 'holdings_summary', 'beholden',
+        ] as $innocent) {
             $this->assertSame(
                 0,
                 preg_match(self::CANDIDATE, $innocent),
@@ -265,6 +360,13 @@ class InventoryQuantitySourceAndWarehouseTest extends TestCase
      * `INV-002`/`INV-003`/`INV-008`: the complete schema hit set is the declared names, and no
      * undeclared table at all.
      *
+     * RENAMED AGAIN 2026-12-06. It read `test_the_schema_knows_nothing_of_reservations_or_shipments`
+     * and the reservation clause became false when `INV-002`'s hold ledger landed -- the same way
+     * the warehouse clause did in 2026-11-27. The predicate is unchanged and the new names are
+     * DECLARED, as the warehouse ones were; what the case asserts is that every reservation-,
+     * hold-, shipment- or warehouse-shaped name in the schema is one somebody wrote an argument
+     * for, in both directions.
+     *
      * RE-MEASURED AND RENAMED 2026-11-27. This read
      * `test_the_schema_knows_nothing_of_reservations_warehouses_or_shipments`, and the warehouse
      * clause of that name became false when `P04-P4-02` built the dimension. The warehouse names
@@ -275,7 +377,7 @@ class InventoryQuantitySourceAndWarehouseTest extends TestCase
      * Both directions, so a stale declaration fails too — see the loops at the end and
      * {@see test_the_warehouse_dimension_really_is_installed}.
      */
-    public function test_the_schema_knows_nothing_of_reservations_or_shipments(): void
+    public function test_every_reservation_shipment_or_warehouse_name_is_declared(): void
     {
         $tables = [];
         $columns = [];
@@ -420,12 +522,6 @@ class InventoryQuantitySourceAndWarehouseTest extends TestCase
     }
 
     /**
-     * `INV-002`: no code concept of a reserved or available stock quantity either.
-     *
-     * The schema census above could be satisfied by a reservation held somewhere other than a
-     * column -- in a cache, say. This asserts the absence in `app/` too.
-     */
-    /**
      * `INV-002`'s DERIVED SOURCE EXISTS AND STORES NOTHING — both halves, 2026-12-04.
      *
      * The whole argument that the three quantities could be built without an owner decision is that
@@ -465,10 +561,68 @@ class InventoryQuantitySourceAndWarehouseTest extends TestCase
             . 'figures are two.');
     }
 
-    public function test_no_code_concept_of_reserved_or_available_stock_exists(): void
+    /**
+     * `INV-002`: THE RESERVED QUANTITY NOW EXISTS, AND THIS CASE IS THE INVERSION OF THE ONE THAT
+     * ASSERTED ITS ABSENCE (2026-12-06).
+     *
+     * **THE CASE THAT STOOD HERE IS QUOTED SO THE DATE IS RECOVERABLE:**
+     * `test_no_code_concept_of_reserved_or_available_stock_exists` walked `app/` for nine
+     * spellings — `reservedStock`, `reserved_stock`, `stockReserved`, `stock_reserved`,
+     * `availableStock`, `available_stock`, `reserveStock`, `reserve_stock`, `releaseStock`,
+     * `release_stock` — and asserted that none of them appeared anywhere.
+     *
+     * **IT WOULD HAVE PASSED THROUGH THE COMMIT THAT BUILT THE LEDGER, AND THAT IS WHY IT IS
+     * INVERTED RATHER THAN BUMPED.** `App\Services\StockHolds` names its operations `place()`,
+     * `release()`, `heldFor()` and `available()`; `ProductStockService` names its doors `hold()`,
+     * `releaseHold()` and `freeToCommit()`. Not one of the nine spellings occurs — so a census of
+     * guilty words would have reported "no reserved-stock concept exists in app/" on the very day
+     * one was built, which is a false negative on a money path rather than a stale figure.
+     * CLAUDE.md §3's rule applies exactly: ENUMERATE THE SAFE SET. The safe set here is *"exactly
+     * one file reads or writes the ledger table, and exactly one method performs the
+     * subtraction"*, and anything else touching either is a second source by default.
+     *
+     * The three quantities and where each lives, measured:
+     *
+     *   recorded   `products.product_stock` / `product_variants.stock`, unchanged, still the only
+     *              figure the sale gate names.
+     *   held       `SUM(quantity)` over live rows of `product_stock_holds` — the ledger, read in
+     *              one place.
+     *   available  `InventoryQuantities::availableUnits($recorded, $held)`, computed, stored in no
+     *              column anywhere, which {@see test_the_derived_quantity_source_stores_nothing}
+     *              still asserts.
+     */
+    public function test_the_reserved_quantity_has_exactly_one_source(): void
     {
-        $root = dirname(__DIR__, 3) . '/app';
-        $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root));
+        $root = dirname(__DIR__, 3);
+
+        $this->assertTrue(
+            class_exists(\App\Services\StockHolds::class),
+            'INV-002 asks for a single source for actual, RESERVED and available quantities. The '
+            . 'reserved one is the hold ledger; if StockHolds has been removed, the requirement is '
+            . 'back to the "one third built" disposition quoted in this file\'s header.'
+        );
+
+        foreach (['available', 'heldFor', 'heldAcross', 'place', 'release', 'releaseConsumed'] as $method) {
+            $this->assertTrue(
+                method_exists(\App\Services\StockHolds::class, $method),
+                "StockHolds::$method() is gone. The ledger is only a single source while placing, "
+                . 'releasing and reading a hold all go through it.'
+            );
+        }
+
+        $this->assertTrue(
+            method_exists(\App\Support\Commerce\InventoryQuantities::class, 'availableUnits'),
+            'INV-002 asks for ONE method that computes available. availableUnits() is it.'
+        );
+
+        // ─────────── THE SAFE SET: one file reads or writes the ledger table, and three declare it
+        $permitted = [
+            'Services/StockHolds.php' => 'the ledger itself -- the one reader and the one writer',
+            'Support/Database/ProductStockHoldSchema.php' => 'the measured DDL the migration guard '
+                . 'compares against. It names the table in a string constant and runs no query',
+        ];
+
+        $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root . '/app'));
 
         $hits = [];
         $scanned = 0;
@@ -480,28 +634,90 @@ class InventoryQuantitySourceAndWarehouseTest extends TestCase
 
             $scanned++;
 
-            $code = php_strip_whitespace($file->getPathname());
+            $relative = str_replace($root . '/app/', '', $file->getPathname());
 
-            if (preg_match_all(
-                '/\b(reservedStock|reserved_stock|stockReserved|stock_reserved|availableStock|available_stock|reserveStock|reserve_stock|releaseStock|release_stock)\b/',
-                $code,
-                $matches
-            ) > 0) {
-                $hits[str_replace($root . '/', '', $file->getPathname())]
-                    = array_values(array_unique($matches[1]));
+            if (array_key_exists($relative, $permitted)) {
+                continue;
+            }
+
+            if (str_contains(php_strip_whitespace($file->getPathname()), "product_stock_holds")) {
+                $hits[] = $relative;
             }
         }
 
         $this->assertGreaterThan(500, $scanned, 'PREMISE: app/ holds hundreds of PHP files.');
 
+        sort($hits);
+
         $this->assertSame(
             [],
             $hits,
-            "INV-002 asks for a single source for actual, RESERVED and AVAILABLE quantities. A "
-            . "reserved-stock concept now exists in app/, so INV-002 has moved past 'one third "
-            . "built' and INV-005's reservation point needs re-reading against it:\n"
-            . json_encode($hits, JSON_PRETTY_PRINT)
+            "A SECOND PLACE NAMES THE HOLD LEDGER'S TABLE. INV-002 asks for ONE source for the "
+            . "reserved quantity: every reader and every writer goes through the StockHolds "
+            . "service, so that one class is where expiry-on-read, the tenant predicate and the "
+            . "released_at filter live. A query written anywhere else will see expired and released "
+            . "holds as live, which overstates what is reserved and refuses to sell goods that are "
+            . "standing in the stockroom:\n" . json_encode($hits, JSON_PRETTY_PRINT)
         );
+
+        // The other direction: a permitted entry that stopped naming the table would blunt this.
+        foreach ($permitted as $relative => $why) {
+            $this->assertFileExists($root . '/app/' . $relative,
+                "The safe set declares '$relative' ($why) and it is gone. Delete the entry.");
+
+            $this->assertStringContainsString(
+                'product_stock_holds',
+                php_strip_whitespace($root . '/app/' . $relative),
+                "The safe set declares '$relative' and it no longer names the table. A declaration "
+                . 'that outlives its subject widens what this census waves through.'
+            );
+        }
+    }
+
+    /**
+     * `INV-002`: THE ONE SUBTRACTION, ASSERTED IN THE CENSUS THAT USED TO RECORD ITS ABSENCE.
+     *
+     * `available = actual - reserved` is computed in `InventoryQuantities::availableUnits()` and
+     * nowhere else. {@see \Tests\Unit\Commerce\StockHoldLedgerTest::test_only_one_place_subtracts_a_held_figure}
+     * drives the behaviour; this asserts the SHAPE here, in the file whose header carries the
+     * requirement's disposition, so the two cannot drift apart.
+     *
+     * Read off source with comments stripped: this file's own paragraphs now discuss every spelling
+     * being searched for, which is the census-reads-comments trap CLAUDE.md §3 records.
+     */
+    public function test_only_one_method_subtracts_the_held_quantity(): void
+    {
+        $root = dirname(__DIR__, 3);
+
+        $source = php_strip_whitespace($root . '/app/Support/Commerce/InventoryQuantities.php');
+
+        $this->assertSame(
+            1,
+            preg_match_all('/max\(\s*0\s*,\s*\$recorded\s*-\s*max\(\s*0\s*,\s*\$held\s*\)\s*\)/', $source),
+            'The one subtraction must live exactly once, in InventoryQuantities::availableUnits(). '
+            . 'Two copies is two sources, and the second one will be the one that forgets the '
+            . 'clamp -- which is INV-009, «عدم اعتبار المخزون السالب متاحاً للبيع الفوري».'
+        );
+
+        foreach ([
+            'app/Services/ProductStockService.php',
+            'app/Services/WarehouseInventory.php',
+            'app/Support/Commerce/SaleAvailability.php',
+            'app/Http/Controllers/InventoryController.php',
+            'app/Http/Controllers/StockHoldController.php',
+        ] as $relative) {
+            $code = php_strip_whitespace($root . '/' . $relative);
+
+            foreach (['- $held', '-$held', 'product_stock - ', '- $hold'] as $spelling) {
+                $this->assertStringNotContainsString(
+                    $spelling,
+                    $code,
+                    "$relative subtracts a held figure itself ('$spelling'). Every reader must call "
+                    . 'InventoryQuantities::availableUnits(); a second subtraction is a second '
+                    . 'answer to the one question INV-002 asks to have exactly one answer to.'
+                );
+            }
+        }
     }
 
     /**

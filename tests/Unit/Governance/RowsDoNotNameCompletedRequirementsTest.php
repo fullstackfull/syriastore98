@@ -194,6 +194,26 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
            promoted, because then the sentence explaining why it stays would no longer be true. */
         'P2.5-G-03' => ['P2.5-F-04' => 'cites it as the PRECEDENT for who owns a promotion decision, quoting F-04 — "whether it moves is a promotion decision, which is not engineering\'s"'],
 
+        /* ADDED 2026-12-06, WITH `PRD-002`'s PROMOTION, AND BOTH OF ITS MENTIONS WERE READ BEFORE
+           ANYTHING WAS DECLARED — which is what this census asks for, and the two mentions wanted
+           opposite treatments.
+
+           The one declared here is a PLAIN REFERENCE to a shape: `PRD-005` says its complementary-
+           products screen *"is not the `PRD-002` shape of a delivered feature with no way in"*.
+           That names a historical FAILURE MODE (`BusinessTypeRegistry` sat built and doorless for
+           weeks) as a thing this slice avoided. Nothing is owed from `PRD-002`, and the sentence is
+           still true of the period it describes.
+
+           The OTHER mention in the same row WAS stale and was corrected in the document rather than
+           declared here: it said the registry has no production caller because the taxonomy *"is
+           still the owner's"*. That premise died when the taxonomy was supplied, and the hazard it
+           describes went from latent to live — so declaring it would have buried a real change.
+           That asymmetry is the argument for reading the sentence: one mention needed a line here,
+           the other needed a correction, and a reflex in either direction would have got one wrong.
+
+           If the historical shape is ever rewritten out of `PRD-005`'s prose, delete this entry. */
+        'PRD-005' => ['PRD-002' => 'a plain reference to the HISTORICAL shape `PRD-005` avoided — "it is not the `PRD-002` shape of a delivered feature with no way in". Nothing is owed from `PRD-002`; its other mention in the same row was stale and was corrected in the document instead'],
+
         'CTRL-001' => ['P06-08' => 'cites it as the rule BARRING this row\'s promotion — "`P06-08` bars a VERIFIED COMPLETE here on the ordered reading alone, so this row stays where it is"'],
         'CTRL-002' => ['P06-08' => 'cites it as the rule barring promotion — "`P06-08` bars a VERIFIED COMPLETE here on the register\'s ordered reading alone"'],
 

@@ -30,6 +30,17 @@
      the setting says 2 GB, PHP allows 2 MB per file and 8 MB per request, and the Dropzone was
      advertising its own 256 MB default. Three numbers, none of them the real one. */
   $ssUpload = \App\Services\UploadLimits::forStore();
+
+  /* PRD-002. The defaults of the reusable product template the merchant opened this form from, or
+     an empty array. `?? []` because this view is rendered only by `ProductController::create()`
+     today and a second caller that forgets the variable must open an ordinary blank form rather
+     than a 500.
+
+     EVERY READ BELOW IS `array_key_exists` AND NEVER `??`, which is the whole point of the pair:
+     a template that says "create it as a draft" stores a real `false`, and `?? null` cannot tell
+     that apart from a template that says nothing about publishing at all. The same distinction
+     `App\Support\Catalogue\ProductTemplate` refuses to blur on the way in. */
+  $ssTpl = $templateDefaults ?? [];
 @endphp
 @section('content')
   {{-- P2-03-3. `data-ss-dirty-track` opts this form into StoreSyriaDS.wireDirtyTracking, which
@@ -41,6 +52,18 @@
   {{-- The validation summary complements the inline field errors; it never replaces them, and
        StoreSyriaDS moves focus here after a failed submit. --}}
   <x-ss.error-summary :errors="$errors" class="mb-3" />
+
+  {{-- PRD-002. THE MERCHANT IS TOLD WHICH TEMPLATE FILLED THIS FORM IN, and that they may change
+       any of it. A form that silently arrives with a category and a tax already chosen is a form
+       whose merchant cannot tell a template from a bug -- and the one thing they must know is that
+       nothing is locked: the values below are ordinary form values and `store()` is the same
+       writer it always was. The name is the merchant's own text and prints through `{{ }}`. --}}
+  @if (($templateLabel ?? null) !== null)
+    <div class="alert alert-info" role="status">
+      {{ __('Filled in from your template :name. Change anything you like before saving.', ['name' => $templateLabel]) }}
+    </div>
+  @endif
+
   <div class="row product-page-info">
     <div class="col-md-12">
       <div class="row">
@@ -69,7 +92,8 @@
                     <select name="category_id" class="form-control" data-role="tagsinput" id="category_id">
                         <option value="">{{ __('Select Category') }}</option>
                         @foreach ($categoryTree as $category)
-                            <option value="{{ $category['id'] }}">{!! $category['name'] !!}</option>
+                            <option value="{{ $category['id'] }}"
+                                @selected(array_key_exists('category_id', $ssTpl) && (int) $ssTpl['category_id'] === (int) $category['id'])>{!! $category['name'] !!}</option>
                         @endforeach
                     </select>
                   </div>
@@ -77,7 +101,8 @@
                     {!! Form::label('tag_id', __('Tags'), ['class' => 'form-label']) !!}<span class="ss-label__required" aria-hidden="true">*</span>
                     <select name ="tag_id[]" class="select2 form-control" id="tag_id" multiple required>
                       @foreach ($tag as $key => $t)
-                        <option value="{{ $key }}">{{ $t }}</option>
+                        <option value="{{ $key }}"
+                          @selected(in_array((int) $key, array_map('intval', $ssTpl['tag_ids'] ?? []), true))>{{ $t }}</option>
                       @endforeach
                     </select>
                   </div>
@@ -102,7 +127,8 @@
                         {{ Form::label('tax_id', __('Taxs'), ['class' => ' form-label']) }}
                         <select name="tax_id[]" data-role="tagsinput" id="tax_id" multiple>
                           @foreach ($Tax as $Key => $tax)
-                            <option value={{ $Key }}>
+                            <option value={{ $Key }}
+                              @selected(in_array((int) $Key, array_map('intval', $ssTpl['tax_ids'] ?? []), true))>
                               {{ $tax }}</option>
                           @endforeach
                         </select>
@@ -123,7 +149,7 @@
                              and this slice's contract is that nothing about a field changes
                              except where it sits. It wants its own slice with screenshots in
                              both directions. --}}
-                        {!! Form::select('tax_status', $Tax_status, null, [
+                        {!! Form::select('tax_status', $Tax_status, array_key_exists('tax_status', $ssTpl) ? $ssTpl['tax_status'] : null, [
                             'class' => 'form-control',
                             'data-role' => 'tagsinput',
                             'id' => 'tax_id',
@@ -132,7 +158,7 @@
                       <div class=" col-sm-6 col-12" data_val='0'>
                         {!! Form::label('brand-dropdown', __('Brand'), ['class' => 'form-label']) !!}
                         <span>
-                          {!! Form::select('brand_id', $brands, null, [
+                          {!! Form::select('brand_id', $brands, array_key_exists('brand_id', $ssTpl) ? $ssTpl['brand_id'] : null, [
                               'class' => 'form-control',
                               'data-role' => 'tagsinput',
                               'id' => 'brand-dropdown',
@@ -142,7 +168,7 @@
                       <div class=" col-sm-6 col-12" data_val='0'>
                         {!! Form::label('label-dropdown', __('Label'), ['class' => 'form-label']) !!}
                         <span>
-                          {!! Form::select('label_id', $labels, null, [
+                          {!! Form::select('label_id', $labels, array_key_exists('label_id', $ssTpl) ? $ssTpl['label_id'] : null, [
                               'class' => 'form-control',
                               'data-role' => 'tagsinput',
                               'id' => 'label-dropdown',
@@ -151,7 +177,7 @@
                       </div>
                       <div class="col-sm-6 col-12">
                         {!! Form::label('shipping_id', __('Shipping'), ['class' => 'form-label']) !!}
-                        {!! Form::select('shipping_id', $Shipping, null, [
+                        {!! Form::select('shipping_id', $Shipping, array_key_exists('shipping_id', $ssTpl) ? $ssTpl['shipping_id'] : null, [
                             'class' => 'form-control',
                             'data-role' => 'tagsinput',
                             'id' => 'shipping_id',
@@ -199,6 +225,7 @@
                         <div class="form-check form-switch">
                           <input type="hidden" name="track_stock" value="0">
                           <input type="checkbox" class="form-check-input enable_product_stock" name="track_stock"
+                            @checked(array_key_exists('track_stock', $ssTpl) && $ssTpl['track_stock'])
                             id="enable_product_stock" value="1">
                           <label class="form-check-label" for="enable_product_stock"></label>
                         </div>
@@ -322,7 +349,8 @@
                           <div class="stock-main-opts align-items-center d-flex">
                             <div class="form-check form-switch">
                               <input type="hidden" name="status" value="0">
-                              <input type="checkbox" class="form-check-input" name="status" id="status" value="1">
+                              <input type="checkbox" class="form-check-input" name="status" id="status" value="1"
+                                @checked(array_key_exists('status', $ssTpl) && $ssTpl['status'])>
                               <label class="form-check-label" for="status"></label>
                             </div>
                             {!! Form::label('status', __('Display Product'), ['class' => 'form-label']) !!}

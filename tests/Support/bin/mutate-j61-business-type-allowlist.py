@@ -35,31 +35,35 @@ MUTATIONS = [
     # -----------------------------------------------------------------------------------------
     #  "Do not invent an authoritative market taxonomy" — the decision itself
     # -----------------------------------------------------------------------------------------
+    # RE-POINTED 2026-12-06, WHEN THE LIST WAS POPULATED UNDER DELEGATED AUTHORITY. The first two
+    # mutations here used to ADD a trade to an empty list; the list now ships with sixteen, so the
+    # dangerous direction has reversed and these take it away instead. The ruling itself is
+    # unchanged and its own mutation below is unchanged with it.
     Mutation(
-        name="J61: invent a taxonomy, which is exactly what the ruling forbids",
+        name="J61: empty the list again, so the whole PRD-002 surface silently renders nothing",
         path="config/business_types.php",
-        old="""    'types' => [
-        // `J61`: "Do not invent an authoritative market taxonomy."
-        //""",
-        new="""    'types' => [
-        'general_trade' => ['templates' => []],
-        // `J61`: "Do not invent an authoritative market taxonomy."
-        //""",
+        old="""    'types' => [""",
+        new="""    'types_removed_by_mutation' => [""",
         test_file=UNIT,
-        filter="test_the_allowlist_is_present_and_empty",
+        filter="test_the_allowlist_is_present_and_well_formed",
     ),
     Mutation(
-        name="J61: a filled allowlist reaches the merchant's product form",
+        name="J61: drop the general fallback, so an unlisted trade can choose nothing",
         path="config/business_types.php",
-        old="""    'types' => [
-        // `J61`: "Do not invent an authoritative market taxonomy."
-        //""",
-        new="""    'types' => [
-        'general_trade' => ['templates' => ['basic' => ['fields' => ['size']]]],
-        // `J61`: "Do not invent an authoritative market taxonomy."
-        //""",
+        old="""        /* General store / متجر عام */
+        'general' => [""",
+        new="""        /* General store / متجر عام */
+        'general_removed_by_mutation' => [""",
+        test_file=UNIT,
+        filter="test_the_allowlist_is_present_and_well_formed",
+    ),
+    Mutation(
+        name="J61: take the shipped taxonomy off the merchant's product form",
+        path="app/Support/Catalogue/BusinessTypeRegistry.php",
+        old="""        return array_keys(self::resolved());""",
+        new="""        return [];""",
         test_file=SURFACE,
-        filter="test_the_shipped_allowlist_is_empty",
+        filter="test_the_shipped_allowlist_is_populated",
     ),
     Mutation(
         name="J61: drop the clause from the config file, so the next reader has nothing stopping them",
@@ -67,7 +71,31 @@ MUTATIONS = [
         old="|    taxonomy. Preserve extensibility and explicit owner configuration.\"",
         new="|    (redacted). Preserve extensibility and explicit owner configuration.\"",
         test_file=UNIT,
-        filter="test_the_config_file_records_the_owner_ruling_that_keeps_it_empty",
+        filter="test_the_config_file_records_the_owner_ruling_it_still_obeys",
+    ),
+    Mutation(
+        name="J61: hide WHO decided the list, so a reader credits it to the owner",
+        path="config/business_types.php",
+        old="|   **THE OWNER DID NOT.**",
+        new="|   (redacted).",
+        test_file=UNIT,
+        filter="test_the_config_file_records_who_decided_the_list",
+    ),
+    Mutation(
+        name="PRD-002: a type with no Arabic string, which renders English on the Arabic form",
+        path="resources/lang/ar/business_type.php",
+        old="    'auto_parts' => 'قطع تبديل سيارات',",
+        new="",
+        test_file="tests/Unit/Catalogue/BusinessTypeTaxonomyTranslationTest.php",
+        filter="test_every_type_template_and_field_has_a_string_in_both_locales",
+    ),
+    Mutation(
+        name="PRD-002: an Arabic string that is a copy of the English one",
+        path="resources/lang/ar/business_type.php",
+        old="    'auto_parts' => 'قطع تبديل سيارات',",
+        new="    'auto_parts' => 'Auto parts',",
+        test_file="tests/Unit/Catalogue/BusinessTypeTaxonomyTranslationTest.php",
+        filter="test_the_arabic_strings_are_in_arabic_and_differ_from_the_english",
     ),
 
     # -----------------------------------------------------------------------------------------
@@ -132,7 +160,7 @@ MUTATIONS = [
         $name = (string) config('business_types.setting_name', 'business_type');""",
         new="""        $name = (string) config('business_types.setting_name', 'business_type');""",
         test_file=SURFACE,
-        filter="test_the_writer_refuses_every_value_while_the_allowlist_is_empty",
+        filter="test_the_writer_refuses_every_value_that_is_not_on_the_list",
     ),
     Mutation(
         name="J61: a refused write still overwrites the stored value",

@@ -124,9 +124,24 @@ final class SaleAvailability
 
         $recorded = (int) (self::attribute($row, $isVariant ? 'stock' : 'product_stock') ?? 0);
 
-        /* `INV-009`'s clamp, from the ONE place it lives, so a negative can never read as a
-           quantity available for immediate sale. */
-        $available = InventoryQuantities::availableUnits($recorded);
+        /*
+         * `INV-009`'s clamp, from the ONE place it lives, so a negative can never read as a
+         * quantity available for immediate sale.
+         *
+         * `NO_HOLDS` IS PASSED EXPLICITLY, 2026-12-06, and it is a decision rather than a default.
+         * This method answers *what the sale gate will do with this row right now*, and that gate is
+         * `ProductStockService`'s conditional `UPDATE ... WHERE product_stock >= ?`, which reads the
+         * stock column and nothing else. `INV-002`'s hold ledger is a MERCHANT-side commitment: a
+         * held unit is not yet sold, so subtracting it here would tell a shopper a product is out of
+         * stock while the gate still accepted their order -- the page disagreeing with the thing
+         * that actually decides. It would also add a ledger query to every row of every listing,
+         * where this method is called per row.
+         *
+         * The merchant's «المتاحة» -- what is free to COMMIT to somebody else -- is
+         * `InventoryQuantities::forProduct()`, which passes the real held figure to this same
+         * method. One subtraction, two questions, and the one that is not asked here says so.
+         */
+        $available = InventoryQuantities::availableUnits($recorded, InventoryQuantities::NO_HOLDS);
 
         if ($available > 0) {
             return self::result(self::IN_STOCK, $available, true, true);

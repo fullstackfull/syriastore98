@@ -442,7 +442,24 @@ class BuilderRawQueryVisibilityTest extends TestCase
                census, and the point of mirroring it is that both had to move together -- the six
                new statements are `SupportTicketAssignments`', and the live census's own note
                attributes them. `packages` is unchanged. */
-            ['app' => 404, 'packages' => 45],
+            /* 404 -> 412 in app/ on 2026-12-06 [`INV-002`, the stock-hold ledger]: EIGHT new
+               `DB::table()` statements -- seven in `app/Services/StockHolds.php`, which is the
+               single source for the reserved quantity, and one in
+               `app/Support/Commerce/InventoryQuantities.php`. THE CENSUS THAT MOVED IS THE LIVE
+               ONE AND THE REASON IS KNOWN, which is what this premise's own message asks for: the
+               delta is recorded against `RawQueryTenancyInventoryTest`'s per-directory assertion
+               and split scoped/store-less by `ServiceLayerRawQueryInventoryTest` (+5 scoped, +2
+               store-less, each of the two declared by name with its own argument).
+               RELEVANT TO THIS FILE'S OWN SUBJECT, AND THIS ONE DOES MOVE A FIGURE BELOW, unlike
+               the six deltas noted above it: ONE of the eight is builder-raw --
+               `StockHolds::heldAcross()`'s `->select('line_key', DB::raw('SUM(quantity) as
+               units'))`, a constant-string aggregate with nothing interpolated, inside
+               `activeFor($store)` which carries the `store_id` predicate. It is a PROJECTION: a
+               `SUM()` in a select list cannot add a row to any result, so the `app DB::raw` count
+               and the `projection` bucket each move by one and `can widen` does not. The other
+               seven are plain `where`/`updateOrInsert`/`first`/`exists` calls with bound
+               parameters. */
+            ['app' => 412, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
@@ -623,7 +640,15 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    the tenant predicate is a bound `where('orders.store_id', $storeId)` on the
                    builder beside it, and the raw string names no value at all. */
                 'app builder-raw' => 87,
-                'app DB::raw' => 23,
+                /* 23 -> 24 [2026-12-06, `INV-002`]: `StockHolds::heldAcross()`'s
+                   `DB::raw('SUM(quantity) as units')`, the one aggregate the reservation ledger
+                   needs -- the held units per line, read in a single statement rather than one
+                   query per line. The string is a CONSTANT with nothing interpolated, and the
+                   `store_id` predicate is a bound `where` on `activeFor($store)`, the builder it
+                   is chained onto. `app builder-raw` is UNCHANGED at 87 because `DB::raw()` inside
+                   `->select()` is not one of the builder's own raw methods, which is the
+                   distinction these two figures exist to keep apart. */
+                'app DB::raw' => 24,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
             ],
@@ -675,8 +700,10 @@ class BuilderRawQueryVisibilityTest extends TestCase
            map, so it is its sum and must never be reconciled on its own. */
         /* 130 -> 131 [2026-12-05, lane P-MKT2 / `MKT-001` (d)]: the one `CouponRedemptionsByCoupon`
            projection. DERIVED from the map, so it is its sum and must never be reconciled on its own. */
+        /* 131 -> 132 [2026-12-06, `INV-002`]: the one `StockHolds::heldAcross()` aggregate.
+           DERIVED from the map, so it is its sum and must never be reconciled on its own. */
         $this->assertSame(
-            131,
+            132,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -1232,7 +1259,12 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    the `app builder-raw` figure above, classified. `refusal`, `conjunctive filter`
                    and `can widen` did not move -- `can widen` being the only one of the four whose
                    movement would be a finding rather than bookkeeping. */
-                'projection' => 82,
+                /* 82 -> 83 [2026-12-06, `INV-002`]: the same single site as the `app DB::raw`
+                   figure above, classified. A `SUM()` in a select list cannot add a row to any
+                   result, so it is a projection by the bucket's own definition. `refusal`,
+                   `conjunctive filter` and `can widen` did not move -- `can widen` being the only
+                   one of the four whose movement would be a finding rather than bookkeeping. */
+                'projection' => 83,
                 /* 20 WAS PROPOSED AND IS WITHDRAWN with the duplicate desk: see the note
                    above. `projection`, `conjunctive filter` and `can widen` never moved, at 112,
                    84 and 2. */
