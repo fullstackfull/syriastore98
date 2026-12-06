@@ -217,6 +217,18 @@ class PaymentController extends Controller
          * atomic statement -- and past that point the forced decrement is correct, because money
          * may already have been taken.
          *
+         * AND THE RECOVERY QUESTION WAS ASKED OF THE CLAIM, not left to be discovered: a shopper
+         * refused here recovers by LOWERING the quantity or dropping a line, so a duplicate-submit
+         * claim keyed on anything that excluded that input would answer their corrected basket as
+         * a replay. CHECKED, in both of the two places it could bite, and clean in both.
+         * (1) ORDERING: `processOrder()` reaches this pre-flight BEFORE it takes any claim --
+         * {@see \App\Http\Controllers\Concerns\ClaimsCheckoutIntake::storefrontIntakeFingerprint()}
+         * is hashed and offered to `Cache::add()` further down the same method, past every arm's
+         * entry, so a refusal here leaves NO claim behind and the retry is a first attempt.
+         * (2) THE KEY ITSELF: that fingerprint carries `qty` per line (and the cart row id), so
+         * even if the order were ever reversed, a lowered quantity hashes differently and is not a
+         * replay. Both halves are stated because only the second survives a future reordering.
+         *
          * `availableUnits()` IS STILL THE ONLY SUBTRACTION. `INV-009`'s clamp and this one are the
          * same method, so a negative column cannot read as availability here either.
          */
