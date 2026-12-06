@@ -12,6 +12,7 @@ use Laravel\Sanctum\Http\Middleware\CheckAbilities;
 use App\Http\Controllers\Api\DeliverySyriaOrderController;
 use App\Http\Controllers\DeliveryBoyNotificationController;
 use App\Http\Controllers\Api\DeliveryBoyApiController;
+use App\Http\Controllers\MerchantNotificationController;
 
 use App\Http\Controllers\DeliverySyriaStatusController;
 /*
@@ -255,6 +256,35 @@ Route::post(
 
 
     Route::get('notification', [DashboardController::class, 'noti'])->middleware(['custom.auth','AdminApiLog']);
+
+/*
+ * `P02-K12` -- THE MERCHANT'S NOTIFICATION READ STATE, WHICH REACHED NO SERVER AT ALL.
+ *
+ * The shipped app's `markAsRead` / `markAllAsRead` mutated an in-memory list and a `Prefs` set of
+ * "tapped" ids and made NO request, so every reading a merchant did was destroyed by the next
+ * refresh, a second device never saw it, and the web bell never moved -- while
+ * `store_notifications.is_read` was already on this app's wire, parsed, and written by the web
+ * panel. These two routes are where that write goes.
+ *
+ * **THE PATHS ARE SINGULAR, AND THAT IS LOAD-BEARING RATHER THAN STYLISTIC.** The PLURAL
+ * `notifications/mark-as-read` and `notifications/mark-all-as-read` are already declared ABOVE, in
+ * this same group, against `DeliveryBoyNotificationController` -- the COURIER app's own read state
+ * on a different table, the second of them as a `GET`. CLAUDE.md records that a later declaration
+ * of the same method+URI REPLACES the earlier one and silently drops its middleware, so declaring
+ * either plural path here would take the courier app's route away with nothing to say so. The
+ * merchant's own list route is the singular `notification`, immediately above, so the singular
+ * prefix is both free and consistent with the surface it belongs to.
+ *
+ * The handlers are ADAPTERS over `MerchantNotificationController::markRead` / `::markAllRead`, the
+ * reviewed web writers -- see `apiMarkRead()`'s docblock for the four things those two settle and
+ * why none of them is restated. `['custom.auth','AdminApiLog']`, the same pair every sibling here
+ * carries: the first is the authentication, the second only logs.
+ */
+Route::post('notification/mark-as-read', [MerchantNotificationController::class, 'apiMarkRead'])
+    ->middleware(['custom.auth','AdminApiLog']);
+Route::post('notification/mark-all-as-read', [MerchantNotificationController::class, 'apiMarkAllRead'])
+    ->middleware(['custom.auth','AdminApiLog']);
+
 Route::post(
     '/orders/update-status',
     [DashboardController::class, 'updateStatus']

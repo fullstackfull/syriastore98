@@ -271,6 +271,58 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'premise is load-bearing, because two refusals are identical too and a mutation '
                 . 'survived without it.',
         ],
+        'notification/mark-as-read' => [
+            'file' => 'tests/Feature/Security/NotificationReadStateApiDoorTest.php',
+            'class' => \Tests\Feature\Security\NotificationReadStateApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_the_notifications_permission_is_refused',
+            'owner' => 'test_the_owning_merchant_marks_one_notification_read_and_the_count_falls',
+            'tenancy' => 'test_another_stores_merchant_is_refused_and_the_row_is_untouched',
+            'reason' => '2026-12-06. `P02-K12` -- the merchant notification read-state write, added '
+                . 'long after the four censuses were written, which is why it lands here rather '
+                . 'than in one of them. THE VERDICT IS AN ORDINARY PERMISSION ONE and is exactly '
+                . 'the census shape: an unpermissioned staff member OF THE OWNING STORE, so '
+                . '`Manage Order` is a question that can be asked of the principal, and the '
+                . 'refusal is asserted against the STORED `is_read` column rather than the status '
+                . '-- `ApiResponser::error()` answers HTTP 200, so a status code cannot tell '
+                . 'admission from refusal on this surface. The owner leg is a positive control '
+                . 'that goes all the way through and asserts the FIGURE (two unread, one marked, '
+                . 'count 1), so a handler answering a constant would not pass it. The tenancy leg '
+                . 'is a refusal whose premise asserts that merchant B HOLDS the permission, so it '
+                . 'can only be about the store. FOUR FURTHER PRINCIPALS ARE DRIVEN BEYOND THE '
+                . 'CENSUS\'S THREE, because `custom.auth` admits them all: a shopper token and a '
+                . 'driver token each pass the middleware and are refused 403 and never 401 (the '
+                . 'shipped app force-clears its session on any 401), an anonymous call is refused '
+                . 'by the middleware and writes nothing, and the platform operator is driven on '
+                . 'the sibling path below. The handler is an ADAPTER over '
+                . '`MerchantNotificationController::markRead`, and the store is resolved from the '
+                . 'authenticated principal: a `store_id` in the request body is proved inert in '
+                . 'BOTH directions, which is the predicate four defects in this codebase were '
+                . 'missing.',
+        ],
+        'notification/mark-all-as-read' => [
+            'file' => 'tests/Feature/Security/NotificationReadStateApiDoorTest.php',
+            'class' => \Tests\Feature\Security\NotificationReadStateApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_the_notifications_permission_is_refused',
+            'owner' => 'test_the_owning_merchant_marks_every_notification_read_in_one_call',
+            'tenancy' => 'test_the_operators_mark_all_does_not_reach_another_tenants_rows',
+            'reason' => '2026-12-06. The mass-write half of the same `P02-K12` pair, sharing the '
+                . 'file and the adapter with its sibling above. ALL THREE NAMED CASES SEND A '
+                . 'REQUEST TO THIS PATH and not only to the sibling -- the Inv008 entries record '
+                . 'why that had to be made true rather than argued, since '
+                . '`test_every_declaration_really_carries_its_three_principals` checks that the '
+                . 'FILE names the path, not that the named METHOD drives it. ITS TENANCY LEG IS '
+                . 'THE PLATFORM OPERATOR, DELIBERATELY, because that is the principal this door '
+                . 'can actually leak through: `scope()` omits the store predicate for the '
+                . 'operator -- reading across stores is their contract -- so without '
+                . '`markAllRead()`\'s own store limb one POST by a `super admin` flipped '
+                . '`is_read` on EVERY tenant\'s rows, with no mark-unread anywhere to undo it. '
+                . 'The case asserts both halves: the operator\'s own store WAS marked (so the '
+                . 'untouched row is the predicate and not a write that failed) and the other '
+                . 'tenant\'s was not. A second operator case covers the empty `current_store`, '
+                . 'where `getCurrentStore()` answers the literal 1 and would mass-mark whichever '
+                . 'tenant happens to be store 1. The ordinary cross-tenant refusal is carried by '
+                . 'the sibling entry\'s tenancy case, which drives the single-row path.',
+        ],
         'orders/fulfilment-stage' => [
             'file' => 'tests/Feature/Commerce/Ord008FulfilmentStageApiDoorTest.php',
             'class' => \Tests\Feature\Commerce\Ord008FulfilmentStageApiDoorTest::class,
