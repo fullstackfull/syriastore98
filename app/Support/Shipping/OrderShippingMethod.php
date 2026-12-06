@@ -203,6 +203,24 @@ final class OrderShippingMethod
      * `ApiController::shippingClassOfStore()` already accepts one, for the reason its docblock
      * gives.
      *
+     * **A THIRD CALLER ARRIVED ON 2026-12-06 -- `Order::getDeliveredImageAttribute()` -- AND THE WAY
+     * IT WAS MISSED IS WORTH MORE THAN THE FIX.** The sweep that closed the twelve writers and the
+     * two API readers was keyed on the ASSIGNMENT `$order->delivery_id = ...` and on the two
+     * handlers an earlier commit had already named, so an ACCESSOR on the model was in neither net
+     * -- while `grep -rn delivery_id app/` had been listing it all along. CLAUDE.md's census lesson
+     * in miniature: a hunt keyed on a SPELLING is always short by the one nobody thought of.
+     *
+     * It was inert, and that is measured rather than claimed: `shippings` declares no `image_path`
+     * column and `Shipping` appends no attribute, so `$Shipping->image_path` was always null and the
+     * accessor always answered `''` -- an unscoped cross-tenant read whose answer was discarded.
+     * **Which is precisely the shape that becomes a disclosure on three surfaces at once the day
+     * somebody adds the column**, with no code change to review: `delivered_image` reaches
+     * `$order_array['delivery']` on every `Order::order_detail()` payload, i.e. the merchant screen,
+     * the shipped Flutter admin app and the shopper's own storefront order page.
+     * `DeliveredImageIsScopedToTheOrdersStoreTest` asserts the absent column as a PREMISE and the
+     * emitted `store_id` predicate as the property, because with no column the scoped and unscoped
+     * reads answer identically and a value assertion could not tell them apart.
+     *
      * @param  mixed  $posted   the caller's `delivery_id`, unparsed.
      * @param  mixed  $storeId  the store the response is being built for.
      */

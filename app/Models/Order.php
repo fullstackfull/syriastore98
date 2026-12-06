@@ -303,7 +303,7 @@ class Order extends Model
     {
         $return = '';
         if (!empty($this->delivery_id)) {
-            $Shipping = Shipping::find($this->delivery_id);
+            $Shipping = \App\Support\Shipping\OrderShippingMethod::shippingClassForStore($this->delivery_id, $this->store_id); // P04-RET-01 RESIDUAL (Owner Decision 10's prerequisite clause): the thirteenth reader of `delivery_id`, and the one the sweep that closed the twelve writers and the two API readers left behind. `Shipping::find()` has NO predicate -- `Shipping` is absent from `config/tenancy.php`'s `scoped_models`, so `StoreScope::isActiveFor()` short-circuits for every principal -- and it reads the WRONG TABLE, since `orders.delivery_id` is a `shipping_methods` id (`shippingClassForStore()`'s docblock measured both halves at `14f514dcf`). MEASURED TODAY, and it is why this is a residual rather than a finding: `shippings` declares NO `image_path` column (`2023_12_19_054936_create_shippings_table` has id/name/description/slug/store_id/timestamps) and `Shipping` appends nothing, so `$Shipping->image_path` was ALWAYS null and this accessor ALWAYS answered `''` -- a cross-tenant read whose result was discarded, which is exactly the shape that becomes a disclosure the day somebody adds the column. `$this->store_id` is the ORDER's own column and never a request value. Kept to ONE LINE so no `Order.php:<n>` citation moves; pinned by `DeliveredImageIsScopedToTheOrdersStoreTest`.
             $return = !empty($Shipping->image_path) ? $Shipping->image_path : '';
         }
         return $return;
