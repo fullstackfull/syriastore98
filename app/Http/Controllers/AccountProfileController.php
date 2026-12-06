@@ -752,10 +752,30 @@ public function city_list(Request $request, $slug)
     // Newsletter start
     public function add_newsletter(Request $request)
     {
+        /*
+         * D-27 (`P01-LEDGER-MIG-04`, 2026-12-06). THE STORE IS RESOLVED ONCE, BEFORE VALIDATION,
+         * AND THE SAME VALUE IS BOTH THE DUPLICATE PREDICATE AND WHAT THE INSERT RECORDS.
+         *
+         * The rule was `['required', 'unique:newsletters']` -- platform-wide, so one merchant's
+         * subscriber was refused by every other merchant, and the refusal disclosed as much. See
+         * `App\Services\NewsletterSubscription`, which holds the rule for all three writers.
+         *
+         * This endpoint declares NO `{storeSlug}` (`routes/customer.php`, `add.newsletter`), so the
+         * store can only come from the authenticated SHOPPER -- never from request input, and never
+         * from `getCurrentStore()`, which reads the mutable default guard. For a guest it stays
+         * NULL, and the predicate is then `store_id IS NULL`: equality never matches NULL, so a
+         * `where('store_id', null)` would have made this endpoint accept any address repeatedly.
+         */
+        $shopper = auth('customers')->user();
+        $storeId = \App\Services\NewsletterSubscription::shopperStoreId($shopper);
+
         $validator = \Validator::make(
             $request->all(),
             [
-                'email' => ['required', 'unique:newsletters'],
+                'email' => [
+                    'required',
+                    \App\Services\NewsletterSubscription::uniqueEmailRule($storeId),
+                ],
             ]
         );
         if ($validator->fails()) {
@@ -848,17 +868,21 @@ public function city_list(Request $request, $slug)
          * strictly better than today, where EVERY row is NULL and therefore invisible to the
          * merchant's own list.
          *
-         * REPORTED AND DELIBERATELY NOT CHANGED HERE: `'email' => ['required', 'unique:newsletters']`
-         * is a PLATFORM-WIDE uniqueness rule, so one store's subscriber blocks the same address at
-         * every other store. It is a real tenancy defect, it is in BOTH writers, and narrowing it
-         * in one of them would make the two disagree about what a duplicate is -- so it belongs in
-         * a change that owns both, and is named rather than quietly half-fixed.
+         * THE PLATFORM-WIDE UNIQUENESS RULE NAMED HERE IS NOW FIXED, IN ALL THREE WRITERS AT ONCE.
+         * This paragraph used to read *"REPORTED AND DELIBERATELY NOT CHANGED HERE"*, on the
+         * grounds that narrowing `'email' => ['required', 'unique:newsletters']` in one writer
+         * would leave the writers disagreeing about what a duplicate is. That reasoning held and
+         * the answer was to own all of them: ruled `D-27`, the rule is per `store_id` and lives in
+         * `App\Services\NewsletterSubscription` so there is one statement of it. It WIDENS what
+         * is accepted and refuses nothing it accepted before.
          */
-        $shopper = auth('customers')->user();
         $newsletter->customer_id = $shopper instanceof Customer ? (int) $shopper->id : 0;
 
-        if ($shopper instanceof Customer && ! empty($shopper->store_id)) {
-            $newsletter->store_id = (int) $shopper->store_id;
+        // The same `$storeId` the uniqueness predicate above used. Resolved once at the top of the
+        // handler so the two cannot drift: a predicate over one store and an insert into another
+        // would make the duplicate check decorative.
+        if ($storeId !== null) {
+            $newsletter->store_id = $storeId;
         }
 
         $newsletter->save();

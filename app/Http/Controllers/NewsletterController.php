@@ -83,11 +83,29 @@ class NewsletterController extends Controller
         if (!$store) {
             abort(404);
         }
+
+        /*
+         * D-27 (`P01-LEDGER-MIG-04`, 2026-12-06). UNIQUENESS IS PER STORE, NOT PLATFORM-WIDE.
+         *
+         * This read `['required','unique:newsletters']`, which has no tenant term: a shopper who
+         * had subscribed to ANY store on the platform was refused here, and the message the second
+         * merchant's storefront printed -- *"The email has already been taken"* -- also disclosed
+         * that the address is a subscriber somewhere else. `App\Services\NewsletterSubscription`
+         * states the rule once, because `ApiController::subscribe()` and
+         * `AccountProfileController::add_newsletter()` share it and three handlers must not
+         * disagree about what a duplicate is.
+         *
+         * `$store` is the row `getStore()` resolved from the route's slug, and `$store->id` is the
+         * SAME value the insert below writes -- a predicate over a different store would be
+         * checking a list the row never joins.
+         */
         $validator = \Validator::make(
             $request->all(),
             [
-                'email' => ['required','unique:newsletters'],
-
+                'email' => [
+                    'required',
+                    \App\Services\NewsletterSubscription::uniqueEmailRule((int) $store->id),
+                ],
             ]
         );
         if($validator->fails())
