@@ -165,6 +165,16 @@ class ToyyibpayController extends Controller
          * (the atomic consume + the plan_orders txn_id guard). It does NOT close forgery of
          * `status_id`, still a URL parameter, so PLAN_ACTIVATION_TOYYIBPAY stays FALSE until the
          * getBillTransactions re-fetch (config/payments.php) is added -- out of scope here.
+         *
+         * THE RE-ENABLE SLICE MUST ALSO FIX THIS (independent review, 2026-12-07): consume and the
+         * billcode `txn_id` stamp run below for EVERY status, so a fail/pending return consumes the
+         * intent and records a PlanOrder keyed on the billcode. Because the replay-repair arm matches
+         * on (payment_type, txn_id) regardless of `payment_status`, a later same-billcode return
+         * could repair a FAILED order into an activation. NOT LIVE -- the rail is disabled, status_id
+         * is forgeable anyway, and it is same-buyer/same-plan only (no substitution). When the
+         * getBillTransactions re-fetch lands, move the consume + the billcode stamp into the
+         * status==1 success arm (fail/pending stamping the minted order id instead), so only a
+         * verified-success return can consume the intent or be repaired.
          */
         $toyyibpayReference = $request->input('billcode');
         $toyyibpayReference = is_scalar($toyyibpayReference) ? trim((string) $toyyibpayReference) : '';
