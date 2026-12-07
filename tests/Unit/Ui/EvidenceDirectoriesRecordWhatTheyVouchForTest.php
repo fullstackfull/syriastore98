@@ -218,4 +218,63 @@ final class EvidenceDirectoriesRecordWhatTheyVouchForTest extends TestCase
             'These are declared as having no record and now have one. Delete them from NO_RECORD: '
             . implode(', ', $fixedNone));
     }
+
+    /**
+     * THE RECORD READ IS THE DIRECTORY'S OWN, NOT WHICHEVER NESTED ONE THE FILESYSTEM YIELDS FIRST.
+     *
+     * `frag-unfiltered-2026-12-01` holds a complete top-level `measurements.json` (27 surfaces) and
+     * a nested `before/measurements.json` snapshot (26). The census used to `break` on the first
+     * `measurements.json` a `RecursiveDirectoryIterator` reached, so it read 27 on one machine and
+     * 26 on another — the SAME committed directory was complete locally and under-recording in CI
+     * (`P2.5-G-03`, 2026-12-07; CI job 147038782246). This builds that exact shape on disk and
+     * asserts the directory reads as COMPLETE: the shallowest (top-level) record wins, regardless of
+     * iteration order. A revert to first-match would read the nested 26 and call it under-recording.
+     */
+    #[Test]
+    public function test_a_directorys_own_record_is_read_not_a_nested_snapshot(): void
+    {
+        $base = sys_get_temp_dir() . '/evidence-census-' . uniqid('', true);
+        $dir = $base . '/sample-dir';
+        @mkdir($dir . '/before', 0777, true);
+
+        // Top-level record vouches for two surfaces and records both — complete.
+        file_put_contents($dir . '/alpha__en_ltr_light.png', 'x');
+        file_put_contents($dir . '/beta__en_ltr_light.png', 'x');
+        file_put_contents($dir . '/measurements.json', json_encode([
+            'surfaces' => [['alpha', []], ['beta', []]],
+        ]));
+
+        // A nested before/ snapshot records only ONE surface. If the census read this as the
+        // directory's record, two captured surfaces against one recorded entry would read as
+        // under-recording. It must not win.
+        file_put_contents($dir . '/before/alpha__en_ltr_light.png', 'x');
+        file_put_contents($dir . '/before/measurements.json', json_encode([
+            'surfaces' => [['alpha', []]],
+        ]));
+
+        try {
+            $script = base_path('tests/Support/bin/census-evidence-record-completeness.php');
+            $raw = shell_exec(
+                'php ' . escapeshellarg($script) . ' --root ' . escapeshellarg($base) . ' --json'
+            );
+            $census = json_decode((string) $raw, true);
+
+            $this->assertIsArray($census, 'census returned no JSON for the fixture tree');
+            $this->assertArrayHasKey('sample-dir', $census['complete'],
+                'The directory\'s own top-level record (2 surfaces) must be the one read, so the '
+                . 'directory is complete. It was classified as: '
+                . (isset($census['under']['sample-dir']) ? 'under-recording (the nested before/ '
+                    . 'record was read instead — the order-dependent bug this guards)' : 'neither '
+                    . 'complete nor under, which means the fixture or reader changed shape'));
+            $this->assertArrayNotHasKey('sample-dir', $census['under'],
+                'A nested before/ snapshot was read as the directory\'s record.');
+        } finally {
+            array_map('unlink', glob($dir . '/before/*') ?: []);
+            array_map('unlink', glob($dir . '/*.png') ?: []);
+            @unlink($dir . '/measurements.json');
+            @rmdir($dir . '/before');
+            @rmdir($dir);
+            @rmdir($base);
+        }
+    }
 }

@@ -97,17 +97,35 @@ $surfacesOf = function (string $dir): array {
 
 /** How many entries the directory's record holds, under any shape this repository writes. */
 $recordedIn = function (string $dir) {
-    $found = null;
+    /*
+     * A DIRECTORY'S RECORD IS CHOSEN DETERMINISTICALLY — shallowest path first, ties broken
+     * lexicographically — NOT by whichever `measurements.json` an unordered recursion reaches first.
+     *
+     * `frag-unfiltered-2026-12-01` holds its own top-level record (27 surfaces, complete) AND a
+     * nested `before/measurements.json` snapshot (26). `RecursiveDirectoryIterator` yields entries
+     * in filesystem order, so a `break` on the first match read 27 on one machine and 26 on
+     * another, classifying the SAME committed directory as complete locally and under-recording in
+     * CI (`P2.5-G-03`, 2026-12-07). Four more dirs carry `before/`+`after/` records with no
+     * top-level one, so the hazard was latent across five directories, not one. The shallowest
+     * record is the directory's OWN; a nested before/after snapshot is not its record.
+     */
+    $candidates = [];
     $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS));
     foreach ($it as $f) {
         if ($f->isFile() && $f->getFilename() === 'measurements.json') {
-            $found = $f->getPathname();
-            break;
+            $candidates[] = $f->getPathname();
         }
     }
-    if ($found === null) {
+    if (! $candidates) {
         return null;
     }
+    usort($candidates, function (string $a, string $b) use ($dir): int {
+        $depthA = substr_count(substr($a, strlen($dir)), '/');
+        $depthB = substr_count(substr($b, strlen($dir)), '/');
+
+        return $depthA <=> $depthB ?: strcmp($a, $b);
+    });
+    $found = $candidates[0];
 
     $decoded = json_decode((string) file_get_contents($found), true);
     if (is_array($decoded) && array_is_list($decoded)) {
