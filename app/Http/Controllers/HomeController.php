@@ -2407,7 +2407,16 @@ class HomeController extends Controller
 
     public function Pricing()
     {
-        $admin_settings = getAdminAllSetting();
+        /*
+         * GAP-480: the public, auth-free pricing page reads the PLATFORM operator's settings, never
+         * a merchant's. `getAdminAllSetting()` with no principal and no route store falls through to
+         * its lowest-id-merchant branch (P01-LEDGER-SEC-26) -- a cross-tenant read on a public page.
+         * `getSuperAdminAllSetting()` resolves `type = 'super admin'` with both `created_by` and
+         * `store_id` predicates, which is the bag a public marketing page should configure its
+         * captcha from. The global helper branch itself is left as-is (owner-gated on criterion 3's
+         * `storage_setting` outage question); this fix is route-local and cannot cause that outage.
+         */
+        $admin_settings = getSuperAdminAllSetting();
         if (module_is_active('GoogleCaptcha') && (isset($admin_settings['google_recaptcha_is_on']) ? $admin_settings['google_recaptcha_is_on'] : 'off') == 'on') {
             config(['captcha.secret' => isset($admin_settings['google_recaptcha_secret']) ? $admin_settings['google_recaptcha_secret'] : '']);
             config(['captcha.sitekey' => isset($admin_settings['google_recaptcha_key']) ? $admin_settings['google_recaptcha_key'] : '']);

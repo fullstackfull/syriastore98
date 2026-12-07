@@ -81,7 +81,8 @@ use Tests\Support\StripsSourceComments;
  * The row's criterion is *"Every no-argument `getAdminAllSetting()` caller is classified"*.
  *
  * A RAW GREP SAID 68 ACROSS 30 FILES WHEN THIS WAS WRITTEN and says 71 across 32 on 2026-12-02;
- * THE CODE HAS **34 ACROSS 9**, and the gap is the census trap:
+ * THE CODE HAS **33 ACROSS 9** (34 until GAP-480 moved `HomeController::Pricing()` to
+ * `getSuperAdminAllSetting()`, dropping HomeController 2 -> 1), and the gap is the census trap:
  * a raw grep counts the MENTIONS in comments — two of them in views whose comments explain that the
  * view calls `getSuperAdminAllSetting()` *instead* — and it counts `resources/views`, where every
  * hit is a Blade template reading the bag the controller already resolved rather than a new entry
@@ -119,7 +120,6 @@ final class Sec26NoPrincipalSettingsBagTest extends SecurityTestCase
         'app/Services/PaymentService.php' => 14,
         'app/Helper/helper.php' => 9,
         'app/Http/Controllers/PosController.php' => 3,
-        'app/Http/Controllers/HomeController.php' => 2,
         'app/Http/Controllers/SettingController.php' => 2,
         'app/DataTables/ProductDataTable.php' => 1,
         /* ARRIVED IN `d63a9878d` (`GAP-663`) WITHOUT A DISPOSITION, which is the arrival this
@@ -138,6 +138,9 @@ final class Sec26NoPrincipalSettingsBagTest extends SecurityTestCase
         'app/Support/Appearance/PanelAppearance.php' => 1,
         'app/Http/Controllers/TaxController.php' => 1,
         'app/Http/Controllers/DPOPayController.php' => 1,
+        // GAP-480 moved HomeController::Pricing() to getSuperAdminAllSetting() (2 -> 1). Placed here
+        // to match arsort()'s stable order for the 1-valued tie group (the walk order of $measured).
+        'app/Http/Controllers/HomeController.php' => 1,
     ];
 
     public function test_the_helper_with_no_principal_and_no_route_store_serves_the_lowest_id_merchant(): void
@@ -192,32 +195,84 @@ final class Sec26NoPrincipalSettingsBagTest extends SecurityTestCase
     }
 
     /**
-     * THE PUBLIC ROUTE THAT REACHES IT IS DEAD, AND BOTH HALVES ARE ASSERTED SEPARATELY so that
-     * neither failure can be read as the other. `GAP-480`.
+     * GAP-480 CLOSED: the public pricing page now RENDERS and discloses no merchant's settings.
+     *
+     * Before, `GET /pricing` 500'd on the undefined `guest.module.selection` route, which kept the
+     * helper-level disclosure latent *through this route*. The fix is ROUTE-LOCAL: both
+     * `HomeController::Pricing()` and the view now read `getSuperAdminAllSetting()` (the platform
+     * operator — `type = 'super admin'`, with both `created_by` AND `store_id` predicates), and the
+     * dead-route block is wrapped in `@if(\Illuminate\Support\Facades\Route::has('guest.module.selection'))`
+     * so the page renders and revives the block automatically if a module ever declares the route.
+     *
+     * The GLOBAL `getAdminAllSetting()` no-principal branch is DELIBERATELY unchanged and still
+     * owner-gated on criterion 3's `storage_setting` query — `test_the_helper_with_no_principal...`
+     * above still pins it. This test proves the *page* no longer reaches it.
      */
-    public function test_the_one_public_route_that_reaches_that_branch_is_a_500_for_everybody(): void
+    public function test_the_public_pricing_page_renders_without_disclosing_a_merchants_settings(): void
     {
+        [$merchantA, $storeA] = $this->makeTenant();
+        $this->settingsFor($merchantA, $storeA, 'alpha');
+
+        /* The platform operator and its OWN settings bag -- what the page should read, and what
+           production always has (defaultSetting seeds it). Seed it on whichever `super admin`
+           `getSuperAdminAllSetting()` resolves, carrying a marker so we can prove the page shows
+           the platform's values, plus the handful of keys the public marketplace layout reads
+           unguarded (SITE_RTL etc.) so the render reflects production rather than an empty bag. */
+        Cache::forget('super_admin_details');
+        $operator = User::where('type', 'super admin')->orderBy('id')->first() ?: $this->makePlatformAdmin();
+        if (empty($operator->current_store)) {
+            $operator->current_store = $this->makeStore($operator)->id;
+            $operator->save();
+        }
+        $platformBag = [
+            'title_text' => 'PLATFORM-TITLE', 'SITE_RTL' => 'off', 'cust_darklayout' => 'off',
+            'color' => '#4361ee', 'enable_cookie' => 'off', 'defult_currancy' => 'USD',
+            'defult_currancy_symbol' => '$', 'google_recaptcha_is_on' => 'off',
+        ];
+        foreach ($platformBag as $name => $value) {
+            DB::table('settings')->updateOrInsert(
+                ['name' => $name, 'created_by' => $operator->id, 'store_id' => $operator->current_store],
+                ['value' => $value, 'created_at' => now(), 'updated_at' => now()]
+            );
+        }
+
+        Cache::forget('admin_details');
+        Cache::forget('super_admin_details');
+        \Illuminate\Support\Facades\Artisan::call('view:clear'); // compile the GAP-480 guard from live source
+
+        /* premise: the page exists, is public (no `auth`), merchant A is the lowest-id merchant the
+           old fail-open branch would have served, and nobody is signed in. */
         $this->assertNotNull(Route::getRoutes()->getByName('apps.pricing'),
             'premise: `GET /pricing` is gone, so this case is about a route that no longer exists');
+        $this->assertNotContains('auth',
+            Route::getRoutes()->getByName('apps.pricing')->gatherMiddleware(),
+            'premise: `GET /pricing` gained `auth`, so it no longer reaches the no-principal state');
+        $this->assertNull(auth()->user(), 'premise: a principal is signed in');
 
-        $gathered = Route::getRoutes()->getByName('apps.pricing')->gatherMiddleware();
+        $response = $this->get('/pricing');
 
-        $this->assertNotContains('auth', $gathered,
-            'premise: `GET /pricing` has gained `auth`, so it no longer reaches the helper with no '
-            . 'principal and this case is measuring something else');
+        /* IT RENDERS — no longer a 500 on the undefined `guest.module.selection` route. */
+        $this->assertNotSame(500, $response->getStatusCode(),
+            'GAP-480 REGRESSED: the public pricing page is a 500 again. Either the '
+            . "`@if(Route::has('guest.module.selection'))` guard in marketplace/pricing.blade.php was "
+            . 'removed, or something else on the page throws — drive it with withoutExceptionHandling().');
+        $this->assertSame(200, $response->getStatusCode(),
+            'GAP-480: the public pricing page no longer returns 200 for an anonymous visitor.');
 
-        /* HALF ONE: the route name the view asks for is defined by nothing. */
-        $this->assertNull(Route::getRoutes()->getByName('guest.module.selection'),
-            'the route `guest.module.selection` now EXISTS, so `GET /pricing` may render -- and if '
-            . 'it does, the helper-level disclosure above stops being latent through this route and '
-            . 'becomes live on a public page. Re-measure before touching this assertion.');
+        /* IT READS THE PLATFORM OPERATOR'S BAG: the <title> carries the operator's title_text. */
+        $response->assertSee('PLATFORM-TITLE');
 
-        /* HALF TWO: the view really does ask for it. */
-        $view = $this->sourceWithoutComments('resources/views/marketplace/pricing.blade.php');
-
-        $this->assertStringContainsString("route('guest.module.selection')", $view,
-            'the pricing view no longer calls the undefined route, so the 500 may be gone. That is '
-            . 'good news and it changes the reachability finding above: re-drive the page.');
+        /* AND IT DISCLOSES NOTHING OF MERCHANT A — not in the body, not in captcha config. The
+           currency marker is the one that bites the view fix end-to-end (the price text renders
+           `$currancy_code`): with the vulnerable `getAdminAllSetting()` the view would show
+           `alphaCUR`; with the fix it shows the platform operator's `USD`. */
+        $response->assertDontSee('alphaCUR');
+        $response->assertDontSee('alpha-RECAPTCHA-SECRET');
+        $response->assertDontSee('alpha-storage');
+        $response->assertDontSee('alpha-marker-value');
+        $this->assertNotSame('alpha-RECAPTCHA-SECRET', config('captcha.secret'),
+            'GAP-480: the public pricing page configured its captcha from a merchant bag again — the '
+            . '`getSuperAdminAllSetting()` swap in HomeController::Pricing() regressed.');
     }
 
     /**
@@ -276,6 +331,11 @@ final class Sec26NoPrincipalSettingsBagTest extends SecurityTestCase
             'google_recaptcha_secret' => $mark . '-RECAPTCHA-SECRET',
             'google_recaptcha_key' => $mark . '-RECAPTCHA-SITEKEY',
             'storage_setting' => $mark . '-storage',
+            // A cosmetic value the public pricing VIEW renders (currency text). The recaptcha secret
+            // only reaches output when the GoogleCaptcha module is active, which it is not for an
+            // anonymous /pricing visitor -- so this currency marker is what makes the GAP-480 view
+            // fix testable end-to-end: a leak shows `<mark>CUR` in the price text.
+            'defult_currancy' => $mark . 'CUR',
         ];
 
         foreach ($rows as $name => $value) {
