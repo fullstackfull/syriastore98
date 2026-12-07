@@ -94,7 +94,37 @@ class ToyyibpayController extends Controller
                 $info = curl_getinfo($curl);
                 curl_close($curl);
                 $obj = json_decode($result);
-                return redirect('https://toyyibpay.com/' . $obj[0]->BillCode);
+
+                /*
+                 * PLAN PURCHASE INTENT (mirrors XenditPaymentController, GAP-449). The billcode is
+                 * Toyyibpay's own server-minted reference, known here and echoed back on the return,
+                 * so it is what the return's replay guard and intent consume key on. Created AFTER
+                 * the server-to-server createBill but BEFORE the buyer is sent to pay, and FAIL
+                 * CLOSED: if the intent cannot be recorded, nothing is captured. `available()` is
+                 * false in production (the table is dev/test-only), so this whole rail stays inert
+                 * there -- which is correct while PLAN_ACTIVATION_TOYYIBPAY is off.
+                 */
+                $billCode = (is_array($obj) && isset($obj[0]->BillCode)) ? (string) $obj[0]->BillCode : null;
+
+                $ssIntentReference = \App\Services\PlanPurchaseIntent::create([
+                    'provider'        => 'Toyyibpay',
+                    'reference'       => $billCode,
+                    'user_id'         => \Auth::user()->id ?? null,
+                    'plan_id'         => $plan->id,
+                    'coupon_id'       => (isset($coupons) && $coupons) ? $coupons->id : null,
+                    'coupon_code'     => empty($request->coupon) ? null : $request->coupon,
+                    'expected_amount' => (string) $get_amount,
+                    'currency'        => (getSuperAdminAllSetting()['CURRENCY_NAME'] ?? ''),
+                ]);
+
+                if ($ssIntentReference === null) {
+                    \Log::warning('Toyyibpay plan purchase refused: the purchase intent could not be recorded.', [
+                        'plan_id' => $plan->id ?? null, 'user_id' => \Auth::user()->id ?? null,
+                    ]);
+                    return redirect()->route('plan.index')->with('error', __('Transaction Unsuccesfull'));
+                }
+
+                return redirect('https://toyyibpay.com/' . $billCode);
             } else {
                 return redirect()->route('plan.index')->with('error', __('Plan is deleted.'));
             }
@@ -123,6 +153,48 @@ class ToyyibpayController extends Controller
         $user = auth()->user();
         $admin_payment_setting = getSuperAdminAllSetting();
         $currency = $admin_payment_setting['CURRENCY_NAME'];
+
+        /*
+         * REPLAY + INTENT BINDING (mirrors XenditPaymentController::planGetXenditStatus, GAP-449).
+         * The billcode is the provider's own reference, minted server-to-server at initiation and
+         * echoed on this return, so it keys both the replay guard and the intent consume. This runs
+         * OUTSIDE the `try` below so its refusal redirects are not swallowed by `catch`.
+         *
+         * NECESSARY-BUT-NOT-SUFFICIENT to enable the rail: it closes substitution (the plan is read
+         * from the intent, not the route param), cross-user (the intent's purchaser check) and replay
+         * (the atomic consume + the plan_orders txn_id guard). It does NOT close forgery of
+         * `status_id`, still a URL parameter, so PLAN_ACTIVATION_TOYYIBPAY stays FALSE until the
+         * getBillTransactions re-fetch (config/payments.php) is added -- out of scope here.
+         */
+        $toyyibpayReference = $request->input('billcode');
+        $toyyibpayReference = is_scalar($toyyibpayReference) ? trim((string) $toyyibpayReference) : '';
+
+        $planActivationReplay = $this->refusePlanActivationReplay('Toyyibpay', $toyyibpayReference, $plan, $user);
+        if ($planActivationReplay !== null) {
+            return $planActivationReplay;
+        }
+
+        [$ssIntentState, $ssIntent, $ssIntentReason] = \App\Services\PlanPurchaseIntent::consumeForPlanBinding(
+            'Toyyibpay', (string) $toyyibpayReference, $user->id ?? null, $toyyibpayReference
+        );
+        if ($ssIntentState !== \App\Services\PlanPurchaseIntent::VERIFIED) {
+            \App\Services\PlanPurchaseIntent::recordRefusal('Toyyibpay', (string) $toyyibpayReference,
+                $ssIntentState . ': ' . $ssIntentReason, $toyyibpayReference, $user->id ?? null);
+            \Log::warning('Toyyibpay plan activation refused: the payment does not match a recorded purchase intent.', [
+                'state' => $ssIntentState, 'reason' => $ssIntentReason, 'user_id' => $user->id ?? null,
+            ]);
+            return redirect()->route('plan.index')->with('error', __('Transaction Unsuccesfull'));
+        }
+
+        // The plan the money was actually for -- never the route parameter.
+        $plan = Plan::find($ssIntent->plan_id);
+        if (empty($plan)) {
+            \Log::warning('Toyyibpay plan activation refused: the intent names a plan that no longer exists.', [
+                'intent_plan_id' => $ssIntent->plan_id ?? null, 'user_id' => $user->id ?? null,
+            ]);
+            return redirect()->route('plan.index')->with('error', __('Transaction Unsuccesfull'));
+        }
+
         // $request['status_id'] = 1;
 
         // 1=success, 2=pending, 3=fail
@@ -166,9 +238,10 @@ class ToyyibpayController extends Controller
              * keys replay detection on and an empty reference can never match a prior row. The
              * minted order id is the fallback so the column is never empty and never null.
              */
-            $providerTxn = $request->input('transaction_id', $request->input('billcode'));
-            $providerTxn = is_scalar($providerTxn) ? trim((string) $providerTxn) : '';
-            $txnId = $providerTxn !== '' ? $providerTxn : $orderID;
+            // txn_id is now the billcode reference the replay guard and intent consume keyed on
+            // ($toyyibpayReference, resolved above). The consume VERIFIED, so it matched a recorded
+            // intent and is therefore non-empty -- the empty-string strict-mode hazard the comment
+            // above describes cannot arise on this path.
             if ($request->status_id == 3)
             {
                 $statuses = 'Fail';
@@ -185,7 +258,7 @@ class ToyyibpayController extends Controller
                 $order->payment_type   = __('Toyyibpay');
                 $order->payment_status = $statuses;
                 $order->receipt        = '';
-                $order->txn_id        = $txnId;
+                $order->txn_id        = (string) $toyyibpayReference;
                 $order->user_id        = $user->id;
                 $order->save();
                 return redirect()->route('plan.index')->with('success', __('Your Transaction is fail please try again.'));
@@ -206,7 +279,7 @@ class ToyyibpayController extends Controller
                 $order->payment_type   = __('Toyyibpay');
                 $order->payment_status = $statuses;
                 $order->receipt        = '';
-                $order->txn_id        = $txnId;
+                $order->txn_id        = (string) $toyyibpayReference;
                 $order->user_id        = $user->id;
                 $order->save();
                 return redirect()->route('plan.index')->with('success', __('Your transaction on pending'));
@@ -222,15 +295,18 @@ class ToyyibpayController extends Controller
                 $order->card_exp_year  = '';
                 $order->plan_name      = $plan->name;
                 $order->plan_id        = $plan->id;
-                $order->price          = $getAmount;
+                // Server-owned, not the route amount (defence in depth; mirrors Xendit).
+                $order->price          = $this->serverOwnedPlanPrice($plan, $couponCode);
                 $order->price_currency = $currency;
                 $order->payment_type   = __('Toyyibpay');
                 $order->payment_status = $statuses;
                 $order->receipt        = '';
-                $order->txn_id        = $txnId;
+                $order->txn_id        = (string) $toyyibpayReference;
                 $order->user_id        = $user->id;
                 $order->save();
                 $assignPlan = $user->assignPlan($plan->id);
+                // Attach the order to the consumed intent so it leaves PlanPurchaseIntent::unreconciled().
+                \App\Services\PlanPurchaseIntent::attachOrder('Toyyibpay', (string) $toyyibpayReference, $order->id);
                 /*
                  * `F-2` [2026-12-06, from an independent review] -- A PLAN COUPON IS NOT A
                  * STOREFRONT COUPON. `Coupon::find($request->coupon_id)` + `new UserCoupon()`

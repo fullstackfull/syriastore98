@@ -201,8 +201,29 @@ class PlanCouponRedemptionTableTest extends SecurityTestCase
     {
         config(['payments.plan_activation.' . $provider => true]);
 
+        $query = '?status_id=1';
+
+        // Toyyibpay now binds the plan to a server-recorded PlanPurchaseIntent keyed on the billcode
+        // (GAP-449 pattern), so a return without a matching intent is refused before the success
+        // arm. Seed one and echo its reference as the return's `billcode`, exactly as a real return
+        // carries it. Sspay has no such binding and is driven unchanged.
+        if ($provider === 'toyyibpay') {
+            $billcode = 'TPB-' . \Illuminate\Support\Str::random(12);
+            \App\Services\PlanPurchaseIntent::create([
+                'provider' => 'Toyyibpay',
+                'reference' => $billcode,
+                'user_id' => $this->merchant->id,
+                'plan_id' => $this->plan->id,
+                'coupon_id' => $this->planCoupon->id ?? null,
+                'coupon_code' => self::CODE,
+                'expected_amount' => '50',
+                'currency' => 'USD',
+            ]);
+            $query .= '&billcode=' . $billcode;
+        }
+
         return $this->actingAs($this->merchant)->get(
-            route($route, [$this->plan->id, 50, self::CODE]) . '?status_id=1'
+            route($route, [$this->plan->id, 50, self::CODE]) . $query
         );
     }
 

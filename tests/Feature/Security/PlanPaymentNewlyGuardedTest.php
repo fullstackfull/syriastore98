@@ -316,6 +316,14 @@ class PlanPaymentNewlyGuardedTest extends PlanPaymentTestCase
             $rows['PayU (pre-payment sealed blob)'],
             $rows['Skrill (gate is a pre-payment session key)'],
             $rows['Midtrans (gate is the browser JSON)'],
+            // Toyyibpay (GAP-449, 2026-12-07): its return now binds the plan to a server-recorded
+            // PlanPurchaseIntent keyed on the billcode, so a BARE forged return (no intent, no
+            // billcode -- the shape of this data provider) is refused BY THE INTENT GUARD even with
+            // the provider enabled, and cannot activate. Its flag-guard attribution is proven by
+            // test_toyyibpay_forged_return_without_an_intent_does_not_activate() below instead; the
+            // HONEST path (a seeded intent + billcode) is driven by PlanCouponRedemptionTableTest
+            // and PlanIntentBoundProvidersTest. (Sspay has no such binding and stays activatable.)
+            $rows['Toyyibpay (gate is status_id)'],
         );
 
         return $rows;
@@ -367,6 +375,43 @@ class PlanPaymentNewlyGuardedTest extends PlanPaymentTestCase
         $this->assertNotNull(
             DB::table('plan_orders')->where('plan_id', $plan->id)->first(),
             $provider . ': the plan was activated but no plan_orders row was written.'
+        );
+    }
+
+    /**
+     * TOYYIBPAY, GAP-449: the intent guard refuses a forged return even with the provider ENABLED.
+     *
+     * Toyyibpay is excluded from activatableProviders() because, unlike Sspay, its return now binds
+     * the plan to a server-recorded PlanPurchaseIntent keyed on the billcode. So a forged return
+     * with NO intent gets PAST the flag guard (not 403 -- the flag-guard attribution the sibling
+     * test proves for the others) but is then refused by the INTENT guard: no activation, no
+     * plan_orders row. The honest path (a seeded intent + billcode) is driven end to end by
+     * PlanCouponRedemptionTableTest and PlanIntentBoundProvidersTest.
+     */
+    public function test_toyyibpay_forged_return_without_an_intent_does_not_activate(): void
+    {
+        $this->seedSuperAdminCurrency();
+        $this->enableProvider('toyyibpay');
+
+        $merchant = $this->makeMerchant();
+        $plan     = $this->makePlan('499');
+
+        $response = $this->actingAs($merchant)->get(
+            route('plan.toyyibpay.callback', [
+                'plan_id' => $plan->id, 'amount' => 0, 'couponCode' => 0, 'status_id' => 1,
+            ])
+        );
+
+        // Past the FLAG guard: that guard answers 403; the intent guard answers a 302 redirect.
+        $this->assertNotSame(403, $response->getStatusCode(),
+            'enabling the provider must get the forged return past the flag guard -- so the 403 in '
+            . 'the disabled-refusal test is the flag guard and nothing else.');
+
+        // But the INTENT guard refused it: nothing was activated, no plan_orders row written.
+        $this->assertNull(
+            DB::table('plan_orders')->where('plan_id', $plan->id)->first(),
+            'GAP-449: a forged Toyyibpay return that matches no recorded purchase intent must write '
+            . 'no plan_orders row and activate no plan, even with the provider enabled.'
         );
     }
 
