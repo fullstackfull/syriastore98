@@ -557,6 +557,55 @@ class CaptureAssertionVerdictTest extends TestCase
     }
 
     /**
+     * THE CURRENT `__<lang>_<dir>_<theme>` NAMING FORMS PAIRS TOO -- the scheme every 2026-12-01
+     * sweep directory actually writes. The theme-pair floor parsed only `__<theme>-<lang>` and so
+     * read ZERO pairs from `frag-unfiltered-2026-12-01`'s 133 captures, failing its own premise
+     * (capture-assertion gate, 2026-12-07). Both schemes must pair, and the writing direction must
+     * stay in the locale so an LTR cell never pairs with an RTL one.
+     */
+    public function test_the_current_combo_naming_scheme_forms_theme_pairs(): void
+    {
+        $findings = CaptureAssertionVerdict::acrossThemePairs([
+            'board__en_ltr_light.png' => 576,
+            'board__en_ltr_dark.png' => 288,   // diverges from its light cell
+            'board__ar_rtl_light.png' => 611,
+            'board__ar_rtl_dark.png' => 611,   // identical -- not a finding
+        ]);
+
+        $this->assertCount(1, $findings, 'the en_ltr pair diverges; the ar_rtl pair does not');
+        $this->assertStringStartsWith('theme-pair-divergence:', $findings[0]);
+        $this->assertStringContainsString('board', $findings[0]);
+        $this->assertStringContainsString('en_ltr', $findings[0],
+            'the locale must keep its writing direction so LTR and RTL cells never pair');
+
+        // A matched current-scheme pair is clean.
+        $this->assertSame([], CaptureAssertionVerdict::acrossThemePairs([
+            'clean__en_ltr_light.png' => 900,
+            'clean__en_ltr_dark.png' => 900,
+        ]));
+    }
+
+    public function test_theme_pair_coordinates_parses_both_schemes_and_rejects_neither(): void
+    {
+        $this->assertSame(
+            ['surface' => 'product_list', 'locale' => 'ar', 'theme' => 'dark'],
+            CaptureAssertionVerdict::themePairCoordinates('product_list__dark-ar.png'),
+            'the older <surface>__<theme>-<lang> scheme'
+        );
+
+        $this->assertSame(
+            ['surface' => 'x-datatable', 'locale' => 'en_ltr', 'theme' => 'light'],
+            CaptureAssertionVerdict::themePairCoordinates('x-datatable__en_ltr_light.png'),
+            'the current <surface>__<lang>_<dir>_<theme> scheme'
+        );
+
+        $this->assertNull(
+            CaptureAssertionVerdict::themePairCoordinates('not-a-capture.png'),
+            'a name matching neither scheme is left alone, not guessed at'
+        );
+    }
+
+    /**
      * THE POSITIVE CONTROL OVER THE REAL EVIDENCE BASE, so this rule cannot pass by going quiet.
      *
      * Every assertion above is built from a hand fixture. This one feeds the rule the five

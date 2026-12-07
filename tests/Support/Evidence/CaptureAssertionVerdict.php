@@ -401,6 +401,36 @@ final class CaptureAssertionVerdict
      *                                       match that shape is left alone rather than guessed at.
      * @return string[]  findings, each prefixed with `theme-pair-divergence`
      */
+    /**
+     * Parse a capture filename into its theme-pair coordinates under EITHER naming scheme this
+     * repository writes, or null if it is neither.
+     *
+     *   `<surface>__<light|dark>-<lang>.png`    the older scheme, e.g. `product_list__dark-ar.png`
+     *   `<surface>__<lang>_<dir>_<theme>.png`   the current `__<combo>` scheme, e.g.
+     *                                           `x-datatable__en_ltr_dark.png`
+     *
+     * A capture-name reader keyed on ONE spelling is the hazard CLAUDE.md records for the evidence
+     * tree ("the capture naming is not one scheme either"). The theme-pair floor parsed only the
+     * first scheme, so it formed ZERO pairs from `frag-unfiltered-2026-12-01`'s 133 current-scheme
+     * captures and failed its own premise -- the same directory the census already reads in both
+     * schemes (capture-assertion gate, `P2.5-B-02`, 2026-12-07). The locale carries the writing
+     * direction (`en_ltr`), so a left-to-right and a right-to-left cell of one language never pair.
+     *
+     * @return array{surface: string, locale: string, theme: string}|null
+     */
+    public static function themePairCoordinates(string $capture): ?array
+    {
+        if (preg_match('/^(.+)__(light|dark)-([a-z]{2})\.png$/', $capture, $m)) {
+            return ['surface' => $m[1], 'locale' => $m[3], 'theme' => $m[2]];
+        }
+
+        if (preg_match('/^(.+)__([a-z]{2})_(ltr|rtl)_(light|dark)\.png$/', $capture, $m)) {
+            return ['surface' => $m[1], 'locale' => $m[2] . '_' . $m[3], 'theme' => $m[4]];
+        }
+
+        return null;
+    }
+
     public static function acrossThemePairs(array $lengths): array
     {
         $cells = [];
@@ -410,11 +440,12 @@ final class CaptureAssertionVerdict
                 continue;
             }
 
-            if (! preg_match('/^(.+)__(light|dark)-([a-z]{2})\.png$/', (string) $capture, $m)) {
+            $coord = self::themePairCoordinates((string) $capture);
+            if ($coord === null) {
                 continue;
             }
 
-            $cells[$m[1] . '|' . $m[3]][$m[2]] = ['capture' => (string) $capture, 'len' => $length];
+            $cells[$coord['surface'] . '|' . $coord['locale']][$coord['theme']] = ['capture' => (string) $capture, 'len' => $length];
         }
 
         ksort($cells);

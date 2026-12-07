@@ -269,8 +269,9 @@ foreach ($lengthsByDir as $dir => $lengths) {
        distinguished from a rule that had nothing to look at. */
     $byPair = [];
     foreach ($lengths as $capture => $len) {
-        if (preg_match('/^(.+)__(light|dark)-([a-z]{2})\.png$/', (string) $capture, $m)) {
-            $byPair[$m[1] . '|' . $m[3]][$m[2]] = true;
+        $coord = CaptureAssertionVerdict::themePairCoordinates((string) $capture);
+        if ($coord !== null) {
+            $byPair[$coord['surface'] . '|' . $coord['locale']][$coord['theme']] = true;
         }
     }
     foreach ($byPair as $sides) {
@@ -292,9 +293,9 @@ foreach ($lengthsByDir as $dir => $lengths) {
 if ($judged > 0 && $themePairsFormed === 0) {
     $premise[] = sprintf(
         'the theme-pair floor formed NO pair from %d judged sidecar(s), so it checked nothing. '
-        . 'Either no surface was captured in both themes, or the capture names do not parse as '
-        . '`<surface>__<light|dark>-<lang>.png`. A zero finding count here would be a rule that '
-        . 'never ran, not a clean evidence base.',
+        . 'Either no surface was captured in both themes, or the capture names parse as neither '
+        . '`<surface>__<light|dark>-<lang>.png` nor `<surface>__<lang>_<dir>_<theme>.png`. A zero '
+        . 'finding count here would be a rule that never ran, not a clean evidence base.',
         $judged
     );
 }
