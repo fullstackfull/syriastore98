@@ -126,7 +126,10 @@ class UntranslatedArticleLanguageVersionsTest extends TestCase
             . 'assertion is the record: add the counterpart or state the asymmetry here.'
         );
 
-        $this->assertSame(67, count($ids['ar']), 'the paired corpus size, measured 2026-12-06');
+        $this->assertSame(72, count($ids['ar']),
+            'the paired corpus size (67 on 2026-12-06; 72 on 2026-12-07 after the integration added '
+            . 'five paired articles -- the pairing assertion above still holds, so each new one is '
+            . 'present in BOTH locales)');
     }
 
     /** PREMISE: the fixture really is one-language, or every assertion below is about nothing. */

@@ -520,9 +520,11 @@ class TopSellersRevenueAccuracyTest extends SecurityTestCase
         ));
 
         /* The census must actually have found the sites -- a stripper or a pattern that matched
-           nothing would make the assertion above a free pass. Measured 2026-11-23. */
-        $this->assertSame(16, count($sites), sprintf(
-            "the order-creation census now finds %d site(s) in app/, not the 16 measured when this "
+           nothing would make the assertion above a free pass. Measured 2026-11-23; 16 -> 17 on
+           2026-12-07 when the sales-channels lane added app/Support/Channels/ChannelOrderImporter,
+           whose Order::create records `'order_date' => now()`, so it is NOT in $missing above. */
+        $this->assertSame(17, count($sites), sprintf(
+            "the order-creation census now finds %d site(s) in app/, not the 17 measured when this "
             . "ratchet was written: %s\n\nA new one is fine; classify it and move the number.",
             count($sites),
             implode(', ', $sites)

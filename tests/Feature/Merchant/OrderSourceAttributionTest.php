@@ -197,7 +197,10 @@ class OrderSourceAttributionTest extends SecurityTestCase
     public function test_the_sources_are_distinct_values_in_a_fixed_order(): void
     {
         $this->assertSame(
-            ['pos', 'manual', 'phone', 'chat', 'storefront', 'import'],
+            // `channel` added by the sales-channels lane (Order::SOURCE_CHANNEL): it is filterable
+            // (in Order::SOURCES, which OrderDataTable/TableFilterMemory read) and labelled
+            // (`Sales channel`), both asserted by the computed checks and the loop below.
+            ['pos', 'manual', 'phone', 'chat', 'storefront', 'channel', 'import'],
             Order::SOURCES,
             'the vocabulary the filter, the bar and the labels all read from'
         );

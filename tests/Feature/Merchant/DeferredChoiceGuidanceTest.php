@@ -110,6 +110,10 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
         'Sidebar Settings', 'Layout Settings', 'Send an email when', 'Notifications',
         // GAP-526 — instructed once its switches saved; see SETTINGS_GROUP_INSTRUCTIONS.
         'Send a WhatsApp message when',
+        // CUST-005 / J19 — the review-eligibility switch group; its fieldset carries
+        // `review_requires_purchase-help`, whose hint states the one fact a merchant cannot see
+        // from the switch (published reviews are not re-checked). See SETTINGS_GROUP_INSTRUCTIONS.
+        'Who can review a product',
         /* J183 — instructed once `Utility::timeFormat()` existed (GAP-531). It was open because
            NOTHING formatted a time with the value; the owner ruled it be implemented, three panel
            sites that printed a literal clock now call the formatter, and `MerchantTimeFormatTest`
@@ -270,6 +274,11 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
            `Utility::SendMsgs()` sends only when both credentials above are set AND `is_active` is
            1 -- all three in one `if`. */
         'Send a WhatsApp message when' => ['whatsapp_notify_setting', 'whatsapp_notify-group-help', 'filled in'],
+        /* CUST-005 / owner question J19 -- the review-eligibility group. Instructed from the moment
+           it shipped: its hint names the one consequence a merchant cannot see from the switch --
+           that turning it on does NOT re-check reviews already published (the setting governs
+           admission, never retrospect -- App\Support\Commerce\ReviewEligibility). */
+        'Who can review a product' => ['review_setting', 'review_requires_purchase-help', 'Reviews already published are not affected'],
     ];
 
     private User $merchant;
@@ -543,12 +552,13 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
         $this->assertSame(7, count($census['radios']),
             'the census no longer finds exactly the 7 radio groups measured there (6 before J18 '
             . 'added the discount-stacking rule)');
-        $this->assertSame(11, $census['fieldsets'],
-            'resources/views/setting/ no longer holds exactly 11 <fieldset> elements');
-        $this->assertSame(5, count($census['legends']),
-            'the census no longer finds exactly 5 fieldsets that own no radio group — those are '
+        $this->assertSame(12, $census['fieldsets'],
+            'resources/views/setting/ no longer holds exactly 12 <fieldset> elements (11 before '
+            . 'CUST-005/J19 added the review-eligibility group in review_setting.blade.php)');
+        $this->assertSame(6, count($census['legends']),
+            'the census no longer finds exactly 6 fieldsets that own no radio group — those are '
             . 'the switch and checkbox groups, and they are the part of the settings tree that '
-            . 'wants `choice-group` rather than `field-help`');
+            . 'wants `choice-group` rather than `field-help` (the 6th is CUST-005/J19)');
     }
 
     public function test_the_settings_guidance_census_is_accounted_for(): void
@@ -623,9 +633,10 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
         $this->assertCount(16, self::SETTINGS_SELECT_INSTRUCTIONS,
             'the instructed single selects are no longer sixteen (twelve from GAP-060 WS5, plus '
             . 'site_time_format from J183 and the three storage extension lists from J182)');
-        $this->assertCount(5, self::SETTINGS_GROUP_INSTRUCTIONS,
-            'the switch groups instructed in setting/ are no longer five (four from GAP-060 WS5 '
-            . 'plus the WhatsApp group GAP-526 closed by making its switches save)');
+        $this->assertCount(6, self::SETTINGS_GROUP_INSTRUCTIONS,
+            'the switch groups instructed in setting/ are no longer six (four from GAP-060 WS5, '
+            . 'the WhatsApp group GAP-526 closed by making its switches save, and the CUST-005/J19 '
+            . 'review-eligibility group)');
 
         $this->assertCount(0, self::SETTINGS_BROKEN,
             'a control has been declared BROKEN again. The list emptied when J182 removed the '
@@ -633,15 +644,16 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
             . 'next one.');
 
         $this->assertSame(
-            25,
+            26,
             count(self::SETTINGS_OPEN)
                 + count(self::SETTINGS_SELECT_INSTRUCTIONS)
                 + count(self::SETTINGS_GROUP_INSTRUCTIONS),
             'the reconciliation counted 26 uninstructed choice controls in resources/views/setting/, '
-            . 'and J183 REMOVED one of them from the product (display_tax_option), so instructed + '
-            . 'open must come to 25. If it does not, an item was dropped from the ledger rather '
-            . 'than closed -- which is the one way this census can be made to read green without '
-            . 'any work being done -- or a control was deleted without this figure moving with it.'
+            . 'and J183 REMOVED one of them from the product (display_tax_option) -> 25, and CUST-005/'
+            . 'J19 then ADDED the review-eligibility group (instructed from the moment it shipped) '
+            . '-> 26. So instructed + open must come to 26. If it does not, an item was dropped from '
+            . 'the ledger rather than closed -- the one way this census can be made to read green '
+            . 'without work -- or a control was deleted without this figure moving with it.'
         );
     }
 

@@ -623,7 +623,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/ProductController.php` | product variant delete refused: the variant is still referenced |
 | `app/Http/Controllers/SavedViewController.php` | Saved view apply refused: not the owner or no such view |
 | `app/Http/Controllers/SavedViewController.php` | Saved view delete refused: not the owner or no such view |
-| `app/Http/Controllers/SenangPayController.php` | SenangPay plan return refused: the return hash could not be verified. |
+| `app/Http/Controllers/SenangPayController.php` | SenangPay return refused: the return hash could not be verified. |
 | `app/Http/Controllers/SenangPayController.php` | SenangPay plan return refused: return hash mismatch. |
 | `app/Http/Controllers/SenangPayController.php` | SenangPay plan checkout could not be started; the merchant was returned to the plan list. |
 | `app/Http/Controllers/ShippingController.php` | shipping class write refused: the platform operator has read rights only |
@@ -3151,3 +3151,39 @@ any outcome.
 additionally bounded by the merchant's own daily cap: a store that cannot mail at all logs at most
 `daily_cap` lines a day, not one per queued row. The third cannot fire at all against the shipped
 binding.
+
+---
+
+## Integration additions (2026-12-07) — refusal and anomaly lines from the integrated lanes
+
+The sales-channels, storefront, payments (Powertranz / SenangPay), inventory (`INV-003`), shipments
+and returns-inspection lanes each added refusal or anomaly log lines on their own paths. They are
+listed here so each has a stated destination and reader; `SecurityLogInventoryTest` is what required
+it, and it was the integration — not any one lane — that had to add them, because that test lives in
+`tests/Feature/Security` and is in no lane's per-slice set.
+
+**Destination.** The default log channel, exactly like every row above — each is a context-only
+record (no exception in its context), so larabug's Monolog handler discards it whatever its level
+and it is never delivered to an external sink. No new channel is introduced.
+
+**Reader.** A human after the fact, reading the application log: a payment that would not resume, a
+stock figure that moved under a count, a shipment or inspection worklist that could not be read.
+None is read by code and none changes an outcome — each guards a single refusal or sits inside a
+`catch` over one operation.
+
+| File | Message |
+| --- | --- |
+| `app/Http/Controllers/BundleSelectionController.php` | bundle add: validated selection produced no cart lines |
+| `app/Http/Controllers/CartController.php` | product_cart: refused an unacceptable product personalisation |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Provider capture reference already recorded for this store and gateway. |
+| `app/Http/Controllers/PowertranzPaymentController.php` | Powertranz return refused: the slug names no store. |
+| `app/Http/Controllers/PowertranzPaymentController.php` | Powertranz return refused: the stored checkout belongs to another store. |
+| `app/Http/Controllers/PowertranzPaymentController.php` | Powertranz return refused: this store has no usable Powertranz endpoint. |
+| `app/Http/Controllers/SenangPayController.php` | SenangPay storefront return refused: return hash mismatch. |
+| `app/Services/OrderShipments.php` | A shipment queue page could not be completed |
+| `app/Services/OrderShipments.php` | The store shipment queue could not be read |
+| `app/Services/ProductStockService.php` | INV-003: counted stock not applied: the figure had moved |
+| `app/Services/ProductStockService.php` | INV-003: stock adjustment refused: not enough units to remove |
+| `app/Services/ReturnInspection.php` | The return inspections for a page of orders could not be listed |
+| `app/Support/Commerce/ProviderCaptureReference.php` | Provider capture reference not carried: no checkout state to attach it to. |
+| `app/Support/Orders/ReturnInspectionQueue.php` | The return inspection worklist could not be read |
