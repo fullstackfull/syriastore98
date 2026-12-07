@@ -333,8 +333,15 @@ class MerchantGuidanceCoverageTest extends TestCase
         sort($residual);
 
         $this->assertSame([
-            'resources/views/order/create.blade.php',
-            'resources/views/order/edit.blade.php',
+            /* `resources/views/order/{create,edit}.blade.php` LEFT THIS LIST on 2026-12-06
+               (`GAP-523`) by being DELETED — the only entries that ever have left it that way
+               rather than by being fixed. They were stale copies of the coupon form posting to
+               `coupon.store` / `coupon.update`, rendered by nothing; the decision and its three
+               grounds are in `MerchantChoiceInstructionResidualTest`'s class docblock, which also
+               keeps the census proving nothing renders them. Nothing is lost: `order.create` is a
+               live ROUTE served by `OrderController::create()`, which renders `order.createOrder`.
+               So this floor rises by two, and the surface that owed guidance stopped existing
+               rather than acquiring any. */
             /* `resources/views/product/show.blade.php` LEFT THIS LIST on 2026-12-02 (GAP-521):
                both its stock choice sets are on `x-ss.choice-group` with translated legends and
                hints, so the floor rises by one view. It had three defects, not one -- no group of

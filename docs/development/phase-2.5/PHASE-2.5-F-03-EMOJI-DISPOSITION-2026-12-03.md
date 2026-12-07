@@ -237,3 +237,51 @@ all five mutants are caught **with** the condition-1 gap present: the gate asser
 `aria-hidden` and the glyph goes into a body-level tooltip, so an `opacity: 0` change to
 `svgMap.min.css` would still pass. A green gate is not evidence against §6; it is the reason §6 had to
 be found by reading the library rather than by running the test.
+
+---
+
+## 7. 2026-12-06 — the clause is closed by a reading of the rule's subject, given at coordinator level
+
+§1–§6 were careful to record option (a) as **the phase's own reading**, consuming no owner
+authorisation, because that is the only basis on which the phase could take it at all. The cost of
+that care was precise: the *engineering* was finished and the *clause* stayed open, since whoever may
+read the owner bar's **subject** had not spoken.
+
+That reading has now been given, and is recorded verbatim because its wording does more work than
+anything in §1–§6:
+
+> one `flagType: 'emoji'` on an `aria-hidden` svgMap is **NOT** an interface icon. A thing hidden
+> from the accessibility tree is not part of the interface a person operates; treating it as one
+> would mean the row can never close while a decorative glyph exists anywhere.
+
+**The second sentence is the half this document never wrote, and it is a `reductio` rather than a
+preference.** §§4–6 argued the glyph is unreachable — by assistive technology, by the keyboard, and
+(measured in the stylesheet) absent from the render until a pointer is over a country path inside an
+`aria-hidden` SVG. All true, and all of it still arguing *this instance* is not an interface icon.
+The sentence above generalises correctly: if a glyph that no one can reach counts as an interface
+icon, the requirement is dischargeable by no action whatever, and "No emojis as interface icons"
+stops being a requirement and becomes a permanently open row. **A requirement that no work can
+satisfy is not a bar being held high; it is a bar with nothing behind it.** That is the argument for
+the subject-scope reading, and it is independent of how good this instance's facts happen to be.
+
+**So the icon clause is closed.** Three things it deliberately does NOT do:
+
+1. **The traceability row's `Status` is untouched** and still reads `PARTIALLY IMPLEMENTED`. Closing
+   a clause is not promoting a row. No status was promoted by this lane, here or anywhere.
+2. **No owner authorisation is recorded, because none was given.** The reading says what the rule is
+   *about*; it does not waive the rule. The distinction is the same one §1 drew and is preserved
+   exactly — a waiver would be the owner's, and inventing one is what this document exists to avoid.
+3. **The gate is unchanged and stays conditional.** `NoEmojiAsInterfaceIconTest` still fails if the
+   map stops being `aria-hidden`, if the readable table beside it goes, if `.svgMap-tooltip` stops
+   carrying `display: none`, if a second emoji appears, or **if the owner bar stops carrying the rule
+   at all** — so the exception cannot outlive its own authority.
+
+**Point 3 is what makes the closure honest rather than convenient, and it is worth stating as a
+general rule, because the opposite move is the tempting one.** A clause closed by deleting its
+detector is the original dismissal arriving from the other end: that dismissal (§1) closed this
+finding against a document with no such rule, and a closure that retired the gate would close it
+against a measurement nobody can repeat. **The judgement closes the clause for the facts as
+measured; the gate is the thing that notices when those facts change.** Had `hideFlag: true` ever
+been chosen instead, the cost measured in §5 would still be owed — a case of a 11-mutant gate
+replaced and re-proved — which is why "it is only one line" was false for (b) and would be false for
+this too.

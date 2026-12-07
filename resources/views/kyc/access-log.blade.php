@@ -67,7 +67,12 @@
                     icon="eye-off" />
             @else
                 <div class="table-responsive">
-                    <table class="table">
+                    {{-- P2.5-TBL-RESIDUAL: static markup no library initialises, so the vehicle is the design
+                     system's own `.ss-table` (mirrors with `text-align: start`, dark-safe row
+                     rule, sentence-case header) plus `.ss-table--stack`, which turns each row
+                     into one labelled block below 768px and is what observeStackedTables()
+                     selects to state the ARIA roles `display: block` would otherwise destroy. --}}
+                    <table class="table ss-table ss-table--stack">
                         <thead>
                             <tr>
                                 <th scope="col">{{ __('When') }}</th>

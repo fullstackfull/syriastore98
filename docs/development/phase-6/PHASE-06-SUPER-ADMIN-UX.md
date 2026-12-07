@@ -849,12 +849,37 @@ have traded a contrast finding for a stored-text sink.
   than repaired, because a change with no measurable effect cannot be verified differentially and
   an unverifiable change reads as a finished repair — §10.2's finding, applied to a whole file. **If that route is
   ever wired up, this is a live 12-finding regression.**
-- **`plan-coupon/show.blade.php` calls `new jsPDF()` on page load and jsPDF is loaded by nothing.**
-  `layouts/includes/datatable-js.blade.php` ships DataTables, Buttons, colVis, server-side and
-  ColReorder; no jspdf bundle exists under `public/vendor/`. So the block throws a ReferenceError
-  today and does nothing — and if it ever resolved it would pop a PDF in a new window on every
-  view of the screen. Left exactly as it was: it is a separate `<script>`, so the throw does not
-  reach the component's own script, and removing it is a behaviour change outside a contrast slice.
+- **`plan-coupon/show.blade.php` calls the jsPDF constructor on page load.** Left in place by this
+  slice as a behaviour change outside a contrast slice. **CORRECTED AND REPAIRED 2026-12-06 — the
+  conclusion here was right and BOTH of its reasons were wrong, one of them in the dangerous
+  direction.**
+
+  This paragraph said *"jsPDF is loaded by nothing"*, having looked for a bundle under
+  `public/vendor/`. Measured: `public/js/jspdf.umd.min.js` **is** shipped,
+  `resources/views/partision/footerlink.blade.php` loads it, and `layouts/app.blade.php` includes
+  that partial — so **the library is on every admin page.** What actually stopped the block is the
+  UMD build's namespace: the bundle attaches `jsPDF` to a `window.jspdf` object and creates no bare
+  global. The only thing between an operator and a PDF window on every page view was the spelling
+  of one identifier, and `window.jsPDF = window.jspdf.jsPDF` is a one-line shim people paste
+  without thinking. *"Loaded by nothing"* invites someone to add the library; *"the global is
+  namespaced"* warns them.
+
+  The second reason — *"if it ever resolved it would pop a PDF in a new window"* — is also wrong.
+  `fromHTML` was removed in jsPDF 2.x and is **absent from the shipped bundle** (measured), so a
+  shim would have produced a different thrown error rather than a PDF. The block could not work in
+  any configuration reachable from this repository, which is exactly why deleting it was **not** a
+  behaviour change.
+
+  **And there was a second site this section never named: the identical block on
+  `resources/views/coupon/show.blade.php`, a MERCHANT screen.** Found by censusing the constructor
+  across all 683 first-party Blade views rather than re-reading the one site already written down —
+  one site named in a document is never evidence about the population. Both are removed, each
+  leaving a comment that records why, and the census now asserts the population (nobody calls that
+  constructor) plus all three premises above, in both directions:
+  `tests/Unit/Ui/CouponPdfLandmineCensusTest` (6 cases) and
+  `tests/Support/bin/mutate-p06-06-coupon-pdf.py` (**7 of 7 caught**, the shim among them). Neither
+  screen is driven by any Feature test, so the census compiles both views through the application's
+  own Blade compiler and runs `php -l` on the output.
 - **The admin chrome reaches off-origin on every page.** With off-origin requests aborted the run
   reports **366–367** per full pass: `cdnjs.cloudflare.com` ×56, `unpkg.com` ×28,
   `ecom-demo.workdo.io` ×6 and `workdo.io` ×1–2 per combination. Not a contrast finding, and it

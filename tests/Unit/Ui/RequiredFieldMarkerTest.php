@@ -14,7 +14,9 @@ use RecursiveIteratorIterator;
  * merchant views. The convention was not missing -- it was already defined, already documented and
  * already shipping:
  *
- *   public/css/store-syria-ds.css:907   .ss-label__required { color: var(--ss-danger); ... }
+ *   public/css/store-syria-ds.css   `.ss-label__required { color: var(--ss-danger); ... }`
+ *   (cited by its selector, not its line: the rule has since moved to :1002 and the `:907`
+ *    that stood here was 95 lines stale, in a docblock whose own subject is a ratchet)
  *                                       with the reason beside it: "Optional-marking is better
  *                                       than required-marking when most fields are required, but
  *                                       the host's forms mark required, so we match the host."
@@ -387,12 +389,49 @@ class RequiredFieldMarkerTest extends TestCase
            platform issues."* for an authority outside the three-constant allowlist -- so the
            asterisk is a courtesy and the refusal is the control. The optional note carries no
            marker, which is the point of marking at all. */
-        $this->assertSame(201, $withMarker + count($without), sprintf(
-            'The detector now finds %d required merchant fields; it measured 194 after '
-            . 'lane G\'s marketing surfaces added three (the campaign composer resolving to one '
-            . 'detected block and the recovery queue to two) on top of 191 after '
-            . '`INV-002` added one (the reserve form on stock_hold/index.blade.php, five required '
-            . 'controls in one block) on top of 190 after '
+        /* 190 -> 182 ON 2026-12-06 [`GAP-523`, lane K]: MINUS EIGHT, AND A DROP IS THE DIRECTION
+           THE MESSAGE BELOW CALLS VACUITY -- so it is accounted for field by field rather than
+           just lowered.
+
+           `resources/views/order/create.blade.php` and `order/edit.blade.php` were DELETED. They
+           were stale copies of the coupon form (they posted to `coupon.store` / `coupon.update`)
+           rendered by nothing; the decision is recorded in
+           `Tests\Unit\Ui\MerchantChoiceInstructionResidualTest::DEAD_VIEWS`, which asserts both
+           that nothing renders those view NAMES and that the files stay absent.
+
+           The eight are FOUR PER FILE, the same four in each, and every one of them is a COUPON
+           field sitting in the `order/` directory -- `name`, `discount`, `limit` and
+           `coupon_expiry_date`, each with `<span class="ss-label__required" aria-hidden="true">*`.
+           That is the whole of the drop: 4 + 4 = 8, and no surviving view lost a marker.
+
+           AND THE EIGHT ARE AN ARGUMENT FOR THE DELETION RATHER THAN A COST OF IT. Those markers
+           were added by an earlier sweep of this very census -- effort spent making a screen
+           announce its constraints correctly on a screen that no route can reach. A census over
+           the view tree cannot tell the difference between a surface and a file, which is why
+           `MerchantChoiceInstructionResidualTest`'s reachability limb exists; this entry is what
+           it looks like from the other end. */
+        /* P2.5-F-02's POS till composition slice took this from 182 to 184, and the TWO are the
+           most interesting entries in this list because NO FIELD GAINED `required`. The till's
+           customer select and its discount input were BOTH already `required` and both had no
+           label at all -- the select had none, the discount input was preceded by a bare
+           `<span>Discount in our product</span>`. This detector pairs a required control with its
+           LABEL, so neither was visible to it: two unmarked required fields sat on a merchant
+           screen for the whole life of this ratchet and the census read 182 and clean. Labelling
+           them is what made them countable, and the census then correctly reported both unmarked.
+           Both now carry `.ss-label__required` inside `.ss-label-line`. A ratchet whose detector
+           needs a label to see a field is blind to exactly the worst case -- a required control
+           with no name -- which is worth knowing before trusting a zero here. */
+        /* [p-k-premium integration 2026-12-06] RE-MEASURED on the merged tree, NOT summed. The
+           integration branch's additions (above) and p-k's two movements (GAP-523 deleted two
+           unreachable coupon-form copies in order/, minus eight; P2.5-F-02 labelled two already-
+           required POS till fields, plus two) are both present here, so the figure is the
+           detector's own reading on the merged tree rather than either branch's base. */
+        $this->assertSame(206, $withMarker + count($without), sprintf(
+            'The detector now finds %d required merchant fields on the merged tree, RE-MEASURED at '
+            . 'the p-k-premium integration (2026-12-06), not summed: the integration branch grew the '
+            . 'count through INV-002, lanes G/M/L, ANA-003, IAM-001 and J31, and p-k DELETED two '
+            . 'unreachable coupon-form copies in order/ (GAP-523, minus eight) and LABELLED two '
+            . 'already-required POS till fields (P2.5-F-02, plus two), on top of '
             . '`SUPPORT-001` added one (the assignee picker on the ticket reply screen, '
             . 'support/edit.blade.php -- the ticket\'s owner, beside its SLA deadline) on top of '
             . '`PRD-005` adding one (the complementary-product picker on '
@@ -487,7 +526,7 @@ class RequiredFieldMarkerTest extends TestCase
 
         $this->assertSame([], $without,
             "These required fields carry no required marker, although the design system defines "
-            . "one at store-syria-ds.css:907:\n  " . implode("\n  ", $without));
+            . "one as `.ss-label__required` in store-syria-ds.css:\n  " . implode("\n  ", $without));
     }
 
     // =============================================================================================

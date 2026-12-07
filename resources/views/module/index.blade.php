@@ -216,7 +216,7 @@
                                                                         class="ss-badge ss-badge--danger">{{ __('Disable') }}</span>
                                                                 @endif
                                                             </small>
-                                                            <small class="text-primary">{{ __('V') }}
+                                                            <small class="text-primary">{{ __('Version') }}
                                                                 {{ sprintf('%.1f', $module->version ?? '1.0') }}</small>
                                                         </div>
                                                     </div>

@@ -212,7 +212,7 @@ Ranked above settings on the strength of nine §2 table rows and five screens wi
 
 The `setting/` directory itself — 34 of the area's 52 files — is **clean on all seven detectors**: every panel on `ss-card`, `ss-card__title`, `ss-table`, `ss-field`, `x-ss.switch`, `x-ss.status-badge`, `x-ss.secret-field`; three tables on `.ss-table` inside `.ss-table-wrap`; all three using `@forelse` + `<x-ss.empty>`; and `setting/index.blade.php:384-409` already AJAX-loads each panel with an `.ss-skeleton`, an `aria-busy` toggle and named error paths for 419 and malformed responses. It is the pattern the other five directories should be pulled toward.
 
-- **type-scale (5)** — `AppSetting/index.blade.php:134` (**`.card .card-header h5` is `font-size: 16px; font-weight: 400` at `public/assets/css/style.css:20169-20175`**, overriding the base `h1-h6 { font-weight: 600 }`, against `.ss-card__title` at 18px semibold — so all seven panel titles on `/store-setting` (134, 204, 241, 306, 428, 707, 758) render two steps below the section step **at body weight**, and `AppSetting/mobile_content.blade.php` repeats the bare `<h5>` nine more times at 100/128/163/199/258/571/632/952/962. No file in `AppSetting/` uses `ss-card__title`); `theme_customize/customize.blade.php:50` (`<h2 class="h3">` duplicates the 24px page step `layouts/app.blade.php:577` already emitted; same line at `order.blade.php:15` and `pages.blade.php:15`); `theme_customize/customize.blade.php:113` (`.h5` 16px wins over `.h4`, while three siblings at 58/74/97 render at 20px — four heading sizes on one screen); `theme_customize/index.blade.php:30` (the theme name, the card's only identifying text, at 16px — level with the buttons beside it); `menu/edit.blade.php:400` (`<h4>` "Menu Structure" against its peer `<h5>` "Add Menu Items" at 122, plus a third bare `<h5>` at 379).
+- **type-scale (5)** — `AppSetting/index.blade.php:134` (**`.card .card-header h5` is `font-size: 16px; font-weight: 400` at `public/assets/css/style.css:20169-20175`**, overriding the base `h1-h6 { font-weight: 600 }`, against `.ss-card__title` at 18px semibold — so all seven panel titles on `/store-setting` (134, 204, 241, 306, 428, 707, 758) render two steps below the section step **at body weight**, and `AppSetting/mobile_content.blade.php` repeats the bare `<h5>` nine more times at 100/128/163/199/258/571/632/952/962. No file in `AppSetting/` uses `ss-card__title`); `theme_customize/customize.blade.php:50` (`<h2 class="h3">` duplicates the 24px page step `layouts/app.blade.php:577` already emitted; same line at `order.blade.php:15` and `pages.blade.php:15`); `theme_customize/customize.blade.php:113` (`.h5` 16px wins over `.h4`, while three siblings at 58/74/97 render at 20px — four heading sizes on one screen); `theme_customize/index.blade.php:30` (the theme name, the card's only identifying text, at 16px — level with the buttons beside it); `menu/edit.blade.php:400` (`<h4>` "Menu Structure" against its peer `<h5>` "Add Menu Items" at 122. **The "third bare `<h5>` at 379" is withdrawn — 2026-12-06:** it is inside the `@if ($menu == '')` branch opened at 378, which can never be true, so it renders on no request. The live mismatch is two headings, not three; see the §6 addendum).
 - **icon-coherence (5)** — `theme_customize/customize-script.blade.php:39` (**24 FontAwesome classes, 16 `fab` + 8 `fas`, at 38–45 in a partial `@include`d at `customize.blade.php:651`** — so it reaches the customiser for every page of every theme, while the menu builder's picker one directory away at `menu/script.blade.php:468-477` offers 8 Tabler entries); `AppSetting/index.blade.php:325` (`fab fa-google fs-3` — `.fs-3` is `calc(1.275rem + 0.3vw)`, ≈24.7px at 1440, beside a 14px form label, so a brand logo is the largest thing in the SEO panel; the same page mixes Tabler at 218/255/394, FA Brands at 325/338 and FA Regular at 565/597); `theme_customize/customize.blade.php:471` (`fas fa-icons` as the trigger for the icon picker, in a file with ten Tabler icons); `theme_customize/order.blade.php:63` (an inline Feather `feather-move` SVG — a third family in one directory); `AppSetting/mobile_content.blade.php:112` (`far fa-copy` mixed with `fas` at 525/533/908/915, for the same download and delete verbs that are Tabler strokes in `menu/action.blade.php:5-13` and `setting/webhook_setting.blade.php:60-70`).
 - **missing-states (5)** — `theme_customize/index.blade.php:19` (every folder filtered through `@if (!in_array($folder, $addons)) @continue` at 20, with no `@forelse`, no `<x-ss.empty>` and no `<x-ss.filter-summary>`, so a merchant whose plan activates no theme addon gets a bare white card — the one screen in the area where a filter really can hide everything); `menu/edit.blade.php:409` (`@if (count($menuItems) > 0)` with no `@else`, so the `.dd` container and `ol.dd-list` never render and the drag-and-drop builder has no drop target — and a menu is created empty, so this is the default first render. **Scope note:** `menu/script.blade.php:153-158` does build the container when `#nestable` is absent, so the defect is confined to that first render); `email_templates/index.blade.php:69` (a header row over nothing, while all three sibling tables in `setting/` use `@forelse` + `<x-ss.empty>` at `webhook_setting:82`, `pixel_field_setting:73`, `currency_setting:247`); `language/index.blade.php:115` (the Labels form — one text input per translation key, hundreds on the General module — submits with no disabled or `aria-busy` state, inviting a second click on the largest write in the area; `.ss-btn[aria-busy="true"]` exists at `store-syria-ds.css:878`; the Messages form at 187 is identical, and none of the file's nine `@foreach` loops has an empty state); `theme_customize/order.blade.php:78` (drag-to-reorder with no submitting state, and `@foreach (explode(',', $orders) …)` at 57 yields exactly one blank `<li>` when `$orders` is empty).
 - **offbrand-colour (2)** — `theme_customize/customize.blade.php:41` (`#e9ecef` on `[data-repeater-item]`, the frame around every repeater block, rendered at 279/332/586 and cloned at runtime by repeater.js, with the same value on `.choose-files img` at 33 framing every uploaded image; the dark card surface is `--bs-card-bg: #292A33`, so these are near-white lines on a dark card, and `--ss-border` exists for it); `AppSetting/index.blade.php:40` (a five-value grey ramp `!important` for the CodeMirror editor — `#111` here, `#eee`/`#333` at 41–42, `#0d0d0d` at 56, `#777` at 61 — frozen in both themes. A dark editor is intended (`material-darker.min.css` at 32); the defect is that it is hard-coded rather than tokenised. The `direction: ltr` / `text-align: left` / `border-right` at 47/48/57 are correct for code and excluded — low).
@@ -222,7 +222,7 @@ The `setting/` directory itself — 34 of the area's 52 files — is **clean on 
 
 **What a merchant sees change:** the biggest settings screen gets panel titles that read as headings; the theme customiser stops offering a second icon family and stops outlining every block in near-white on dark; the Themes screen distinguishes "no themes" from "your plan hid them"; the menu builder shows a drop target on a new menu.
 
-**Two structural defects in the same files, not design rows:** `email_templates/index.blade.php` opens `@if`/`@elseif` at 61–63 and closes with `@endcan` at 65, and its `@can('On-Off Email Template')` guard at 15 is always false in this codebase (Laratrust, `permissions_as_gates => false`), so the toggle never renders while the `<th>` still announces an On/Off column. `theme_customize/index.blade.php:59-67` ships a search handler bound to `#theme-search` / `#theme-list .theme-item` / `.theme-card-lable` — none of which exists in the view (its cards are `.business-view-card`) — copied from `plans/create.blade.php:293`: filter machinery wired to nothing, and no empty state. `menu/script.blade.php:253` targets `.menu-item-bar`, an element rendered nowhere, so renaming a custom link silently updates nothing. `theme_customize/order.blade.php:89` loads jquery-ui from `https://demo.workdo.io/vcardgo-saas/…` — a vendor demo host; if unreachable the sortable silently stops initialising. `language/index.blade.php:68` and `email_templates/show.blade.php:19/26` force-uppercase language names with no `__()`, so the Arabic admin's language rail reads "ARABIC", "ENGLISH" in Latin caps. The 17 `text-right`/`pull-right` sites in the area are dead classes in Bootstrap 5 — not RTL defects, but a real layout defect in both languages (the nine placeholder tokens on `email_templates/show.blade.php:67-83` run together with their labels, and `menu/edit`'s five "Add to Menu" buttons sit at the start instead of the end).
+**Two structural defects in the same files, not design rows:** `email_templates/index.blade.php` opens `@if`/`@elseif` at 61–63 and closes with `@endcan` at 65, and its `@can('On-Off Email Template')` guard at 15 is always false in this codebase (Laratrust, `permissions_as_gates => false`), so the toggle never renders while the `<th>` still announces an On/Off column. `theme_customize/index.blade.php:59-67` ships a search handler bound to `#theme-search` / `#theme-list .theme-item` / `.theme-card-lable` — none of which exists in the view (its cards are `.business-view-card`) — copied from `plans/create.blade.php:293`: filter machinery wired to nothing, and no empty state. `menu/script.blade.php:253` targets `.menu-item-bar`, an element rendered nowhere, so renaming a custom link silently updates nothing. ~~`theme_customize/order.blade.php:89` loads jquery-ui from a vendor demo host~~ — **CLOSED, verified 2026-12-06.** Phase 03 M4-9 replaced it with the local copy that already ships at `public/js/jquery-ui.min.js`; the view now loads `asset('js/jquery-ui.min.js')` and carries a comment recording what it used to do. Cited by line here, and the line had drifted to the comment rather than the load — which is why the convention is to cite the symbol. Confirmed by censusing `(?:src|href)="https?://` across all 683 first-party Blade views: **no view references any `*.demo.*` or `demo.workdo.io` host.** `language/index.blade.php:68` and `email_templates/show.blade.php:19/26` force-uppercase language names with no `__()`, so the Arabic admin's language rail reads "ARABIC", "ENGLISH" in Latin caps. The 17 `text-right`/`pull-right` sites in the area are dead classes in Bootstrap 5 — not RTL defects, but a real layout defect in both languages (the nine placeholder tokens on `email_templates/show.blade.php:67-83` run together with their labels, and `menu/edit` carries **seven** `pull-right` "Add to Menu" buttons, of which **four** are on the live path — 154, 191, 230, 263 — and those four are inside `@permission('Create Menu')`, so an edit-only merchant sees **zero**; the three at 296, 335, 368 and the `text-right` at 392 are inside dead branches, so the repair is four buttons, not five or seven. Re-measured 2026-12-06).
 
 ### WAVE-9 — Staff, roles and auth (15 findings, 5 auth screens + 7 merchant surfaces)
 
@@ -337,6 +337,38 @@ Counted as first-party files that would have to change, in the ten audited areas
 **Finally, the cost of mixing is purely visual today.** All four families load successfully on every merchant page, so no off-family glyph fails to render — except Line Awesome, which loads nowhere. The five icon-coherence findings in settings and the six in orders cost nothing but coherence; the two Line Awesome sites cost the control its icon.
 
 ---
+
+## 4.9 Off-origin assets, censused 2026-12-06 — and why this is NOT a slice
+
+`PHASE-06-SUPER-ADMIN-UX.md` §17 records that the admin chrome "reaches off-origin on every page"
+(366–367 aborted requests per browser pass) and concludes the operator admin "is not self-contained".
+Censused from source instead — `(?:src|href)="https?://` over all 683 first-party Blade views, Blade
+comments stripped — and now **re-derived on every CI run rather than quoted here**
+(`tests/Unit/Ui/OffOriginAssetHostCensusTest`, added 2026-12-06: the three groups below are the
+test's own `CANNOT_BE_LOCAL` / `POLICY_DECISION` / `MARKETING` constants, every host a first-party
+view references must appear in one of them, and a new CDN in the shared chrome therefore fails a
+required gate until somebody classifies it) — that splits into three groups that want three different decisions, so **the single
+finding is not actionable as one repair**:
+
+* **Cannot be made self-contained, by design.** The payment SDKs: `js.stripe.com`,
+  `checkout.razorpay.com`, `js.paystack.co` / `checkout.paystack.com`, `js.braintreegateway.com`,
+  `api.ravepay.co`, `api.paymentwall.com`, `app.midtrans.com` / `app.sandbox.midtrans.com`,
+  `secure.networkmerchants.com`, `www.paytr.com`, `khalti.s3.ap-south-1.amazonaws.com`. Serving these
+  locally breaks them and generally breaches the providers' terms. **37 references.**
+* **A policy decision, not an engineering one.** The library and font CDNs: `fonts.googleapis.com`
+  (21), `cdnjs.cloudflare.com` (14), `cdn.jsdelivr.net` (5), `code.jquery.com` (5),
+  `ajax.googleapis.com` (2), `unpkg.com` (3), `fonts.bunny.net` (2), `www.googletagmanager.com` (2).
+  Vendoring these is a reliability and privacy improvement and an asset-pipeline change; it touches
+  the shared chrome every merchant sees, which is the same scope boundary that reserves `D-25`.
+* **Marketing links and logos, arguably intended.** `workdo.io` (14 references in 4 files — the
+  Add-on Manager and module pages, operator-facing: three `href`s plus an `<img>` logo), plus the
+  Laravel-ecosystem links in the stock welcome view.
+
+**So the honest form of §17's note is narrower than it reads:** most of the off-origin surface cannot
+be removed, the part that can is an owner-level asset-policy decision on shared chrome, and the one
+genuinely indefensible instance — a vendor's **public demo site** serving executable JavaScript into an
+authenticated merchant's page — was already closed by Phase 03 M4-9 and is struck through above. No
+view references a demo host today.
 
 ## 5. Refuted findings
 
@@ -481,3 +513,188 @@ it is called a defect:
 module surfaces, is a work package of its own and none of it is Phase 2.5 Merchant Experience. The
 census is cheap to re-run and is written out above so the next person starts from a measurement
 rather than a hunch.
+
+## 6. Addendum — `menu/edit.blade.php` re-measured, 2026-12-06 (`P2.5-F-02`)
+
+Taken before redesigning the surface, because the first "defect" found on it was a defect that is
+not there. Every statement here is asserted in both directions by
+`tests/Unit/Ui/MenuEditorDeadMarkupCensusTest`, and seven inversions of it were run and caught
+(`tests/Support/bin/mutate-p25-f02-menu-editor.py`). **No status in this document is promoted and no
+visual or linguistic acceptance is claimed** — nothing below was seen in a browser.
+
+**Two of this document's own citations were corrected in place above**, both because they point into
+code that never renders.
+
+**A. The whole of `272–375` and the `@if` side of `378–399` are unreachable.** The view's only
+renderer is `MenuController::edit(Menu $menu)` — one `view('menu.edit')` call in the tree, route-model
+bound — so `$menu` is always a model, and `Model::__toString()` makes `@if ($menu == '')` the string
+comparison `'[]' == ''` for an empty model, `'{…}' == ''` for a loaded one. Never true. This is why
+the `<h5>` at 379 and three of the seven `pull-right` buttons are not repairs.
+
+**B. A dark-mode finding that does not exist, withdrawn.** The view's `@push('css')` block hard-codes
+`background: #ffffff`, `background: #f8f9fa` and `color: #333` — three light-mode literals on a
+dual-scheme admin. All three rules are scoped to `#menuitems`, and **no view under
+`resources/views/menu/` renders `id="menuitems"`** (measured across all five). The selector's only
+other appearances are the three CSS comments above the rules saying *"only inside #menuitems"* — the
+census-reads-comments trap supplying most of the evidence for its own finding. Tokenising those
+literals would have left a contrast harness reading identically before and after.
+
+**C. `custom-control` / `custom-checkbox` / `custom-control-label` are NOT one removable group.** In
+the 25 stylesheets the admin layout loads, `custom-control` and `custom-checkbox` match **nothing**
+while `custom-control-label` matches **six**. A sweep keyed on "the Bootstrap 4 custom-form classes"
+would unstyle every checkbox label on the screen. (`custom-checkbox` *is* declared once more, inline
+in the view's own dead `#menuitems` block — so the honest claim is "no declaration that can ever
+apply", not "no declaration". The same correction was needed for `pull-right` on the support-ticket
+slice, where the one declaration is summernote's, scoped to `.note-status-output`.)
+
+**D. A live defect this document does not list: `id="accordionExample "` has a trailing space.** **Six**
+`data-bs-parent="#accordionExample"` attributes reference it, **four** of them on the live path. (This
+paragraph said *five* when first written, from a `grep -n` list read off the screen that dropped the
+last one; the census assertion was written against five, went red immediately, and that is how the
+sixth was found. The split is now asserted parser-free by counting above the first dead condition,
+so a sixth arriving on the live path cannot hide inside an unchanged total.) An `id`
+is matched literally, so `querySelector('#accordionExample')` — which is what Bootstrap resolves —
+finds nothing: the accordion's exclusive-open behaviour is declared four times on the live path and
+wired zero. A merchant can leave every panel open at once. One character.
+
+**E. `validation-required` is styled by nothing.** All four of this view's required markers use it,
+no loaded sheet declares it, and the design system's `.ss-label__required` does exist — so it is a
+wrong-class defect rather than a missing feature. All four sit in the dead branches, so the live path
+has **no** required markers at all; `RequiredFieldMarkerTest` cannot see them because it pairs a
+required control with its label, and these have none. That is the same blind spot the POS till slice
+surfaced on `pos/index.blade.php`.
+
+**F. Duplicate and empty ids, live counts:** `id="COD"` four times (**three live**), six `id=""`, and
+five pairs (`select-all-brands`, `custom-links`, `brands-list`, `add-pages`, `add-brands`) each with
+exactly **one** live copy — which is what makes the pairs harmless today, so a claim that labels bind
+to the wrong control here would be false. `data-toggle=` appears once (Bootstrap 4, inert) against
+six `data-bs-toggle=`.
+
+**G. ESTABLISHED, same day: the live path leaves exactly THREE `<div>`s unclosed.** The source
+counts balance at 65/65 only because the dead branches contribute closers that are never sent, which
+is why a static count cannot answer it. Three hand-written Blade-branch parses disagreed — the first
+said 3, the two after it said 0 — so the previous paragraph of this addendum recorded **no claim**.
+The render says **3**, measured on all four legs (en/ar × light/dark) against a control page through
+the same admin layout that balances at 0: `tests/Feature/Merchant/MenuEditorLivePathRendersTest`.
+
+So the first parser was right and the two that followed were wrong, and **nobody could have known
+which to believe without the render** — which is the argument for the instrument, not an argument
+that hand parses are always wrong. Two details that change the published figure:
+
+* **Scripts must be stripped.** The raw page reads **+4**; one `<div` is inside a JavaScript
+  template literal that assembles menu rows at runtime. Counting tags in script text counts source,
+  not DOM, and would have published the figure one too high.
+* **The repair is not "add three closers".** The browser auto-closes them at `</body>`, so content
+  after them nests inside the builder's columns instead of beside them. Three closers in the wrong
+  place balance the count and move the layout. This lane took no capture and measured no pixel, so
+  it cannot tell the difference: the test **pins 3** rather than asserting 0, so the repair shows up
+  as a red case for whoever makes it with a screen in front of them, and a fourth unclosed div shows
+  up too. Pinning is not blessing.
+
+**G (CLOSED 2026-12-06) — THE THREE ARE FOUND AND REPAIRED, AND THE PARAGRAPH ABOVE SET THE
+CONDITION THAT WAS MET RATHER THAN WAIVED.** It said the repair needs a capture because *"three
+closers in the wrong place balance the count and move the layout"*, and the test pinned **3** so the
+repair would arrive as a red case *"for whoever makes it with a screen in front of them"*. That is
+how it went: `docs/development/phase-2.5/tools/measure-menu-editor-grid.cjs` drove the real route in
+four combinations and at four viewport widths, before and after, and the two pinned cases are now
+asserted at **0**. Evidence, with eight `P2.5-B-02` sidecars and a PASS from
+`verify-capture-assertions.php`: `evidence/f02-menu-editor-grid-2026-12-06/`.
+
+**Where they were, and why every earlier guess looked outside the view.** An orphaned right-hand
+column — `<div class="col-xxl-9 col-lg-7 col-md-6 cat-view">` opened OUTSIDE the `@if ($menu == '')`
+branch that holds its content and its closer — plus the section's two outermost closers, for
+`col-xl-12` and its own `row`. Closers pair LIFO, so the rendered page's stack dump named
+`dash-container` and `dash-content`: **two elements this view does not contain**. That is what made
+the defect look like shared chrome and therefore `D-25`'s. Four other admin screens measured
+**balanced on the same shell** (`/dashboard`, `/product`, `/order`, `/profile`), which refuted it.
+
+**What it cost, which is the part no instrument in this document could have reported.** The browser
+recovers by making the real content column a CHILD of the orphan, and then sizes it to a fraction of
+the width the grid had already given it: **598px inside 821px at 1440, and 236px inside 339px at
+768** — an item editor barely wider than a phone, on a screen two columns wide. After the repair the
+outer column's painted box is **identical at every width** (same w, h, x and y; `scrollWidth` never
+over the viewport) and the content fills it: **+37% at 1440, +40% at 1200, +39% at 1024, +44% at
+768**. So this was never a tidy-up. It was a quarter of the editor, and it was invisible to a source
+census (source balances 65/65), to a status assertion (HTTP 200), and to looking at the screen.
+
+**And `col-sm-9` was never the picker column's complement.** That column is `col-xxl-3 col-lg-5
+col-md-6`, so 6+9 and 5+9 both overflow a 12-column row; the content column now carries the widths
+the dead branch's own newer markup declares. Pinned by three new mutants — re-orphan the column,
+remove the two closers, revert to `col-sm-9` — all caught, roster **15 as declared**. The third is
+exactly the "balanced and still wrong" case this paragraph warned about, which is why balance alone
+is not what the test asserts.
+
+**H. A live defect neither this document nor the census could see: `Create Menu` gates the whole
+left column.** `MenuController::edit()` admits anyone with `Edit Menu`, and all four live "Add to
+Menu" buttons are inside `@permission('Create Menu')`. An edit-only merchant is therefore served the
+three pickers, every checkbox and every "Select All" label — and **nothing that submits**. Asserted
+in both directions (4 buttons with the permission, 0 without). Found by accident: the `pull-right`
+count case expected 4 and got **0**, because the fixture held only `Edit Menu`. A fixture granted
+everything would never have shown the gate; a fixture granted too little would have reported "the
+buttons are missing" as a rendering defect. So the `pull-right` repair row is **four buttons, for a
+merchant who holds `Create Menu`**.
+
+**REPAIRED the same day, on the owner-side decision that a dead form is broken rather than
+conservative.** The picker column now shares the buttons' single `@permission('Create Menu')`, with
+an `@else` carrying a design-system read-only state (`<x-ss.empty>`, `lock` icon, two new keys in
+both catalogues; **no linguistic acceptance claimed**). A merchant with `Edit Menu` alone keeps the
+half of the screen that permission is for — renaming the menu and reordering its items — and is told
+why the other half is absent, instead of being handed three pickers, every checkbox, every "Select
+All" and nothing that submits.
+
+Four things about the repair worth carrying:
+
+* **One predicate, not two.** `@permission` compiles to a plain `if`, so the `@else` shares the exact
+  condition that gates the buttons. A fresh `isAbleTo()` or a view variable would be a second
+  spelling of the same check, which is how a gated control outlives its gate. The census pins the
+  directive opening the column directly, so re-expressing it as an `@if` fails.
+* **The four inner button gates were KEPT, not tidied away**, and the roster records that as a
+  deliberately-equivalent mutation: removing one survives, because the button now also sits inside
+  the column gate. They stay so that a later change narrowing the outer wrapper does not expose four
+  submit controls at once.
+* **The eight surviving controls are asserted by name, not as a group** — three "Select All"s, three
+  checkbox classes and the two custom-link fields. The defect was precisely that *some* of the
+  column was gated and the rest was not, so a group assertion keyed on the gated half would have
+  read clean throughout.
+* **Both permission branches render +3 unclosed divs** (edit-only 63/60, create+edit 89/86), which
+  does two things: it proves the `@else` this slice wrote is itself balanced — a leak there would be
+  invisible, since the pinned figure belongs to the other branch — and it **locates** the three.
+  They survive a branch rendering none of the four picker accordions, so they are not in the
+  pickers. Start in the right-hand column and the shared shell.
+
+The accordion id (item D) stays unrepaired by decision: wiring exclusive-open is a behaviour change
+on a screen where a merchant may legitimately want two pickers open, so it is pinned in both
+directions rather than changed.
+
+**I. The `:409` empty-state row is confirmed by the render, and its instrument has a trap.** With no
+menu items, neither `#nestable` nor `ol.dd-list` reaches the page, while the instruction line above
+them does — functional-looking and with no drop target, on the first render of every new menu. **But
+an assertion that `id="nestable"` is absent from the response PASSES FOR THE WRONG REASON unless
+`<script>` blocks are stripped first:** `menu/script.blade.php`'s `#nestable`-absent path builds the
+container from a template literal containing `<div class="dd" id="nestable"><ol class="dd-list">`, so
+the needle finds the script that would create the element and concludes the element is there. That is
+the census-reads-prose trap in a third syntax — after a PHP docblock and a Blade comment — and the
+first one that *inverts* a finding rather than merely satisfying one.
+
+**J. The instruments, and the two mutations that found holes in them.** Ten inversions,
+`tests/Support/bin/mutate-p25-f02-menu-editor.py`, **10 of 10 caught**, with `--check` ratcheted in
+the Unit suite by `tests/Unit/Ui/MenuEditorMutationRosterIsLiveTest` so a dead anchor cannot read as
+a survivor. Two entries survived their first run, and both were worth more than the eight that
+passed:
+
+* **Renaming the design system's base `.ss-label__required` rule left the census GREEN.** The sheet
+  also carries `[data-ss-theme="dark"] .modal-content .ss-label__required`, so a search for the
+  class anywhere in the file is satisfied by a rule that paints only inside a modal in dark mode.
+  *"Declared somewhere"* is not *"declared in a way that applies"* — the third time that distinction
+  has mattered on this branch, after `pull-right` and `custom-control-label`. The census now pins an
+  **unqualified** rule.
+* **The other survivor was an equivalent mutation, not a weak test.** Changing the dead condition to
+  `$menu->name == ''` is *also* false for a named menu, so the branch stayed dead and the mutation
+  changed nothing observable. An equivalent mutation reads exactly like a weak assertion in the
+  report, and the only way to tell them apart is to work out what the mutant actually does. The
+  entry now uses `!=`.
+
+A third hole was in the tooling rather than in a test: the first draft of the battery reimplemented
+`mutate.py`'s apply/restore loop and **silently dropped the view's executable bit**, visible only as
+a `mode change 100755 => 100644` with an empty diff. It now calls the shared harness, which is also
+where `--check` and the exactly-one-occurrence rule come from.

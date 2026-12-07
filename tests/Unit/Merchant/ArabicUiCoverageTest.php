@@ -3,7 +3,7 @@
 namespace Tests\Unit\Merchant;
 
 use PHPUnit\Framework\TestCase;
-use Tests\Support\StripsSourceComments;
+use Tests\Support\ExtractsTranslationKeys;
 
 /**
  * P2-03-4. Every `__()` string on a Phase 02 merchant surface has an Arabic translation.
@@ -53,7 +53,7 @@ class ArabicUiCoverageTest extends TestCase
      * static for exactly that reason, since the trait's reader is an instance method and only
      * instance methods ever called it.
      */
-    use StripsSourceComments;
+    use ExtractsTranslationKeys;
 
     /**
      * Surfaces Phase 02 is responsible for.
@@ -122,6 +122,32 @@ class ArabicUiCoverageTest extends TestCase
         // screens is now asserted, not just future ones.
         'resources/views/analytics/*.blade.php',
         'resources/views/platform/*.blade.php',
+
+        /*
+         * ADDED 2026-12-06, and this time the list was at fault with a LIVE defect behind it
+         * rather than a latent one -- the fourth time, by this file's own count.
+         *
+         * `P2.5-TBL-RESIDUAL` brought four hand-written merchant tables onto the design system,
+         * and measuring their translation keys afterwards found **NINE of the 28 keys in
+         * `resources/views/delivery-syria/index.blade.php` absent from `ar.json`**: `Balance`,
+         * `Parcels`, `parcels`, `Awaiting Transfer`, `Transferred`, `Tracking ID`,
+         * `Delivery Charge`, `No parcels found.` and `No wallet balance is available.` So an
+         * Arabic merchant read five of the parcels table's column headers, BOTH of its tab labels
+         * and its pagination count in English, on a live screen reached from the sidebar.
+         *
+         * `analytics/*` was already here and measured 0 missing, which is the control: the gap was
+         * the glob list, not the authors' discipline.
+         *
+         * MEASURED AFTER TRANSLATING THE NINE, before adding these three lines: delivery-syria 30
+         * keys / 0 missing, kyc 77 / 0, theme_analytic 35 / 0. So two of the three are latent
+         * gaps being closed and one was a live defect being fixed. `theme_analytic.blade.php` is
+         * named as a FILE because it sits at the `resources/views` root, where a directory glob
+         * cannot reach it -- the same non-recursive trap the `platform/content/` comment above
+         * records, in the other direction.
+         */
+        'resources/views/delivery-syria/*.blade.php',
+        'resources/views/kyc/*.blade.php',
+        'resources/views/theme_analytic.blade.php',
 
         // ADDED WITH THE SURFACE ITSELF (MKT-004, 2026-11-21), which is the only time this list has
         // ever been widened BEFORE a gap existed rather than after one was measured. This file's own
@@ -227,94 +253,27 @@ class ArabicUiCoverageTest extends TestCase
         $keys = [];
         foreach ($patterns ?? self::SURFACES as $pattern) {
             foreach (glob(self::root() . '/' . $pattern) ?: [] as $file) {
-                $source = $this->sourceWithoutComments($file);
-
                 /*
-                 * COMMENTS STRIPPED FIRST, AND THIS CENSUS WAS RED ON THE INTEGRATION BRANCH
-                 * BECAUSE OF IT.
+                 * THE EXTRACTION ITSELF NOW LIVES IN `Tests\Support\ExtractsTranslationKeys`,
+                 * AND EVERY COMMENT THAT USED TO STAND HERE MOVED WITH IT -- the comment-stripping
+                 * order, the `:placeholder`-only skip that replaced a `str_starts_with($key, ':')`
+                 * hole worth ten real sentences, the escaped-quote handling, and the two lanes
+                 * whose independent fixes a clean merge spliced into one method and cost nine live
+                 * keys.
                  *
-                 * MEASURED 2026-12-01: `components/ss/choice-group.blade.php`'s `{{-- --}}`
-                 * docblock explains the call form a caller must use -- *"`:hint="__('...')"` is
-                 * the only correct shape"* -- and this census scraped the literal `...` out of
-                 * that sentence and demanded an Arabic translation for an ellipsis. A gate about
-                 * translation keys, broken by prose about translation keys.
+                 * WHY IT MOVED. `PanelSurfaceTranslationCensusTest` (P05-16) asks the same
+                 * question of a population derived from the ROUTE TABLE rather than from the glob
+                 * list below, and it needed the same extractor. A second copy of this regex and
+                 * this skip would be a second place to be wrong, which `CLAUDE.md` records
+                 * happening to a copied brace walk: the copy passed while scanning less.
                  *
-                 * `CLAUDE.md` records this failure mode and the remedy. Blade first, because
-                 * `{{-- --}}` can legally contain PHP comment syntax; then PHP block and line
-                 * comments, so an `__('x')` written inside a block or line comment in a view's `@php` block cannot
-                 * fabricate a key either.
-                 *
-                 * THE WRONG FIX WAS AVAILABLE AND IS WORTH NAMING: adding `"..."` to
-                 * `resources/lang/ar.json`. That would have made the gate green by translating an
-                 * ellipsis, and the next docblock to mention `__('...')` would have been free.
-                 *
-                 * THE CONTROL ALREADY EXISTS AND IS WHY NO NEW ONE IS ADDED:
+                 * This census is UNCHANGED in what it covers -- SURFACES is not narrowed by a
+                 * character -- and the control named below still refuses an over-eager stripper:
                  * `test_every_surface_is_scanned_and_yields_strings()` asserts PER SURFACE that
-                 * the glob matches files AND that they yield `__()` strings. A stripper that ate
-                 * too much would make this census find nothing and pass for every surface, and
-                 * that case is what refuses it.
+                 * the glob matches files AND that they yield `__()` strings, so an extractor that
+                 * ate too much would make this find nothing and that case is what fails.
                  */
-                // TWO LANES FIXED THIS TEST INDEPENDENTLY AND A CLEAN MERGE SPLICED BOTH FIXES INTO
-                // THIS ONE METHOD. Three `preg_replace` calls stood here -- the second fix -- and they
-                // are REDUNDANT AND HARMFUL on top of the first.
-                //
-                // `StripsSourceComments::sourceWithoutComments()` above already strips Blade comments
-                // FIRST and deliberately does NOT tokenize a `.blade.php` file, so the Blade half was
-                // already done. The third of the three additionally ate every line BEGINNING with a
-                // double slash, which on Blade markup is live content.
-                //
-                // MEASURED over 106 component and product/order/setting views: 822 keys with the shared
-                // stripper alone, 813 with the three extra regexes -- NINE LIVE KEYS LOST, eight of them
-                // real merchant strings (`all time`, `last 7 days`, `Sku or Slug`, `Remove variant
-                // image`, two long variant-picker sentences). A census that silently stops checking
-                // eight strings is the green-for-the-wrong-reason this file exists to prevent.
-                //
-                // The second lane's mutation script is KEPT:
-                // `mutate-arabic-ui-coverage-comment-strip.py` reproduces the original red gate and the
-                // eat-the-whole-file failure mode, which the first fix had no equivalent for.
-                //
-                // AND THIS COMMENT IS LINE-FORM ON PURPOSE. Writing it as a block comment broke the file:
-                // the regex it had to quote contains an asterisk followed by a slash, which closed the
-                // comment early -- CLAUDE.md's `a comment delimiter inside a comment` trap, in PHP rather
-                // than Blade, hit while removing a comment-stripping bug.
-
-                // `__('...')` and `__("...")`, with escaped quotes allowed inside.
-                preg_match_all(
-                    '/__\(\s*\'((?:[^\'\\\\]|\\\\.)*)\'\s*[,)]|__\(\s*"((?:[^"\\\\]|\\\\.)*)"\s*[,)]/',
-                    $source,
-                    $m,
-                    PREG_SET_ORDER
-                );
-
-                foreach ($m as $match) {
-                    $raw = $match[1] !== '' ? $match[1] : ($match[2] ?? '');
-                    if ($raw === '') {
-                        continue;
-                    }
-                    $key = str_replace(["\\'", '\\"'], ["'", '"'], $raw);
-
-                    /*
-                     * A BARE PLACEHOLDER IS NOT A STRING TO TRANSLATE. A KEY THAT MERELY BEGINS
-                     * WITH ONE IS.
-                     *
-                     * TIGHTENED 2026-11-25. This was `str_starts_with($key, ':')`, which skipped
-                     * every key whose first character is a colon — and that is a hole, not a
-                     * filter. MEASURED across all 18 globs above: TEN keys were being skipped,
-                     * including ':count left, above the low-stock level of :threshold.',
-                     * ':n notifications you have not read' and the two reorder announcements this
-                     * change adds. All ten happen to be translated already, so closing the hole
-                     * turns nothing red — but a sentence that opens with a value is an ordinary
-                     * sentence, and until now this census was blind to the whole class of them.
-                     *
-                     * `__($variable)` never reached here in the first place: the pattern above
-                     * only matches a QUOTED literal, so a variable argument never produces a key.
-                     * What is genuinely not translatable is a literal that is nothing but a
-                     * placeholder, e.g. `__(':duration')`, and that is what this now skips.
-                     */
-                    if (preg_match('/^:[a-zA-Z_][a-zA-Z0-9_]*$/', $key) === 1) {
-                        continue;
-                    }
-
+                foreach ($this->translationKeysIn($file) as $key) {
                     $keys[$key] ??= str_replace(self::root() . '/', '', $file);
                 }
             }

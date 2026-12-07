@@ -403,7 +403,7 @@
                          phone width. `P05-17`, and the property the analytics screens are held to
                          by `DashboardTablesCannotOverflowThePageTest`. --}}
                     <div class="table-responsive">
-                        <table class="table">
+                        <table class="table ss-table ss-table--stack">
                             <caption class="ss-visually-hidden">
                                 {{ $selected->name() }} — {{ $periodLabel }}
                             </caption>
@@ -504,7 +504,7 @@
 
                     @if ($schedules !== [])
                         <div class="table-responsive">
-                            <table class="table">
+                            <table class="table ss-table ss-table--stack">
                                 <caption class="ss-visually-hidden">
                                     {{ __('Scheduled sends of this report') }} — {{ $selected->name() }}
                                 </caption>

@@ -40,10 +40,21 @@ use Tests\TestCase;
  * **WHY NOBODY NOTICED, AND WHY THE CHECK BELOW IS WORTH ITS LINES:** `order.create` is also a REAL
  * ROUTE NAME (`OrderController::create`, which returns `order.createOrder`), so a grep for
  * `order.create` finds the route, the quick action and the index button. The view name and the route
- * name are the same string and mean different things. They are left in place rather than deleted —
- * deleting a view is not this slice's call — but they are no longer counted as merchant surfaces
- * owing guidance, and the reachability assertion below fails the moment one is wired up, which is
- * exactly when the guidance question becomes real again.
+ * name are the same string and mean different things.
+ *
+ * **THE DISPOSITION THIS FILE LEFT OPEN IS DECIDED, AND THE DECISION IS DELETE (`GAP-523`,
+ * 2026-12-06).** The sentence that stood here said they were *"left in place rather than deleted —
+ * deleting a view is not this slice's call"*, which was right about the slice and left the files
+ * to be re-found by every future census. Deleted, on three grounds measured above and below:
+ * "finishing" them means writing a new screen, because what is in them is the COUPON form, not a
+ * half-built order form; nothing is lost, because the screen the live `order.create` ROUTE renders
+ * is `order.createOrder` and it is untouched; and they carry defects their coupon originals have
+ * since had fixed, so leaving them means every accessibility census keeps re-finding three
+ * findings on a screen nobody can open.
+ *
+ * The reachability census below is KEPT and runs in the stronger direction — these view NAMES must
+ * be rendered by nothing AND the files must not come back — so reviving either is a decision
+ * somebody makes against a test rather than a copy nobody notices.
  *
  * -------------------------------------------------------------------------------------------------
  * THE SAFE SET IS ENUMERATED, NOT THE DANGEROUS ONE.
@@ -163,7 +174,13 @@ class MerchantChoiceInstructionResidualTest extends TestCase
             . 'visual editor is Phase 03\'s surface — recorded as GAP-522 rather than absorbed.',
     ];
 
-    /** The two views that are rendered by nothing, so they owe no guidance. */
+    /**
+     * The two views that were rendered by nothing. **DELETED on 2026-12-06** (`GAP-523`); this
+     * constant now names what must stay both absent and unrendered. See the class docblock for
+     * the three grounds.
+     *
+     * @var list<string>
+     */
     private const DEAD_VIEWS = [
         'resources/views/order/create.blade.php',
         'resources/views/order/edit.blade.php',
@@ -341,9 +358,13 @@ class MerchantChoiceInstructionResidualTest extends TestCase
         $callers = [];
 
         foreach (self::DEAD_VIEWS as $view) {
-            $this->assertFileExists($this->root() . '/' . $view,
-                $view . ' is gone. If it was deleted deliberately, delete its entry here too — the '
-                . 'claim this case makes is about a file that exists and is unreachable.');
+            $this->assertFileDoesNotExist($this->root() . '/' . $view, sprintf(
+                '%s is back. It was DELETED on 2026-12-06 (GAP-523): a stale copy of the coupon '
+                . 'form, posting to a coupon route, rendered by nothing, carrying three '
+                . 'accessibility defects its coupon original has had fixed. If a real order form '
+                . 'is wanted at this path it is a NEW merchant surface with a grouped choice, so '
+                . 'it owes a group name and an instruction — put it in RESIDUAL_WITH_REASONS or '
+                . 'finish it, rather than reviving this file.', $view));
         }
 
         /* `view('order.create')`, `View::make("order.edit")`, `order.create` as a Blade
@@ -389,32 +410,53 @@ class MerchantChoiceInstructionResidualTest extends TestCase
         $this->assertSame([], array_values(array_unique($callers)), sprintf(
             "`resources/views/order/{create,edit}.blade.php` are now RENDERED by:\n  %s\n\n"
             . "They were reclassified as dead on 2026-12-01 — stale copies of the coupon form, "
-            . "posting to `coupon.store` and `coupon.update` — and removed from the `P02-I4` "
-            . "residual on that ground. If one is live again it is a merchant surface with a "
-            . "grouped choice, no group name and no instruction, and it owes guidance. Put it back "
-            . "in RESIDUAL_WITH_REASONS, or finish it.", implode("\n  ", array_unique($callers))));
+            . "posting to `coupon.store` and `coupon.update` — and DELETED on 2026-12-06 on that "
+            . "ground. A render call naming a view that does not exist is a 500 on whatever route "
+            . "reaches it, so this is a broken screen and not only a classification error: either "
+            . "point that call at `order.createOrder`, or write the view, in which case it is a "
+            . "merchant surface with a grouped choice that owes a group name and an instruction.",
+            implode("\n  ", array_unique($callers))));
     }
 
     /**
-     * AND THEY REALLY ARE THE COUPON FORM, which is the half that says what to do about them.
+     * THE FORM THEY WERE COPIES OF IS THE LIVE SCREEN, AND IT CARRIES THE FIXES THEY LACKED.
      *
-     * Without this the case above is satisfied by two empty files, and "dead" would be a claim
-     * about reachability only. The route they post to is what makes them a copy rather than a stub.
+     * This case used to read the two files and assert they posted to `coupon.store` /
+     * `coupon.update` — the half that said what to DO about them, without which "dead" was a
+     * claim about reachability only. They are deleted, so it asserts the other end of the same
+     * fact, which is the premise the deletion rests on: the coupon form is real, it holds the same
+     * grouped choice (`icon-input`), and the status switch the two copies carried with an EMPTY
+     * `<label class="form-check-label"></label>` has an accessible name there.
+     *
+     * Converting rather than deleting the case matters, and `CLAUDE.md` §3's line-keyed-inventory
+     * paragraph is why: *"a conversion had to replace a live assertion with a better one"*.
+     * "We deleted two views because the original is fine" is only true while the original IS fine,
+     * and nothing else in the suite ties the deletion to that premise — so if the coupon form
+     * regresses, the thing that justified the deletion says so.
      */
     #[Test]
-    public function test_the_two_dead_views_are_stale_copies_of_the_coupon_form(): void
+    public function test_the_coupon_form_those_two_copied_is_the_live_screen(): void
     {
-        foreach (self::DEAD_VIEWS as $view) {
+        $views = ['resources/views/coupon/create.blade.php', 'resources/views/coupon/edit.blade.php'];
+
+        foreach ($views as $view) {
+            $this->assertFileExists($this->root() . '/' . $view, sprintf(
+                '%s is gone. Two order views were DELETED on the ground that this is the real '
+                . 'screen they were stale copies of (GAP-523); that ground has moved.', $view));
+
             $source = $this->source($view);
 
-            $this->assertMatchesRegularExpression("~'coupon\.(?:store|update)'~", $source, sprintf(
-                '%s no longer posts to a coupon route. It was reclassified as a stale copy of the '
-                . 'coupon form; if it has become a real order form, it is a live merchant surface '
-                . 'and owes guidance.', $view));
+            $this->assertMatchesRegularExpression("~'coupon\.(?:store|update)'~", $source,
+                $view . ' no longer posts to a coupon route, so it is no longer the screen the two '
+                . 'deleted order views were copies of.');
 
             $this->assertStringContainsString('name="icon-input"', $source,
-                $view . ': the grouped choice this exception is about is gone, so the entry is '
-                . 'stale.');
+                $view . ': the grouped choice the deleted copies carried is gone from the original '
+                . 'too, so the guidance obligation moved somewhere this census cannot see it.');
+
+            $this->assertStringNotContainsString('<label class="form-check-label"></label>', $source,
+                $view . ' has an EMPTY form-check label again — one of the three defects the two '
+                . 'deleted order copies carried, and the reason deleting them cost nothing.');
         }
     }
 }

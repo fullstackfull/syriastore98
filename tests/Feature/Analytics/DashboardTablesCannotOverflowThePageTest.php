@@ -268,6 +268,236 @@ final class DashboardTablesCannotOverflowThePageTest extends SecurityTestCase
     }
 
     /**
+     * `P05-17`, THE SECOND HALF OF "RESPONSIVE": A WRAPPED TABLE STILL SCROLLS SIDEWAYS.
+     *
+     * The two cases above assert the table cannot widen the PAGE. That stops the layout breaking;
+     * it does not make the figures readable. Inside its box a 1,200px table in a 316px wrapper is
+     * still a sideways scroll, and this product already has the better answer -- `.ss-table--stack`
+     * plus `observeStackedTables()`/`labelTableCells()` turn each row into a card whose cells carry
+     * their column name, which is what `/finance` and the merchant's own tables do.
+     *
+     * MEASURED WHEN THIS CASE WAS WRITTEN: the operator's Phase 05 and 06 dashboards carried
+     * TWENTY tables on NEITHER of this admin's two table systems -- five on `/platform/analytics`,
+     * which is one of the two dashboards `P05-17` is named for, plus `platform_operations`,
+     * `platform_resources`, `platform_revenue`, `store_360`, `store_360_index` and both incident
+     * screens. Every one was a bare `<table class="table">`: wrapped, so the page was safe, and
+     * unreadable at phone width.
+     *
+     * WHY ALL FOUR COMBINATIONS when the classes are static markup that cannot vary by language or
+     * theme. Two reasons, and the first is the honest one: the class emission really is identical
+     * in all four, so that part is measured once and the loop adds nothing to it. What the loop
+     * DOES add has never been asserted anywhere -- that `/platform/analytics` answers 200 at all
+     * in Arabic and in dark mode, and renders as the leg it claims to be. The sibling
+     * `P05-16` capture covers the merchant screens; this one is the operator's, and a page that
+     * 500s in Arabic would have passed every other case in this file.
+     *
+     * `thead tr` IS ASSERTED ON THE DOM, which is the right place for it: `labelTableCells()`
+     * selects `thead tr`, and the HTML parser inserts an implied `<tr>` for a bare `<th>` inside
+     * `<thead>`. So this case measures the contract the browser really honours, while
+     * `EveryTableIsOnATableVehicleTest` reads the source and additionally requires the `<tr>` to
+     * be written -- a stacked table whose headings depend on parser error recovery is a contract
+     * nobody can verify from the markup. One such table was found and fixed.
+     */
+    public function test_every_figure_table_on_both_dashboards_stacks_at_phone_width(): void
+    {
+        $operator = $this->makePlatformAdmin();
+
+        [$merchant, $store] = $this->makeTenant();
+        $customer = $this->customerIn((int) $store->id);
+
+        $this->logVisit((int) $store->id);
+        $this->paidOrder($store);
+        $this->loyaltyMovement((int) $store->id, (int) $customer->id);
+
+        $legs = [
+            'en / ltr / light' => ['en', false],
+            'en / ltr / dark' => ['en', true],
+            'ar / rtl / light' => ['ar', false],
+            'ar / rtl / dark' => ['ar', true],
+        ];
+
+        foreach ([self::MERCHANT_URI => $merchant, self::PLATFORM_URI => $operator] as $uri => $principal) {
+            foreach ($legs as $leg => [$language, $dark]) {
+                $principal->language = $language;
+                $principal->save();
+
+                $this->setDarkLayout($principal, $dark);
+
+                $response = $this->actingAs($principal->fresh())
+                    ->withSession(['LANGUAGE' => $language])
+                    ->get($uri);
+
+                $this->assertSame(200, $response->getStatusCode(), sprintf(
+                    'premise: %s answered %d on the %s leg, so this combination measures an error '
+                    . 'page. Nothing else in this file renders either dashboard in Arabic or in '
+                    . 'dark mode, so a 500 here would otherwise be invisible.',
+                    $uri,
+                    $response->getStatusCode(),
+                    $leg
+                ));
+
+                $html = (string) $response->getContent();
+
+                // PREMISE PER LEG -- a combination that collapsed into the default must say so.
+                $this->assertStringContainsString($language === 'ar' ? 'dir="rtl"' : 'dir="ltr"', $html,
+                    "premise: the {$leg} leg of {$uri} did not render in that direction");
+
+                $tables = $this->stackabilityOf($html);
+
+                $this->assertGreaterThanOrEqual(4, count($tables), sprintf(
+                    'premise: %s rendered %d table(s) on the %s leg. A breakdown with no rows '
+                    . 'renders "Not available" and no table, so a thin fixture makes this measure '
+                    . 'a page with nothing on it.',
+                    $uri,
+                    count($tables),
+                    $leg
+                ));
+
+                foreach ($tables as $table) {
+                    $this->assertTrue($table['designSystem'], sprintf(
+                        'The table "%s" on %s (%s leg) is on neither table system, so inside its '
+                        . 'wrapper it is still a sideways scroll at phone width where its '
+                        . 'equivalent on /finance stacks into labelled cards.',
+                        $table['name'],
+                        $uri,
+                        $leg
+                    ));
+
+                    if ($table['stacks']) {
+                        /*
+                         * THE POSITIONING CONTEXT, asserted so the claim written in these views is
+                         * not unenforced prose. `.ss-table-wrap` carries `position: relative`,
+                         * which `.ss-visually-hidden`'s own docblock requires of any new scrolling
+                         * component holding one of those -- GAP-378 is that omission arriving on a
+                         * delivered operator screen at +484px of document overflow.
+                         *
+                         * STATED NARROWLY ON PURPOSE: the GAP-378 measurement toggled the
+                         * `<caption class="ss-visually-hidden">` and recorded NO CHANGE -- the box
+                         * that escaped was a form's hidden LABEL. These dashboards' hidden
+                         * elements are captions, so this is the design system's stated rule being
+                         * followed, NOT a measured overflow being fixed. Claiming the second would
+                         * be an over-claim and the measurement that refutes it is in the
+                         * stylesheet beside the rule.
+                         */
+                        $this->assertTrue($table['insidePositionedScroller'], sprintf(
+                            'The stacked table "%s" on %s (%s leg) has no `.ss-table-wrap` '
+                            . 'ancestor, so its scrolling box is not a containing block.',
+                            $table['name'],
+                            $uri,
+                            $leg
+                        ));
+                    }
+
+                    if ($table['hasColumnHeadings']) {
+                        $this->assertTrue($table['stacks'], sprintf(
+                            'The table "%s" on %s (%s leg) has column headings but no '
+                            . '`ss-table--stack`, so `observeStackedTables()` never picks it up '
+                            . 'and the rows never become cards.',
+                            $table['name'],
+                            $uri,
+                            $leg
+                        ));
+                    } else {
+                        $this->assertFalse($table['stacks'], sprintf(
+                            'The table "%s" on %s (%s leg) carries `ss-table--stack` with NO '
+                            . '`thead tr` for `labelTableCells()` to read, so every stacked cell '
+                            . 'would be an unlabelled value. A label/value table is already two '
+                            . 'columns wide and must not be stacked.',
+                            $table['name'],
+                            $uri,
+                            $leg
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * `cust_darklayout` NEEDS BOTH KEYS, because the layout asks two questions that read two
+     * different columns: `Utility::GetValueByName()` filters on `store_id` while the `$setting`
+     * array comes from `getAdminAllSetting()`, which plucks by `created_by`. A row carrying one of
+     * the two makes the layout take its "unset, so off" branch.
+     */
+    private function setDarkLayout(\App\Models\User $principal, bool $dark): void
+    {
+        \App\Models\Setting::query()
+            ->where('name', 'cust_darklayout')
+            ->where('created_by', $principal->creatorId())
+            ->delete();
+
+        if ($dark) {
+            \App\Models\Setting::forceCreate([
+                'name' => 'cust_darklayout',
+                'value' => 'on',
+                'created_by' => $principal->creatorId(),
+                'store_id' => $principal->current_store,
+            ]);
+        }
+
+        // `Setting` is Cachable and `getAdminAllSetting()` additionally caches the operator row
+        // under `admin_details`; a fixture written after a warm read is invisible otherwise.
+        \Illuminate\Support\Facades\Cache::forget('admin_details');
+        (new \App\Models\Setting)->flushCache();
+    }
+
+    /**
+     * Each table in the response with the three facts this case needs, read off the DOM.
+     *
+     * @return list<array{name: string, designSystem: bool, stacks: bool, hasColumnHeadings: bool, insidePositionedScroller: bool}>
+     */
+    private function stackabilityOf(string $html): array
+    {
+        $document = new \DOMDocument();
+
+        $previous = libxml_use_internal_errors(true);
+        $document->loadHTML('<?xml encoding="UTF-8">'.$html);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+
+        $found = [];
+
+        foreach ($document->getElementsByTagName('table') as $table) {
+            $classes = preg_split('/\s+/', trim((string) $table->getAttribute('class')), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+            // CLASS TOKENS, not a substring: `ss-table--stack` CONTAINS `ss-table`, and a hyphen
+            // is a non-word character so even `/\bss-table\b/` matches inside the longer token.
+            // That mutation survived once in `MerchantResidualTablesUseDesignSystemTest`.
+            $headings = false;
+
+            foreach ($table->getElementsByTagName('thead') as $head) {
+                if ($head->getElementsByTagName('tr')->length > 0) {
+                    $headings = true;
+                }
+            }
+
+            $caption = $table->getElementsByTagName('caption');
+
+            $positioned = false;
+
+            for ($node = $table->parentNode; $node instanceof \DOMElement; $node = $node->parentNode) {
+                $ancestor = preg_split('/\s+/', trim((string) $node->getAttribute('class')), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+                if (in_array('ss-table-wrap', $ancestor, true)) {
+                    $positioned = true;
+
+                    break;
+                }
+            }
+
+            $found[] = [
+                'name' => trim($caption->length > 0 ? (string) $caption->item(0)->textContent : $table->getNodePath()),
+                'designSystem' => in_array('ss-table', $classes, true) || in_array('dataTable', $classes, true),
+                'stacks' => in_array('ss-table--stack', $classes, true),
+                'hasColumnHeadings' => $headings,
+                'insidePositionedScroller' => $positioned,
+            ];
+        }
+
+        return $found;
+    }
+
+    /**
      * THE INSTRUMENT IS PROVED AGAINST A KNOWN-BAD INPUT, in the same case rather than in a note.
      *
      * `assertTrue($wrapped)` over a list is satisfied by an empty list and by a reader that always

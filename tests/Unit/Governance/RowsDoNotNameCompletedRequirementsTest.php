@@ -213,6 +213,17 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
 
            If the historical shape is ever rewritten out of `PRD-005`'s prose, delete this entry. */
         'PRD-005' => ['PRD-002' => 'a plain reference to the HISTORICAL shape `PRD-005` avoided — "it is not the `PRD-002` shape of a delivered feature with no way in". Nothing is owed from `PRD-002`; its other mention in the same row was stale and was corrected in the document instead'],
+        /* ADDED 2026-12-06 WITH THE `support/edit` COMPOSITION REDESIGN, and the sentence was
+           read before the entry was written rather than after. F-02's new paragraph names
+           `P2.5-A-05` to record that one of its FOUR candidate contrast defects was WITHDRAWN
+           because A-05 has already repaired it: `.text-dark` reads 1.11:1 in dark against the
+           host's own declaration, and `custom.css`'s `html[data-ss-theme="dark"] body .text-dark`
+           arm lifts it to 12.39:1. So the mention is a plain reference to a CLOSED row and
+           nothing is owed from it -- the opposite of a stale claim, since the point of the
+           sentence is that A-05's work is done and must not be re-done. The reading that would
+           make this illegitimate -- F-02 routing a residual to A-05 -- is false: F-02's residual
+           is the owner's premium judgement, named in its own Next action. */
+        'P2.5-F-02' => ['P2.5-A-05' => 'names it to record that a candidate contrast defect was WITHDRAWN because A-05 already repaired it — "`custom.css`\'s P2.5-A-05 … arm (12.39:1)"; nothing is owed from the named row'],
 
         'CTRL-001' => ['P06-08' => 'cites it as the rule BARRING this row\'s promotion — "`P06-08` bars a VERIFIED COMPLETE here on the ordered reading alone, so this row stays where it is"'],
         'CTRL-002' => ['P06-08' => 'cites it as the rule barring promotion — "`P06-08` bars a VERIFIED COMPLETE here on the register\'s ordered reading alone"'],

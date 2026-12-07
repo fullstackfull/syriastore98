@@ -448,7 +448,15 @@
                                 <a class="text-primary" href="{{ route('product.index') }}">{{ __('View All') }}</a>
                             @endif
                         </div>
-                        <div class="table-responsive">
+                        {{-- P2.5-TBL-RESIDUAL. `.ss-dt-card-body` is where P2.5-WAVE-1's 51 rules
+                             live, and `public/js/custom.js` really initialises this table (its class
+                             carries `dataTable`), so the class brings the sentence-case header, the
+                             dark-mode row rule, the row hover, tabular figures, the themed empty
+                             state AND -- through observeStackedTables(), which selects on exactly
+                             this class -- one labelled block per row below 768px. The dashboard was
+                             the only merchant table left outside both systems on the first screen a
+                             merchant sees. --}}
+                        <div class="table-responsive ss-dt-card-body">
                             <table class="table dataTable">
                                 <thead>
                                     <tr>
@@ -459,7 +467,15 @@
                                             {{ __('Product') }}
                                         </th>
 
-                                        <th scope="col" class="sort text-right" data-sort="completion">
+                                        {{-- `ss-dt-num`, NOT `text-right`. The heading was pinned to
+                                             the physical right in both languages while the money
+                                             below it is aligned by the design system with
+                                             `text-align: end` -- so in Arabic the heading and its own
+                                             figures sat on opposite edges of the column. `ss-dt-num`
+                                             is end-aligned and tabular, and it is on the heading and
+                                             on BOTH value branches so the column is coherent whether
+                                             a row shows a price or the `In Variant` note. --}}
+                                        <th scope="col" class="sort ss-dt-num" data-sort="completion">
                                             {{ __('Price') }}
                                         </th>
                                     </tr>
@@ -513,7 +529,7 @@
                                                 </td>
                                                 @if ($latest->variant_product == 0)
 
-                                                                        <td>
+                                                                        <td class="ss-dt-num">
                                                                             <span class="ss-money">
                                                                                 {{ currency_format_with_sym($latest->final_price ?? 0, getCurrentStore()) ??
                                                     SetNumberFormat($latest->final_price) }}
@@ -521,7 +537,7 @@
                                                                         </td>
                                                 @else
 
-                                                    <td>
+                                                    <td class="ss-dt-num">
                                                         <span class="text-muted">{{ __('In Variant') }}</span>
                                                     </td>
                                                 @endif

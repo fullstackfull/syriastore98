@@ -18,8 +18,16 @@
                     </small>
                 </div>
                 <div class="card-body table-border-style">
-                    <div class="table-responsive">
-                        <table class="table datatable">
+                    {{-- P05-17. Was `class="table datatable"`, lower-case `t`, which NO selector
+                         in `public/` matches -- so this table was on neither vehicle while reading
+                         as though it were on the datatable one. It is a COLUMN table
+                         (`<thead><tr>` of `scope="col"` headings) on a FULL PAGE (`@extends
+                         ('layouts.app')`, so it is in the document when `observeStackedTables()`
+                         runs on `DOMContentLoaded`), which is exactly the shape `--stack` is for.
+                         Its `colspan="6"` empty-state row takes an empty `data-ss-label`, which is
+                         right for a full-width sentence. --}}
+                    <div class="table-responsive ss-table-wrap">
+                        <table class="table ss-table ss-table--stack">
                             <thead>
                                 <tr>
                                     <th scope="col">{{ __('Package') }}</th>

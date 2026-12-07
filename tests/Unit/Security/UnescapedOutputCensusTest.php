@@ -44,8 +44,13 @@ use Tests\TestCase;
  * 380 are named here, out of 1,450 Blade files of which 508 hold a raw print at all."* Lane
  * `p-f-storefront` moved four of the five on 2026-12-06 at integration; `380` (unsafe) did not.
  *
- * **2,006 of the 2,386 raw-print sites are safe by shape. 380 are named here**, out of 1,452 Blade
- * files of which 509 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
+ * SUPERSEDED READING [pre p-k-premium]: *"2,006 of the 2,386 raw-print sites are safe by shape.
+ * 380 are named here, out of 1,452 Blade files of which 509 hold a raw print at all."* Lane
+ * `p-k-premium` deleted two dead coupon views (`GAP-523`), moving four of the five; `380` (unsafe)
+ * did not.
+ *
+ * **1,996 of the 2,376 raw-print sites are safe by shape. 380 are named here**, out of 1,450 Blade
+ * files of which 507 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
  * 1,429, then 1,430, then 1,433, then 1,434, then 1,437, then 1,439 when lane `p-c-fulfil` added the
  * RET-002 and INV-008 queue views during the 2026-12-06 integration, which took TEN merges to settle,
  * then 1,447 when lane `p-a-bundles` added the eight bundle/personalisation/collection/favourite
@@ -60,7 +65,11 @@ use Tests\TestCase;
  * (both ZERO raw prints) AND moved three other figures through ONE modified view:
  * `platform/layout.blade.php` gained the JSON-LD block `PlatformSiteStructuredData::forCurrentRequest()`
  * at :128, safe by shape, so `scannableFiles` 508 -> 509, `sites` 2,385 -> 2,386 and safe-by-shape
- * 2,005 -> 2,006 while `unsafe` HELD at 380 -- every figure MEASURED on the merged tree, not summed.
+ * 2,005 -> 2,006 while `unsafe` HELD at 380, then 1,450 when lane `p-k-premium` DELETED the two dead
+ * coupon views `order/create.blade.php` and `order/edit.blade.php` (`GAP-523`): minus two Blade
+ * files and minus ten safe-by-shape `Form::`/`Html::` sites, so `scannableFiles` 509 -> 507, `sites`
+ * 2,386 -> 2,376 and safe-by-shape 2,006 -> 1,996 while `unsafe` HELD at 380 -- every figure MEASURED
+ * on the merged tree, not summed.
  * The integrator notes
  * beside the `bladeFiles` assertion record why a branch's own total is not the merged one, and the
  * one beside the marketing lane's eight views records the day those eight went uncounted because
@@ -1538,7 +1547,14 @@ final class UnescapedOutputCensusTest extends TestCase
            panel). BOTH HOLD ZERO RAW PRINTS -- every value goes through `{{ }}` -- so
            scannableFiles, sites, unsafe, safe-by-shape and the `Form::`/`Html::` figure all stand
            still from the new files. RE-MEASURED on the merged tree, not summed. */
-        $this->assertSame(1452, count(Census::bladeFiles($this->root())),
+        /* 1,452 -> 1,450 [2026-12-06, lane p-k-premium integration]: `GAP-523` DELETED two stale
+           coupon-form copies rendered by nothing, `resources/views/order/create.blade.php` and
+           `order/edit.blade.php` (their absence is pinned by
+           `MerchantChoiceInstructionResidualTest::DEAD_VIEWS`). They held ten `Form::`/`Html::`
+           raw prints between them, ALL safe by shape, so no `self::INVENTORY` row is lost and
+           `unsafe` does not move -- scannableFiles -2, sites -10, safe-by-shape -10 below.
+           RE-MEASURED on the merged tree, not summed. */
+        $this->assertSame(1450, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         /* 503 -> 505 ON 2026-12-06 AT INTEGRATION, AND THIS ONE IS NOT ARITHMETIC. Two of the eight
            new views DO hold a raw print, which is the question this census exists for, so both were
@@ -1559,7 +1575,9 @@ final class UnescapedOutputCensusTest extends TestCase
            (server-made JSON-LD whose HTML-significant bytes are hex-escaped by
            `PlatformSiteStructuredData::ENCODING`), so `unsafe` does NOT move and the inventory needs
            no entry. The two new views contribute no scannable file. RE-MEASURED, not summed. */
-        $this->assertSame(509, count(Census::scannableFiles($this->root())),
+        /* 509 -> 507 [2026-12-06, lane p-k-premium integration]: the two deleted coupon views
+           (GAP-523, above) each held a raw print, so both leave this count. RE-MEASURED, not summed. */
+        $this->assertSame(507, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
         /* 2,380 -> 2,382 ON 2026-12-06 AT INTEGRATION: exactly the two `{!! nl2br(e($body)) !!}`
            sites named beside `scannableFiles` above. Both are safe BY SHAPE, so `unsafe` stays at
@@ -1567,7 +1585,11 @@ final class UnescapedOutputCensusTest extends TestCase
         /* 2,385 -> 2,386 [2026-12-06, lane p-f-storefront integration]: the single
            `PlatformSiteStructuredData::forCurrentRequest()` site added at
            `platform/layout.blade.php:128`, safe by shape (see the scannableFiles note above). */
-        $this->assertSame(2386, count($sites),
+        /* 2,386 -> 2,376 [2026-12-06, lane p-k-premium integration]: the ten `Form::`/`Html::`
+           raw prints in the two deleted coupon views (GAP-523, above) -- five per file, every one
+           safe by shape, so `unsafe` holds at 380 and safe-by-shape falls by the same ten.
+           RE-MEASURED on the merged tree, not summed. */
+        $this->assertSame(2376, count($sites),
             'the number of raw-print sites changed. Update the docblock figure and read the new ones');
         $this->assertSame(380, count($unsafe),
             'the number of sites needing a disposition changed. Update the docblock figure');
@@ -1577,7 +1599,10 @@ final class UnescapedOutputCensusTest extends TestCase
         // 2,005 -> 2,006 [2026-12-06, lane p-f-storefront integration]: the one safe-by-shape
         // PlatformSiteStructuredData site above; `unsafe` held at 380, so safe-by-shape rose with
         // `sites` 2,385 -> 2,386. RE-MEASURED on the merged tree, not summed.
-        $this->assertSame(2006, count($sites) - count($unsafe), 'safe-by-shape vs named');
+        // 2,006 -> 1,996 [2026-12-06, lane p-k-premium integration]: the ten safe-by-shape
+        // `Form::`/`Html::` sites in the two deleted coupon views (GAP-523); `unsafe` held at 380,
+        // so safe-by-shape falls with `sites` 2,386 -> 2,376. RE-MEASURED on the merged tree, not summed.
+        $this->assertSame(1996, count($sites) - count($unsafe), 'safe-by-shape vs named');
 
         /*
          * And the one safe shape whose figure is quoted: `Form::`/`Html::`. It carries four fifths
@@ -1593,7 +1618,7 @@ final class UnescapedOutputCensusTest extends TestCase
             }
         }
 
-        $this->assertSame(1907, $byForm, 'the Form::/Html:: figure quoted in the docblock has drifted');
+        $this->assertSame(1897, $byForm, 'the Form::/Html:: figure quoted in the docblock has drifted');
         $this->assertSame(count($unsafe), count(self::INVENTORY), 'inventory size vs measured size');
 
         /*
