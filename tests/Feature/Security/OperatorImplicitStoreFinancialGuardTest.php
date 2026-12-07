@@ -968,16 +968,24 @@ class OperatorImplicitStoreFinancialGuardTest extends SecurityTestCase
          */
         $storelessMerchant = User::find($this->makeMerchant(['current_store' => null])->id);
         $this->assertSame(0, DB::table('stores')->where('created_by', $storelessMerchant->id)->count(),
-            'premise: this merchant owns a store, so they are not storeless');
+            'premise: this merchant owns no store, so they are storeless');
         $storelessLanding = $this->actingAs($storelessMerchant)->get(route('dashboard'));
-        $storelessLanding->assertRedirect(route('login'));
-        $this->assertFalse(
+        /*
+         * `GAP-264` (ratcheted by `StorelessMerchantDashboardTest`) superseded the `GAP-013` answer
+         * for a storeless STORE OWNER: `makeMerchant()` is `type == 'admin'`, and such a principal
+         * is now sent to store creation with the session intact rather than signed out. The point
+         * this leg carries for THIS case is unchanged -- the operator's 200 above and this
+         * merchant's 302 have different causes, neither created by this guard -- and the merchant
+         * still never reaches the panel. (A storeless STAFF member is the one still signed out.)
+         */
+        $storelessLanding->assertRedirect(route('stores.create'));
+        $this->assertTrue(
             auth('web')->check(),
-            'the storeless merchant was redirected to sign-in but left signed in, so /login will '
-            . 'bounce them back to /dashboard and the refusal is an infinite redirect.'
+            'GAP-264 keeps a storeless store owner signed in and sends them to onboarding; the old '
+            . 'sign-out answer it replaced is kept only for a storeless STAFF member.'
         );
 
-        // Re-authenticate: the storeless merchant's request above ended that session.
+        // The operator switch below re-establishes the operator session regardless.
 
         /*
          * (b) THE OPERATOR SWITCHES STORE THEMSELVES.

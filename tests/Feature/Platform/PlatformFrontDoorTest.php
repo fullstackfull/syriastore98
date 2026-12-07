@@ -270,9 +270,36 @@ class PlatformFrontDoorTest extends SecurityTestCase
             'the front door cannot be chosen through the product, so the owner cannot take this '
             . 'decision without a developer — which is the shape of the gap, not a fix for it.');
 
-        $this->assertStringContainsString("type == 'super admin'", $source,
-            'the brand settings screen no longer gates its platform-wide switches on the operator '
-            . 'type, so this control may be reachable by a merchant.');
+        /*
+         * GAP-289 (premium settings, 2026-12): the inline `type == 'super admin'` gate was
+         * REFACTORED into `PanelSwitchAuthority`. The view now wraps the switch in
+         * `@if ($ssShows('platform_front_door'))`, where `$ssShows` is
+         * `PanelSwitchAuthority::shows(BRAND, ...)`, and the field is declared `audience => OPERATOR`.
+         * The gate is therefore STRONGER than the old inline one (the save, through `withheld()`,
+         * strips the name from a merchant's post too), so this asserts the property BEHAVIOURALLY
+         * rather than grepping a spelling that moved: the operator is shown the switch and a merchant
+         * is not. A re-introduced inline check would be a different implementation of the same gate,
+         * not a regression; what must hold is that a merchant cannot reach this platform-wide switch.
+         */
+        $this->assertStringContainsString("\$ssShows('platform_front_door')", $source,
+            'the platform_front_door switch is no longer gated behind the panel-switch authority in '
+            . 'the view, so it may render to whoever the route admits.');
+
+        [$merchant] = $this->makeTenant();
+
+        $this->assertTrue(
+            \App\Support\Settings\PanelSwitchAuthority::shows(
+                \App\Support\Settings\PanelSwitchAuthority::BRAND, 'platform_front_door', $this->operator
+            ),
+            'the platform operator is not shown the front-door switch, so the choice cannot be taken.'
+        );
+        $this->assertFalse(
+            \App\Support\Settings\PanelSwitchAuthority::shows(
+                \App\Support\Settings\PanelSwitchAuthority::BRAND, 'platform_front_door', $merchant
+            ),
+            'a merchant IS shown the platform-wide front-door switch, so a platform control is '
+            . 'reachable by a tenant -- the exact thing gating it on the operator prevents.'
+        );
     }
 
     /**
@@ -291,12 +318,28 @@ class PlatformFrontDoorTest extends SecurityTestCase
             dirname(__DIR__, 3) . '/app/Http/Controllers/SettingController.php'
         );
 
-        $this->assertMatchesRegularExpression(
-            '{platform_front_door.{0,200}\?.{0,120}:\s*[\'"]landing[\'"]}s',
-            preg_replace('{//[^\n]*}', '', $source) ?? $source,
-            'SettingController does not write a default for platform_front_door when the switch is '
-            . 'absent from the request. An unchecked switch posts nothing, so the operator could '
-            . 'turn the official site ON and never be able to turn it back OFF.'
+        /*
+         * GAP-289: the inline `platform_front_door ... : 'landing'` ternary moved into
+         * `PanelSwitchAuthority::resolve()` (FIELDS declares `'off' => 'landing'`), which
+         * `BusinessSettings()` now calls. Assert the WIRING and then the BEHAVIOUR, rather than a
+         * ternary spelling that no longer exists in this controller.
+         */
+        $this->assertStringContainsString(
+            'PanelSwitchAuthority::resolve(',
+            $source,
+            'SettingController no longer resolves the brand panel switches through '
+            . 'PanelSwitchAuthority, so the unchecked-switch default is not written at all.'
+        );
+
+        $unchecked = \Illuminate\Http\Request::create('/', 'POST', []);
+        $resolved = \App\Support\Settings\PanelSwitchAuthority::resolve(
+            \App\Support\Settings\PanelSwitchAuthority::BRAND, $unchecked, $this->operator
+        );
+
+        $this->assertSame('landing', $resolved['platform_front_door'] ?? null,
+            'an unchecked platform_front_door switch does not resolve to `landing` for the operator, '
+            . 'so they could turn the official site ON and never be able to turn it back OFF. An '
+            . 'unchecked <x-ss.switch> posts nothing, which is why the default is written here.'
         );
     }
 

@@ -543,8 +543,19 @@ final class MerchantJourneyTest extends SecurityTestCase
         $this->assertSame(302, $response->getStatusCode(),
             'a merchant with no store reached the dashboard, so the journey\'s provisioning '
             . 'assertions are not load-bearing');
-        $response->assertRedirect(route('login'));
-        $this->assertGuest();
+
+        /*
+         * `GAP-264` (ratcheted by `StorelessMerchantDashboardTest`) superseded `GAP-013`'s answer
+         * for a storeless STORE OWNER. `makeMerchant()` is `type == 'admin'`, and such a principal
+         * is no longer SIGNED OUT -- the owner CAN provision a store (`StoreController::create()`
+         * admits exactly them), so the recovery is to send them there with the session intact
+         * rather than eject the one principal who can fix the state. A storeless STAFF member is
+         * still signed out to `/login`. The control this case asserts is unchanged: the merchant is
+         * redirected AWAY from the panel (302, never the dashboard's 200) to onboarding, so they
+         * still never reach a figure-bearing screen.
+         */
+        $response->assertRedirect(route('stores.create'));
+        $this->assertAuthenticated('web');
     }
 
     /**
