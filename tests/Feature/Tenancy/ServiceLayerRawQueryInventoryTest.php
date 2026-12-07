@@ -813,7 +813,52 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
 
            NOTHING HERE IS PLATFORM-WIDE. Every one of the seventeen resolves rows belonging to one
            owner, so the population an operator could reach through this service is one merchant's
-           desk, which is also what the screen behind it shows. */
+           desk, which is also what the screen behind it shows.
+
+           THE SEVENTEEN ENTRIES FOLLOW, grouped by table and keyed on `self::TABLE_*` (constants
+           unique to SupportTeams, so no fragment can credit another service) plus the predicate that
+           makes each store-less-safe -- so a future support-team statement WITHOUT owner_id, the
+           owner sub-select or an owner-bearing payload still fails this census. */
+        // support_teams -- owner_id in the statement, or in the insert payload (shapes a, c)
+        "DB::table(self::TABLE_TEAMS) ->where('owner_id', \$ownerId) ->orderBy('id') ->get()" =>
+            'forOwner(): this owner\'s teams. owner_id is the predicate and support_teams has no '
+            . 'store_id column -- the desk\'s tenant is the OWNER, not the store (shape a).',
+        "DB::table(self::TABLE_TEAMS)->insertGetId([ 'owner_id' => \$ownerId," =>
+            'create(): a team is born owned by this owner, written into the payload (shape c); an '
+            . 'INSERT discloses nothing and there is no store_id column to carry.',
+        "DB::table(self::TABLE_TEAMS) ->where('owner_id', \$ownerId) ->where('id', \$teamId) ->update(" =>
+            'rename(): keyed on owner_id AND the team id the caller resolved through '
+            . 'find($ownerId, $teamId), so a foreign team matches no row (shape a).',
+        "DB::table(self::TABLE_TEAMS)->where('owner_id', \$ownerId)->where('id', \$teamId)->delete()" =>
+            'delete(): the team row, owner_id in the predicate beside the resolved team id (shape a).',
+        "\$clash = DB::table(self::TABLE_TEAMS) ->where('owner_id', \$ownerId)" =>
+            'assertName(): the duplicate-name check, read within this owner\'s own teams only so one '
+            . 'merchant\'s name clash cannot be influenced by another\'s (shape a).',
+        // support_team_members -- no owner column, so an owner SUB-SELECT (shape b) or a resolved
+        // team id in the payload (shape c)
+        "DB::table(self::TABLE_MEMBERS)->whereIn('support_team_id', self::ownedTeamIds(\$ownerId))->orderBy('id')->get()" =>
+            'forOwner(): members, confined by an OWNER SUB-SELECT because support_team_members has '
+            . 'no owner column (shape b); support_team_id in (select id ... where owner_id = ?).',
+        "DB::table(self::TABLE_MEMBERS)->where('support_team_id', \$teamId)->whereIn('support_team_id', self::ownedTeamIds(\$ownerId))->delete()" =>
+            'delete()/setMembers(): clearing a team\'s members, confined by the same owner '
+            . 'sub-select so a team id that is not this owner\'s matches nothing (shape b).',
+        "DB::table(self::TABLE_MEMBERS)->insert([ 'support_team_id' => \$teamId," =>
+            'setMembers(): one membership row for a team the same method already resolved through '
+            . 'find($ownerId, $teamId) (shape c); an INSERT discloses nothing.',
+        // support_team_routes -- owner_id in the statement, or in the insert payload (shapes a, c)
+        "DB::table(self::TABLE_ROUTES)->where('owner_id', \$ownerId)->whereIn('support_team_id', \$ids)->get()" =>
+            'forOwner(): routes, owner_id plus this owner\'s own team ids (shape a).',
+        "DB::table(self::TABLE_ROUTES)->where('owner_id', \$ownerId)->where('support_team_id', \$teamId)->delete()" =>
+            'delete()/setRoutes(): this team\'s own routes, owner_id in the predicate (shape a).',
+        "DB::table(self::TABLE_ROUTES)->where('owner_id', \$ownerId)->whereIn('subject_kind', \$wanted)->delete()" =>
+            'setRoutes(): taking claimed kinds from whichever of THIS owner\'s teams hold them, '
+            . 'owner_id in the predicate so no other tenant\'s routing is touched (shape a).',
+        "DB::table(self::TABLE_ROUTES)->insert([ 'owner_id' => \$ownerId," =>
+            'setRoutes(): a route written owned by this owner (shape c).',
+        "DB::table(self::TABLE_ROUTES) ->where('owner_id', \$ownerId) ->where('subject_kind', \$kind) ->first()" =>
+            'teamIdForKind(): one owner\'s route for a kind, unique by the owner+kind index (shape a).',
+        "DB::table(self::TABLE_ROUTES)->where('owner_id', \$ownerId)->get()" =>
+            'setRoutes()/routeFor(): all of this owner\'s routes, owner_id in the predicate (shape a).',
         "DB::table('settings')->where('id', \$existing)->update([ 'value' => \$encoded," =>
             'The challenge row for ONE store, overwritten with that store\'s own challenges. '
             . '`$existing` is the id `HostControlProof::put()` has just read with '

@@ -245,6 +245,39 @@ final class OperatorCapabilityMap
         'App\Http\Controllers\OperatorStaffController@revoke' => OperatorCapabilities::PLATFORM_STAFF,
         'App\Http\Controllers\OperatorStaffController@restore' => OperatorCapabilities::PLATFORM_STAFF,
 
+        /* The operator-access SCOPING screen (the `operator-access` area), classified 2026-12-07 at
+           integration -- `OperatorCapabilityDelegationTest` named all three by default-deny on routes
+           that DO carry `PlatformOperatorOnly`. It SCOPES operator staff (restrict / lift which areas
+           each one may reach), so it is the same self-governance as `OperatorStaffController` above
+           and takes the same NOT-GRANTABLE `PLATFORM_STAFF`: a scoped operator must never widen or
+           lift another operator's scope -- the rule that stops delegation widening itself. The
+           handlers also check `OperatorAreaAccess::isUnrestrictedOperator()` directly (belt and
+           braces), so the two limbs are asserted separately rather than covering for each other. */
+        'App\Http\Controllers\OperatorAccessController@index' => OperatorCapabilities::PLATFORM_STAFF,
+        'App\Http\Controllers\OperatorAccessController@restrict' => OperatorCapabilities::PLATFORM_STAFF,
+        'App\Http\Controllers\OperatorAccessController@lift' => OperatorCapabilities::PLATFORM_STAFF,
+
+        /* `J35` / ADM-001 operator decision queue (`platform/decisions`), classified 2026-12-07.
+           READ-ONLY -- it lists what is awaiting an operator decision and routes to the screen that
+           owns each one, holding no writer at all (`OperatorDecisionQueueTest` asserts against the
+           booted router that no state-changing route exists under the path). `PLATFORM_APPROVALS`,
+           the capability the two-person approval queue beside it already uses: the decision queue is
+           the approvals/decisions hub, and each item's ACTION screen enforces its OWN capability
+           (KYC -> `PLATFORM_VERIFICATION`, support access -> `PLATFORM_SUPPORT_ACCESS`), so this
+           gates visibility of the aggregated list and never a decision itself.
+
+           CHOSEN BREADTH, NOT A HOLE (independent review, 2026-12-07): the aggregated list shows
+           cross-domain METADATA -- a verification's merchant and store, a support-access request's
+           scope / expiry / requester, a plan request's merchant and plan -- to a holder of
+           `PLATFORM_APPROVALS` alone, which is wider than the two-person queue and reaches domains
+           whose dedicated screens that holder cannot open. It is read-only, exposes queue metadata
+           and not the identity documents or support data themselves, and no action is possible
+           without the per-domain capability, so it is not a tenant-isolation or escalation defect;
+           it is the price of a single decisions hub, recorded here so the breadth is a decision
+           rather than a surprise. Strict per-domain least privilege on the LIST would mean splitting
+           the hub or filtering its rows by the viewer's capabilities, which `J35` did not ask for. */
+        'App\Http\Controllers\OperatorDecisionQueueController@index' => OperatorCapabilities::PLATFORM_APPROVALS,
+
         /* The Lynomia integration console. First-party module, super-admin group. */
         'Workdo\LynomiaChat\app\Http\Controllers\SuperAdmin\IntegrationController@show' => OperatorCapabilities::PLATFORM_INTEGRATIONS,
         'Workdo\LynomiaChat\app\Http\Controllers\SuperAdmin\IntegrationController@remoteHealth' => OperatorCapabilities::PLATFORM_INTEGRATIONS,
@@ -320,6 +353,15 @@ final class OperatorCapabilityMap
 
         /* A payment provider's trigger. Nobody navigates here and no session is involved. */
         'App\Http\Controllers\PaymentController@handlePaymeraTrigger' => self::SHARED,
+
+        /* A MERCHANT ENDS OR RESUMES THEIR OWN SUBSCRIPTION. Both handlers REFUSE a platform
+           operator outright ("A platform operator cannot cancel a subscription from this screen. It
+           belongs to the merchant's own account."), so the `isOperator` test is a RESTRAINT and not
+           a capability -- the exact shape as `OrderController@store` below, and `SHARED` for the same
+           reason: there is no operator-alone action here to govern and a capability would be dead
+           code. Classified 2026-12-07; the dispositions census moved 37 -> 39 and named both. */
+        'App\Http\Controllers\SubscriptionController@cancel' => self::SHARED,
+        'App\Http\Controllers\SubscriptionController@resume' => self::SHARED,
 
         /*
          * CAPABILITIES. Each of these doors does something on the platform's behalf when an

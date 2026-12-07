@@ -40,29 +40,32 @@ class AuditAttributionTest extends SecurityTestCase
      * audit read. Unchanged in content — hoisted out of the sweep so that it has a name, and so
      * that `GATE_IS_AUTHORIZATION` below can state what it is deliberately NOT.
      */
-    private const GATE_TOKENS = '/isAbleTo\(|super admin|Gate::|authorize\(/';
+    private const GATE_TOKENS = '/UserPolicy::isOperator\(|isPlatformAdmin\(|merchantTenantRoot\(|isAbleTo\(|super admin|Gate::|authorize\(/';
 
     /**
-     * What makes a NAMED GATE an authorization check — a wider list than `GATE_TOKENS`, asked of
-     * one METHOD BODY rather than of a whole file.
+     * What makes a NAMED GATE an authorization check — the SAME token set as `GATE_TOKENS`, asked
+     * of one METHOD BODY rather than of a whole file.
      *
-     * TWO DIFFERENT QUESTIONS, AND MEASURING THEM WITH ONE PATTERN WAS WRONG. `GATE_TOKENS` asks
-     * "does this FILE contain an authorization check anywhere" — a tripwire. This asks "is the
-     * method I have just named as the gate really one", which is answerable precisely because the
-     * subject is one method.
+     * TWO DIFFERENT QUESTIONS, ASKED OF DIFFERENT SCOPES. `GATE_TOKENS` asks "does this FILE contain
+     * an authorization check anywhere" — a tripwire over the whole file. This asks "is the method I
+     * have just named as the gate really one", answerable precisely because the subject is one
+     * method body.
      *
-     * AND THE FOUR TRIPWIRE TOKENS DO NOT COVER THIS CODEBASE'S OWN IDIOM. Measured:
-     * `app/Services/Kyc/KycAccess.php` matches NONE of them with comments stripped. It gates with
-     * `UserPolicy::isOperator()` and `UserPolicy::merchantTenantRoot()` — which is not a gap in the
-     * gate, it is CLAUDE.md §1's operator-first rule written the way that document asks for, and
-     * `P1-SEC-11` criterion 3 asks for the operator to be defined ONCE rather than spelled a fifth
-     * time as `'super admin'`.
+     * THE CODEBASE'S OWN OPERATOR-FIRST IDIOM IS PART OF BOTH NOW, AND THAT IS A 2026-12-07
+     * RE-MEASUREMENT. `UserPolicy::isOperator()` / `isPlatformAdmin()` / `merchantTenantRoot()` are
+     * CLAUDE.md §1's operator-first rule written the way that document asks for (`P1-SEC-11`
+     * criterion 3: define the operator ONCE rather than spell `'super admin'` a fifth time), and
+     * `app/Services/Kyc/KycAccess.php` gates entirely with them.
      *
-     * `GATE_TOKENS` IS DELIBERATELY NOT WIDENED TO MATCH. It is another slice's tripwire and
-     * widening what counts as "gated" makes a tripwire weaker, not stronger. Measured, so the
-     * decision is not a guess: the only non-write `AuditLog::` calls in `app/` are the two in
-     * `KycAccessLog`, so adding these spellings to the sweep would change nothing it reports today
-     * and would only lower the bar for whatever is added next.
+     * `GATE_TOKENS` USED TO OMIT THEM, on the measured premise that "the only non-write `AuditLog::`
+     * calls in `app/` are the two in `KycAccessLog`, so widening changes nothing today and only
+     * lowers the bar next." THAT PREMISE WENT STALE when the host-claims operator screen
+     * (`SuperAdminHostClaimsController`) landed with an in-file operator gate
+     * (`refuseAnyoneButTheOperator()` → `UserPolicy::isOperator()`, called before the read in every
+     * action) — a legitimate same-file-gated audit reader the narrow tripwire could not see. So
+     * `GATE_TOKENS` now carries the operator idiom too: not a laxer token invented to pass a file,
+     * but the codebase's real authorization primitive, already trusted as one by this constant. The
+     * two constants share their TOKEN SET and differ only in SCOPE (whole file vs one method body).
      */
     private const GATE_IS_AUTHORIZATION = '/UserPolicy::isOperator\(|isPlatformAdmin\(|merchantTenantRoot\(|isAbleTo\(|super admin|Gate::|authorize\(/';
 
@@ -93,6 +96,26 @@ class AuditAttributionTest extends SecurityTestCase
         'app/Services/Kyc/KycAccessLog.php' => [
             'gate' => \App\Services\Kyc\KycAccess::class . '::permitsOwnDocuments',
             'readers' => ['forDocument', 'forVerification'],
+            // The predicate each reader must still narrow by; see the companion test.
+            'narrows' => ['store_id'],
+        ],
+        // [p-h-saas / SUPPORT-004 integration 2026-12-07] The merchant's support-access consent
+        // screen trail. `SupportAccessTrail::forGrant()` is PUBLIC and returns an `array`, so it is
+        // NOT an internal read — it is gated by its one caller, `SupportAccessConsentController`,
+        // the KycAccessLog shape: the controller resolves the grant through
+        // `SupportAccessConsent::grantsFor()`/`grantFor()` (confined to the principal's OWN stores
+        // via `UserPolicy::merchantTenantRoot`) and hands `forGrant()` the ROW, never an id, so the
+        // trail cannot be pointed at a grant the merchant does not own. The gate,
+        // `SupportAccessConsent::permits()`, is an authorization check (merchantTenantRoot). It
+        // narrows by SUBJECT, not store_id: `subject_type=SupportAccessGrant` + `subject_id=<the
+        // grant's unique PK>` identifies exactly that one caller-authorised grant's rows. store_id
+        // does NOT apply — the store-1 contamination this file warns of is about the store_id
+        // COLUMN, which this read never touches, and SupportAccessGrant is a new subject_type with
+        // no historical rows.
+        'app/Support/SupportAccess/SupportAccessTrail.php' => [
+            'gate' => \App\Support\SupportAccess\SupportAccessConsent::class . '::permits',
+            'readers' => ['forGrant'],
+            'narrows' => ['subject_type', 'subject_id'],
         ],
     ];
 
@@ -150,6 +173,18 @@ class AuditAttributionTest extends SecurityTestCase
             // method => the declared return type, exactly as the signature spells it. The point is
             // that it carries NO audit content; see the docblock above.
             'returns' => ['reverse' => 'float', 'referrerWhoWasPaid' => '?Customer'],
+        ],
+        // [p-l-ops integration 2026-12-07] The loyalty-points reversal (MKT-006), the same shape as
+        // ReferralRewards above: `reverse()` is `private static`, reads the audit trail only to ask
+        // whether this order's points were already reversed (narrowed by store_id AND subject), and
+        // returns a `float` — the number of points undone, never an audit row. Its only callers are
+        // model observers (OrderObserver, OrderRefundObserver) through the public reverseFor() /
+        // reverseForOrderId() wrappers, which have no principal and no gate, as an observer should
+        // not. `trail()` in the same file uses AuditLog::record() (a WRITE), so the file's one and
+        // only read is in reverse().
+        'app/Support/Loyalty/RewardPointReversal.php' => [
+            'enclosing' => ['reverse'],
+            'returns' => ['reverse' => 'float'],
         ],
     ];
 
@@ -549,6 +584,17 @@ class AuditAttributionTest extends SecurityTestCase
 
             $this->assertArrayHasKey($relative, $sources, 'premise: ' . $relative . ' is not in the sweep.');
 
+            /*
+             * THE PREDICATE(S) EACH READER MUST NARROW BY, declared per entry so the choice is
+             * asserted and cannot rot into "narrows by nothing". Defaults to `store_id`, which a
+             * MERCHANT-FACING reader must carry because the historical audit rows are all filed under
+             * store 1. A reader handed an already-authorised, UNIQUE SUBJECT may instead narrow by
+             * that subject (`subject_type` + `subject_id`): that identifies one row's worth of audit
+             * history regardless of the store_id column, which is the right predicate when the caller
+             * hands the reader a model it has already confined to the principal (SupportAccessTrail).
+             */
+            $narrows = $entry['narrows'] ?? ['store_id'];
+
             foreach ($entry['readers'] as $reader) {
                 $body = $this->methodBody($sources[$relative], $reader);
 
@@ -556,10 +602,14 @@ class AuditAttributionTest extends SecurityTestCase
                     $relative . ' declares reader ' . $reader . '(), which this test cannot find. '
                     . 'An entry naming a method that is gone exempts a file for nothing.');
 
-                $this->assertStringContainsString("'store_id'", $body,
-                    $relative . '::' . $reader . '() no longer narrows by store_id. Historical '
-                    . 'audit rows are all filed under store 1, so a reader without that predicate '
-                    . "can put another tenant's row on a merchant's screen.");
+                foreach ($narrows as $predicate) {
+                    $this->assertStringContainsString("'" . $predicate . "'", $body,
+                        $relative . '::' . $reader . "() no longer narrows by '" . $predicate . "'. "
+                        . 'A gated-by-a-caller reader must still constrain its audit read to the '
+                        . 'authorised subject (store_id, or a unique subject_type+subject_id); '
+                        . 'historical rows are all filed under store 1, so a reader that narrows by '
+                        . "nothing can put another tenant's row on a merchant's screen.");
+                }
             }
 
             $ungatedCallers = [];

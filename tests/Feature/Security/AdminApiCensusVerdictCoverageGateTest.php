@@ -387,6 +387,43 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'tenant_and_not_the_platform` covers the operator for both handlers, which '
                 . 'share one `tenantStoreIdsOf()` predicate.',
         ],
+        'stock-holds' => [
+            'file' => 'tests/Feature/Commerce/Inv002StockHoldPlaceDoorTest.php',
+            'class' => \Tests\Feature\Commerce\Inv002StockHoldPlaceDoorTest::class,
+            'verdict' => 'test_a_merchant_without_the_permission_is_refused_without_a_401',
+            'owner' => 'test_a_permitted_merchant_places_a_hold',
+            'tenancy' => 'test_naming_another_tenants_store_resolves_nothing',
+            'reason' => '2026-12-07. `INV-002` -- the stock-hold admin API, added long after the '
+                . 'four censuses were written, which is why it lands here rather than in one of them. '
+                . 'This URI carries BOTH a GET (index, the read twin) and a POST (place, the write '
+                . 'door) and does not collide; the three named cases drive the PLACE door, which is '
+                . 'the census shape over `api/admin/stock-holds` and the consequential half. The '
+                . 'verdict leg is an unpermissioned principal OF THE OWNING STORE refused without a '
+                . '401 (the shipped Flutter admin app force-clears its session on any 401); the owner '
+                . 'leg goes all the way through and actually places a hold, so the door is not merely '
+                . 'unrefused; the tenancy leg names ANOTHER tenant\'s store in the body and resolves '
+                . 'nothing, the store coming from the authenticated principal and never the body. '
+                . 'Beyond the three, a customer token and a driver token each pass `custom.auth` and '
+                . 'are still refused, and a `store_id` in the body is proved inert -- the predicate '
+                . 'four defects in this codebase were missing.',
+        ],
+        'stock-holds/{hold}/release' => [
+            'file' => 'tests/Feature/Commerce/Inv002StockHoldReleaseDoorTest.php',
+            'class' => \Tests\Feature\Commerce\Inv002StockHoldReleaseDoorTest::class,
+            'verdict' => 'test_a_merchant_without_the_permission_is_refused_without_a_401',
+            'owner' => 'test_a_permitted_merchant_ends_the_hold',
+            'tenancy' => 'test_another_stores_hold_and_a_missing_hold_are_different_sentences',
+            'reason' => '2026-12-07. The RELEASE half of the `INV-002` pair, sharing '
+                . '`StockHoldApiController`\'s tenancy resolution with the place door above. The '
+                . 'verdict leg is an unpermissioned principal of the owning store refused without a '
+                . '401; the owner leg ends a real hold, a positive control that goes all the way '
+                . 'through rather than merely being unrefused; the tenancy leg asks for ANOTHER '
+                . 'store\'s hold and gets a "not found" DISTINCT from the missing-hold sentence, so '
+                . 'the refusal is about the store and not a generic absence. The hold is resolved by '
+                . 'id AND store from the SESSION, never the body, and a posted hold key cannot '
+                . 'redirect the release (`test_a_posted_hold_key_cannot_redirect_the_release`); a '
+                . 'customer token and a driver token each pass `custom.auth` and are still refused.',
+        ],
     ];
 
     /* --------------------------------------------------------------------------------------- */

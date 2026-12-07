@@ -82,6 +82,33 @@ final class OperatorAreas
         'documentation',
 
         /*
+         * THREE MORE `platform/` SEGMENTS, ADDED 2026-12-07 AT INTEGRATION. The host-claims operator
+         * screen (`P1-SEC-32`(d) / `D4`), the security-event log, and the Super Admin staff screen
+         * landed with their routes but were not in this vocabulary, so `OperatorAreaCensusTest` named
+         * them. All three are GRANTABLE, and that keeps `operator-access` the ONE reserved area
+         * (`grantable()` filters out only `SELF_GOVERNING`).
+         *
+         * ADDING A SEGMENT HERE CAN ONLY SUBTRACT REACH, NEVER WIDEN IT, which is why grantable is
+         * safe. `OperatorAreaAccess::permits()` IS consulted at runtime -- inside
+         * `PlatformOperatorOnly::handle()`, on `OperatorAreas::forPath($request->path())` -- but it
+         * returns true for an unknown/null area and for an unrestricted operator, so it only ever
+         * removes a route from an AREA-RESTRICTED operator's reach. Before this change
+         * `forPath('platform/staff')` was null (the segment was undeclared), so EVERY area-restricted
+         * operator passed the area check there; after it, one lacking the `staff` area is refused. So
+         * declaring these three strictly reduces the reachable population.
+         *
+         * And the reservation of staff management against a CAPABILITY-scoped operator is the
+         * capability gate, not this area: `OperatorCapabilityMap` maps `OperatorStaffController@*`
+         * AND `OperatorAccessController@*` to the NOT-GRANTABLE `PLATFORM_STAFF`, and
+         * `OperatorCapabilityGate` (global web/api middleware) refuses them before the area is even
+         * consulted. A grantable `staff` area therefore cannot open staff management to any scoped
+         * operator.
+         */
+        'host-claims',
+        'security-log',
+        'staff',
+
+        /*
          * THE TWO AREAS THAT ARE NOT `platform/` SEGMENTS, AND THE CENSUS IS WHY THEY ARE HERE.
          *
          * `OperatorAreaCensusTest` was RED the first time it ran, naming EIGHT operator-gated
@@ -151,6 +178,14 @@ final class OperatorAreas
     public const ACTION_AREAS = [
         'plan.disable' => 'plans',
         'plan.delete' => 'plans',
+        /*
+         * `host_claim.release` (`SuperAdminHostClaimsController@release`) is wired to two-person
+         * approval and belongs to the `host-claims` area; added 2026-12-07 when that screen landed.
+         * Its uri `platform/host-claims/release` has first segment `platform`, which is NOT in
+         * `SEGMENT_AREAS`, so the path/action agreement check does not apply to it -- `forAction()`
+         * alone resolves it, which is the whole reason the governed-action vocabulary exists.
+         */
+        'host_claim.release' => 'host-claims',
     ];
 
     /** The area a governed action belongs to, or null when it is not in the vocabulary. */

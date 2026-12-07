@@ -189,7 +189,33 @@ class J21CourierReturnDoorCensusTest extends SecurityTestCase
      * It passes over all 207 now that the count is right. The tripwire's purpose is to force a
      * human read; its side effect was to suppress the check the reading is for.
      */
-    private const DECLARED_DRIVER_REACHABLE_ROUTE_COUNT = 207;
+    /*
+     * 207 -> 210 on 2026-12-07 [`INV-002`, the stock-hold admin API, lane `p-b-inv003`]:
+     * `GET api/admin/stock-holds`, `POST api/admin/stock-holds` and
+     * `POST api/admin/stock-holds/{hold}/release`, the three routes `StockHoldApiController` serves
+     * inside `routes/api.php`'s single admin group, each carrying `custom.auth` (the GET index and
+     * the POST place share the URI and do not collide, so they are two distinct method+uri entries
+     * in the reachable set, which is why three routes move the figure by three).
+     *
+     * MEASURED, NOT INCREMENTED, which this docblock's 203 -> 207 entry is the standing argument
+     * for: `git diff` from the commit that set 207 (`dec50d9a1`) names the stock-hold trio as the
+     * ONLY additions to a `custom.auth`-bearing group. The many other route additions across this
+     * integration -- the subscription, analytics, platform-operator, support-team and stocktake
+     * screens, and the storefront bundle / complement / personalise / favourite doors -- are either
+     * `web`-session routes or guest-capable storefront routes and carry NO `custom.auth`, which the
+     * net delta of exactly +3 confirms: were any of them token-gated the measured count would exceed
+     * 210.
+     *
+     * READ FOR THIS CENSUS'S OWN QUESTION BEFORE BEING COUNTED. A `DeliveryBoy` token DOES pass
+     * `custom.auth` at all three -- which is why they belong in the safe set -- and NONE can reach a
+     * RETURN: `StockHoldApiController` writes `stock_holds` and the `products` stock columns only and
+     * touches no column of `orders`, so `delivered_status`, `return_status` and the return
+     * vocabulary are all unreachable through it, and the HALF-TWO classification below gains no
+     * entry (which it then proves, since it now runs). The three doors' own three-principal verdicts
+     * -- including a driver token that passes the middleware and is still refused -- live in
+     * `Inv002StockHoldPlaceDoorTest` and `Inv002StockHoldReleaseDoorTest`.
+     */
+    private const DECLARED_DRIVER_REACHABLE_ROUTE_COUNT = 210;
 
     /** The sentence J21 answers — the one the three gated doors already carried. */
     private const REFUSED_BY_J21 = 'You do not have permission to perform this action.';
