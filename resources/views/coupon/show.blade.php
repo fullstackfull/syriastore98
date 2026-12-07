@@ -13,6 +13,21 @@
 @section('content')
 <div class="row">
     <div class="col-xl-12">
+        {{-- `P05-10` / `GAP-542`. THE `Amount` COLUMN OF THIS LIST SUMS `user_coupons.amount`, which
+             is written from the coupon-redemption records. Those records are the subject of
+             `P4-F134` (a redemption that is never recorded — under-counts) and `P4-F135` (a
+             redemption recorded for a refused coupon — over-counts), so the figure is not
+             authoritative. Its two sibling surfaces already say so — `ReportController`'s coupon
+             tile via `ReportFigureNote`, and `/analytics` via `MetricCaveat::COUPON_REDEMPTION_UNRELIABLE`
+             — and this screen was the one that said nothing. The wording is `MetricCaveat`'s and is
+             NOT re-invented here, so the three surfaces say one sentence about one subject and a
+             translator has one string. Unlike the coupon LIST's coverage note, this is unconditional:
+             `user_coupons.amount` is in the unreliable-records path on every branch. The owner's
+             `P4-F134`/`P4-F135` review (`P05-10`) is a separate decision this disclosure does not
+             pre-empt — it stops shipping an un-caveated figure, it does not declare one authoritative. --}}
+        <p class="ss-muted mb-3">
+            {{ __(\App\Support\Metrics\MetricCaveat::message(\App\Support\Metrics\MetricCaveat::COUPON_REDEMPTION_UNRELIABLE)) }}
+        </p>
         <x-datatable :dataTable="$dataTable" />
     </div>
 </div>

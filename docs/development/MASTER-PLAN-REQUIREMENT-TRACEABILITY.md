@@ -6384,6 +6384,19 @@ carries a caveat today", and as of P5-10 two do.)*
 - **Responsible:** Owner review of P4-F134 / P4-F135, then Phase 05 (P5-5)
 - **Next action:** Put F134/F135 to the owner as a decision; until then do not build a coupon-redemption report, and consider caveating the existing coupon totals. **REFINED 2026-12-02 by the measurement above, without changing what is asked of the owner.** The review is still owed and `P05-10` is still the owner's. Three things are now true that this line predates: **(a)** the two defects are closed with tests, so the review is of a fixed mechanism rather than a live one; **(b)** *"consider caveating the existing coupon totals"* is **already done for two of the three surfaces** and the one it is still true of is `UserCouponDataTable`'s `amount` column, which this row never named and which has no caveat of any kind — that is the only engineering item here and it is a yajra column with no caveat slot, so it needs a column note or a screen-level sentence rather than `MetricCaveat`; **(c)** the coupon total on `ReportController` is **not** what F134/F135 could have made wrong, and what could is `P4-F120` on `P04-P2-03` — so do not attach an F134/F135 caveat to it, which would state the wrong reason beside a figure and is the confidently-wrong shape `ANA-007` exists to prevent.
 
+- **UPDATE 2026-12-07 (`GAP-542` ENGINEERING ITEM CLOSED; STATUS DELIBERATELY UNCHANGED).** The one
+  engineering item this row named — `UserCouponDataTable`'s `amount` column (`user_coupons.amount`,
+  in the F134/F135 path) shipping with no caveat while its two siblings carry one — is done:
+  `resources/views/coupon/show.blade.php` now prints `MetricCaveat::COUPON_REDEMPTION_UNRELIABLE`
+  above the list, reusing `MetricCaveat`'s wording so the three surfaces say one sentence and a
+  translator has one string. It is unconditional (that column is in the unreliable path on every
+  branch), through `__()`, and pinned by `tests/Feature/Marketing/CouponRedemptionAmountDisclosureTest`
+  (bite-verified: remove the line and both cases fail). **The status stays `OWNER DECISION REQUIRED`**
+  because the owner's `P4-F134`/`P4-F135` review is what makes a coupon figure authoritative, and a
+  disclosure that says the figure is *not* authoritative does not perform that review or pre-empt it —
+  per this row's own point (6) and `CLAUDE.md` §4.1. No coupon figure changed; `ReportController`'s
+  total still carries its `P4-F120` caveat (`P04-P2-03`) and NOT an F134/F135 one.
+
 ### `P05-11` — P5-9 Loyalty
 
 **Status: PARTIALLY IMPLEMENTED** *(corrected 2026-11-30: the metric and the merchant surface shipped 2026-11-29, which is what the Gap line asked for)*
