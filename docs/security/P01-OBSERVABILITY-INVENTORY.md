@@ -115,7 +115,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 447 lines
+### `warning` — 450 lines
 
 > **[2026-12-07, INTEGRATION, p-h-saas] 445 -> 447, TWO LINES, RE-DERIVED BY THE INSTRUMENT.**
 > Lane p-h-saas documented two new `warning` rows (SaaS/operator surfaces). The heading is the
@@ -523,6 +523,9 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/XenditPaymentController.php` | Xendit plan purchase refused: the purchase intent could not be recorded. |
 | `app/Http/Controllers/XenditPaymentController.php` | Xendit plan activation refused: the payment does not match a recorded purchase intent. |
 | `app/Http/Controllers/XenditPaymentController.php` | Xendit plan activation refused: the intent names a plan that no longer exists. |
+| `app/Http/Controllers/ToyyibpayController.php` | Toyyibpay plan purchase refused: the purchase intent could not be recorded. |
+| `app/Http/Controllers/ToyyibpayController.php` | Toyyibpay plan activation refused: the payment does not match a recorded purchase intent. |
+| `app/Http/Controllers/ToyyibpayController.php` | Toyyibpay plan activation refused: the intent names a plan that no longer exists. |
 | `app/Http/Controllers/NMIPayController.php` | Pending partial payment refused: the balance named does not belong to this customer. |
 | `app/Http/Controllers/NMIPayController.php` | Checkout: client-supplied shipping_final_price discarded (server value used) |
 | `app/Http/Controllers/OrderController.php` | order receipt could not be rendered |
@@ -953,6 +956,33 @@ theirs"* from an ordinary abandoned checkout, and `PlanPurchaseIntent::recordRef
 durable half beside it. The third cannot be produced by an unreachable gateway at all, which is why
 `PlanIntentBoundProvidersTest` keys its substitution assertion on it rather than on an activation
 that never happens in this container.
+
+### The three rows added 2026-12-07 (the Toyyibpay plan rail's intent + replay binding), with their destination and reader
+
+The Toyyibpay SaaS-plan return had the same forgeable shape the Xendit and Mollie rails above were
+hardened against: the handler read the plan from its own return URL and activated it, so a return
+replayed or redirected to a different plan id activated that plan with no matching capture. The fix
+is the same three-line shape as Xendit's, in the same order — the intent could not be recorded at
+initiation (fail closed, nothing captured yet), the return's `billcode` matches no recorded intent
+(a substitution attempt, a stranger, or an invented reference), and the intent names a plan that has
+since been deleted — so the rows read identically with `Toyyibpay` in place of `Xendit`.
+
+**The rail itself is disabled** (`PLAN_ACTIVATION_TOYYIBPAY=false`, and `PlanPurchaseIntent` is a
+dev/test table that returns `available() === false` in production, so the initiator fails closed
+there). These lines are part of the hardening that is a **precondition of ever enabling it** — a
+provider-and-security verification the owner has not authorised — not evidence that it is live. They
+are inventoried now because the code that emits them is merged now: a `warning` with no stated
+destination is exactly what this document exists to refuse, whether or not its rail is switched on.
+
+**DESTINATION:** the `stack` channel, as every `warning` in this inventory — `storage/logs/` on the
+`daily` driver, 30 days.
+
+**READER:** an operator reading refusals on a plan rail, once the rail is enabled. As with Xendit,
+the second line is the load-bearing one — it distinguishes a presented reference that is not the
+buyer's from an ordinary abandoned checkout — and `GuardsPlanActivation::refusePlanActivationReplay()`
+writes the durable replay record beside it. `PlanPaymentNewlyGuardedTest` keys its
+forged-return-without-an-intent assertion on this rail refusing to activate, rather than on an
+activation that cannot occur while the rail is disabled.
 
 ### The row added 2026-12-03 (owner ruling `J181`, a coupon's unusable spend ceiling), with its destination and reader
 
