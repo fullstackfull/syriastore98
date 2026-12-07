@@ -66,7 +66,7 @@ use Symfony\Component\HttpFoundation\Response;
  * merchant already sold, which `SAAS-004`'s own text protects («مع الحفاظ على الطلبات القائمة»).
  * `docs/development/phase-6/PHASE-06-SAAS-004-SELLING-POLICY-QUESTION.md` §3a states the ruling
  * and its reasons, and
- * `LapsedSubscriptionSellingGuardTest::test_the_merchant_side_selling_gate_is_built_but_held_inert()`
+ * `LapsedSubscriptionSellingGuardTest::test_the_merchant_side_selling_gate_is_wired_and_inert_by_default()`
  * asserts it in both directions, so neither half can be undone quietly.
  *
  * THIS GUARD IS LIVE, AND THIS PARAGRAPH SAID IT WAS INERT UNTIL 2026-12-04. It read *"INERT UNTIL

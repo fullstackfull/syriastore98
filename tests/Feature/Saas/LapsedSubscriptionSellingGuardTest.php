@@ -183,7 +183,7 @@ final class LapsedSubscriptionSellingGuardTest extends SecurityTestCase
     /**
      * BUCKET 3 — THE MERCHANT-SIDE WRITERS. **THE SELLING POLICY IS DECIDED (2026-12-06) AND THIS
      * MAP IS WHERE IT IS RECORDED**, asserted in both directions by
-     * {@see self::test_the_merchant_side_selling_gate_is_built_but_held_inert()}.
+     * {@see self::test_the_merchant_side_selling_gate_is_wired_and_inert_by_default()}.
      *
      * SAAS-004 asks to restrict NEW SELLING. Every row here creates an order without a shopper
      * checking out: a merchant typing a phone order into the panel, the admin Flutter app, a POS
@@ -206,19 +206,21 @@ final class LapsedSubscriptionSellingGuardTest extends SecurityTestCase
      * which is where the next reader meets the ruling.
      */
     /*
-     * OWNER DECISION 2026-12-07 — THE MERCHANT-SIDE SELLING GATE IS BUILT AND HELD INERT.
+     * OWNER DECISION 2026-12-07 — THE MERCHANT-SIDE SELLING GATE IS WIRED, INERT BY DEFAULT.
      * ================================================================================
      * `SAAS-004`'s merchant-side selling gate is a MATERIAL BUSINESS RULE: it would refuse a
      * lapsed merchant's own new-order creation from the panel, the admin app and the POS till.
      * The lane's own §3 question ("None of them will be gated without a decision from you") put
-     * that to the owner; the §3a engineering ruling to gate was NOT adopted. The owner's answer at
-     * the p-h-saas integration was INTEGRATE INERT, HOLD GATE: ship the guard class and its
-     * direct-drive proof (`MerchantSideSellingRestrictionTest`), but attach it to NO order-writer
-     * door until the owner approves activation. So each NEW-SALE writer below is declared with the
-     * guard BUILT but HELD INERT (not wired), and `test_the_merchant_side_selling_gate_is_built_but_held_inert`
-     * asserts exactly that: the class exists, the doors do not carry it, and the ruling document
-     * records the hold. The storefront guard (`LapsedSubscriptionSellingGuard`, owner decision
-     * `J27`) is a SEPARATE, already-approved control and stays live.
+     * that to the owner. First answer (§3b): INTEGRATE INERT, HOLD GATE — ship the guard but wire
+     * it to no door. Then the same-day completion directive (§3c): implement the §3a ruling across
+     * the doors for dev/test WITHOUT production activation. So each NEW-SALE writer below now
+     * CARRIES the guard, but enforcement is gated behind `saas.merchant_selling_gate_active`, which
+     * DEFAULTS FALSE — inert in production until the owner sets `SAAS_MERCHANT_SELLING_GATE`.
+     * `test_the_merchant_side_selling_gate_is_wired_and_inert_by_default` asserts exactly that: the
+     * class exists, the doors DO carry it, the activation flag ships false, and the ruling document
+     * records it. "Activation remains an owner decision" is preserved AS that flag. The storefront
+     * guard (`LapsedSubscriptionSellingGuard`, owner decision `J27`) is a SEPARATE, already-approved
+     * control and stays live.
      */
     public const MERCHANT_SIDE_WRITERS = [
         'OrderController::store' => 'merchant panel manual order, POST order — a NEW SALE: LapsedSubscriptionMerchantSellingGuard WIRED, enforcing only when saas.merchant_selling_gate_active is set (default false, inert in production) [wired 2026-12-07]',

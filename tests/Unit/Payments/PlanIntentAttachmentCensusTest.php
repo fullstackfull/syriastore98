@@ -69,6 +69,12 @@ final class PlanIntentAttachmentCensusTest extends TestCase
             . 'rails below: a rail written to consume and not attach reports every success as '
             . 'unreconciled from its first day, and this census is what made that visible before '
             . 'the choice was made.',
+        'app/Http/Controllers/ToyyibpayController.php' =>
+            'toyyibpayPlanGetPayment() -- added with the Toyyibpay intent+replay binding '
+            . '(2026-12-07), mirroring Xendit above: the rail consumes an intent in its success '
+            . 'arm, so it must attach the plan order or report every success as unreconciled. The '
+            . 'rail itself stays disabled (PLAN_ACTIVATION_TOYYIBPAY=false); the attachment is part '
+            . 'of the hardening that is a precondition of ever enabling it, not an activation.',
     ];
 
     /** The file that DECLARES the method. Not a rail, and not a call site. */

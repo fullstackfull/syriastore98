@@ -15,7 +15,7 @@ use Tests\Feature\Security\SecurityTestCase;
  * SAAS-004 — THE MERCHANT-SIDE SELLING RESTRICTION ACTUALLY REFUSES, AND REFUSES THE RIGHT PEOPLE.
  * =================================================================================================
  *
- * `LapsedSubscriptionSellingGuardTest::test_the_merchant_side_selling_gate_is_built_but_held_inert()`
+ * `LapsedSubscriptionSellingGuardTest::test_the_merchant_side_selling_gate_is_wired_and_inert_by_default()`
  * asserts that the three new-sale doors CARRY the guard. That is a census and it is not enough:
  * `PHASE-06-SAAS-004-SELLING-POLICY-QUESTION.md` §2 records the storefront half learning exactly
  * this lesson the hard way — *"a census of which routes carry the guard and a drive proving one of

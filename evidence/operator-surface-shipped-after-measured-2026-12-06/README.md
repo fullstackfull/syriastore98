@@ -218,10 +218,12 @@ handling on and debug off -- the same 500 a real visitor would get.
 
 **No new pin was added for this, on purpose.** The natural ratchet -- *"the day the route is
 defined, say that the legibility is owed"* -- already exists:
-`Sec26NoPrincipalSettingsBagTest::test_the_one_public_route_that_reaches_that_branch_is_a_500_for_everybody`
-asserts both that `guest.module.selection` is undefined and that the view still calls it, so it
-goes red the day either changes, and the reader it sends to `GAP-480` now finds the owed
-measurement written on that row. A second test asserting the same two facts would be a duplicated
+`Sec26NoPrincipalSettingsBagTest` asserted both that `guest.module.selection` was undefined and
+that the view still called it, so it went red the day either changed. **UPDATE 2026-12-07:** GAP-480
+is CLOSED (route-local fix) — the page now renders and that census method was renamed to
+`test_the_public_pricing_page_renders_without_disclosing_a_merchants_settings`, which asserts the
+page returns 200 and discloses no merchant's settings; the reader it sends to `GAP-480` finds the
+closure written on that row. A second test asserting the same two facts would be a duplicated
 figure with a different filename, which is the hazard this project records elsewhere, not a control.
 
 ## `KYC-001` (c) was not an unclaimed residual — it is another lane's live work (2026-12-06)
