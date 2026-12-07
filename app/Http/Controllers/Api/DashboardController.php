@@ -7322,32 +7322,29 @@ public function DeleteReview($id)
 
 
             $post['is_stripe_enabled'] = $is_stripe_enabled;
-            $post['stripe_unfo'] = !empty($request->stripe_unfo) ? $request->stripe_unfo : '';
-            $post['publishable_key'] = !empty($request->publishable_key) ? $request->publishable_key : '';
-            // D-32: the read twin (GetStripePayment) now MASKS the secret, so a client that re-saves
-            // without retyping it posts an empty box. This line was `!empty(...) ? ... : ''`, which
-            // would have blanked the stored key on the first such save -- the data-loss that pairs
-            // with masking, which is why the two halves move together. `SecretSetting::resolve()`
-            // keeps the stored value when nothing was typed and replaces it when a new value is.
-            // The stored value is read by the RESOLVED, AUTHORISED store id ($store->id), never by
-            // raw request input: `Setting` is in no `scoped_models` entry, so this predicate is the
-            // only tenant control on the read.
-            $post['stripe_secret'] = \App\Support\SecretSetting::resolve(
-                $request->stripe_secret,
-                // Read the CURRENT secret off the TABLE, not through the `Setting` model.
-                // Two reasons, both of which have to hold or an empty save rotates the live key
-                // backwards:
-                //   (1) `settings` has NO unique key on (name, store_id) (P1-SEC-27), so these
-                //       writers APPEND a row on every save and the readers see the NEWEST -- hence
-                //       `orderByDesc('id')`.
-                //   (2) `Setting` is `Cachable`, and this handler persists with a RAW `DB::insert`
-                //       (below) that fires no model event and never flushes that cache. A model
-                //       read here would serve a stale value and resurrect it as the new newest.
-                //       `StoreSettingsAccess::storedRows()` reads this same table with `DB::table`
-                //       for exactly this reason; match it.
-                \DB::table('settings')->where('store_id', $store->id)->where('name', 'stripe_secret')
-                    ->orderByDesc('id')->value('value'),
-            );
+
+            /*
+             * THE THREE CREDENTIAL FIELDS (`stripe_unfo`, `publishable_key`, `stripe_secret`) ARE
+             * WRITTEN BY `GatewayCredentialWrite::writes()` ALONE -- the enable branch below, the
+             * same idiom `CodPayment()`/`BankPayment()` use.
+             *
+             * They were PRE-ASSIGNED here by the D-32 writer fix (a `SecretSetting::resolve()` for
+             * the secret, `!empty(...) ? ... : ''` for `publishable_key`/`stripe_unfo`), while the
+             * 2026-12-06 omission fix ADDED `$post += GatewayCredentialWrite::writes(...)` below.
+             * `+=` on arrays is UNION -- the keys already in `$post` WIN -- so the pre-assignments
+             * silently overrode `GatewayCredentialWrite`, and its preserve-on-empty and per-field
+             * clear were dead code: a save carrying `is_stripe_enabled=on` and no `publishable_key`
+             * BLANKED the live key, and `clear_stripe_secret` was ignored
+             * (`GatewaySettingsOmissionTest`, three methods, red on the integrated tree).
+             *
+             * Both fixes intend the SAME behaviour -- preserve an omitted or empty credential, clear
+             * a field only on its explicit `clear_<field>` flag or when the gateway is disabled -- so
+             * the pre-assignment is removed and the single writer kept. The D-32 masked READ
+             * (`GetStripePayment` returns the secret as '') round-trips cleanly: a re-save posts the
+             * masked secret EMPTY, which `writes()` reads as INPUT 3b, "leave the stored value
+             * alone". Do not re-introduce a direct `$post['stripe_secret'] = ...` here; it will win
+             * the union again and reopen the blanking.
+             */
 
             if ($is_stripe_enabled === 'off') {
                 /*

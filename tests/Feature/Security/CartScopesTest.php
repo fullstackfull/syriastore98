@@ -131,6 +131,7 @@ class CartScopesTest extends SecurityTestCase
     {
         $arguments = [];
         $matchedExplicit = [];
+        $matchedScoped = [];
 
         /*
          * `GAP-380`-ADJACENT, FOUND BY THE CONSOLIDATED GATES ON 2026-11-29. The loyalty ledger
@@ -170,6 +171,29 @@ class CartScopesTest extends SecurityTestCase
             'app/Http/Controllers/CustomerController.php :: LoyaltyReconciliation($customerStoreId, (int) $customer->id)',
             'app/Support/Loyalty/LoyaltyReconciliation.php :: LoyaltyBalance($storeId, $customerId)',
             'app/Support/Loyalty/LoyaltyReconciliation.php :: self($storeId, (int) $customerId)',
+        ];
+
+        /*
+         * p-a-bundles (bundle basket), FOUND BY THE CONSOLIDATED GATES ON 2026-12-07. A THIRD
+         * legitimate shape, allowed BY FILE, RECEIVER AND ARGUMENTS and NEVER added to `$allowed`
+         * (which would bless `forCustomer($customerId)` in any file, the exact "one careless call
+         * site away" the GuardsGatewayReturn note warns of).
+         *
+         * `BundleBasket::basketRows()` runs `Cart::query()->where('carts.store_id', $storeId)
+         * ->forCustomer($customerId)` -- the store is named EXPLICITLY on the same query, so a wrong
+         * customer id ALONE cannot cross a tenant boundary, which is the identical reasoning that
+         * admits the explicit-store loyalty readers above. It was READ before being allowed:
+         *   - the store id is `$store->id` from the route, filtered to a positive int;
+         *   - `$customerId` is a `?int` parameter guarded `> 0` before the scope is applied;
+         *   - the one EXECUTABLE caller, `BundleSelectionController::remove()`, fills it from
+         *     `basketOwner()` = `(int) auth('customers')->user()->id`, and `basketOwner()` refuses a
+         *     shopper signed in at another store (P4-F003). `groupsFor()` is the other entry point
+         *     and is not wired to any route in `app/` yet.
+         * The real control is the caller (P4-F003) and the raw-delete census above, not this entry;
+         * a future caller passing `$request->customer_id` is caught there, not here.
+         */
+        $principalScopedServiceCalls = [
+            'app/Services/Commerce/BundleBasket.php :: query($customerId)',
         ];
 
         foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(base_path('app'), \FilesystemIterator::SKIP_DOTS)) as $file) {
@@ -233,6 +257,12 @@ class CartScopesTest extends SecurityTestCase
                     continue;
                 }
 
+                if (in_array($key, $principalScopedServiceCalls, true)) {
+                    $matchedScoped[] = $key;
+
+                    continue;
+                }
+
                 $arguments[] = $args;
             }
         }
@@ -271,6 +301,14 @@ class CartScopesTest extends SecurityTestCase
             'An explicit-store loyalty reader allowance is stale or a new call appeared. Allowed '
             . 'but not found: ' . implode(' | ', array_diff($explicitStoreReaders, $matchedExplicit))
             . ' -- found but not allowed is reported by the main assertion below.');
+
+        sort($matchedScoped);
+        $expectedScoped = $principalScopedServiceCalls;
+        sort($expectedScoped);
+        $this->assertSame($expectedScoped, $matchedScoped,
+            'A principal-scoped service forCustomer() allowance is stale or a new one appeared. '
+            . 'Allowed but not found: ' . implode(' | ', array_diff($principalScopedServiceCalls, $matchedScoped))
+            . ' -- a new call not in the list is reported by the main assertion below.');
 
         foreach ([
             \App\Support\Loyalty\LoyaltyBalance::class,

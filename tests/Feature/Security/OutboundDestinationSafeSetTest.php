@@ -244,6 +244,12 @@ class OutboundDestinationSafeSetTest extends TestCase
         'app/Services/WebuzoDomainService.php' => 'the panel host from configuration',
         'app/Services/HostClaims.php' => 'the application\'s own host, for comparison',
         'app/Helper/helper.php' => 'the store domain and the configured asset host',
+        'app/Support/Docs/DocumentationVideo.php' => 'NOT a built outbound destination at all: the '
+            . 'match is the `str_starts_with(strtolower($value), \'https://\')` SCHEME GUARD in '
+            . 'url(), which validates an operator-authored documentation-walkthrough reference and '
+            . 'returns it to be rendered as a LINK. Nothing in this class makes a request -- a video '
+            . 'is a declared reference, never an embed (see the class docblock, point 2), so there '
+            . 'is no host, from configuration, a record or request input, for SSRF to reach',
     ];
 
     /** Hosts that appear ONLY in prose, asserted so the comment-stripping premise cannot rot. */
