@@ -229,6 +229,48 @@ class CitedMethodsExistTest extends TestCase
         'App\Http\Controllers\MyFatoorahController',
     ];
 
+    /**
+     * CITATIONS KNOWN STALE AND PARKED, NOT CORRECTED — keyed `relative/path|Citation::method()`,
+     * the exact string this census reports. The mechanism mirrors CitedTestMethodsExistTest's, and
+     * `test_every_declared_stale_citation_is_still_there_and_still_stale()` below asserts it in both
+     * directions so it cannot silently become a parking space. The corpus is NOT narrowed
+     * (CLAUDE.md §3 forbids that, and the premise tests enforce it); an unresolvable citation is
+     * annotated here instead, which is the second remedy this gate's own failure message offers.
+     *
+     * The entries are the 2026-12-06 account-transfer HANDOVER TRANSCRIPT TAILS under
+     * docs/development/handover/lane-reports-2026-12-06/ -- raw preserved model output whose own
+     * heading says it "carries NO AUTHORITY; read it as evidence of what the lane measured and what
+     * it still owed." The cited CLASS exists on the merged tree (the lane WAS integrated) but the
+     * method is the lane's mid-work name, so it does not resolve. They are parked rather than
+     * corrected because a preserved transcript is EVIDENCE: editing it to rename a method would
+     * falsify the record of what the lane actually said. If the transcript is ever edited or
+     * removed, the both-directions assertion reddens and the entry must go with it.
+     *
+     * The class and method are stored SEPARATELY and the citation shape is assembled at runtime in
+     * `declaredStaleKeys()` — never written contiguously here — because this file is itself inside
+     * the corpus and a literal `Name::method()` in its source would be a citation this very census
+     * reports (it is, the moment you write one). CitedTestMethodsExistTest keeps its declared set the
+     * same way and for the same reason.
+     *
+     * @var list<array{file: string, class: string, method: string, why: string}>
+     */
+    private const DECLARED_STALE = [
+        [
+            'file' => 'docs/development/handover/lane-reports-2026-12-06/a31935c718acfad11.md',
+            'class' => 'StockHolds',
+            'method' => 'bindingHeldQuery',
+            'why' => 'FROZEN TRANSCRIPT TAIL (stock-holds lane). App\\Services\\StockHolds exists; '
+                . 'this is the lane\'s mid-work method name. Evidence, not a maintained doc.',
+        ],
+        [
+            'file' => 'docs/development/handover/lane-reports-2026-12-06/a31935c718acfad11.md',
+            'class' => 'ProductStockService',
+            'method' => 'gate',
+            'why' => 'FROZEN TRANSCRIPT TAIL (stock-holds lane). App\\Services\\ProductStockService '
+                . 'exists; this is the lane\'s mid-work method name. Evidence, not a maintained doc.',
+        ],
+    ];
+
     /** @var array<string, true>|null */
     private static ?array $declared = null;
 
@@ -633,6 +675,7 @@ class CitedMethodsExistTest extends TestCase
         $findings = [];
         $verified = 0;
         $files = 0;
+        $parked = [];
 
         foreach ($this->corpusFiles() as $path) {
             $files++;
@@ -645,10 +688,19 @@ class CitedMethodsExistTest extends TestCase
                 $namespace = trim($m[1]);
             }
 
+            $relative = str_replace(base_path() . DIRECTORY_SEPARATOR, '', $path);
+
             foreach ($this->unsatisfiedCitations($source, $imports, $namespace, $meanings) as $bad) {
+                $key = $relative . '|' . $bad['citation'];
+
+                if (isset($this->declaredStaleKeys()[$key])) {
+                    $parked[] = $key;
+                    continue;
+                }
+
                 $findings[] = sprintf(
                     '%s:%d  %s  — %s has no %s()',
-                    str_replace(base_path() . DIRECTORY_SEPARATOR, '', $path),
+                    $relative,
                     $bad['line'],
                     $bad['citation'],
                     $bad['class'],
@@ -679,10 +731,60 @@ class CitedMethodsExistTest extends TestCase
             }
         }
 
-        return ['findings' => $findings, 'verified' => $verified, 'files' => $files];
+        return [
+            'findings' => $findings,
+            'verified' => $verified,
+            'files' => $files,
+            'declared' => array_values(array_unique($parked)),
+        ];
+    }
+
+    /**
+     * The declared set, keyed `relative/path|Citation::method()` — the exact string the census
+     * reports, so an entry and a finding compare directly.
+     *
+     * @return array<string, string>
+     */
+    private function declaredStaleKeys(): array
+    {
+        $out = [];
+
+        foreach (self::DECLARED_STALE as $entry) {
+            // Assembled, never a contiguous `Name::method()` literal — see DECLARED_STALE's docblock.
+            $citation = $entry['class'] . '::' . $entry['method'] . '()';
+            $out[$entry['file'] . '|' . $citation] = $entry['why'];
+        }
+
+        return $out;
     }
 
     // ---------------------------------------------------------------- premises
+
+    /**
+     * THE DECLARED SET IS ASSERTED IN BOTH DIRECTIONS (CitedTestMethodsExistTest carries the full
+     * reasoning): an entry whose citation has been CORRECTED, or whose transcript was removed, must
+     * be deleted, or this fails — so DECLARED_STALE cannot quietly become a parking space.
+     */
+    #[Test]
+    public function test_every_declared_stale_citation_is_still_there_and_still_stale(): void
+    {
+        $seen = $this->census()['declared'];
+        $keys = $this->declaredStaleKeys();
+
+        $this->assertNotEmpty($keys, 'the declared set is empty, so this assertion checks nothing');
+
+        foreach (array_keys($keys) as $key) {
+            $this->assertContains($key, $seen,
+                'the declared stale citation `' . $key . '` is no longer an unsatisfied citation in '
+                . 'the corpus. If it was CORRECTED, delete its DECLARED_STALE entry in the same '
+                . 'change; if the file moved, re-key it. A declaration nobody prunes is the parking '
+                . 'space CLAUDE.md names outright.');
+        }
+
+        $this->assertSame(count($keys), count($seen),
+            'the census matched ' . count($seen) . ' declared stale citations against ' . count($keys)
+            . ' declarations, so a declaration is matched by more than one site or one by none');
+    }
 
     /** Guards every assertion below against a corpus that silently did not load. */
     #[Test]

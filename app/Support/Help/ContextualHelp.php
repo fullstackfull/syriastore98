@@ -655,6 +655,7 @@ final class ContextualHelp
             'webhook' => 'settings',
             'pixel-setting' => 'settings',
             'otp' => 'settings',
+            'domain' => 'settings',
             'email_template' => 'settings',
             'manage' => 'settings',
 

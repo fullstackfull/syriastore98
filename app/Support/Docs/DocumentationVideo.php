@@ -187,7 +187,7 @@ final class DocumentationVideo
      *
      * [p-f-storefront integration 2026-12-06] Added when this lane's metadata-record model of
      * `DocumentationVideo` superseded the integration branch's playable/external-URL model. The
-     * surviving consumers of the old model — `ContextualHelp::helpFor()` (the `has_video` key),
+     * surviving consumers of the old model — `ContextualHelp::hasVideo()` (the `has_video` key),
      * `platform/docs/category.blade.php` and `platform/docs/index.blade.php` (the listing badge)
      * — call `isPresent()`, so it is kept as a thin predicate over the new record shape.
      */

@@ -685,6 +685,57 @@ final class UnescapedOutputCensusTest extends TestCase
     }
 
     /**
+     * The premise of `Census::safeShapes()`'s entry for
+     * `App\Support\Seo\PlatformSiteStructuredData::forCurrentRequest`: the builder prints
+     * server-made JSON-LD inside a `<script type="application/ld+json">` element, and its
+     * `ENCODING` hex-escapes every HTML-significant character WHEREVER it occurs in DATA, so no
+     * byte of data can be one of them and a closing `</script>` cannot form in the payload. Proved
+     * with a payload, not promised -- which is why both `PlatformSiteStructuredData` and
+     * `UnescapedOutputCensus` cite this test by name.
+     */
+    public function test_premise_the_platform_structured_data_builder_cannot_emit_markup(): void
+    {
+        $payload = [
+            '@context' => 'https://schema.org',
+            '@type' => 'Thing',
+            'name' => '</script><img src=x onerror=alert(1)>',
+            'desc' => 'all five at once: < > & \' "',
+        ];
+
+        $json = (string) json_encode($payload, \App\Support\Seo\PlatformSiteStructuredData::ENCODING);
+
+        /*
+         * `<`, `>`, `&` and `'` never appear STRUCTURALLY in JSON, so a raw one can only have come
+         * from the data -- assert there is none. `"` is the exception: it is JSON's own string
+         * delimiter, so the structural ones legitimately remain and absence cannot be asserted; the
+         * data `"` is proved escaped by the `"` premise below instead.
+         */
+        foreach (['<', '>', '&', "'"] as $char) {
+            $this->assertStringNotContainsString($char, $json,
+                "the ENCODING let the HTML-significant byte '{$char}' reach the document as itself");
+        }
+
+        $this->assertStringNotContainsString('</script>', $json,
+            'a closing script tag formed in the DATA, so the JSON-LD block can be broken out of');
+
+        foreach (['\\u003C' => '<', '\\u003E' => '>', '\\u0026' => '&', '\\u0027' => "'", '\\u0022' => '"'] as $escape => $char) {
+            $this->assertStringContainsString($escape, $json,
+                "premise: the data `{$char}` must be present only as its hex escape {$escape}");
+        }
+
+        /*
+         * Through the real builder: the ONLY script tags are the structural wrapper render() adds,
+         * never any the data smuggled in. One graph in, one opening wrapper and one close out.
+         */
+        $rendered = \App\Support\Seo\PlatformSiteStructuredData::render([$payload]);
+
+        $this->assertSame(1, substr_count($rendered, '<script type="application/ld+json">'),
+            'render() emitted other than exactly one opening wrapper for one graph');
+        $this->assertSame(1, substr_count($rendered, '</script>'),
+            'the data contributed a second </script>; only the structural close may appear');
+    }
+
+    /**
      * The premise of disposition `S` where the expression is `strip_tags(...)`.
      *
      * MEASURED, because the reasoning is not obvious: `strip_tags` removes everything from a `<` to

@@ -625,4 +625,11 @@
         </div>
     </div>
 @endif
+
+{{-- `MKT-001` (b) — the reverse marketing link, the same shared partial every Reports-menu screen
+     carries so a merchant reading their numbers can step across to acting on them. The gate lives
+     in the partial, never here. --}}
+<div class="text-end d-flex all-button-box justify-content-md-end justify-content-center">
+    @include('marketing._marketing_link')
+</div>
 @endsection

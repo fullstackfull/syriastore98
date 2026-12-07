@@ -1144,14 +1144,16 @@ class TopSellersRevenueAccuracyTest extends SecurityTestCase
      *
      * Census, 2026-12-01, every `*.php` under `app/` and `packages/workdo/`, tokenised, counting
      * each place a quoted literal equal to the key is followed by `=>` (the writer position, so
-     * comments do not count): `product_id` = 184, `price` = 77, `final_price` = 61,
+     * comments do not count): `product_id` = 213, `price` = 81, `final_price` = 64,
      *
      * (`P05-04`, 2026-12-06: `final_price` 60 -> 61 and nothing else moved. The one new site is
      * `CustomerOrderValue::forOrders()`'s `'final_price' => $amount`, the argument shape
      * `ReportCurrencyNarrowing::accepts()` takes -- a customer's denominated spend for one
      * currency, not a product line. Per-file attribution is in `TopSellersByRevenue`'s docblock,
      * which this one deliberately does not duplicate.)
-     * `variant_id` = 79, `quantity` = 61, `qty` = 45. (RE-MEASURED 2026-12-05 on the integrated
+     * `variant_id` = 98, `quantity` = 75, `qty` = 51. (RE-MEASURED 2026-12-07 at the integration:
+     * all six moved as the recovered bundle, multi-warehouse-stock and shipment lanes landed;
+     * `TopSellersByRevenue`'s docblock carries the per-key attribution.) (RE-MEASURED 2026-12-05 on the integrated
      * head after `INV-008`: `product_id` 179 -> 184, `variant_id` 75 -> 79, `quantity` 59 -> 61;
      * the three money keys did not move, because a parcel line names a product and a quantity
      * and carries no price. Both quoting docblocks were corrected in the same change -- this

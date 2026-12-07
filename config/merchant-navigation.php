@@ -24,7 +24,7 @@
 | (160), and the daily job would end up below the settings.
 |
 | UNKNOWN NAMES GO TO 'other', NEVER MISSING. There are 70 WorkDo modules and
-| each may register its own top-level entry; the map below covers the 24 that
+| each may register its own top-level entry; the map below covers the 27 that
 | CompanyMenuListener registers. Anything else -- another module, a future
 | entry, a typo in this file -- falls into the 'other' zone and still renders.
 | An item must never disappear because a config file did not mention it.
@@ -109,7 +109,7 @@ return [
         'administration' => [
             'title' => 'Administration',
             'order' => 60,
-            'items' => ['staff', 'settings', 'subscription', 'plan', 'support_ticket.index'],
+            'items' => ['staff', 'settings', 'subscription', 'plan', 'support_ticket.index', 'support_queue.index', 'support_team.index'],
         ],
         /*
          | The catch-all. It carries no 'items' because membership is "everything

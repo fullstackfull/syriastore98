@@ -67,7 +67,7 @@ None. Every confirmed finding is named by a test, the traceability matrix or the
 | `P4-F027` | order-write | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F029` | order-write | test | 2 files: `tests/Feature/Commerce/ManualOrderProductCostTest.php`, `tests/Support/bin/mutate-p04-f029-product-cost.py` |
 | `P4-F031` | order-write | test | 3 files: `tests/Feature/Commerce/CodSettlementWorkflowTest.php`, `tests/Feature/Commerce/ManualOrderStoreResolutionTest.php`, `tests/Support/bin/mutate-p04-f031-f059-order-writer.py` |
-| `P4-F033` | order-lifecycle | test | 5 files: `tests/Feature/Merchant/OrderStatusToastTellsTheTruthTest.php`, `tests/Support/bin/mutate-inv008-dispatch-queue.py`, `tests/Support/bin/mutate-p04-order-status-toast.py` +2 more |
+| `P4-F033` | order-lifecycle | test | 6 files: `tests/Feature/Merchant/OrderStatusToastTellsTheTruthTest.php`, `tests/Support/bin/mutate-inv008-dispatch-queue.py`, `tests/Support/bin/mutate-p04-order-status-toast.py` +3 more |
 | `P4-F035` | order-lifecycle | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F036` | order-lifecycle | test | 1 file: `tests/Feature/Security/Gap135ShopperFulfilmentTransitionTest.php` |
 | `P4-F040` | order-lifecycle | test | 2 files: `tests/Feature/Merchant/OrderStatusToastTellsTheTruthTest.php`, `tests/Support/bin/mutate-p04-order-status-toast.py` |

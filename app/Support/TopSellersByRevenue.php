@@ -67,8 +67,16 @@ use Illuminate\Support\Facades\DB;
  * quoted literal equal to the key is followed by `=>` — the WRITER position, comments excluded
  * because the tokenizer sees them as comments:
  *
- *     `product_id` = 184, `price` = 77, `final_price` = 61, `variant_id` = 79,
- *     **`quantity` = 61 and `qty` = 45**, in 28 and 19 distinct files respectively.
+ *     `product_id` = 213, `price` = 81, `final_price` = 64, `variant_id` = 98,
+ *     **`quantity` = 75 and `qty` = 51**, in 39 and 23 distinct files respectively.
+ *
+ * (RE-MEASURED AT THE 2026-12-07 INTEGRATION, through the suite's own scanner in ONE pass as the
+ * recovered lanes landed: all six moved. Bundles, multi-warehouse stock and the shipment reader
+ * write a product and a quantity per line, so they drive the three NON-price keys hardest
+ * (`product_id` 184 -> 213, `variant_id` 79 -> 98, `quantity` 61 -> 75), while the money keys moved
+ * less (`price` 77 -> 81, `final_price` 61 -> 64, `qty` 45 -> 51). Re-measured, not bumped: the
+ * failure named `product_id` and the other five were taken in the same pass so the next run is
+ * green rather than red on the next key. The property these counts support is unchanged.)
  *
  * (`P05-04` MOVED ONE KEY BY ONE, 2026-12-06: `final_price` 60 -> 61, and the other five were
  * re-measured in the same pass on this tree and did not move. THE NEW SITE IS NOT A LINE WRITER

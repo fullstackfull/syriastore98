@@ -235,13 +235,15 @@ It is a commercial question, and each candidate answer harms someone:
 
 ## 4. What the ruling changed, and what it did not
 
-- Three doors now refuse past the grace period; the exchange path does not. §3a states which and why.
-- `LapsedSubscriptionSellingGuardTest::test_the_decided_merchant_side_selling_policy_is_enforced()` is
-  replaced by `::test_the_decided_merchant_side_selling_policy_is_enforced()`, which asserts the
-  DECISION in both directions: each writer states its disposition in the decided vocabulary, the
-  three new-sale doors carry the merchant guard, none of them carries the shopper-facing one, and
-  nothing on the exchange path has acquired a guard. "Gate some" is only honoured if the some that
-  stay open stay open.
+- The merchant-side new-sale doors (POST `order`, POST `pos`, POST `pos/data/store`,
+  `createOrderViaApi`) do **not** refuse past the grace period: the owner HELD this gate inert (§3b).
+  The exchange path was never in scope. §3a states the ruling the hold suspends, and why.
+- `LapsedSubscriptionSellingGuardTest::test_the_merchant_side_selling_gate_is_built_but_held_inert()`
+  asserts the HELD state in both directions: the guard `LapsedSubscriptionMerchantSellingGuard` and
+  its 12-case direct-drive proof (`MerchantSideSellingRestrictionTest`) ship, but the guard is wired
+  to no order-writer door, so none of the three new-sale doors carries it and the shopper-facing
+  storefront guard is untouched. Nothing on the exchange path has acquired a guard. The one-line
+  activation path is recorded in §3b.
 - **Nothing about the storefront half changed.** The six storefront doors, the eight gateway
   continuation writers and the preserved surfaces (`track-order`, `order-track`, `support-ticket`,
   `add-ticket`, `store-ticket`, `cart`) are exactly as §1 and §2 describe them.

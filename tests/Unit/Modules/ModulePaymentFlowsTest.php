@@ -271,20 +271,22 @@ class ModulePaymentFlowsTest extends TestCase
      * WHICH MANIFEST KEYS THE PAYMENT RULE REACHES, BY CATEGORY AND BY ROLE.
      *
      * `storefront` is the one to read: the category as a whole is still the owner's decision, and
-     * 24 of its 98 keys are a payment — two that start one and twenty-two that reach a completion
+     * 24 of its 97 keys are a payment — two that start one and twenty-two that reach a completion
      * writer.
      *
-     * THE 98 WAS 100 UNTIL 2026-12-05, and the move is why this figure is now stated ONCE, in the
-     * premise below, rather than here as well. `P05-09` closed a cross-tenant price oracle on two
-     * storefront quote routes by putting them behind `ModuleStorefrontInputGuard`, which
-     * re-categorised exactly two keys `storefront` -> `guarded:...`; the manifest total is
-     * unchanged at 243 and nothing about payments moved, which is why the SUBJECT assertion below
-     * passed through that change untouched while the PREMISE went red. Re-measured on the merged
-     * tree by the integrator rather than arithmetic: `storefront` 98, `payment-callback` 87, the
-     * four `guarded:` flavours 24 together, `oauth` 16, `inert` 8, `own-credential` 6, `webhook` 2,
-     * `owner-exemption` 2 — summing to 243. Two of those three figures had ALSO been stale in
-     * `docs/development/phase-1/P01-IN-REVIEW-AUDIT-FINDINGS.md` before this change and nothing
-     * asserted them there; they are corrected in the same commit.
+     * THE 98 WAS 100 UNTIL 2026-12-05 AND IS 97 SINCE THE 2026-12-07 INTEGRATION, and the move is
+     * why this figure is now stated ONCE, in the premise below, rather than here as well. `P05-09`
+     * closed a cross-tenant price oracle on two storefront quote routes by putting them behind
+     * `ModuleStorefrontInputGuard`, re-categorising exactly two keys `storefront` -> `guarded:...`;
+     * the 2026-12-07 integration re-categorised ONE more the same way as a recovered lane landed,
+     * so `storefront` moved 98 -> 97 and the `guarded:` flavours 24 -> 25. The manifest total is
+     * unchanged at 243 throughout and nothing about payments moved, which is why the SUBJECT
+     * assertion below passed through both changes untouched while the PREMISE went red. Re-measured
+     * off the booted constant on the merged tree rather than by arithmetic: `storefront` 97,
+     * `payment-callback` 87, the four `guarded:` flavours 25 together, `oauth` 16, `inert` 8,
+     * `own-credential` 6, `webhook` 2, `owner-exemption` 2 — summing to 243. Those figures had ALSO
+     * been stale in `docs/development/phase-1/P01-IN-REVIEW-AUDIT-FINDINGS.md`; they are corrected
+     * in the same commit.
      */
     public function test_the_manifest_keys_the_payment_rule_reaches_are_exactly_these(): void
     {
@@ -331,12 +333,13 @@ class ModulePaymentFlowsTest extends TestCase
             ],
         ], $reached);
 
-        $this->assertSame(98, count(array_filter(
+        $this->assertSame(97, count(array_filter(
             ModuleRouteManifest::ANONYMOUS_BY_DESIGN,
             fn ($category) => $category === 'storefront'
-        )), 'premise: the storefront category is the 98 keys the boundary document says it is. Was '
-            . '100 until P05-09 moved two quote routes behind ModuleStorefrontInputGuard; if this '
-            . 'is red, re-measure the categories and correct every statement of them together, '
-            . 'rather than re-pointing this one.');
+        )), 'premise: the storefront category is the 97 keys the boundary document says it is. Was '
+            . '100, then 98 (P05-09 moved two quote routes behind ModuleStorefrontInputGuard), now '
+            . '97 (the 2026-12-07 integration moved one more the same way, storefront -> guarded); '
+            . 'if this is red, re-measure the categories and correct every statement of them '
+            . 'together, rather than re-pointing this one.');
     }
 }

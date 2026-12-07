@@ -236,6 +236,64 @@ final class CitedTestMethodsExistTest extends TestCase
                 . 'a pin that may never have been written, which is GAP-307\'s shape. Worth a real '
                 . 'test rather than a corrected citation.',
         ],
+
+        /*
+         * FROZEN HANDOVER TRANSCRIPT TAILS, preserved 2026-12-06 at the account transfer. Each file
+         * under docs/development/handover/lane-reports-2026-12-06/ opens with its own heading --
+         * "final transcript tail (preserved 2026-12-06) ... It is model output and carries NO
+         * AUTHORITY; read it as evidence of what the lane measured and what it still owed." These
+         * citations are a lane agent's MID-WORK names for tests it proposed. The CLASS exists on the
+         * merged tree in every case (the lane WAS integrated), but under a different final method
+         * name, so the transcript's name does not resolve -- the "renamed / proposed" case this
+         * gate's own message names. They are PARKED rather than corrected for the one reason the
+         * other entries do not share: a preserved transcript is EVIDENCE, and editing it to rename a
+         * method would falsify the record of what the lane actually said at the time. Keyed, so if a
+         * future change edits or removes the transcript the both-directions assertion reddens and the
+         * entry must go with it. The corpus is NOT narrowed (CLAUDE.md §3 forbids it); the citation
+         * is annotated here, in the test, exactly as this gate's second remedy prescribes.
+         */
+        [
+            'file' => 'docs/development/handover/lane-reports-2026-12-06/a1d020f85b088337f.md',
+            'class' => 'SupportAccessElevationCeilingTest',
+            'method' => 'test_the_emergency_block_declares_no_elevated_permission_set',
+            'why' => 'FROZEN TRANSCRIPT TAIL (support-access lane). The class exists on the merged '
+                . 'tree; its final method name differs from this mid-work one. Evidence, not a doc.',
+        ],
+        [
+            'file' => 'docs/development/handover/lane-reports-2026-12-06/a3a67f9d3d9485113.md',
+            'class' => 'GatewayRefundRailTest',
+            'method' => 'test_premise_authorizenet_holds_its_transaction_id_and_drops_it',
+            'why' => 'FROZEN TRANSCRIPT TAIL (gateway refund-rail lane). The class exists; its final '
+                . 'method name differs from this mid-work one. Evidence, not a doc.',
+        ],
+        [
+            'file' => 'docs/development/handover/lane-reports-2026-12-06/ae2eeef425407032f.md',
+            'class' => 'InventoryQuantitySourceAndWarehouseTest',
+            'method' => 'test_the_schema_knows_nothing_of_reservations_or_shipments',
+            'why' => 'FROZEN TRANSCRIPT TAIL (inventory/ship-COD lane). The class exists; its final '
+                . 'method name differs from this mid-work one. Evidence, not a doc.',
+        ],
+        [
+            'file' => 'docs/development/handover/lane-reports-2026-12-06/ae2eeef425407032f.md',
+            'class' => 'ShipCod04DFamilyCensusTest',
+            'method' => 'test_bullets_3_and_4_no_shipment_entity_exists_in_the_whole_schema',
+            'why' => 'FROZEN TRANSCRIPT TAIL (inventory/ship-COD lane). The class exists; its final '
+                . 'method name differs from this mid-work one. Evidence, not a doc.',
+        ],
+        [
+            'file' => 'docs/development/handover/lane-reports-2026-12-06/a31935c718acfad11.md',
+            'class' => 'StockHoldLedgerTest',
+            'method' => 'test_a_hold_changes_neither_the_page_nor_the_gate_when_the_store_says_they_do_not_bind',
+            'why' => 'FROZEN TRANSCRIPT TAIL (stock-holds lane). The class exists; its final method '
+                . 'names differ from these mid-work ones. Evidence, not a doc.',
+        ],
+        [
+            'file' => 'docs/development/handover/lane-reports-2026-12-06/a31935c718acfad11.md',
+            'class' => 'StockHoldLedgerTest',
+            'method' => 'test_a_binding_hold_refuses_the_sale_and_the_page_agrees',
+            'why' => 'FROZEN TRANSCRIPT TAIL (stock-holds lane). The class exists; its final method '
+                . 'names differ from these mid-work ones. Evidence, not a doc.',
+        ],
     ];
 
     /**

@@ -335,6 +335,14 @@ run_one verify-sec13-migration-on-mysql \
   "SEC13_MYSQL_SOCKET=${SOCK}" "SEC13_MYSQL_HOST=${HOST}" "SEC13_MYSQL_PORT=${PORT}" \
   "SEC13_MYSQL_DATABASE=sec13_verify" "SEC13_MYSQL_USERNAME=${USER_NAME}" "SEC13_MYSQL_PASSWORD=${PASS}"
 
+# D-32 -- SEC13's sibling on the Stripe API WRITER. `Api\DashboardController::StripePayment()`
+# persists with `insert ... ON DUPLICATE KEY UPDATE` (MySQL-only), so the SQLite suite throws after
+# the gate and cannot exercise preserve-on-empty; this drives the real route through the real
+# middleware against a real server. Self-contained: creates and drops its own `d32_verify` database.
+run_one verify-d32-stripe-writer-on-mysql \
+  "D32_MYSQL_SOCKET=${SOCK}" "D32_MYSQL_HOST=${HOST}" "D32_MYSQL_PORT=${PORT}" \
+  "D32_MYSQL_DATABASE=d32_verify" "D32_MYSQL_USERNAME=${USER_NAME}" "D32_MYSQL_PASSWORD=${PASS}"
+
 # J74 / INV-004 -- SEC13's sibling, and the one place in this roster where a PREPARED migration is
 # actually EXECUTED. The suite cannot run it: TestDatabaseGuard aborts any PHPUnit run whose
 # connection is not sqlite, and SQLite is the engine that cannot answer the question, because its

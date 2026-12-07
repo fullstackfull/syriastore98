@@ -355,15 +355,15 @@ MUTATIONS = [
     Mutation(
         name='M19 the e-mail limb locks the JOIN again, so the lock set spans every tenant',
         path=GUARD,
-        old="""            DB::table('user_coupons')->where('coupon_id', $couponId)->lockForUpdate()->count();
-
-            $query = DB::table('user_coupons')
+        old="""            $query = DB::table('user_coupons')
                 ->join('order_billing_details', 'order_billing_details.order_id', '=', 'user_coupons.order_id')
                 ->where('user_coupons.coupon_id', $couponId)
+                ->where('user_coupons.order_id', '>', 0)
                 ->whereRaw('LOWER(TRIM(order_billing_details.email)) = ?', [$normalised]);""",
         new="""            $query = DB::table('user_coupons')
                 ->join('order_billing_details', 'order_billing_details.order_id', '=', 'user_coupons.order_id')
                 ->where('user_coupons.coupon_id', $couponId)
+                ->where('user_coupons.order_id', '>', 0)
                 ->whereRaw('LOWER(TRIM(order_billing_details.email)) = ?', [$normalised])
                 ->lockForUpdate();""",
         test_file=FEAT,

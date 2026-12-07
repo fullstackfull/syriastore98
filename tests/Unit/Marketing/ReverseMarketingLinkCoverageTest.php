@@ -81,6 +81,7 @@ final class ReverseMarketingLinkCoverageTest extends TestCase
      */
     private const SCREENS = [
         'analytics.index' => 'resources/views/analytics/index.blade.php',
+        'analytics.reports' => 'resources/views/analytics/custom-reports.blade.php',
         'reports.finance' => 'resources/views/reports/finance_report.blade.php',
         'reports.index' => 'resources/views/reports/index.blade.php',
         'reports.order_report' => 'resources/views/reports/order_report.blade.php',
