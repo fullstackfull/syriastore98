@@ -49,7 +49,7 @@ use Tests\TestCase;
  * `p-k-premium` deleted two dead coupon views (`GAP-523`), moving four of the five; `380` (unsafe)
  * did not.
  *
- * **1,996 of the 2,376 raw-print sites are safe by shape. 380 are named here**, out of 1,450 Blade
+ * **1,996 of the 2,376 raw-print sites are safe by shape. 380 are named here**, out of 1,454 Blade
  * files of which 507 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
  * 1,429, then 1,430, then 1,433, then 1,434, then 1,437, then 1,439 when lane `p-c-fulfil` added the
  * RET-002 and INV-008 queue views during the 2026-12-06 integration, which took TEN merges to settle,
@@ -68,8 +68,11 @@ use Tests\TestCase;
  * 2,005 -> 2,006 while `unsafe` HELD at 380, then 1,450 when lane `p-k-premium` DELETED the two dead
  * coupon views `order/create.blade.php` and `order/edit.blade.php` (`GAP-523`): minus two Blade
  * files and minus ten safe-by-shape `Form::`/`Html::` sites, so `scannableFiles` 509 -> 507, `sites`
- * 2,386 -> 2,376 and safe-by-shape 2,006 -> 1,996 while `unsafe` HELD at 380 -- every figure MEASURED
- * on the merged tree, not summed.
+ * 2,386 -> 2,376 and safe-by-shape 2,006 -> 1,996 while `unsafe` HELD at 380, then 1,454 when lane
+ * `p-h-saas` added four views (`iam/operator-access`, `subscription/index`, `subscription/invoice`,
+ * `superadmin/decisions`), ALL holding zero raw prints, so `scannableFiles` 507, `sites` 2,376,
+ * safe-by-shape 1,996 and `unsafe` 380 all stand still -- only `bladeFiles` moves -- every figure
+ * MEASURED on the merged tree, not summed.
  * The integrator notes
  * beside the `bladeFiles` assertion record why a branch's own total is not the merged one, and the
  * one beside the marketing lane's eight views records the day those eight went uncounted because
@@ -1554,7 +1557,12 @@ final class UnescapedOutputCensusTest extends TestCase
            raw prints between them, ALL safe by shape, so no `self::INVENTORY` row is lost and
            `unsafe` does not move -- scannableFiles -2, sites -10, safe-by-shape -10 below.
            RE-MEASURED on the merged tree, not summed. */
-        $this->assertSame(1450, count(Census::bladeFiles($this->root())),
+        /* 1,450 -> 1,454 [2026-12-07, lane p-h-saas integration]: FOUR new views --
+           `iam/operator-access.blade.php`, `subscription/index.blade.php`,
+           `subscription/invoice.blade.php` and `superadmin/decisions.blade.php`. ALL HOLD ZERO RAW
+           PRINTS -- every value goes through `{{ }}` -- so scannableFiles, sites, unsafe and
+           safe-by-shape all stand still from the new files. RE-MEASURED on the merged tree, not summed. */
+        $this->assertSame(1454, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         /* 503 -> 505 ON 2026-12-06 AT INTEGRATION, AND THIS ONE IS NOT ARITHMETIC. Two of the eight
            new views DO hold a raw print, which is the question this census exists for, so both were

@@ -165,6 +165,189 @@
         <p class="ss-stat__hint">
             {{ __('Plan requests are recorded against the merchant and carry no store, so this figure covers every store the owner has.') }}
         </p>
+
+        {{-- WHERE THE SUBSCRIPTION IS IN ITS LIFECYCLE, AND WHETHER THIS STORE CAN SELL.
+             =========================================================================================
+             The five figures above are the row as it sits in the table. This block is the answer to
+             the two questions a support call actually asks -- "what state is this account in" and
+             "why will my store not take orders" -- and NOT ONE SENTENCE IN IT IS COMPUTED HERE:
+             `SubscriptionLifecycle` supplies the state and the selling consequence, `PlanEntitlements`
+             the quota rows (the same authority the doors refuse with, so this screen cannot disagree
+             with a live refusal), `SubscriptionCancellations` the stop request.
+
+             THE INVOICE NUMBERS ARE NOT LINKS, ON PURPOSE. `subscription.invoice` is the MERCHANT's
+             document door and it refuses a platform operator outright with a stated reason, so a
+             link here would be an operator-facing control that answers 403 by design. The operator
+             sees that the invoices exist, their numbers and their amounts; the document itself
+             belongs to the merchant. --}}
+        <x-ss.card :title="__('Subscription state')" class="mt-3">
+            <dl class="ss-deflist">
+                <dt class="ss-deflist__key">{{ __('State') }}</dt>
+                <dd class="ss-deflist__val">
+                    <x-ss.status-badge :tone="$facts['subscription']['state_tone']"
+                                       :label="$facts['subscription']['state_label']" />
+                </dd>
+
+                <dt class="ss-deflist__key">{{ __('New selling') }}</dt>
+                <dd class="ss-deflist__val">{{ $facts['subscription']['selling_sentence'] }}</dd>
+
+                <dt class="ss-deflist__key">{{ __('Grace period after the end date') }}</dt>
+                <dd class="ss-deflist__val">
+                    @if ($facts['subscription']['grace_days'] === null)
+                        {{ __('Not configured on this platform') }}
+                    @else
+                        {{ trans_choice('{1}:count day after the end date|[2,*]:count days after the end date', (int) $facts['subscription']['grace_days'], ['count' => $facts['subscription']['grace_days']]) }}
+                    @endif
+                </dd>
+
+                @if ($facts['subscription']['stop_requested_at'])
+                    <dt class="ss-deflist__key">{{ __('Merchant has asked not to renew') }}</dt>
+                    <dd class="ss-deflist__val">
+                        <span class="ss-num">{{ \Illuminate\Support\Str::before((string) $facts['subscription']['stop_requested_at'], ' ') }}</span>
+                        @if ($facts['subscription']['stop_effective_at'])
+                            <span class="d-block ss-muted">
+                                {{ __('Takes effect :date', ['date' => \Illuminate\Support\Str::before((string) $facts['subscription']['stop_effective_at'], ' ')]) }}
+                            </span>
+                        @endif
+                    </dd>
+                @endif
+            </dl>
+
+            @if ($facts['subscription']['new_selling_restricted'] === true)
+                <x-ss.attention :title="__('This store cannot take new orders')" severity="danger">
+                    <x-ss.attention-item :count="1"
+                        :text="__('The subscription ended and the grace period has passed. A renewal, or a new plan on the merchant\'s own plan screen, restores selling — nothing on this screen changes it.')" />
+                </x-ss.attention>
+            @endif
+        </x-ss.card>
+
+        {{-- WHAT THE PLAN ALLOWS AGAINST WHAT THE MERCHANT USES. Every row restates "x of y" as
+             text beside the bar: colour and a bar length alone fail WCAG 1.4.1. `-1` is the
+             unlimited sentinel and gets no bar, because a bar needs a denominator; a null limit is
+             a cap this platform cannot read and says so rather than reading as unlimited. --}}
+        @if ($facts['subscription']['quotas'] !== [])
+            <x-ss.card :title="__('Plan limits and usage')" class="mt-3">
+                <div class="ss-table-wrap">
+                    <table class="table ss-table ss-table--stack mb-0">
+                        <caption class="visually-hidden">
+                            {{ __('What the merchant\'s plan allows and what they are using of it') }}
+                        </caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">{{ __('Limit') }}</th>
+                                <th scope="col">{{ __('Used') }}</th>
+                                <th scope="col">{{ __('Allowed') }}</th>
+                                <th scope="col">{{ __('State') }}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($facts['subscription']['quotas'] as $row)
+                                <tr>
+                                    <th scope="row" data-label="{{ __('Limit') }}">{{ $row['label'] }}</th>
+                                    <td data-label="{{ __('Used') }}">
+                                        @if ($row['used'] === null)
+                                            {{ __('Not recorded') }}
+                                        @else
+                                            <span class="ss-num">{{ rtrim(rtrim(number_format($row['used'], 2, '.', ''), '0'), '.') }}</span>
+                                            @if ($row['unit'])
+                                                <span>{{ $row['unit'] }}</span>
+                                            @endif
+                                        @endif
+                                    </td>
+                                    <td data-label="{{ __('Allowed') }}">
+                                        @if ($row['unlimited'])
+                                            {{ __('Unlimited') }}
+                                        @elseif ($row['limit'] === null)
+                                            {{ __('Not recorded') }}
+                                        @else
+                                            <span class="ss-num">{{ rtrim(rtrim(number_format($row['limit'], 2, '.', ''), '0'), '.') }}</span>
+                                            @if ($row['unit'])
+                                                <span>{{ $row['unit'] }}</span>
+                                            @endif
+                                        @endif
+                                    </td>
+                                    <td data-label="{{ __('State') }}">
+                                        @if ($row['limit'] === null || $row['used'] === null)
+                                            <x-ss.status-badge tone="neutral" :label="__('Not recorded')" />
+                                        @elseif ($row['unlimited'])
+                                            <x-ss.status-badge tone="success" :label="__('Unlimited')" />
+                                        @elseif ($row['exhausted'])
+                                            <x-ss.status-badge tone="danger" :label="__('Full')" />
+                                        @else
+                                            <x-ss.status-badge tone="success" :label="__('Room left')" />
+                                        @endif
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+
+                <p class="ss-stat__hint mt-2">
+                    {{ __('These are the same figures the platform itself checks when the merchant adds a store, a product or a staff account, so a row reading Full is a refusal the merchant is already seeing.') }}
+                </p>
+
+                @if ($facts['subscription']['plan_modules'] !== [])
+                    <p class="mb-0 mt-2">
+                        <span class="ss-muted">{{ __('Features in this plan') }}:</span>
+                        @foreach ($facts['subscription']['plan_modules'] as $module)
+                            <x-ss.chip :label="$module" />
+                        @endforeach
+                    </p>
+                @endif
+            </x-ss.card>
+        @endif
+
+        {{-- THE PLATFORM'S OWN INVOICES TO THIS MERCHANT. Nothing is summed across currencies and
+             the code is printed beside every amount -- the rule `SAAS-007` set for the revenue
+             screen, which applies at least as strongly to a document. --}}
+        <x-ss.card :title="__('Subscription invoices')" class="mt-3">
+            @if ($facts['subscription']['invoices'] === [])
+                <x-ss.empty :title="__('No invoices issued to this merchant')"
+                    :body="__('An invoice is issued for each settled plan payment. A merchant who has never completed a paid purchase has none, and opening this screen does not create one.')" />
+            @else
+                <div class="ss-table-wrap">
+                    <table class="table ss-table ss-table--stack mb-0">
+                        <caption class="visually-hidden">
+                            {{ __('Invoices the platform has issued to this merchant') }}
+                        </caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">{{ __('Invoice number') }}</th>
+                                <th scope="col">{{ __('Issued') }}</th>
+                                <th scope="col">{{ __('Plan') }}</th>
+                                <th scope="col">{{ __('Total paid') }}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($facts['subscription']['invoices'] as $invoice)
+                                <tr>
+                                    <th scope="row" data-label="{{ __('Invoice number') }}">
+                                        <span class="ss-num">{{ $invoice['number'] }}</span>
+                                    </th>
+                                    <td data-label="{{ __('Issued') }}">
+                                        <span class="ss-num">{{ \Illuminate\Support\Str::before((string) $invoice['issued_at'], ' ') }}</span>
+                                    </td>
+                                    <td data-label="{{ __('Plan') }}">{{ $invoice['plan_name'] }}</td>
+                                    <td data-label="{{ __('Total paid') }}">
+                                        <span class="ss-num">{{ number_format((float) $invoice['net_amount'], 2) }}</span>
+                                        <span>{{ $invoice['currency_code'] }}</span>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+
+                <p class="ss-stat__hint mt-2">
+                    @if ($facts['subscription']['invoice_count'] > count($facts['subscription']['invoices']))
+                        {{ __('Showing the :shown most recent of :total invoices. The merchant sees every one on their own subscription page.', ['shown' => count($facts['subscription']['invoices']), 'total' => $facts['subscription']['invoice_count']]) }}
+                    @else
+                        {{ __('The invoice document itself belongs to the merchant and opens only on their own subscription page.') }}
+                    @endif
+                </p>
+            @endif
+        </x-ss.card>
     </div>
 </div>
 

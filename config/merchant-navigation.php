@@ -109,7 +109,7 @@ return [
         'administration' => [
             'title' => 'Administration',
             'order' => 60,
-            'items' => ['staff', 'settings', 'plan', 'support_ticket.index'],
+            'items' => ['staff', 'settings', 'subscription', 'plan', 'support_ticket.index'],
         ],
         /*
          | The catch-all. It carries no 'items' because membership is "everything

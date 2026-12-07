@@ -193,6 +193,57 @@ final class PlatformChangeLog
     }
 
     /**
+     * Which of these subjects have EVER had this action recorded against them.
+     *
+     * ONE QUERY FOR A PAGE OF SUBJECTS, and the shape is chosen for the caller `J45` gave it:
+     * `MaintenanceAnnouncements` asks *"has this announcement ever been published"* once per row of
+     * the operator's screen, and `forSubject()` per row would be fifty queries returning rows
+     * nobody reads. It answers EXISTENCE and returns no entries, because a caller that only needs
+     * to know whether something happened should not be handed a payload it then has to filter.
+     *
+     * `forSubject()` CANNOT ANSWER THIS QUESTION SAFELY, which is the real reason this exists
+     * rather than a loop over it: `forSubject()` takes a LIMIT and orders newest-first, so a
+     * subject with more recent entries than the limit would hide the older `published` row and the
+     * question would answer *"never"* about something that had been published fifty edits ago.
+     * A `whereIn` existence query has no such horizon.
+     *
+     * IT FAILS CLOSED-TO-NOTHING, like every other read here: an unreadable log answers "none of
+     * them" and logs. A caller that uses this as a GUARD must therefore carry its own second
+     * source for the live state -- `MaintenanceAnnouncements::audienceIsFrozen()` reads the row's
+     * own `is_published` flag as well, and its docblock records why.
+     *
+     * @param  list<string>  $subjectKeys
+     * @return list<string>  the subset that carries the action, in no particular order
+     */
+    public static function subjectsWithAction(string $subjectType, string $action, array $subjectKeys): array
+    {
+        $subjectKeys = array_values(array_unique(array_map(static fn ($key): string => (string) $key, $subjectKeys)));
+
+        if ($subjectKeys === []) {
+            return [];
+        }
+
+        try {
+            return PlatformControlChange::query()
+                ->where('subject_type', $subjectType)
+                ->where('action', $action)
+                ->whereIn('subject_key', $subjectKeys)
+                ->distinct()
+                ->pluck('subject_key')
+                ->map(static fn ($key): string => (string) $key)
+                ->all();
+        } catch (\Throwable $failure) {
+            Log::warning('PlatformChangeLog could not read which subjects carry an action.', [
+                'subject_type' => $subjectType,
+                'action' => $action,
+                'exception' => $failure->getMessage(),
+            ]);
+
+            return [];
+        }
+    }
+
+    /**
      * Every entry of one KIND, newest first, whatever subject it names.
      *
      * `forSubject()` answers "what has happened to THIS flag"; this answers "what has happened to

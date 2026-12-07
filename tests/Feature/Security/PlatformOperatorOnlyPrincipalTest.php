@@ -205,7 +205,11 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
         // green test asserting a partition that omits the other side's routes** -- a count that
         // agrees with itself while the table underneath it has stopped accounting for every route,
         // which is the one failure this ratchet exists to make impossible.
-        'platform/' => 42,
+        // 2026-12-07, p-h-saas integration: 42 -> 46. `IAM-001`'s `platform/operator-access`
+        // (OperatorAccessController) added one GET index and two writers (restrict/lift, whose
+        // subject is another OPERATOR), and the decisions queue added one more platform route;
+        // measured by running this test on the merged tree, not summed. Only this group moved.
+        'platform/' => 46,
         'plan-coupon' => 7,
         'plan/order actions' => 4,
         'zid/' => 2,
@@ -251,8 +255,10 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
      * THE FIGURE THIS FILE AND THE MIDDLEWARE BOTH GOT WRONG, now asserted instead of stated.
      *
      * Both said 14, then 37, then 39/40/43 on four separate branches, then 57, then 62, 63, and
-     * then 66 and 67 and 68 on three more. IT IS 70, measured by
-     * running this test against the booted route table -- and this sentence said "It is 39" while
+     * then 66 and 67 and 68 on three more, then 70 at an eighth-round merge. IT IS 74, measured by
+     * running this test against the booted route table (p-h-saas integration 2026-12-07 added
+     * `platform/operator-access` x3 and the `platform/decisions` queue, moving the `platform/`
+     * group 42 -> 46) -- and this sentence said "It is 39" while
      * the assertion below said 51, which is the drift a figure in prose always has.
      *
      * **THE FIGURE WAS IN THIS METHOD'S NAME UNTIL 2026-12-06, AND THAT WAS THE SAME MISTAKE ONE
@@ -319,6 +325,22 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
      * that change platform CONFIGURATION, which is a narrower category than OPS-003's writes to
      * the platform's operational history and is recorded in the middleware's own docblock.
      */
+    /*
+     * THE FIGURE LEFT THIS METHOD'S NAME ON 2026-12-06, AND THE REASON IS THIS FILE'S OWN LESSON
+     * APPLIED ONE STEP FURTHER OUT.
+     *
+     * It was `..._is_still_64`, and before that 63, 62, 57 -- the number in the name, deliberately,
+     * so a count could not live in prose alone. But a method name carrying a figure IS a duplicated
+     * figure, which is the hazard CLAUDE.md measures directly, and the duplicate is CITED: when
+     * `IAM-001` took the radius to 67, renaming the method broke **ten citations across two source
+     * files and seven documents**, and `CitedTestMethodsExistTest` reported every one of them --
+     * 35 minutes of work for an arithmetic change, repeated on every future operator route.
+     *
+     * The figure is not weakened by the rename: it is asserted three times below (the per-group
+     * table, the sum, and the partition in the docblock), and `GROUP_SIZES` remains the oracle. The
+     * name now says WHAT is asserted and the assertions say WHAT IT IS, which is the same rule as
+     * citing a method rather than a line -- a key must not be a value.
+     */
     #[Test]
     public function test_premise_the_measured_blast_radius_matches_the_recorded_partition(): void
     {
@@ -335,10 +357,13 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
             . 'whether the new route belongs in REPRESENTATIVES.'
         );
 
+        // 2026-12-07, p-h-saas integration: 70 -> 74. The `platform/` group moved 42 -> 46
+        // (operator-access index/restrict/lift + the J35 decisions queue); no other group moved.
+        // Measured by running this test on the merged tree, not summed.
         $this->assertSame(
-            70,
+            74,
             array_sum($measured),
-            'the group counts no longer sum to the 70 this file documents.'
+            'the group counts no longer sum to the 74 this file documents.'
         );
     }
 

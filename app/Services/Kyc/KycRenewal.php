@@ -142,4 +142,48 @@ final class KycRenewal
 
         return $query->get();
     }
+
+    /**
+     * WHAT HAS LAPSED, OR IS ABOUT TO, ACROSS THE WHOLE PLATFORM - THE OPERATOR'S HALF OF RENEWAL.
+     *
+     * WHY THIS EXISTS. `KycVerificationController::queue()` lists `submitted` + `in_review`, which
+     * is the review queue and is correct for reviewing. It means a verification that LAPSED
+     * appeared on nobody's screen: the merchant's own page painted the stored `approved` status
+     * green (the defect `KycStanding` closes), and the operator never saw the record at all. The
+     * renewal clause of KYC-002 is «التجديد» -- managing renewal -- and an operator who cannot see
+     * what is expiring cannot manage it.
+     *
+     * NO STORE PARAMETER, AND THAT IS THE DESIGN RATHER THAN AN OMISSION. `dueForRenewal()` above
+     * takes a store id because it answers for ONE merchant, and its caller must derive that id from
+     * the principal. This method answers for the platform, so it takes no store at all: a method
+     * with no store parameter cannot be handed `$request->store_id`, which CLAUDE.md records as
+     * four separate defects in this codebase. The same shape as
+     * `App\Support\Saas\SubscriptionInvoices::forPlatform()`, and a separate method rather than a
+     * nullable argument for the same reason -- "every store" must not be reachable by passing a
+     * falsy value to the per-store reader. The gate is the CALLER's: `KycAccess::permitsAnyStore()`,
+     * the platform operator only.
+     *
+     * THE WINDOW IS THE SAME CONFIGURED NOTICE PERIOD the merchant's own screen uses, so the two
+     * sides of a renewal conversation are looking at the same horizon. Already-lapsed rows are
+     * included -- a past `expires_on` is `<=` any future cutoff -- and ordering by `expires_on`
+     * puts the longest-overdue first, which is the order an operator works in.
+     *
+     * A REPORT AND NOT A GATE: it changes what a screen shows and never what a decision is.
+     *
+     * @return Collection<int, KycVerification>
+     */
+    public static function lapsingForPlatform(?DateTimeInterface $asOf = null, int $limit = 200): Collection
+    {
+        $at = Carbon::instance($asOf ? Carbon::parse($asOf) : now());
+        $notice = max(0, (int) config('kyc.renewal_notice_days', 30));
+
+        return KycVerification::query()
+            ->whereIn('status', [KycVerification::APPROVED, KycVerification::EXPIRED])
+            ->whereNotNull('expires_on')
+            ->where('expires_on', '<=', $at->copy()->addDays($notice)->toDateString())
+            ->orderBy('expires_on')
+            ->orderBy('id')
+            ->limit(max(1, $limit))
+            ->get();
+    }
 }

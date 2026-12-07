@@ -360,10 +360,16 @@ class OperatorContrastSurfaceCensusTest extends TestCase
            either slice, because the screens and the census arrived on different branches, so
            neither branch was red alone. Both harness entries record that the capture has not been
            taken. Cross-checked the way this premise asks: node's own `ALL.length` evaluated from
-           the three list literals reads 41, and this parse reads 41. */
-        $this->assertSame(41, count($declared),
+           the three list literals reads 41, and this parse reads 41.
+
+           41 -> 43 on 2026-12-07 at the p-h-saas integration: `/platform/operator-access` (`IAM-001`,
+           OperatorAccessController) and `/platform/decisions` (`J35`, the operator decision queue),
+           each declared by the slice that added the screen. Both harness entries record that no
+           capture has been taken. Cross-checked: node's own `ALL.length` reads 43 and this parse
+           reads 43. */
+        $this->assertSame(43, count($declared),
             'the parse of ' . self::HARNESS . " read " . count($declared) . ' surfaces where node '
-            . "reads 41 for its own `ALL`. Either the list grew (update this figure and say which\n"
+            . "reads 43 for its own `ALL`. Either the list grew (update this figure and say which\n"
             . "surface), or it is no longer three literal arrays and this census needs re-deriving\n"
             . 'rather than re-counting. Read: ' . implode(' ', $declared));
 

@@ -546,6 +546,23 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
          * reopened, this sentence is what has to be re-argued rather than deleted.
          */
         'P03-C-02' => ['P03-D-01' => 'records a closure — its branch-B link discharged `P03-D-01`\'s one bounded `Gap` residual (nothing outside resources/views/platform/ linked to /platform/docs); nothing is routed to or owed from that row'],
+        /*
+         * A COMPLETED ROW NAMED AS THE EVENT THAT CREATED AN OPERATOR NEED, arriving 2026-12-06.
+         * `SAAS-004` is `VERIFIED COMPLETE`: past the grace period a lapsed merchant may not open
+         * new sales. `ADM-002` (Store 360°) names it because that closure is what turned a weak
+         * panel into a defect — the refusal `SAAS-004` delivers is a flash message only the
+         * MERCHANT sees, so the support call it generates ("my store will not accept orders") had
+         * no answer on any operator screen until the subscription block was given the lifecycle
+         * state and the selling consequence.
+         *
+         * NOTHING IS OWED FROM `SAAS-004` BY THIS MENTION, which is the distinction this census
+         * exists to keep: the work was done in `ADM-002`'s own files and `SAAS-004`'s text is
+         * satisfied either way. If the operator block is ever removed, this citation is what has
+         * to be re-argued rather than deleted — the merchant-side refusal would still exist and
+         * would still be invisible to the operator.
+         */
+        'ADM-002' => ['SAAS-004' => 'names it as the closure that made the operator-side gap a defect — the guard SAAS-004 delivered refuses the merchant where no operator screen could see it'],
+
     ];
 
     private static function root(): string

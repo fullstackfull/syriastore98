@@ -25,6 +25,41 @@
     @endphp
     <div class="row">
         <div class="col-sm-12 superadmin-wrp">
+            {{-- ADM-001 / OWNER DECISION `J35` (DECIDED 2026-12-06) — WHAT NEEDS THE OPERATOR TODAY,
+                 ABOVE THE COUNTS.
+                 =================================================================================
+                 `J35` asked whether this dashboard must carry decision queues. Its own entry named
+                 the gap precisely: *"every one of the six dashboard cards is a count or a name
+                 linking to a list; nothing says what needs the operator's decision today."* This
+                 block is that sentence, and the full list is `platform/decisions`.
+
+                 THE PRODUCER IS CALLED HERE RATHER THAN PASSED IN BY `HomeController::index()`,
+                 deliberately: that handler is the shared surface where `GAP-355` lived (an
+                 operator sent to the merchant branch and shown an empty merchant dashboard), it is
+                 edited by several lanes at once, and this block needs nothing from it. The same
+                 shape is already in use on `superadmin/store_360.blade.php` and the subscription
+                 invoice view.
+
+                 NO BLOCK WHEN NOTHING IS WAITING. `x-ss.attention`'s own docblock makes that the
+                 caller's job: a permanent "0 items need attention" panel teaches the operator to
+                 stop looking at this part of the screen. --}}
+            @php($ssDecisions = \App\Support\Operator\OperatorDecisionQueue::counts())
+            @php($ssDecisionTotal = array_sum($ssDecisions))
+
+            @if ($ssDecisionTotal > 0)
+                <x-ss.attention :title="__(':count waiting for your decision', ['count' => $ssDecisionTotal])"
+                    severity="warning" class="mb-4">
+                    @foreach ($ssDecisions as $ssSource => $ssCount)
+                        @if ($ssCount > 0)
+                            <x-ss.attention-item :count="$ssCount"
+                                :text="\App\Support\Operator\OperatorDecisionQueue::sourceLabel($ssSource)"
+                                :href="route('platform.decisions.index')"
+                                :action="__('Open the queue')" />
+                        @endif
+                    @endforeach
+                </x-ss.attention>
+            @endif
+
             <div class="row g-4 mb-4">
                 {{-- `$platformTotals['stores']` is `User::countCompany()` -- `where('type','admin')
                      ->where('created_by', creatorId())->count()`, a count of MERCHANT user rows.

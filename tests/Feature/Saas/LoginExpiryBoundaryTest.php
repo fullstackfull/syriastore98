@@ -38,10 +38,18 @@ use Tests\Support\StripsSourceComments;
  * THE CORRECTION IS THE NARROWEST ONE AVAILABLE: all three sites now ask
  * `SubscriptionLifecycle::recurringSubscriptionNeedsDowngrade()`, which differs from the old
  * expression by exactly one day and in nothing else. In particular an EMPTY `plan_expire_date` on a
- * recurring plan still downgrades — `new \DateTime('')` is now, so the old `<= 0` was true for it —
- * because repairing a row whose expiry was never written is a different question from this
- * off-by-one, and silently changing it would be the kind of drive-by this file exists to prevent.
- * `test_a_recurring_plan_with_no_expiry_recorded_still_downgrades_at_login` pins that half.
+ * recurring plan still downgraded — `new \DateTime('')` is now, so the old `<= 0` was true for it —
+ * because repairing a row whose expiry was never written was a different question from this
+ * off-by-one, and silently changing it would have been the kind of drive-by this file exists to
+ * prevent. `test_a_recurring_plan_with_no_expiry_recorded_still_downgrades_at_login` pins that half.
+ *
+ * **THAT SEPARATE QUESTION WAS ANSWERED ON 2026-12-06 AND THIS PARAGRAPH IS NOW HALF HISTORICAL,
+ * WHICH IS WHY IT IS CORRECTED RATHER THAN DELETED.** `MissingExpiryRepair::apply()` runs at all
+ * three auth sites BEFORE the predicate and fills a blank column from the account's own settled
+ * `plan_orders` row, so a blank expiry downgrades only when NO settled payment proves a period —
+ * which is still what the case below seeds, and is why it still passes and still means something.
+ * The predicate itself did not change and is still pure. `SAAS-002` (c), the six refusals and the
+ * already-ended-period case are in `tests/Feature/Saas/BlankExpiryIsReconstructedTest`.
  *
  * WHY THE ASSERTIONS ARE ON THE STORED ROW AND NOT ON THE STATUS CODE. Both outcomes are a 302 to
  * the same URL: `redirect()->intended(RouteServiceProvider::HOME)` on the downgrade branch and
@@ -187,6 +195,11 @@ final class LoginExpiryBoundaryTest extends SecurityTestCase
     #[Test]
     public function test_a_recurring_plan_with_no_expiry_recorded_still_downgrades_at_login(): void
     {
+        /* STILL TRUE AFTER `SAAS-002` (c), AND FOR A NARROWER REASON THAN WHEN IT WAS WRITTEN: this
+           fixture records NO `plan_orders` row, so `MissingExpiryRepair` has nothing to reconstruct
+           from and the blank column is treated as a lapse exactly as before. What this case no
+           longer covers is a blank column with a settled payment behind it, which now keeps the
+           plan — `BlankExpiryIsReconstructedTest` drives that and the six refusals beside it. */
         $free = $this->freePlan();
         $paid = $this->paidMonthlyPlan();
 

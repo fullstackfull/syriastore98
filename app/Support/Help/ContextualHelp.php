@@ -243,6 +243,18 @@ final class ContextualHelp
             'your-account/what-your-plan-includes',
             'getting-started/choose-a-plan',
         ],
+        /* `subscription` IS A SEPARATE SURFACE FROM `plan`, and the distinction is the merchant's
+           rather than a tidy one: `plan.*` is the CATALOGUE (what could I buy?) and
+           `subscription.*` is the merchant's OWN account (what am I on, until when, what have I
+           paid?). The first article is written for this screen -- renewal carry-over, the grace
+           period, what the free plan switches off, end-of-term cancellation and the invoice
+           series -- and the three it sits with are the ones its own `related` field names. */
+        'subscription' => [
+            'your-account/your-subscription-and-invoices',
+            'your-account/plan-limits',
+            'your-account/what-your-plan-includes',
+            'getting-started/choose-a-plan',
+        ],
         'account' => [
             'getting-started/create-your-account',
             'your-account/keeping-your-account-safe',
@@ -729,6 +741,7 @@ final class ContextualHelp
             'plan' => 'plan',
             'plan-request' => 'plan',
             'module' => 'plan',
+            'subscription' => 'subscription',
 
             'profile' => 'account',
             'finance' => 'account',

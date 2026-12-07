@@ -138,6 +138,20 @@ class MerchantNotificationController extends Controller
          * EVERYBODY, the tenant owner included. That exact lockout has happened in this repository.
          */
         'metric_threshold_breached' => 'Manage Reports',
+        /*
+         * `SAAS-002`. The platform declined this merchant's plan request, and why.
+         *
+         * `Manage Plan` AND NOT `Manage Order`: the content is a plan name, a billing period and
+         * the platform's own sentence about a subscription decision, and `Manage Plan` is the
+         * permission the merchant's subscription screen (`SubscriptionController::index()`) and the
+         * plan list (`PlanController::index()`) already gate on -- so the bell is not a way around
+         * either. Nothing is widened: the audience is exactly those two screens'.
+         *
+         * `Manage Plan` is seeded by `Utility::addNewData()`'s `$companyNewPermission`, which
+         * matters more than it sounds: a permission name with no row evaluates false for EVERYBODY,
+         * the tenant owner included, and that lockout has happened in this repository.
+         */
+        'plan_request_declined' => 'Manage Plan',
     ];
 
     /** The full-page list. */

@@ -556,6 +556,12 @@ class TargetedAnnouncementReachesOneReaderPerClientTest extends SecurityTestCase
         'app/Http/Controllers/PlatformMaintenanceController.php' => [
             'MaintenanceAnnouncements',
             'MaintenanceAnnouncements::all',
+            /* `J45`'s FREEZE, 2026-12-06. Two BOOLEAN questions asked before a save: has this
+               announcement ever been published, and would this save change who it reaches. They
+               return no announcement text and no audience, so neither widens what this door
+               already reads -- and this door is the operator's own. */
+            'MaintenanceAnnouncements::audienceIsFrozen',
+            'MaintenanceAnnouncements::audienceWouldChange',
             'MaintenanceAnnouncements::publish',
             'MaintenanceAnnouncements::save',
             'MaintenanceAnnouncements::withdraw',
@@ -714,6 +720,15 @@ class TargetedAnnouncementReachesOneReaderPerClientTest extends SecurityTestCase
         /* OPERATOR-ONLY BY NAME, so the two sets together have to BE the public surface. */
         $operatorOnly = [
             'MaintenanceAnnouncements::all',
+            /*
+             * `J45`'s FREEZE, ADDED 2026-12-06. Neither is a reader: `audienceIsFrozen()` answers
+             * "has this announcement ever been published" and `audienceWouldChange()` compares a
+             * posted audience with the stored one. They return BOOLEANS and no announcement text,
+             * so there is nothing for a merchant-facing caller to leak -- and both are about the
+             * WRITE path, where the audience of something already sent is held.
+             */
+            'MaintenanceAnnouncements::audienceIsFrozen',
+            'MaintenanceAnnouncements::audienceWouldChange',
             'MaintenanceAnnouncements::save',
             'MaintenanceAnnouncements::publish',
             'MaintenanceAnnouncements::withdraw',

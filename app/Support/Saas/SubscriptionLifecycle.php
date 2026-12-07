@@ -282,13 +282,79 @@ final class SubscriptionLifecycle
     }
 
     /**
+     * WHOLE DAYS OF SERVICE LEFT, COUNTING THE EXPIRY DATE ITSELF. Null when nothing is recorded.
+     *
+     * ONE COUNTER FOR BOTH CLIENTS, and it is here because there were TWO. `SubscriptionController`
+     * counted inclusively -- a merchant whose plan expires today has **1** day left, because the
+     * expiry date is the last day of the subscription -- while `Api\DashboardController::indexAllPlan()`,
+     * which answers the shipped admin app, counted `diffInDays(..., false)` and sent **0** on the
+     * same day to the same merchant. `GAP-353` exists because six surfaces each did their own
+     * expiry arithmetic and three of them cut merchants off on a day they had paid for; a web
+     * screen and a phone screen disagreeing by one day is the same defect with a smaller blast
+     * radius, and the fix is the same: one implementation, called twice.
+     *
+     * A LAPSED SUBSCRIPTION ANSWERS `0`, NOT A NEGATIVE NUMBER. "How many days of service are
+     * left" has no negative answer, and a client that renders the figure would print `-3 days
+     * remaining`. How long ago it ended is a different question, and `stateFor()` answers the one
+     * that matters (`in_grace` or `past_grace`).
+     *
+     * AN UNREADABLE EXPIRY ANSWERS NULL rather than 0: `readableExpiryDate()` rejects MySQL's
+     * zero-date sentinel and anything Carbon cannot parse, and "we cannot read the date" is not
+     * "no days left". `EXPIRY_UNREADABLE` is the state that says so.
+     *
+     * `mixed` RATHER THAN A DATE TYPE, because the two callers hold different things: the web
+     * screen holds the parsed `CarbonImmutable` it already printed, and the API handler holds the
+     * raw `users.plan_expire_date` string column. `normalise()` inside `readableExpiryDate()` takes
+     * both, so neither caller parses anything of its own -- which is the whole point.
+     */
+    public static function daysRemaining(mixed $expiry, ?CarbonImmutable $now = null): ?int
+    {
+        $end = self::readableExpiryDate($expiry);
+
+        if ($end === null) {
+            return null;
+        }
+
+        $today = ($now ?? CarbonImmutable::now())->startOfDay();
+
+        if ($end->lessThan($today)) {
+            return 0;
+        }
+
+        return (int) $today->diffInDays($end) + 1;
+    }
+
+    /**
      * THE PREDICATE THE THREE AUTH SITES CALL, which is NOT `hasLapsed()`.
      *
      * It differs in exactly one case, deliberately: a RECURRING plan whose `plan_expire_date` is
      * empty. `new \DateTime('')` is NOW, so those sites' `$days <= 0` was true for such a row and
-     * they downgraded it to plan 1. That is a broken row rather than a lapse, and whether the login
-     * should repair it is a separate question from the off-by-one this slice corrects — so the
-     * behaviour is preserved here rather than changed silently.
+     * they downgraded it to plan 1. That is a broken row rather than a lapse.
+     *
+     * **THAT SEPARATE QUESTION IS ANSWERED (2026-12-06, `SAAS-002` (c)).** This paragraph used to
+     * end *"whether the login should repair it is a separate question ... so the behaviour is
+     * preserved here rather than changed silently"*, and leaving it there cost a merchant who had
+     * paid for a year the plan, its modules and every storefront past plan 1's allowance at their
+     * next login, because of a column — and afterwards the row no longer held the date that would
+     * have explained it.
+     *
+     * **A BLANK COLUMN IS NOT EVIDENCE THAT A PERIOD ENDED, so this method now asks what the
+     * account's own settled payment bought.** `App\Support\Saas\PaidThroughEvidence::forAccount()`
+     * answers the `Y-m-d` the newest settled `plan_orders` row for THIS plan paid through, or null.
+     * The boundary below is unchanged and is applied to that date exactly as to a stored one, so
+     * `return true` still happens for a blank column — now meaning *"no settled payment proves a
+     * period"* rather than *"the column is blank"*, which are different facts that used to share
+     * one outcome. A reconstructed period that has ALREADY ENDED still downgrades.
+     *
+     * **AND THE EVIDENCE CLASS WRITES NOTHING, WHICH IS WHY THIS METHOD CAN CONSULT IT AT ALL.**
+     * The first version of that slice PERSISTED the reconstructed date, and
+     * `ReactivationFunnelTest::test_the_subscription_expiry_column_is_written_only_inside_assign_plan`
+     * refused it — correctly: the four writers of `users.plan_expire_date` are all inside
+     * `User::assignPlan()` because `SAAS-005` holds only while every path that can restore or
+     * extend a subscription goes through that one method, and a writer outside it is a restoration
+     * path nothing guards. The census was not given an exception; the persistence was dropped,
+     * because not being downgraded was the whole of what the merchant needed. This class still
+     * writes nothing, as its own docblock states.
      *
      * Callers keep their own `$plan->duration != 'Unlimited'` guard: this answers only the date
      * question, which is the one that was wrong.
@@ -299,7 +365,7 @@ final class SubscriptionLifecycle
             return false;
         }
 
-        $expiry = self::expiry($user);
+        $expiry = self::expiry($user) ?? PaidThroughEvidence::forAccount($user);
 
         if ($expiry === null) {
             return true;

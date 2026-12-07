@@ -460,6 +460,37 @@ return [
                 'Reads only: this mechanism\'s own queue.',
             'App\\Http\\Controllers\\OperatorApprovalController@reject' =>
                 'Refuses an effect rather than producing one.',
+            /*
+             * `IAM-001`, 2026-12-06. THE THREE OPERATOR-ACCESS ROUTES, AND `@restrict` IS THE ONE
+             * WITH A REAL ARGUMENT ON BOTH SIDES, SO IT IS WRITTEN OUT RATHER THAN ASSERTED.
+             *
+             * THE CASE FOR GOVERNING IT: one unrestricted operator could restrict every OTHER
+             * operator and become the only unrestricted one, which is a concentration of privilege
+             * and is recoverable by that attacker alone.
+             *
+             * THE CASE FOR `safe`, WHICH IS WHY IT IS HERE: the principal who can do this ALREADY
+             * HOLDS EVERY OPERATOR CAPABILITY ON THE PLATFORM -- deleting users and stores
+             * included -- because only an UNRESTRICTED operator may call it. So it grants its
+             * caller nothing they did not already have; it only DENIES peers. By the two criteria
+             * this bucket is chosen on, it withdraws no product any merchant buys, and it is
+             * reversible by `@lift` (if that method is ever removed, this entry has become wrong,
+             * which is this bucket's own standing warning). It is attributable -- the row records
+             * `created_by` -- and visible, because every remaining unrestricted operator reads the
+             * whole list on the screen.
+             *
+             * THE RESIDUAL, STATED: if the caller is the LAST unrestricted operator, recovery is at
+             * the database. `OperatorAreaAccess` refuses self-restriction precisely so that the
+             * actor always remains unrestricted and that state cannot be reached by accident.
+             */
+            'App\\Http\\Controllers\\OperatorAccessController@index' =>
+                'Reads only: the list of operator accounts and the areas each may reach.',
+            'App\\Http\\Controllers\\OperatorAccessController@lift' =>
+                'Returns one operator account to the shipped default, which is the access every '
+                . 'operator has today. It can only widen, and only back to that default.',
+            'App\\Http\\Controllers\\OperatorAccessController@restrict' =>
+                'Limits one OTHER operator account to named areas. See the note above: it grants '
+                . 'its caller nothing, withdraws no merchant product, is reversible by @lift, and '
+                . 'records its author.',
             'App\\Http\\Controllers\\PlanCouponController@create' => 'Reads only: the create form.',
             'App\\Http\\Controllers\\PlanCouponController@destroy' =>
                 'Removes a discount. Re-creatable, and no merchant loses a plan they are paying for.',
@@ -495,6 +526,16 @@ return [
                 . 'note that is wrong is corrected by the same operator in one action, which is '
                 . 'the `PlatformMaintenanceController@apply` argument above.',
             'App\\Http\\Controllers\\PlatformReleaseNotesController@index' => 'Reads only.',
+            'App\\Http\\Controllers\\OperatorDecisionQueueController@index' =>
+                'Reads only, and the read-only-ness is enforced rather than asserted: `J35`\'s '
+                . 'operator decision queue lists what is awaiting an operator decision and routes '
+                . 'to the existing screen that owns each one, so it holds no writer at all. '
+                . '`OperatorDecisionQueueTest::test_the_queue_declares_no_state_changing_route_of_its_own` '
+                . 'asserts against the booted route table that no non-GET route exists under '
+                . '`platform/decisions`, with an anti-vacuity check, so this disposition cannot '
+                . 'quietly become wrong: a decide door added here reddens that test before it '
+                . 'reaches this map. It withdraws nothing, deletes nothing and touches no money, '
+                . 'no stock, no plan and no tenant data.',
             'App\\Http\\Controllers\\ProductLabelController@changeStatus' =>
                 'Toggles a product label. Reversible, and the door is a merchant\'s own.',
             'App\\Http\\Controllers\\SettingController@BusinessSettings' =>
@@ -509,6 +550,21 @@ return [
                 'Returns the fields for a mail driver.',
             'App\\Http\\Controllers\\SettingController@settingForm' =>
                 'Settings write; reversible by the same screen.',
+            'App\\Http\\Controllers\\SubscriptionController@cancel' =>
+                'A MERCHANT ENDS THEIR OWN SUBSCRIPTION AT TERM, and this handler\'s `isOperator` '
+                . 'test is a RESTRAINT rather than a capability -- the same shape as '
+                . '`OrderController@store`\'s: it REFUSES a platform operator outright («A platform '
+                . 'operator cannot cancel a subscription from this screen. It belongs to the '
+                . 'merchant\'s own account.»), so there is no operator-alone action here to govern. '
+                . 'By `plan.disable`\'s two criteria it is neither the withdrawal of a product every '
+                . 'merchant buys nor irreversible: nothing is deleted, the plan runs to the end of '
+                . 'the paid period, and `@resume` undoes it from the same screen. ARRIVED '
+                . 'UNCLASSIFIED on 2026-12-06 with the subscription screens and was named by this '
+                . 'census, not by its own slice -- the census moved 37 -> 39 and found both.',
+            'App\\Http\\Controllers\\SubscriptionController@resume' =>
+                'The undo of `@cancel`, and the reason that one is reversible. Same `isOperator` '
+                . 'RESTRAINT, same refusal sentence, and it restores a state the merchant chose to '
+                . 'leave rather than granting anything new.',
             'App\\Http\\Controllers\\StateController@destroy' => 'As CountryController@destroy.',
             'App\\Http\\Controllers\\StoreController@store' => 'Creates a store; withdraws nothing.',
             /*

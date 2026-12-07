@@ -154,9 +154,11 @@ class HostUtilityCensusPopulationTest extends TestCase
         'platform.stores.show' => 'ADM-002 Store 360 for one store, parameterised (3d72820e6)',
         'platform.support_access.index' => "SUPPORT-004 (b) / SUPPORT-005 operator support-access request and approval queue -- the half both requirement rows name as missing and put on Phase 06",
         'platform.staff.index' => 'IAM-001 the operator delegates fine-grained platform capabilities to Super Admin staff (18846e008)',
+        'platform.operator-access.index' => 'IAM-001 (lane p-h-saas, 2026-12-07) the operator restricts/lifts a Super Admin staff member\'s platform access (OperatorAccessController); a DISTINCT screen from platform.staff.index, so the GAP-179 population grows by one here too',
         'platform.release_notes.index' => 'J46 the operator writes the merchant-readable release notes (2026-12-02); the same change left it out of the operator sidebar and out of the contrast harness, both named by their own censuses',
         'platform.host-claims.index' => 'P01-LEDGER-SEC-32 the operator reads the DNS-proved domain claims and releases one (b7c726edb); its release writer is the first route in this population behind two-person approval, wired as the host_claim.release action',
         'platform.security-log.index' => 'P01-F7 the operator reads the enumerated security log (5262daba7); the only route in this population whose subject is the record of refusals on the others',
+        'platform.decisions.index' => 'J35 the operator decision queue (2026-12-06): everything awaiting an operator decision, drawn from six existing records, read-and-route with no writer of its own -- declared here, in the operator sidebar and in the contrast harness by the slice that added it rather than by three censuses afterwards',
     ];
 
     /**

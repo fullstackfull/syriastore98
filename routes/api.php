@@ -451,6 +451,14 @@ Route::delete('destroyCustomer', [DashboardController::class, 'destroy'])->middl
 
 
 Route::post('AddCustomer', [DashboardController::class, 'addCustomer'])->middleware(['custom.auth', 'AdminApiLog']);
+    // SAAS-004, DECIDED 2026-12-06. The shipped admin app's order writer is a NEW SALE, so it
+    // carries the merchant-side selling guard. The guard resolves the subscription from the
+    // authenticated principal and never from this handler's caller-supplied `store_id`; the
+    // SAAS-004 merchant-side selling gate: `LapsedSubscriptionMerchantSellingGuard` is BUILT and
+    // HELD INERT by owner decision (2026-12-07, "integrate inert, hold gate") -- deliberately NOT
+    // in this middleware list pending the owner's approval to activate. When activated it answers
+    // 403 with the storefront envelope and NEVER 401 (the Flutter client force-logs-out on 401).
+    // See docs/development/phase-6/PHASE-06-SAAS-004-SELLING-POLICY-QUESTION.md §3b.
     Route::post('createOrderViaApi', [DashboardController::class, 'createOrderViaApi'])->middleware(['custom.auth', 'AdminApiLog']);
     Route::get('getActivePaymentMethods', [DashboardController::class, 'getActivePaymentMethods'])->middleware(['custom.auth', 'AdminApiLog']);
 

@@ -194,7 +194,17 @@ class PlanController extends Controller
             }, ARRAY_FILTER_USE_KEY);
 
             $setting = getSuperAdminAllSetting();
-            return view('plans.create', compact('arrDuration','theme','setting', 'modules'));
+            /*
+             * `D-30`. The basis options, built from `QuotaScope` rather than written into the
+             * view, so the form cannot offer a value the validator refuses or miss one it accepts.
+             */
+            $ssQuotaScopes = [];
+            foreach (\App\Support\Saas\QuotaScope::ALL as $ssScope) {
+                $ssQuotaScopes[$ssScope] = \App\Support\Saas\QuotaScope::label($ssScope);
+            }
+            $ssQuotaScope = \App\Support\Saas\QuotaScope::FALLBACK;
+
+            return view('plans.create', compact('arrDuration','theme','setting', 'modules', 'ssQuotaScopes', 'ssQuotaScope'));
         } else {
             return redirect()->back()->with('error', __('Permission denied.'));
         }
@@ -215,9 +225,32 @@ class PlanController extends Controller
             $validation['max_products'] = 'required|numeric';
             $validation['max_users'] = 'required|numeric';
             $validation['storage_limit'] = 'required|numeric';
+            /*
+             * `D-30`. The basis the plan is sold on, REFUSED when unrecognised rather than
+             * defaulted here. `QuotaScope::normalise()` defaults for a READER, because a merchant
+             * must not be stopped by a column they have never heard of; a WRITER is the opposite
+             * case -- the operator is choosing what to sell, and a value the product does not
+             * understand must not be stored as though it had been chosen. `sometimes` so that a
+             * request which does not mention the basis leaves it to the column default on create.
+             */
+            $validation['quota_scope'] = 'sometimes|in:' . implode(',', \App\Support\Saas\QuotaScope::ALL);
             $request->validate($validation);
 
             $post = $request->all();
+
+            /*
+             * `D-30`. WRITTEN ONLY WHEN THE REQUEST MENTIONS IT, and normalised when it does.
+             *
+             * `Plan::create($post)` is mass assignment over `$request->all()`, so the stored value
+             * is whatever was posted. Validation above refuses an unrecognised basis; this line
+             * decides what a request that is SILENT about the basis means, and the answer is the
+             * column default (`store`) rather than an empty string -- because an empty string in a
+             * NOT NULL column is a value, and it is not one of the two.
+             */
+            if (array_key_exists('quota_scope', $post)) {
+                $post['quota_scope'] = \App\Support\Saas\QuotaScope::normalise($post['quota_scope']);
+            }
+
             if(isset($request->trial))
             {
                 $post['trial'] = 1;
@@ -262,7 +295,19 @@ class PlanController extends Controller
             $theme = Addon::where('status','1')->get();
             $modules = Module::all();
             $setting = getSuperAdminAllSetting();
-            return view('plans.edit',compact('plan','arrDuration', 'theme', 'setting', 'modules'));
+            /*
+             * `D-30`. The basis options, built from `QuotaScope` rather than written into the
+             * view, so the form cannot offer a value the validator refuses or miss one it accepts.
+             */
+            $ssQuotaScopes = [];
+            foreach (\App\Support\Saas\QuotaScope::ALL as $ssScope) {
+                $ssQuotaScopes[$ssScope] = \App\Support\Saas\QuotaScope::label($ssScope);
+            }
+            /* Normalised for DISPLAY, so a row holding an unreadable value shows the basis the
+               product will actually apply rather than selecting nothing at all. */
+            $ssQuotaScope = \App\Support\Saas\QuotaScope::normalise($plan->quota_scope);
+
+            return view('plans.edit',compact('plan','arrDuration', 'theme', 'setting', 'modules', 'ssQuotaScopes', 'ssQuotaScope'));
         }
         else
         {
@@ -291,6 +336,11 @@ class PlanController extends Controller
                                 'max_products' => 'required|numeric',
                                 'max_users' => 'required|numeric',
                                 'storage_limit' => 'required|numeric',
+                                // `D-30`, in BOTH rule sets below for the reason the comment in
+                                // the free-plan branch gives: `$plan->price > 0` picks between
+                                // them and `$plan->update($post)` writes this column either way,
+                                // so a rule in only one array leaves the other reachable.
+                                'quota_scope' => 'sometimes|in:' . implode(',', \App\Support\Saas\QuotaScope::ALL),
                             ]
                         );
                     } else {
@@ -306,6 +356,7 @@ class PlanController extends Controller
                                 'max_stores' => 'required|numeric',
                                 'max_products' => 'required|numeric',
                                 'max_users' => 'required|numeric',
+                                'quota_scope' => 'sometimes|in:' . implode(',', \App\Support\Saas\QuotaScope::ALL),
                                 'image' => 'mimes:jpeg,png,jpg,gif,svg,pdf,doc|max:20480',
                             ]
                         );
@@ -320,6 +371,21 @@ class PlanController extends Controller
                     }
 
                     $post = $request->all();
+
+                    /*
+                     * `D-30`. A REQUEST THAT DOES NOT MENTION THE BASIS MUST NOT CHANGE IT.
+                     *
+                     * This is the opposite rule from the `enable_*` toggles below, and
+                     * deliberately so. An absent checkbox means `off` because an unchecked box
+                     * posts nothing -- but an absent `quota_scope` means the request is silent,
+                     * not that the operator chose `store`. Defaulting it here would flip every
+                     * account-scoped plan back to the per-storefront basis the first time anybody
+                     * saved the form from a cached page, which is a widening of a quota the
+                     * operator had deliberately narrowed, with nothing recording that it happened.
+                     */
+                    if (array_key_exists('quota_scope', $post)) {
+                        $post['quota_scope'] = \App\Support\Saas\QuotaScope::normalise($post['quota_scope']);
+                    }
 
                     if (!isset($request->enable_domain)) {
                         $post['enable_domain'] = 'off';

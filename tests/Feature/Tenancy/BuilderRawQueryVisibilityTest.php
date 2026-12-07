@@ -753,7 +753,11 @@ class BuilderRawQueryVisibilityTest extends TestCase
             // BOTH UNSCOPED HALVES STAY PUT (products 3, product_variants 4) -- the assertion that
             // matters. Agrees with RawTenancy's re-measured entry-point total (the premise above).
             // RE-MEASURED on the merged tree, not summed.
-            ['app' => 550, 'packages' => 45],
+            // 550 -> 563 [2026-12-07, lane p-h-saas integration]: THIRTEEN `DB::table()` reads from
+            // the SaaS/operator surfaces (subscription, invoices, plan orders, operator queues).
+            // Agrees with RawTenancy's re-measured entry-point total (the premise). The "can widen"
+            // safety assertion holds, and the per-table unscoped halves are checked below. RE-MEASURED.
+            ['app' => 563, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

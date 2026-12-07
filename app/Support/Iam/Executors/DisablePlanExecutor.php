@@ -37,11 +37,22 @@ use App\Support\Iam\ExecutionOutcome;
  * drives the handler and this executor against one fixture and asserts they agree, so a change to
  * either that makes them disagree is a red test rather than a comment going stale.
  *
- * NOT A SECOND AUTHORIZATION CHECK. Whether the principal may do this at all was settled twice
- * before anything reached here — `PlatformOperatorOnly` on the route and
- * `TwoPersonApproval::approve()`'s own operator test — and an executor that re-derived
- * authorisation from the stored payload would be deriving it from caller-supplied input, which
- * CLAUDE.md records as the shape of four separate defects in this codebase.
+ * NOT A SECOND AUTHORIZATION CHECK. An executor that re-derived authorisation from the stored
+ * payload would be deriving it from caller-supplied input, which CLAUDE.md records as the shape of
+ * four separate defects in this codebase.
+ *
+ * **CORRECTED 2026-12-06, AND THE CORRECTION IS THE INTERESTING PART.** This paragraph used to say
+ * the question *"was settled twice before anything reached here — `PlatformOperatorOnly` on the
+ * route and `TwoPersonApproval::approve()`'s own operator test"*. The second limb holds. The FIRST
+ * DID NOT, for precisely the requests this executor exists to serve: `RequiresTwoPersonApproval` is
+ * `web` GROUP middleware and `PlatformOperatorOnly` is ROUTE middleware, group runs first, so the
+ * door that routes work to this executor is the one thing that SKIPS the route's own gate. Nothing
+ * about this file was wrong — what was wrong was a stated premise about a layer two files away, of
+ * the kind a reader has no reason to re-measure.
+ *
+ * `IAM-001`'s area restriction is now asked inside the door itself
+ * (`GovernedDoorDoesNotBypassAreaRestrictionTest`), so the claim is true again — but it is true
+ * because the door asks, not because the route did.
  */
 final class DisablePlanExecutor implements ApprovedActionExecutor
 {

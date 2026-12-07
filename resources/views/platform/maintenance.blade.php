@@ -234,7 +234,8 @@
                                                     :labels="$audienceLabels"
                                                     :pilotGroups="$pilotGroups"
                                                     :selectedType="$announcement['audience_type']"
-                                                    :selectedKey="$announcement['audience_key']" />
+                                                    :selectedKey="$announcement['audience_key']"
+                                                    :frozen="$announcement['audience_is_frozen']" />
 
                                                 <div class="ss-field">
                                                     <label class="ss-label" for="from-{{ $announcement['id'] }}">

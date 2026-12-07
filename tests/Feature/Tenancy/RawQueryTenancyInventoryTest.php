@@ -1732,8 +1732,13 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            `store_id` (the storefront resolves its store from the route slug, never from request
            input), so BOTH UNSCOPED HALVES STAY PUT (products 3, product_variants 4). This figure
            agrees with `BuilderRawQueryVisibilityTest`'s premise (the two instruments count the
-           same `DB::` enumeration). RE-MEASURED on the merged tree (550), not summed. */
-        $this->assertSame(['app' => 550, 'packages' => 45], $perDir,
+           same `DB::` enumeration). RE-MEASURED on the merged tree (550), not summed.
+           550 -> 563 [2026-12-07, lane p-h-saas integration]: THIRTEEN `DB::table()` reads from the
+           SaaS/operator surfaces (`SubscriptionInvoices` on `plan_invoices`/`plan_orders`,
+           subscription/operator-queue reads). None is builder-raw (Builder's blind-spot buckets
+           hold), and the per-table unscoped halves are itemised below. RE-MEASURED on the merged
+           tree (563), not summed. */
+        $this->assertSame(['app' => 563, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -2055,7 +2060,9 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // The two StorefrontDirectoryListing settings reads moved the app total by the same 2.
         // 590 -> 595 [2026-12-06, lane p-f-storefront integration]: derived, 595 = 550 + 45. CUST-003's
         // five storefront product-grid reads moved the app total by the same 5. RE-MEASURED, not summed.
-        $this->assertSame(595, array_sum($perDir));
+        // 595 -> 608 [2026-12-07, lane p-h-saas integration]: derived, 608 = 563 + 45. The thirteen
+        // SaaS/operator reads moved the app total by the same 13. RE-MEASURED, not summed.
+        $this->assertSame(608, array_sum($perDir));
     }
 
     /**
@@ -2500,6 +2507,33 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                CLASS, a rail, a time, and a `user_id` on the plan rail only. No message, no
                payload, no amount, no order and no customer -- the provider's message is
                deliberately not stored, because it can carry a merchant's key. */
+        /* `plan_invoices` AND `plan_orders` ARE NEW ON 2026-12-06 [lane P-H-SAAS, `SAAS-001`],
+           AND BOTH ARE [n, n] -- THE WHOLE TOTAL UNSCOPED -- WHICH IS THE CORRECT READING AND HAS
+           TO BE ARGUED RATHER THAN ASSERTED. These two tables carry a `store_id` column, so they
+           appear in the premise map below and this census is right to ask the question. But a
+           SUBSCRIPTION IS BOUGHT BY AN ACCOUNT, NOT BY A STORE: `plan_orders.user_id` is what every
+           pre-existing reader keys on, `plan_orders.store_id` is a nullable column that the WorkDo
+           checkout does not always write, and `plan_invoices.store_id` is a nullable snapshot copied
+           from it. A `store_id` predicate over either would therefore BLANK a legitimate row rather
+           than protect one -- the same shape as `audit_logs.store_id`, and the same reason its
+           unscoped reads must stay unscoped.
+
+           SO THE PREDICATE IS `user_id`, AND IT IS THE AUTHENTICATED PRINCIPAL'S. Per statement:
+           `SubscriptionInvoices::forMerchant()` carries `where('user_id', $id)` on BOTH its
+           `plan_orders` read and its `plan_invoices` read; `find()` carries `where('number')` AND
+           `where('user_id', $id)`, and its docblock records that the number is caller-supplied and
+           is not a tenant predicate; `SubscriptionController` derives that id from
+           `$owner->getKey()`, never from request input. The remaining four are named rather than
+           averaged: `forPlatform()` is the deliberate operator reader -- a separate method so that
+           "every invoice" cannot be reached by passing a falsy owner id to a merchant reader, with
+           the operator-first authorization done by its caller; `nextNumber()` reads the
+           platform-wide high-water mark of the invoice number series, which must be platform-wide
+           or the series is not a series; and `issueFor()`'s two `plan_order_id` reads are an
+           idempotency check on a UNIQUE column whose only call site is `forMerchant()`, which has
+           already restricted `plan_orders` to `user_id = $id`. Measured, not reasoned: `issueFor`
+           has no other caller in `app/` or `resources/`. */
+        'plan_invoices' => [8, 8],
+        'plan_orders' => [1, 1],
         /* `plans` IS NEW ON 2026-12-02 [owner ruling `J45`], AND IT IS AN EXISTENCE QUESTION.
            `PlatformMaintenanceController::refuseAnAudienceThatNamesNobody()` asks whether ANY plan
            carries the id the operator typed into the announcement-audience form, so that a
@@ -2764,6 +2798,22 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                     did answer. The service's own docblock carries that measurement.
 
                It selects `sender` and `created_at` only: no message body, no customer, no money. */
+            /* `subscription_cancellations` IS NEW ON 2026-12-06 [lane P-H-SAAS, `SAAS-002`], AND
+               IT HAS NO `store_id` COLUMN AT ALL -- which is why it is absent from the premise map
+               below while `plan_invoices` and `plan_orders` are in it, and why [4, 4] is the only
+               possible reading. A cancellation is a decision an ACCOUNT takes about its own
+               subscription, so the row is keyed on `user_id` with `cancelled_by` recorded
+               separately (a staff member may take the decision for the account, and the two are
+               different facts). The four statements in
+               `App\Support\Saas\SubscriptionCancellations`, read in the file rather than inferred
+               from their names: `current()` and `historyFor()` each carry
+               `->where('user_id', $id)`; `cancel()`'s INSERT writes `user_id` from
+               `$owner->getKey()`; and `resume()`'s UPDATE is keyed on `id` -- the primary key of
+               the row `current($owner->getKey())` has just returned, so it inherits that method's
+               owner predicate -- plus `whereNull('resumed_at')`, which is the control that stops a
+               second withdrawal rewriting a settled decision. Every caller takes the owner id from
+               a `User` object, never from request input. */
+            'subscription_cancellations' => [4, 4],
             'support_conversions' => [1, 1],
             'theme_customizes' => [1, 0],
             /* NEW ON 2026-12-02 with the referral remediation's payout sum, which is what makes
@@ -3187,7 +3237,9 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // product grid names `products` (+3) and `product_variants` (+2) by quoted literals, so all
         // five reach this attributable subtotal, moving it by the SAME +5 as the per-directory total
         // -- no new statement joined the unattributable remainder. DERIVED from the map above.
-        $this->assertSame(352, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        // 352 -> 365 [2026-12-07, lane p-h-saas integration]: the thirteen SaaS/operator
+        // `DB::table('literal')` reads, all attributable; DERIVED from the per-table map above.
+        $this->assertSame(365, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '
@@ -3471,7 +3523,12 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            `products` row itself rather than here, because this number cannot say it. */
         // INTEGRATION 2026-12-06 (lane p-b-inv003): RE-MEASURED 152 -> 153; the new
         // StocktakeController::variantLines() site carries no `store_id`, so the unscoped half moves.
-        $this->assertSame(153, array_sum(array_map(fn ($r) => $r[1], $actual)));
+        // INTEGRATION 2026-12-07 (lane p-h-saas): RE-MEASURED 153 -> 166 (+13). The SaaS billing
+        // reads carry no `store_id` predicate because they scope by the ACCOUNT, not the store:
+        // plan_invoices (8) and plan_orders (1) scope by `user_id` with store_id nullable-secondary
+        // (see the discriminated-unscoped list), and subscription_cancellations (4) has no store_id
+        // column at all (see the not-discriminated list). None is a store_id cross-tenant read.
+        $this->assertSame(166, array_sum(array_map(fn ($r) => $r[1], $actual)));
     }
 
     /**
@@ -3617,6 +3674,17 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                `OtpIntegration::$casts` makes `api_secret` `encrypted` -- a model read would
                decrypt every merchant's provider secret to answer a count. */
             'otp_integrations' => 'integer',
+            /* NEW ON 2026-12-07 [`SAAS-001`/`SAAS-002`, lane p-h-saas]. `plan_invoices.store_id`
+               and `plan_orders.store_id` are each `unsignedBigInteger(...)->nullable()->index()`,
+               so they satisfy this map's premise -- they can hold `stores.id` and are not Zid
+               varchars. Both are SUBSCRIPTION tables: `App\Support\Saas\SubscriptionInvoices` reads
+               them keyed on `plan_order_id` (the invoice's parent subscription order) and on the
+               authenticated account's own plan order, not on `store_id` -- the same deliberate
+               account-ownership scoping as `audit_logs` and `product_variants`, whose nullable
+               store_id is secondary. Their unscoped reads and the ownership chain are itemised in
+               the list below. */
+            'plan_invoices' => 'integer',
+            'plan_orders' => 'integer',
             /* NEW ON 2026-12-06 [`INV-002`]. `product_variants.store_id` is an
                `unsignedBigInteger(...)->nullable()->index()`, so it satisfies this map's premise --
                it can hold `stores.id` and is not one of the three textual Zid discriminators. **Its
@@ -3767,6 +3835,30 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                deliberately platform-wide -- see this table's entry in the per-table map above and
                the two declarations in ServiceLayerRawQueryInventoryTest::STORE_LESS_BY_DESIGN. */
             'otp_integrations' => 2,
+            /* NEW ON 2026-12-07 [`SAAS-001`/`SAAS-002`, lane p-h-saas]. `plan_invoices` (8 sites)
+               and `plan_orders` (1) join this list because `App\Support\Saas\SubscriptionInvoices`
+               reads them rawly with no `store_id` predicate -- deliberately, and a `store_id`
+               predicate would be WRONG here rather than missing. Three measured reasons:
+
+               1. THE TENANT KEY FOR A SUBSCRIPTION IS THE ACCOUNT, NOT THE STORE. These are billing
+                  records of a merchant's SaaS plan, keyed to the account. Every read is scoped by
+                  `->where('user_id', $ownerId)` (`forMerchant()`, `find()`) or by
+                  `->where('plan_order_id', $id)` on an id drawn from that same user-scoped query
+                  (`issueFor()`, called only for the uninvoiced orders `forMerchant()` already
+                  narrowed to the account). `store_id` is `unsignedBigInteger(...)->nullable()` and
+                  secondary; a `where('store_id', ...)` would blank a null-store subscription row.
+
+               2. THE OWNER ID IS THE AUTHENTICATED PRINCIPAL'S, NEVER REQUEST INPUT.
+                  `SubscriptionController` passes `$owner->getKey()` resolved from the signed-in
+                  account; its own docblock flags that `find()`'s invoice NUMBER is caller-supplied
+                  and is paired with the owner id so the number is not a tenant bypass. The operator
+                  reads are `forPlatform()` (platform-wide by construction, operator-only) and
+                  `StoreThreeSixty`'s `forMerchant($owner->id)` for a chosen merchant.
+
+               3. INDEPENDENTLY RE-VERIFIED by the tenant-authz review of this lane: no caller
+                  derives the subscription owner from request input. */
+            'plan_invoices' => 8,
+            'plan_orders' => 1,
             /* NEW ON 2026-12-06 [`INV-002`, the reservation ledger]. `product_variants` joins this
                list because `StockHolds::lockedTarget()` reads a variant rawly with no `store_id`
                predicate -- deliberately, and a predicate there would be WEAKER than what is
@@ -4263,6 +4355,13 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                Read only behind `PlatformOperatorOnly`. */
             'platform_integration_failures',
             'stores',                  // the tenant REGISTRY itself -- ownership, not scoping
+            /* NEW ON 2026-12-07 [`SAAS-002`, lane p-h-saas]. **NO `store_id` COLUMN**, read from the
+               live migrated schema: `subscription_cancellations` carries `user_id`, `cancelled_by`,
+               `resumed_at` and timestamps -- a merchant's stop-at-end-of-term intent, which is an
+               ACCOUNT fact, not a store one (there is no auto-renewal in this product). Its raw
+               reads scope by `user_id` resolved from the authenticated account, so a predicate is
+               not expressible rather than omitted. Not a tenancy finding. */
+            'subscription_cancellations',
             /* `P04-P2-02` (2026-12-06). **NO `store_id` COLUMN**, read from the live migrated
                schema here and from the migration in the per-table row above: the table carries
                `user_id`, `coupon_id`, `amount`, `order_id`, `date_used` and timestamps. That is why

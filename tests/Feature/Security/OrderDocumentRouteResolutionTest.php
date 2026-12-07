@@ -214,6 +214,23 @@ class OrderDocumentRouteResolutionTest extends TestCase
             // asserts its own exemptions are not dead.
             'print-settings' => 'addon settings resource, stub show(), authenticated + PlanModuleCheck',
             'automatic-print-setting' => 'addon settings, already behind auth + PlanModuleCheck',
+            // NOT AN ORDER DOCUMENT, and `OrderDocumentAccessGuard` would be the WRONG guard for
+            // it: `subscription/invoice/{number}` is the PLATFORM's invoice to a MERCHANT for their
+            // own subscription (`SAAS-001`, `plan_invoices`), not a merchant's invoice to a
+            // shopper for an order, so the guard's TARGETS -- which resolve an order and test the
+            // caller against its store -- have no order to resolve here. Protected instead by the
+            // predicate the handler cannot avoid: `SubscriptionController::invoice()` resolves the
+            // owner from the AUTHENTICATED principal (`tenantRoot($actor)`) and
+            // `SubscriptionInvoices::find($number, $ownerId)` predicates on it, so a guessed or
+            // enumerated number answers null rather than another merchant's document -- asserted
+            // in both directions by
+            // `MerchantSubscriptionScreenTest::test_one_merchant_cannot_open_anothers_invoice`,
+            // which drives a second merchant at a real number and gets "not found in your
+            // account". The route sits inside the authenticated admin group, and the handler also
+            // refuses a platform operator by name, pointing them at Store 360.
+            'subscription/invoice/{number}' => 'platform subscription invoice, not an order '
+                . 'document: the owner predicate is on the repository call and is driven by '
+                . 'MerchantSubscriptionScreenTest::test_one_merchant_cannot_open_anothers_invoice',
         ];
 
         // THE EXEMPTIONS MUST BE REACHABLE. The first version of this test carried five entries

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use App\Models\AuditLog;
 use App\Models\Plan;
 use App\Models\User;
 use App\Models\PlanOrder;
@@ -162,8 +163,27 @@ class PlanRequestController extends Controller
     }
     public function cancelRequest($id)
     {
+        /*
+         * OWNERSHIP, 2026-12-07 (tenant-authz review Finding 2 — a PRE-EXISTING IDOR closed here
+         * because this surface was under review): `$id` is a route parameter, so without this a
+         * merchant could cancel ANY account's pending plan request and null its `requested_plan`
+         * flag by posting another user's id. The target is derived from the authenticated
+         * principal, never from the URL: a merchant may cancel only their OWN request; the platform
+         * operator may cancel any (there is no super-admin bypass, so the operator is tested first).
+         */
+        $actor = auth()->user();
+        $isOperator = $actor instanceof User && \App\Policies\UserPolicy::isOperator($actor);
+
+        if (! $actor instanceof User || (! $isOperator && (int) $actor->getKey() !== (int) $id)) {
+            abort(403);
+        }
 
         $user = User::find($id);
+
+        if (! $user instanceof User) {
+            abort(404);
+        }
+
         $user['requested_plan'] = '0';
         $user->update();
         PlanRequest::where('user_id', $id)->delete();
@@ -242,6 +262,52 @@ class PlanRequestController extends Controller
                             ]
                         );
 
+                        /*
+                         * `J35` — THE OPERATOR'S DECISION IS RECORDED, ON A PATH WHERE IT WAS NOT.
+                         *
+                         * THE PLACEMENT BEFORE `delete()` IS DEFENSIVE AND IS **NOT** LOAD-BEARING,
+                         * measured rather than assumed: moving this call after the delete writes
+                         * the SAME row, because the model instance keeps its attributes in memory
+                         * and `record()` reads the key and class from the instance, not from the
+                         * table. That mutation was applied and the suite stayed green, so the test
+                         * does not claim an ordering it cannot see — the comment that did claim it
+                         * was removed rather than left to mislead the next reader.
+                         *
+                         * MEASURED 2026-12-06 while building the operator decision queue: of the
+                         * six populations that queue lists, five already record who decided, when
+                         * and why — `operator_action_approvals` (`approved_by`, `decided_at`,
+                         * `refusal_reason`), `support_access_approvals` (`approver_id`, `reason`,
+                         * a declined row kept rather than deleted), `kyc_verifications` and
+                         * `kyc_documents` (`reviewed_by`, `reviewed_at`, `review_note`) and
+                         * `module_review_records` (the same three). **`plan_requests` recorded
+                         * NOTHING**: its table is `user_id`, `plan_id`, `duration` and timestamps,
+                         * and both arms of this handler `delete()` the row — so an ACCEPTED request
+                         * left a `plan_orders` row that does not say who approved it, and a
+                         * REJECTED one left no trace at all. That is the one operator decision in
+                         * this product that was unattributable, on a path that assigns a paid plan.
+                         *
+                         * `AuditLog::record()` is the central trail (`IAM-004`) and is NOT
+                         * `Cachable`, so nothing here serves a stale read; it resolves the actor
+                         * from the `web` guard explicitly and carries the impersonation marker, so
+                         * an operator approving a plan while impersonating is attributable rather
+                         * than filed under the merchant. No migration, no new table and no new
+                         * model: the trail this needed already existed and was not called.
+                         *
+                         * WHAT THIS DOES NOT DO, said plainly rather than implied: there is no
+                         * reason FIELD on either arm — the screen offers none — so the row records
+                         * the outcome, the actor, the moment and what was asked, and the words of a
+                         * refusal are still nowhere. Adding them is a form and a merchant-facing
+                         * notification, recorded as the residual on `SAAS-003` rather than invented
+                         * here.
+                         */
+                        AuditLog::record('plan_request.accepted', $plan_request, [], [
+                            'plan_id' => $plan->id,
+                            'plan_name' => $plan->name,
+                            'duration' => $plan_request->duration,
+                            'merchant_id' => $user->id,
+                            'order_id' => $orderID,
+                        ]);
+
                         $plan_request->delete();
 
                         return redirect()->back()->with('success', __('Plan successfully upgraded.'));
@@ -249,12 +315,69 @@ class PlanRequestController extends Controller
                         return redirect()->back()->with('error', __('Plan fail to upgrade.'));
                     }
                 } else {
+                    /*
+                     * `SAAS-002`'s RESIDUAL, CLOSED 2026-12-06: A REFUSAL NOW SAYS WHY, AND THE
+                     * MERCHANT IS TOLD.
+                     * -------------------------------------------------------------------------
+                     *
+                     * This arm deletes the request and writes no order, so before 2026-12-06 an
+                     * operator could decline a merchant's plan request and NOTHING anywhere said
+                     * it had happened -- not to the platform and not to the merchant, whose
+                     * request simply vanished from their account. The audit record closed the
+                     * platform's half. This closes the other two: the operator's own words, and a
+                     * notice the merchant can actually read.
+                     *
+                     * THE REASON IS REQUIRED, AND THAT IS A PRODUCT DECISION RATHER THAN
+                     * VALIDATION FOR ITS OWN SAKE. The merchant is SHOWN this text. An optional
+                     * field would be left empty on the busiest day and the notice would then read
+                     * "your request was declined" with a blank where the reason belongs -- worse
+                     * than no notice, because the merchant now knows a reason exists and cannot
+                     * read it. So a blank refusal REFUSES: the request stays pending, nothing is
+                     * recorded, nothing is sent, and the operator is told what to do. The accept
+                     * arm is deliberately asymmetrical: an approval needs no justification,
+                     * because the merchant gets the plan.
+                     *
+                     * CAPPED AT 500 CHARACTERS and stored verbatim. `audit_logs` and the
+                     * merchant's notice hold the SAME string, so a dispute is answered with the
+                     * sentence the merchant actually read rather than a paraphrase. It is escaped
+                     * where it is rendered -- Blade's `{{ }}` on the web, JSON for the app -- and
+                     * `XSS` middleware is not relied on for it.
+                     */
+                    $reason = mb_substr(trim((string) request('reason')), 0, 500);
+
+                    if ($reason === '') {
+                        return redirect()->back()->with('error', __('Say why you are declining this request. The merchant is shown the reason, so a refusal with nothing in it tells them only that they were refused.'));
+                    }
+
                     $user['requested_plan'] = '0';
                     $user->update();
 
+                    /* The requested plan is named from the request rather than from a `Plan`
+                       lookup, which may be gone; see the accepted arm for the full measurement,
+                       including why this call's position relative to the delete does not matter. */
+                    AuditLog::record('plan_request.rejected', $plan_request, [], [
+                        'plan_id' => $plan_request->plan_id,
+                        'duration' => $plan_request->duration,
+                        'merchant_id' => $user->id,
+                        'reason' => $reason,
+                    ]);
+
+                    /* THE MERCHANT'S HALF, THROUGH THE MECHANISM THAT ALREADY EXISTS rather than a
+                       second one beside it: `StoreNotificationService` is what every other
+                       merchant-facing notice goes through, it writes the row the bell and the app
+                       both read, and its new method writes in the MERCHANT'S language rather than
+                       the operator's. A null plan row is fine -- the notice then names no plan
+                       rather than inventing one. */
+                    app(\App\Services\StoreNotificationService::class)->planRequestDeclined(
+                        $user,
+                        $plan_request->plan_id === null ? null : (int) $plan_request->plan_id,
+                        Plan::find($plan_request->plan_id)?->name,
+                        $reason
+                    );
+
                     $plan_request->delete();
 
-                    return redirect()->back()->with('success', __('Request Rejected Successfully.'));
+                    return redirect()->back()->with('success', __('Request Rejected Successfully. The merchant has been told, with your reason.'));
                 }
             } else {
                 return redirect()->back()->with('error', __('Something went wrong.'));

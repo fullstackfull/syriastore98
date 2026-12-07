@@ -47,6 +47,7 @@ use App\Http\Controllers\ShippingZoneController;
 use App\Http\Controllers\ShippingMethodController;
 use App\Http\Controllers\CountryController;
 use App\Http\Controllers\StateController;
+use App\Http\Controllers\SubscriptionController;
 use App\Http\Controllers\CityController;
 use Illuminate\Support\Facades\Artisan;
 use App\Http\Controllers\PixelFieldsController;
@@ -586,6 +587,28 @@ Route::middleware(['web'])->group(function () {
     Route::get('/get-all-city', [StateController::class, 'getAllState'])->name('get.all.state');
 
     Route::resource('plan', PlanController::class);
+
+    /*
+     * SAAS-001 / SAAS-002 — THE MERCHANT'S OWN SUBSCRIPTION AND BILLING SCREEN.
+     *
+     * `plan.index` above is the plan CATALOGUE. These four are the merchant's own account: what
+     * they are on, until when, what they are using of it, what they have paid, and the
+     * end-of-term cancellation. Operator-first authorization on the EXISTING `Manage Plan`
+     * permission is inside the controller; both write doors refuse a platform operator outright,
+     * because `creatorId()` resolves an operator to their own row and `getCurrentStore()` answers
+     * a hard-coded `1` for one with no `current_store` -- and store 1 is a real merchant's shop.
+     *
+     * THE INVOICE NUMBER IS CONSTRAINED TO THE SERIES ALPHABET. It is a path segment, so a value
+     * carrying a slash would change which route matched; `SubscriptionInvoices::find()` also
+     * predicates on the owner, so a guessed number answers null rather than another merchant's
+     * document.
+     */
+    Route::get('subscription', [SubscriptionController::class, 'index'])->name('subscription.index');
+    Route::get('subscription/invoice/{number}', [SubscriptionController::class, 'invoice'])
+        ->where('number', '[A-Za-z0-9\-]+')
+        ->name('subscription.invoice');
+    Route::post('subscription/cancel', [SubscriptionController::class, 'cancel'])->name('subscription.cancel');
+    Route::post('subscription/resume', [SubscriptionController::class, 'resume'])->name('subscription.resume');
 
     //strip
     Route::get('/stripe/{code}', [StripePaymentController::class, 'stripe'])->name('stripe.plan');
@@ -1705,6 +1728,37 @@ Route::get(
         ->name('platform.revenue');
 
     /*
+     * `IAM-001` — FINE-GRAINED AREAS FOR SUPER ADMIN STAFF.
+     *
+     * «صلاحيات دقيقة لموظفي Super Admin.» Operator access was BINARY until this landed: every
+     * operator-gated route's only test is `UserPolicy::isOperator()`, so an account that can read
+     * platform revenue could also decommission a Lynomia link. These three routes are where an
+     * UNRESTRICTED operator scopes a staff account to named areas of the `platform/*` surface.
+     *
+     * SAME GATE AS EVERY NEIGHBOUR AND FOR THE SAME REASON — `PlatformOperatorOnly`, never a
+     * permission name, because a merchant creates their own roles and a permission is therefore
+     * substantially self-assignable while `users.type` is not. And `operator-access` is the ONE
+     * area `OperatorAreas` refuses to make grantable, so the middleware already turns away every
+     * RESTRICTED operator here: a scoped account cannot widen itself. Each handler asks the same
+     * question again from the principal, because a later declaration for the same method+URI
+     * replaces this one and silently drops the middleware.
+     *
+     * The subject is a ROUTE PARAMETER. There is no `user_id` form field on the screen, so there
+     * is nothing for a caller to put a different id into after the page was rendered.
+     */
+    Route::get('platform/operator-access', [\App\Http\Controllers\OperatorAccessController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.operator-access.index');
+
+    Route::post('platform/operator-access/{user}/restrict', [\App\Http\Controllers\OperatorAccessController::class, 'restrict'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.operator-access.restrict');
+
+    Route::post('platform/operator-access/{user}/lift', [\App\Http\Controllers\OperatorAccessController::class, 'lift'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.operator-access.lift');
+
+    /*
      * GAP-232 / ADM-002 — STORE 360°: EVERY STORE'S STATE, AND ONE STORE'S, FOR THE OPERATOR.
      *
      * The recovered decision is `مساحة Store 360° لمراجعة حالة كل متجر وإدارته من أنظمته الأصلية`
@@ -2035,6 +2089,27 @@ Route::get(
     Route::post('platform/approvals/{approval}/reject', [\App\Http\Controllers\OperatorApprovalController::class, 'reject'])
         ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
         ->name('platform.approvals.reject');
+
+    /*
+     * ADM-001 / OWNER DECISION `J35` (DECIDED 2026-12-06) — THE OPERATOR'S DECISION QUEUE.
+     *
+     * ONE GET AND NO WRITER, which is the ruling rather than an unfinished first slice: every item
+     * routes to the screen that already owns its decision, each of which carries its own gate,
+     * validation, recorded actor / timestamp / reason and bilingual refusal. A decide door here
+     * would be a second way to perform the underlying action.
+     * `OperatorDecisionQueueTest::test_the_queue_declares_no_state_changing_route_of_its_own()`
+     * asserts the absence against the booted route table, so a POST cannot be added quietly.
+     *
+     * It takes this gate for the reason its eleven `platform/*` neighbours do, and it moves
+     * `PlatformOperatorOnlyPrincipalTest::GROUP_SIZES['platform/']` by exactly 1 — that test fails
+     * in both directions so the arithmetic cannot be skipped. Its uri is `platform/<one segment>`
+     * with no parameter, which is the shape `OperatorPlatformNavigationTest` computes its
+     * navigation census from, so `SuperAdminMenuListener` carries an entry for it in this same
+     * change; four earlier operator screens shipped unreachable for want of exactly that.
+     */
+    Route::get('platform/decisions', [\App\Http\Controllers\OperatorDecisionQueueController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.decisions.index');
 
     /*
      * GAP-104 / P03-C-05 — THE OFFICIAL WEBSITE'S CONTENT EDITOR, for the platform operator only.
@@ -2866,6 +2941,20 @@ Route::get(
     Route::get('order/export', [OrderController::class, 'fileExport'])->name('order.export');
     // GAP-268. MEASURED: OrderController has no `edit` or `update` -- the order screens use
     // `order_view`, `updateStatus` and the named routes below. The other five exist.
+    // SAAS-004, DECIDED 2026-12-06. `store` IS DECLARED SEPARATELY SO IT CAN CARRY THE
+    // MERCHANT-SIDE SELLING GUARD AND NOTHING ELSE ON THIS RESOURCE CAN. The decision is "gate
+    // new sales, not obligations", and `SAAS-004`'s other half PRESERVES access to existing
+    // orders -- so `GET order`, `GET order/{order}` and `DELETE order/{order}` must stay open,
+    // which `->middleware()` on the resource would not allow. Excluded rather than re-declared
+    // SAAS-004 merchant-side selling gate: the guard `LapsedSubscriptionMerchantSellingGuard` is
+    // BUILT and HELD INERT by owner decision (2026-12-07, "integrate inert, hold gate") -- wired to
+    // no door pending the owner's approval to activate. Because it is NOT attached, `store` is left
+    // ON the resource here: `ORD-004` (`Ord004Ord005OrderEditContractTest`) requires the exclusion
+    // to be exactly `['edit', 'update']`, and there is no guard to hang on a split-out `store`. To
+    // ACTIVATE the gate later, split `store` back out as its own `POST order` declaration and attach
+    // `->middleware(\App\Http\Middleware\LapsedSubscriptionMerchantSellingGuard::class)` (the
+    // replacement-ordering note in CLAUDE.md applies then); see
+    // docs/development/phase-6/PHASE-06-SAAS-004-SELLING-POLICY-QUESTION.md §3b.
     Route::resource('order', OrderController::class)->except(['edit', 'update']);
     // GAP-268. `Route::get('order/all', [OrderController::class, 'allOrders'])` WAS HERE and is
     // deleted. `OrderController` has no `allOrders`, and the route was additionally UNREACHABLE:
@@ -3264,7 +3353,11 @@ Route::get(
     // Pos Route
     // GAP-268. MEASURED: PosController defines index, create and store (plus printView /
     // cartDiscount). show / edit / update / destroy were each an HTTP 500.
-    Route::resource('pos', PosController::class)->only(['index', 'create', 'store']);
+    // SAAS-004: the merchant-side selling guard is BUILT and HELD INERT (owner decision 2026-12-07)
+    // -- not wired to the till SALE pending the owner's approval. Same hold as `POST order` above.
+    Route::resource('pos', PosController::class)->only(['index', 'create']);
+    Route::post('pos', [PosController::class, 'store'])
+        ->name('pos.store');
     Route::get('product-categories', [CategoryController::class, 'getProductCategories'])->name('product.categories');
     Route::get('search-products', [ProductController::class, 'searchProducts'])->name('search.products');
     Route::get('search-products-sku', [ProductController::class, 'searchProductsSku'])->name('search.products.sku');
@@ -3273,7 +3366,9 @@ Route::get(
     Route::patch('update-cart', [ProductController::class, 'updateCart']);
     Route::delete('remove-from-cart', [ProductController::class, 'removeFromCart'])->name('remove-from-cart');
     Route::get('printview/pos', [PosController::class, 'printView'])->name('pos.printview');
-    Route::post('pos/data/store', [PosController::class, 'store'])->name('pos.data.store');
+    // SAAS-004: the second spelling of the same till sale; guard HELD INERT (owner decision 2026-12-07).
+    Route::post('pos/data/store', [PosController::class, 'store'])
+        ->name('pos.data.store');
     Route::post('empty-cart', [ProductController::class, 'emptyCart'])->name('empty-cart');
     // POS variant Route
     Route::get('pos/product-variant/{id}/{session}', [ProductController::class, 'productVariant'])->name('pos.product.variant');

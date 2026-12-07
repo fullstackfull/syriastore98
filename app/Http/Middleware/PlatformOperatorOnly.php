@@ -95,7 +95,7 @@ class PlatformOperatorOnly
          * `UserPolicy::isOperator()` takes an UNTYPED `$actor` and reads `$actor->type` -- and
          * `customers` HAS a `type` column, with `'type'` in `Customer::$fillable`. So a `Customer`
          * row whose `type` read `super admin` passed this middleware, which is the ONLY check on
-         * **70** routes.
+         * **74** routes.
          *
          * THIS SENTENCE SAID 57 UNTIL 2026-12-01, and an independent review of `P05-18` noticed it
          * in passing. The partition table below and
@@ -138,12 +138,18 @@ class PlatformOperatorOnly
          *       verification/reviewers x2, operations, incidents x5,
          *       feature-control x4, maintenance x2, release-notes x2,
          *       documentation/delegate, support-access x5, host-claims x2,
-         *       security-log, staff x5)                                           42
+         *       security-log, staff x5, operator-access x3, decisions)            46
          *     plan-coupon                                                         7
          *     plan.order.refund, plan.disable, order.approve, order.reject        4
          *     zid/{storeId}/*                                                     2
          *                                                                       ---
-         *                                                                        70
+         *                                                                        74
+         *
+         * 2026-12-07 -- 70 -> 74 AT THE p-h-saas INTEGRATION. `IAM-001`'s
+         * `platform/operator-access` (OperatorAccessController: index + restrict + lift, the last
+         * two deciding another OPERATOR's access) and the `platform/decisions` queue
+         * (OperatorDecisionQueueController) added four `platform/*` routes; no other group moved.
+         * MEASURED from the booted route table by `PlatformOperatorOnlyPrincipalTest`, not summed.
          *
          * 2026-12-06 -- 66 AND 67 BOTH BECAME 70 AT THE MERGE, which is worth a line of its own
          * because neither branch's total was wrong and neither was the answer. Two rounds landed
@@ -294,6 +300,37 @@ class PlatformOperatorOnly
          * off a non-`User` at all.
          */
         if ($user instanceof \App\Models\User && \App\Policies\UserPolicy::isOperator($user)) {
+            /*
+             * `IAM-001` -- FINE-GRAINED AREAS FOR SUPER ADMIN STAFF, AND IT ONLY EVER SUBTRACTS.
+             *
+             * The identity test above is unchanged and still owns the question "is this the
+             * platform operator". This clause asks a second, narrower one: of the operator
+             * surface, may THIS account reach THIS area? An account with no restriction row --
+             * every operator today -- is permitted, so installing this changed nothing for
+             * anybody until somebody deliberately scopes a staff account.
+             *
+             * THE AREA COMES FROM THE ROUTE PATH AND FROM NOTHING ELSE. Not a query value, not a
+             * header, not a form field: CLAUDE.md records a predicate built from caller-supplied
+             * input as four separate defects, and `OperatorAreas::forPath()` reads
+             * `$request->path()`, which the router matched.
+             *
+             * A PATH THIS CONTROL DOES NOT GOVERN ANSWERS `null` AND IS PERMITTED HERE, not
+             * refused -- the operator-gated routes outside `platform/` (the Lynomia integration
+             * family, two `zid/*` routes) are a STATED residual, declared in
+             * `OperatorAreas::RESIDUAL_PREFIXES` and censused in both directions, because a
+             * control whose reach is unstated is the second-door shape `GAP-198` paid for.
+             */
+            if (! \App\Support\Iam\OperatorAreaAccess::permits($user, \App\Support\Iam\OperatorAreas::forPath($request->path()))) {
+                if ($request->expectsJson()) {
+                    return response()->json([
+                        'status' => 0,
+                        'message' => __('You do not have access to this part of the platform.'),
+                    ], 403);
+                }
+
+                abort(403);
+            }
+
             return $next($request);
         }
 
