@@ -757,7 +757,13 @@ class BuilderRawQueryVisibilityTest extends TestCase
             // the SaaS/operator surfaces (subscription, invoices, plan orders, operator queues).
             // Agrees with RawTenancy's re-measured entry-point total (the premise). The "can widen"
             // safety assertion holds, and the per-table unscoped halves are checked below. RE-MEASURED.
-            ['app' => 563, 'packages' => 45],
+            // 563 -> 562 [2026-12-07, integrator consolidated Feature run; CORRECTION, not code]: this
+            // premise independently MEASURES 562 (its own token_get_all strip), and so does the live
+            // census (a line-prefix strip) -- two different enumerators, same answer. 563 was set by
+            // static re-measurement before any full Feature run on this branch and was one high on the
+            // SCOPED `settings` half; the live census carries the attribution. The unscoped half is
+            // unchanged, so the "can widen" safety assertion is unaffected.
+            ['app' => 562, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
