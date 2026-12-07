@@ -61,7 +61,15 @@ final class ReportSurfaceRawPredicateCensusTest extends SecurityTestCase
     /** The measured verdict totals. Each verdict is defined in the census class's docblock. */
     private const TOTALS = [
         'principal' => 11,
-        'ownership_checked' => 6,
+        /* 6 -> 7 [2026-12-07, `D-32` masked-secret read]: `GetStripePayment()` derives its
+           `stripe_secret_set` boolean from a `\DB::table('settings')->where('store_id', $store->id)
+           ->where('name', 'stripe_secret')` read, `$store` = `resolveOwnedStore($request->store_id)`
+           behind `refuseUnlessMayAdministerStoreSettings()` -- the same ownership-check shape as the
+           shetabit_visits reads. The paired StripePayment WRITER read (SecretSetting::resolve) was
+           removed the same day when `GatewayCredentialWrite` became the sole credential writer, so
+           the net move is +1. `none` did NOT move, which is the figure whose movement would be a
+           finding. Dispositioned below. */
+        'ownership_checked' => 7,
         /* 9 -> 10 [2026-12-05, lane P-MKT2 / `MKT-001` (d)]: the per-coupon redemption count,
            dispositioned below. `none` did NOT move, which is the figure whose movement would be a
            finding: the new site carries an explicit `orders.store_id` predicate. */
@@ -108,8 +116,10 @@ final class ReportSurfaceRawPredicateCensusTest extends SecurityTestCase
        own.
        INTEGRATION 2026-12-06 (lane p-d-money into the integration branch): the `ANA-003`(b) +1 and
        the money lane's -5 are BOTH present on the merged tree; this figure was RE-MEASURED there by
-       `test_the_verdict_totals_are_exactly_these`, not summed. */
-    private const TOTAL_SITES = 36;
+       `test_the_verdict_totals_are_exactly_these`, not summed.
+       36 -> 37 [2026-12-07, `D-32` masked-secret read]: `GetStripePayment()`'s `stripe_secret_set`
+       read is a new `ownership_checked` site, dispositioned above. DERIVED from TOTALS. */
+    private const TOTAL_SITES = 37;
 
     /**
      * EVERY SITE SHAPE THAT IS NOT `principal`, WITH ITS COUNT AND ITS REASON.
@@ -174,6 +184,17 @@ final class ReportSurfaceRawPredicateCensusTest extends SecurityTestCase
             . '`$Category->delete()` and another tenant catalogue. The oracle is the PRICE of that '
             . 'protection, not an oversight, and whoever closes the oracle must close the cascade '
             . 'first.'],
+
+        'app/Http/Controllers/Api/DashboardController.php|settings|ownership_checked' => [1,
+            'the `D-32` masked-secret flag. `GetStripePayment()` reads '
+            . '`\DB::table(settings)->where(store_id, $store->id)->where(name, stripe_secret)'
+            . '->orderByDesc(id)->value(value)` ONLY to report whether a secret is stored, never '
+            . 'its value (the value is masked to the empty string). `$store` is '
+            . '`resolveOwnedStore($request->store_id)`, which confines a requested id to the caller '
+            . 'own tenant root and refuses a platform-rooted user, and the handler is gated by '
+            . '`refuseUnlessMayAdministerStoreSettings()` first -- the same ownership-check shape as '
+            . 'the shetabit_visits analytics reads below. The store_id is the authorised row, never '
+            . 'raw request input.'],
 
         'app/Http/Controllers/Api/DashboardController.php|shetabit_visits|ownership_checked' => [6,
             'the admin API store-analytics endpoint. `$store` is '
@@ -744,8 +765,11 @@ final class ReportSurfaceRawPredicateCensusTest extends SecurityTestCase
            figure is still 2 -- neither of the two is in that `DB::insert` group -- so the half that
            must not grow did not.
            INTEGRATION 2026-12-06 (lane p-d-money): the `ANA-003`(b) +1 and the money lane's -5 are
-           both present on the merged tree; RE-MEASURED there, not summed. */
-        $this->assertSame(23, $vouched, 'the vouched-for count moved');
+           both present on the merged tree; RE-MEASURED there, not summed.
+           23 -> 24 [2026-12-07, `D-32`]: `GetStripePayment()`'s `stripe_secret_set` ownership_checked
+           read is VOUCHED (its disposition names the resolveOwnedStore ownership check); the
+           unvouched figure stays 2 -- the new site is not one of the two. */
+        $this->assertSame(24, $vouched, 'the vouched-for count moved');
         $this->assertSame(2, $declared, 'the declared-but-unvouched count moved');
         $this->assertSame(
             self::TOTAL_SITES - self::TOTALS['principal'],

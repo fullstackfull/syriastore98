@@ -495,6 +495,16 @@ class RefundPolicyEnforcementTest extends SecurityTestCase
                    reason that resolution was safe to make. A census asserting in both directions
                    cannot lose a declaration silently. */
                 'app/Services/ReturnInspection.php' => ['REQUIRE_INSPECTION'],
+                /* ADDED 2026-12-07 at integration. `ReturnInspectionQueue::forStore()` READS the
+                   same `REQUIRE_INSPECTION` toggle to set the queue's `inspection_required` display
+                   flag -- it surfaces WHETHER this store requires inspection, and does NOT enforce
+                   (enforcement is `ReturnInspection::restockEligibility()`, the entry above). A
+                   read-for-display is not the "second opinion" hazard the one-door SHIPPING_DEDUCT
+                   case guards against: both consult the one per-store boolean through
+                   `RefundPolicy::allows()`, so they cannot diverge. Declared here because this map
+                   enumerates every door that CONSULTS the policy, enforcing or not; the `assertSame`
+                   is order-sensitive and this sorts after `app/Services/` under ksort. */
+                'app/Support/Orders/ReturnInspectionQueue.php' => ['REQUIRE_INSPECTION'],
             ],
             $resolved,
             'The set of doors that decide on the store refund policy has changed. GAP-140 enforces '
