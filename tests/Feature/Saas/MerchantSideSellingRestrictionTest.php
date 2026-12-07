@@ -43,6 +43,11 @@ final class MerchantSideSellingRestrictionTest extends SecurityTestCase
 
         config(['app.debug' => false]);
         config(['saas.grace_period_days' => 14]);
+        // SAAS-004 enforcement is gated behind an owner activation flag that DEFAULTS TO FALSE
+        // (inert in production — config/saas.php). This class proves the guard refuses the right
+        // people *when activated*, so it turns the flag on here; the inert-by-default behaviour is
+        // proven separately by test_with_the_activation_flag_off_a_lapsed_merchant_still_sells().
+        config(['saas.merchant_selling_gate_active' => true]);
         Cache::forget('super_admin_details');
         Cache::forget('admin_details');
     }
@@ -212,6 +217,27 @@ final class MerchantSideSellingRestrictionTest extends SecurityTestCase
             'with no period configured nothing knows when a restriction would begin, so nothing is '
             . 'restricted — the same reading `LapsedSubscriptionSellingGuardTest` pins for the '
             . 'storefront, and not to be "fixed" with a default here');
+    }
+
+    /**
+     * THE PRODUCTION-INERT PROOF. SAAS-004 activation is the owner's; the guard is wired to the
+     * doors but enforces ONLY when `saas.merchant_selling_gate_active` is set, which DEFAULTS TO
+     * FALSE. So with the flag off — the shipped production state — even a merchant long past the
+     * grace period still sells. This is what "complete the implementation without activating it in
+     * production" means in code: the mechanism is present and proven, and off by default.
+     */
+    #[Test]
+    public function test_with_the_activation_flag_off_a_lapsed_merchant_still_sells(): void
+    {
+        config(['saas.merchant_selling_gate_active' => false]);
+
+        [$status, $body] = $this->verdict($this->merchantExpiredDaysAgo(400));
+
+        $this->assertSame(200, $status,
+            'SAAS-004 is INERT by default: with the owner activation flag off (the shipped '
+            . 'production state) the guard must not refuse any sale, however far past grace.');
+        $this->assertSame('the order was written', $body,
+            'the guard returned the next response untouched — it did not refuse.');
     }
 
     /**

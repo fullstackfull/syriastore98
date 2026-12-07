@@ -134,6 +134,18 @@ class LapsedSubscriptionMerchantSellingGuard
      */
     private function restricts(): bool
     {
+        /*
+         * SAAS-004 ACTIVATION IS THE OWNER'S, so enforcement is gated behind a flag that DEFAULTS
+         * TO FALSE (config/saas.php, env `SAAS_MERCHANT_SELLING_GATE`). The guard is WIRED to the
+         * new-sale doors but INERT in production until the owner activates it. This fails to inert,
+         * the same direction as every other unreadable case below — a wrongly-permitted sale is
+         * recoverable where a wrongly-refused one is lost — so a missing or malformed flag value
+         * cannot start refusing sales. Dev/test flips it on (config(['saas.merchant_selling_gate_active' => true])).
+         */
+        if (! config('saas.merchant_selling_gate_active', false)) {
+            return false;
+        }
+
         $actor = auth()->user();
 
         if (! $actor instanceof User) {

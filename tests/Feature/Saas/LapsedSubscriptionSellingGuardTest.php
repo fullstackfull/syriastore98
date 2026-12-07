@@ -221,9 +221,9 @@ final class LapsedSubscriptionSellingGuardTest extends SecurityTestCase
      * `J27`) is a SEPARATE, already-approved control and stays live.
      */
     public const MERCHANT_SIDE_WRITERS = [
-        'OrderController::store' => 'merchant panel manual order, POST order — a NEW SALE: LapsedSubscriptionMerchantSellingGuard BUILT and HELD INERT (not wired) pending owner approval [held 2026-12-07]',
-        'DashboardController::createOrderViaApi' => 'admin Flutter app, POST api/admin/createOrderViaApi — a NEW SALE: LapsedSubscriptionMerchantSellingGuard BUILT and HELD INERT (not wired) pending owner approval [held 2026-12-07]',
-        'PosController::store' => 'POS till, POST pos and POST pos/data/store — a NEW SALE: LapsedSubscriptionMerchantSellingGuard BUILT and HELD INERT (not wired) pending owner approval [held 2026-12-07]',
+        'OrderController::store' => 'merchant panel manual order, POST order — a NEW SALE: LapsedSubscriptionMerchantSellingGuard WIRED, enforcing only when saas.merchant_selling_gate_active is set (default false, inert in production) [wired 2026-12-07]',
+        'DashboardController::createOrderViaApi' => 'admin Flutter app, POST api/admin/createOrderViaApi — a NEW SALE: LapsedSubscriptionMerchantSellingGuard WIRED, flag-gated (default false, inert in production) [wired 2026-12-07]',
+        'PosController::store' => 'POS till, POST pos and POST pos/data/store — a NEW SALE: LapsedSubscriptionMerchantSellingGuard WIRED, flag-gated (default false, inert in production) [wired 2026-12-07]',
         'OrderReplacement::cancelAndReplace' => 'exchange/replacement service, no route of its own — COMPLETES AN OBLIGATION already incurred, creates no new revenue: not gated [decided 2026-12-06]',
         'ChannelOrderImporter::writeOrder' => 'sales-channel import (P04-CH-01), no route of its own — records a sale already concluded on another channel, so gating it would lose the record and desynchronise stock rather than prevent a sale: not gated [held 2026-12-07]',
     ];
@@ -1241,21 +1241,24 @@ final class LapsedSubscriptionSellingGuardTest extends SecurityTestCase
      * the owner document — so this case asserts the answer instead of the question:
      *
      *  1. the guard class EXISTS (the mechanism is present, not reverted);
-     *  2. none of the three new-sale doors carries it (it is not wired -- the hold);
+     *  2. each of the three new-sale doors CARRIES it (wired 2026-12-07);
      *  3. none of them carries the shopper-facing `LapsedSubscriptionSellingGuard` either (that
      *     guard is the separate, `J27`-approved storefront control and belongs on storefront doors);
-     *  4. the owner document records the hold decision in prose, because a decision recorded only
-     *     in a test is one nobody can read.
+     *  4. the owner's activation flag ships FALSE, so the wired guard is INERT in production; and
+     *  5. the owner document records the decision in prose, because a decision recorded only in a
+     *     test is one nobody can read.
      *
-     * OWNER DECISION 2026-12-07 -- INTEGRATE INERT, HOLD GATE. The §3a engineering ruling to WIRE
-     * this guard to the three new-sale doors was NOT adopted; §3's question ("None of them will be
-     * gated without a decision from you") was answered by holding the gate inert. When the owner
-     * approves activation, wiring the guard at the three doors and inverting assertion 2 is the
-     * whole of the change -- `MerchantSideSellingRestrictionTest` already proves the refusal is
-     * correct by driving the guard directly.
+     * OWNER DECISION 2026-12-07 -- INTEGRATE INERT, then (per the same-day completion directive)
+     * WIRE for dev/test WITHOUT production activation. The §3a engineering ruling to wire this guard
+     * to the three new-sale doors is now adopted, but enforcement is gated behind
+     * `saas.merchant_selling_gate_active` (config/saas.php), which DEFAULTS TO FALSE -- so the doors
+     * carry the guard yet production is unchanged until the owner sets `SAAS_MERCHANT_SELLING_GATE`.
+     * "Activation remains an owner decision" (§3b) is preserved AS that flag.
+     * `MerchantSideSellingRestrictionTest` proves the refusal is correct with the flag on, and that
+     * the gate is inert with the flag off.
      */
     #[Test]
-    public function test_the_merchant_side_selling_gate_is_built_but_held_inert(): void
+    public function test_the_merchant_side_selling_gate_is_wired_and_inert_by_default(): void
     {
         $statement = base_path(self::OWNER_QUESTION_DOCUMENT);
 
@@ -1275,19 +1278,20 @@ final class LapsedSubscriptionSellingGuardTest extends SecurityTestCase
 
         // The owner document records the HOLD decision.
         $this->assertMatchesRegularExpression(
-            '/INTEGRATE INERT|HOLD GATE|held inert/i',
+            '/INTEGRATE INERT|HOLD GATE|held inert|inert by default|activation remains an owner decision/i',
             $text,
-            self::OWNER_QUESTION_DOCUMENT . ' no longer records the owner 2026-12-07 decision to '
-            . 'hold the merchant-side gate inert pending approval.'
+            self::OWNER_QUESTION_DOCUMENT . ' no longer records the owner 2026-12-07 decision that '
+            . 'the merchant-side gate stays inert by default pending the owner activating it.'
         );
 
         foreach (self::MERCHANT_SIDE_WRITERS as $writer => $reason) {
             $this->assertMatchesRegularExpression(
-                '/a NEW SALE: LapsedSubscriptionMerchantSellingGuard BUILT and HELD INERT|COMPLETES AN OBLIGATION|records a sale already concluded/',
+                '/a NEW SALE: LapsedSubscriptionMerchantSellingGuard WIRED|COMPLETES AN OBLIGATION|records a sale already concluded/',
                 $reason,
-                $writer . ' no longer states its held SAAS-004 disposition. Every merchant-side '
-                . 'order writer is either a new sale (guard built, held inert) or the completion of '
-                . 'an obligation (open); record which, here and in ' . self::OWNER_QUESTION_DOCUMENT . '.'
+                $writer . ' no longer states its SAAS-004 disposition. Every merchant-side order '
+                . 'writer is either a new sale (guard wired, flag-gated inert by default) or the '
+                . 'completion of an obligation (open); record which, here and in '
+                . self::OWNER_QUESTION_DOCUMENT . '.'
             );
 
             $this->assertStringContainsString($writer, $text,
@@ -1295,23 +1299,23 @@ final class LapsedSubscriptionSellingGuardTest extends SecurityTestCase
                 . self::OWNER_QUESTION_DOCUMENT . '. The decision must name every door it concerns.');
         }
 
-        /* THE THREE NEW-SALE DOORS DO NOT CARRY THE GUARD -- THE HOLD. */
-        $held = [
+        /* THE THREE NEW-SALE DOORS NOW CARRY THE GUARD (WIRED 2026-12-07). */
+        $wired = [
             'POST order',
             'POST api/admin/createOrderViaApi',
             'POST pos',
             'POST pos/data/store',
         ];
 
-        foreach ($held as $uri) {
+        foreach ($wired as $uri) {
             $this->assertArrayHasKey($uri, $all, "premise: the route {$uri} exists");
 
-            $this->assertNotContains(
+            $this->assertContains(
                 \App\Http\Middleware\LapsedSubscriptionMerchantSellingGuard::class,
                 $all[$uri],
-                $uri . ' carries the merchant-side selling guard, but the owner decision (2026-12-07) '
-                . 'was to HOLD it inert -- not wired to any order-writer door -- pending approval. '
-                . 'Activating it is an owner decision, recorded in ' . self::OWNER_QUESTION_DOCUMENT . '.'
+                $uri . ' is a merchant-side NEW-SALE door and must carry the merchant-side selling '
+                . 'guard (SAAS-004, wired 2026-12-07). Enforcement remains the owner\'s to activate '
+                . 'via the flag; see ' . self::OWNER_QUESTION_DOCUMENT . '.'
             );
 
             $this->assertNotContains(
@@ -1320,6 +1324,16 @@ final class LapsedSubscriptionSellingGuardTest extends SecurityTestCase
                 $uri . ' must NOT carry the SHOPPER-facing guard: it is the storefront control (J27).'
             );
         }
+
+        /* AND IT IS INERT BY DEFAULT: the owner's activation flag ships FALSE, so a wired guard
+           refuses nothing in production until the owner flips SAAS_MERCHANT_SELLING_GATE. */
+        $this->assertFalse(
+            (bool) config('saas.merchant_selling_gate_active'),
+            'the SAAS-004 merchant-side gate is active by default. Activation is the owner\'s '
+            . 'decision (§3b), preserved as the flag saas.merchant_selling_gate_active, whose '
+            . 'shipped default must be FALSE so production is inert until the owner sets '
+            . 'SAAS_MERCHANT_SELLING_GATE.'
+        );
 
         /* THE EXCHANGE/REPLACEMENT PATH CARRIES NEITHER GUARD, in every state of this decision. */
         foreach ($all as $uri => $middleware) {

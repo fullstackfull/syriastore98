@@ -54,4 +54,30 @@ return [
 
     'grace_period_days' => env('SAAS_GRACE_PERIOD_DAYS', 14),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Merchant-side new-selling gate activation — SAAS-004
+    |--------------------------------------------------------------------------
+    |
+    | SAAS-004 restricts a lapsed merchant's NEW selling after the grace period. The guard
+    | `LapsedSubscriptionMerchantSellingGuard` is now WIRED to the three merchant-side NEW-SALE
+    | doors (panel `POST order`, admin-app `createOrderViaApi`, the two POS `store` spellings), but
+    | its enforcement is gated behind this flag and DEFAULTS TO FALSE, so it is INERT in production.
+    |
+    | THIS IS THE OWNER'S ACTIVATION SWITCH. §3b of
+    | `docs/development/phase-6/PHASE-06-SAAS-004-SELLING-POLICY-QUESTION.md` records "activation
+    | remains an owner decision" (2026-12-07); the policy is built, wired and test-covered for
+    | dev/test, and production is unchanged until a deployment sets `SAAS_MERCHANT_SELLING_GATE=true`.
+    | The guard fails OPEN for every unreadable case, so an unset or malformed value is treated as
+    | FALSE (inert) — a configuration error cannot start refusing sales. Exchanges, replacements,
+    | returns, refunds, tracking and support are NOT gated (SAAS-004 preserves obligations); only the
+    | three NEW-SALE writers carry the guard.
+    |
+    | Exercised end-to-end in dev/test by flipping this flag on; see
+    | `tests/Feature/Saas/MerchantSideSellingRestrictionTest` and `LapsedSubscriptionSellingGuardTest`.
+    |
+    */
+
+    'merchant_selling_gate_active' => filter_var(env('SAAS_MERCHANT_SELLING_GATE', false), FILTER_VALIDATE_BOOLEAN),
+
 ];

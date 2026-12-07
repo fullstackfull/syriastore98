@@ -2941,21 +2941,21 @@ Route::get(
     Route::get('order/export', [OrderController::class, 'fileExport'])->name('order.export');
     // GAP-268. MEASURED: OrderController has no `edit` or `update` -- the order screens use
     // `order_view`, `updateStatus` and the named routes below. The other five exist.
-    // SAAS-004, DECIDED 2026-12-06. `store` IS DECLARED SEPARATELY SO IT CAN CARRY THE
-    // MERCHANT-SIDE SELLING GUARD AND NOTHING ELSE ON THIS RESOURCE CAN. The decision is "gate
-    // new sales, not obligations", and `SAAS-004`'s other half PRESERVES access to existing
-    // orders -- so `GET order`, `GET order/{order}` and `DELETE order/{order}` must stay open,
-    // which `->middleware()` on the resource would not allow. Excluded rather than re-declared
-    // SAAS-004 merchant-side selling gate: the guard `LapsedSubscriptionMerchantSellingGuard` is
-    // BUILT and HELD INERT by owner decision (2026-12-07, "integrate inert, hold gate") -- wired to
-    // no door pending the owner's approval to activate. Because it is NOT attached, `store` is left
-    // ON the resource here: `ORD-004` (`Ord004Ord005OrderEditContractTest`) requires the exclusion
-    // to be exactly `['edit', 'update']`, and there is no guard to hang on a split-out `store`. To
-    // ACTIVATE the gate later, split `store` back out as its own `POST order` declaration and attach
-    // `->middleware(\App\Http\Middleware\LapsedSubscriptionMerchantSellingGuard::class)` (the
-    // replacement-ordering note in CLAUDE.md applies then); see
-    // docs/development/phase-6/PHASE-06-SAAS-004-SELLING-POLICY-QUESTION.md §3b.
-    Route::resource('order', OrderController::class)->except(['edit', 'update']);
+    // SAAS-004, DECIDED 2026-12-06, WIRED 2026-12-07. `store` is declared separately so it carries
+    // the merchant-side selling guard and nothing else on this resource does. The decision is "gate
+    // new sales, not obligations", and `SAAS-004`'s other half PRESERVES access to existing orders
+    // -- so `GET order`, `GET order/{order}` and `DELETE order/{order}` stay open (no guard).
+    // `LapsedSubscriptionMerchantSellingGuard` enforces ONLY when the owner's activation flag
+    // `saas.merchant_selling_gate_active` is set (default FALSE -> INERT in production); see
+    // config/saas.php and docs/development/phase-6/PHASE-06-SAAS-004-SELLING-POLICY-QUESTION.md §3b.
+    // `store` is split OUT of the resource, so `ORD-004` (`Ord004Ord005OrderEditContractTest`) now
+    // sees the exclusion `['edit','update','store']`. The explicit `POST order` is declared BEFORE
+    // the resource so the router keeps exactly one `POST order` (CLAUDE.md "later declaration
+    // replaces earlier").
+    Route::post('order', [OrderController::class, 'store'])
+        ->middleware(\App\Http\Middleware\LapsedSubscriptionMerchantSellingGuard::class)
+        ->name('order.store');
+    Route::resource('order', OrderController::class)->except(['edit', 'update', 'store']);
     // GAP-268. `Route::get('order/all', [OrderController::class, 'allOrders'])` WAS HERE and is
     // deleted. `OrderController` has no `allOrders`, and the route was additionally UNREACHABLE:
     // the resource above declares `GET order/{order}` first, Laravel matches in declaration
@@ -3353,10 +3353,12 @@ Route::get(
     // Pos Route
     // GAP-268. MEASURED: PosController defines index, create and store (plus printView /
     // cartDiscount). show / edit / update / destroy were each an HTTP 500.
-    // SAAS-004: the merchant-side selling guard is BUILT and HELD INERT (owner decision 2026-12-07)
-    // -- not wired to the till SALE pending the owner's approval. Same hold as `POST order` above.
+    // SAAS-004: the till SALE carries the merchant-side selling guard, which enforces ONLY when the
+    // owner's flag `saas.merchant_selling_gate_active` is set (default FALSE -> inert in production).
+    // Same posture as `POST order` above; `index`/`create` stay open (browsing the till is not a sale).
     Route::resource('pos', PosController::class)->only(['index', 'create']);
     Route::post('pos', [PosController::class, 'store'])
+        ->middleware(\App\Http\Middleware\LapsedSubscriptionMerchantSellingGuard::class)
         ->name('pos.store');
     Route::get('product-categories', [CategoryController::class, 'getProductCategories'])->name('product.categories');
     Route::get('search-products', [ProductController::class, 'searchProducts'])->name('search.products');
@@ -3366,8 +3368,9 @@ Route::get(
     Route::patch('update-cart', [ProductController::class, 'updateCart']);
     Route::delete('remove-from-cart', [ProductController::class, 'removeFromCart'])->name('remove-from-cart');
     Route::get('printview/pos', [PosController::class, 'printView'])->name('pos.printview');
-    // SAAS-004: the second spelling of the same till sale; guard HELD INERT (owner decision 2026-12-07).
+    // SAAS-004: the second spelling of the same till sale; same flag-gated guard as `POST pos`.
     Route::post('pos/data/store', [PosController::class, 'store'])
+        ->middleware(\App\Http\Middleware\LapsedSubscriptionMerchantSellingGuard::class)
         ->name('pos.data.store');
     Route::post('empty-cart', [ProductController::class, 'emptyCart'])->name('empty-cart');
     // POS variant Route

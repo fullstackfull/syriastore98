@@ -1,9 +1,11 @@
 # SAAS-004 — the merchant-side selling policy
 
-**Status: §3's engineering ruling (§3a) was SUPERSEDED by the owner's decision (§3b, 2026-12-07):
-INTEGRATE INERT, HOLD GATE — the merchant-side guard is built and proven but wired to no door
-pending owner approval. The storefront guard (§1, `J27`) stays live. §4a remains open — an envelope
-question, not a policy one.**
+**Status: §3a's engineering ruling was first HELD INERT (§3b, 2026-12-07: INTEGRATE INERT, HOLD
+GATE), then WIRED for dev/test under the same-day completion directive (§3c): the guard is now
+attached to all four new-sale doors but gated behind `saas.merchant_selling_gate_active`, which
+DEFAULTS TO FALSE, so it is INERT in production until the owner sets `SAAS_MERCHANT_SELLING_GATE`.
+"Activation remains an owner decision" is preserved as that flag. The storefront guard (§1, `J27`)
+stays live. §4a remains open — an envelope question, not a policy one.**
 **Date: 2026-12-04, ruling added 2026-12-06.** Produced by the final #137 audit, from a measured
 census, not from a review opinion. The ruling below was taken under the Phase 06 decision authority
 and is recorded here, in
@@ -162,12 +164,13 @@ operator is not a merchant tenant and is never refused. Every unreadable case ad
 
 **Evidence.** `tests/Feature/Saas/MerchantSideSellingRestrictionTest.php` — 12 cases driving the
 guard directly (past grace, inside grace, paid up, the expiry date itself, no grace configured, a
-staff member on both sides, the operator, no principal, and a caller-supplied `store_id` that
-cannot buy a sale). The census half is
-`LapsedSubscriptionSellingGuardTest::test_the_merchant_side_selling_gate_is_built_but_held_inert`
-— **see §3b: the owner HELD this gate inert on 2026-12-07**, so that census now asserts the guard
-is BUILT but NOT WIRED to any order-writer door, and `MerchantSideSellingRestrictionTest` remains
-the direct-drive proof that the mechanism refuses correctly when it is activated.
+staff member on both sides, the operator, no principal, a caller-supplied `store_id` that cannot buy
+a sale, and — flag off — the inert-by-default production state). The census half is
+`LapsedSubscriptionSellingGuardTest::test_the_merchant_side_selling_gate_is_wired_and_inert_by_default`
+— **see §3c: WIRED for dev/test, inert in production** — so that census now asserts the guard is
+WIRED to all four new-sale doors and gated behind a flag that ships FALSE, and
+`MerchantSideSellingRestrictionTest` is the direct-drive proof that the mechanism refuses correctly
+when the flag is on and refuses nothing when it is off.
 
 **The question as it stood is kept below, unedited**, because the reasoning that produced it is
 still the reasoning a reader needs in order to disagree with the ruling.
@@ -188,24 +191,40 @@ What that means, exactly, and what is now in the tree:
 - Its direct-drive proof `tests/Feature/Saas/MerchantSideSellingRestrictionTest` (12 cases) ships
   and stays green: it instantiates the guard and calls `handle()`, proving the refusal is correct
   **when activated**.
-- The guard is **NOT WIRED** to any order-writer door. `POST order`, `POST pos`,
-  `POST pos/data/store` and `POST api/admin/createOrderViaApi` carry it on **none** of their
-  declarations. The `->middleware(...)` lines §3a added were removed; the route comments at each
-  door name this hold and point here.
-- `LapsedSubscriptionSellingGuardTest::test_the_merchant_side_selling_gate_is_built_but_held_inert`
-  asserts the held state in both directions: the class exists, the four doors do not carry it, the
-  shopper guard is not on them either, and this document records the hold.
+- UPDATED 2026-12-07 (see §3c): the guard is now **WIRED** to all four order-writer doors (`POST
+  order`, `POST pos`, `POST pos/data/store`, `POST api/admin/createOrderViaApi`), but its
+  enforcement is gated behind `saas.merchant_selling_gate_active` (config/saas.php), which
+  **defaults to FALSE** — so the doors carry the guard yet it refuses nothing in production. The
+  route comments at each door describe the flag.
+- `LapsedSubscriptionSellingGuardTest::test_the_merchant_side_selling_gate_is_wired_and_inert_by_default`
+  asserts the new state in both directions: the class exists, the four doors DO carry it, the
+  shopper guard is not on them, the activation flag ships FALSE, and this document records it.
 - The **storefront** guard `LapsedSubscriptionSellingGuard` (owner decision `J27`) is a separate,
   already-approved control and is untouched — it stays live on the storefront doors (§1).
 
-**Activation remains an owner decision.** When the owner approves: on the POS doors (`POST pos`,
-`POST pos/data/store`) re-add the `->middleware(\App\Http\Middleware\LapsedSubscriptionMerchantSellingGuard::class)`
-line; on the `POST order` door split `store` back out of the `Route::resource('order', ...)` (it is
-currently left on the resource because `ORD-004` requires the exclusion to be exactly
-`['edit', 'update']`, and there was no guard to hang on a split-out `store`) and attach the same
-middleware to it; and add the guard to `createOrderViaApi`'s middleware list in `routes/api.php`. The
-exact steps are in the route comment at each door. Then invert the "does not carry it" assertions in
-the census test. Nothing else changes.
+**Activation remains an owner decision**, now preserved as the flag rather than as the wiring.
+
+## 3c. COMPLETION DIRECTIVE (2026-12-07) — WIRED FOR DEV/TEST, INERT IN PRODUCTION
+
+The owner's 2026-12-07 product-completion directive instructed engineering to *"implement the
+previously approved selling policy across the applicable selling doors ... complete
+development/test implementation without unauthorized production activation."* So the §3a wiring was
+adopted, but made safe for production by a flag:
+
+- The guard is wired to all four new-sale doors. `store` was split out of
+  `Route::resource('order', ...)`, so its exclusion is now `['edit','update','store']` and
+  `POST order` is declared explicitly with the guard — `ORD-004`'s prohibition on `edit`/`update`
+  is unchanged and `Ord004Ord005OrderEditContractTest` was updated to match (it now also asserts
+  `POST order` still exists: creation is gated, not removed).
+- Enforcement is gated behind `saas.merchant_selling_gate_active` (env `SAAS_MERCHANT_SELLING_GATE`),
+  **default FALSE**. In production the guard is inert; a deployment activates it by setting the flag.
+  The guard fails to inert on any unreadable or malformed flag value.
+- `MerchantSideSellingRestrictionTest` turns the flag on to prove the refusal is correct (12 cases),
+  and adds a case proving the gate is inert with the flag off (the shipped production state).
+
+This satisfies both the §3b hold ("activation remains an owner decision" — the flag is that
+decision) and the completion directive ("implement across the doors for dev/test without production
+activation").
 
 ### Why engineering is not answering it
 
@@ -236,14 +255,15 @@ It is a commercial question, and each candidate answer harms someone:
 ## 4. What the ruling changed, and what it did not
 
 - The merchant-side new-sale doors (POST `order`, POST `pos`, POST `pos/data/store`,
-  `createOrderViaApi`) do **not** refuse past the grace period: the owner HELD this gate inert (§3b).
-  The exchange path was never in scope. §3a states the ruling the hold suspends, and why.
-- `LapsedSubscriptionSellingGuardTest::test_the_merchant_side_selling_gate_is_built_but_held_inert()`
-  asserts the HELD state in both directions: the guard `LapsedSubscriptionMerchantSellingGuard` and
-  its 12-case direct-drive proof (`MerchantSideSellingRestrictionTest`) ship, but the guard is wired
-  to no order-writer door, so none of the three new-sale doors carries it and the shopper-facing
-  storefront guard is untouched. Nothing on the exchange path has acquired a guard. The one-line
-  activation path is recorded in §3b.
+  `createOrderViaApi`) now CARRY the guard (§3c), but it refuses nothing past the grace period in
+  production because `saas.merchant_selling_gate_active` defaults FALSE. The exchange path was never
+  in scope. §3a states the ruling now active (behind the flag), and why.
+- `LapsedSubscriptionSellingGuardTest::test_the_merchant_side_selling_gate_is_wired_and_inert_by_default()`
+  asserts the new state in both directions: the guard `LapsedSubscriptionMerchantSellingGuard` and
+  its direct-drive proof (`MerchantSideSellingRestrictionTest`, flag on) ship, the four new-sale
+  doors DO carry it, the activation flag ships FALSE (inert in prod), and the shopper-facing
+  storefront guard is untouched. Nothing on the exchange path has acquired a guard. The flag-based
+  activation path is recorded in §3c.
 - **Nothing about the storefront half changed.** The six storefront doors, the eight gateway
   continuation writers and the preserved surfaces (`track-order`, `order-track`, `support-ticket`,
   `add-ticket`, `store-ticket`, `cart`) are exactly as §1 and §2 describe them.

@@ -402,14 +402,30 @@ class Ord004Ord005OrderEditContractTest extends TestCase
 
         $routes = $this->codeOf('routes/web.php', '');
 
+        // SAAS-004 (2026-12-07) split `store` out of the resource so the merchant-side selling guard
+        // can hang on `POST order` alone, so the exclusion is now `['edit','update','store']`. The
+        // ORD-004 prohibition is UNCHANGED: `edit` and `update` are still excluded.
         $this->assertSame(
             1,
             preg_match(
-                "/Route::resource\(\s*'order'\s*,\s*OrderController::class\s*\)\s*->except\(\s*\[\s*'edit'\s*,\s*'update'\s*\]\s*\)/",
+                "/Route::resource\(\s*'order'\s*,\s*OrderController::class\s*\)\s*->except\(\s*\[\s*'edit'\s*,\s*'update'\s*,\s*'store'\s*\]\s*\)/",
                 $routes
             ),
             "ORD-004: the `order` resource must keep excluding `edit` and `update`. If the "
-            . 'exclusion is gone, Laravel registers both verbs and the prohibition is off.'
+            . 'exclusion is gone, Laravel registers both verbs and the prohibition is off. '
+            . '(`store` is also excluded since SAAS-004 split it out as an explicit `POST order`.)'
+        );
+
+        // `store` was split out but order creation was GATED, not removed, so `POST order` must
+        // still be declared explicitly (it carries the SAAS-004 merchant-side selling guard).
+        $this->assertSame(
+            1,
+            preg_match(
+                "/Route::post\(\s*'order'\s*,\s*\[\s*OrderController::class\s*,\s*'store'\s*\]\s*\)/",
+                $routes
+            ),
+            'SAAS-004: `store` was split out of the `order` resource, so `POST order` must still be '
+            . 'declared explicitly — order creation is gated, not removed.'
         );
     }
 
