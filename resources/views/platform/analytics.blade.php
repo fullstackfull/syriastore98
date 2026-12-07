@@ -228,7 +228,7 @@
         @if ($figures['redemptions']['rows'] === [])
             <p>{{ __('Not available') }}</p>
         @else
-            <div class="table-responsive">
+            <div class="table-responsive ss-table-wrap">
                 <table class="table ss-table ss-table--stack">
                     <caption class="ss-visually-hidden">
                         {{ __('Coupon discounts given across all stores, one row per currency. The rows are not added together.') }}
@@ -373,7 +373,7 @@
         @if ($figures['channels']['rows'] === [])
             <p>{{ __('Not available') }}</p>
         @else
-            <div class="table-responsive">
+            <div class="table-responsive ss-table-wrap">
                 <table class="table ss-table ss-table--stack">
                     <caption class="ss-visually-hidden">
                         {{ __('Page views across all stores, one row per referring page host, ranked across every store.') }}
@@ -411,7 +411,7 @@
         @if ($figures['deviceChannels']['rows'] === [])
             <p>{{ __('Not available') }}</p>
         @else
-            <div class="table-responsive">
+            <div class="table-responsive ss-table-wrap">
                 <table class="table ss-table ss-table--stack">
                     <caption class="ss-visually-hidden">
                         {{ __('Page views across all stores, one row per device and referring page pair.') }}
@@ -464,7 +464,7 @@
         @if ($figures['campaigns']['rows'] === [])
             <p>{{ __('Not available') }}</p>
         @else
-            <div class="table-responsive">
+            <div class="table-responsive ss-table-wrap">
                 <table class="table ss-table ss-table--stack">
                     <caption class="ss-visually-hidden">
                         {{ __('Landings across all stores on links carrying campaign tags, one row per tag, with the number of stores that used it.') }}

@@ -125,11 +125,10 @@
                         <div class="ss-card__header">
                             <div class="d-flex align-items-center gap-3 ss-grow">
                                 <span class="ss-avatar ss-avatar--lg" aria-hidden="true">
-                                    @if (! empty($deliveryboy->profile_image))
-                                        <img src="{{ asset($deliveryboy->profile_image) }}" alt="">
-                                    @else
-                                        {{ \Illuminate\Support\Str::upper(\Illuminate\Support\Str::substr(trim((string) $deliveryboy->name), 0, 1)) }}
-                                    @endif
+                                    {{-- Owner visual review: the committed placeholder, the same as /profile and
+                                         the users DataTable (users/index.blade.php) -- never a /storage/ path, which
+                                         404s on a fresh checkout. VisualAcceptanceCorrectionsTest pins all five surfaces. --}}
+                                    <img src="{{ !empty($deliveryboy->profile_image) ? asset($deliveryboy->profile_image) : asset('images/avatar-placeholder.svg') }}" alt="">
                                 </span>
 
                                 <div class="ss-grow" style="min-width: 0;">

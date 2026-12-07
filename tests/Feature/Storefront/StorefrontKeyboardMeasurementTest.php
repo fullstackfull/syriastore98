@@ -178,6 +178,28 @@ final class StorefrontKeyboardMeasurementTest extends TestCase
                     'default_language' => $lang,
                 ]);
 
+                /* STYLIQUE'S LAYOUT MARKER IS THE ONLY STRING THAT DIFFERENCES ITS OWN
+                   `front_end/layouts/app.blade.php` FROM THE OTHER TWO, AND IT IS CONDITIONAL.
+                   stylique emits `<style id="store-custom-css">` only inside
+                   `@if(!empty($storecss))`, where `$storecss` is a per-store
+                   `Setting('storecss')` the layout reads by `store_id`. Its whole `<head>` is
+                   otherwise shared verbatim with greentic and techzonix (the three differ only in
+                   included partials and this block), so without this row stylique's `LAYOUT_MARKER`
+                   never renders and every per-theme premise for stylique is vacuous -- the capture
+                   would pass by falling through to another theme's layout, which is exactly what
+                   premise 2 exists to catch. greentic's and techzonix's layouts carry NO such block
+                   ({@see test_premise_each_layout_marker_is_unique()} asserts the source
+                   uniqueness), so seeding it for every store only ever exercises stylique's own
+                   branch. A benign CSS comment keeps the injected value out of the focus cascade the
+                   browser stage measures. `Setting` is `Cachable`; seeding through Eloquent flushes
+                   that model's cache, so the layout's `->value('value')` read is fresh. */
+                \App\Models\Setting::create([
+                    'name' => 'storecss',
+                    'value' => '/* store custom css probe (StorefrontKeyboardMeasurementTest) */',
+                    'store_id' => $this->stores[$slug]->id,
+                    'created_by' => $merchant->id,
+                ]);
+
                 $this->seedProbeProduct($this->stores[$slug], $merchant);
             }
         }

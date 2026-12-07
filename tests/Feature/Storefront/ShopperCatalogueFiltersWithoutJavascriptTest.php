@@ -506,7 +506,19 @@ class ShopperCatalogueFiltersWithoutJavascriptTest extends TestCase
             'the category-slug route no longer ticks its own box, which this slice must not change');
     }
 
-    /** THE RESTORE-FROM-URL SCRIPT AGREES WITH THE MARKUP'S IDS. */
+    /**
+     * THE FILTER RESTORE IS SERVER-SIDE, SO NO CLIENT SELECTOR CAN DRIFT FROM THE MARKUP'S IDS.
+     *
+     * CUST-003 removed the client-side re-tick ENTIRELY rather than correcting its prefixes: it had
+     * looked for `#tag_{id}` / `#brand_{id}` while the markup has `#category-{id}` / `#diet_{id}`, so
+     * it re-ticked nothing in any theme. The checked state is now rendered by the SERVER from values
+     * validated against this store (HomeController::product_page()), which re-ticks a reopened or
+     * shared filter URL with JavaScript OFF -- driven by `test_the_category_slug_route_ticks_its_own_box`
+     * -- and cannot drift from the markup because there is no second selector to keep in step. So this
+     * asserts the ABSENCE of any client-side restore selector (the wrong prefixes AND the right ones
+     * alike, since a second selector in any spelling is the thing that drifted) and the PRESENCE of
+     * the server-rendered `checked` the markup carries for both groups.
+     */
     #[Test]
     public function test_the_scripted_restore_uses_the_ids_the_markup_has(): void
     {
@@ -514,13 +526,19 @@ class ShopperCatalogueFiltersWithoutJavascriptTest extends TestCase
             base_path('resources/views/front_end/pages/product-list.blade.php')
         );
 
-        $this->assertStringContainsString("\$('#category-' + tag)", $source,
-            'the script re-ticks categories by a prefix the markup does not use. Measured: '
-            . '`#tag_{id}` and `#brand_{id}` exist in no theme, so re-opening a filtered url '
-            . 'never re-ticked a box.');
-        $this->assertStringContainsString("\$('#diet_' + brand)", $source);
-        $this->assertStringNotContainsString("\$('#tag_' + tag)", $source);
-        $this->assertStringNotContainsString("\$('#brand_' + brand)", $source);
+        foreach (["\$('#tag_' + tag)", "\$('#brand_' + brand)", "\$('#category-' + tag)", "\$('#diet_' + brand)"] as $clientRestore) {
+            $this->assertStringNotContainsString($clientRestore, $source, sprintf(
+                'a client-side filter-restore selector (%s) is back. CUST-003 removed every one '
+                . 'because a second selector drifts from the markup; the restore is server-side now '
+                . 'and must stay so.', $clientRestore));
+        }
+
+        $this->assertStringContainsString("in_array(\$category->id, \$category_ids ?? [])", $source,
+            'the category checkbox no longer renders its `checked` from the server-validated '
+            . '$category_ids, so a reopened filter URL does not re-tick categories with JS off.');
+        $this->assertStringContainsString("in_array(\$preference->id, \$brand_select ?? [])", $source,
+            'the dietary/brand checkbox no longer renders its `checked` from the server-validated '
+            . '$brand_select, so a reopened filter URL does not re-tick brands with JS off.');
     }
 
     // =============================================================================================
