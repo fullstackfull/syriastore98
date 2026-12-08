@@ -114,9 +114,12 @@ challenged, not to be taken on trust.
 - [ ] **Tenancy.** `Order`, `Product` and `Category` are **not** scoped by the global scope, and
       `null_tenant => 'open'` means the scope adds no predicate when no tenant resolves. Confirm no
       handler in the diff relies on the scope for isolation.
-- [ ] **The root `uploads/` set.** 443 tracked files, frozen by manifest and asserted in both
-      directions by `RootUploadsSetIsFrozenTest`. **See §4.2 — this makes the PR go red**, and you
-      should decide what that means before it does.
+- [ ] **The root `uploads/` set.** D11 was **resolved under owner authorization on 2026-12-08**:
+      the 36 measured-non-merchant test artefacts were removed and the **407** historical merchant
+      uploads are frozen by manifest and asserted in both directions by `RootUploadsSetIsFrozenTest`.
+      See §4.2 — the guard is now green against `main`. Satisfy yourself the 36 removed were residue
+      (one 695-byte fixture blob, 18 under the doubled `uploads/uploads/2/` path) and that the 407
+      baseline is untouched.
 - [ ] **The accepted-outcome manifest.** `.github/known-test-outcomes.json` currently declares
       `expected_failures: {}` and `expected_skips: {}` — **zero of each**. Confirm nothing was parked
       there. (One seed-dependent Feature-test flake surfaced this session — `OperatorDecisionQueueTest`
@@ -157,18 +160,27 @@ name-mapping and not a credential. (One cosmetic improvement is available and de
 the docblock at `GatewayCredentialWrite.php:81` need not spell the needle — rephrasing it would drop
 one of the three without changing the gate outcome; it is left for a non-merge-critical change.)
 
-### 4.2 `guard-no-new-root-uploads.sh` — still red, and this one is your decision
+### 4.2 `guard-no-new-root-uploads.sh` — RESOLVED under owner authorization (D11), 2026-12-08
 
-Measured against `main`: **36 net additions** under the repository-root `uploads/` (all status `A`).
-Each is a file the webserver serves directly with no application and no authorisation. All 36 are
-inside the **443-file frozen manifest**, so `RootUploadsSetIsFrozenTest` passes — the freeze was
-taken *after* they landed. The two controls therefore disagree **by construction**: the guard is
-diff-based against `main`, the manifest is a frozen baseline; both work as written.
+This was previously red by construction: **36 net additions** under the repository-root `uploads/`
+that the guard (diff-based against `main`) refused, while they sat inside the frozen manifest. The
+owner authorized the D11 resolution on 2026-12-08, and the prepared, precondition-checked resolver
+`tests/Support/Security/bin/resolve-d11-root-upload-conflict.sh --apply` was executed:
 
-The substantive question is the one the disagreement exposes: **owner decision D11 accepted a
-HISTORICAL set, and these 36 were added by this integration.** Either they are accepted into D11
-explicitly, or they are removed and the manifest re-frozen. **Nothing was done either way, and this
-is the reviewer's decision, not engineering's.**
+- The 36 were **measured, not inferred, to be test residue** — one identical **695-byte** generated
+  fixture image committed 36 times across four engineering commits (2026-11-27/29), named
+  `cover.jpg`/`one.jpg` under the dev fixture's store id, **18 under a doubled `uploads/uploads/2/`
+  path**, referenced by nothing but the manifests.
+- They were removed with `git rm` (blobs stay reachable in the four commits that added them, so this
+  is **recoverable, not a history rewrite and not production-file deletion**), the manifest was
+  rewritten from the tree, and the now-empty quarantine file was deleted.
+- **All 407 historical merchant uploads are untouched.** `guard-no-new-root-uploads.sh` now goes
+  green against `main` because the diff is empty — **not** because anything was exempted; it still
+  refuses every future unauthorised root-upload path, and `RootUploadsSetIsFrozenTest` freezes the
+  407 baseline in both directions (addition fails, deletion fails).
+
+**Verify:** the guard exits 0 against `main`, `RootUploadsSetIsFrozenTest` is green, and
+`git show` on the D11 commit removes only the 36 and rewrites only the manifest/quarantine.
 
 ## 5. Attestation
 
@@ -178,7 +190,7 @@ Only the authorized human reviewer completes this block.
 SECURITY-DIFF-REVIEW:
 reviewer:
 date:
-candidate (Laravel):   fullstackfull/syriastore98@e3d612cf8  (PR #144)
-candidate (Flutter):   fullstackfull/StoreSyria_app98@256ab434  (PR #11)
-root uploads decision (§4.2):
+candidate (Laravel):   fullstackfull/syriastore98@<current head of PR #144 — see §1>
+candidate (Flutter):   fullstackfull/StoreSyria_app98@<current head of PR #11>
+root uploads (§4.2):   D11 resolved under owner authorization 2026-12-08 (confirm, not decide)
 ```

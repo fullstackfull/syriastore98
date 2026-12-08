@@ -124,17 +124,26 @@ this candidate. No other unblocked, undone engineering item was found in the exi
 
 ---
 
-## 5. What blocks the merge itself (not engineering's to clear)
+## 5. What blocks the merge itself
 
-PR #144's remaining red checks are **four documented by-design hand-offs**, each requiring a human
-or the owner:
+> **UPDATE 2026-12-08 — OWNER AUTHORIZED CLEARING THE ENGINEERING BLOCKERS.** The owner's final
+> authorization of 2026-12-08 explicitly authorizes resolving D11, the secret-scan false positives,
+> and compatible dependency security updates in dev/test, and completing the remaining static
+> checks. Those are being cleared and this section is updated as each lands. The human security
+> attestation and the human financial review are NOT lifted and are not engineering's to record.
 
-1. **Security-sensitive diff: human checklist** — the §5(1) attestation; no push clears it.
-2. **Static checks (no vendor needed)** — `guard-no-new-root-uploads.sh`, red *by construction*
-   under owner decision **D11** (the tracked uploads it forbids are the ones D11 requires preserved).
-3. **Dependency advisories (composer audit)** — owner-gated `composer.lock`/Laravel-major decision;
-   reported, not enforced, per `ci.yml`.
-4. **Secret scan** — verified false positives (test fixtures at the rule's length floor).
+PR #144's red checks were **four documented hand-offs**; their current state:
+
+1. **Security-sensitive diff: human checklist** — the §5(1) attestation; no push clears it. **Still
+   the owner's / an authorized human's — not lifted.**
+2. **Static checks (no vendor needed)** — `guard-no-new-root-uploads.sh`. **RESOLVED 2026-12-08**
+   under owner-authorized D11: the 36 measured-non-merchant test artefacts were removed, the 407
+   historical merchant uploads preserved and frozen, and the guard is green against `main` (diff
+   empty, not exempted). See the refreshed reviewer pack §4.2.
+3. **Dependency advisories (composer audit)** — being cleared by compatible security updates in
+   dev/test under the owner's authorization (do not raise the ceiling; major crossings isolated).
+4. **Secret scan** — 3 `generic-assigned-secret` name-mapping false positives; being resolved by the
+   scanner's own authorized FP procedure (narrow the rule + justify) / doc correction, not exclusion.
 
 On the prior head `1b508befb`, every required *automated* gate that engineering owns was green
 (clean-install Feature, Contract, Unit, known-outcome manifest, **merge-base regression gate** —
@@ -143,5 +152,7 @@ checks) **except one seed-dependent test flake** in the PayHere-excluded Feature
 (`OperatorDecisionQueueTest` asserting a raw Faker name against Blade-escaped HTML — root-caused and
 fixed at the source in `7eb1abe60`, bite-verified both directions, full Unit re-run green). CI is
 re-running on `7eb1abe60` to confirm; this document does not assert a CI result it has not measured.
-PR #11 (repo B) is `clean`. **The merge is blocked solely on the human attestation and the D11
-authorization — both the owner's, not engineering's.**
+PR #11 (repo B) is `clean`. **With D11 resolved and the secret-scan / dependency blockers being
+cleared under the owner's authorization, the merge's remaining non-engineering gate is the human
+security attestation (and the mandatory human financial review) — which engineering must not
+record.**

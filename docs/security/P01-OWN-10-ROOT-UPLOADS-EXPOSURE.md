@@ -7,6 +7,16 @@ to *"close remaining active code-level disclosure paths"* and to *"escalate any 
 exposure immediately rather than silently ignoring it."* It is **outside P1-OWN-10's own acceptance
 criteria**, which is why acting on that row alone would have missed it.
 
+> **RESOLVED 2026-12-08 (D11, owner-authorized).** The 36 non-merchant test artefacts this document
+> analyses (one 695-byte generated fixture image committed 36 times, 18 under a doubled
+> `uploads/uploads/2/` path) were removed via the prepared, precondition-checked resolver
+> `tests/Support/Security/bin/resolve-d11-root-upload-conflict.sh --apply`. The blobs stay reachable
+> in the four commits that added them (recoverable; not a history rewrite). The **407 historical
+> merchant uploads are untouched and frozen in both directions** by
+> `tests/Unit/Security/RootUploadsSetIsFrozenTest`, and `guard-no-new-root-uploads.sh` is green
+> against `main` because the diff is empty — nothing was exempted. The measurement-drift discussion
+> below ("it is 443 now") is kept as written; the current tracked count is **407** again.
+
 ---
 
 ## 1. What is exposed
