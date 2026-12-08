@@ -99,7 +99,7 @@ unnecessary push cycles that cancel CI.
 | 57 | **Flutter rendering evidence** — three costed routes, see §5 |
 | 80 | Six `edit()` methods check ownership but no permission |
 | 83 | Abandoned carts show an item count but never a **value**. Data exists (`carts.qty`, `carts.price`) so it is a new aggregate, but it is a new money figure on a merchant screen and §4-D/§8 reserve financial changes |
-| 84 | The abandoned-cart screen has no operator limb, so an operator with an empty `current_store` is served **store 1** by `getCurrentStore()`'s literal. The list leg has the identical property, so fixing only the show handler would make the two disagree |
+| 84 | ~~The abandoned-cart screen has no operator limb, so an operator with an empty `current_store` is served **store 1** by `getCurrentStore()`'s literal. The list leg has the identical property, so fixing only the show handler would make the two disagree~~ **CLOSED 2026-11-25.** The worry materialised *in reverse*: GAP-218 fixed the LIST leg through `MarketingScreenAccess` and left four others, so the two halves of one screen disagreed the other way. All four now carry the refusal — `abandon_carts_show` (served store 1's lines, HTTP 200), `abandon_carts_destroy` (**deleted** store 1's cart rows, and had no store guard at all), `abandon_carts_emailsend` and `abandon_carts_messsend` (would have emailed and texted a real merchant's shopper). `empty($storeId)` could never fire for this principal because the literal 1 is not empty. `AbandonedCartOperatorStoreSelectionTest` drives all four, each guard individually mutation-checked, with controls proving a selected operator still works. Refusal only: no permission check moved, so whether the operator should be *admitted* to these legs remains the owner's question |
 
 ---
 
@@ -338,7 +338,7 @@ Also run `/tenant-check` (`.claude/commands/tenant-check.md`) for the tenancy an
    adds **no** predicate for anyone). Assert through `withoutGlobalScopes()`. Always include a
    **positive control**: a cross-tenant assertion that passes because *nothing rendered* has cost
    this project several false readings.
-3. **79 of 95 models are `Cachable`.** A raw `DB::table()->update()` leaves Eloquent reads — route
+3. **most models are `Cachable`.** A raw `DB::table()->update()` leaves Eloquent reads — route
    model binding included — serving the pre-write row. Write through Eloquent.
 4. **SQLite hides real MySQL defects.** The suites run on SQLite `:memory:`; production is MySQL.
    For anything schema-sensitive use a real MySQL — see the pattern in

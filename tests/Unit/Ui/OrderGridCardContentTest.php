@@ -18,9 +18,11 @@ use PHPUnit\Framework\TestCase;
  * than fixing it. CONFIRMED IN THE RAW SERVER BYTES, not only in the source -- the HTTP response
  * for one card ended `$10.00` and then `</div>` with no `</span>` between them. Chromium recovers,
  * which is exactly why it survived: the DOM is not mis-nested and nothing looks wrong. What it cost
- * was real all the same -- `OrderGridStatusLabelTest::test_the_badge_is_not_inside_the_unclosed_
- * text_dark_span` exists because anything placed after that span is auto-closed INSIDE it and
- * inherits the dark-mode override on `.text-dark`. A fixed card can be built on; an auto-recovered
+ * was real all the same -- `OrderGridStatusLabelTest::test_the_card_header_carries_no_text_dark_for_the_badge_to_inherit`
+ * exists because anything placed after that span is auto-closed INSIDE it and inherits the
+ * dark-mode override on `.text-dark`. (The citation here named a
+ * `test_the_badge_is_not_inside_the_unclosed_text_dark_span` that class does not have; corrected
+ * 2026-12-01 when `CitedTestMethodsExistTest` was built and could see it for the first time.) A fixed card can be built on; an auto-recovered
  * one has to be worked around.
  *
  * `dateOrDash()` IS REUSED RATHER THAN REIMPLEMENTED, and that is the point of the test below that

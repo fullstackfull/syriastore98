@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Middleware\ActiveTheme;
 use App\Http\Controllers\ProductQuestionController;
 use App\Http\Controllers\AccountProfileController;
+use App\Http\Controllers\FavouriteController;
 use App\Http\Controllers\WishlistController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\OrderController;
@@ -41,12 +42,47 @@ use App\Http\Controllers\PowertranzPaymentController;
 use App\Http\Controllers\SSLCommerzPaymentController;
 use App\Http\Controllers\PaymentSettingController;
 use App\Http\Controllers\ThemeCustomizeController;
+use App\Http\Controllers\BundleSelectionController;
+use App\Http\Controllers\ComplementBasketController;
+use App\Http\Controllers\ProductPersonalisationController;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\BlogController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\SettingController;
+use App\Http\Controllers\Marketing\UnsubscribeController;
+use App\Http\Controllers\Marketing\CommunicationPreferencesController;
 
 Route::middleware([ActiveTheme::class, 'themelanguage'])->group(function () {
+
+    /*
+     * D8-3a — THE UNSUBSCRIBE LINK. GAP-200 / MKT-008.
+     *
+     * THE GET ONLY CONFIRMS; THE POST WITHDRAWS. A token is reusable by design -- an unsubscribe link
+     * that stops working is a failure to honour an unsubscribe -- so a mail scanner or link prefetcher
+     * following an OLD link's GET would otherwise withdraw an opt-in the person has since given again.
+     * UnsubscribeTokens' own docblock requires this split, and UnsubscribePageTest asserts it.
+     *
+     * `{storeSlug}` IS REQUIRED HERE, unlike its optional neighbours below: the token is scoped to one
+     * store and the service takes that store as a REQUIRED argument, so this page must be served under a
+     * named store rather than whichever one `getStore(null)` would happen to resolve.
+     *
+     * THROTTLED, because every recipient holds a working link and every redemption appends a row to a
+     * table nothing may prune. Declared first in this group so no later pattern can shadow them; both
+     * carry the literal `unsubscribe` segment, so they shadow nothing themselves.
+     *
+     * THE TWO HALVES USE DIFFERENT LIMITERS, and that is a fix rather than tidiness (review finding
+     * F5c). They shared one `throttle:30,1`, which keys on the IP -- so a mail scanner prefetching GETs
+     * from a provider's egress address could exhaust the budget and the recipient's own POST would come
+     * back 429, meaning the withdrawal WAS NEVER RECORDED. The GET is a cheap read and stays per-IP,
+     * which is what bounds enumeration; the POST is keyed on the token (`unsubscribe-redeem` in
+     * RouteServiceProvider), so nobody else's traffic can spend a recipient's budget.
+     */
+    Route::get('{storeSlug}/unsubscribe/{token}', [UnsubscribeController::class, 'show'])
+        ->middleware('throttle:30,1')
+        ->name('marketing.unsubscribe.show');
+    Route::post('{storeSlug}/unsubscribe/{token}', [UnsubscribeController::class, 'redeem'])
+        ->middleware('throttle:unsubscribe-redeem')
+        ->name('marketing.unsubscribe.redeem');
 
     Route::get('{storeSlug?}/product-list', [HomeController::class, 'product_page'])->name('page.product-list');
     Route::get('{storeSlug?}/product-filter', [HomeController::class, 'product_page_filter'])->name('product.page.filter');
@@ -158,13 +194,154 @@ Route::post(
 
     Route::post('{storeSlug?}/product_cart', [CartController::class, 'product_cartlist'])->name('product.cart');
     Route::post('{storeSlug?}/change-cart', [CartController::class, 'change_cart'])->name('change.cart');
-    Route::post('{storeSlug?}/place-order', [OrderController::class, 'place_order'])->name('place.order');
+    // GAP-267. `Route::post('{storeSlug?}/place-order', [OrderController::class, 'place_order'])
+    //            ->name('place.order');` WAS HERE AND IS DELETED.
+    //
+    // `OrderController` has no `place_order` -- the only one under app/Http/Controllers is
+    // `Api\ApiController::place_order` -- so every POST reaching this was an HTTP 500 rather than
+    // a checkout. `route:cache` does not catch that: Laravel resolves the METHOD lazily at
+    // dispatch, so only a missing CLASS fails at cache time.
+    //
+    // DELETED RATHER THAN REPOINTED, which was the open half of the register's row:
+    //
+    //   1. Nothing calls it. `place.order` is referenced nowhere outside this declaration --
+    //      measured across app/, resources/, routes/, packages/, themes/, config/, database/,
+    //      bootstrap/, .github/ AND tests/; the suite was missing from the first pass of that
+    //      census and three pre-existing test files did still name this route. And the
+    //      shipped checkout posts to `payment.process`
+    //      (resources/views/front_end/common/checkout/checkout_form.blade.php).
+    //   2. `Api\ApiController::place_order` answers through `ApiResponser` -- its first branch is
+    //      `return $this->error([...])`, JSON with HTTP 200 -- which a browser form POST cannot use.
+    //   3. It would lose the authentication that handler has always had. MEASURED:
+    //          POST api/{slug}/place-order    [api, custom.auth, APILog]
+    //          POST {storeSlug?}/place-order  [web, web, ActiveTheme, themelanguage]
+    //      The handler resolves its subject with `resolveStoreCustomer($store)` and refuses on
+    //      null, so it depends on a principal `custom.auth` logs into the `customers` guard --
+    //      which nothing on this route establishes. This is the `auth('customers')`-fallback
+    //      family that produced 31 measured defects; it is the last one to extend to a new
+    //      unauthenticated surface for no caller.
+    //   4. A second order-creation path is a second place for stock, pricing and payment to
+    //      diverge from the one that works.
+    //
+    // The API endpoints `api/{slug}/place-order` and `...-guest` are UNTOUCHED -- both point at the
+    // method that exists and both are in the Flutter contract.
+    // Pinned in all directions by tests/Unit/Routing/WebPlaceOrderRouteWithdrawnTest.
     Route::post('{storeSlug?}/get-shipping-data', [CartController::class, 'get_shipping_data'])->name('get.shipping.data');
     Route::post('{storeSlug?}/shipping-method', [CartController::class, 'get_shipping_method'])->name('shipping.method');
     Route::any('{storeSlug?}/cart-list-sidebar', [CartController::class, 'cart_list_sidebar'])->name('cart.list.sidebar');
     Route::post('{storeSlug?}/cart-remove', [CartController::class, 'cart_remove'])->name('cart.remove');
     Route::post('{storeSlug?}/cart-clear', [CartController::class, 'cartClear'])->name('cart.clear');
     Route::post('{storeSlug?}/get-tax-data', [CartController::class, 'get_tax_data'])->name('get.tax.data');
+
+    /*
+     * ============================================================================================
+     * `J62` / `PRD-005` CLAUSE (ii) — THE SHOPPER'S TWO BUNDLE DOORS. ONE CONTIGUOUS BLOCK.
+     * ============================================================================================
+     *
+     * The owner directive: *"Immediately complete the remaining PRD-005 functionality, including
+     * the shopper-facing flexible selector and its actual checkout integration."*
+     *
+     * BOTH ARE `POST` AND BOTH CARRY CSRF. `bootstrap/app.php`'s `validateCsrfTokens(except: …)`
+     * list does not name either path and must not: these doors write and delete basket rows, and
+     * `P1-SEC-01` item D is the measured instance of what an entry in that list costs (a bare
+     * `'/login'` made the merchant login exempt — login CSRF — while the form had been sending a
+     * token all along).
+     *
+     * NO `auth` MIDDLEWARE, AND THAT IS CORRECT RATHER THAN MISSING. A guest may fill a basket:
+     * that is what a storefront is, and the four cart routes declared immediately above carry no
+     * auth either. What bounds these two is the BASKET IDENTITY — a signed-in shopper's own
+     * `customers`-guard id, or a guest's own `cart` cookie — which `Cart::forCustomer()` and
+     * `Cart::forGuestCookie()` both refuse to interpret loosely (P1-SEC-23 / P1-SEC-24). The
+     * handler's own docblock carries the whole argument.
+     *
+     * THE PARENT PRODUCT IS A ROUTE SEGMENT, NOT A BODY KEY, because `Request::__get` reads
+     * `all()` BEFORE route parameters — so `$request->product` would resolve to a posted body key
+     * when both exist, and a handler that authorises one row while mutating another is not
+     * guarded. `BundleSelectionController::add()` takes `$productId` as a method argument, which
+     * is the route parameter and which no body key can change.
+     *
+     * NEITHER PATTERN SHADOWS ANYTHING, and neither is shadowed. `RouteCollection` indexes on
+     * method+domain+URI and a LATER declaration REPLACES an earlier one for the same slot,
+     * silently dropping its middleware (`CLAUDE.md` §1) — so these are checked against their
+     * neighbours rather than assumed: the literal `bundle` segment appears in no other storefront
+     * route, the three-segment add pattern ends in the literal `add`, and the two-segment remove
+     * pattern ends in the literal `remove`, so no value of `{storeSlug}` or `{product}` can make
+     * one match the other. `tests/Unit/Routing` holds the project's route-integrity assertions and
+     * `ShopperBundleSelectorTest` drives both names.
+     */
+    Route::post('{storeSlug?}/bundle/{product}/add', [BundleSelectionController::class, 'add'])
+        ->name('bundle.add');
+    Route::post('{storeSlug?}/bundle/remove', [BundleSelectionController::class, 'remove'])
+        ->name('bundle.remove');
+    /* ==================== end of the `J62` / `PRD-005` bundle block ==================== */
+
+    /*
+     * ============================================================================================
+     * `PRD-005` CLAUSE (iii) — ONE DOOR FOR ADDING A SUGGESTED (COMPLEMENTARY) PRODUCT.
+     * ============================================================================================
+     *
+     * The directive: *"adding one is an ordinary add-to-cart, not a new basket concept."* So this
+     * route writes nothing of its own — `ComplementBasketController::add()` forwards to
+     * `CartController::product_cartlist()`, the route declared above as `product.cart`, and turns
+     * its JSON envelope into a flash and a redirect so the rail works with no JavaScript.
+     *
+     * WHY NOT JUST POST THE FORM AT `product.cart`: that handler answers JSON for the storefront's
+     * own script, so a plain form would land the shopper on a page of JSON. One writer, two
+     * presentations.
+     *
+     * `POST` with CSRF, no `auth` — a guest may fill a basket — and the literal `complement`
+     * segment appears in no other storefront route, so this pattern neither shadows nor is
+     * shadowed by its neighbours (a later declaration for the same method+URI REPLACES an earlier
+     * one and silently drops its middleware, `CLAUDE.md` §1). The product is a BODY key here
+     * rather than a segment, deliberately: it is the writer's own input key (`product_id`), read
+     * by the writer with its own `products.store_id` predicate, and re-keying it on the way would
+     * be this door interpreting a basket input it has no business interpreting.
+     */
+    Route::post('{storeSlug?}/complement/add', [ComplementBasketController::class, 'add'])
+        ->name('complement.add');
+    /* ================= end of the `PRD-005` complementary-products block ================= */
+
+    /*
+     * ============================================================================================
+     * `PRD-003` — ONE DOOR FOR ADDING A PERSONALISED ITEM («تخصيصات نصية وملفات وألوان»).
+     * ============================================================================================
+     *
+     * `product_customisations` and its answer table shipped on 2026-12-05 with a merchant screen
+     * and NO shopper surface: measured, `ProductCustomisations::record()` had zero callers in
+     * `app/`, so a merchant could declare that a mug takes an engraving and no shopper could type
+     * one. This is the shopper's end of it.
+     *
+     * IT WRITES NOTHING OF ITS OWN. `ProductPersonalisationController::add()` forwards to
+     * `CartController::product_cartlist()`, the route declared above as `product.cart`, and turns
+     * its JSON envelope into a flash and a redirect — the same shape as `complement.add` directly
+     * above and for the same reason: that writer answers JSON for `front-theme.js`, so a plain
+     * form pointed at it would land the shopper on a page of JSON. One writer, two presentations.
+     *
+     * `POST` WITH CSRF, AND `bootstrap/app.php`'s `validateCsrfTokens(except: …)` list must never
+     * name it: this door writes basket rows, and `P1-SEC-01` item D is the measured cost of an
+     * entry in that list (a bare `'/login'` made the merchant login exempt).
+     *
+     * NO `auth` MIDDLEWARE, AND THAT IS CORRECT RATHER THAN MISSING — a guest may fill a basket,
+     * which is what a storefront is, and the cart routes above carry no auth either. What bounds
+     * it is the BASKET IDENTITY the writer resolves: a signed-in shopper's own `customers`-guard
+     * id, or a guest's own `cart` cookie, both of which `Cart::forCustomer()` and
+     * `Cart::forGuestCookie()` refuse to interpret loosely (`P1-SEC-23` / `P1-SEC-24`).
+     *
+     * THE PRODUCT IS A ROUTE SEGMENT, NOT A BODY KEY, for the reason the bundle block above gives:
+     * `Request::__get` reads `all()` BEFORE route parameters, so `$request->product` would resolve
+     * to a posted body key when both exist, and a handler that judges one row while mutating
+     * another is not guarded. The handler takes it as a method argument and merges its own id onto
+     * the request before forwarding, so the writer cannot be pointed at a different product.
+     *
+     * NEITHER PATTERN SHADOWS ANYTHING, checked rather than assumed: `RouteCollection` indexes on
+     * method+domain+URI and a LATER declaration REPLACES an earlier one for the same slot, silently
+     * dropping its middleware (`CLAUDE.md` §1). The literal `personalise` segment appears in no
+     * other storefront route and the pattern ends in the literal `add`, so no value of
+     * `{storeSlug}` or `{product}` can make it match a neighbour.
+     */
+    Route::post('{storeSlug?}/personalise/{product}/add', [ProductPersonalisationController::class, 'add'])
+        ->name('personalise.add');
+    /* ================= end of the `PRD-003` personalisation block ================= */
    
     Route::any('{storeSlug?}/blogs/filter/view', [BlogController::class, 'blog_filter'])->name('blogs.filter.view');
        
@@ -179,10 +356,70 @@ Route::post(
     Route::post('{storeSlug?}/wish-list-count', [WishlistController::class, 'wishlistCount'])->name('wish.list.count');
     Route::post('{storeSlug?}/wish-list', [WishlistController::class, 'wishlist'])->name('wish.list');
 
-    Route::any('{storeSlug?}/process-order', [PaymentController::class, 'processOrder'])->name('payment.process');
+    /* ================= `CUST-005` — favourites without JavaScript ================= */
+    /*
+     * ONE MORE DOOR ON THE SAME WRITER, not a second writer. `product.wishlist` above answers the
+     * JSON envelope `front-theme.js` reads, so a plain HTML form pointed at it would land a
+     * shopper on a page of JSON — which is why the shipped storefront can only save a favourite
+     * with scripting on. This door forwards to that same handler and converts its answer into a
+     * flash and a redirect back, exactly as `complement.add` does for the basket.
+     *
+     * `{storeSlug?}` and not `{slug}`, matching the two routes above it and every other shopper
+     * door in this group; `FavouriteController::toggle()` takes it as a METHOD ARGUMENT, because
+     * `Request::__get` reads `all()` before route parameters and a posted field of the same name
+     * would otherwise decide the store.
+     *
+     * NO authentication middleware, deliberately and like its twin: the writer merges
+     * `customer_id` from `auth('customers')` over anything posted and refuses a request with no
+     * shopper in its own words (HTTP 401, *"You must be logged in to add items to your
+     * wishlist."*), which this door flashes verbatim. Adding a middleware redirect here would
+     * replace that sentence with a login page and give the two doors different behaviour for the
+     * same refusal.
+     */
+    Route::post('{storeSlug?}/favourite/toggle', [FavouriteController::class, 'toggle'])
+        ->name('favourite.toggle');
+    /* ================= end of the `CUST-005` favourites block ================= */
+
+    /*
+     * SAAS-004. THE SHIPPED CHECKOUT'S ONLY SUBMISSION, so this is where "no new selling after the
+     * grace period" belongs. `front_end/common/checkout/checkout_form.blade.php` builds
+     * `['payment.process', $store->slug]`; `GAP-267` records the old `{storeSlug?}/place-order` web
+     * route pointing at a method that does not exist and being withdrawn, so there is no second
+     * web door. The preserved surfaces (`track-order`, `support-ticket`, the cart) carry it on none
+     * of their declarations, asserted in both directions by
+     * `tests/Feature/Saas/LapsedSubscriptionSellingGuardTest.php`.
+     *
+     * THE GUARD IS LIVE, AND THE SENTENCE HERE SAID IT WAS INERT UNTIL 2026-12-04. It read *"The
+     * guard is INERT until `config('saas.grace_period_days')` is set -- see `config/saas.php` for
+     * the owner's one-line question"*. `config/saas.php` ships `env('SAAS_GRACE_PERIOD_DAYS', 14)`
+     * since owner decision `J27` (2026-11-30), so day 15 after a lapse refuses on every route
+     * below that carries the guard. There is no open question in `config/saas.php` any more.
+     *
+     * AND "THE WEB DOOR" WAS THREE ROUTES, NOT ONE. A census over order WRITERS rather than over
+     * routes somebody listed (`LapsedSubscriptionSellingGuardTest::
+     * test_every_order_writer_is_gated_or_declared()`) found that `user.whatsapp` and
+     * `user.telegram` reach `PaymentController::whatsapp()`, which builds a fresh
+     * `Order::SOURCE_STOREFRONT` row from the cart with no gateway anywhere in it -- the shopper
+     * picks "WhatsApp"/"Telegram" in the checkout payment list (`front_end/pages/checkout.blade.php`,
+     * `front_end/sections/payment_list.blade.php`) and posts straight here. That is the same act of
+     * selling as `process-order`, through a different payment method, so it carries the same guard.
+     *
+     * `get-payment-status` DELIBERATELY DOES NOT, and that is the measured half. It is the generic
+     * storefront gateway RETURN -- `store.payment.status` is built as a `return_url`,
+     * `callback_url` or `success_url` 48 times in `PaymentService` -- so a refusal here would
+     * refuse a sale after the shopper's money had already moved. It reaches the same writer as
+     * `process-order` and must stay open for exactly that reason.
+     */
+    Route::any('{storeSlug?}/process-order', [PaymentController::class, 'processOrder'])
+        ->middleware(\App\Http\Middleware\LapsedSubscriptionSellingGuard::class)
+        ->name('payment.process');
     Route::post('{storeSlug?}/get-massage', [PaymentController::class, 'getWhatsappUrl'])->middleware('throttle:storefront-relay')->name('get.whatsappurl');
-    Route::post('{storeSlug?}/telegram', [PaymentController::class, 'whatsapp'])->name('user.telegram');
-    Route::post('{storeSlug?}/whatsapp', [PaymentController::class, 'whatsapp'])->name('user.whatsapp');
+    Route::post('{storeSlug?}/telegram', [PaymentController::class, 'whatsapp'])
+        ->middleware(\App\Http\Middleware\LapsedSubscriptionSellingGuard::class)
+        ->name('user.telegram');
+    Route::post('{storeSlug?}/whatsapp', [PaymentController::class, 'whatsapp'])
+        ->middleware(\App\Http\Middleware\LapsedSubscriptionSellingGuard::class)
+        ->name('user.whatsapp');
     Route::any('{storeSlug?}/get-payment-status', [PaymentController::class, 'getProductStatus'])->name('store.payment.status');
     
     Route::post('custom-msg/{slug?}', [SettingController::class, 'customMassage'])->name('customMassage');
@@ -205,7 +442,28 @@ Route::post(
     Route::post('{storeSlug?}/product-question', [ProductQuestionController::class, 'product_question'])->name('product_question');
 
     Route::middleware(['auth:customers'])->group(function () {
-        Route::resource('{storeSlug?}/my-account', AccountProfileController::class);
+        // GAP-268. MEASURED: AccountProfileController defines index, create and store, plus the
+        // 48 named account handlers declared in the group below. show / edit / update / destroy
+        // were each an HTTP 500 for a signed-in shopper.
+        Route::resource('{storeSlug?}/my-account', AccountProfileController::class)
+            ->only(['index', 'create', 'store']);
+
+        /*
+         * `MKT-005` — «نقاط ولاء». THE SHOPPER TURNS THEIR POINTS INTO A DISCOUNT CODE.
+         *
+         * INSIDE `['auth:customers']`, which is the point of putting it here rather than in the
+         * outer group: this file's own comment below records that ONLY the `my-account` resource was
+         * ever inside that middleware and every other account route sat outside it, which was the
+         * largest single finding of that pass. A points-spending door is exactly the shape that
+         * must not repeat it.
+         *
+         * A POST, because it spends a balance. And it takes no parameters at all -- the whole
+         * balance is redeemed -- so there is no amount for a caller to tamper with;
+         * `AccountProfileController::redeemLoyaltyPoints()` resolves the store from the route and
+         * the shopper from the guard.
+         */
+        Route::post('{storeSlug?}/loyalty/redeem', [AccountProfileController::class, 'redeemLoyaltyPoints'])
+            ->name('loyalty.redeem');
     });
 
     // ====================================================================
@@ -328,6 +586,30 @@ Route::post(
     Route::get('{storeSlug?}/support-ticket', [AccountProfileController::class, 'support_ticket'])->name('support.ticket');
 
     Route::middleware([\App\Http\Middleware\EnsureCustomerAuthenticated::class])->group(function () {
+        /*
+         * D8-3b — THE OPT-IN. GAP-200 / MKT-008.
+         *
+         * BEHIND THE CUSTOMER SESSION, because this is the only surface allowed to record a GRANT and a
+         * grant needs the person to prove who they are. The unsubscribe token cannot be reused for it:
+         * that token can only WITHDRAW the one contact it was issued for, and cannot grant.
+         *
+         * The store and the addresses come from the signed-in customer's own row, never from the request
+         * or from the slug. The slug decides nothing server-side; it is on the URL so the shopper stays
+         * inside the store they were browsing.
+         *
+         * IT IS REQUIRED, NOT OPTIONAL, and that is a fix rather than a preference. With `{storeSlug?}`
+         * the bare `/communication-preferences` was a valid URL -- and the one `route()` generated with no
+         * arguments. For that shape `EnsureCustomerAuthenticated` has no slug to build a customer-login
+         * URL from, so it sent a signed-out shopper to `route('customer.login')` without a slug, i.e.
+         * `/login` -- which `routes/auth.php` claims first and is the MERCHANT login. That is precisely the
+         * mistake that middleware's docblock says it exists to prevent. Found by the D8-3 tenant-authz
+         * review (F3) and pinned by CommunicationPreferencesTest.
+         */
+        Route::get('{storeSlug}/communication-preferences', [CommunicationPreferencesController::class, 'show'])
+            ->name('marketing.preferences.show');
+        Route::post('{storeSlug}/communication-preferences', [CommunicationPreferencesController::class, 'update'])
+            ->name('marketing.preferences.update');
+
         Route::get('{storeSlug?}/adress-form/{id?}', [AccountProfileController::class, 'addressForm'])->name('address-form');
         Route::post('{storeSlug?}/save-address', [AccountProfileController::class, 'saveAddress'])->name('save-address');
         Route::post('{storeSlug?}/add-address', [AccountProfileController::class, 'add_address'])->name('add.address');
@@ -339,6 +621,35 @@ Route::post(
         Route::get('{storeSlug?}/order-filter', [AccountProfileController::class, 'order_page_filter'])->name('order.page.filter');
         Route::get('{storeSlug?}/reward-list', [AccountProfileController::class, 'reward_list'])->name('reward.list');
         Route::get('{storeSlug?}/order-return-list', [AccountProfileController::class, 'order_return_list'])->name('order.return.list');
+
+        /*
+         * `P04-RET-03` -- THE TWO PAGE ROUTES THE TWO FRAGMENTS ABOVE NEVER HAD.
+         *
+         * `reward.list` and `order.return.list` both answer `response()->json(['html' => ...])`,
+         * so neither is a document a shopper can open, and a repository-wide search for either
+         * NAME across `resources/`, `themes/`, `public/` and `app/` found zero references: no
+         * link, no tab, no redirect. Two built, tenant-safe, customer-scoped, tested screens with
+         * no entrance. The pages below are the entrance; `AccountProfileController::returns_page()`
+         * records why they read nothing themselves.
+         *
+         * `{storeSlug}` IS REQUIRED, unlike nearly every sibling in this file. This group is
+         * `EnsureCustomerAuthenticated`, and with an optional slug the bare `/returns` is both a
+         * valid URL and the one `route('returns')` generates with no argument -- for which the
+         * middleware has no slug to build the STORE's customer login from and falls back to
+         * `route('customer.login')`, i.e. `/login`, which `routes/auth.php` claims first and is
+         * the MERCHANT login. `marketing.preferences.show` above carries the same correction, made
+         * after the D8-3 review found it; this is that fix applied up front rather than after.
+         *
+         * BEHIND THE CUSTOMER SESSION, not public like `order` / `address` / `support.ticket`.
+         * Those three are deliberately open because their handlers branch on `auth('customers')`
+         * and render an EMPTY list for a guest, so a guest sees an empty account page and nothing
+         * leaks. These two pages have no such branch to make: their content arrives from the two
+         * gated fragment routes, so a guest would get a page whose panel never fills. A redirect
+         * to the store's own customer login is the honest answer, and it is the journey a shopper
+         * arriving from an emailed link needs.
+         */
+        Route::get('{storeSlug}/returns', [AccountProfileController::class, 'returns_page'])->name('returns');
+        Route::get('{storeSlug}/rewards', [AccountProfileController::class, 'rewards_page'])->name('rewards');
 
         Route::post('{storeSlug?}/customer_password_change', [AccountProfileController::class, 'password_change'])->name('customer.password.change');
         Route::post('{storeSlug?}/profile-update', [AccountProfileController::class, 'profile_update'])->name('profile.update');
@@ -355,6 +666,32 @@ Route::post(
         Route::post('{storeSlug?}/downloadable_prodcut', [AccountProfileController::class, 'downloadable_prodcut'])->name('user.downloadable_prodcut');
         Route::get('{storeSlug?}/order-refund/{id}', [AccountProfileController::class, 'order_refund'])->name('order.refund');
         Route::post('{storeSlug?}/order-refund-request/{id}', [AccountProfileController::class, 'order_refund_request'])->name('order.refund.request');
+
+        /*
+         * `J330` — THE SHOPPER ANSWERS A PAYMENT REQUEST FOR AN EXCHANGE DIFFERENCE. Owner ruling,
+         * 2026-12-05: *"Provide an explicit payment request and customer acceptance flow."*
+         *
+         * Declared beside `order.refund.request` on purpose: same group, same
+         * `EnsureCustomerAuthenticated` middleware, same handler shape, and the same ownership
+         * rule — the SIGNED-IN CUSTOMER is the predicate, and the handler passes the principal to
+         * `ExchangeDifferenceCollection`, which refuses a non-`Customer` by type and then requires
+         * it to be the customer who owes this. Nothing is taken from the body but the request id,
+         * which is validated against that customer's own row.
+         *
+         * **`{storeSlug}` IS REQUIRED, NOT OPTIONAL, and that is a fix rather than a preference** —
+         * the argument `marketing.preferences.update` records twenty lines above. With `{storeSlug?}`
+         * the bare path is a valid URL and the one `route()` generates with no arguments, and for
+         * that shape `EnsureCustomerAuthenticated` has no slug to build a customer-login URL from,
+         * so it sends a signed-out shopper to `route('customer.login')` with no slug, i.e. `/login`
+         * — which `routes/auth.php` claims first and is the MERCHANT login.
+         *
+         * ITS OWNERSHIP RULE IS NOT IMPLIED BY THE RESEMBLANCE. The slug decides nothing about
+         * authorisation here: a tenant predicate built from caller-supplied input only compares the
+         * caller's own two values, which CLAUDE.md records four separate defects for. The slug keeps
+         * the redirect inside the store the shopper was browsing and nothing else.
+         */
+        Route::post('{storeSlug}/exchange-payment-response', [AccountProfileController::class, 'exchange_payment_response'])
+            ->name('exchange.payment.response');
     });
   
     // senagepay

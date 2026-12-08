@@ -77,6 +77,17 @@ class PlanIntentBoundProvidersTest extends PlanPaymentTestCase
         return [
             'Cashfree' => ['Cashfree', 'cashfreePayment.success', 'query:order_id'],
             'Mollie' => ['Mollie', 'plan.mollie', 'session:mollie_payment_id'],
+            /*
+             * `GAP-449`, 2026-12-06. XENDIT WAS THE LAST UNBOUND PLAN RAIL AND NOTHING SAID SO --
+             * it was simply absent from this list, which is the failure mode the Benefit case at
+             * the foot of this file exists to prevent and which nobody had applied here.
+             *
+             * ITS REFERENCE SHAPE IS A THIRD ONE: not a query parameter and not a scalar session
+             * entry, but `session('invoice')['id']` -- the whole invoice array, under a key the
+             * STOREFRONT checkout writes too. See {@see XenditPaymentController::PaywithXendit()}
+             * for why that made the substitution wider than the plan page.
+             */
+            'Xendit' => ['Xendit', 'plan.xendit.status', 'session-invoice:plan'],
         ];
     }
 
@@ -87,6 +98,11 @@ class PlanIntentBoundProvidersTest extends PlanPaymentTestCase
             'cashfree_secret' => 'test-secret-not-real',
             'cashfree_mode' => 'sandbox',
             'mollie_api_key' => 'test_not_a_real_mollie_key',
+            /* `planGetXenditStatus()` reads this before any guard, and an undefined array key is
+               an ErrorException under Laravel's handler -- so without the row every Xendit case
+               here would fail for a reason that has nothing to do with the binding. The value is
+               deliberately not credential-shaped: nothing in this file reaches Xendit. */
+            'Xendit_api_key' => 'not-a-real-xendit-key',
         ]);
     }
 
@@ -115,6 +131,18 @@ class PlanIntentBoundProvidersTest extends PlanPaymentTestCase
 
         if ($kind === 'session') {
             return $test->withSession([$field => $reference])->get(route($route, Crypt::encrypt($planId)));
+        }
+
+        /*
+         * THE THIRD SHAPE. Xendit's return reads its reference from `session('invoice')['id']` --
+         * an ARRAY under a key the storefront checkout shares -- and takes the plan as a plain
+         * query parameter named by `$field` rather than as a positional `Crypt` segment. The
+         * session value is written as the array the handler really reads, not as a scalar, so a
+         * handler that stopped dereferencing it would fail here instead of passing.
+         */
+        if ($kind === 'session-invoice') {
+            return $test->withSession(['invoice' => ['id' => $reference, 'status' => 'PAID']])
+                ->get(route($route, [$field => $planId]));
         }
 
         return $test->get(route($route, [$field => $reference, 'plan_id' => $planId]));
@@ -369,6 +397,7 @@ class PlanIntentBoundProvidersTest extends PlanPaymentTestCase
         return [
             'Cashfree' => ['CashfreeController.php', 'cashfreePaymentSuccess'],
             'Mollie' => ['MolliePaymentController.php', 'getPaymentStatus'],
+            'Xendit' => ['XenditPaymentController.php', 'planGetXenditStatus'],
         ];
     }
 

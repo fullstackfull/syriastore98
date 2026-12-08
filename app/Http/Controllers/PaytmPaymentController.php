@@ -138,7 +138,7 @@ class PaytmPaymentController extends Controller
                  *
                  * MEASURED: `Schema::hasColumn('users', 'plan')` is **false** on the schema the
                  * migrations build, and `users.plan_id` is true. Pinned by
-                 * `PlanCouponRefusalPersistsNothingTest::test_premise_f240_...`, so if anyone adds
+                 * `PlanCouponRefusalPersistsNothingTest::test_f240_the_free_plan_coupon_is_consumed_only_after_the_plan_activates`, so if anyone adds
                  * that column the finding dissolves loudly instead of rotting.
                  *
                  * Two things are fixed together, and both are F196 Option A / D-28b -- the refusal
@@ -370,14 +370,21 @@ class PaytmPaymentController extends Controller
                      *
                      * This must come BEFORE `refusePlanActivationReplay()`, because that guard's
                      * same-buyer-same-plan branch RE-RUNS `assignPlan()`
-                     * (`GuardsPlanActivation.php:463`) with the **route's** plan id -- 46 lines
+                     * (`GuardsPlanActivation::refusePlanActivationReplay()`) with the **route's** plan id -- 46 lines
                      * before the intent is consulted and 67 before the intent is consumed. So it
                      * was a write that happened before verification, which is the F196 Option A
                      * ordering D-28b settled.
                      *
                      * AND IT WAS NOT A NO-OP, which the trait's own comment mislabels it as.
-                     * `User::assignPlan()` sets `plan_expire_date = Carbon::now()->addMonths(1)`
-                     * -- **recomputed from now rather than accumulated** (`User.php:250-257`). A
+                     * `User::assignPlan()` rewrites `plan_expire_date` -- one month out, measured
+                     * from `App\Support\Saas\RenewalAnchor::forAssignment()` (cited by METHOD: this
+                     * paragraph carried `User.php:250-257` and both ends were stale within days,
+                     * which is the line-citation rot CLAUDE.md §3 records). **Owner ruling `J28`
+                     * (2026-12-02) makes that anchor the merchant's own unexpired expiry on a
+                     * SAME-PLAN renewal, so the leak this short-circuit closes is now LARGER than
+                     * when it was found: a re-POST reaching `assignPlan()` would ADD a month rather
+                     * than reset to one month from the replay, which is profitable rather than
+                     * merely free.** A
                      * valid checksum stays valid on a re-POST, as this controller's own comment
                      * records. So re-POSTing one legitimate signed body once a month kept a paid
                      * plan alive indefinitely on a single payment. A free renewal, not a
@@ -616,7 +623,7 @@ class PaytmPaymentController extends Controller
                      *
                      * What stood here was the vendored block, with two `return redirect()->back()`
                      * paths and an `is_active` filter -- both of which this trait had already ruled
-                     * out in writing. `GuardsPlanActivation.php:179-185`:
+                     * out in writing, in `GuardsPlanActivation::serverOwnedPlanPrice()`'s docblock:
                      *
                      * > *"Each gateway's checkout initiator deactivates a coupon once its usage
                      * > limit is reached. A coupon that was valid when checkout started can
@@ -703,7 +710,7 @@ class PaytmPaymentController extends Controller
                      *   * the refresh short-circuit above keys on `plan_order_id`, so a buyer whose
                      *     order landed and whose ENTITLEMENT did not was told "Plan activated
                      *     Successfully." on every retry, with no write -- permanently stranded.
-                     *     `GuardsPlanActivation.php:437-443` had already settled that exact
+                     *     `GuardsPlanActivation::refusePlanActivationReplay()` had already settled that exact
                      *     question: *"a bare 'already recorded, report success' guard would then
                      *     strand that buyer permanently: every retry, including a perfectly clean
                      *     one, would be told the plan was activated while it never was."*

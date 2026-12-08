@@ -103,7 +103,32 @@ class UserController extends Controller
             $plan = Plan::find($user->plan_id);
             // $plan = '5';
 
-            if ($total_users < $plan->max_users || $plan->max_users == -1)
+            /*
+             * SAAS-001 / `GAP-354`'s FOURTH SITE, AND THE ONE THAT WAS NEVER FOUND.
+             *
+             * `$plan` IS NULLABLE -- `users.plan_id` is nullable and `PlanController::destroy()`
+             * repointed no subscribers -- and this expression read `->max_users` on it, so the
+             * staff-seat door answered HTTP 500 (`ErrorException: Attempt to read property
+             * "max_users" on null`) for a merchant with no readable plan. `GAP-354` closed
+             * `StoreController::store()` and `ProductController::store()`, and
+             * `PlanRequestController` was closed as its third site; this fourth one kept the defect
+             * for eleven days because no census looked at the seat door.
+             *
+             * THE DECISION IS ROUTED THROUGH `App\Support\Saas\PlanEntitlements` so that the four
+             * quota doors cannot disagree again, and so that OWNER DECISION `J29` -- what a
+             * merchant with no readable plan is allowed -- has one answer in one place instead of
+             * three comments saying it must not be invented and one handler answering 500.
+             * `J29` is answered there: no readable plan grants no NEW resource and the refusal says
+             * which of the two causes it is.
+             *
+             * THE SUBJECT IS THE SEAT COUNT THIS HANDLER ALREADY TOOK, passed in, so the answer is
+             * about the figure this handler will report and not about a second count taken a
+             * moment later. For a plan that exists the behaviour is byte-identical to the
+             * expression this replaces: `$total_users < $plan->max_users || $plan->max_users == -1`.
+             */
+            $ssEntitlements = \App\Support\Saas\PlanEntitlements::forOwner($user);
+
+            if ($ssEntitlements->allowsOneMore(\App\Support\Saas\PlanEntitlements::STAFF, (float) $total_users))
             {
 
                 $objUser    = \Auth::user();
@@ -195,14 +220,42 @@ AuditLog::record('user_created', $user, [], [
                         // 1 parameter is  URL , 2 parameter is data , 3 parameter is method
                         $status = Utility::WebhookCall($webhook['url'], $parameter, $webhook['method']);
                         if ($status != true) {
-                            $msgs = 'Webhook call failed.';
+                            $msgs = __('Webhook call failed.');
                         }
                     }
-                    return redirect()->back()->with('success', __('User successfully created.' . (isset($msgs) ? '<br><span class="text-danger">' . $msgs . '</span>' : '')));
+
+                    /*
+                     * P03-D-03 / owner Decision 6. This WAS
+                     * `__('User successfully created.' . (isset($msgs) ? '<br>…' . $msgs . '…' : ''))`,
+                     * so whenever the webhook failed the translator was handed
+                     * `User successfully created.<br><span class="text-danger">Webhook call
+                     * failed.</span>` -- a key no language file holds or could hold. __() falls
+                     * back to its key, so an Arabic merchant read that string verbatim. Neither
+                     * sentence was in en.json or ar.json either; both are now. The second half is
+                     * built AFTER the translation rather than inside the key.
+                     */
+                    $message = __('User successfully created.');
+
+                    if (isset($msgs)) {
+                        $message .= '<br><span class="text-danger">' . $msgs . '</span>';
+                    }
+
+                    return redirect()->back()->with('success', $message);
                 }
-                return redirect()->back()->with('success', 'User successfully created.');
+                return redirect()->back()->with('success', __('User successfully created.'));
             } else {
-                return redirect()->back()->with('error', __('Your User limit is over, Please upgrade plan'));
+                /*
+                 * THE REFUSAL NAMES ITS CAUSE, which the old string could not.
+                 *
+                 * `__('Your User limit is over, Please upgrade plan')` was shown for THREE
+                 * different states: a seat allowance genuinely used up, a plan whose
+                 * `max_users` is `0` (the column's own DEFAULT, so this is the commonest
+                 * reading), and -- after this door stopped answering HTTP 500 -- an account
+                 * with no readable plan at all. "Your limit is over" is false for the last two:
+                 * nothing was used up. `PlanEntitlements::refusal()` distinguishes them and is
+                 * translated in both shipped languages.
+                 */
+                return redirect()->back()->with('error', $ssEntitlements->refusal(\App\Support\Saas\PlanEntitlements::STAFF));
             }
         }
         else{
@@ -412,7 +465,11 @@ AuditLog::record('user_created', $user, [], [
         $blockers = [];
 
         DB::transaction(function () use ($user, &$blockers) {
-            $locked = User::whereKey($user->getKey())->lockForUpdate()->first();
+            /* `disableCache()`, or the lock is not taken at all -- `GAP-448`, measured 2026-12-06: the
+               model-caching package's cache key does not include the lock clause, so on a warm
+               cache `lockForUpdate()` on a `Cachable` model emits NO SQL and the code merely
+               reads as locked. Pinned by `LockForUpdateSurvivesTheModelCacheTest`. */
+            $locked = User::disableCache()->whereKey($user->getKey())->lockForUpdate()->first();
 
             if ($locked === null) {
                 return;
@@ -846,10 +903,19 @@ AuditLog::record(
 
 		        // Derived from the resolved target, never taken from the request: the owner id is
 		        // itself a write target in the `store` branch below.
-		        $ownerId = $target->creatorId();
+		        //
+		        // P1-SEC-67c. The counters returned below are the per-store user counts of the target's TENANT. `creatorId()` is the operator's id for a
+		        // target rooted at the platform (a merchant who demoted their own `type`, targeting their own row, or staff the operator created), so a
+		        // non-operator caller was handed the operator's store NAMES and staff counts. The operator keeps them (it is their tenant); anyone else
+		        // gets them only for a MERCHANT root, and an empty structure otherwise. The toggle itself is authorised by `can('update', $target)` above.
+		        $ownerId = \App\Policies\UserPolicy::isOperator(auth()->user())
+		            ? $target->creatorId()
+		            : \App\Policies\UserPolicy::merchantTenantRoot($target);
 
 		        User::where('id', $target->id)->update(['is_enable_login' => $isActive]);
-		        $data = $this->storeUserCounter($ownerId);
+		        $data = $ownerId === null
+		            ? ['is_success' => true, 'response' => ['users_data' => [], 'store_data' => ['total_store' => 0, 'disable_store' => 0, 'active_store' => 0]]]
+		            : $this->storeUserCounter($ownerId);
 
 
 
@@ -875,7 +941,15 @@ AuditLog::record(
                 $storeQuery = Store::where('id', $request->id);
 
                 if (strtolower(trim((string) $actor->type)) !== 'super admin') {
-                    $storeQuery->where('created_by', $actor->creatorId());
+                    // P1-SEC-66: the tenant root must be a MERCHANT -- `creatorId()` alone is the operator's id for a user rooted at the platform (a
+                    // demoted merchant, or staff the operator created), and this branch rewrites a store's `is_active` and its users' login gate.
+                    $root = \App\Policies\UserPolicy::merchantTenantRoot($actor);
+
+                    if ($root === null) {
+                        return response()->json(['error' => __('Permission denied.'),'users_data' => null, 'store_data' => null], 403);
+                    }
+
+                    $storeQuery->where('created_by', $root);
                 }
 
                 $targetStore = $storeQuery->first();

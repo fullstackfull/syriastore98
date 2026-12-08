@@ -218,9 +218,17 @@ class PaytmIntentBoundActivationTest extends PlanPaymentTestCase
      *
      * The refresh short-circuit had no test at all: reverting it failed nothing, because the one
      * existing replay case seeds no intent and bypasses it. And the hole it exists to close is the
-     * expiry, not the order count — `User::assignPlan()` recomputes `plan_expire_date` from
-     * `Carbon::now()`, so a guard that only prevents a second `plan_orders` row still hands out a
-     * free monthly renewal to anyone re-POSTing a body they already hold. Both are asserted.
+     * expiry, not the order count — `User::assignPlan()` rewrites `plan_expire_date`, so a guard
+     * that only prevents a second `plan_orders` row still hands out a free monthly renewal to
+     * anyone re-POSTing a body they already hold. Both are asserted.
+     *
+     * AND SINCE OWNER RULING `J28` (2026-12-02) THE LEAK IS LARGER, which is worth knowing because
+     * it changes what this case protects. That sentence used to read *"recomputes
+     * `plan_expire_date` from `Carbon::now()`"*; a SAME-PLAN assignment whose expiry has not passed
+     * is now measured FROM that expiry (`App\Support\Saas\RenewalAnchor`). Re-POSTing a body for a
+     * plan you already hold with live time would therefore ADD a month rather than reset to one
+     * month from the replay — profitable and repeatable, where the old behaviour cost a live
+     * merchant time and so was never worth doing.
      */
     public function test_re_presenting_a_successful_return_writes_nothing_and_does_not_extend_the_plan(): void
     {
@@ -361,7 +369,8 @@ class PaytmIntentBoundActivationTest extends PlanPaymentTestCase
      *
      *   * the refresh short-circuit keys on `plan_order_id`, so a buyer whose order landed and
      *     whose entitlement did not is told "Plan activated Successfully." forever, with no write
-     *     — the permanent stranding `GuardsPlanActivation.php:437-443` had already ruled out;
+     *     — the permanent stranding `GuardsPlanActivation::refusePlanActivationReplay()` had
+     *     already ruled out;
      *   * `unreconciled()`'s captured-payment clause requires `plan_order_id IS NULL`, so the one
      *     state requirement 5 exists to surface is the one state it cannot see.
      *

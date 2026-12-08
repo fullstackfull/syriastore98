@@ -9,16 +9,40 @@
  * boots its own application on an in-memory SQLite database, migrates the host schema, loads all modules through the production loader
  * and prints one row per route+verb. tests/Feature/Security/RouteCensusGateTest runs it and judges the rows.
  *
- * Precondition (stated, not assumed): `php` with pdo_sqlite. It touches no real database and no network; it refuses any
- * non-sqlite-memory connection.
+ * Preconditions (stated, not assumed): `php` with pdo_sqlite, AND `storage/installed`.
+ *
+ * THE SECOND ONE WAS NOT STATED AND COSTS A DIAGNOSIS EVERY TIME. Three Auth controllers guard their constructors with the WorkDo
+ * installer check -- `if (!file_exists(storage_path() . "/installed")) { header('location:install'); die; }` -- and
+ * `Router::gatherRouteMiddleware()` INSTANTIATES a route's controller to collect its middleware. So on the `register` route this script
+ * used to stop dead mid-loop and print NOTHING, with exit code 0: the same silent-success failure `tests/bootstrap.php` LAYER 0b records
+ * for the suite, which is why the suite creates the marker and a standalone run of this script does not have one. `storage/` is
+ * gitignored, so a fresh worktree or container has no marker and the only symptom was an empty stdout, which reads as a JSON-encoding
+ * problem. It now refuses with a message naming the real cause.
  *
  *   php tests/Support/Security/bin/route-census.php > census.json
  *
- * Row: method, uri, action, module (null for a host route), middleware (class names / aliases as resolved), authenticated (a route-level
- * authentication middleware is present), name.
+ * Row: method, uri, action, module (null for a host route -- derived from the ACTION namespace, so a route whose handler is a CLOSURE
+ * reads as a host route), action_file (where a closure handler is DEFINED, relative to the repository root; null for every other
+ * handler, and the only way to tell which module declared a closure route), middleware (class names / aliases as resolved),
+ * authenticated (a route-level authentication middleware is present), name.
  */
 
 $root = dirname(__DIR__, 4);
+
+/*
+ * REFUSE RATHER THAN DIE SILENTLY. Without this marker `gatherRouteMiddleware()` reaches an Auth controller's constructor, which calls
+ * `die`, and this script exits 0 having printed nothing -- indistinguishable from a JSON-encoding failure, and measured costing a
+ * diagnosis in a fresh worktree. The suite's own bootstrap creates the marker (tests/bootstrap.php LAYER 0b), so a run under PHPUnit
+ * always has one; this is the standalone path. It is NOT created here: creating a file the production code reads as "this installation is
+ * complete" is the suite's documented, test-only decision, not an evidence script's to take.
+ */
+if (! file_exists($root . '/storage/installed')) {
+    fwrite(STDERR, "REFUSED: storage/installed is absent.\n"
+        . "Three Auth controllers `die` in their constructors without it, and gatherRouteMiddleware() instantiates a route's\n"
+        . "controller -- so this script would stop mid-table and print nothing with exit code 0. Run the suite once (its\n"
+        . "bootstrap creates the marker, see tests/bootstrap.php LAYER 0b) or `touch storage/installed`.\n");
+    exit(2);
+}
 
 foreach (['APP_ENV' => 'testing', 'DB_CONNECTION' => 'sqlite', 'DB_DATABASE' => ':memory:', 'CACHE_STORE' => 'array', 'SESSION_DRIVER' => 'array',
     'QUEUE_CONNECTION' => 'sync', 'MAIL_MAILER' => 'array'] as $key => $value) {
@@ -74,6 +98,24 @@ foreach (Illuminate\Support\Facades\Route::getRoutes() as $route) {
     $action = $route->getActionName();
     $module = preg_match('/^Workdo\\\\([A-Za-z0-9_]+)\\\\/', $action, $m) === 1 ? $m[1] : null;
 
+    /*
+     * WHERE A CLOSURE HANDLER IS DEFINED. `$module` above is read off the action's NAMESPACE, and a closure's action name is the bare
+     * string `Closure` -- so a route a MODULE declares with a closure reads here as a host route. 67 vendored modules declare exactly
+     * one each, in `src/routes/api.php`, all authenticated, and they were therefore in no census's module set at all. This is the only
+     * fact that says which file declared one, and it is a NEW FIELD rather than a change to `$module`: every existing consumer's
+     * figures stay where they are, and the inventory that needs it reads it (`VendoredMarketingRouteInventory::closureRoutes()`).
+     */
+    $actionFile = null;
+
+    if ($action === 'Closure') {
+        $uses = $route->getAction('uses');
+
+        if ($uses instanceof Closure) {
+            $file = (new ReflectionFunction($uses))->getFileName();
+            $actionFile = is_string($file) ? ltrim(str_replace($root, '', $file), '/') : null;
+        }
+    }
+
     foreach ($route->methods() as $method) {
         if ($method === 'HEAD') {
             continue;
@@ -83,6 +125,7 @@ foreach (Illuminate\Support\Facades\Route::getRoutes() as $route) {
             'method' => $method,
             'uri' => $route->uri(),
             'action' => $action,
+            'action_file' => $actionFile,
             'module' => $module,
             'name' => $route->getName(),
             'authenticated' => count(array_filter($middleware, $authMiddleware)) > 0,

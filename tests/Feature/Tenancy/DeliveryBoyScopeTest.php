@@ -217,7 +217,7 @@ class DeliveryBoyScopeTest extends SecurityTestCase
      * WHY IT WAS SHAPED THAT WAY, kept because it is the reason the test exists at all.
      * `delivery_earnings` was one of GATE F's six money-bearing tables that live code reads and
      * writes and no migration created. `order_assign` runs
-     * `DeliveryEarning::where('order_id', ...)->delete()` (OrderController.php:2371) on every
+     * `DeliveryEarning::where('order_id', ...)->delete()` (OrderController.php:2423) on every
      * change of driver, so on any environment without that table -- the suite included -- the
      * route answered 500 to EVERY caller. A row assertion alone would therefore have passed
      * whether or not the guard existed, which is this project's first recorded way for a test to
@@ -286,7 +286,7 @@ class DeliveryBoyScopeTest extends SecurityTestCase
             "the merchant's OWN driver was refused by the tenancy guard -- the refusal is too broad");
         $this->assertSame(200, $response->getStatusCode(),
             'a FIRST assignment did not complete. Until GATE F closed this answered 500, because '
-            . 'the DeliveryEarning delete at OrderController.php:2371 reached a table no migration '
+            . 'the DeliveryEarning delete at OrderController.php:2423 reached a table no migration '
             . 'created. If it is 500 again, read the response: ' . $response->getContent());
         $this->assertSame('success', $response->json('status'));
         $this->assertSame(
@@ -423,7 +423,15 @@ class DeliveryBoyScopeTest extends SecurityTestCase
         $response = $this->getJson('/api/admin/deliveryboysIndex?store_id=' . $storeB->id, $this->tokenFor($shopper));
 
         $this->assertNotSame(404, $response->getStatusCode(), 'the route must exist, or a content assertion is satisfied by a 404');
-        $this->assertContains($response->getStatusCode(), [401, 404],
+        /* 403 JOINED THE SET ON 2026-12-06 under an owner ruling: the non-`User` limb in
+           `DeliveryBoyApiController::refuseUnlessOperatorOwns()` answered 401 to a principal that
+           had passed `custom.auth`, and the shipped app force-clears its session on any 401. The
+           disclosure assertions below are the property this case is really about and are
+           unchanged. 404 stays in the set because the OWNERSHIP limb still answers it. */
+        $this->assertNotSame(401, $response->getStatusCode(),
+            'the roster door answered 401 to an AUTHENTICATED shopper token, which force-clears '
+            . 'the shipped app\'s session');
+        $this->assertContains($response->getStatusCode(), [403, 404],
             'a shopper listed another store\'s drivers: ' . $response->getContent());
         $this->assertStringNotContainsString('apiindex-fixture@example.test', (string) $response->getContent());
         $this->assertStringNotContainsString((string) $driver->password, (string) $response->getContent(),
@@ -439,7 +447,9 @@ class DeliveryBoyScopeTest extends SecurityTestCase
 
         $response = $this->getJson('/api/admin/deliveryboysIndex?store_id=' . $storeA->id, $this->tokenFor($driver));
 
-        $this->assertContains($response->getStatusCode(), [401, 404],
+        /* 403 since the 2026-12-06 ruling; see the shopper case above. */
+        $this->assertNotSame(401, $response->getStatusCode());
+        $this->assertContains($response->getStatusCode(), [403, 404],
             'a driver read the whole roster: ' . $response->getContent());
         $this->assertStringNotContainsString('colleague-fixture@example.test', (string) $response->getContent());
     }

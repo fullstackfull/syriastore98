@@ -19,6 +19,26 @@ Latin because that is what the fixture's attributes are called. Those are not de
    **evidenced** for the 6 in that file and **attested but not preserved** for the rest. A single
    unfiltered re-run would fix it and has not been done.
 
+   **DONE, 2026-12-01 — AND THE "6" ABOVE WAS ITSELF OPTIMISTIC.** `after/measurements.json` on
+   disk records **ONE** surface, not six: `finance-payment-status-inline`, the last `--only` run's
+   single entry. The unfiltered re-run is [`../frag-unfiltered-2026-12-01/`](../frag-unfiltered-2026-12-01/):
+   27 of 29 surfaces, 107 captures, 107 per-capture sidecars, 0 capture-assertion findings, and a
+   `measurements.json` recording all 27. The two not captured are reported with the reading that
+   caused them — `customer-status-guest`: the badge container is not in the DOM;
+   `flash-sale-status-cell`: the FlashSale module is not activated for this merchant, so the route
+   redirects at HTTP 200. The disposition for these 29 surfaces is therefore **27 evidenced,
+   2 captures-only with a named reason.**
+
+   THIS directory's `measurements.json` is deliberately left as it was: its PNGs are 2026-11-10's,
+   and writing today's measurements beside them would describe a different render. The new
+   directory carries pictures and record from one run.
+
+   The unfiltered run also found four dark-mode contrast failures that no filtered run had
+   recorded — `order-note-author` at 1.8:1 and `order-view-modal` at 2.5:1, in both languages,
+   both now fixed. That is the argument for the unfiltered run on its own: those 23 surfaces were
+   not merely unrecorded, they were unmeasured against the current code, and two of them were
+   failing.
+
 ---
 
 ## 1. Every one of these rows was PENDING for a mechanical reason

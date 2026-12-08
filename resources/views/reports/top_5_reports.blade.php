@@ -10,6 +10,10 @@
 
 @section('action-button')
     <div class="text-end">
+        {{-- `MKT-001` (b) -- THE REVERSE DIRECTION. The traceability row: *"No analytics,
+             report or finance screen links to any marketing screen."* This is the include; the
+             gate is the DESTINATION's own predicate and lives in the partial, never here. --}}
+        @include('marketing._marketing_link')
         <button type="button" class="btn btn-sm btn-primary btn-icon" onclick="saveAsPDF()"
                 title="{{ __('Download') }}" data-bs-toggle="tooltip" data-bs-placement="top">
             <i class="ti ti-download" aria-hidden="true"></i>
@@ -37,10 +41,41 @@
         `ReportController::top_product()`. That was invisible on this screen precisely because a
         pie with no table gives the reader nothing to check against.
     --}}
+    {{-- ANA-002 / GAP-221. THE CONTROL SITS OUTSIDE `#printableArea` DELIBERATELY: a printed
+         report should carry its period as a CAPTION, which all four charts already do, not as a
+         form nobody can use on paper. `saveAsPDF()` below captures that element and nothing else.
+
+         The form is the shared `<x-ss.analytics-period-filter>`, the same one the four screens
+         before this carry. Its docblock records why these screens post `ss_period` through
+         `AnalyticsPeriod` rather than the legacy `chart_data` the four-screen
+         `<x-ss.report-filter>` bar posts, and why that is convergence rather than a third
+         vocabulary. Do not "unify" the two by reverting this screen to `chart_data`. --}}
+    <x-ss.analytics-period-filter
+        :action="route('reports.top_product')"
+        :period-key="$periodKey"
+        :period-options="$periodOptions"
+        :period-from="$periodFrom"
+        :period-to="$periodTo"
+        :period-today="$periodToday"
+        :period-clamped="$periodClamped" :screen="$periodScreen" :saved-periods="$savedPeriods" />
+
     <div class="row" id="printableArea">
         <div class="col-xl-6 mb-4">
+            @php
+                /* MEASURED, NOT ASSUMED: `top_product()` filters on `store_id` ALONE -- there is no
+                   `delivered_status` and no `payment_status` predicate in the handler, in
+                   `topSellingProducts()`, or in either of the two category/brand join queries. So
+                   every one of these four panels counts an order that was cancelled, and one that
+                   was returned, exactly as it counts a completed one. The notes described the
+                   metric accurately and were silent about its inclusion rule, which is the half a
+                   merchant acts on when they read a ranking. Appended as its own translated
+                   sentence rather than concatenated text, because a hint assembled in PHP is the
+                   shape that silently ships English. */
+                $ssTopFiveInclusion = __('Orders that were later cancelled or returned are counted here.');
+            @endphp
+
             <x-ss.card :title="__('Top Selling Products')"
-                       :note="__('The five products appearing in the most orders. Counts orders, not quantity or value.')">
+                       :note="__('The five products appearing in the most orders. Counts orders, not quantity or value.') . ' ' . $ssTopFiveInclusion">
                 <x-ss.bar-chart
                     :labels="$productNames"
                     :values="$productCounts"
@@ -53,7 +88,7 @@
 
         <div class="col-xl-6 mb-4">
             <x-ss.card :title="__('Top Selling Category')"
-                       :note="__('Categories by the number of distinct orders containing one of their products.')">
+                       :note="__('Categories by the number of distinct orders containing one of their products.') . ' ' . $ssTopFiveInclusion">
                 <x-ss.bar-chart
                     :labels="$top_sales->pluck('sale_name')->all()"
                     :values="$top_sales->pluck('total_sale')->all()"
@@ -66,7 +101,7 @@
 
         <div class="col-xl-6 mb-4">
             <x-ss.card :title="__('Top Selling Brand')"
-                       :note="__('Brands by the number of distinct orders containing one of their products.')">
+                       :note="__('Brands by the number of distinct orders containing one of their products.') . ' ' . $ssTopFiveInclusion">
                 <x-ss.bar-chart
                     :labels="$top_brand_sales->pluck('sale_name')->all()"
                     :values="$top_brand_sales->pluck('total_sale')->all()"
@@ -79,11 +114,19 @@
 
         <div class="col-xl-6 mb-4">
             <x-ss.card :title="__('Top Payment Method')"
-                       :note="__('Orders grouped by the method they were paid with.')">
-                {{-- The keys are raw `orders.payment_type` values, which went to the chart
+                       :note="__('The five methods used on the most orders. Spellings of the same method are counted together.') . ' ' . $ssTopFiveInclusion">
+                {{-- The keys WERE raw `orders.payment_type` values, which went to the chart
                      untranslated — an Arabic merchant read English method names on an Arabic
                      page. A method with no translation falls back to its own name rather than
-                     to an empty label. --}}
+                     to an empty label.
+
+                     P5-3f: they are still real spellings, but one per method rather than one per
+                     variant. `top_product()` now groups case-insensitively on a trimmed key and
+                     labels each group with the spelling that occurs most often in it — so these
+                     `__()` lookups keep matching the catalogue entries they already have, which a
+                     lower-cased key would not. Before that, 'cod' and 'COD' were two separate
+                     bars competing for the same five slots, which makes a "top five" wrong rather
+                     than merely unordered. --}}
                 <x-ss.bar-chart
                     :labels="$paymentMethods->keys()->map(fn ($m) => __($m ?: 'Unknown'))->all()"
                     :values="$paymentMethods->values()->all()"

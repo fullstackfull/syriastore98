@@ -12,9 +12,35 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
+use App\Models\User;
+use App\Policies\UserPolicy;
+use App\Services\StoredUpload;
 use App\Services\WebuzoDomainService;
 class AppSettingController extends Controller
 {
+    /**
+     * The feature-flag checkboxes that `@stack('appSettingEnableBtn')` renders, and the panel whose
+     * form renders it. GAP-289: see the loop in ThemeSettings() for why an absent field may only be
+     * written as `'off'` when the save came from that panel.
+     *
+     * PUBLIC so a test can read them instead of repeating them -- the same reason
+     * `StoreSettingsAccess::DOMAIN_ROUTING` is public. `StoreSettingPanelCrossWriteTest` also pins
+     * the marker against `AppSetting/index.blade.php`, because a string shared between a Blade file
+     * and a controller drifts silently otherwise.
+     *
+     * @var list<string>
+     */
+    public const PANEL_OWNED_FEATURE_FLAGS = [
+        'cart_quantity_control_enable',
+        'enable_product_compare',
+        'enable_product_enquiry',
+        'enable_product_barcode',
+        'enable_spin_to_win',
+    ];
+
+    /** The `app_setting_tab` marker of the form that carries those checkboxes. */
+    public const FEATURE_FLAG_PANEL = 'pills-home-tab';
+
     /**
      * Display a listing of the resource.
      */
@@ -182,7 +208,7 @@ class AppSettingController extends Controller
                             $theme_image = $file;
 
                             $fileName = rand(10, 100) . '_' . time() . "_" . $theme_image->getClientOriginalName();
-                            $upload = Utility::upload_file($request, $theme_image, $fileName, $dir, [], $theme_image);
+                            $upload = Utility::upload_file($request, $theme_image, $fileName, $dir, \App\Services\PlatformUploadPolicy::imageRules(['svg']), $theme_image);
                             if ($upload['flag'] == '0') {
                                 return redirect()->back()->with('error', $upload['msg']);
                             }
@@ -228,7 +254,7 @@ class AppSettingController extends Controller
                                 $theme_image = $array[$key][$js['field_slug']][$i]['image'];
 
                                 $fileName = rand(10, 100) . '_' . time() . "_" . $theme_image->getClientOriginalName();
-                                $upload = Utility::upload_file($request, $theme_image, $fileName, $dir, [], $theme_image);
+                                $upload = Utility::upload_file($request, $theme_image, $fileName, $dir, \App\Services\PlatformUploadPolicy::imageRules(['svg']), $theme_image);
                                 if ($upload['flag'] == '0') {
                                     return redirect()->back()->with('error', $upload['msg']);
                                 }
@@ -247,7 +273,7 @@ class AppSettingController extends Controller
                             $theme_image = $js['field_default_text'];
 
                             $fileName = rand(10, 100) . '_' . time() . "_" . $theme_image->getClientOriginalName();
-                            $upload = Utility::upload_file($request, $theme_image, $fileName, $dir, [], $theme_image);
+                            $upload = Utility::upload_file($request, $theme_image, $fileName, $dir, \App\Services\PlatformUploadPolicy::imageRules(['svg']), $theme_image);
                             if ($upload['flag'] == '0') {
                                 return redirect()->back()->with('error', $upload['msg']);
                             }
@@ -416,7 +442,7 @@ class AppSettingController extends Controller
                                 $theme_image = $file;
 
                                 $fileName = rand(10, 100) . '_' . time() . "_" . $theme_image->getClientOriginalName();
-                                $upload = Utility::upload_file($request, $theme_image, $fileName, $dir, [], $theme_image);
+                                $upload = Utility::upload_file($request, $theme_image, $fileName, $dir, \App\Services\PlatformUploadPolicy::imageRules(['svg']), $theme_image);
                                 if ($upload['flag'] == '0') {
                                     return redirect()->back()->with('error', $upload['msg']);
                                 }
@@ -462,7 +488,7 @@ class AppSettingController extends Controller
                                     $result = Utility::updateStorageLimit(\Auth::user()->creatorId(), $image_size);
                                     if ($result == 1) {
                                         $fileName = rand(10, 100) . '_' . time() . "_" . $theme_image->getClientOriginalName();
-                                        $upload = Utility::upload_file($request, $theme_image, $fileName, $dir, [], $theme_image);
+                                        $upload = Utility::upload_file($request, $theme_image, $fileName, $dir, \App\Services\PlatformUploadPolicy::imageRules(['svg']), $theme_image);
                                         if ($upload['flag'] == '0') {
                                             return redirect()->back()->with('error', $upload['msg']);
                                         }
@@ -488,7 +514,7 @@ class AppSettingController extends Controller
                                 $result = Utility::updateStorageLimit(\Auth::user()->creatorId(), $image_size);
                                 if ($result == 1) {
                                     $fileName = rand(10, 100) . '_' . time() . "_" . $theme_image->getClientOriginalName();
-                                    $upload = Utility::upload_file($request, $theme_image, $fileName, $dir, [], $theme_image);
+                                    $upload = Utility::upload_file($request, $theme_image, $fileName, $dir, \App\Services\PlatformUploadPolicy::imageRules(['svg']), $theme_image);
                                     if ($upload['flag'] == '0') {
                                         return redirect()->back()->with('error', $upload['msg']);
                                     }
@@ -607,6 +633,21 @@ $oldCustomDomainEnabled = ($settings['enable_domain'] ?? 'off') === 'on';
                 return redirect()->back()
                     ->with('error', $validator->errors()->first())
                     ->withErrors($validator)
+                    ->withInput($request->except(['_token', 'password', 'password_confirmation']));
+            }
+
+            /* PHASE 03 M5/M6. A SECOND WRITER OF `stores.slug`, FOUND BY AN INDEPENDENT REVIEW.
+               `User::slugs()` reserves `platform` on the MINT path, and a comment there used to
+               claim it was the only place a store slug is set. It is not: this line assigns one
+               straight from request input, and so does the Flutter store-settings endpoint. A
+               merchant who renamed their store to `platform` would be served at the platform's own
+               namespace -- and `routes/customer.php` declares `{storeSlug?}/login` and
+               `{storeSlug?}/register`, so their CUSTOMER sign-in and registration forms would
+               answer at `/platform/login` and `/platform/register`, which a visitor reads as ours.
+               Refused rather than suffixed, because a merchant typing a name should be told. */
+            if (Store::slugIsReserved($request->store_slug)) {
+                return redirect()->back()
+                    ->with('error', __('This store slug is reserved by the platform. Please choose another.'))
                     ->withInput($request->except(['_token', 'password', 'password_confirmation']));
             }
 
@@ -1087,30 +1128,44 @@ if ($mayChangeRouting && $request->enable_domain === 'enable_subdomain') {
             $post['products_pdf_enable'] = $request->products_pdf_enable;
         }
 
-        if ($request->cart_quantity_control_enable) {
-            $post['cart_quantity_control_enable'] = $request->cart_quantity_control_enable ?? 'off';
-        } else {
-            $post['cart_quantity_control_enable'] = 'off';
-        }
-        if ($request->enable_product_compare) {
-            $post['enable_product_compare'] = $request->enable_product_compare ?? 'off';
-        } else {
-            $post['enable_product_compare'] = 'off';
-        }
-        if ($request->enable_product_enquiry) {
-            $post['enable_product_enquiry'] = $request->enable_product_enquiry ?? 'off';
-        } else {
-            $post['enable_product_enquiry'] = 'off';
-        }
-        if ($request->enable_product_barcode) {
-            $post['enable_product_barcode'] = $request->enable_product_barcode ?? 'off';
-        } else {
-            $post['enable_product_barcode'] = 'off';
-        }
-        if ($request->enable_spin_to_win) {
-            $post['enable_spin_to_win'] = $request->enable_spin_to_win ?? 'off';
-        } else {
-            $post['enable_spin_to_win'] = 'off';
+        /*
+         * GAP-289 -- AN `else` THAT WRITES 'off' BELONGS TO THE PANEL THAT OWNS THE CHECKBOX, AND TO
+         * NO OTHER PANEL.
+         *
+         * These five were the only names in this handler whose absence from the request was written
+         * as `'off'` rather than left alone -- the ~30 others are all guarded with `if ($request->x)`.
+         * And THREE forms post to this one handler: `GET /app-setting` renders `pills-home-tab`,
+         * `pills-custom-tab` (storecss/storejs) and `pills-checkout-tab`, while the checkboxes for
+         * these five are rendered by `@stack('appSettingEnableBtn')` inside the HOME form only (five
+         * vendored modules push into that stack from their own ViewComposers).
+         *
+         * MEASURED before this change: saving the Style tab, or the Checkout tab, wrote `'off'` to
+         * ALL FIVE -- a merchant pasting CSS silently lost product compare, product enquiry, product
+         * barcode, spin-to-win and cart quantity control, with a success message and nothing to say
+         * anything else had changed. `StoreSettingPanelCrossWriteTest` drives both panels.
+         *
+         * WHY THE `else` IS NOT SIMPLY DELETED: an unchecked HTML checkbox posts nothing, so for the
+         * owning panel this is the ONLY way the merchant turns one of these off. Deleting it would
+         * remove the off switch, which `test_control_the_owning_panel_can_still_switch_a_feature_flag_off`
+         * fails on. The request cannot tell "unticked here" from "a different form was saved" --
+         * that information is absent from it -- so the panel marker every one of these forms already
+         * posts is what separates them.
+         *
+         * THE SAME HAZARD, THE SAME SHAPE AS THE FIX ABOVE. This handler already neutralises the
+         * domain-routing family for exactly this reason, and its docblock says so: a save "includes
+         * the Home and Checkout tabs, whose forms post no routing field at all"
+         * (`StoreSettingsAccess::DOMAIN_ROUTING`). These five are that hazard, left standing.
+         *
+         * A REQUEST THAT NAMES NO PANEL LEAVES THEM ALONE, deliberately: silent data loss is the
+         * failure being fixed, so the absent-marker case fails towards preserving what is stored. A
+         * flag can still be switched off from its own panel, which is where its control is.
+         */
+        foreach (self::PANEL_OWNED_FEATURE_FLAGS as $featureFlag) {
+            if ($request->input($featureFlag)) {
+                $post[$featureFlag] = $request->input($featureFlag);
+            } elseif ($request->input('app_setting_tab') === self::FEATURE_FLAG_PANEL) {
+                $post[$featureFlag] = 'off';
+            }
         }
         if ($request->enable_additional_field) {
             $post['enable_additional_field'] = $request->enable_additional_field ?? 'off';
@@ -1375,14 +1430,153 @@ if ($mayChangeRouting && $request->enable_domain === 'enable_subdomain') {
         $result = Utility::updateStorageLimit(\Auth::user()->creatorId(), $image_size);
         if ($result == 1) {
             $fileName = rand(10, 100) . '_' . time() . "_" . $theme_image->getClientOriginalName();
-            $upload = Utility::upload_file($request, $theme_image, $fileName, $dir, [], $theme_image);
-             if ($upload['flag'] == '0') {
-                return redirect()->back()->with('error', $upload['msg']);
+            $upload = Utility::upload_file($request, $theme_image, $fileName, $dir, \App\Services\PlatformUploadPolicy::imageRules(['svg']), $theme_image);
+            if ($upload['flag'] == '0') {
+                // P1-SEC-73. This site could not be refused while the sixth argument skipped the validator, and it answered with a redirect
+                // where its only caller reads `$upload['error']` -- HTTP 500 on any refusal. It answers in its own shape, and gives back what
+                // it charged: nothing was stored.
+                $owner = \App\Models\User::find(\Auth::user()->creatorId());
+                if ($owner) {
+                    // The fourth site of the same arithmetic; see App\Support\Storage\StorageUsage.
+                    $owner->storage_limit = \App\Support\Storage\StorageUsage::persist(
+                        \App\Support\Storage\StorageUsage::minus($owner->storage_limit, $image_size)
+                    );
+                    $owner->save();
+                }
+
+                return ["error" => true, "data" => $upload['msg']];
             }
             $img_path = '';
             return ["error" => false, "data" => $upload];
         } else {
             return ["error" => true, "data" => __('Plan storage limit is over so please upgrade the plan.')];
         }
+    }
+
+    /**
+     * `POST product-image-delete` (name `product.image.delete`) -- unlink ONE image from the
+     * caller's own store folder.  GAP-268's last declared entry.
+     *
+     * WHY THIS EXISTS AS A METHOD RATHER THAN THE ROUTE BEING WITHDRAWN. It was the ninth and final
+     * entry in `EveryRouteActionExistsTest::KNOWN_BROKEN`, and the only one of the original 73 that
+     * was broken IN USE rather than orphaned: `resources/views/AppSetting/mobile_content.blade.php`
+     * calls `route('product.image.delete')` inside a RENDERED view, so withdrawing the route throws
+     * `RouteNotFoundException` at render time and 500s the whole Mobile Screen Content page -- worse
+     * than the defect it would close.
+     *
+     * AN UNLINK KEYED ON REQUEST INPUT IS THE P1-SEC-71 SHAPE, so the control is layered and each
+     * layer is named with what it alone would and would not stop:
+     *
+     *   1. `instanceof User` FIRST, before anything asks for an identity -- and on THIS handler that
+     *      is load-bearing, not ceremony. `getCurrentStore()` reads `auth()->user()` and returns the
+     *      HARD-CODED LITERAL 1 for any principal whose `type` is `super admin`
+     *      (`app/Helper/helper.php`). `customers` has a fillable `type` column, so a `Customer` row
+     *      typed `super admin` would be handed store 1's folder by that helper. The class check is
+     *      what stops the question being asked.
+     *   2. Operator FIRST, then `Manage Store Setting` -- the permission this controller's own
+     *      `index()` gates on. Operator-first because Laratrust here has
+     *      `permissions_as_gates => false` and no super-admin bypass, so `isAbleTo()` ALONE refuses
+     *      the platform operator.
+     *   3. FAIL CLOSED ON A STORE THAT IS NOT A POSITIVE INTEGER. `getCurrentStore()` answers `null`
+     *      for a merchant with no store and no `current_store`. `filter_var(null, VALIDATE_INT)` is
+     *      `false` and `false` concatenates as `''`, so without this layer the prefix would be the
+     *      literal `uploads//` -- NOT `uploads/`, which this said until the independent review
+     *      measured the concatenation. The effect is the same (nothing is confined) and the string
+     *      is not, which matters because two committed assertion messages quoted the wrong one.
+     *      That is how P1-SEC-71 happened.
+     *   4. THE PREFIX COMES FROM THE PRINCIPAL -- AND IT IS IMPOSED ON THE RESOLVED PATH, WHICH IS A
+     *      CORRECTION. This layer exists for the DEGENERATE STORED DATA, and that is measured, not
+     *      hypothetical: the uploader is `$dir = 'uploads/' . getCurrentStore()` (this file, four
+     *      sites), so a file uploaded while the store was null sits at `uploads/<file>` with NO
+     *      numeric segment -- and layer 5's tenant rule skips a first segment that is not digits.
+     *      Without layer 4 any merchant could delete those.
+     *
+     *      THE FIRST VERSION OF THIS LAYER TESTED THE UNRESOLVED REQUEST STRING, AND THAT WAS A LIVE
+     *      DEFECT FOUND BY THE INDEPENDENT REVIEW OF THIS VERY CHANGE. "Only the leaf comes from the
+     *      request" was false: the leaf is itself a path, so `uploads/<myStore>/../profile/<victim>`
+     *      begins with the principal's prefix, resolves to `uploads/profile/<victim>`, lands on a
+     *      first segment that is not digits -- and so skipped layer 5's tenant rule too. One
+     *      segment of traversal reached every panel user's avatar, every store logo, the loose files
+     *      directly under `uploads/`, and `uploads/receipt/<file>`: bank-transfer plan-payment
+     *      receipts, which this project had ALREADY decided the payer must not be able to erase
+     *      (`BulkDeleteTenantGuard` puts `plan-order` in `PLATFORM_GLOBAL` for exactly that reason).
+     *      So the fix is not hardening; it closed self-serve destruction of payment evidence.
+     *
+     *      The prefix is now passed to `StoredUpload::delete()` as a confinement and compared
+     *      against the `realpath`. The string test stays as a cheap early refusal. It is
+     *      deliberately NOT re-implemented here as a second `realpath()`: two resolutions of one
+     *      string can disagree, and that disagreement is what this defect was.
+     *   5. `StoredUpload::delete()` IS THE REAL CONTROL, reused rather than re-implemented: it is
+     *      what `Product`, `Category` and `Utility` already delete through. It `realpath()`s both
+     *      sides, so `..`, a symlink and a percent-decoded traversal all collapse BEFORE the
+     *      comparison; it requires the result to sit strictly under `base_path('uploads')`; it
+     *      refuses the platform defaults; and it re-reads the tenant segment FROM THE RESOLVED PATH,
+     *      so `uploads/A/../B/x.png` is judged as store B. **That tenant rule only fires when the
+     *      resolved first segment is a run of DIGITS** -- correct for the question it answers
+     *      ("whose store folder is this"), and the reason layer 4 had to be fixed rather than
+     *      layer 5: a traversal landing on `profile/` or `receipt/` has no tenant segment to read,
+     *      so there was nothing for layer 5 to refuse. This file previously claimed layer 5 was why
+     *      the traversal failed; it was true only for the digit case.
+     *
+     * THE OWNER ID IS `creatorId()`, not the store id: that is the argument
+     * `StoredUpload::mayTouchStoreFolder()` expects, and it is what lets a merchant who runs several
+     * stores reach their own folders while reaching nobody else's.
+     *
+     * WHAT THIS DELIBERATELY DOES NOT DO: it does not touch the stored `theme_json`. The view's own
+     * success callback re-submits the form, so the record is updated by that resubmission; a handler
+     * that also rewrote the JSON would be a second writer of the same document.
+     *
+     * AND ONE MEASURED FACT, so this does not read as a feature being restored: THE UI CANNOT REACH
+     * THIS ENDPOINT TODAY. `image_delete` appears exactly TWICE in the whole Blade tree, both times
+     * as the selector `$('body').on('click', '.image_delete', ...)`; NO element anywhere carries
+     * `class="image_delete"`. The visible affordance is `class="action-item deleteRecord"
+     * data-name="{{ $file_pathh }}"`, and `.deleteRecord` has no handler in that view either. Both
+     * halves of the wiring are broken, in opposite directions. This method removes a guaranteed 500
+     * and restores no capability a merchant currently has; which affordance is meant to win is a UI
+     * decision and is reported rather than guessed at here.
+     *
+     * Driven in all six directions by `Tests\Feature\Security\AppSettingImageDeleteDoorTest`.
+     */
+    public function image_delete(Request $request)
+    {
+        $user = auth()->user();
+
+        /* Layer 1 -- see the docblock: the class check must precede getCurrentStore(). */
+        if (! $user instanceof User) {
+            return response()->json(['status' => false, 'message' => __('Permission denied.')], 403);
+        }
+
+        /* Layer 2 -- operator first, because isAbleTo() alone refuses the operator. */
+        if (! UserPolicy::isOperator($user) && ! $user->isAbleTo('Manage Store Setting')) {
+            return response()->json(['status' => false, 'message' => __('Permission denied.')], 403);
+        }
+
+        /* Layer 3 -- a store that is not a positive integer fails closed. */
+        $storeId = filter_var(getCurrentStore(), FILTER_VALIDATE_INT);
+
+        if ($storeId === false || $storeId < 1) {
+            return response()->json(['status' => false, 'message' => __('Permission denied.')], 403);
+        }
+
+        /*
+         * Layer 4 -- the prefix is the principal's. The cheap string test refuses an absolute path
+         * and another store's folder before any filesystem call; it is NOT the control, because the
+         * leaf is itself a path (see the docblock). The control is the same prefix imposed on the
+         * RESOLVED path, by the one resolution inside StoredUpload.
+         */
+        $path = (string) $request->input('image');
+        $prefix = 'uploads/' . $storeId . '/';
+
+        if (! str_starts_with($path, $prefix)) {
+            return response()->json(['status' => false, 'message' => __('Permission denied.')], 403);
+        }
+
+        /* Layer 5 -- the real control, now carrying layer 4's prefix as a confinement. */
+        $deleted = StoredUpload::delete($path, $user->creatorId(), 'uploads/' . $storeId);
+
+        return response()->json([
+            'status' => $deleted,
+            'message' => $deleted ? __('Image successfully deleted.') : __('Permission denied.'),
+        ], $deleted ? 200 : 403);
     }
 }

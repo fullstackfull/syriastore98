@@ -45,7 +45,24 @@ class PowertranzPaymentController extends Controller
     {
         $response = $request->all();
         if ($request->plan_id) {
-            return view('plans.Powertranz-planpayment', compact('response'));
+            /*
+             * GAP-663. `plans/Powertranz-planpayment` picks its stylesheet from
+             * `$setting['cust_darklayout']` and `$setting['SITE_RTL']`, and this handler passed
+             * neither. Every read in the view is `isset`-guarded, so nothing errored and nothing
+             * logged: the light, left-to-right branch rendered for every merchant on every render,
+             * including an Arabic merchant with dark mode on paying for their plan.
+             *
+             * A hand-off page extends no layout, so the handler is the only thing that can supply
+             * them. `PanelAppearance` is the panel layout's own derivation, named once instead of
+             * copied: the merchant's settings bag, `'off'` where the host's setting reader is
+             * empty, and right-to-left forced for `ar` and `he` whatever the setting says.
+             *
+             * NOTHING ABOUT THE POSTED FORM CHANGES. This adds one view variable; no field name,
+             * no value, no route and no receiving handler is touched.
+             */
+            $setting = \App\Support\Appearance\PanelAppearance::forHandoffPage();
+
+            return view('plans.Powertranz-planpayment', compact('response', 'setting'));
         } elseif ($request->slug) {
 
             $currentTheme = $request->currentTheme;
@@ -384,7 +401,7 @@ class PowertranzPaymentController extends Controller
                     }
                 } else {
                     return redirect()
-                        ->routeroute('checkout', $slug)
+                        ->route('checkout', $slug)
                         ->with('error', $response['message'] ?? 'Something went wrong.');
                 }
 
@@ -413,15 +430,120 @@ class PowertranzPaymentController extends Controller
     public function storeGetPowertranzStatus(Request $request, $slug = null)
     {
         if ($slug) {
-            $PowerTranzmode = \App\Models\Utility::GetValueByName('powertranz_mode', $request->store_id) ? \App\Models\Utility::GetValueByName('powertranz_mode', $request->store_id) : '';
-            $PowerTranzPasswordId = \App\Models\Utility::GetValueByName('powertranz_pay_merchant_id', $request->store_id) ? \App\Models\Utility::GetValueByName('powertranz_pay_merchant_id', $request->store_id) : '';
-            $PowerTranzPassword = \App\Models\Utility::GetValueByName('powertranz_pay_processing_password', $request->store_id) ? \App\Models\Utility::GetValueByName('powertranz_pay_processing_password', $request->store_id) : '';
-            $PowerTranzurl = \App\Models\Utility::GetValueByName('powertranz_pay_production_url', $request->store_id) ? \App\Models\Utility::GetValueByName('powertranz_pay_production_url', $request->store_id) : '';
+            /*
+             * `P04-PAY-02` -- WHOSE MERCHANT ACCOUNT THIS CALL IS MADE AGAINST WAS THE CALLER'S
+             * CHOICE, AND THAT IS WORSE THAN A TENANCY LEAK.
+             * =====================================================================================
+             *
+             * All four reads below were keyed on `$request->store_id` -- a QUERY PARAMETER. Two of
+             * them are `powertranz_pay_merchant_id` and `powertranz_pay_processing_password`, so
+             * the caller selected which merchant's gateway CREDENTIALS this server authenticates
+             * with. Not "which tenant's rows do I see": which merchant's account a payment status
+             * call is made against. CLAUDE.md names the shape -- *a tenant predicate built from
+             * caller-supplied input is not a tenant check, it only compares the caller's own two
+             * values* -- and records four separate defects from it.
+             *
+             * THE STORE COMES FROM THE ROUTE, which is this project's documented storefront rule:
+             * *a storefront handler takes its store from the route (`getStore($slug)`)*. The slug
+             * is the resource this return is addressed to and it is what every other line of this
+             * flow already uses -- `route('checkout', $slug)`, `route('store.payment.status',
+             * $slug)`. The `store_id` query parameter was a SECOND, independent store identifier
+             * that could disagree with it, and the disagreement is the defect: slug of store A
+             * paired with the merchant id and processing password of store B. It is no longer read
+             * anywhere in this handler.
+             *
+             * NOT THE STORED CHECKOUT STATE, AND THE REASON IS MEASURED RATHER THAN PREFERRED.
+             * This URL is the `MerchantResponseUrl` handed to Powertranz by
+             * `storePayWithPowertranz()`, so the request that arrives here is a CROSS-SITE POST
+             * from the 3-D Secure challenge -- which is exactly why `bootstrap/app.php` exempts
+             * `store-get-Powertranz-status*` from CSRF. A cross-site POST does not carry a
+             * `SameSite=Lax` session cookie, so the stored checkout state may legitimately be
+             * ABSENT here even though the redirect that follows (a top-level GET) does carry it.
+             * Requiring the state would therefore refuse real payments in a browser that applies
+             * the modern default. The state is still USED, below, for the one thing it can prove:
+             * a disagreement.
+             */
+            $store = getStore($slug);
 
-            if($PowerTranzmode == 'sandbox'){
+            if ($store === null) {
+                /* REFUSAL ONE: the slug names no store, so there is no merchant account to act
+                   for. Previously this ran every settings read with the caller's `store_id` and
+                   carried on. Its own sentence, because a refusal that cannot be told from the
+                   next one is not evidence of anything. */
+                \Log::warning('Powertranz return refused: the slug names no store.', [
+                    'slug' => $slug,
+                    'ip' => $request->ip(),
+                    'reason' => 'P04-PAY-02. The merchant id and processing password are read for '
+                        . 'the store this return is addressed to. With no such store there is no '
+                        . 'account to authenticate as, and the caller-supplied `store_id` this '
+                        . 'handler used to fall back on chose that account for us.',
+                ]);
+
+                return redirect()->back()->with('error', __('This payment return does not name a store.'));
+            }
+
+            $storeId = (int) $store->id;
+
+            /*
+             * REFUSAL TWO: the server's own stored checkout state names a DIFFERENT store.
+             *
+             * ABSENCE IS ACCEPTED AND ONLY A PROVABLE MISMATCH IS REFUSED -- the same posture the
+             * foreign-basket guard takes, and for the same reason: see the SameSite paragraph
+             * above, where a missing state is the normal cross-site case rather than evidence of
+             * anything. A state that IS present and names another store cannot be a legitimate
+             * return for this slug.
+             */
+            $state = \Illuminate\Support\Facades\Session::get('request_data');
+            $statedStore = is_array($state) ? ($state['store_id'] ?? null) : null;
+
+            if (is_numeric($statedStore) && (int) $statedStore !== $storeId) {
+                \Log::warning('Powertranz return refused: the stored checkout belongs to another store.', [
+                    'slug' => $slug,
+                    'route_store_id' => $storeId,
+                    'ip' => $request->ip(),
+                    'reason' => 'P04-PAY-02. The server wrote the checkout state; a return whose '
+                        . 'slug names a different store than the checkout it claims to complete '
+                        . 'is not that checkout. Absence is accepted (a cross-site POST carries no '
+                        . 'Lax cookie); a disagreement is not.',
+                ]);
+
+                return redirect()->route('checkout', $slug)
+                    ->with('error', __('This payment return does not belong to this checkout.'));
+            }
+
+            $PowerTranzmode = \App\Models\Utility::GetValueByName('powertranz_mode', $storeId) ? \App\Models\Utility::GetValueByName('powertranz_mode', $storeId) : '';
+            $PowerTranzPasswordId = \App\Models\Utility::GetValueByName('powertranz_pay_merchant_id', $storeId) ? \App\Models\Utility::GetValueByName('powertranz_pay_merchant_id', $storeId) : '';
+            $PowerTranzPassword = \App\Models\Utility::GetValueByName('powertranz_pay_processing_password', $storeId) ? \App\Models\Utility::GetValueByName('powertranz_pay_processing_password', $storeId) : '';
+            $PowerTranzurl = \App\Models\Utility::GetValueByName('powertranz_pay_production_url', $storeId) ? \App\Models\Utility::GetValueByName('powertranz_pay_production_url', $storeId) : '';
+
+            if ((string) $PowerTranzmode === 'sandbox') {
                 $url = 'https://staging.ptranz.com/api/spi/Payment';
-            }elseif($PowerTranzmode == 'production'){
-                $url = $PowerTranzurl.'/api/spi/Payment';
+            } elseif ((string) $PowerTranzmode === 'production' && trim((string) $PowerTranzurl) !== '') {
+                $url = rtrim(trim((string) $PowerTranzurl), '/') . '/api/spi/Payment';
+            } else {
+                /*
+                 * REFUSAL THREE, AND IT IS ABOVE THE `try` DELIBERATELY: THERE IS NO ENDPOINT TO
+                 * CALL.
+                 *
+                 * `$url` was simply left UNDEFINED on this branch -- an unset mode, or `production`
+                 * with no production URL -- so the call below ran with a null or a bare
+                 * `/api/spi/Payment`, threw inside the `try`, and the payer was told "Oops
+                 * something went wrong". Refusing here says which thing is wrong, makes no
+                 * outbound request at all, and is the door a test can drive without touching a
+                 * provider's host: a refusal chosen ABOVE the call rather than a credential-shaped
+                 * placeholder sent to a live gateway.
+                 */
+                \Log::warning('Powertranz return refused: this store has no usable Powertranz endpoint.', [
+                    'slug' => $slug,
+                    'store_id' => $storeId,
+                    'mode' => (string) $PowerTranzmode,
+                    'production_url_present' => trim((string) $PowerTranzurl) !== '',
+                    'reason' => 'P04-PAY-02. `$url` was undefined on this branch, so the status '
+                        . 'call went out malformed and failed inside the catch as a generic error.',
+                ]);
+
+                return redirect()->route('checkout', $slug)
+                    ->with('error', __('This store has not finished setting up card payments.'));
             }
 
             try {
@@ -433,6 +555,32 @@ class PowertranzPaymentController extends Controller
                 ])->post($url, $request->SpiToken);
                 $response_data = $response->json();
                 if (isset($response_data['Approved']) && $response_data['Approved'] == true && isset($response_data['IsoResponseCode']) && $response_data['IsoResponseCode'] == "00") {
+                    /*
+                     * `P04-PAY-01`. POWERTRANZ'S OWN `SpiToken`, CARRIED TO THE REQUEST THAT
+                     * WRITES THE ORDER.
+                     *
+                     * This handler reads the token and POSTs it to Powertranz's payment endpoint,
+                     * so it is the identity that gateway settles against -- and on the line below
+                     * it used to be dropped: the redirect carries only the slug, the NEXT request
+                     * writes the order, and the reference existed nowhere an operator could
+                     * reconcile against. `plan_orders.txn_id` unset by two plan rails is the same
+                     * defect; this is its storefront shape.
+                     *
+                     * ONLY ON THE APPROVED BRANCH, so a declined or errored attempt leaves
+                     * nothing behind: a reference recorded for a payment that did not happen
+                     * would key a claim against money that never moved.
+                     *
+                     * THE STATE, NOT A ROW, and `ProviderCaptureReference`'s docblock holds the
+                     * reason -- a row written here would have `order_id` NULL, which is exactly
+                     * what `GatewayReference::unreconciled()` reports to an operator as "a
+                     * capture with no order". It never creates a state, so with none this is a
+                     * logged no-op and the return behaves as before.
+                     */
+                    \App\Support\Commerce\ProviderCaptureReference::rememberInCheckoutState(
+                        $request->SpiToken,
+                        'powertranz'
+                    );
+
                     return redirect()->route('store.payment.status', $slug);
                 } else {
                     return redirect()->route('checkout', $slug)->with('error', __('Transaction has been failed.'));

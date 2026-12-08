@@ -7,6 +7,17 @@ $is_checkout_login_required = \App\Models\Utility::GetValueByName('is_checkout_l
     <div class="flex flex-col lg:flex-row gap-8">
         <!-- Left Side - Cart Items -->
         <div class="lg:w-2/3">
+            {{-- A line whose product or variant the merchant has deleted is DROPPED from the
+                 basket by `ApiController::cart_list()` / `Cart::cart_list_cookie()` rather than
+                 answering 500 (GAP-241 / GAP-245 and their guest twin). It is announced ABOVE the
+                 table, because below it the shopper has already read a basket they think is
+                 complete. One shared partial with the checkout summary. --}}
+            @include('front_end.partials.cart-unavailable-notice')
+            {{-- `J62` / `PRD-005` clause (ii): every bundle in the basket, re-validated
+                 against the merchant's CURRENT definition, with a one-click remove. Renders
+                 nothing when the basket holds no bundle, and nothing where
+                 `carts.bundle_selection` has not been created. --}}
+            @include('front_end.partials.cart-bundle-notice')
             <!-- Cart Header (Desktop Only) -->
             <div class="overflow-x-auto border border-gray-200 rounded-md">
                 <table class="md:w-full min-w-[650px] border-collapse">
@@ -26,7 +37,7 @@ $is_checkout_login_required = \App\Models\Utility::GetValueByName('is_checkout_l
                             <td class="py-4 px-4">
                                 <div class="flex items-center gap-4">
                                     <button class="text-gray-500 hover:text-red-500 transition-all duration-300 remove_item_from_cart text-red-600"
-                                        title="Remove item" data-id="{{ $product->cart_id }}" data-product-id = "{{ $product->product_id }}"  data-variant-id = "{{ $product->variant_id }}">
+                                        title="{{ __('Remove item') }}" data-id="{{ $product->cart_id }}" data-product-id = "{{ $product->product_id }}"  data-variant-id = "{{ $product->variant_id }}">
                                         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"
                                             viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                                             stroke-linecap="round" stroke-linejoin="round" class="h-5 w-5">
@@ -38,7 +49,7 @@ $is_checkout_login_required = \App\Models\Utility::GetValueByName('is_checkout_l
                                         </svg>
                                     </button>
                                     <div class="h-20 w-20 flex-shrink-0 border bg-gray-100 rounded-lg">
-                                        <img src="{{ get_file($product->image) }}" alt="cart-image"
+                                        <img loading="lazy" decoding="async" src="{{ get_file($product->image) }}" alt="cart-image"
                                             class="h-full w-full object-contain rounded-lg" />
                                     </div>
                                     <div>
@@ -51,6 +62,9 @@ $is_checkout_login_required = \App\Models\Utility::GetValueByName('is_checkout_l
                                             {!! \App\Models\ProductVariant::variantlist($product->variant_id) !!}
                                             @endif
                                         </p>
+                                        @include('front_end.partials.cart-line-availability')
+                                        @include('front_end.partials.cart-line-bundle')
+                                        @include('front_end.partials.cart-line-customisation')
                                     </div>
                                 </div>
                             </td>
@@ -81,6 +95,14 @@ $is_checkout_login_required = \App\Models\Utility::GetValueByName('is_checkout_l
                     </tbody>
                 </table>
             </div>
+
+            {{-- `PRD-005` clause (iii): what the merchant says goes with what is already in the
+                 basket. BELOW the basket and ABOVE the actions, deliberately: it is an offer, so
+                 it must not sit between the shopper and the lines they came to check, and it must
+                 not sit between them and the checkout button either. Renders nothing when the
+                 merchant has chosen no complements, when everything suggested is already in the
+                 basket, and where the feature's table has not been created. --}}
+            @include('front_end.partials.complement-rail')
 
             <!-- Cart Actions -->
             <div class="flex flex-wrap gap-4 justify-between md:mt-8 mt-6">
@@ -118,6 +140,20 @@ $is_checkout_login_required = \App\Models\Utility::GetValueByName('is_checkout_l
                         <span>{{ $themeSettings['cart_subtotal'] ?? __('Subtotal') }}</span>
                         <span class="font-semibold">{{ currency_format_with_sym(($response->data->final_price ?? 0) , $store->id) ?? SetNumberFormat($response->data->final_price ?? ($response->data->sub_total ?? 0)) }}</span>
                     </div>
+                    @if (($response->data->total_bogo_price ?? 0) > 0)
+                        {{-- MKT-003. The savings line, in the same form the checkout uses; the
+                             reasoning for stating rather than subtracting it is recorded in
+                             `checkout-cart-list.blade.php`. --}}
+                        <div class="flex justify-between">
+                            <span>
+                                {{ __('Promotion') }}
+                                @if (! empty($response->data->bogo_sentence))
+                                    <span class="text-sm opacity-75">({{ $response->data->bogo_sentence }})</span>
+                                @endif
+                            </span>
+                            <span class="font-semibold bogo_amount_currency">{{ __('You saved') }} {{ currency_format_with_sym(($response->data->total_bogo_price ?? 0), $store->id) ?? SetNumberFormat($response->data->total_bogo_price ?? 0) }}</span>
+                        </div>
+                    @endif
                     {{-- <div class="flex justify-between">
                         <span>{{ $themeSettings['cart_shipping'] ?? __('Shipping') }}</span>
                         <span class="font-semibold">Free</span>

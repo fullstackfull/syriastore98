@@ -26,6 +26,51 @@
                 </a>
             </li>
             @endif
+            {{--
+                P04-RET-03. THE ENTRANCE TO TWO SCREENS A SHOPPER COULD NOT REACH.
+
+                `order.return.list` (returns and exchanges) and `reward.list` (reward-point
+                history) are built, tenant-safe, customer-scoped and covered by tests, and both
+                were referenced by NOTHING: measured across `resources/`, `themes/`, `public/` and
+                `app/`, neither route name appeared anywhere, neither had a page route, and this
+                sidebar offered Orders, Address, Wishlist, My Account, Support Ticket,
+                Communication preferences and Logout. The directive's rule is that a controller, an
+                endpoint or a backend alone is not a finished feature; this is the missing half.
+
+                PLACED DIRECTLY AFTER ORDERS, because both lists are derived from orders and a
+                shopper looking for a return looks where their orders are.
+
+                NOT BEHIND A THEME SETTING, for the reason `Communication preferences` below
+                records: every sibling above is gated on an `account_tab_<x>_status` flag with its
+                label in `account_tab_<x>_title`, and a NEW flag is absent from every store created
+                before this change, so it reads as off and the entry would still be unreachable for
+                all of them -- the defect re-created by the mechanism meant to fix it. The labels
+                are translated strings in both catalogues instead.
+
+                SIGNED-IN ONLY, because both pages sit behind `EnsureCustomerAuthenticated`: a
+                visitor clicking either would be bounced to the customer login. The same guard and
+                the same reason as the two entries below.
+            --}}
+            @if (auth('customers')->user())
+            <li>
+                <a href="{{ route('returns', $store->slug) }}"
+                    class="block py-2 px-3 rounded-md hover:bg-primary/10 transition-all duration-300">
+                    <div class="flex items-center gap-3">
+                        <i class="fas fa-undo text-gray-500"></i>
+                        <span>{{ __('Returns and exchanges') }}</span>
+                    </div>
+                </a>
+            </li>
+            <li>
+                <a href="{{ route('rewards', $store->slug) }}"
+                    class="block py-2 px-3 rounded-md hover:bg-primary/10 transition-all duration-300">
+                    <div class="flex items-center gap-3">
+                        <i class="fas fa-gift text-gray-500"></i>
+                        <span>{{ __('Rewards') }}</span>
+                    </div>
+                </a>
+            </li>
+            @endif
             @if (isset($themeSettings['account_tab_address_status']) && $themeSettings['account_tab_address_status'] == '1')
             <li>
                 <a href="{{ route('address', $store->slug) }}"
@@ -66,6 +111,32 @@
                     <div class="flex items-center gap-3">
                         <i class="fas fa-ticket text-gray-500"></i>
                         <span>{{ $themeSettings['account_tab_support_ticket_title'] ?? '' }}</span>
+                    </div>
+                </a>
+            </li>
+            @endif
+            {{--
+                MKT-009(d). The only page a shopper can record a marketing GRANT on was linked
+                from nowhere in the repository and was reachable only by typing its URL.
+
+                NOT BEHIND A THEME SETTING, unlike every sibling above, and that is the decision.
+                Those are gated on an `account_tab_<x>_status` flag with the label in
+                `account_tab_<x>_title`; a new flag would be ABSENT from every store created
+                before this change and would read as off, so the link would still be unreachable
+                for all of them -- the defect re-created by the mechanism meant to fix it. The
+                label is the same string the page's own title uses and is already translated.
+
+                SIGNED-IN ONLY, because the route sits behind EnsureCustomerAuthenticated: a
+                visitor clicking it would be sent to a login page instead. The logout control
+                below reads the same guard for the same reason.
+            --}}
+            @if (auth('customers')->user())
+            <li>
+                <a href="{{ route('marketing.preferences.show', $store->slug) }}"
+                    class="block py-2 px-3 rounded-md hover:bg-primary/10 transition-all duration-300">
+                    <div class="flex items-center gap-3">
+                        <i class="fas fa-bell text-gray-500"></i>
+                        <span>{{ __('Communication preferences') }}</span>
                     </div>
                 </a>
             </li>

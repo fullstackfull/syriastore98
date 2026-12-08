@@ -28,6 +28,7 @@ use App\DataTables\ProductDataTable;
 use App\Models\FlashSale;
 use Illuminate\Support\Facades\Cache;
 use App\Models\TaxOption;
+use App\Services\Catalogue\ProductTemplates;
 use Illuminate\Http\Request;
 
 class ProductController extends Controller
@@ -595,9 +596,34 @@ class ProductController extends Controller
         ];
         $tag = Tag::where('store_id', getCurrentStore())->pluck('name', 'id');
         $ProductAttribute = ProductAttribute::where('store_id', getCurrentStore())->pluck('name', 'id');
-        
-        
-        return view('product.create', compact('link', 'categoryTree', 'ProductAttribute', 'Tax', 'Tax_status', 'Shipping', 'preview_type', 'tag', 'brands', 'labels'));
+
+        /*
+         * PRD-002 — APPLYING A REUSABLE PRODUCT TEMPLATE, which is a READ and writes nothing.
+         *
+         * `product-template.index` links here as `product.create?template=<key>`, so the whole of
+         * "spawn a product from a template" is this form opening already filled in. There is no
+         * second write path into `products` and no new route: `store()` below is still the only
+         * writer, and it sees an ordinary posted form whose values the merchant can change before
+         * submitting.
+         *
+         * THE KEY IS CALLER-SUPPLIED AND THE TEMPLATE IS NOT. `ProductTemplates::forKey()` reads
+         * the per-store `settings` document for the store THIS caller resolved, so a key naming
+         * another merchant's template answers null rather than their defaults -- the template store
+         * is not a shared namespace, and the id is not a row id that could be guessed across
+         * tenants. Every id inside the template was already checked against this store's own rows
+         * when it was saved (`ProductTemplates::remember()`), and the selects below only ever offer
+         * this store's rows, so a stale default simply fails to match an option and the form opens
+         * with that field unset.
+         *
+         * `$templateDefaults` IS THE EMPTY ARRAY WHEN THERE IS NO TEMPLATE, which is what makes the
+         * view's `array_key_exists` reads say "the merchant stated nothing" rather than "the
+         * merchant stated a zero" -- the distinction `ProductTemplate` exists to preserve.
+         */
+        $appliedTemplate = (new ProductTemplates())->forKey(getCurrentStore(), request()->query('template'));
+        $templateDefaults = $appliedTemplate?->defaults() ?? [];
+        $templateLabel = $appliedTemplate?->label();
+
+        return view('product.create', compact('link', 'categoryTree', 'ProductAttribute', 'Tax', 'Tax_status', 'Shipping', 'preview_type', 'tag', 'brands', 'labels', 'templateDefaults', 'templateLabel'));
     }
 
 
@@ -617,6 +643,36 @@ class ProductController extends Controller
                 $creator = User::find($user->creatorId());
                 $total_products = $user->countProducts();
                 $plan = Plan::find($creator->plan_id);
+
+                /*
+                 * SAAS-001. `$plan` IS NULLABLE AND THE TWO LIMIT CHECKS BELOW DEREFERENCED IT.
+                 *
+                 * `users.plan_id` is nullable, and `PlanController::destroy()` deletes a plan
+                 * without repointing its subscribers, so a stored id can dangle. Reading
+                 * `->max_products` on null is a PHP warning promoted to an `ErrorException`, which
+                 * this method's `catch (\Exception $e)` turns into
+                 * `{"flag":"error","msg":"Attempt to read property \"max_products\" on null"}` --
+                 * the merchant is shown the name of a database column, and the limit is neither
+                 * enforced nor refused. Driven by
+                 * `tests/Feature/Saas/UsageLimitWithoutAPlanTest.php`.
+                 *
+                 * THE DEFECT WAS ALREADY KNOWN AND WORKED AROUND RATHER THAN FIXED: both
+                 * `ProductShippingClassOwnershipTest::twoTenants()` and
+                 * `OperatorCatalogueWriteTest` build a plan in their fixtures with a comment saying
+                 * this path "answers HTTP 500 for every principal" without one.
+                 *
+                 * NO ALLOWANCE IS INVENTED. `SAAS-001` names usage limits but does not say what a
+                 * merchant with no readable plan may create, so they get the refusal this handler
+                 * already has for an exhausted allowance -- the conservative answer, and identical
+                 * for every merchant who has a plan.
+                 */
+                if (! $plan) {
+                    return [
+                        'flag' => 'error',
+                        'msg' => __('Your Product limit is over, Please upgrade plan'),
+                    ];
+                }
+
                 $store_id = getStoreById(getCurrentStore());
 
                 if ($request->variant_product == 0) {
@@ -683,6 +739,73 @@ class ProductController extends Controller
                     return $msg;
                 }
 
+                /*
+                 * LEAD 1 [2026-12-06] -- A LIVE CROSS-TENANT REFERENCE, CLOSED AT THE WRITER.
+                 *
+                 * MEASURED BEFORE THE FIX: `brand_id` and `label_id` are validated `'nullable'`
+                 * and were then assigned straight from the request onto the row, so a merchant who
+                 * posted ANOTHER TENANT's brand id had it stored -- and the storefront renders that
+                 * tenant's brand NAME and LOGO on this merchant's product. Nothing downstream
+                 * filtered it: neither `ProductBrand` nor `ProductLabel` is in
+                 * `config/tenancy.php`'s `scoped_models`, so `StoreScope::isActiveFor()`
+                 * short-circuits and adds no predicate for any principal -- and checking
+                 * `getGlobalScopes()` would have said `[StoreScope]` and asked the wrong question.
+                 * The two columns carry no foreign key either, so the database refused nothing.
+                 *
+                 * THE SAME GUARD AS THE ADMIN API's create and update doors, one call per site and
+                 * no second copy of the predicate: `ProductTaxonomyOwnership` vouches the id against
+                 * the store ids of the TENANT that owns the store the product is being created in,
+                 * and its docblock holds the reasoning -- including why that is a tenant's set and
+                 * not `getCurrentStore()` alone (this merchant may hold a brand stamped with their
+                 * OTHER store's id, which is not a tenancy violation).
+                 *
+                 * AN EMPTY SET REFUSES, and that cannot cost a legitimate merchant a product: if
+                 * `getStoreById(getCurrentStore())` answers nothing, the line twelve below this one
+                 * (`$dir = 'uploads/' . $store_id->id`) would throw on the same request. A readable
+                 * refusal is strictly better than the 500 that follows anyway.
+                 *
+                 * ABOVE `Utility::updateStorageLimit()` AND EVERY UPLOAD, deliberately and for the
+                 * reason F196 records two methods down: that call does `$user->storage_limit +=
+                 * $size; $user->save()`, so a refusal below it charges the merchant's quota for a
+                 * file no product ever kept.
+                 *
+                 * THE REFUSAL IS THIS EDITOR'S OWN SHAPE, NOT `{status: 0}` AND NOT A REDIRECT. The
+                 * create form posts by AJAX and its `success` handler reads `data.flag` and
+                 * `data.msg`; a `redirect()->back()` would hand jQuery the page's HTML and raise a
+                 * BLANK toast (F70's finding, and the concurrent-edit refusal above says the same).
+                 * `errors` is the F70 key the editor uses to OPEN the collapsed section -- both
+                 * selects live inside `<x-ss.advanced-fields>` -- so without it the merchant would
+                 * be told the brand is wrong and never see the control. Both sentences are declared
+                 * in `resources/lang/ar.json` and `en.json` (one message for "somebody else's" and
+                 * "exists nowhere": a separate wording would make this an existence oracle over
+                 * every tenant's brand ids).
+                 */
+                $ssBrandId = \App\Support\Commerce\ProductTaxonomyOwnership::brandId(
+                    $request->input('brand_id'),
+                    \App\Support\Commerce\ProductTaxonomyOwnership::tenantStoreIds($store_id)
+                );
+
+                if ($ssBrandId === false) {
+                    return [
+                        'flag' => 'error',
+                        'msg' => __('Brand not found.'),
+                        'errors' => ['brand_id' => [__('Brand not found.')]],
+                    ];
+                }
+
+                $ssLabelId = \App\Support\Commerce\ProductTaxonomyOwnership::labelId(
+                    $request->input('label_id'),
+                    \App\Support\Commerce\ProductTaxonomyOwnership::tenantStoreIds($store_id)
+                );
+
+                if ($ssLabelId === false) {
+                    return [
+                        'flag' => 'error',
+                        'msg' => __('Label not found.'),
+                        'errors' => ['label_id' => [__('Label not found.')]],
+                    ];
+                }
+
                 $totalImageSize = 0;
                 if ($request->hasFile('cover_image')) {
                     $totalImageSize += $request->file('cover_image')->getSize();
@@ -746,8 +869,18 @@ class ProductController extends Controller
                         }
 
                         $Product->category_id = $request->category_id;
-                        $Product->brand_id = $request->brand_id ?? null;
-                        $Product->label_id = $request->label_id ?? null;
+                        /* LEAD 1: the vouched ids, not the raw request values. `null` here is
+                           "no brand", exactly as before -- see the guard above.
+
+                           AND A DOCUMENTED SURVIVOR, SO NOBODY READS THESE TWO LINES AS THE
+                           CONTROL. Restoring `$request->brand_id ?? null` here leaves every case
+                           green -- MEASURED, both lines, both halves -- because the guard above
+                           RETURNS on a value it will not vouch for, so a foreign or unparseable id
+                           never reaches an assignment. The control is the refusal; these lines only
+                           keep the parsed int. Deleting the guard instead is red
+                           (`WebProductTaxonomyOwnershipTest`), which is the mutant that matters. */
+                        $Product->brand_id = $ssBrandId;
+                        $Product->label_id = $ssLabelId;
                         if (!empty($request->tax_id)) {
                             $Product->tax_id = implode(',', $request->tax_id);
                         } else {
@@ -813,7 +946,7 @@ class ProductController extends Controller
                             $Product->preview_content = $request->preview_iframe;
                         }
                         $Product->tax_status = $request->tax_status;
-                        $Product->shipping_id = $request->shipping_id;
+                        $Product->shipping_id = \App\Support\Commerce\ShippingClassOwnership::keepOwned($request->shipping_id, getCurrentStore(), null);
                         $Product->product_weight = $request->product_weight;
                         $Product->variant_product = $request->variant_product;
                         // F61. `trending` is NOT in store()'s rules, and on an INSERT an
@@ -850,11 +983,19 @@ $Product->cost_price = $request->cost_price;
                         $Product->product_stock = !empty($request->product_stock) ? $request->product_stock : 0;
                         if ($request->track_stock == 1) {
                             $Product->track_stock = $request->track_stock ?? 0;
-                            $Product->stock_order_status = $request->stock_order_status;
+                            /* INV-006 (GAP-182): an absent or unrecognised value is not a
+                               permission to oversell. See App\Support\Commerce\BackorderPolicy. */
+                            /* INV-006. The STORE's own default stands in for an absent choice; a
+                               posted word still wins. `forCreate()` is unchanged and is still the
+                               method with no store -- see `BackorderPolicy::forCreateInStore()`. */
+                            $Product->stock_order_status = \App\Support\Commerce\BackorderPolicy::forCreateInStore(
+                                $request->stock_order_status,
+                                \App\Services\Commerce\BackorderPromises::defaultChoiceFor(getCurrentStore())
+                            );
                             $Product->low_stock_threshold = !empty($request->low_stock_threshold) ? $request->low_stock_threshold :  '';
                         } else {
                             $Product->track_stock = !empty($request->track_stock) ? $request->track_stock : 0;
-                            $Product->stock_order_status = '';
+                            $Product->stock_order_status = \App\Support\Commerce\BackorderPolicy::untracked();
                             $Product->low_stock_threshold = !empty($request->low_stock_threshold) ? $request->low_stock_threshold :  '';
                         }
                        
@@ -916,6 +1057,27 @@ $Product->cost_price = $request->cost_price;
                         }
 
                         $Product->save();
+
+                        /*
+                         * `INV-003` -- THE ABSOLUTE WRITE IS NOW RECORDED. This handler SETS a
+                         * figure rather than moving one, so it leaves a correction row and not a
+                         * `stock_movements` one; the two records are separate tables for the
+                         * reasons the migration gives. `null` is the prior figure because the
+                         * product did not exist a moment ago, and `null` there means *"no prior
+                         * figure was observed"* rather than an empty shelf.
+                         *
+                         * It cannot fail this save: `StockCorrections::record()` never throws and
+                         * never returns a refusal the handler reads -- same posture as
+                         * `StockMovement::record()`, for the same measured reason (the write has
+                         * already happened, so raising here would turn a saved product into an
+                         * error).
+                         */
+                        \App\Services\StockCorrections::noteProductFigure(
+                            $Product,
+                            \App\Services\StockCorrections::SOURCE_MERCHANT_FORM,
+                            \App\Services\StockCorrections::EVENT_PRODUCT_CREATE
+                        );
+
                         if (module_is_active('PartialPayments')) {
                             \Workdo\PartialPayments\app\Models\PartialPayments::saveData($Product,$request->all());
                         }
@@ -1088,7 +1250,7 @@ $Product->cost_price = $request->cost_price;
                             }
                         }
                         $product->tax_status = $request->tax_status;
-                        $product->shipping_id = $request->shipping_id;
+                        $product->shipping_id = \App\Support\Commerce\ShippingClassOwnership::keepOwned($request->shipping_id, getCurrentStore(), null);
                         $product->status = $request->status;
                         $product->description = $request->description;
                         $product->specification = $request->specification;
@@ -1155,11 +1317,16 @@ $Product->cost_price = $request->cost_price;
                         $product->trending = $request->trending ?? 0;   // F61, as above
                         if (isset($request->track_stock) && $request->track_stock == 1) {
                             $product->track_stock = $request->track_stock;
-                            $product->stock_order_status = $request->stock_order_status;
+                            /* INV-006 (GAP-182), as in the variant limb above. */
+                            /* INV-006 -- see the parent limb above. */
+                            $product->stock_order_status = \App\Support\Commerce\BackorderPolicy::forCreateInStore(
+                                $request->stock_order_status,
+                                \App\Services\Commerce\BackorderPromises::defaultChoiceFor(getCurrentStore())
+                            );
                             $product->low_stock_threshold = !empty($request->low_stock_threshold) ? $request->low_stock_threshold : 0;
                         } else {
                             $product->track_stock = isset($request->track_stock) ? $request->track_stock : 0;
-                            $product->stock_order_status = '';
+                            $product->stock_order_status = \App\Support\Commerce\BackorderPolicy::untracked();
                             $product->low_stock_threshold = !empty($request->low_stock_threshold) ? $request->low_stock_threshold : 0;
                         }
 
@@ -1168,7 +1335,7 @@ $Product->cost_price = $request->cost_price;
                         $product->product_attribute = $input['attribute_options'];
                         // $product->product_option = json_encode($option_array);
                         // $product->product_option_api = json_encode($option_array_api);
-                        $product->shipping_id = $request->shipping_id;
+                        $product->shipping_id = \App\Support\Commerce\ShippingClassOwnership::keepOwned($request->shipping_id, getCurrentStore(), null);
                         $product->store_id = getCurrentStore();
                         $product->created_by = \Auth::user()->id;
                         if ($request->custom_field_status == '1') {
@@ -1223,6 +1390,16 @@ $Product->cost_price = $request->cost_price;
                             $product->tag_id =  implode(',', $tag_product_id);
                         }
                         $product->save();
+
+                        /* `INV-003` -- as in the simple-product limb above. A variant product's own
+                           `product_stock` column is still set by this form, so it is still a
+                           correction; each variant row records its own below. */
+                        \App\Services\StockCorrections::noteProductFigure(
+                            $product,
+                            \App\Services\StockCorrections::SOURCE_MERCHANT_FORM,
+                            \App\Services\StockCorrections::EVENT_PRODUCT_CREATE
+                        );
+
                         if (module_is_active('PartialPayments')) {
                             \Workdo\PartialPayments\app\Models\PartialPayments::saveData($product,$request->all());
                         }
@@ -1390,14 +1567,25 @@ $Product->cost_price = $request->cost_price;
                                         $product_stock->stock_status = !empty($request['stock_status_' . str_replace('.', '_', $str)]) ? $request['stock_status_' . str_replace('.', '_', $str)] : '';
                                         if ($variation_option) {
                                             if (in_array('manage_stock', $variation_option)) {
-                                                $product_stock->stock_order_status = !empty($request['stock_order_status_' . str_replace('.', '_', $str)]) ? $request['stock_order_status_' . str_replace('.', '_', $str)] : 0;
+                                                /* INV-006 (GAP-182). This defaulted to the INTEGER 0, which
+                                                   `ProductStockService::mustNotOversell()` reads as "allow". */
+                                                /* INV-006. The variant limb takes its key from an
+                                                   UNBOUNDED family (`stock_order_status_<combination>`,
+                                                   the suffix being arbitrary merchant text), which is
+                                                   why no validator can enumerate it and why the
+                                                   question is asked here. The store default applies to
+                                                   a variant exactly as to a parent. */
+                                                $product_stock->stock_order_status = \App\Support\Commerce\BackorderPolicy::forCreateInStore(
+                                                    $request['stock_order_status_' . str_replace('.', '_', $str)] ?? null,
+                                                    \App\Services\Commerce\BackorderPromises::defaultChoiceFor(getCurrentStore())
+                                                );
 
                                                 $product_stock->stock = !empty($request['product_stock_' . str_replace('.', '_', $str)]) ? $request['product_stock_' . str_replace('.', '_', $str)] : 0;
                                                 $product_stock->low_stock_threshold = !empty($request['low_stock_threshold_' . str_replace('.', '_', $str)]) ? $request['low_stock_threshold_' . str_replace('.', '_', $str)] : 0;
                                             } else {
 
                                                 $product_stock->stock = 0;
-                                                $product_stock->stock_order_status = '';
+                                                $product_stock->stock_order_status = \App\Support\Commerce\BackorderPolicy::untracked();
                                                 $product_stock->low_stock_threshold = !empty($request['low_stock_threshold_' . str_replace('.', '_', $str)]) ? $request['low_stock_threshold_' . str_replace('.', '_', $str)] : 0;
                                             }
                                         }
@@ -1405,7 +1593,7 @@ $Product->cost_price = $request->cost_price;
 
                                         $product_stock->description = !empty($request['product_description_' . str_replace('.', '_', $str)]) ? $request['product_description_' . str_replace('.', '_', $str)] : '';
 
-                                        $product_stock->shipping = !empty($request['shipping_id_' . str_replace('.', '_', $str)]) ? $request['shipping_id_' . str_replace('.', '_', $str)] : 'same_as_parent';
+                                        $product_stock->shipping = \App\Support\Commerce\ShippingClassOwnership::keepOwned(!empty($request['shipping_id_' . str_replace('.', '_', $str)]) ? $request['shipping_id_' . str_replace('.', '_', $str)] : 'same_as_parent', getCurrentStore(), 'same_as_parent');
 
                                         $product_stock->store_id = getCurrentStore();
 
@@ -1414,6 +1602,20 @@ $Product->cost_price = $request->cost_price;
                                         }
 
                                         $product_stock->save();
+
+                                        /* `INV-003`: this variant row's figure, as a correction.
+                                           The store comes from the parent `$product` and not from
+                                           `$product_stock->store_id` -- see
+                                           `StockCorrections::noteVariantFigure()` for why a
+                                           nullable column cannot be the tenant of a record. */
+                                        \App\Services\StockCorrections::noteVariantFigure(
+                                            $product_stock,
+                                            $product,
+                                            \App\Services\StockCorrections::SOURCE_MERCHANT_FORM,
+                                            \App\Services\StockCorrections::EVENT_VARIANT_CREATE,
+                                            null,
+                                            is_string($str) ? $str : null
+                                        );
 
                                         if ($request->default_variant ==  '-' . $str) {
                                             $product_update = Product::find($product->id);
@@ -1441,6 +1643,21 @@ $Product->cost_price = $request->cost_price;
                         return $msg;
                     }
                 }
+
+                /*
+                 * PHASE 06 `IAM-004` — THE CREATE REACHES THE CENTRAL AUDIT LOG.
+                 *
+                 * `$Product ?? $product` AND NOT EITHER ONE, because this method has TWO product
+                 * variables sharing this one success tail: `$Product` in the `variant_product == 0`
+                 * branch and `$product` in the variant branch. A call keyed on one name records
+                 * nothing for half of its own door, silently — and the create door is where the
+                 * `IAM-004` gap was widest, since there is no "before" to notice its absence.
+                 * `CatalogueWriteIsAuditedTest` drives BOTH branches for that reason.
+                 *
+                 * `??` rather than `isset()` so an undefined variable is a null and not a notice:
+                 * whichever branch did not run never declared its variable at all.
+                 */
+                \App\Support\Audit\CatalogueAudit::created($Product ?? $product ?? null);
 
                 $msg['flag'] = 'success';
                 $msg['msg'] =  __('Product saved successfully.');
@@ -1547,6 +1764,177 @@ $Product->cost_price = $request->cost_price;
             // being shown, not from the caller's own settings -- the two differ for a staff
             // member, and P1-SEC-26 is the row that records why that matters.
             'outOfStockThreshold' => getAdminAllSetting(null, $product->store_id)['out_of_stock_threshold'] ?? 0,
+            /*
+             * `PRICE-006` -- THE EXPLANATION A MERCHANT CAN ACTUALLY SEE.
+             *
+             * `price_explanation()` below has returned this breakdown as JSON since Phase 04, and
+             * MEASURED 2026-12-04: **nothing in `resources/views/` or `public/` referenced that
+             * route or its name**, so a merchant had no screen on which to read it. A requirement
+             * that says *"preview the final price and explain how it was calculated"* is not
+             * delivered by an endpoint with no consumer, so the breakdown now renders in the panel
+             * the product list already opens from every row.
+             *
+             * It is the SAME service, so the panel and the endpoint cannot disagree, and the gate
+             * above has already run: the product is this caller's (or the caller is the platform
+             * operator), which is what authorises showing list price, sale price, tier prices and
+             * tax bands by name.
+             */
+            'priceExplanation' => self::panelPriceExplanation($product),
+        ]);
+    }
+
+    /**
+     * The price breakdown for the quick-preview panel, or `null` when it cannot be produced.
+     *
+     * THE SLUG COMES FROM THE PRODUCT'S OWN STORE, not from `getCurrentStore()`. For a merchant
+     * the two are the same by the predicate above; for the platform operator they are NOT, and
+     * taking the caller's store would explain the wrong store's pricing -- or, with no current
+     * store, fail. The product has already been proved to be the caller's, so its `store_id` is
+     * the authorised one to read.
+     *
+     * AND IT NEVER THROWS. A panel is a read of one row; `PriceExplanation` calls the shipped
+     * pricing engine, which dereferences a store, a tax option set and -- with a price-list module
+     * active -- a vendored class. Any of those failing must cost the merchant the BREAKDOWN, not
+     * the panel: the view renders an honest line saying the price could not be calculated. This is
+     * the same discipline the service itself uses when its components do not sum to the engine's
+     * answer -- it stops explaining rather than explain wrongly.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function panelPriceExplanation(Product $product): ?array
+    {
+        try {
+            $store = \App\Models\Store::find($product->store_id);
+
+            if (empty($store) || empty($store->slug)) {
+                return null;
+            }
+
+            return \App\Services\Commerce\PriceExplanation::forProduct(
+                (string) $store->slug, (int) $product->id
+            );
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * `PRICE-006` — THE MERCHANT-FACING PRICE PREVIEW AND EXPLANATION, READ-ONLY, JSON.
+     *
+     *   `PRICE-006`  معاينة السعر النهائي وشرح طريقة حسابه.
+     *                — *Preview the final price and explain how it was calculated*
+     *
+     * The breakdown itself is `App\Services\Commerce\PriceExplanation`, which asks the shipped
+     * pricing engine for the price and then checks that its components sum to that answer. This
+     * handler exists only to authorise the read and to hand the service a target derived from the
+     * authenticated principal.
+     *
+     * THE GATE IS A COPY OF `product_preview()`'s, deliberately and not by accident:
+     *
+     *  - OPERATOR FIRST, in one expression. Laratrust carries no super-admin bypass, so
+     *    `isAbleTo()` alone REFUSES the platform operator. Reversing the two limbs is a lockout.
+     *  - `Product` is NOT in `config/tenancy.php`'s `scoped_models` and registers no effective
+     *    global scope, so `Product::find()` reaches EVERY tenant's catalogue. The `store_id`
+     *    predicate below is the only control, and the S19 cross-tenant stock drain came from
+     *    forgetting exactly that. A price breakdown exposes a store's commercial configuration --
+     *    list price, sale price, tier prices, tax bands by name and rate -- so the predicate is
+     *    load-bearing here, not ceremonial.
+     *  - The store comes from the principal via `getCurrentStore($user->id)` with the id passed
+     *    EXPLICITLY, because the no-argument form reads the mutable default guard.
+     *  - Fail closed on either side being absent: a product with a NULL `store_id` is invisible to
+     *    every store predicate in the application and must not become visible here.
+     *  - The id is RAW. `Crypt::encrypt()` is an encoding in this codebase, not a control (APP_KEY
+     *    is in git history and unrotated, owner decision D7), so an encrypted id would imply a
+     *    protection that does not exist.
+     *  - 403/404, never 401: the shipped Flutter app force-logs-out on any 401.
+     *
+     * `qty` is read from the query string because the price-list engine selects its tier BY
+     * quantity, so quantity is an input to the price and not a multiplier. It is clamped rather
+     * than validated-and-refused: a preview is a read, and a nonsense quantity should show the
+     * quantity-1 price rather than an error.
+     *
+     * THE CLAMP IS DELIBERATELY DUPLICATED with `PriceExplanation::forProduct()`'s own
+     * `max(1, $qty)`, and the duplication is measured rather than assumed: removing EITHER clamp
+     * alone leaves `ProductPriceExplanationAuthorizationTest::test_a_nonsense_quantity_clamps_instead_of_crashing`
+     * green and removing BOTH turns it red. So the surviving single mutant is defence in depth
+     * working, not an untested control -- and it is written down because the obvious reading of
+     * that survival is the opposite one. The service needs its own clamp because it is callable
+     * without this handler; this handler keeps its own because a `qty=0` reaching the wholesale
+     * arm divides by zero when a unit price is derived from a line total.
+     */
+    public function price_explanation(Request $request, $id)
+    {
+        $user = auth()->user();
+
+        $isOperator = $user !== null && \App\Policies\UserPolicy::isOperator($user);
+
+        if ($user === null || (! $isOperator && ! $user->isAbleTo('Manage Products'))) {
+            return response()->json(['message' => __('Permission denied.')], 403);
+        }
+
+        // `filter_var`, not `is_numeric`: is_numeric accepts '5.9' and rejects '5abc', while
+        // MySQL coerces '5abc' to row 5 in a `WHERE id = ?` comparison.
+        $productId = filter_var($id, FILTER_VALIDATE_INT);
+
+        if ($productId === false || $productId <= 0) {
+            return response()->json(['message' => __('Product not found.')], 404);
+        }
+
+        $product = Product::find($productId);
+
+        if ($product === null) {
+            return response()->json(['message' => __('Product not found.')], 404);
+        }
+
+        if (! $isOperator) {
+            $currentStore = getCurrentStore($user->id);
+
+            if (empty($currentStore) || empty($product->store_id)
+                || (int) $product->store_id !== (int) $currentStore) {
+                return response()->json(['message' => __('Product not found.')], 404);
+            }
+        }
+
+        $store = \App\Models\Store::find($product->store_id);
+
+        if (empty($store) || empty($store->slug)) {
+            // The engine's signature takes a SLUG and `Product::ProductPrice()` dereferences
+            // `getStore($slug)->id` unguarded, so a product whose store cannot be resolved is
+            // refused here rather than raising a 500 three frames down.
+            return response()->json(['message' => __('Product not found.')], 404);
+        }
+
+        $variantId = (int) filter_var($request->query('variant_id', 0), FILTER_VALIDATE_INT);
+        $qty = (int) filter_var($request->query('qty', 1), FILTER_VALIDATE_INT);
+
+        if ($variantId > 0) {
+            // THE VARIANT MUST BELONG TO THE PRODUCT. `ProductVariant` carries no store scope
+            // either, and the engine's variant arm looks the row up by id AND product_id -- but
+            // only after this handler has already decided the product is the caller's, so the
+            // check is made here where a refusal is still possible.
+            $owned = \App\Models\ProductVariant::where('id', $variantId)
+                ->where('product_id', $product->id)->exists();
+
+            if (! $owned) {
+                return response()->json(['message' => __('Product not found.')], 404);
+            }
+        }
+
+        $explanation = \App\Services\Commerce\PriceExplanation::forProduct(
+            (string) $store->slug, (int) $product->id, max(0, $variantId), max(1, $qty)
+        );
+
+        $prose = \App\Services\Commerce\PriceExplanation::noteText();
+
+        return response()->json([
+            'product' => ['id' => (int) $product->id, 'name' => (string) $product->name],
+            'explanation' => $explanation,
+            // The note CODES stay in the payload for a test and a client to key on; the sentences
+            // travel with them so a surface never has to invent prose for a code it does not know.
+            'notes' => array_map(
+                fn (string $code) => ['code' => $code, 'text' => $prose[$code] ?? $code],
+                $explanation['notes']
+            ),
         ]);
     }
 
@@ -1763,6 +2151,20 @@ $Product->cost_price = $request->cost_price;
             return \App\Services\OperatorCatalogueWrite::ajaxRefusal();
         }
 
+        /*
+         * PHASE 06 `IAM-004` — THE "BEFORE" HALF, TAKEN HERE AND NOT AT THE SUCCESS TAIL.
+         *
+         * `$product` is route-model bound and mutated IN PLACE by everything below, and `save()`
+         * runs `syncOriginal()` — so `getOriginal()` read after the save returns the NEW values and
+         * a snapshot taken late records a change of nothing to nothing. That reads exactly like a
+         * correct row, which is the failure mode this audit exists to stop.
+         *
+         * Taken AFTER the F206 refusal above and BEFORE the permission branch, so a refused write
+         * never reaches a recording path: a trail that logs attempts as changes asserts that a
+         * merchant's price moved when it did not.
+         */
+        $ssCatalogueBefore = \App\Support\Audit\CatalogueAudit::snapshot($product);
+
         if (
             $ssActor !== null
             && \App\Services\MerchantPermissions::allowsAny($ssActor, ['Edit Products'], $product->store_id)
@@ -1936,6 +2338,72 @@ $Product->cost_price = $request->cost_price;
                 return $ssPreflightRefusal;
             }
 
+            /*
+             * LEAD 1, THE UPDATE HALF -- THE SAME CROSS-TENANT REFERENCE, PLUS A DROPPED REMOVAL.
+             *
+             * The ownership reasoning, the refusal shape and the ordering argument are all in
+             * `store()`'s guard above and are not restated; what differs here is the presence test,
+             * and it closes a SECOND defect the ownership fix would otherwise have preserved.
+             *
+             * WHAT WAS HERE: `if ($request->brand_id) { $product->brand_id = $request->brand_id; }`.
+             * `product/edit.blade.php` renders the select inside `Form::model($product, ...)`, so
+             * this form ALWAYS posts `brand_id` -- the stored value when one is set, and the empty
+             * option's `''` when the merchant picks *Select Brand* to take the brand OFF. Global
+             * middleware turns that `''` into `null`, the truth test is false, the write is skipped,
+             * and the merchant was told "Product successfully updated" with the brand still on the
+             * product. So the old guard refused the one thing a merchant would come to this control
+             * to do.
+             *
+             * `wasPosted()` IS THE SETTLED TEST AND IS SHARED WITH THE ADMIN API's `UpdateProduct()`,
+             * where the hazard runs the other way (that handler writes unconditionally, and no
+             * shipped client posts either key, so an unguarded write would blank a brand on every
+             * app-side edit). One rule, written once, in its docblock: absent KEEPS the stored
+             * value, present-and-empty CLEARS it, present-and-owned stores it, present-and-foreign
+             * refuses the save.
+             *
+             * THE TENANT COMES FROM THE PRODUCT'S OWN STORE, not from `getCurrentStore()`: the
+             * platform operator is exempted from the current-store check forty lines above, so for
+             * that one principal the two differ -- and the question a brand has to answer is whose
+             * product this is, never whose session this is.
+             */
+            $ssProductStore = Store::where('id', $product->store_id)->first();
+
+            $ssBrandPosted = \App\Support\Commerce\ProductTaxonomyOwnership::wasPosted($request, 'brand_id');
+            $ssBrandId = null;
+
+            if ($ssBrandPosted) {
+                $ssBrandId = \App\Support\Commerce\ProductTaxonomyOwnership::brandId(
+                    $request->input('brand_id'),
+                    \App\Support\Commerce\ProductTaxonomyOwnership::tenantStoreIds($ssProductStore)
+                );
+
+                if ($ssBrandId === false) {
+                    return [
+                        'flag' => 'error',
+                        'msg' => __('Brand not found.'),
+                        'errors' => ['brand_id' => [__('Brand not found.')]],
+                    ];
+                }
+            }
+
+            $ssLabelPosted = \App\Support\Commerce\ProductTaxonomyOwnership::wasPosted($request, 'label_id');
+            $ssLabelId = null;
+
+            if ($ssLabelPosted) {
+                $ssLabelId = \App\Support\Commerce\ProductTaxonomyOwnership::labelId(
+                    $request->input('label_id'),
+                    \App\Support\Commerce\ProductTaxonomyOwnership::tenantStoreIds($ssProductStore)
+                );
+
+                if ($ssLabelId === false) {
+                    return [
+                        'flag' => 'error',
+                        'msg' => __('Label not found.'),
+                        'errors' => ['label_id' => [__('Label not found.')]],
+                    ];
+                }
+            }
+
             $request->sale_price = $request->sale_price ? $request->sale_price : 0;
             $totalImageSize = 0;
             if ($request->hasFile('cover_image')) {
@@ -2008,11 +2476,13 @@ $Product->cost_price = $request->cost_price;
             $product->product_weight = $request->product_weight;
             $tag_id = $request->tag;
             $product->category_id = $request->category_id;
-            if ($request->brand_id) {
-                $product->brand_id = $request->brand_id ?? null;
+            /* LEAD 1: absent keeps the stored value, a cleared select really clears it, and the
+               id was vouched against the product's own tenant. See the guard above. */
+            if ($ssBrandPosted) {
+                $product->brand_id = $ssBrandId;
             }
-            if ($request->label_id) {
-                $product->label_id = $request->label_id ?? null;
+            if ($ssLabelPosted) {
+                $product->label_id = $ssLabelId;
             }
 
             $product->tax_status = $request->tax_status;
@@ -2063,7 +2533,7 @@ $Product->cost_price = $request->cost_price;
                 $product->preview_content = $request->preview_iframe;
             }
             $product->variant_product = $request->variant_product;
-            $product->shipping_id = $request->shipping_id;
+            $product->shipping_id = \App\Support\Commerce\ShippingClassOwnership::keepOwned($request->shipping_id, $product->store_id, $product->shipping_id);
             $product->status = $request->status;
             // F61, third of its kind. `products.trending` is `integer NOT NULL DEFAULT '0'`
             // and is in neither rule set. The edit form always posts it -- a hidden
@@ -2114,11 +2584,14 @@ $Product->cost_price = $request->cost_price;
              */
             if ($request->track_stock == 1) {
                 $product->track_stock = $request->track_stock ?? 0;
-                $product->stock_order_status = $request->stock_order_status;
+                /* INV-006 (GAP-182). This assignment was UNCONDITIONAL, so a PUT that omitted the
+                   key wrote NULL over an explicit `not_allow` and demoted the product to
+                   oversellable. `forUpdate()` keeps a stored choice the request did not replace. */
+                $product->stock_order_status = \App\Support\Commerce\BackorderPolicy::forUpdate($request->stock_order_status, $product->getOriginal('stock_order_status'));
                 $product->low_stock_threshold = !empty($request->low_stock_threshold) ? $request->low_stock_threshold : 0;
             } else {
                 $product->track_stock = !empty($request->track_stock) ? $request->track_stock : 0;
-                $product->stock_order_status = '';
+                $product->stock_order_status = \App\Support\Commerce\BackorderPolicy::untracked();
                 $product->low_stock_threshold = !empty($request->low_stock_threshold) ? $request->low_stock_threshold : 0;
             }
 
@@ -2224,6 +2697,44 @@ $Product->cost_price = $request->cost_price;
                 // find before __get, and on PHP 8.3 that is a deprecation. The guard belongs on
                 // the line that writes the NOT NULL column, not three hundred lines away.
                 $product->sale_price = $request->sale_price ?? 0;
+                /*
+                 * GAP-228. THE EDIT FORM DEMANDED THIS VALUE, ACCEPTED IT AND THREW IT AWAY.
+                 *
+                 * `cost_price` is validated `required|numeric|min:0|lte:price` at :1869 with its
+                 * own bespoke messages -- and until now it was never assigned anywhere in
+                 * `update()`. The only write in this 5,000-line file was `store():837`. It is not
+                 * in `Product::$fillable` either, so mass assignment did not rescue it.
+                 *
+                 * So a merchant could not change a cost, and -- the half that matters for money --
+                 * a product carrying a cost of 0 could never be given a real one: the form refuses
+                 * to submit without the field, accepts what is typed, reports success and discards
+                 * it. (`cost_price` is NOT NULL, so "no cost on record" means 0, not NULL.)
+                 *
+                 * WHAT THIS FIX DOES AND DOES NOT DO, stated precisely because the first draft of
+                 * this comment over-claimed it. `store_order_financials.product_cost` is a
+                 * SNAPSHOT taken at order time, and the four surfaces that disclose "at least N
+                 * paid orders have no product cost on record" (/finance, /analytics,
+                 * /finance-reports, the analytics CSV) count rows where that snapshot is 0. So
+                 * this fix does NOT reduce N for orders already placed -- nor should it, because
+                 * those are historical records and rewriting them would be a financial
+                 * modification. What it does is stop the defect PROPAGATING: until now a product
+                 * created with a cost of 0 was stuck at 0 for ever, so every future order of it
+                 * snapshotted 0 and joined the uncosted count. Now a merchant can correct the
+                 * product, and orders placed after the correction carry the real cost.
+                 *
+                 * NO COALESCE, and that is deliberate rather than an oversight copied from the
+                 * neighbour above: `sale_price` is validated `nullable` and writes a NOT NULL
+                 * column, which is why IT needs `?? 0`. `cost_price` is validated `required` on
+                 * this branch, so an absent value cannot reach here -- and defaulting it to 0
+                 * would be worse than failing, because 0 is a MEANINGFUL cost ("this costs me
+                 * nothing") and must not be how "they sent nothing" is recorded.
+                 *
+                 * THE VARIANT BRANCH IS DELIBERATELY NOT TOUCHED. `cost_price` appears in neither
+                 * the variant rule set nor `store()`'s variant path; a variant product's parent
+                 * row carries `price = 0` because the money lives per variant. Giving the parent
+                 * a cost there would invent a figure. Recorded on `GAP-228`, not assumed.
+                 */
+                $product->cost_price = $request->cost_price;
 
 
                 if ($request->track_stock == 0) {
@@ -2495,7 +3006,7 @@ $Product->cost_price = $request->cost_price;
                 if (!empty($request->preview_iframe)) {
                     $product->preview_content = $request->preview_iframe;
                 }
-                $product->shipping_id = $request->shipping_id;
+                $product->shipping_id = \App\Support\Commerce\ShippingClassOwnership::keepOwned($request->shipping_id, $product->store_id, $product->shipping_id);
                 if ($request->custom_field_status == '1') {
                     $product->custom_field = json_encode($request->custom_field_repeater_basic);
                 } else {
@@ -2583,9 +3094,59 @@ $Product->cost_price = $request->cost_price;
                         $product_stock->price = $request['price_' . str_replace('.', '_', $str)];
                         $product_stock->sku = $sku;
                         $product_stock->stock = $request['stock_' . str_replace('.', '_', $str)];
-                        
+
+                        /*
+                         * `P4-F060`. THIS WRITER WAS THE ONLY ONE OF THE THREE IN THIS CONTROLLER
+                         * THAT NEVER STAMPED THE STORE, so every variant it created carried a NULL
+                         * `store_id` (the column is nullable, so the insert succeeded silently).
+                         * `store()`'s combination loop stamps `getCurrentStore()`; `update()`'s
+                         * ATTRIBUTE loop stamps `$product->store_id`; this one stamped nothing.
+                         *
+                         * A variant with no store has no tenant to attribute units to, and three
+                         * consequences are already recorded in this repository:
+                         * `ProductStockService::sourceFromWarehouse()` reads the decremented row's
+                         * own `store_id` and returns early without it, so `INV-001`/`INV-007`
+                         * warehouse sourcing records NOTHING when such a variant sells;
+                         * `WarehouseInventory::allocate()` refuses the row; and every store-scoped
+                         * reader stops seeing it --
+                         * `StorefrontGuestCartStockTenancyTest::test_a_variant_whose_own_store_id_is_null_or_drifted_is_still_served`
+                         * exists because a stock gate keyed on that column told a shopper "product
+                         * not found" about their own merchant's product.
+                         *
+                         * `$product->store_id` AND NOT `getCurrentStore()`, copied from the
+                         * attribute path's own note: the product's store is authoritative, it
+                         * self-heals a row whose column has drifted, and `getCurrentStore()` reads
+                         * the DEFAULT `web` guard and answers null for a user with no
+                         * `current_store` -- which is how the NULL rows that reader test exists for
+                         * were produced.
+                         *
+                         * NOT a cross-tenant hole: `update()` establishes ownership of `$product`
+                         * before this loop, so a merchant could only do this to their own product.
+                         * What it produced is a row no tenant owns.
+                         */
+                        $product_stock->store_id = $product->store_id;
+
+                        /*
+                         * `INV-003`: THE PAIR IS READ BEFORE THE SAVE, which is the whole of the
+                         * correctness here. `save()` runs `syncOriginal()`, so `getOriginal()`
+                         * afterwards returns the value just written and every row would read
+                         * "7 -> 7" -- the same measured trap this controller's own IAM-004 snapshot
+                         * docblock records. `$product_stock->exists` separates a variant being
+                         * created (no prior figure, so NULL and not 0) from one being edited.
+                         */
+                        $ssVariantWasThere = $product_stock->exists;
+                        $ssVariantStockBefore = $ssVariantWasThere ? $product_stock->getOriginal('stock') : null;
+
                         $product_stock->save();
 
+                        \App\Services\StockCorrections::noteVariantFigure(
+                            $product_stock,
+                            $product,
+                            \App\Services\StockCorrections::SOURCE_MERCHANT_FORM,
+                            $ssVariantWasThere ? \App\Services\StockCorrections::EVENT_VARIANT_UPDATE : \App\Services\StockCorrections::EVENT_VARIANT_CREATE,
+                            is_numeric($ssVariantStockBefore) ? (int) $ssVariantStockBefore : null,
+                            is_string($str) ? $str : null
+                        );
 
                         if ($request->default_variant == '-' . $str) {
                             $product_update = Product::find($product->id);
@@ -2800,7 +3361,32 @@ $Product->cost_price = $request->cost_price;
                                 $product_stock->stock = $this->ssVariantValue($request, 'product_stock_' . $ssKey, $product_stock->stock, 0, $ssIsNewVariant);
                                 $product_stock->low_stock_threshold = $this->ssVariantValue($request, 'low_stock_threshold_' . $ssKey, $product_stock->low_stock_threshold, 0, $ssIsNewVariant);
                                 $product_stock->weight = $this->ssVariantValue($request, 'product_weight_' . $ssKey, $product_stock->weight, 0, $ssIsNewVariant);
-                                $product_stock->stock_order_status = $this->ssVariantValue($request, 'stock_order_status_' . $ssKey, $product_stock->stock_order_status, 0, $ssIsNewVariant);
+                                /*
+                                 * INV-006 (GAP-182). ONLY THE DEFAULT CHANGES, and the first version of this
+                                 * change got it wrong in a way two pinned contracts caught.
+                                 *
+                                 * The `0` this argument used to be is not one of the three recognised
+                                 * backorder words, so a NEW variant was created oversellable with no choice
+                                 * made (`ProductStockService::mustNotOversell()` reads anything but
+                                 * `not_allow` as "allow"). The 4th argument IS the new-variant default, so
+                                 * naming the strict choice there is the whole fix for that.
+                                 *
+                                 * WHAT WAS TRIED AND REVERTED: wrapping this call in
+                                 * `BackorderPolicy`'s update-side resolver -- named here WITHOUT its call
+                                 * parens, per CLAUDE.md §6, so a future census of that method's call sites
+                                 * cannot be moved by this prose -- to also resolve an ambiguous value
+                                 * already STORED on an existing variant. That broke
+                                 * `ProductVariantPersistenceTest`'s census -- which requires every
+                                 * per-variant column to be written through `ssVariantValue()` verbatim,
+                                 * because one surviving emptiness-guarded ternary over the request bag
+                                 * re-opens F105 (eleven of twelve variant prices zeroed by a save that
+                                 * touched nothing) -- and it broke the behavioural pin that an ordinary save changes
+                                 * no column of any UNTOUCHED variant, since normalising a stored `0` to
+                                 * `not_allow` is such a change. The contract wins: a stored ambiguous value
+                                 * on an existing variant is left exactly as it is, and the remainder is
+                                 * recorded rather than papered over.
+                                 */
+                                $product_stock->stock_order_status = $this->ssVariantValue($request, 'stock_order_status_' . $ssKey, $product_stock->stock_order_status, \App\Support\Commerce\BackorderPolicy::NOT_ALLOW, $ssIsNewVariant);
 
                                 /* A description is text a merchant may legitimately clear, so a
                                    posted blank IS the new value here. */
@@ -2809,7 +3395,7 @@ $Product->cost_price = $request->cost_price;
                                 /* The shipping select's first entry is the prepended '' meaning
                                    "Same as parent", so a blank is a real choice here too -- it just
                                    stores as the literal the rest of the application reads. */
-                                $ssShipping = $this->ssVariantValue($request, 'shipping_id_' . $ssKey, $product_stock->shipping, 'same_as_parent', $ssIsNewVariant, true);
+                                $ssShipping = \App\Support\Commerce\ShippingClassOwnership::keepOwned($this->ssVariantValue($request, 'shipping_id_' . $ssKey, $product_stock->shipping, 'same_as_parent', $ssIsNewVariant, true), $product->store_id, $product_stock->shipping);
                                 $product_stock->shipping = ($ssShipping === '' || $ssShipping === null) ? 'same_as_parent' : $ssShipping;
 
                                 /* THE SKU IS THE ONE COLUMN THIS WRITER CHANGED ON EVERY SINGLE
@@ -2860,7 +3446,21 @@ $Product->cost_price = $request->cost_price;
                                     \Workdo\CartQuantityControl\app\Models\CartQuantityControl::variantSaveData($request, $product_stock, $str);
                                 }
 
+                                /* `INV-003`: the pair before the save -- see the matrix loop
+                                   above for why `getOriginal()` cannot be read afterwards. */
+                                $ssVariantWasThere = $product_stock->exists;
+                                $ssVariantStockBefore = $ssVariantWasThere ? $product_stock->getOriginal('stock') : null;
+
                                 $product_stock->save();
+
+                                \App\Services\StockCorrections::noteVariantFigure(
+                                    $product_stock,
+                                    $product,
+                                    \App\Services\StockCorrections::SOURCE_MERCHANT_FORM,
+                                    $ssVariantWasThere ? \App\Services\StockCorrections::EVENT_VARIANT_UPDATE : \App\Services\StockCorrections::EVENT_VARIANT_CREATE,
+                                    is_numeric($ssVariantStockBefore) ? (int) $ssVariantStockBefore : null,
+                                    is_string($str) ? $str : null
+                                );
 
                                 if ($request->default_variant ==  '-' . $str) {
                                     $product_update = Product::find($product->id);
@@ -2991,6 +3591,54 @@ $Product->cost_price = $request->cost_price;
                 $settingController->saveData($product, $request->all());
             }
             
+            /*
+             * PHASE 06 `IAM-004` — WHAT THE SAVE REALLY CHANGED, recorded as a diff against the
+             * snapshot taken at the top of this method. `CatalogueAudit::updated()` writes nothing
+             * when no recorded field moved, so saving a product after changing only an image does
+             * not produce a row claiming a price change whose before and after are identical.
+             */
+            \App\Support\Audit\CatalogueAudit::updated($product, $ssCatalogueBefore);
+
+            /*
+             * `INV-003` -- THE SAME EVENT, RECORDED FOR A DIFFERENT READER, AND THE OVERLAP IS
+             * DELIBERATE RATHER THAN AN OVERSIGHT.
+             *
+             * `CatalogueAudit` above already records a `product_stock` change into `audit_logs`:
+             * `IAM-004`'s question is *who changed what in this store*, and its answer includes the
+             * operator driving an impersonated session. This call answers a different question for
+             * a different reader -- *why is this figure 7 and not 9* -- and it differs in the two
+             * ways that matter here: it records a VARIANT row's own figure (which
+             * `CatalogueAudit::RECORDED_FIELDS` does not hold at all, being the product's columns
+             * only), and it is recorded by the two catalogue importers (which call no audit at
+             * all). A merchant history built on the audit log alone would silently omit the two
+             * cases that confuse merchants most.
+             *
+             * **NEITHER IS AUTHORITATIVE AND NOTHING COMPARES THEM TO DECIDE ANYTHING** -- the
+             * column is the fact, as it was before either existed. Where both rows exist for the
+             * same event they are two independent witnesses to it, and
+             * `Inv003StockCorrectionRecordTest::test_the_audit_log_and_the_correction_record_agree_about_the_same_edit`
+             * asserts they agree, so a drift is a red test rather than a mystery on a merchant's
+             * screen. That is the answer to this project's own repeated defect -- *a row that
+             * records the right number for the wrong reason reads correct forever*.
+             *
+             * THE PAIR IS READ FROM THE SNAPSHOT ABOVE, not from `getOriginal()`: `save()` has
+             * already run `syncOriginal()` by now, which is the measured trap this handler's own
+             * audit docblock records. A save that did not move the figure records NOTHING, for the
+             * same reason `CatalogueAudit::updated()` writes nothing when no field moved -- a
+             * history in which every unrelated edit appends "7 -> 7" is unreadable, and unreadable
+             * is the failure the record exists to prevent.
+             */
+            $ssStockBefore = $ssCatalogueBefore['product_stock'] ?? null;
+
+            if (is_numeric($ssStockBefore) && (int) $ssStockBefore !== (int) ($product->product_stock ?? 0)) {
+                \App\Services\StockCorrections::noteProductFigure(
+                    $product,
+                    \App\Services\StockCorrections::SOURCE_MERCHANT_FORM,
+                    \App\Services\StockCorrections::EVENT_PRODUCT_UPDATE,
+                    (int) $ssStockBefore
+                );
+            }
+
             $msg['flag'] = 'success';
             $msg['msg'] =__('Product update successfully.');
 
@@ -3094,6 +3742,18 @@ $Product->cost_price = $request->cost_price;
 
                 Product::where('id', $product->id)->delete();
             }
+
+            /*
+             * PHASE 06 `IAM-004` — THE ROW IS THE ONLY PLACE THE DESTROYED PRODUCT STILL EXISTS.
+             *
+             * The snapshot comes from `$product`, which Eloquent keeps populated after the row is
+             * gone, and it goes in `old_values` — so an incident response can still answer "what
+             * was it called and what did it cost" for a product nobody can open any more. Placed
+             * after the delete rather than before it, so a row is recorded only for a deletion that
+             * really happened.
+             */
+            \App\Support\Audit\CatalogueAudit::deleted($product);
+
             return redirect()->back()->with('success', __('Product delete successfully.'));
         } else {
             return redirect()->back()->with('error', __('Permission denied.'));
@@ -4223,7 +4883,7 @@ $Product->cost_price = $request->cost_price;
             if (module_is_active('WholesaleProduct')) {
                 if (!module_is_active('SizeGuideline')) {
                     if (module_is_active('WholesaleProduct')) {
-                        $return = \Workdo\WholesaleProduct\app\Models\WholesaleProduct::Wholesale_Product_price($product, $request->all(),$store);
+                        $return = \App\Support\Commerce\WholesaleLinePrice::line($product, $request->all(),$store);
                     }else{
                         if ($product->variant_product == 0) {
                             // no varint
@@ -4234,7 +4894,7 @@ $Product->cost_price = $request->cost_price;
                                 $return['message'] = __('Product has been reached max quantity.');
                             } else {
                                 $product_original_price = $product->original_price * $qty;
-                                $price = FlashSale::saleDiscount($store, $product, $product_id, 0, ($product->sale_price ?? $product->final_price));
+                                $price = FlashSale::saleDiscount($store, $product, $product_id, 0, \App\Support\Commerce\SalePriceBase::baseFor($product));
                                 $product_final_price = ($price) * $qty;
                                 // $product_final_price = ($product->sale_price ?? $product->final_price) * $qty;
 
@@ -4352,7 +5012,7 @@ $Product->cost_price = $request->cost_price;
                     }
                 } else {
                     if (module_is_active('WholesaleProduct')) {
-                        $return = \Workdo\WholesaleProduct\app\Models\WholesaleProduct::Wholesale_Product_price($product, $request->all(),$store);
+                        $return = \App\Support\Commerce\WholesaleLinePrice::line($product, $request->all(),$store);
                     } elseif (module_is_active('SizeGuideline')) {
                         $return = \Workdo\SizeGuideline\app\Models\SizeGuideline::Size_Product_price($product, $request->all(),$store);
                     }
@@ -4371,7 +5031,7 @@ $Product->cost_price = $request->cost_price;
                             $return['message'] = __('Product has been reached max quantity.');
                         } else {
                             $product_original_price = $product->original_price * $qty;
-                            $price = FlashSale::saleDiscount($store, $product, $product_id, 0, ($product->sale_price ?? $product->final_price));
+                            $price = FlashSale::saleDiscount($store, $product, $product_id, 0, \App\Support\Commerce\SalePriceBase::baseFor($product));
                             $product_final_price = ($price) * $qty;
                             // $product_final_price = ($product->sale_price ?? $product->final_price) * $qty;
 
@@ -4501,9 +5161,27 @@ $Product->cost_price = $request->cost_price;
                     } else {
                         $product_original_price = $product->original_price * $qty;
 
-                        $price = FlashSale::saleDiscount($store, $product, $product_id, 0, ($product->sale_price ?? $product->final_price));
+                        // J17 (owner decision, 2026-11-29) — THE LIVE ARM OF ROUTE THREE, and it
+                        // is this one because the two sibling calls are each unreachable for a
+                        // DIFFERENT reason, neither of which is obvious from the indentation:
+                        //   - the first is the `else` of an inner
+                        //     `module_is_active('WholesaleProduct')` nested inside an identical
+                        //     outer one, so its condition cannot be false there;
+                        //   - the second sits past the `else` taken when
+                        //     `module_is_active('SizeGuideline')` is TRUE, and there is no
+                        //     `SizeGuideline` module among the 70 (asserted in both directions by
+                        //     `Price002WholesaleTierLayerMeasurementTest`).
+                        // This one is the outermost `else`: the wholesale module is simply off,
+                        // which is the ordinary storefront. The argument was
+                        // `($product->sale_price ?? $product->final_price)`, whose `??` can never
+                        // reach its second operand because the column is NOT NULL — so a blank
+                        // sale price passed `0` in, and with no flash sale matching
+                        // `saleDiscount()` returns its argument unchanged: `final_price 0.00` for a
+                        // 100.00 product, with no flash sale and no module involved. All three
+                        // calls are guarded, because a dead arm that would charge 0.00 if the
+                        // module ever arrives is worse than a consistent one.
+                        $price = FlashSale::saleDiscount($store, $product, $product_id, 0, \App\Support\Commerce\SalePriceBase::baseFor($product));
                         $product_final_price = ($price) * $qty;
-                        // $product_final_price = ($product->sale_price ?? $product->final_price) * $qty;
 
                         $data['store_id'] = $store->id;
                         $data['product_tax_id'] = $product->tax_id;
@@ -4689,13 +5367,13 @@ $Product->cost_price = $request->cost_price;
 
                         $productprice = currency_format_with_sym($productprice, $store_id->id);
                         $output .= ' <div class="col-xl-4 col-lg-6 col-sm-6 col-xs-6 col-12">
-                                    <div class="tab-pane fade show active toacart w-100" data-url="' . url('/addToCart/' . $product->id . '/' . $lastsegment) . '">
+                                    <div class="tab-pane fade show active toacart w-100" data-url="' . e(url('/addToCart/' . $product->id . '/' . $lastsegment)) . '">
                                         <div class="btn-primary position-relative card">
-                                            <img alt="Image placeholder" src="' . asset($image_url) . '" class="card-image avatar hover-shadow-lg" style=" height: 6rem; width: 100%;">
+                                            <img alt="Image placeholder" src="' . e(asset($image_url)) . '" class="card-image avatar hover-shadow-lg" style=" height: 6rem; width: 100%;">
                                             <div class="p-0 custom-card-body card-body d-flex ">
                                                 <div class="card-body my-2 p-2 text-center card-bottom-content">
-                                                <h6 class="mb-2 text-dark product-title-name">' . $product->name . '</h6>
-                                                <p class="mb-2 text-dark product-title-name small">' . $product->slug . '</p>
+                                                <h6 class="mb-2 text-dark product-title-name">' . e($product->name) . '</h6>
+                                                <p class="mb-2 text-dark product-title-name small">' . e($product->slug) . '</p>
                                                 <small class="text-primary">' . $productprice . '</small>
                                                 <small class="top-badge p-2 badge-danger mb-0">' . $quantity . '</small>
                                             </div>
@@ -4706,13 +5384,13 @@ $Product->cost_price = $request->cost_price;
                     } else {
 
                         $output .= ' <div class="col-xl-4 col-lg-6 col-sm-6 col-xs-6 col-12">
-                                <div class="tab-pane fade show active toacart w-100" data-url="' . url('/pos/product-variant/' . $product->id . '/' . $lastsegment) . '" data-ajax-popup="true" data-size="lg" data-align="centered" data-title="Product Variant">
+                                <div class="tab-pane fade show active toacart w-100" data-url="' . e(url('/pos/product-variant/' . $product->id . '/' . $lastsegment)) . '" data-ajax-popup="true" data-size="lg" data-align="centered" data-title="Product Variant">
                                     <div class="btn-primary position-relative card">
-                                        <img alt="Image placeholder" src="' . asset($image_url) . '" class="card-image avatar hover-shadow-lg" style=" height: 6rem; width: 100%;">
+                                        <img alt="Image placeholder" src="' . e(asset($image_url)) . '" class="card-image avatar hover-shadow-lg" style=" height: 6rem; width: 100%;">
                                         <div class="p-0 custom-card-body card-body d-flex ">
                                             <div class="card-body my-2 p-2 text-center card-bottom-content">
-                                                <h6 class="mb-2 text-dark product-title-name">' . $product->name . '</h6>
-                                                <p class="mb-2 text-dark product-title-name small">' . $product->slug . '</p>
+                                                <h6 class="mb-2 text-dark product-title-name">' . e($product->name) . '</h6>
+                                                <p class="mb-2 text-dark product-title-name small">' . e($product->slug) . '</p>
                                                 <small class="text-primary">In Variant</small>
                                             </div>
                                         </div>
@@ -4810,13 +5488,13 @@ $Product->cost_price = $request->cost_price;
 
                         $productprice = currency_format_with_sym($productprice, $store_id->id);
                         $output .= ' <div class="col-xl-4 col-lg-6 col-sm-6 col-xs-6 col-12">
-                                    <div class="tab-pane fade show active toacart w-100" data-url="' . url('/addToCart/' . $product->id . '/' . $lastsegment) . '">
+                                    <div class="tab-pane fade show active toacart w-100" data-url="' . e(url('/addToCart/' . $product->id . '/' . $lastsegment)) . '">
                                         <div class="btn-primary position-relative card">
-                                            <img alt="Image placeholder" src="' . asset($image_url) . '" class="card-image avatar hover-shadow-lg" style=" height: 6rem; width: 100%;">
+                                            <img alt="Image placeholder" src="' . e(asset($image_url)) . '" class="card-image avatar hover-shadow-lg" style=" height: 6rem; width: 100%;">
                                             <div class="p-0 custom-card-body card-body d-flex ">
                                                 <div class="card-body my-2 p-2 text-center card-bottom-content">
-                                                <h6 class="mb-2 text-dark product-title-name">' . $product->name . '</h6>
-                                                <p class="mb-2 text-dark product-title-name small">' . $product->slug . '</p>
+                                                <h6 class="mb-2 text-dark product-title-name">' . e($product->name) . '</h6>
+                                                <p class="mb-2 text-dark product-title-name small">' . e($product->slug) . '</p>
                                                 <small class="text-primary">' . $productprice . '</small>
                                                 <small class="top-badge badge p-2 badge-danger mb-0">' . $quantity . '</small>
                                             </div>
@@ -4827,13 +5505,13 @@ $Product->cost_price = $request->cost_price;
                     } else {
 
                         $output .= ' <div class="col-xl-4 col-lg-6 col-sm-6 col-xs-6 col-12">
-                                <div class="tab-pane fade show active toacart w-100" data-url="' . url('/pos/product-variant/' . $product->id . '/' . $lastsegment) . '" data-ajax-popup="true" data-size="lg" data-align="centered" data-title="Product Variant">
+                                <div class="tab-pane fade show active toacart w-100" data-url="' . e(url('/pos/product-variant/' . $product->id . '/' . $lastsegment)) . '" data-ajax-popup="true" data-size="lg" data-align="centered" data-title="Product Variant">
                                     <div class="btn-primary position-relative card">
-                                        <img alt="Image placeholder" src="' . asset($image_url) . '" class="card-image avatar hover-shadow-lg" style=" height: 6rem; width: 100%;">
+                                        <img alt="Image placeholder" src="' . e(asset($image_url)) . '" class="card-image avatar hover-shadow-lg" style=" height: 6rem; width: 100%;">
                                         <div class="p-0 custom-card-body card-body d-flex ">
                                             <div class="card-body my-2 p-2 text-center card-bottom-content">
-                                                <h6 class="mb-2 text-dark product-title-name">' . $product->name . '</h6>
-                                                <p class="mb-2 text-dark product-title-name small">' . $product->slug . '</p>
+                                                <h6 class="mb-2 text-dark product-title-name">' . e($product->name) . '</h6>
+                                                <p class="mb-2 text-dark product-title-name small">' . e($product->slug) . '</p>
                                                 <small class="text-primary">In Variant</small>
                                             </div>
                                         </div>
@@ -4956,25 +5634,47 @@ $Product->cost_price = $request->cost_price;
         $tax_option = TaxOption::where('store_id', $store_id->id)
 		->pluck('value', 'name')->toArray();
 
-        $Tax = Tax::where('id', $product->tax_id)->where('store_id', $store_id->id)->first();
-        $tax_price = 0;
+        /*
+         * `GAP-1398` / owner ruling 2026-12-03 §1 Q1 — THE TILL APPLIED THE MERCHANT'S BAND TWICE.
+         *
+         * `$productprice` is `getProductActualPrice()`, i.e. `Product::ProductPrice()`, which has
+         * ALREADY embedded the band. The loop this replaces derived the band again from that gross
+         * figure (`$method->tax_rate * $productprice / 100`) and `$subtotal` added it. MEASURED
+         * 2026-12-03 through `GET addToCart/{id}/pos_{store}`: a 100.00 product at 10% built a line
+         * of 121.00 and a sale of 242.00 for two units, where 110.00 and 220.00 are owed.
+         *
+         * `SingleTaxApplication::counterLineComponents()` answers what this line is CHARGED and how
+         * much applicable tax is INSIDE that charge, at the till's own un-filtered rate — see its
+         * docblock for why the rate is the embedded one and not a jurisdiction's. It prices nothing:
+         * it asks the shipped engine for the line figure and inverts the engine's own expression,
+         * and when the figure did not come from that engine it reports no embedded band and the tax
+         * stays additive, exactly as before. So no line another engine priced moves.
+         *
+         * The tax_info rows and the cashier's badges are unchanged in SHAPE; their amounts are now
+         * the contained share rather than a second derivation.
+         */
+        $tillComponents = \App\Support\Commerce\SingleTaxApplication::counterLineComponents([
+            'pre_discount' => (float) $productprice,
+            'discount' => 0.0,
+            'product_id' => $product->id,
+            'variant_id' => $variant->id ?? ($product->variant_id ?? 0),
+            'qty' => 1,
+            'tax_id' => $product->tax_id,
+        ], $store->slug, $store_id->id);
+
+        $tax_price = (float) $tillComponents['tax'];
         $product_tax = '';
-        if((isset($tax_option['price_type']) && $tax_option['price_type'] != 'inclusive') && (isset($tax_option['shop_price']) && $tax_option['shop_price'] != 'including'))
-        {
-            if ($Tax && count($Tax->tax_methods()) > 0) {
-                foreach ($Tax->tax_methods() as $mkey => $method) {
-                    $amount = $method->tax_rate * $productprice / 100;
-                    $tax_price += $amount;
-                    $cart_array['tax_info'][$mkey]["tax_name"] = $method->name;
-                    $cart_array['tax_info'][$mkey]["tax_type"] = $method->tax_rate;
-                    $cart_array['tax_info'][$mkey]["tax_amount"] = $amount;
-                    $product_tax .= !empty($method) ? "<span class='badge bg-primary'>" . $method->name . ' (' . $method->tax_rate . '%)' . "</span><br>" : '';
-                    $cart_array['tax_info'][$mkey]["id"] = $method->id;
-                    $cart_array['tax_info'][$mkey]["tax_price"] = SetNumber($amount);
-                }
-            }
+
+        foreach ($tillComponents['methods'] as $mkey => $method) {
+            $cart_array['tax_info'][$mkey]["tax_name"] = $method['name'];
+            $cart_array['tax_info'][$mkey]["tax_type"] = $method['rate'];
+            $cart_array['tax_info'][$mkey]["tax_amount"] = $method['amount'];
+            $product_tax .= "<span class='badge bg-primary'>" . e($method['name']) . ' (' . e($method['rate']) . '%)' . "</span><br>";
+            $cart_array['tax_info'][$mkey]["id"] = $method['id'];
+            $cart_array['tax_info'][$mkey]["tax_price"] = SetNumber($method['amount']);
         }
-        $subtotal = $productprice + $tax_price;
+
+        $subtotal = (float) $tillComponents['charge'];
         $cart            = session()->get($session_key);
         // Handle digital product images
         if ($product->product_type === 'digital' && module_is_active('DigitalProduct')) {
@@ -4996,21 +5696,21 @@ $Product->cost_price = $request->cost_price;
             }
         }
 
-        $model_delete_id = 'delete-form-' . $id;
+        $model_delete_id = 'delete-form-' . e($id);
 
         $carthtml = '';
 
-        $carthtml .= '<tr data-product-id="' . $id . '" id="product-id-' . $id . '">
+        $carthtml .= '<tr data-product-id="' . e($id) . '" id="product-id-' . e($id) . '">
                         <td class="cart-images">
-                            <img alt="Image placeholder" src="' . ($image_url) . '" class="card-image avatar shadow hover-shadow-lg">
+                            <img alt="Image placeholder" src="' . e($image_url) . '" class="card-image avatar shadow hover-shadow-lg">
                         </td>
 
-                        <td class="name">' . $productname . '</td>
+                        <td class="name">' . e($productname) . '</td>
 
                         <td class="">
                                 <span class="quantity buttons_added">
                                         <input type="button" value="-" class="minus bg-primary">
-                                        <input type="number" step="1" min="1" max="" name="quantity" title="' . __('Quantity') . '" class="input-number" size="4" data-url="' . url('update-cart/') . '" data-id="' . $id . '" style="width:50px;">
+                                        <input type="number" step="1" min="1" max="" name="quantity" title="' . __('Quantity') . '" class="input-number" size="4" data-url="' . url('update-cart/') . '" data-id="' . e($id) . '" style="width:50px;">
                                         <input type="button" value="+" class="plus bg-primary">
                                 </span>
                         </td>
@@ -5027,8 +5727,8 @@ $Product->cost_price = $request->cost_price;
                             </button>
                                 <input name="_method" type="hidden" value="DELETE">
                                 <input name="_token" type="hidden" value="' . csrf_token() . '">
-                                <input type="hidden" name="session_key" value="' . $session_key . '">
-                                <input type="hidden" name="id" value="' . $id . '">
+                                <input type="hidden" name="session_key" value="' . e($session_key) . '">
+                                <input type="hidden" name="id" value="' . e($id) . '">
                             </form>
                         </td>
                     </td>';
@@ -5083,7 +5783,7 @@ $Product->cost_price = $request->cost_price;
                 [
                     'code' => 200,
                     'status' => 'Success',
-                    'success' => $productname . __(' added to cart successfully!'),
+                    'success' => e($productname) . __(' added to cart successfully!'),
                     'product' => $cart[$id],
                     'carthtml' => $carthtml,
                 ]
@@ -5096,41 +5796,46 @@ $Product->cost_price = $request->cost_price;
             $cart[$id]['quantity']++;
             $cart[$id]['id'] = $id;
 
-            $subtotal = $cart[$id]["orignal_price"] * $cart[$id]["quantity"];
-            $tax = 0;
-            $taxes            = !empty($cart[$id]["tax"]) ? $cart[$id]["tax"] : '';
-
-            $Tax = Tax::where('id', $cartProduct->tax_id)->where('store_id', $store_id->id)->first();
-            $tax_price = 0;
-            $product_tax = '';
+            /*
+             * `GAP-1398`, THE SECOND COPY. This branch is reached on every unit after the first, so
+             * fixing only the first-add computation above would leave every real till sale of two
+             * or more items wrong — which is why `PosTillSingleTaxApplicationTest` drives both.
+             *
+             * The arithmetic it replaces was the same second application on the LINE total:
+             * `$price = orignal_price x quantity` (already gross) and then `+ $tax_price` derived
+             * from that gross. MEASURED: 242.00 for two 100.00 units at 10%, against 220.00.
+             *
+             * THE DEAD BRANCHES ARE GONE WITH IT, and their removal changes no figure. `$tax` was
+             * initialised to 0 and never assigned, so `$subtotal + $tax` was `$subtotal`; and the
+             * `!empty($taxes)` arm chose between "gross + second application" and "gross", i.e.
+             * between the defect and the correct charge, on whether the PREVIOUS add had recorded a
+             * tax. Both arms are now one figure: the charge.
+             */
             $price = $cart[$id]["orignal_price"] * $cart[$id]["quantity"];
-            if((isset($tax_option['price_type']) && $tax_option['price_type'] != 'inclusive') && (isset($tax_option['shop_price']) && $tax_option['shop_price'] != 'including'))
-            {
-                if ($Tax && count($Tax->tax_methods()) > 0) {
-                    foreach ($Tax->tax_methods() as $mkey => $method) {
-                        $amount = $method->tax_rate * $price / 100;
-                        $tax_price += $amount;
-                        $cart_array['tax_info'][$mkey]["tax_name"] = $method->name;
-                        $cart_array['tax_info'][$mkey]["tax_type"] = $method->tax_rate;
-                        $cart_array['tax_info'][$mkey]["tax_amount"] = $amount;
-                        $product_tax .= !empty($method) ? "<span class='badge bg-primary'>" . $method->name . ' (' . $method->tax_rate . '%)' . "</span><br>" : '';
-                        $cart_array['tax_info'][$mkey]["id"] = $method->id;
-                        $cart_array['tax_info'][$mkey]["tax_price"] = SetNumber($amount);
-                    }
-                }
+
+            $tillComponents = \App\Support\Commerce\SingleTaxApplication::counterLineComponents([
+                'pre_discount' => (float) $price,
+                'discount' => 0.0,
+                'product_id' => $cartProduct->id ?? $id,
+                'variant_id' => $cart[$id]['variant_id'] ?? 0,
+                'qty' => (int) $cart[$id]["quantity"],
+                'tax_id' => $cartProduct->tax_id ?? null,
+            ], $store->slug, $store_id->id);
+
+            $tax_price = (float) $tillComponents['tax'];
+            $product_tax = '';
+
+            foreach ($tillComponents['methods'] as $mkey => $method) {
+                $cart_array['tax_info'][$mkey]["tax_name"] = $method['name'];
+                $cart_array['tax_info'][$mkey]["tax_type"] = $method['rate'];
+                $cart_array['tax_info'][$mkey]["tax_amount"] = $method['amount'];
+                $product_tax .= "<span class='badge bg-primary'>" . e($method['name']) . ' (' . e($method['rate']) . '%)' . "</span><br>";
+                $cart_array['tax_info'][$mkey]["id"] = $method['id'];
+                $cart_array['tax_info'][$mkey]["tax_price"] = SetNumber($method['amount']);
             }
 
-            if (!empty($taxes)) {
-                $productprice          = $cart[$id]["orignal_price"] *  (float)$cart[$id]["quantity"];
-                $subtotal = $productprice +  $tax_price;
-            } else {
-
-                $productprice          = $cart[$id]["orignal_price"] ?? 0;
-                $subtotal = $productprice  *  (float)$cart[$id]["quantity"];
-            }
+            $subtotal = (float) $tillComponents['charge'];
             $cart[$id]["total_orignal_price"] = $subtotal;
-
-            $cart[$id]["total_orignal_price"]         = $subtotal + $tax;
             $cart[$id]["originalquantity"] = $originalquantity;
             $cart[$id]["tax"]      = $tax_price;
             if ((($product->track_stock != 0 && $originalquantity < $cart[$id]['quantity']) || ($product->track_stock == 0 && $product->stock_status == 'out_of_stock')) && $session_key != 'pos_' . getCurrentStore()) {
@@ -5150,7 +5855,7 @@ $Product->cost_price = $request->cost_price;
                 [
                     'code' => 200,
                     'status' => 'Success',
-                    'success' => $productname . __(' added to cart successfully!'),
+                    'success' => e($productname) . __(' added to cart successfully!'),
                     'product' => $cart[$id],
                     'carttotal' => $cart,
                 ]
@@ -5191,7 +5896,7 @@ $Product->cost_price = $request->cost_price;
             [
                 'code' => 200,
                 'status' => 'Success',
-                'success' => $productname . __(' added to cart successfully!'),
+                'success' => e($productname) . __(' added to cart successfully!'),
                 'product' => $cart[$id],
                 'carthtml' => $carthtml,
                 'carttotal' => $cart,
@@ -5217,7 +5922,6 @@ $Product->cost_price = $request->cost_price;
             if ($quantity && !empty($quantity)) {
 
                 $cart[$id]["quantity"] = $quantity;
-                $taxes            = !empty($cart[$id]["tax"]) ? $cart[$id]["tax"] : '';
 
                 $price = ($cart[$id]["orignal_price"] ?? 0) * $quantity;
 
@@ -5249,32 +5953,40 @@ $Product->cost_price = $request->cost_price;
                     );
                 }
 
-                $Tax = Tax::where('store_id', $store_id->id)->where('id', $product->tax_id)->first();
-                $tax_price = 0;
+                /*
+                 * `GAP-1398`, THE THIRD COPY — the cashier changing a line's quantity. Same defect,
+                 * same correction as `addToCart()`'s two: `$price` is `orignal_price x quantity`
+                 * and `orignal_price` is `Product::ProductPrice()`, which already contains the
+                 * band, so deriving `rate x price / 100` and adding it charged it twice. All three
+                 * branches it replaces added the same second application (the `!empty($taxes)` arm
+                 * and its `else` differ only in how they recompute the same gross), so they
+                 * collapse into the one charge.
+                 *
+                 * `$tax_option` above is now unread here. It is LEFT IN PLACE rather than removed:
+                 * the inclusive decision it carried is made inside
+                 * `SingleTaxApplication::pricingIsInclusive()` from the same two rows, and deleting
+                 * the query would move every line below it in a file that line-keyed inventories
+                 * cite (`CLAUDE.md`: a removal breaks a line-keyed census just as badly as an
+                 * insertion).
+                 */
+                $tillComponents = \App\Support\Commerce\SingleTaxApplication::counterLineComponents([
+                    'pre_discount' => (float) $price,
+                    'discount' => 0.0,
+                    'product_id' => $product->id,
+                    'variant_id' => $cart[$id]['variant_id'] ?? 0,
+                    'qty' => (int) $quantity,
+                    'tax_id' => $product->tax_id,
+                ], $store_id->slug, $store_id->id);
+
+                $tax_price = (float) $tillComponents['tax'];
                 $product_tax = '';
-                if((isset($tax_option['price_type']) && $tax_option['price_type'] != 'inclusive') && (isset($tax_option['shop_price']) && $tax_option['shop_price'] != 'including'))
-                {
-                    if ($Tax) {
-                        if (count($Tax->tax_methods()) > 0) {
-                            foreach ($Tax->tax_methods() as $mkey => $method) {
-                                $tax_price += $method->tax_rate * $price / 100;
-                                $product_tax .= !empty($Tax) ? "<span class='badge bg-primary'>" . $method->name . ' (' . $method->tax_rate . '%)' . "</span><br>" : '';
-                            }
-                        }
-                    }
+
+                foreach ($tillComponents['methods'] as $method) {
+                    $product_tax .= "<span class='badge bg-primary'>" . e($method['name']) . ' (' . e($method['rate']) . '%)' . "</span><br>";
                 }
 
-                $subtotal = $price + $tax_price;
+                $subtotal = (float) $tillComponents['charge'];
                 $cart[$id]["tax"] = $tax_price;
-                $producttax = 0;
-                if (!empty($taxes)) {
-                    $productprice          = $cart[$id]["orignal_price"] *  (float)$quantity;
-                    $subtotal = $productprice +  $tax_price;
-                } else {
-                    $productprice          = $cart[$id]["orignal_price"] ?? 0;
-                    $subtotal = ($productprice  *  (float) $quantity) + $tax_price;
-                }
-
                 $cart[$id]["total_orignal_price"] = $subtotal;
             }
 

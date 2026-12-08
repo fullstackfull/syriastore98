@@ -1,0 +1,30 @@
+{
+  "capture": "product-filter-bar__en_ltr_dark.png",
+  "capturedAt": "2026-12-01T02:47:41.840Z",
+  "claimed": {
+    "surface": "product-filter-bar",
+    "route": "/product",
+    "container": "form[data-ss-product-filters]",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/product",
+    "search": "",
+    "title": "Ecommercego saas - Product",
+    "status": 200,
+    "landmarkSelector": "form[data-ss-product-filters]",
+    "landmarkFound": true,
+    "contentTextLen": 729,
+    "contentInnerTextLen": 248,
+    "contentHead": "Status Any status Active Inactive Stock Any stock level Out of stock Low stock In stock Category Any category Homeware Scarves & Shawls Soap",
+    "visibleControls": 6,
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "debugbarRoots": 0,
+    "contentSha256": "bf1a074e170917b49169dd4fd7d9af67"
+  }
+}

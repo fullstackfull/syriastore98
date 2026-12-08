@@ -7,6 +7,7 @@ use App\Models\Store;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\ScansPhpMethods;
 
 /**
  * F-validation-errors-lose-the-modal, the STORE + STAFF group -- the last three controllers that
@@ -22,7 +23,7 @@ use Tests\Feature\Security\SecurityTestCase;
  *     +  return redirect()->back()->with('error', implode(' ', $messages->all()));
  *
  * SIX sites are repaired, at StoreController:116, :478, :620, UserController:97 and
- * RoleController:146, :277. FOUR MORE SITES EXIST IN THESE SAME THREE FILES AND ARE DELIBERATELY
+ * RoleController:230, :368. FOUR MORE SITES EXIST IN THESE SAME THREE FILES AND ARE DELIBERATELY
  * LEFT ALONE; section 5 pins them as untouched and says why for each.
  *
  * ------------------------------------------------------------------------------------------------
@@ -73,6 +74,7 @@ use Tests\Feature\Security\SecurityTestCase;
 class StoreAndStaffRefusalNamesEveryFieldTest extends SecurityTestCase
 {
     use RefreshDatabase;
+    use ScansPhpMethods;
 
     /**
      * The three owned files, with the MEASURED split between repaired sites and the sites left
@@ -221,13 +223,88 @@ class StoreAndStaffRefusalNamesEveryFieldTest extends SecurityTestCase
     }
 
     /**
-     * `StoreController::update()` :478 -- three rules, and the only one shown was `name`. Driven
-     * as the platform operator, because the whole method is gated on `type == 'super admin'`
-     * at :463.
+     * THE CONTROL ON THE GRANT ABOVE. Handing the operator `Edit User` to reach the validator
+     * must not make the gate itself untested.
+     *
+     * Limb 1 of `StorePolicy::administerIdentity()` is the owner's least-privilege decision of
+     * 2026-11-10: operator status alone is not enough to rewrite a merchant's name, e-mail, store
+     * name and storefront slug. Without this case, deleting that limb would leave every test in
+     * this file green.
+     *
+     * KEYED ON THE REASON, not the status: a refused operator and a refused validation both answer
+     * 302 with an `error` flash, so the two are indistinguishable by status code. This asserts the
+     * permission refusal is what comes back AND that the validation message does not -- because
+     * the dangerous direction is the gate opening, which would show up as the validator's own
+     * message arriving where `Permission denied.` belongs.
+     */
+    public function test_the_store_update_gate_still_refuses_an_operator_without_the_permission(): void
+    {
+        $operator = $this->makePlatformAdmin();
+
+        $this->assertFalse(
+            $operator->isAbleTo(\App\Policies\StorePolicy::PERMISSION),
+            'premise: a freshly made platform operator holds no permissions, so this case really '
+            . 'is driving limb 1 of the policy'
+        );
+
+        $response = $this->actingAs($operator)
+            ->from('/dashboard')
+            ->put('/stores/' . $this->store->id, ['name' => 'Renamed', 'storename' => 'Renamed', 'email' => 'x@example.test']);
+
+        $response->assertRedirect('/dashboard');
+
+        $flash = (string) $response->getSession()->get('error');
+
+        $this->assertStringContainsString(
+            'Permission denied',
+            $flash,
+            'StorePolicy::administerIdentity() limb 1 is gone: a platform operator holding no '
+            . '`Edit User` permission may now rewrite a merchant\'s identity. That is the owner\'s '
+            . 'least-privilege decision of 2026-11-10 being reverted, not a test fixture problem.'
+        );
+
+        /* A VALID payload was posted, so the validator would have passed. The store must be
+           untouched -- read raw, because Store is Cachable and an Eloquent re-read can serve the
+           pre-request row. */
+        $this->assertNotSame(
+            'Renamed',
+            (string) Store::withoutGlobalScopes()->whereKey($this->store->id)->value('name'),
+            'the refused store was renamed anyway, so the gate flashes a refusal and writes'
+        );
+    }
+
+    /**
+     * `StoreController::update()` -- three rules, and the only one shown was `name`. Driven as
+     * the platform operator, because the method is gated on
+     * `StorePolicy::administerIdentity()`.
+     *
+     * THE FIXTURE GRANTS `Edit User`, AND THIS WAS A RED TEST UNTIL 2026-12-01. It is a separate
+     * defect from the line-keying this change is about, and it is worth distinguishing because
+     * the two look alike in a CI log and are repaired in opposite places.
+     *
+     * The gate used to be the literal `type == 'super admin'` this docblock described. The owner's
+     * least-privilege decision of 2026-11-10 made `StorePolicy::administerIdentity()` require the
+     * `Edit User` PERMISSION *on top of* operator status -- limb 1, ahead of limb 2, which the
+     * policy's own docblock explains is deliberate and not the operator-first defect it resembles.
+     * `makePlatformAdmin()` creates a `super admin` row with NO permissions, so from that moment
+     * this handler answered the PERMISSION refusal and never reached its validator.
+     *
+     * The test caught it correctly and said so in the right words -- `refusalFlash()`'s premise
+     * reads "the fixture is missing a permission and the test is measuring the wrong return" --
+     * which is the whole reason a refusal assertion is keyed on the REASON and not on the 302.
+     * Both branches answer `302` + an `error` flash, so a status-code assertion would have gone on
+     * passing while this test measured an authorization refusal and called it a validation one.
+     *
+     * GRANTING THE PERMISSION NEEDS ITS OWN CONTROL, or the repair hides the gate: with `Edit User`
+     * handed out in `setUp()` nothing here would notice limb 1 being deleted.
+     * `test_the_store_update_gate_still_refuses_an_operator_without_the_permission` is that
+     * control, and it is what makes this grant a fixture correction rather than a loosening.
      */
     public function test_the_three_rule_super_admin_store_update_refusal_names_all_three_fields(): void
     {
         $operator = $this->makePlatformAdmin();
+        $this->grantPermission($operator, \App\Policies\StorePolicy::PERMISSION);
+        $operator = User::find($operator->id);
 
         $flash = $this->refusalFlash($operator, '/stores/' . $this->store->id, [], '/dashboard', 'put');
 
@@ -393,7 +470,7 @@ class StoreAndStaffRefusalNamesEveryFieldTest extends SecurityTestCase
     }
 
     /**
-     * `RoleController::store()` :146 -- `name` and `permissions`, and `permissions` was discarded
+     * `RoleController::store()` :230 -- `name` and `permissions`, and `permissions` was discarded
      * on a form whose permission grid is the entire point.
      */
     public function test_the_role_create_refusal_reports_the_missing_permissions_too(): void
@@ -436,7 +513,7 @@ class StoreAndStaffRefusalNamesEveryFieldTest extends SecurityTestCase
     }
 
     /**
-     * `RoleController::update()` :277, driven as the merchant who really OWNS the role, so
+     * `RoleController::update()` :368, driven as the merchant who really OWNS the role, so
      * `authorize('update', $role)` is passed rather than bypassed. Renaming is this site's blind
      * spot (see the controller comment at :264-267), which is exactly why its refusal has to be
      * readable.
@@ -661,57 +738,98 @@ class StoreAndStaffRefusalNamesEveryFieldTest extends SecurityTestCase
      */
     public function test_the_four_excluded_sites_are_untouched(): void
     {
-        // RE-MEASURED TWICE on 2026-11-10, and the numbers are the only thing that changed.
-        //
-        // The second time was this file's own fault for pinning a line at all: the P0 work
-        // touched `StoreController::destroy` twice -- once to add the deletion guard, and again
-        // to put it in a transaction with the row locked after independent review found the other
-        // two doors had one and this one did not -- and both edits sit ABOVE this site. 750 ->
-        // 786 -> 819, same method, same validator, three times.
-        //
-        // The P0 user-deletion guard inserted its check into `StoreController::destroy` (:501) and
-        // `UserController::destroy` (:344), both of which sit ABOVE every line pinned here, so all
-        // four moved down together: StoreController by 36 and then a further 33, UserController by 49 and then a further 25. Each site was
-        // re-identified by its enclosing method and its validator before the number was changed --
-        // `updatePassword` still carries `required|confirmed|same:password_confirmation`,
-        // `editprofile` still returns `withErrors()`, `password_update` is still the password
-        // screen -- so this is the same four sites at new offsets and not a different four.
+        /*
+         * KEYED ON THE METHOD SINCE 2026-12-01, AND THIS ARRAY IS THE REASON THE WHOLE CLASS WAS
+         * CONVERTED.
+         *
+         * It was `line => why`, and it was re-measured BY HAND FIVE TIMES in three weeks --
+         * StoreController 750 -> 786 -> 819 -> 926 -> 942 -> 985 -> 1005, UserController
+         * 460/503/567 -> 488/531/595 -- not once because an exclusion had changed. Every note
+         * recorded the same exercise: read the previous revision out of git, confirm the construct
+         * had MOVED and not CHANGED, change the number. The causes were a deletion guard, a
+         * transaction, cross-tenant guards, an audit row, a null-plan guard: five pieces of real
+         * security work, each one taxed by this array.
+         *
+         * The fifth note said what to do and declined to do it, correctly:
+         *
+         *     "THIS GATE HAS NOW CAUGHT THE DRIFT FIVE TIMES, which is CLAUDE.md's case for
+         *      citing the METHOD rather than the line: `985` cannot say what it points at, while
+         *      `storeResetPasswordUpdate()` cannot drift. Re-keying this array is a change to
+         *      another workstream's file and is left named rather than done."
+         *
+         * It is done now, under the owner-level decision to convert rather than correct.
+         *
+         * AND THE PRECISION IS NOT LOST. Every one of those five notes re-identified its site BY
+         * THE ENCLOSING METHOD NAME and then wrote down a coordinate -- so the method was already
+         * the real key and the number was the lossy copy of it. Each of the four methods carries
+         * exactly ONE `$messages->first()` (measured), so the count below catches a second,
+         * unexcluded site appearing inside an excluded method, which is the one thing a single
+         * line pinned that a bare method name would not.
+         *
+         * TWO FURTHER STRENGTHENINGS COME FOR FREE, and both close a real hole:
+         *
+         *   - THE BODIES ARE CUT BY THE TOKENISER, so comments are gone. The old assertion read
+         *     RAW source lines, and this very file discusses `$messages->first()` at length in
+         *     the docblock above -- had a line ever drifted onto one of those comment lines it
+         *     would have passed on prose about the thing it measures, which CLAUDE.md records
+         *     happening eight times.
+         *   - THE STATED REASON IS NOW MEASURED. The docblock gives two reason classes: two sites
+         *     are password screens whose bag repeats itself, and two already return
+         *     `withErrors()` so the bag reaches the per-field `@error` blocks. That second claim
+         *     was prose; it is asserted below, per method.
+         */
         $excluded = [
-            /* RE-MEASURED AGAIN 2026-11-11 (security closure directive): 819 -> 926. The guards
-               and docblocks added to StoreController::edit() and ::update(), and the new
-               callerMayAdministerStores() helper, all sit above it. Confirmed by the ENCLOSING
-               METHOD NAME and not by adding the offset: it is the ONLY `$messages->first()` in the
-               file and it is inside storeResetPasswordUpdate(), which is the site this exclusion
-               has always described. The exclusion itself is unchanged, and nothing was added to
-               the known-outcome manifest -- the gate caught this drift exactly as its own failure
-               message says it will, for the second time in two packages. */
             'app/Http/Controllers/StoreController.php' => [
-                926 => 'password reset: `confirmed` and `same:password_confirmation` are one check '
-                    . 'written twice, so the bag says the same thing twice',
+                'storeResetPasswordUpdate' => 'password reset: `confirmed` and '
+                    . '`same:password_confirmation` are one check written twice, so the bag says '
+                    . 'the same thing twice',
             ],
-            /* RE-MEASURED 2026-11-11 (P2.5-ACCEPTANCE): 460/503/567 -> 488/531/595, a pure
-               +28 line shift from the cross-tenant guard added to UserController::edit() above
-               them. This gate caught it, exactly as its own failure message anticipates -- "an
-               edit above it moved the line -- re-measure before changing this number". Each new
-               number was confirmed by the ENCLOSING METHOD NAME, not by adding 28: updatePassword
-               at :488, editprofile at :531, password_update at :595. The exclusions themselves are
-               unchanged, and nothing was added to the known-outcome manifest. */
             'app/Http/Controllers/UserController.php' => [
-                488 => 'updatePassword: the same duplicate rule pair as StoreController:926',
-                531 => 'editprofile already returns withErrors()+withInput(), so the bag reaches '
+                'updatePassword' => 'the same duplicate rule pair as '
+                    . 'StoreController::storeResetPasswordUpdate()',
+                'editprofile' => 'already returns withErrors()+withInput(), so the bag reaches '
                     . 'the per-field @error blocks; the toast is a deliberate summary',
-                595 => 'password_update: the same Class A shape, and a password screen',
+                'password_update' => 'the same Class A shape, and a password screen',
             ],
         ];
 
-        foreach ($excluded as $relative => $lines) {
-            $source = explode("\n", (string) file_get_contents(base_path($relative)));
+        /* The two that are excluded for the OTHER reason: the bag already reaches the fields. */
+        $deliversTheBagByAnotherRoute = ['editprofile', 'password_update'];
 
-            foreach ($lines as $line => $why) {
-                $this->assertStringContainsString("\$messages->first()", $source[$line - 1],
-                    "{$relative}:{$line} no longer carries \$messages->first(). It is excluded "
-                    . "because {$why}. Either the exclusion was overridden without reading it, or "
-                    . 'an edit above it moved the line -- re-measure before changing this number.');
+        foreach ($excluded as $relative => $methods) {
+            $bodies = [];
+
+            foreach ($this->methodsIn($relative) as $method) {
+                $bodies[$method['name']] = $method['body'];
+            }
+
+            foreach ($methods as $method => $why) {
+                $this->assertArrayHasKey($method, $bodies,
+                    "{$relative}::{$method}() is gone. That is a real change to where this "
+                    . 'exclusion lives -- a rename or a removal -- and it has to be read rather '
+                    . 'than re-pointed. The exclusion was: ' . $why);
+
+                $this->assertSame(1, substr_count($bodies[$method], "\$messages->first()"),
+                    "{$relative}::{$method}() must carry exactly ONE \$messages->first(). None "
+                    . "means the exclusion was overridden without reading it; more than one means "
+                    . 'a second refusal site appeared inside an excluded method and needs its own '
+                    . "disposition. It is excluded because {$why}.");
+
+                $expectsWithErrors = in_array($method, $deliversTheBagByAnotherRoute, true);
+
+                if ($expectsWithErrors) {
+                    $this->assertStringContainsString('withErrors(', $bodies[$method],
+                        "{$relative}::{$method}() is excluded BECAUSE it already returns "
+                        . 'withErrors(), so every message reaches the per-field @error blocks and '
+                        . 'the one-line toast is a deliberate summary. It no longer does, so the '
+                        . 'exclusion no longer holds and this site needs the join.');
+                } else {
+                    $this->assertStringNotContainsString('withErrors(', $bodies[$method],
+                        "{$relative}::{$method}() is excluded because its two messages restate "
+                        . 'each other, NOT because the bag reaches the fields by another route. It '
+                        . 'has gained withErrors(), so it now belongs to the other exclusion '
+                        . 'class -- which is a reclassification, not a drift.');
+                }
             }
         }
     }

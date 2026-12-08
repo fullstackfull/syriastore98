@@ -103,9 +103,29 @@ final class OrderWriteCensus
      */
     public static function methodClaimsGatewayReturn(string $relativeFile, string $method): bool
     {
+        return self::methodCalls($relativeFile, $method, 'claimGatewayReturn');
+    }
+
+    /**
+     * Does the named method of the named controller file contain `$needle`?
+     *
+     * Per-method and comment-stripped, for the same two reasons as the caller above: a file-wide
+     * `str_contains()` credits an inert `use` statement, and an un-stripped body credits a
+     * docblock that merely NAMES the control. Both have happened here.
+     *
+     * ONE HOP OF SAME-CLASS INDIRECTION IS DELIBERATELY NOT FOLLOWED, and callers must not assume
+     * it is. `PaystackPaymentController::getPaymentStatus` reaches the plan replay guard through
+     * a private wrapper (`paystackExistingPlanOrder()`), so a direct-call census reads it as
+     * UNGUARDED -- measured, and it is why `PlanReturnReplayCensusTest` declares the wrapper by
+     * name rather than trusting a single `$needle`. Resolving arbitrary indirection here would be
+     * a second scanner with its own blind spots; naming the wrapper at the one site that has one
+     * is smaller and cannot silently mis-credit anything.
+     */
+    public static function methodCalls(string $relativeFile, string $method, string $needle): bool
+    {
         $body = self::methodBody(base_path('app/Http/Controllers/' . $relativeFile), $method);
 
-        return $body !== null && str_contains($body, 'claimGatewayReturn');
+        return $body !== null && str_contains($body, $needle);
     }
 
     /** @return string[] */

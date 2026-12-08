@@ -24,10 +24,19 @@
 | (160), and the daily job would end up below the settings.
 |
 | UNKNOWN NAMES GO TO 'other', NEVER MISSING. There are 70 WorkDo modules and
-| each may register its own top-level entry; the map below covers the 21 that
+| each may register its own top-level entry; the map below covers the 27 that
 | CompanyMenuListener registers. Anything else -- another module, a future
 | entry, a typo in this file -- falls into the 'other' zone and still renders.
 | An item must never disappear because a config file did not mention it.
+|
+| THAT FIGURE READ 21 UNTIL 2026-12-02 AND WAS WRONG BY TWO, which is the one
+| way this file can be stale without anything breaking: 'other' renders an
+| unmapped entry, so a capability that arrives after the map is drawn under
+| "More" and nothing says so. MKT-004's Customer Segments and MKT-007's
+| Recovery Queue -- two shipped Phase 05 marketing capabilities -- sat there.
+| tests/Unit/Navigation/MenuZoneCoverageTest now asserts the registry against
+| this map in BOTH directions, and asserts this very number, so the next
+| capability fails a test instead of landing quietly in "More".
 |
 | KILL SWITCH. Set 'zones_enabled' to false and generateMenu() emits exactly
 | the flat list it emitted before this change, with no headings. That is also
@@ -57,15 +66,40 @@ return [
             'order' => 20,
             'items' => ['products', 'shipping', 'delivery_syria', 'deliveryboy'],
         ],
+        /*
+         | MKT-001(f). Customer Segments (MKT-004) and the Recovery Queue
+         | (MKT-007) join the marketing section, which is what the requirement
+         | asks for: "an independent marketing section, linked to analytics".
+         | Both are MKT decision ids, so the owner's own taxonomy puts them
+         | here rather than beside Customers.
+         |
+         | THE ALTERNATIVE READING IS RECORDED BECAUSE IT IS A REAL ONE, and
+         | nobody should have to re-derive it: CompanyMenuListener registers
+         | both at order 181 and 182, "an additive sibling" immediately beneath
+         | Customers (order 180), which would put them in 'sell'. That
+         | adjacency is ALREADY LOST with zones on -- both were in "More", two
+         | zones below Customers -- so neither placement preserves it and the
+         | choice is between two readings, not between changing and not
+         | changing. Within this zone they sort by their own order, so they are
+         | drawn above Reports (200) and Marketing (220).
+         */
         'grow' => [
             'title' => 'Grow',
             'order' => 30,
-            'items' => ['marketing', 'reports'],
+            'items' => ['marketing', 'reports', 'customer_segments', 'recovery_queue'],
         ],
         'storefront' => [
             'title' => 'Storefront',
             'order' => 40,
-            'items' => ['themecustomize', 'cms', 'storesetting', 'mobilescreensetting'],
+            /*
+         | `domainverification` JOINS THE STOREFRONT ZONE, directly after `storesetting`,
+         | because it is the same task seen from the other side: `storesetting` is where a
+         | merchant saves a custom domain and this is where they are told which DNS record
+         | to publish before it can be switched on (`P01-LEDGER-SEC-32` (c), owner decision
+         | `D-07`). A merchant refused the switch-on with a message about a TXT record has
+         | to find the record NEXT TO the screen that refused them, not under "More".
+         */
+        'items' => ['themecustomize', 'cms', 'storesetting', 'domainverification', 'mobilescreensetting'],
         ],
         'channels' => [
             'title' => 'Channels',
@@ -75,7 +109,7 @@ return [
         'administration' => [
             'title' => 'Administration',
             'order' => 60,
-            'items' => ['staff', 'settings', 'plan', 'support_ticket.index'],
+            'items' => ['staff', 'settings', 'subscription', 'plan', 'support_ticket.index', 'support_queue.index', 'support_team.index'],
         ],
         /*
          | The catch-all. It carries no 'items' because membership is "everything

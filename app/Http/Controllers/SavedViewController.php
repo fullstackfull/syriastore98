@@ -122,7 +122,38 @@ class SavedViewController extends Controller
             return redirect()->back()->with('error', __('Permission denied.'));
         }
 
-        $route = $view->screen === 'order' ? 'order.index' : 'product.index';
+        /*
+         * ONE ENTRY PER SCREEN, not a two-way branch with a default.
+         *
+         * This was `$view->screen === 'order' ? 'order.index' : 'product.index'`, which was correct
+         * while there were exactly two screens and silently wrong the moment ANA-002 added a third:
+         * an analytics view applied here redirected to the PRODUCT list carrying `ss_period`, and
+         * because that key is outside the product vocabulary `TableFilterMemory::remember()`
+         * resolved to `[]` and FORGOT the merchant's remembered product filters. Found by an
+         * independent review. Nothing in the UI reaches it -- the analytics screen links with
+         * `?ss_view=` instead -- but a default that quietly picks a screen is the shape that made a
+         * two-way branch wrong without anyone editing it.
+         *
+         * A SCREEN WITH NO ENTRY IS REFUSED rather than defaulted, so the next addition fails
+         * loudly here instead of landing a merchant somewhere unrelated.
+         */
+        /*
+         * ANA-002 clause (e) ADDS FIVE REPORT SCREENS, AND THEY ARE MERGED FROM
+         * `ReportSavedPeriod::SCREENS` RATHER THAN RETYPED. That constant is already the one list
+         * the handlers, the vocabulary and the policy are checked against, and a sixth copy of five
+         * screen-to-route pairs is how a saved view ends up applied onto the wrong screen. `+` on
+         * string keys keeps the three literals above authoritative, so merging cannot silently
+         * re-point `order`, `product` or `analytics`.
+         */
+        $route = ([
+            'order' => 'order.index',
+            'product' => 'product.index',
+            'analytics' => 'analytics.index',
+        ] + \App\Support\Analytics\ReportSavedPeriod::SCREENS)[$view->screen] ?? null;
+
+        if ($route === null) {
+            return redirect()->back()->with('error', __('This saved view cannot be applied.'));
+        }
 
         return redirect()->route($route, $view->appliedFilters() + [TableFilterMemory::APPLY => 1]);
     }

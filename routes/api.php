@@ -3,6 +3,8 @@
 use App\Http\Controllers\Api\ApiController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\DashboardController;
+use App\Http\Controllers\Api\CodCollectionRecordingController;
+use App\Http\Controllers\Api\CodCourierConfirmationController;
 use App\Http\Controllers\CouponController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -10,6 +12,7 @@ use Laravel\Sanctum\Http\Middleware\CheckAbilities;
 use App\Http\Controllers\Api\DeliverySyriaOrderController;
 use App\Http\Controllers\DeliveryBoyNotificationController;
 use App\Http\Controllers\Api\DeliveryBoyApiController;
+use App\Http\Controllers\MerchantNotificationController;
 
 use App\Http\Controllers\DeliverySyriaStatusController;
 /*
@@ -137,8 +140,20 @@ Route::post('{slug}/delete-address', [ApiController::class, 'delete_address'])->
 Route::post('{slug}/update-address', [ApiController::class, 'update_address'])->middleware(['custom.auth', 'APILog']);
 Route::post('{slug}/update-user-image', [ApiController::class, 'update_user_image'])->middleware(['custom.auth', 'APILog']);
 Route::post('{slug}/confirm-order', [ApiController::class, 'confirm_order'])->middleware(['custom.auth', 'APILog']);
-Route::post('{slug}/place-order', [ApiController::class, 'place_order'])->middleware(['custom.auth', 'APILog']);
-Route::post('{slug}/place-order-guest', [ApiController::class, 'place_order'])->middleware(['custom.auth','APILog']);
+/*
+ * SAAS-004. TWO OF THE STOREFRONT API's THREE DOORS THAT OPEN A NEW ORDER -- the third is
+ * `order-save`, roughly fifty lines down, which carries the same guard since 2026-12-04. No client
+ * in either repository calls the storefront API, but these create orders, so they carry the same
+ * guard as the web checkout. The guard reads the store from the ROUTE -- and these spell the
+ * parameter `{slug}` where `routes/customer.php` spells it `{storeSlug?}`, which is why
+ * `LapsedSubscriptionSellingGuard::resolveStore()` reads both rather than calling `getStore()`.
+ *
+ * THE GUARD IS LIVE. This comment said *"INERT until `config('saas.grace_period_days')` is set"*
+ * until 2026-12-04; the config has shipped a 14-day default since owner decision `J27`
+ * (2026-11-30), so day 15 after a lapse refuses here.
+ */
+Route::post('{slug}/place-order', [ApiController::class, 'place_order'])->middleware(['custom.auth', 'APILog', \App\Http\Middleware\LapsedSubscriptionSellingGuard::class]);
+Route::post('{slug}/place-order-guest', [ApiController::class, 'place_order'])->middleware(['custom.auth','APILog', \App\Http\Middleware\LapsedSubscriptionSellingGuard::class]);
 Route::post('{slug}/order-list', [ApiController::class, 'order_list'])->middleware([ 'custom.auth','APILog']);
 Route::post('{slug}/return-order-list', [ApiController::class, 'return_order_list'])->middleware(['custom.auth', 'APILog']);
 Route::post('{slug}/order-detail', [ApiController::class, 'order_detail'])->middleware([ 'custom.auth','APILog']);
@@ -155,14 +170,50 @@ Route::post('{slug}/recent-product-guest', [ApiController::class, 'recent_produc
 Route::post('{slug}/releted-product', [ApiController::class, 'releted_product'])->middleware(['custom.auth','APILog']);
 Route::post('{slug}/releted-product-guest', [ApiController::class, 'releted_product'])->middleware(['custom.auth','APILog']);
 
-Route::post('{slug}/random-product', [ApiController::class, 'random_product'])->middleware(['custom.auth','APILog']);
+// GAP-268. `Route::post('{slug}/random-product', [ApiController::class, 'random_product'])`
+// WAS HERE and is deleted. `Api\ApiController` has no `random_product` (82 methods, measured),
+// so every request was an HTTP 500 -- there is no compatible behaviour to preserve and therefore
+// no API-compatibility question to escalate. MEASURED before deleting, four ways: the route was
+// UNNAMED and referenced nowhere; it is absent from the committed Flutter manifest
+// (tests/Support/ApiContract/manifests/flutter-endpoints.json, zero hits), which is what
+// .github's check-contract.php gates on -- and that gate only requires every FLUTTER endpoint to
+// resolve to a server route, never the reverse, so removing a server route no client names
+// cannot redden it; it sits BEFORE the `Route::prefix('admin')->as('admin.')->group(...)` below,
+// so it is a storefront route, which no client in either repository calls; and the one way the
+// admin app could have
+// touched it -- `{slug}` matching the literal `admin`, i.e. POST api/admin/random-product -- is
+// not an endpoint the app has. Deleted rather than implemented: a storefront-API handler is the
+// `auth('customers')`-fallback family that produced 31 measured defects, and `random_product`'s
+// intent is not determinable from its siblings.
+//
+// THE LINE NUMBERS THIS COMMENT USED TO CARRY ARE GONE ON PURPOSE, 2026-11-26 (SAAS-004).
+// It read "line 182, closing at 436". Measured at that commit the real values were **184 and
+// 438** -- it was ALREADY TWO STALE and nothing noticed, because no test asserts them. The
+// SAAS-004 guard added to the two `place-order` declarations above then moved them a further
+// eight -- and then the first two drafts of THIS COMMENT moved them eight and seven more, each
+// draft invalidating the number it had just measured. CLAUDE.md records a workstream's own
+// citations going stale four times inside one task, "twice by the change that was citing them";
+// this paragraph managed it twice by itself in five minutes. SO NO NUMBER IS RECORDED HERE. The
+// citation is the declaration below, which a grep finds and which cannot drift.
+//
+// NOTE FOR THE COORDINATOR: `CLAUDE.md` §1 (Routing) still carries a line RANGE for that group.
+// It was already stale before this workstream touched the file, no test asserts it, and any
+// insertion above it restales it -- including the correction. The recommendation is to name the
+// declaration instead of a range. `CLAUDE.md` is not this workstream's to edit.
 
 Route::post('{slug}/payment-sheet', [ApiController::class, 'payment_sheet'])->middleware(['custom.auth','APILog']);
 Route::post('{slug}/user-delete', [ApiController::class, 'user_delete'])->middleware(['custom.auth', 'APILog']);
 Route::post('{slug}/subscribe', [ApiController::class, 'subscribe'])->middleware(['custom.auth','APILog']);
 Route::post('{slug}/discount-products', [ApiController::class, 'discountProducts'])->middleware(['custom.auth','APILog']);
 Route::post('{slug}/add-review', [ApiController::class, 'add_review'])->middleware(['custom.auth','APILog']);
-Route::post('{slug}/order-save', [ApiController::class, 'ordersave'])->middleware(['custom.auth','APILog']);
+/*
+ * SAAS-004. `ordersave()` writes an `Order::SOURCE_STOREFRONT` row from the cart and is never a
+ * gateway return (nothing builds this path as a `return_url`), so it is a storefront entry door
+ * exactly like `place-order` two dozen lines up, and it carries the same guard. It was the only
+ * storefront API order door without one until 2026-12-04, found by inverting
+ * `LapsedSubscriptionSellingGuardTest` onto order WRITERS rather than onto a list of three routes.
+ */
+Route::post('{slug}/order-save', [ApiController::class, 'ordersave'])->middleware(['custom.auth','APILog', \App\Http\Middleware\LapsedSubscriptionSellingGuard::class]);
 Route::post('{slug}/order-cancel', [DashboardController::class, 'orderCancel'])->middleware(['custom.auth','APILog']);
 Route::post('{slug}/variant-list', [ApiController::class, 'variant_list'])->middleware(['custom.auth','APILog']);
 
@@ -205,9 +256,136 @@ Route::post(
 
 
     Route::get('notification', [DashboardController::class, 'noti'])->middleware(['custom.auth','AdminApiLog']);
+
+/*
+ * `P02-K12` -- THE MERCHANT'S NOTIFICATION READ STATE, WHICH REACHED NO SERVER AT ALL.
+ *
+ * The shipped app's `markAsRead` / `markAllAsRead` mutated an in-memory list and a `Prefs` set of
+ * "tapped" ids and made NO request, so every reading a merchant did was destroyed by the next
+ * refresh, a second device never saw it, and the web bell never moved -- while
+ * `store_notifications.is_read` was already on this app's wire, parsed, and written by the web
+ * panel. These two routes are where that write goes.
+ *
+ * **THE PATHS ARE SINGULAR, AND THAT IS LOAD-BEARING RATHER THAN STYLISTIC.** The PLURAL
+ * `notifications/mark-as-read` and `notifications/mark-all-as-read` are already declared ABOVE, in
+ * this same group, against `DeliveryBoyNotificationController` -- the COURIER app's own read state
+ * on a different table, the second of them as a `GET`. CLAUDE.md records that a later declaration
+ * of the same method+URI REPLACES the earlier one and silently drops its middleware, so declaring
+ * either plural path here would take the courier app's route away with nothing to say so. The
+ * merchant's own list route is the singular `notification`, immediately above, so the singular
+ * prefix is both free and consistent with the surface it belongs to.
+ *
+ * The handlers are ADAPTERS over `MerchantNotificationController::markRead` / `::markAllRead`, the
+ * reviewed web writers -- see `apiMarkRead()`'s docblock for the four things those two settle and
+ * why none of them is restated. `['custom.auth','AdminApiLog']`, the same pair every sibling here
+ * carries: the first is the authentication, the second only logs.
+ */
+Route::post('notification/mark-as-read', [MerchantNotificationController::class, 'apiMarkRead'])
+    ->middleware(['custom.auth','AdminApiLog']);
+Route::post('notification/mark-all-as-read', [MerchantNotificationController::class, 'apiMarkAllRead'])
+    ->middleware(['custom.auth','AdminApiLog']);
+
 Route::post(
     '/orders/update-status',
     [DashboardController::class, 'updateStatus']
+)->middleware(['custom.auth', 'AdminApiLog']);
+
+/*
+ * ORD-008 -- THE FULFILMENT STAGE WRITE, ADDITIVELY AND BESIDE `update-status` RATHER THAN INSIDE
+ * IT. Owner decision 2026-11-30: *"an additive, backward-compatible admin API endpoint for updating
+ * picked and packed fulfilment stages"*.
+ *
+ * A SEPARATE ROUTE AND NOT A NEW FIELD ON `update-status`, because the two write different things:
+ * that handler writes `orders.delivered_status` and its switch stamps dates, restocks a
+ * cancellation and reverses a wallet entitlement, while this one writes `order_fulfilment_stages`
+ * and NEVER touches `orders` at all -- which is the whole compatibility argument
+ * (`App\Support\Orders\FulfilmentStage`'s docblock carries it). Adding a `stage` key to the shipped
+ * endpoint would have put the two axes behind one request shape the installed app already sends.
+ *
+ * `custom.auth` and `AdminApiLog`, like every sibling here. The authorization is
+ * `OrderPolicy::updateStatus` INSIDE the handler -- see `DashboardController::updateFulfilmentStage`
+ * for why it is the same ability as the status door and not a new permission name.
+ */
+Route::post(
+    '/orders/fulfilment-stage',
+    [DashboardController::class, 'updateFulfilmentStage']
+)->middleware(['custom.auth', 'AdminApiLog']);
+
+/*
+ * `INV-008` -- RECORDED SHIPMENTS FOR THE SHIPPED APP: ONE ROUTE THAT CREATES A PARCEL, ONE THAT
+ * MOVES ITS STATE.
+ *
+ * OWNER RULING, 2026-12-05: *"Approve implementing proper recorded shipments with an independent
+ * shipment data model ... Complete the intended merchant-facing workflow and Flutter parity where
+ * required by the original plan."* The plan requires it here: `MASTER-PRODUCT-PLAN-v1.0-BASE.md`
+ * §04-D lists «شحنات جزئية ومستودعات متعددة» and «بيانات تتبع وتكلفة وناقل لكل شحنة عند الحاجة»,
+ * and its phase table gives Flutter as «تكامل تدريجي مع قدرات 03-05 عند الحاجة» -- progressive
+ * integration AS NEEDED. It is needed for the reason owner ruling `J57` states and `P04-COD-01`
+ * cites: the recording surface was a `routes/web.php` door inside the `auth` group, i.e. session
+ * only, so a merchant standing in their warehouse with a phone would have been told to record the
+ * parcel in an app with nowhere to record it.
+ *
+ * ADDITIVE, AND BESIDE `update-status` RATHER THAN INSIDE IT -- `ORD-008`'s argument above, in the
+ * same words: that handler writes `orders.delivered_status` and its switch stamps dates, restocks a
+ * cancellation and reverses a wallet entitlement, while these two write `order_shipments` /
+ * `order_shipment_lines` and **never touch `orders` at all**, which is the whole compatibility
+ * argument. No existing route, key or value changes; `Inv008ShipmentApiDoorTest` and
+ * `Inv008ShipmentsAreAdditiveForOldClientsContractTest` assert both halves.
+ *
+ * TWO ROUTES AND NOT ONE WITH A MODE FLAG, because recording a parcel and moving a parcel are
+ * different writes with different refusal sets: the first is bounded by what the order has left to
+ * ship, the second by what state the parcel is in. One endpoint would put both behind a single
+ * request shape and a single validator.
+ *
+ * `custom.auth` and `AdminApiLog`, like every sibling here. The authorization is
+ * `OrderPolicy::updateStatus` INSIDE each handler -- the same ability as the status door and
+ * `ORD-008`'s stage door, and NOT a new permission name: `Utility::addNewData()` is the seeder, so
+ * a permission absent from it is one nobody has and the feature would ship refused for every
+ * merchant.
+ */
+Route::post(
+    '/orders/shipment',
+    [DashboardController::class, 'recordOrderShipment']
+)->middleware(['custom.auth', 'AdminApiLog']);
+
+Route::post(
+    '/orders/shipment-state',
+    [DashboardController::class, 'updateOrderShipmentState']
+)->middleware(['custom.auth', 'AdminApiLog']);
+
+/*
+ * `P04-COD-01` -- THE MERCHANT'S CASH-COLLECTION RECORDING, FOR THE SHIPPED APP.
+ *
+ * OWNER AUTHORISATION, 2026-12-04: *"Development and test preparation of the COD collection-evidence
+ * table and surface is authorized. No production execution is authorized."*
+ *
+ * WHY IT HAD TO BE DECLARED HERE AND NOT ONLY IN `routes/web.php`. Migrating
+ * `cod_collection_events` flipped `CodSettlementRule::mechanismIsAvailable()` to true, which turns
+ * BOTH payment-status doors from permissive to requiring an authoritative collection event -- the
+ * panel's `order_payment_status` AND this family's `orders/update-status`. The recording surface
+ * that resolves that refusal was a `routes/web.php` door inside the `auth` group, i.e. session-only,
+ * so a merchant in the Flutter app would have been told to record the cash collection in an app with
+ * nowhere to record it. Owner ruling `J57` refuses exactly that: *"Complete the approved collection
+ * and settlement workflow rather than declaring the functionality complete through a disabled door
+ * alone."*
+ *
+ * `ORD-008` ABOVE IS THE PRECEDENT, for the same reason in the same words: the write half had
+ * shipped on the web door only, so the app could see a thing and not change it.
+ *
+ * A SEPARATE ROUTE AND NOT A NEW FIELD ON `update-status`, following ORD-008's argument: that
+ * handler writes `orders` columns and its switch stamps dates, restocks and reverses wallet
+ * entitlement, while this one writes `cod_collection_events` and NEVER touches `orders`. Adding a
+ * collection payload to the shipped endpoint would put two axes behind one request shape the
+ * installed app already sends.
+ *
+ * `custom.auth` and `AdminApiLog`, like every sibling. **`custom.auth` IS NOT THE GATE**: it admits
+ * a `Customer` and a `DeliveryBoy` token while the `web` guard stays null, so the handler requires
+ * a `User` principal and asks `OrderPolicy::recordCashCollection` -- the SAME ability the web door
+ * uses, not a new permission name, which would be a row no role holds and therefore a permanent 403.
+ */
+Route::post(
+    '/orders/cod-collection',
+    [CodCollectionRecordingController::class, 'store']
 )->middleware(['custom.auth', 'AdminApiLog']);
 
 
@@ -273,7 +451,14 @@ Route::delete('destroyCustomer', [DashboardController::class, 'destroy'])->middl
 
 
 Route::post('AddCustomer', [DashboardController::class, 'addCustomer'])->middleware(['custom.auth', 'AdminApiLog']);
-    Route::post('createOrderViaApi', [DashboardController::class, 'createOrderViaApi'])->middleware(['custom.auth', 'AdminApiLog']);
+    // SAAS-004, DECIDED 2026-12-06, WIRED 2026-12-07. The shipped admin app's order writer is a NEW
+    // SALE, so it carries the merchant-side selling guard. The guard resolves the subscription from
+    // the authenticated principal and NEVER from this handler's caller-supplied `store_id`, and
+    // enforces ONLY when the owner's flag `saas.merchant_selling_gate_active` is set (default FALSE
+    // -> inert in production; config/saas.php). When active it answers 403 with the storefront
+    // envelope and NEVER 401 (the Flutter client force-logs-out on 401).
+    // See docs/development/phase-6/PHASE-06-SAAS-004-SELLING-POLICY-QUESTION.md §3b.
+    Route::post('createOrderViaApi', [DashboardController::class, 'createOrderViaApi'])->middleware(['custom.auth', 'AdminApiLog', \App\Http\Middleware\LapsedSubscriptionMerchantSellingGuard::class]);
     Route::get('getActivePaymentMethods', [DashboardController::class, 'getActivePaymentMethods'])->middleware(['custom.auth', 'AdminApiLog']);
 
     Route::get('Top_orders', [DashboardController::class, 'Top_orders'])->middleware(['custom.auth','AdminApiLog']);
@@ -378,6 +563,27 @@ Route::post('delivery-login', [DashboardController::class, 'deliveryLogin'])
     Route::post('logOut', [DashboardController::class, 'logout'])->middleware(['custom.auth','AdminApiLog']);
     Route::post('delete-user', [DashboardController::class, 'delete_user'])->middleware(['custom.auth','AdminApiLog']);
     Route::post('order-cancel', [DashboardController::class, 'orderCancel'])->middleware(['custom.auth','AdminApiLog']);
+    /*
+     * `J270` (owner, 2026-12-03) -- THE COURIER'S OWN CASH-COLLECTION CONFIRMATION, and it is
+     * declared HERE, inside the `//delivery boy` block, on purpose.
+     *
+     * The ruling approves option D for collector identity and says *"Where required, implement the
+     * missing authorized courier confirmation surface."* A courier confirmation has to be
+     * attributable to the AUTHENTICATED courier, so it cannot be a second shape of the merchant
+     * door at `routes/web.php`'s `cod-collection`: that door's principal is always a `users` row.
+     * This block is the driver app's own family and `custom.auth` logs a `DeliveryBoy` token's
+     * owner into the `deliveryboy` guard, which is the only guard that can answer the ruling's
+     * question.
+     *
+     * `custom.auth` ALONE IS NOT THE GATE, and the handler says so at length: a merchant's and a
+     * shopper's token both pass this middleware while `auth('deliveryboy')` stays null, so the
+     * handler derives its courier from the guard and its order from that courier's own assignment,
+     * with no request-input fallback anywhere.
+     *
+     * `AdminApiLog` matches every sibling in this block, so a confirmation is in the same API log
+     * as the delivery status change that precedes it.
+     */
+    Route::post('cod-collection-confirm', [CodCourierConfirmationController::class, 'confirm'])->middleware(['custom.auth','AdminApiLog']);
     // إشعارات المندوب
     Route::post('register-device', [DeliveryBoyNotificationController::class, 'registerDevice'])->middleware(['custom.auth','AdminApiLog']);
     Route::get('notifications', [DeliveryBoyNotificationController::class, 'getNotifications'])->middleware(['custom.auth','AdminApiLog']);
@@ -400,6 +606,24 @@ Route::post('deliveryboysReset-password/{id}', [DeliveryBoyApiController::class,
 
 
     //product-brand
+    /*
+     * LANE N ITEM 3 [2026-12-06] -- THE TWO LISTS THIS FAMILY NEVER HAD.
+     *
+     * Nine brand/label routes were declared in this block and not one READ the set, so the shipped
+     * admin app could create, rename, delete and toggle a brand it could never list, and
+     * `ProductModel.fromJson()` parses `brand_id` and `label_id` off a product with nothing to
+     * resolve either id against.
+     *
+     * GET, because they read; `['custom.auth','AdminApiLog']` matches every sibling in this block,
+     * so a list is in the same API log as the writes beside it. No duplicate declaration of either
+     * URI exists anywhere in this file -- checked, because a later same-method+URI declaration
+     * REPLACES the earlier one and silently drops its middleware. `productbrandlist` and
+     * `productlabellist` follow the `categorylist`/`productlist`/`variantlist` spelling of the
+     * seven list routes above rather than the vendor's `addproductlable` misspelling, which
+     * survives in the controller method names (`AddProductLable`) and in `addproductlable`.
+     */
+    Route::get('productbrandlist', [DashboardController::class, 'ProductBrandList'])->middleware(['custom.auth','AdminApiLog']);
+    Route::get('productlabellist', [DashboardController::class, 'ProductLabelList'])->middleware(['custom.auth','AdminApiLog']);
     Route::post('addproductbrand', [DashboardController::class, 'AddProductBrand'])->middleware(['custom.auth','AdminApiLog']);
     Route::post('updateproductbrand', [DashboardController::class, 'UpdateProductBrand'])->middleware(['custom.auth','AdminApiLog']); 
     Route::delete('deleteproductbrand', [DashboardController::class, 'DeleteProductBrand'])->middleware(['custom.auth','AdminApiLog']);
@@ -418,8 +642,131 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     
     Route::post('/wallet/deduct-balance', [\App\Http\Controllers\StoreFinanceController::class, 'deductBalanceApi'])
     ->middleware(['custom.auth','AdminApiLog']);
-    
-    
+
+    /*
+     * PHASE 06 SUPPORT-002 -- «مساعدة سياقية وإعلانات للويب وFlutter»: THE FLUTTER HALF.
+     *
+     * CTRL-003 shipped maintenance announcements to the WEB panel and deliberately left api/admin
+     * untouched, so a merchant who only uses the Flutter admin app was told nothing at all when the
+     * platform announced an outage. These two GETs close that, and they serve the SAME reader the
+     * panel's list page uses (App\Support\Help\MerchantAnnouncements) so the two clients cannot
+     * disagree about what was announced.
+     *
+     * `custom.auth` AND `AdminApiLog`, the same pair every other route in this group carries.
+     * `custom.auth` is NOT an audience check -- it logs a token's owner into the guard matching the
+     * TOKENABLE CLASS, so a shopper's and a driver's token both pass it -- so each handler derives
+     * its principal with `auth('web')->user()` and an `instanceof User` test, and refuses with
+     * ApiResponser::error()'s HTTP 200 + `status: 0` rather than a 401 the shipped app would log a
+     * merchant out over. MerchantHelpApiTest drives all three token kinds.
+     *
+     * READS ONLY. Nothing here writes, so neither route needs `xss` dropped and neither carries a
+     * prose parameter: `surface` is a key lookup in a constant and `lang` picks one of two
+     * repository locales.
+     */
+    Route::get('announcements', [\App\Http\Controllers\Api\MerchantHelpController::class, 'announcements'])
+    ->middleware(['custom.auth','AdminApiLog']);
+
+    Route::get('help-topics', [\App\Http\Controllers\Api\MerchantHelpController::class, 'helpTopics'])
+    ->middleware(['custom.auth','AdminApiLog']);
+
+    /*
+     * `INV-002` -- THE FLUTTER HALF OF HELD STOCK: ONE READ DOOR FOR THE NINE FIGURES.
+     *
+     * WHY IT HAD TO BE DECLARED HERE, MEASURED: `held`, `available` and `over_committed` occur
+     * ZERO times in `Api\DashboardController`. This API publishes `products.product_stock` and
+     * nothing else, so on a store with holds the merchant's browser shows one number and their
+     * phone shows a bigger one, with nothing on the phone able to explain why -- and what a
+     * merchant concludes is that the smaller figure is broken. The web half shipped the same day
+     * (`routes/web.php`'s `stock-hold` block and `InventoryController::index`); this is the read.
+     *
+     * `available` CLAMPS AT ZERO AND IS THEREFORE SILENT, so `over_committed` travels in the SAME
+     * payload rather than behind a second endpoint: "0 free" and "nothing is promised" are one
+     * reading, and a door that published the clamp alone would replace one unexplained number with
+     * another. `App\Support\Api\StockHoldPayload` holds that argument and
+     * `Inv002StockHoldApiDoorTest` asserts every line carries all nine figures.
+     *
+     * NO EXISTING ROUTE, KEY OR RESPONSE SHAPE CHANGES. `GET admin/stock-holds` is declared
+     * nowhere else in this file -- checked, because a later same-method+URI declaration REPLACES
+     * the earlier one and silently drops its middleware -- and no installed copy of the app calls
+     * it yet, so it cannot regress one.
+     *
+     * `['custom.auth','AdminApiLog']`, the pair every sibling in this group carries. **`custom.auth`
+     * IS NOT THE GATE**: it logs a token's owner into the guard matching the TOKENABLE CLASS, so a
+     * shopper's and a driver's token both pass it here. The handler therefore derives its principal
+     * (`auth('web')` + `instanceof User`), asks the EXISTING seeded `Manage Products` -- a new
+     * permission name would be a row `Utility::addNewData()` never seeds, which no role could hold
+     * -- and refuses with `ApiResponser::error()`'s HTTP 200 + `status: 0`. **Never a 401 on any
+     * path**: the shipped app force-clears its session on one, so a driver's token touching a stock
+     * endpoint would log a merchant out of the whole app.
+     *
+     * GET, because it reads and writes nothing. It is NOT given a route name, matching every
+     * sibling in this group.
+     */
+    Route::get('stock-holds', [\App\Http\Controllers\Api\StockHoldApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `INV-002` -- THE WRITE DOOR: END ONE HOLD. Declared beside the read door it completes, because
+     * a merchant who can see what is held and cannot end it has been shown a problem and given no
+     * button. The web screen was the only place a hold could be released until this route existed.
+     *
+     * **POST, NOT DELETE AND CERTAINLY NOT GET.** A state-changing GET is refused outright by
+     * `StateChangingGetInventoryTest`, and every sibling write in this group is a POST -- so POST is
+     * also what the shipped app's client already knows how to send. DELETE would be tidier REST and
+     * would buy a new verb for the Flutter networking layer to learn for one endpoint.
+     *
+     * `{hold}` IS READ AS A METHOD ARGUMENT, never as `$request->hold`: `Request::__get` reads
+     * `all()` BEFORE route parameters, so a POSTED body key of the same name would win and the
+     * handler would authorise one row while releasing another. NO ROUTE-MODEL BINDING -- nothing is
+     * bound to `product_stock_holds`, and a bound model resolves before any gate runs.
+     *
+     * A SECOND RELEASE OF THE SAME HOLD IS A SUCCESS, not a refusal: the idempotence key is the
+     * row's own `released_at` and no client token is accepted. The handler's docblock records that
+     * decision and why a caller-supplied `Idempotency-Key` was rejected.
+     *
+     * `['custom.auth','AdminApiLog']` as every sibling carries, and `custom.auth` IS NOT THE GATE --
+     * it logs a token's owner into the guard matching the TOKENABLE CLASS, so a shopper's and a
+     * driver's token both pass it. The handler derives its principal and asks the EXISTING seeded
+     * `Edit Products`, the write half of the pair the web door uses. **Never a 401 on any path**,
+     * because the shipped app force-clears its session on one.
+     *
+     * NO EXISTING ROUTE, KEY OR RESPONSE SHAPE CHANGES: `POST admin/stock-holds/{hold}/release` is
+     * declared nowhere else in this file -- checked, because a later same-method+URI declaration
+     * REPLACES the earlier one and silently drops its middleware.
+     */
+    Route::post('stock-holds/{hold}/release', [\App\Http\Controllers\Api\StockHoldApiController::class, 'release'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `INV-002` -- PLACING A HOLD FROM THE APP. The third and last door of the slice.
+     *
+     * **`POST admin/stock-holds` AND `GET admin/stock-holds` ARE THE SAME URI AND DO NOT COLLIDE**,
+     * because the replacement rule CLAUDE.md records is per method+URI -- checked rather than
+     * assumed, and `Inv002StockHoldPlaceDoorTest` asserts BOTH survive with their own actions and
+     * middleware, since a declaration that collapsed them would silently drop one's gate.
+     *
+     * TEN REFUSAL SENTENCES, one per reason, all HTTP 200 with `status: 0`. The vocabulary is
+     * `StockHolds::refusalPhrase()` -- the same one the web screen reads, moved there in this
+     * commit, because a second `match` is how a phone and a browser come to describe one refusal
+     * differently.
+     *
+     * THE STORE AND THE OWNER COME FROM THE PRINCIPAL. `store_id` is resolved from the authenticated
+     * user and `held_by` is their id; the body carries only the hold's own content, and a `store_id`
+     * in the BODY selects nothing, which is asserted rather than left to be inferred.
+     *
+     * **THE HANDLER OPENS NO TRANSACTION, AND THAT IS LOAD-BEARING.** `StockHolds::place()` takes a
+     * `lockForUpdate()` as its transaction's FIRST statement and sums the other holds plain
+     * afterwards, so the sum sees the latest committed version. An outer transaction here would pin
+     * the snapshot before that lock and reintroduce oversell -- the shape measured writing 8
+     * redemptions of a coupon capped at 1. A source census asserts the absence.
+     *
+     * `['custom.auth','AdminApiLog']`, and `custom.auth` IS NOT THE GATE: a shopper's and a
+     * driver's token both pass it, so the handler derives its principal and asks the EXISTING seeded
+     * `Edit Products`. Never a 401 on any path.
+     */
+    Route::post('stock-holds', [\App\Http\Controllers\Api\StockHoldApiController::class, 'place'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
 });
 
 

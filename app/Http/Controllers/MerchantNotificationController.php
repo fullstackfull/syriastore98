@@ -5,8 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\StoreNotification;
 use App\Policies\UserPolicy;
 use App\Services\MerchantPermissions;
+use App\Traits\ApiResponser;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * P2-06-3 -- the merchant's notifications on the WEB. Workstream H.
@@ -51,16 +53,26 @@ use Illuminate\Http\Request;
  * carry a price or a customer's name; the cost is that a new type needs one line here, which is
  * exactly the review this is for.
  *
- * WHAT IS NOT CHANGED, AND WHY. `Api\DashboardController::noti` returns `count` as the TOTAL
- * number of notifications, not the unread count, and the Flutter app diffs it against a
- * locally-stored previous total (`NotificationController._calculateUnreadCount`) to derive its
- * badge -- it never reads `is_read`. Making that endpoint return an unread count would break
- * that arithmetic in the shipped app, which is a public-response change and an owner decision.
- * So the API is untouched. Marking a row read here is safe for the app precisely because the
- * app's number is a total, which marking does not change.
+ * WHAT IS NOT CHANGED, AND WHY -- AND THIS PARAGRAPH SAID "THE API IS UNTOUCHED" UNTIL
+ * `P02-K12` (2026-12-06), WHICH IS NO LONGER TRUE. `Api\DashboardController::noti` still returns
+ * `count` as the TOTAL number of notifications this caller may read, and the shipped Flutter app
+ * still diffs it against a locally-stored previous total
+ * (`NotificationController._calculateUnreadCount`) when nothing better is offered -- so `count`
+ * keeps its meaning and that arithmetic is intact. What changed is ADDITIVE in both directions:
+ * `noti()` now also carries `unread_count`, the real unread figure, which a client that does not
+ * know the key ignores; and the two writers below are reachable from the app through
+ * {@see apiMarkRead()} / {@see apiMarkAllRead()}, which are adapters over them and not a second
+ * implementation. Marking a row read is still safe for a client reading only `count`, precisely
+ * because that number is a total, which marking does not change.
  */
 class MerchantNotificationController extends Controller
 {
+    /*
+     * `P02-K12`. The two API adapters at the bottom of this class answer the shipped app's
+     * envelope, which is `ApiResponser`'s and nothing else's. See `apiMarkRead()`.
+     */
+    use ApiResponser;
+
     /** How many the bell shows. The full list is its own screen. */
     private const FEED_LIMIT = 8;
 
@@ -94,6 +106,52 @@ class MerchantNotificationController extends Controller
          * is the whole content of the notification.
          */
         'payment_needs_attention' => 'Manage Order',
+        /*
+         * `P4-F093`. A shopper has asked to return items from an order.
+         *
+         * `Manage Order Refund Request` AND NOT `Manage Order`, for the same reason
+         * `payment_needs_attention` records for its own choice: this notification is a CLAIM
+         * AGAINST THE MERCHANT'S MONEY, and the permission that governs acting on it is the refund
+         * one. Gating it on `Manage Order` would route a refund claim to staff who cannot open the
+         * refund list, through the bell -- the permission routed around rather than enforced.
+         *
+         * The permission name is the one `index()` and `canManageRefunds()` already use, and
+         * unlike the finance names it IS created by `Utility::addNewData()`, so this gate works on
+         * a database built from source.
+         */
+        'refund_requested' => 'Manage Order Refund Request',
+        /*
+         * ANA-009. A figure of the merchant's own has fallen below a floor the merchant set.
+         *
+         * `Manage Reports` AND NOT `Manage Order`, which is the opposite choice from the row above
+         * and for a reason that is about audience rather than about money. The message does name an
+         * amount -- so does `payment_needs_attention` -- but THIS amount is one the reader can
+         * already see: it is a tile on `/analytics`, and both that screen and the form that sets
+         * the floor are gated by `ReportPermission`, which resolves to this same seeded
+         * `Manage Reports`. Gating the alert on `Manage Order` would NARROW it incoherently: a
+         * staff member who may read `Payments received` on the screen, and may configure the alert
+         * about it, could not read the alert when it fired. Nothing is widened either -- the
+         * audience is exactly the screen's.
+         *
+         * `Manage Reports` is seeded (`Utility::addNewData()`), which matters more than it sounds:
+         * a permission name absent from the seed cannot exist as a row and evaluates false for
+         * EVERYBODY, the tenant owner included. That exact lockout has happened in this repository.
+         */
+        'metric_threshold_breached' => 'Manage Reports',
+        /*
+         * `SAAS-002`. The platform declined this merchant's plan request, and why.
+         *
+         * `Manage Plan` AND NOT `Manage Order`: the content is a plan name, a billing period and
+         * the platform's own sentence about a subscription decision, and `Manage Plan` is the
+         * permission the merchant's subscription screen (`SubscriptionController::index()`) and the
+         * plan list (`PlanController::index()`) already gate on -- so the bell is not a way around
+         * either. Nothing is widened: the audience is exactly those two screens'.
+         *
+         * `Manage Plan` is seeded by `Utility::addNewData()`'s `$companyNewPermission`, which
+         * matters more than it sounds: a permission name with no row evaluates false for EVERYBODY,
+         * the tenant owner included, and that lockout has happened in this repository.
+         */
+        'plan_request_declined' => 'Manage Plan',
     ];
 
     /** The full-page list. */
@@ -267,6 +325,189 @@ class MerchantNotificationController extends Controller
             ->update(['is_read' => true, 'updated_at' => now()]);
 
         return $this->marked($request, $this->unreadCount($storeId, $isOperator, $types));
+    }
+
+    // ============================================================= the admin API's two adapters
+
+    /**
+     * `P02-K12` — `POST api/admin/notification/mark-as-read`, FOR THE SHIPPED FLUTTER ADMIN APP.
+     * =============================================================================================
+     *
+     * WHAT WAS WRONG, IN THE APP'S OWN WORDS. `NotificationController.markAsRead` mutated an
+     * in-memory list and a `Prefs` set of "tapped" ids and **made no request**, so every reading a
+     * merchant did was destroyed by the next refresh, a second device never saw it, and the web
+     * bell above never moved. `store_notifications.is_read` is a column the server owns and this
+     * class already reads and writes it; what was missing was a route the app could reach.
+     *
+     * THIS IS AN ADAPTER AND DELIBERATELY NOT A SECOND IMPLEMENTATION. It reads one request key,
+     * parses it, and delegates to {@see markRead()} — which already settles four things that took
+     * an independent review to get right, all four recorded in its own comments: the write is
+     * scoped by **the same predicate as the read** (`scope()`), so a notification of a type this
+     * caller may not read cannot be marked either; `markAllRead()`'s write is confined to ONE
+     * STORE EVEN FOR THE OPERATOR; it reads `$user->current_store` directly because
+     * `getCurrentStore()` answers the literal `1` for an operator with an empty `current_store`;
+     * and it parses the id with `filter_var(FILTER_VALIDATE_INT)` rather than `is_numeric`,
+     * because MySQL coerces `'5abc'` to row 5. A copy of that guard here would be a second place
+     * for all four to be got wrong.
+     *
+     * THE ID COMES FROM THE BODY AND THE SHAPES DISAGREE, WHICH IS THE WHOLE OF THIS METHOD.
+     * `markRead(Request $request, $id)` takes the id as a **method argument**, i.e. the route
+     * parameter, and the app sends it in the body. `$request->input('notification_id')` is an
+     * EXPLICIT read of the input bag and is not the `Request::__get` hazard CLAUDE.md records —
+     * that one is `$request->id` resolving to the posted body *while a route parameter of the same
+     * name exists*, which is a question about which of two values you get. There is one value
+     * here and it is named.
+     *
+     * `store_id` IN THE BODY IS A SELECTOR, NOT A CREDENTIAL, AND IS THEREFORE NOT READ AT ALL.
+     * The store comes from the authenticated principal inside `context()` — the same source the
+     * READ endpoint the app lists from uses (`Api\DashboardController::noti()` scopes on
+     * `$user->current_store`). So the two agree by construction, and a predicate built out of
+     * caller-supplied input — the shape behind four defects in this codebase — never exists. The
+     * app sends the key and documents it as a selector; nothing here widens on it. A consistency
+     * check against it was considered and refused: it could only ever REFUSE a request the read
+     * endpoint would have answered for the same store, which is a new refusal for a client that
+     * is already coherent with itself.
+     *
+     * 404 IS WHAT THE CONTRACT ASKS FOR, AND THE COST IT USED TO HAVE IN THE CLIENT IS NOW A
+     * REQUIREMENT ON THIS BODY — CORRECTED 2026-12-06, AND THE CORRECTION IS THE POINT.
+     * `LANE-J-BACKEND-CONTRACT-REQUESTS.md` requests *"absent row / unreadable type: 404"*, which
+     * is both the HTTP-correct answer and the one `markRead()` already gives.
+     *
+     * THIS PARAGRAPH USED TO SAY the client reads *404 alone* as "this server does not have the
+     * endpoint" and then sends no further write that session. That was true when it was measured
+     * and is **no longer true**: re-read from the shipped app (read-only) on 2026-12-06,
+     * `NotificationReadState.supportAfterFailure(current, reason, {required carriedApiEnvelope})`
+     * latches `NotificationReadSupport.deviceOnly` only when `FailureReason.notFound` arrives
+     * **without** this API's envelope, and `carriedApiEnvelope` comes from `apiEnvelopePresent()`
+     * (`lib/network/result.dart`), which whitelists a recognised `status`/`success` key and reads
+     * every other shape — an empty body, a proxy's HTML, a JSON array, Laravel's own
+     * `{"message":"The route … could not be found."}` — as a routing answer. So the app has closed
+     * its half, and a stale notification id now costs one row rather than the session.
+     *
+     * WHAT THAT LEAVES HERE IS AN OBLIGATION, NOT A DISAGREEMENT: this door's 404 must carry the
+     * envelope. `error(..., 404)` does; an `abort(404)` or a `noContent(404)` in its place would be
+     * the same status code, would satisfy every status-code assertion in
+     * `NotificationReadStateApiDoorTest`, and would turn server-backed read state off for a whole
+     * session in the shipped app. That is why it is pinned by REASON rather than by code, in
+     * `tests/Contract/NotificationRefusalCarriesTheApiEnvelopeContractTest`, which is red on
+     * exactly that substitution (measured). The cross-repo entry for Lane J's document — which
+     * lives in the app repository, readable from here but not writable — is
+     * `docs/development/phase-2/LANE-N-CLIENT-SIDE-FINDINGS-FOR-LANE-J.md`.
+     */
+    public function apiMarkRead(Request $request)
+    {
+        /*
+         * STRICT: `filter_var(FILTER_VALIDATE_INT)` and not `is_numeric`, which accepts `'5.9'`
+         * and rejects `'5abc'` while MySQL coerces `'5abc'` to row 5 in a `WHERE id = ?`.
+         *
+         * **AND IT IS A SECOND PARSE THAT CANNOT CURRENTLY DISAGREE WITH THE FIRST — SAID OUT
+         * LOUD, BECAUSE A CHECK NO TEST CAN FAIL IS A TRAP RATHER THAN DEPTH.** `markRead()` makes
+         * the identical call on whatever it is handed, so deleting these four lines and delegating
+         * `$request->input('notification_id')` raw leaves every case in
+         * `NotificationReadStateApiDoorTest` green -- MEASURED, 16 passed, including the seven
+         * hostile ids. It is kept so that this door's parse does not depend on the delegate's
+         * continuing to make it (the web route reaches `markRead()` with a ROUTE parameter, which
+         * is a different intake), and it is documented as redundant so nobody reads it as the
+         * thing that makes the hostile ids safe. The guard's own parse is that thing.
+         */
+        $notificationId = filter_var($request->input('notification_id'), FILTER_VALIDATE_INT);
+
+        if ($notificationId === false || $notificationId <= 0) {
+            return $this->error(['message' => __('Notification not found.')], __('fail'), 404);
+        }
+
+        return $this->apiShape(
+            $this->markRead($this->wantingJson($request), $notificationId),
+            __('Notification marked as read.')
+        );
+    }
+
+    /**
+     * `P02-K12` — `POST api/admin/notification/mark-all-as-read`.
+     *
+     * One body key, `store_id`, and it is the same selector `apiMarkRead()` does not read, for the
+     * same reason. {@see markAllRead()} carries the limb that confines the mass write to one store
+     * even for the platform operator; without it one POST by a `super admin` flipped `is_read` on
+     * every tenant's rows, with no mark-unread anywhere to undo it.
+     *
+     * A CALLER WHO MAY READ NOTHING GETS `{status: 1, unread_count: 0}` AND NOT A REFUSAL, which
+     * is `markAllRead()`'s own answer for an unresolved context and is honest: the count of unread
+     * rows this principal may read really is zero, and nothing was written. The app adopts the
+     * figure and stops guessing from a device-local total.
+     */
+    public function apiMarkAllRead(Request $request)
+    {
+        return $this->apiShape(
+            $this->markAllRead($this->wantingJson($request)),
+            __('All notifications marked as read.')
+        );
+    }
+
+    /**
+     * The same request, asking for JSON.
+     *
+     * `marked()` answers a REDIRECT unless `expectsJson()`, because the web list posts a real
+     * `<form>` and must work with no JavaScript. A token-bearing client that omits
+     * `Accept: application/json` — which is not hypothetical: Laravel's own `post()` test helper
+     * sends no Accept header at all — would otherwise get a 302 here and `apiShape()` would have
+     * no count to read. Duplicating rather than mutating, so nothing downstream (`AdminApiLog`)
+     * sees a request whose headers this method rewrote.
+     */
+    private function wantingJson(Request $request): Request
+    {
+        $json = $request->duplicate();
+        $json->headers->set('Accept', 'application/json');
+
+        return $json;
+    }
+
+    /**
+     * The web writers' answer, in the shipped app's envelope.
+     *
+     * `marked()` IS NOT CHANGED AND MUST NOT BE. The bell's fetch
+     * (`resources/views/components/...`) and the no-JavaScript `<form>` on the notification list
+     * both depend on its two shapes — `{'unread': N}` and a redirect — so the translation belongs
+     * here, on the API's own side of the seam.
+     *
+     * WHY EACH CODE MAPS WHERE IT DOES:
+     *
+     *   200 + `unread`   the write happened        `{status: 1, data: {message, unread_count}}`
+     *   403             no `User` on the `web` guard (a shopper's or driver's token passes
+     *                   `custom.auth` and lands in another guard)   403 + `{status: 0}`
+     *   404             no tenant, no readable type, or no such row          404 + `{status: 0}`
+     *
+     * **NEVER 401, ON ANY PATH.** The shipped app force-clears its session on any 401
+     * (`network.dart`'s `case 401:` calls `onUnauthorized()`), so a 401 for a merchant who may not
+     * read a notification type would sign them out of the whole app. `custom.auth`'s own 401 for a
+     * MISSING token is unchanged and is correct — that is a token that is not there.
+     *
+     * `unread_count` IS THE REAL UNREAD FIGURE, taken from the writer's own `unreadCount()` over
+     * the permitted set, and it is ABSENT on a refusal rather than `0`: the client reads an absent
+     * count as "keep what you have", and a `0` sent to mean "unknown" would clear a merchant's
+     * badge. Hence `error()` here and never `success()` with a zero.
+     */
+    private function apiShape(Response $answer, string $message)
+    {
+        $status = $answer->getStatusCode();
+        $body = $answer instanceof JsonResponse ? (array) $answer->getData(true) : [];
+
+        if ($status === 200 && array_key_exists('unread', $body)) {
+            /*
+             * `success()` also emits a top-level `max_price: 0` — measured, not assumed, and it is
+             * on every `success()` response this API sends. Reusing the trait keeps one envelope
+             * for the whole admin API rather than inventing a second shape for two routes.
+             */
+            return $this->success([
+                'message' => $message,
+                'unread_count' => (int) $body['unread'],
+            ]);
+        }
+
+        return $this->error(
+            ['message' => (string) ($body['message'] ?? __('Notification not found.'))],
+            __('fail'),
+            in_array($status, [403, 404], true) ? $status : 200
+        );
     }
 
     /**

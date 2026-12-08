@@ -1,0 +1,748 @@
+<?php
+
+namespace Tests\Feature\Security;
+
+use Illuminate\Support\Facades\Route;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\Support\StripsSourceComments;
+use Tests\TestCase;
+
+/**
+ * `P04-P7-01`'s LAST RESIDUAL — DO THE BEHAVIOURAL CENSUSES' VERDICTS COVER THE POPULATION?
+ * =================================================================================================
+ *
+ * THE REQUIREMENT ROW STATES THIS RESIDUAL IN ITS OWN WORDS, and it is the only thing it still
+ * holds open:
+ *
+ *   > all 127 paths are **named**; the four censuses carry **three-principal verdicts** over 124
+ *   > routes. *Being named is weaker than carrying a verdict*, and the gate measures the first.
+ *   > **What is missing is a statement that the censuses' verdicts cover the population** — smaller
+ *   > and more precise than either "unmeasured" or "13 undriven".
+ *
+ * THE QUOTATION ABOVE IS THE ROW AS WRITTEN ON 2026-12-01 AND IS LEFT VERBATIM; ITS 127 IS NO
+ * LONGER THE POPULATION. The owner's `J270` ruling added `cod-collection-confirm` on 2026-12-03,
+ * so the live figure is **128** and the 124 is unchanged -- anything added since the censuses were
+ * written postdates them by definition. Rewriting a dated quotation to keep a number current would
+ * falsify what the row said when it said it; the live figures are below and are DERIVED, so this
+ * paragraph can go stale without the gate going quiet.
+ *
+ * `AdminApiRouteCoverageGateTest` answers the weaker question: *is this live `api/admin/` path
+ * named by ANY file under `tests/`?* Its answer is yes for all of them, `UNDRIVEN = []`. That is
+ * worth having — a route nothing mentions has no verdict of any kind — but a path can be named by
+ * a fixture, a contract test or a journey and still carry no permission verdict at all. **This file
+ * is the stronger statement, and it is a SEPARATE file rather than a sixth case in that one** so
+ * that the two questions cannot be conflated again: the weaker gate's green must not read as an
+ * answer to this one.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * WHAT A "VERDICT" MEANS HERE, STATED AS A BOUND RATHER THAN AS A CLAIM.
+ *
+ * The four `AdminApiRouteBehaviouralCensus{1,2,3,4}Test` files are the only ones on this surface
+ * that drive **three principals** per route — an unpermissioned staff member of the owning store
+ * (the verdict), the store's own owner (the positive control, so "nobody got in" cannot pass for a
+ * gate) and a merchant of another tenant (the tenancy control). {@see
+ * test_premise_each_census_really_drives_the_three_principals()} checks that premise against the
+ * files rather than assuming it, because the whole measurement below rests on it.
+ *
+ * So what this gate measures is: **is this live path named in the CODE of a file that drives the
+ * three principals over this surface?** That is strictly stronger than the weaker gate's question
+ * and strictly weaker than *"this path appears in that census's own accounting table"*. The middle
+ * term is the honest one to assert, and the two bounds are named here rather than left for a reader
+ * to assume the strongest:
+ *
+ *   - STRONGER than "named by some test", because the source set is four files instead of ~700, and
+ *     each of the four is independently asserted to carry the three principals.
+ *   - WEAKER than "carries a row in the census's accounting table", because a census may name a
+ *     path in a fixture or a premise drive without that path being one of its 31. The four censuses
+ *     police their own accounting — census 1's
+ *     `test_the_census_covers_exactly_the_thirty_one_assigned_routes`, census 2's
+ *     `test_the_census_covers_thirty_one_routes`, census 3's
+ *     `test_every_one_of_the_thirty_one_routes_has_a_case` — and
+ *     {@see test_premise_each_census_still_declares_thirty_one_routes()} holds that those counts are
+ *     still what this file's arithmetic assumes.
+ *
+ * Overclaiming the strong form is exactly the failure `P04-P7-01` records twice already: a token
+ * census that measured its own list of helper names, and a path census that measured one spelling
+ * of a path. **A measurement must say which question it answered.**
+ *
+ * -------------------------------------------------------------------------------------------------
+ * THE SAFE SET IS ENUMERATED, AND THE RECOGNITION AXIS IS THE ONE THAT WENT WRONG LAST TIME.
+ *
+ * `CLAUDE.md` §7 and the weaker gate's own withdrawal record the lesson: *a safe-set census has two
+ * axes — what counts as safe, and how the thing is RECOGNISED — and inverting the first does
+ * nothing if the second is a guess.* The weaker gate published a residual of thirteen routes that
+ * were every one a false positive, because it keyed recognition on `/api/admin/<path>` literals
+ * while one census writes its whole data table bare (`'notifications' => ['GET', 'notifications']`)
+ * and another passes relative paths to a `read()` helper.
+ *
+ * This file therefore reuses that gate's CORRECTED recognition — a quoted-or-path-separated string
+ * literal boundary — unchanged, deliberately, rather than inventing a second one. Two censuses
+ * disagreeing about how a path is spelled is the defect; one shared rule is the fix. The safe set is
+ * *a live admin path named in census code*, and every other live path is a residual **by default**,
+ * including a route added tomorrow in a spelling nothing here anticipates.
+ *
+ * Comments are stripped from every census file before the match, because a docblock explaining a
+ * route it does not drive would otherwise count as a verdict — the trap `CLAUDE.md` records eight
+ * instances of, and the one that makes a ratchet pass forever.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * WHAT THIS FILE DOES **NOT** CLAIM.
+ *
+ * It does not claim that a path with no census verdict is ungated. It claims only that the four
+ * three-principal censuses do not reach it, which is a different and checkable fact — and the
+ * distinction the row insists on, since a source reading cannot tell a gate that fires from a gate
+ * that is merely present. Converting one of the residual paths into a verdict means sending it
+ * three requests, which is what the censuses do and what this gate counts.
+ */
+class AdminApiCensusVerdictCoverageGateTest extends TestCase
+{
+    use StripsSourceComments;
+
+    /**
+     * The four files that carry three-principal verdicts, by relative path.
+     *
+     * @var list<string>
+     */
+    private const CENSUS_FILES = [
+        'tests/Feature/Security/AdminApiRouteBehaviouralCensus1Test.php',
+        'tests/Feature/Security/AdminApiRouteBehaviouralCensus2Test.php',
+        'tests/Feature/Security/AdminApiRouteBehaviouralCensus3Test.php',
+        'tests/Feature/Security/AdminApiRouteBehaviouralCensus4Test.php',
+    ];
+
+    /**
+     * THE MEASURED RESIDUAL: the live `api/admin/` paths no behavioural census names, and WHERE
+     * each one's three-principal verdict lives instead. Measured 2026-12-01: **three**. **FOUR
+     * since 2026-12-03**, when the owner's `J270` ruling added `cod-collection-confirm`.
+     *
+     * 124 of 128 are named by a census — the 124 is exactly the figure `P04-P7-01` records,
+     * arrived at here independently, and it has NOT moved: every path added since postdates the
+     * censuses by definition. The row predicted them: *"The four censuses were written over the
+     * population as it was; three routes have been added since, and the read-only and notification
+     * endpoints were never in their scope."*
+     *
+     * **A DECLARATION HERE IS NOT AN EXEMPTION — IT NAMES THE THREE CASES THAT CARRY THE VERDICT**,
+     * and {@see test_every_declaration_really_carries_its_three_principals()} asserts each one
+     * exists on the class it names. So the statement this file makes is not "124 of 128 and four
+     * unknowns"; it is **every live admin path carries a three-principal verdict, 124 of them in
+     * the censuses and four in their own door tests**. A renamed or deleted case reddens this
+     * file, which is what stops a declaration becoming the excuse it looks like.
+     *
+     * An entry leaves the list the moment a census reaches the route
+     * ({@see test_nothing_declared_is_actually_covered()}) and the moment the route stops existing
+     * ({@see test_nothing_declared_has_stopped_being_a_route()}).
+     *
+     * @var array<string,array{file:string,class:class-string,verdict:string,owner:string,tenancy:string,reason:string}>
+     */
+    private const VERDICT_OUTSIDE_THE_CENSUSES = [
+        'orders/shipment' => [
+            'file' => 'tests/Feature/Commerce/Inv008ShipmentApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\Inv008ShipmentApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_order_is_refused',
+            'owner' => 'test_the_owning_merchant_records_two_parcels_and_walks_one_to_delivered',
+            'tenancy' => 'test_another_stores_merchant_is_refused_with_403_and_not_a_401',
+            'reason' => '2026-12-05. `INV-008` (owner Decision 8) -- the parcel-recording write, '
+                . 'added long after the four censuses were written, which is why it lands here '
+                . 'rather than in one of them. The three legs are the census shape and none is an '
+                . 'inspection: the verdict leg is an unpermissioned staff member OF THE OWNING '
+                . 'STORE, so `Manage Order` is a question that can be asked of the principal; the '
+                . 'owner leg goes all the way through, recording two parcels and walking one to '
+                . '`delivered`, so it proves the door is not merely unrefused; the tenancy leg is '
+                . 'a 403 AND NOT A 401, asserted as such because the shipped Flutter admin app '
+                . 'force-clears its session on any 401. FOUR FURTHER PRINCIPALS ARE DRIVEN BEYOND '
+                . 'THE CENSUS\'S THREE, because `custom.auth` admits them all and `shipmentGate()` '
+                . 'establishes the principal BEFORE the row lookup: a shopper token and a driver '
+                . 'token each pass the middleware and are still refused by name, an anonymous call '
+                . 'is refused by the middleware and writes nothing, and a `store_id` in the request '
+                . 'body is proved inert. The order comes from `Order::find()` with the POLICY as '
+                . 'the tenancy control -- `Order` is in neither `scoped_models` nor under any '
+                . 'global scope -- which is registered in `AnalyticsEloquentTenancyCensusTest`\'s '
+                . 'dispositions with the reading that preceded it.',
+        ],
+        'orders/shipment-state' => [
+            'file' => 'tests/Feature/Commerce/Inv008ShipmentApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\Inv008ShipmentApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_order_is_refused',
+            'owner' => 'test_the_owning_merchant_records_two_parcels_and_walks_one_to_delivered',
+            'tenancy' => 'test_a_parcel_of_another_order_is_not_found_on_this_one',
+            'reason' => '2026-12-05. The state-move half of the same `INV-008` pair, sharing '
+                . '`shipmentGate()` with its sibling above. ALL THREE NAMED CASES SEND A REQUEST TO '
+                . 'THIS PATH AND NOT ONLY TO ITS SIBLING, which had to be made true rather than '
+                . 'argued: the verdict and shopper/driver legs originally drove the record door '
+                . 'only, so declaring them here would have redirected a reader to a case that never '
+                . 'reaches the door being vouched for -- and THIS GATE CANNOT DETECT THAT, because '
+                . '`test_every_declaration_really_carries_its_three_principals` checks that the '
+                . 'FILE names the path, not that the named METHOD drives it. Each was extended in '
+                . 'the same change. The added leg passes a parcel id that does not exist ON '
+                . 'PURPOSE: the policy refuses before the parcel is looked up, and the two '
+                . 'refusals have DIFFERENT SIGNATURES -- 403 with `status: \'error\'` from '
+                . '`orderPermissionDenied()`, against HTTP 200 with `status: 0` from the lookup -- '
+                . 'so a 403 proves which check ran first, where a shared status code would have '
+                . 'proved nothing. ITS TENANCY LEG IS DELIBERATELY THE NARROWER ONE and is the '
+                . 'finding the lane made in its own fix: `OrderShipments::shipmentFor()` is '
+                . 'store-scoped, and store-scoping is the tenancy control but not the whole '
+                . 'question -- WITHIN one store, order A\'s id with order B\'s parcel id passed '
+                . 'the policy on A and moved B\'s parcel. Nothing leaked (both are the same '
+                . 'merchant\'s) but the audit trail would have named the wrong order, so both '
+                . 'doors now check the parcel belongs to the order as well as to the store. The '
+                . 'cross-STORE refusal is carried by the shared tenancy case named on the sibling '
+                . 'entry, which drives this path too; this leg covers the one a store scope cannot '
+                . 'see.',
+        ],
+        'orders/cod-collection' => [
+            'file' => 'tests/Feature/Commerce/CodCollectionApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\CodCollectionApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_order_is_refused',
+            'owner' => 'test_a_merchant_records_a_collection_over_the_api_and_can_then_settle',
+            'tenancy' => 'test_a_merchant_cannot_record_against_another_stores_order',
+            'reason' => '2026-12-05. The MERCHANT half of the `J270` pair, added alongside '
+                . '`cod-collection-confirm` but in a later change that did not reach this list; '
+                . 'both censuses went red on the integrator because `tests/Feature/Security` is in '
+                . 'no lane\'s per-slice set. THIS ONE IS AN ORDINARY PERMISSION VERDICT, unlike '
+                . 'its courier sibling: the principal is a `users` row, so `Manage Order` is a '
+                . 'question that can be asked of it, and the verdict case is exactly the census '
+                . 'shape -- an unpermissioned staff member OF THE OWNING STORE, refused. The owner '
+                . 'leg is a positive control that goes all the way through: it records a '
+                . 'collection and THEN settles, so it proves the door is not merely unrefused but '
+                . 'actually unlocks the settlement `CodSettlementRule` otherwise withholds. The '
+                . 'tenancy leg is a refusal, and the door resolves the order by id AND store from '
+                . 'the SESSION rather than from the body, which is the predicate four defects in '
+                . 'this codebase were missing. Three further principals are driven beyond the '
+                . 'census\'s three because `custom.auth` admits them all: a shopper token, a '
+                . 'driver token and a non-`User` principal on the default guard are each refused '
+                . 'by name.',
+        ],
+        'cod-collection-confirm' => [
+            'file' => 'tests/Feature/Commerce/CodCourierConfirmationTest.php',
+            'class' => \Tests\Feature\Commerce\CodCourierConfirmationTest::class,
+            'verdict' => 'test_a_merchants_token_cannot_confirm_a_courier_collection',
+            'owner' => 'test_the_assigned_courier_confirms_their_own_collection',
+            'tenancy' => 'test_a_courier_of_another_store_is_refused_even_when_assigned',
+            'reason' => '2026-12-03. Added for the owner\'s `J270` ruling, long after the four '
+                . 'censuses were written: it is the authorized courier confirmation surface the '
+                . 'ruling asked for in terms. THE VERDICT IS NOT A PERMISSION ONE AND THAT IS THE '
+                . 'DECISION, not an oversight: a `DeliveryBoy` is not a Laratrust subject, so '
+                . '`MerchantPermissions` answers `[]` for one and a merchant permission on a '
+                . 'driver door would refuse every driver on the platform -- a failure mode this '
+                . 'project has shipped twice. The gate is the PRINCIPAL instead, which is why the '
+                . 'verdict case is a MERCHANT\'s token rather than an unpermissioned staff '
+                . 'member\'s: `custom.auth` logs a `User` into the `web` guard, so a merchant '
+                . 'token passes the middleware while `auth(\'deliveryboy\')` stays null, and a '
+                . 'handler with an input fallback would have taken the attacker-controlled branch '
+                . '(CLAUDE.md records thirty-one handlers defeated by exactly that). The shopper '
+                . 'half of the same trap is '
+                . '`test_a_customers_token_cannot_confirm_a_courier_collection`. The tenancy leg '
+                . 'is a REFUSAL rather than an equality, and it fabricates the assignment on '
+                . 'purpose: `CodCollectionService::collectorDoesNotBelongToThisStore()` resolves '
+                . 'the courier against `delivery_boys` for the ORDER\'s own store, so the two '
+                . 'controls are independent and either alone would hold.',
+        ],
+        'announcements' => [
+            'file' => 'tests/Feature/Support/MerchantHelpApiTest.php',
+            'class' => \Tests\Feature\Support\MerchantHelpApiTest::class,
+            'verdict' => 'test_an_unpermissioned_staff_member_of_the_store_is_admitted_to_both_help_routes',
+            'owner' => 'test_a_merchant_token_is_served_the_live_announcement',
+            'tenancy' => 'test_a_platform_wide_announcement_reaches_two_merchants_of_two_stores',
+            'reason' => '2026-12-01. Added for SUPPORT-002 after the four censuses were written. '
+                . 'The verdict is UNGATED and that is the decision, not an oversight: the handler '
+                . 'gates on `instanceof User` alone so a merchant\'s STAFF are told about an outage '
+                . 'too, and `platform_maintenance_announcements` has no `store_id`, so the tenancy '
+                . 'control is asserted as an EQUALITY rather than a refusal — there is no '
+                . 'per-tenant channel for a refusal to protect. The staff drive did not exist until '
+                . 'this change and is what made these two measurable at all. RE-POINTED '
+                . '2026-12-02: the tenancy case was `test_two_merchants_of_two_stores_'
+                . 'receive_identical_payloads` until owner ruling J45 made a DIFFERENCE '
+                . 'between two principals the feature, so its name and its message now say '
+                . 'what it actually measures -- a PLATFORM-WIDE notice reaching both -- and '
+                . 'it asserts that premise itself instead of inheriting it from setUp(). '
+                . 'The targeted half lives in '
+                . 'TargetedAnnouncementReachesOneReaderPerClientTest, across all three '
+                . 'doors.',
+        ],
+        'help-topics' => [
+            'file' => 'tests/Feature/Support/MerchantHelpApiTest.php',
+            'class' => \Tests\Feature\Support\MerchantHelpApiTest::class,
+            'verdict' => 'test_an_unpermissioned_staff_member_of_the_store_is_admitted_to_both_help_routes',
+            'owner' => 'test_the_whole_help_map_comes_back_in_one_call',
+            'tenancy' => 'test_staff_of_two_different_stores_receive_identical_help_payloads',
+            'reason' => '2026-12-01. Same handler, same door, same SUPPORT-002 slice as '
+                . '`announcements`. The articles are FILES under `resources/docs/` with no tenant '
+                . 'dimension at all, so the second-tenant leg is again an equality; its non-empty '
+                . 'premise is load-bearing, because two refusals are identical too and a mutation '
+                . 'survived without it.',
+        ],
+        'notification/mark-as-read' => [
+            'file' => 'tests/Feature/Security/NotificationReadStateApiDoorTest.php',
+            'class' => \Tests\Feature\Security\NotificationReadStateApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_the_notifications_permission_is_refused',
+            'owner' => 'test_the_owning_merchant_marks_one_notification_read_and_the_count_falls',
+            'tenancy' => 'test_another_stores_merchant_is_refused_and_the_row_is_untouched',
+            'reason' => '2026-12-06. `P02-K12` -- the merchant notification read-state write, added '
+                . 'long after the four censuses were written, which is why it lands here rather '
+                . 'than in one of them. THE VERDICT IS AN ORDINARY PERMISSION ONE and is exactly '
+                . 'the census shape: an unpermissioned staff member OF THE OWNING STORE, so '
+                . '`Manage Order` is a question that can be asked of the principal, and the '
+                . 'refusal is asserted against the STORED `is_read` column rather than the status '
+                . '-- `ApiResponser::error()` answers HTTP 200, so a status code cannot tell '
+                . 'admission from refusal on this surface. The owner leg is a positive control '
+                . 'that goes all the way through and asserts the FIGURE (two unread, one marked, '
+                . 'count 1), so a handler answering a constant would not pass it. The tenancy leg '
+                . 'is a refusal whose premise asserts that merchant B HOLDS the permission, so it '
+                . 'can only be about the store. FOUR FURTHER PRINCIPALS ARE DRIVEN BEYOND THE '
+                . 'CENSUS\'S THREE, because `custom.auth` admits them all: a shopper token and a '
+                . 'driver token each pass the middleware and are refused 403 and never 401 (the '
+                . 'shipped app force-clears its session on any 401), an anonymous call is refused '
+                . 'by the middleware and writes nothing, and the platform operator is driven on '
+                . 'the sibling path below. The handler is an ADAPTER over '
+                . '`MerchantNotificationController::markRead`, and the store is resolved from the '
+                . 'authenticated principal: a `store_id` in the request body is proved inert in '
+                . 'BOTH directions, which is the predicate four defects in this codebase were '
+                . 'missing.',
+        ],
+        'notification/mark-all-as-read' => [
+            'file' => 'tests/Feature/Security/NotificationReadStateApiDoorTest.php',
+            'class' => \Tests\Feature\Security\NotificationReadStateApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_the_notifications_permission_is_refused',
+            'owner' => 'test_the_owning_merchant_marks_every_notification_read_in_one_call',
+            'tenancy' => 'test_the_operators_mark_all_does_not_reach_another_tenants_rows',
+            'reason' => '2026-12-06. The mass-write half of the same `P02-K12` pair, sharing the '
+                . 'file and the adapter with its sibling above. ALL THREE NAMED CASES SEND A '
+                . 'REQUEST TO THIS PATH and not only to the sibling -- the Inv008 entries record '
+                . 'why that had to be made true rather than argued, since '
+                . '`test_every_declaration_really_carries_its_three_principals` checks that the '
+                . 'FILE names the path, not that the named METHOD drives it. ITS TENANCY LEG IS '
+                . 'THE PLATFORM OPERATOR, DELIBERATELY, because that is the principal this door '
+                . 'can actually leak through: `scope()` omits the store predicate for the '
+                . 'operator -- reading across stores is their contract -- so without '
+                . '`markAllRead()`\'s own store limb one POST by a `super admin` flipped '
+                . '`is_read` on EVERY tenant\'s rows, with no mark-unread anywhere to undo it. '
+                . 'The case asserts both halves: the operator\'s own store WAS marked (so the '
+                . 'untouched row is the predicate and not a write that failed) and the other '
+                . 'tenant\'s was not. A second operator case covers the empty `current_store`, '
+                . 'where `getCurrentStore()` answers the literal 1 and would mass-mark whichever '
+                . 'tenant happens to be store 1. The ordinary cross-tenant refusal is carried by '
+                . 'the sibling entry\'s tenancy case, which drives the single-row path.',
+        ],
+        'orders/fulfilment-stage' => [
+            'file' => 'tests/Feature/Commerce/Ord008FulfilmentStageApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\Ord008FulfilmentStageApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_holding_no_permission_is_refused',
+            'owner' => 'test_the_owning_merchant_walks_an_order_forward_and_back',
+            'tenancy' => 'test_another_stores_merchant_is_refused_and_the_stage_is_untouched',
+            'reason' => '2026-12-01. ORD-008\'s own door test carries a STRONGER set than the '
+                . 'censuses do — the three principals plus the platform operator, a shopper token '
+                . 'and a driver token, each asserted against the stored stage rather than the '
+                . 'status. Driving it again inside a census would be a second definition of one '
+                . 'rule, which is the duplication this project records as a defect source; the '
+                . 'honest fix is to name where the verdict is, not to copy it.',
+        ],
+        'productbrandlist' => [
+            'file' => 'tests/Feature/Security/ProductTaxonomyApiDoorTest.php',
+            'class' => \Tests\Feature\Security\ProductTaxonomyApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_the_management_permission_is_refused_both_lists',
+            'owner' => 'test_the_owning_merchant_reads_their_own_brands_and_not_another_tenants',
+            'tenancy' => 'test_another_tenants_merchant_is_refused_and_reads_nothing',
+            'reason' => '2026-12-06. LANE N ITEM 3 -- the brand list, a route that did not exist '
+                . 'when any of the four censuses was written, which is why it lands here. THE '
+                . 'VERDICT IS AN ORDINARY PERMISSION ONE and is exactly the census shape: an '
+                . 'unpermissioned staff member OF THE OWNING STORE, so `Manage Product Brand` is a '
+                . 'question that can be asked of the principal, and the refusal is asserted '
+                . 'against the BODY as well as the 403 -- a refusal that still carried the rows '
+                . 'would be a disclosure with a status code painted on it. The owner leg is a '
+                . 'positive control that asserts the SET (exactly this tenant\'s one brand, and '
+                . 'not the other tenant\'s), so a handler answering every row or no rows fails '
+                . 'it. The tenancy leg\'s premise asserts that merchant B HOLDS the permission, so '
+                . 'it can only be about the store, and it keys on `storeAccessDenied()`\'s own '
+                . 'words rather than on 403, which both refusals answer. FOUR FURTHER PRINCIPALS '
+                . 'ARE DRIVEN BEYOND THE CENSUS\'S THREE: a shopper token and a driver token each '
+                . 'pass `custom.auth` and are refused 403 and never 401 (the shipped app '
+                . 'force-clears its session on any 401), an anonymous call is refused by the '
+                . 'middleware and discloses nothing, and the PLATFORM OPERATOR is admitted and '
+                . 'then asserted to receive the named store\'s tenant only -- `ownedStoreIds()` '
+                . 'answers every store on the platform for a `super admin`, so that case is what '
+                . 'pins the predicate. A fifth case proves a merchant\'s SECOND store is not a '
+                . 'boundary, which is the lockout direction.',
+        ],
+        'productlabellist' => [
+            'file' => 'tests/Feature/Security/ProductTaxonomyApiDoorTest.php',
+            'class' => \Tests\Feature\Security\ProductTaxonomyApiDoorTest::class,
+            'verdict' => 'test_the_brand_permission_does_not_open_the_label_list',
+            'owner' => 'test_the_owning_merchant_reads_their_own_labels_and_not_another_tenants',
+            'tenancy' => 'test_a_delivery_driver_token_passes_the_middleware_and_is_still_refused',
+            'reason' => '2026-12-06. The label half of the pair above, sharing the file and every '
+                . 'decision in the two handlers. ALL THREE NAMED CASES SEND A REQUEST TO THIS '
+                . 'PATH and not only to the brand sibling. ITS VERDICT LEG IS THE STRONGER OF THE '
+                . 'TWO AVAILABLE and is the one that could not be written as a merchant: '
+                . '`callerMayActInStore()`\'s FIRST limb is `callerIsStoreOwner()`, so the '
+                . 'store\'s own owner is admitted whatever they hold and a merchant granted only '
+                . '`Manage Product Brand` reads BOTH lists -- the first draft of that case '
+                . 'measured nothing for exactly that reason and was rewritten to drive a STAFF '
+                . 'member holding the brand name and not the label name, with the brand list as '
+                . 'the control. Without it one grant would satisfy both doors and a gate naming '
+                . 'one name for both would pass. The unpermissioned-staff case named on the brand '
+                . 'entry drives this path too. The tenancy leg named here is the driver token, '
+                . 'whose refusal is the no-`User`-on-the-web-guard limb a customer-token probe '
+                . 'cannot reach; the cross-STORE refusal for this family is asserted on the brand '
+                . 'entry\'s tenancy case, and `test_the_platform_operator_reads_the_named_stores_'
+                . 'tenant_and_not_the_platform` covers the operator for both handlers, which '
+                . 'share one `tenantStoreIdsOf()` predicate.',
+        ],
+        'stock-holds' => [
+            'file' => 'tests/Feature/Commerce/Inv002StockHoldPlaceDoorTest.php',
+            'class' => \Tests\Feature\Commerce\Inv002StockHoldPlaceDoorTest::class,
+            'verdict' => 'test_a_merchant_without_the_permission_is_refused_without_a_401',
+            'owner' => 'test_a_permitted_merchant_places_a_hold',
+            'tenancy' => 'test_naming_another_tenants_store_resolves_nothing',
+            'reason' => '2026-12-07. `INV-002` -- the stock-hold admin API, added long after the '
+                . 'four censuses were written, which is why it lands here rather than in one of them. '
+                . 'This URI carries BOTH a GET (index, the read twin) and a POST (place, the write '
+                . 'door) and does not collide; the three named cases drive the PLACE door, which is '
+                . 'the census shape over `api/admin/stock-holds` and the consequential half. The '
+                . 'verdict leg is an unpermissioned principal OF THE OWNING STORE refused without a '
+                . '401 (the shipped Flutter admin app force-clears its session on any 401); the owner '
+                . 'leg goes all the way through and actually places a hold, so the door is not merely '
+                . 'unrefused; the tenancy leg names ANOTHER tenant\'s store in the body and resolves '
+                . 'nothing, the store coming from the authenticated principal and never the body. '
+                . 'Beyond the three, a customer token and a driver token each pass `custom.auth` and '
+                . 'are still refused, and a `store_id` in the body is proved inert -- the predicate '
+                . 'four defects in this codebase were missing.',
+        ],
+        'stock-holds/{hold}/release' => [
+            'file' => 'tests/Feature/Commerce/Inv002StockHoldReleaseDoorTest.php',
+            'class' => \Tests\Feature\Commerce\Inv002StockHoldReleaseDoorTest::class,
+            'verdict' => 'test_a_merchant_without_the_permission_is_refused_without_a_401',
+            'owner' => 'test_a_permitted_merchant_ends_the_hold',
+            'tenancy' => 'test_another_stores_hold_and_a_missing_hold_are_different_sentences',
+            'reason' => '2026-12-07. The RELEASE half of the `INV-002` pair, sharing '
+                . '`StockHoldApiController`\'s tenancy resolution with the place door above. The '
+                . 'verdict leg is an unpermissioned principal of the owning store refused without a '
+                . '401; the owner leg ends a real hold, a positive control that goes all the way '
+                . 'through rather than merely being unrefused; the tenancy leg asks for ANOTHER '
+                . 'store\'s hold and gets a "not found" DISTINCT from the missing-hold sentence, so '
+                . 'the refusal is about the store and not a generic absence. The hold is resolved by '
+                . 'id AND store from the SESSION, never the body, and a posted hold key cannot '
+                . 'redirect the release (`test_a_posted_hold_key_cannot_redirect_the_release`); a '
+                . 'customer token and a driver token each pass `custom.auth` and are still refused.',
+        ],
+    ];
+
+    /* --------------------------------------------------------------------------------------- */
+
+    /** Distinct paths under `api/admin/`, from the booted router rather than from `routes/api.php` as text. */
+    private function livePaths(): array
+    {
+        $paths = [];
+
+        foreach (Route::getRoutes() as $route) {
+            if (str_starts_with($route->uri(), 'api/admin/')) {
+                $paths[substr($route->uri(), strlen('api/admin/'))] = true;
+            }
+        }
+
+        $paths = array_keys($paths);
+        sort($paths);
+
+        return $paths;
+    }
+
+    /**
+     * The four census files' CODE, by relative path.
+     *
+     * @return array<string,string>
+     */
+    private function censusSources(): array
+    {
+        $sources = [];
+
+        foreach (self::CENSUS_FILES as $relative) {
+            $sources[$relative] = $this->sourceWithoutComments($relative);
+        }
+
+        return $sources;
+    }
+
+    /**
+     * Which census names this admin path, if any.
+     *
+     * The pattern is `AdminApiRouteCoverageGateTest::driverOf()`'s corrected one, reused verbatim
+     * rather than re-derived: a quoted or path-separated occurrence of the path, or of its stem
+     * with a trailing `/{param}` removed. Re-deriving it is how the two gates would come to
+     * disagree about what counts as naming a route, which is the defect and not the fix.
+     */
+    private function censusNaming(string $path, array $sources): ?string
+    {
+        $stem = (string) preg_replace('#/\{[^}]+\}$#', '', $path);
+
+        foreach ([$path, $stem] as $candidate) {
+            $pattern = '#[\'"/]' . preg_quote($candidate, '#') . '(?:[\'"?]|/\'|\\\')#';
+
+            foreach ($sources as $name => $source) {
+                if (preg_match($pattern, $source) === 1) {
+                    return $name;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /* --------------------------------------------------------------------------------------- */
+
+    #[Test]
+    public function test_premise_the_router_and_the_four_censuses_were_both_really_read(): void
+    {
+        $live = $this->livePaths();
+
+        $this->assertGreaterThan(100, count($live),
+            'premise: only ' . count($live) . ' `api/admin/` paths resolved from the router, so the '
+            . 'coverage figures below are against a population that was not really enumerated.');
+
+        foreach (self::CENSUS_FILES as $relative) {
+            $source = $this->sourceWithoutComments($relative);
+
+            $this->assertGreaterThan(10000, strlen($source),
+                'premise: ' . $relative . ' read back as ' . strlen($source) . ' bytes of code, so '
+                . '"no census names this route" would be a statement about the read rather than '
+                . 'about coverage.');
+        }
+    }
+
+    /**
+     * THE PREMISE THE WHOLE FILE RESTS ON: each of the four really drives the three principals.
+     *
+     * Without this, "named by a census" would mean nothing more than "named by one of four files I
+     * chose" — and the row's residual is specifically about VERDICTS, which is what three
+     * principals buy. The deciding principal is the unpermissioned staff member (`makeStaff`); the
+     * owner is the positive control, without which a blanket refusal reads as a gate; the foreign
+     * tenant is the tenancy control.
+     */
+    #[Test]
+    public function test_premise_each_census_really_drives_the_three_principals(): void
+    {
+        foreach ($this->censusSources() as $relative => $source) {
+            $this->assertStringContainsString('makeStaff', $source,
+                $relative . ' names no `makeStaff` principal, so it carries no verdict from the '
+                . 'unpermissioned staff member — the only principal whose admission proves a route '
+                . 'ungated in fact.');
+
+            $this->assertMatchesRegularExpression('/\$owner\b/', $source,
+                $relative . ' names no owner principal, so "nobody got in" would pass for a gate in '
+                . 'it, and this file would be counting a one-sided measurement as a verdict.');
+
+            $this->assertMatchesRegularExpression('/\$foreign\b/', $source,
+                $relative . ' names no foreign-tenant principal, so it carries no tenancy control.');
+        }
+    }
+
+    /**
+     * `P04-P7-01`'s "4 x 31 = 124" IS POLICED BY THREE OF THE FOUR CENSUSES AND BY NEITHER THE
+     * FOURTH NOR THIS FILE — WHICH IS A MEASUREMENT, NOT A COMPLAINT.
+     *
+     * Censuses 1, 2 and 3 each assert their own route count in their own file
+     * (`test_the_census_covers_exactly_the_thirty_one_assigned_routes`,
+     * `test_the_census_covers_thirty_one_routes`,
+     * `test_every_one_of_the_thirty_one_routes_has_a_case`). **Census 4 declares 31 in its docblock
+     * PROSE and asserts it nowhere** — measured 2026-12-01 by matching `assertCount|assertSame(31`
+     * over its stripped code. So the familiar figure is three-quarters checked, and a reader
+     * quoting "124" should know which quarter is not.
+     *
+     * THIS FILE'S OWN ARITHMETIC DOES NOT DEPEND ON IT, deliberately: {@see
+     * test_the_verdict_coverage_figure_is_derived()} counts NAMING against the booted router and
+     * never multiplies anything by 31. The case exists so the asymmetry is visible rather than
+     * assumed, and the assertion is deliberately in BOTH directions — **if census 4 gains an
+     * accounting assertion this case goes RED. Invert it and delete this note; do not relax it.**
+     */
+    #[Test]
+    public function test_three_censuses_police_their_own_route_count_and_the_fourth_does_not(): void
+    {
+        $policed = [];
+
+        foreach ($this->censusSources() as $relative => $source) {
+            if (preg_match('/assert(Count|Same)\(\s*31\b/', $source) === 1) {
+                $policed[] = $relative;
+            }
+        }
+
+        $this->assertSame([
+            'tests/Feature/Security/AdminApiRouteBehaviouralCensus1Test.php',
+            'tests/Feature/Security/AdminApiRouteBehaviouralCensus2Test.php',
+            'tests/Feature/Security/AdminApiRouteBehaviouralCensus3Test.php',
+        ], $policed, 'Which censuses assert their own 31-route count has changed. Three did and '
+            . 'census 4 did not, as of 2026-12-01. If census 4 now does, that is an improvement — '
+            . 'add it to this list and correct the note on `P04-P7-01`. If one of the three has '
+            . 'stopped, its own accounting case has been weakened and that is the thing to fix.');
+    }
+
+    /**
+     * EVERY DECLARATION REALLY CARRIES THE THREE PRINCIPALS IT CLAIMS.
+     *
+     * This is what makes {@see VERDICT_OUTSIDE_THE_CENSUSES} a redirection rather than an
+     * exemption. A declaration names one case per principal; each must exist on the class it names,
+     * and that class must really name the route. Renaming or deleting any of the nine cases reddens
+     * this file, so a verdict cannot quietly leave the tree while its declaration still vouches
+     * for it.
+     */
+    #[Test]
+    public function test_every_declaration_really_carries_its_three_principals(): void
+    {
+        foreach (self::VERDICT_OUTSIDE_THE_CENSUSES as $path => $entry) {
+            $this->assertTrue(class_exists($entry['class']),
+                $path . ' is declared to carry its verdict in ' . $entry['class']
+                . ', which does not exist.');
+
+            foreach (['verdict', 'owner', 'tenancy'] as $principal) {
+                $this->assertTrue(method_exists($entry['class'], $entry[$principal]),
+                    $path . "'s " . $principal . ' principal is declared as '
+                    . $entry['class'] . '::' . $entry[$principal] . '(), which does not exist. '
+                    . 'Either the case was renamed — re-point this declaration — or the verdict is '
+                    . 'gone, in which case this route has none at all and the declaration is now a '
+                    . 'false statement about coverage.');
+            }
+
+            $source = $this->sourceWithoutComments($entry['file']);
+            $stem = (string) preg_replace('#/\{[^}]+\}$#', '', $path);
+
+            $this->assertMatchesRegularExpression(
+                '#[\'"/]' . preg_quote($stem, '#') . '(?:[\'"?]|/\'|\\\')#',
+                $source,
+                $path . ' is declared to be driven by ' . $entry['file'] . ', and that file does '
+                . 'not name the route in its code. A declaration that points at a file which never '
+                . 'sends the request is the exemption this structure exists to prevent.');
+        }
+    }
+
+    /* --------------------------------------------------------------------------------------- */
+
+    #[Test]
+    public function test_every_admin_api_route_carries_a_census_verdict_or_is_declared(): void
+    {
+        $sources = $this->censusSources();
+        $undeclared = [];
+
+        foreach ($this->livePaths() as $path) {
+            if ($this->censusNaming($path, $sources) !== null
+                || array_key_exists($path, self::VERDICT_OUTSIDE_THE_CENSUSES)) {
+                continue;
+            }
+
+            $undeclared[] = $path;
+        }
+
+        $this->assertSame([], $undeclared, sprintf(
+            "These `api/admin/` routes carry NO three-principal census verdict and are not "
+            . "declared:\n  %s\n\n"
+            . "`P04-P7-01` asks whether the censuses' verdicts cover the population. A route no "
+            . "census reaches has no verdict — which is NOT the same as ungated, and must not be "
+            . "recorded as though it were. Either drive it (the pattern is "
+            . "`AdminApiRouteBehaviouralCensus1Test`: unpermissioned staff of the owning store, the "
+            . "owner as the positive control, a foreign-tenant control) or add it to "
+            . "VERDICT_OUTSIDE_THE_CENSUSES, NAMING the three cases that already carry its verdict "
+            . "— a declaration there must redirect, never excuse.",
+            implode("\n  ", $undeclared)));
+    }
+
+    #[Test]
+    public function test_nothing_declared_is_actually_covered(): void
+    {
+        $sources = $this->censusSources();
+        $covered = [];
+
+        foreach (array_keys(self::VERDICT_OUTSIDE_THE_CENSUSES) as $path) {
+            $naming = $this->censusNaming($path, $sources);
+
+            if ($naming !== null) {
+                $covered[] = $path . ' (named by ' . $naming . ')';
+            }
+        }
+
+        $this->assertSame([], $covered, "These paths are declared to carry their verdict OUTSIDE "
+            . "the censuses and a census now names them. Remove each one — the list is only honest "
+            . "while it shrinks:\n  " . implode("\n  ", $covered));
+    }
+
+    #[Test]
+    public function test_nothing_declared_has_stopped_being_a_route(): void
+    {
+        $gone = array_values(array_diff(
+            array_keys(self::VERDICT_OUTSIDE_THE_CENSUSES), $this->livePaths()));
+
+        $this->assertSame([], $gone, 'These paths are declared here and are no longer '
+            . '`api/admin/` routes at all, so the list is vouching for something that does not '
+            . 'exist: ' . implode(', ', $gone) . '. Remove them.');
+    }
+
+    /** Every declaration carries a reason, so the list cannot grow by silent append. */
+    #[Test]
+    public function test_every_declaration_states_its_reason(): void
+    {
+        $this->assertNotSame([], self::VERDICT_OUTSIDE_THE_CENSUSES,
+            'The declared list is empty. If every route is now census-covered that is good news — '
+            . 'delete this case with it rather than leaving an assertion that asserts nothing.');
+
+        foreach (self::VERDICT_OUTSIDE_THE_CENSUSES as $path => $entry) {
+            $this->assertMatchesRegularExpression('/\b20\d\d-\d\d-\d\d\b/', $entry['reason'],
+                $path . "'s declaration carries no date, so nobody can tell how old it is: "
+                . $entry['reason']);
+
+            $this->assertGreaterThan(80, strlen($entry['reason']),
+                $path . "'s declaration gives no reason worth reading: " . $entry['reason']);
+        }
+    }
+
+    /**
+     * THE STATEMENT THE ROW ASKS FOR, DERIVED RATHER THAN TYPED.
+     *
+     * `assertSame` on both halves, so the declared list is exactly the residual: a route that stops
+     * carrying a verdict without being declared reddens the case above, and a stale declaration
+     * reddens the two before it.
+     */
+    #[Test]
+    public function test_the_verdict_coverage_figure_is_derived(): void
+    {
+        $live = $this->livePaths();
+        $sources = $this->censusSources();
+
+        $withVerdict = count(array_filter(
+            $live,
+            fn (string $p): bool => $this->censusNaming($p, $sources) !== null
+        ));
+
+        $this->assertSame(
+            count($live) - $withVerdict,
+            count(self::VERDICT_OUTSIDE_THE_CENSUSES),
+            sprintf(
+                'Verdict coverage moved: %d of %d `api/admin/` paths are named by a three-principal '
+                . 'behavioural census, so %d are not, and the declared list holds %d. The two must '
+                . 'agree exactly.',
+                $withVerdict, count($live), count($live) - $withVerdict,
+                count(self::VERDICT_OUTSIDE_THE_CENSUSES)));
+    }
+
+    /**
+     * AND THIS GATE IS STRICTLY STRONGER THAN THE ONE BESIDE IT, WHICH IS WHY BOTH EXIST.
+     *
+     * Every path the weaker gate declares undriven must also be undriven here — a path nothing
+     * names at all certainly carries no census verdict. The converse does not hold, and that
+     * asymmetry IS the residual this file reports. Asserting the relation keeps the two files from
+     * drifting into two unrelated measurements, which is how `P04-P7-01` came to carry two
+     * contradictory coverage figures on the same day.
+     */
+    #[Test]
+    public function test_this_gate_subsumes_the_weaker_named_by_some_test_gate(): void
+    {
+        $weaker = new \ReflectionClass(AdminApiRouteCoverageGateTest::class);
+        $undriven = $weaker->getConstant('UNDRIVEN');
+
+        $this->assertIsArray($undriven,
+            'AdminApiRouteCoverageGateTest::UNDRIVEN is not readable, so the relation between the '
+            . 'two gates cannot be asserted and they may have drifted apart.');
+
+        $missing = array_values(array_diff(
+            $undriven, array_keys(self::VERDICT_OUTSIDE_THE_CENSUSES)));
+
+        $this->assertSame([], $missing, 'These paths are declared driven by NOTHING in the weaker '
+            . 'gate, yet are not declared here as carrying no census verdict: '
+            . implode(', ', $missing) . '. A path nothing names cannot carry a three-principal '
+            . 'verdict, so this gate must declare at least what that one does.');
+    }
+}

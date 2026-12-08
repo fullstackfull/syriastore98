@@ -185,14 +185,44 @@ protected $appends = ["in_cart", "in_whishlist", "final_price", "category_name"]
     }
 
 
+    /**
+     * `CUST-005` — IS THIS PRODUCT ONE OF THIS SHOPPER'S FAVOURITES?
+     *
+     * TWO CORRECTIONS, AND THE FIRST IS A `CLAUDE.md` TRAP VERBATIM. The fallback read
+     * `auth()->user()`, i.e. the DEFAULT (`web`) guard — so for a merchant or staff member
+     * browsing their own storefront while signed into the panel, `$id` became a **User** id and
+     * was compared against `wishlists.customer_id`, which holds **Customer** ids. A merchant whose
+     * user id happens to match some shopper's customer id saw that stranger's favourites marked on
+     * their own storefront. Display only, never a write — and wrong in a way nobody would think to
+     * look for, because the two id spaces are unrelated sequences in different tables.
+     *
+     * Every other site that touches a wishlist row asks the `customers` guard and nothing else:
+     * `WishlistController::product_wishlist()` merges `customer_id` from it over any posted value,
+     * `WishlistController::wishlist()` keys the list on it and
+     * `AccountProfileController::delete_wishlist()` keys the delete on it. A shopper is the only
+     * principal that can own one of these rows, so the `web` limb could never identify a real
+     * owner; it is removed rather than narrowed.
+     *
+     * SECOND, the store predicate. `Wishlist` carries no `StoreScope` and is absent from
+     * `config/tenancy.php`'s `scoped_models` (`CLAUDE.md` §1's table), so nothing adds one. A
+     * `product_id` does imply its store, which is why this was not a cross-tenant READ today; the
+     * predicate is added because the next reader of this method should not have to re-derive that
+     * argument, and because a corrupt row (store A, store B's product) would otherwise answer
+     * here. `ActivityLog`'s own docblock records a real writer that accepted exactly such a
+     * foreign id.
+     */
     public function getInWhishlistAttribute()
     {
-        $id = !empty(auth('customers')->user()) ? auth('customers')->user()->id : 0;
-        if (empty($id)) {
-            $id = auth()->user() ? auth()->user()->id : 0;
+        $customerId = auth('customers')->id();
+
+        if (empty($customerId)) {
+            return false;
         }
-        $wishlist = Wishlist::where('product_id', $this->id)->where('customer_id', $id)->exists();
-        return $wishlist;
+
+        return Wishlist::where('product_id', $this->id)
+            ->where('customer_id', $customerId)
+            ->where('store_id', $this->store_id)
+            ->exists();
     }
 
     public function getInCartAttribute()
@@ -202,103 +232,207 @@ protected $appends = ["in_cart", "in_whishlist", "final_price", "category_name"]
     }
 
 
+    /**
+     * The storefront's flash-sale label for one product, rendered.
+     *
+     * `PRICE-001` — IT ASKS THE ONE PREDICATE. This method and `productSalesTag()` below each
+     * carried their own copy of the window loop, which with `ProductPrice()`'s two made FOUR
+     * copies of one comparison in this file alone. What is SHOWN and what is CHARGED were
+     * therefore decided by different code, which is the disagreement `PRICE-001` exists to
+     * prevent — and `productSalesTag()` had already drifted (see its own note).
+     *
+     * ONE DIFFERENCE IS DELIBERATE AND IS NOT A BEHAVIOUR CHANGE. The removed loop compared
+     * `Carbon` objects and called `$currentDateTime->setTimezone($startDate->getTimezone())`
+     * inside the loop; the predicate compares the `Y-m-d H:i:s` STRING `ProductPrice()` has
+     * always used. Both run after `date_default_timezone_set('Asia/Kolkata')`, so `Carbon::now()`
+     * and every `Carbon::parse()` here are already in that zone and the `setTimezone()` call was
+     * a no-op; `Y-m-d H:i:s` sorts lexicographically exactly as it sorts chronologically, so the
+     * two comparisons select the same campaigns. The point of saying so is that a reader seeing
+     * object comparison replaced by string comparison would reasonably suspect a boundary change.
+     */
     public static function productSalesPage($slug, $productId, $details = false)
     {
         $storeId = getCurrenctStoreId($slug);
-        date_default_timezone_set('Asia/Kolkata');
-        $currentDateTime = \Carbon\Carbon::now();
-        $sale_product = FlashSale::where('store_id', $storeId)
-            ->where('is_active', 1)
-            ->get();
 
         $latestSales = [];
+        $ssActiveFlashSale = self::activeFlashSaleFor($storeId, $productId);
 
-        if(module_is_active('PreOrder')){
-            $customer = auth('customers')->user() ?? null;
-            $pre_order_detail = \Workdo\PreOrder\app\Models\PreOrder::where('store_id', $storeId)->first();
-            $product = Product::find($productId);
-            if (isset($customer) && isset($product) && isset($pre_order_detail) && $pre_order_detail->enable_pre_order == 'on' && (($product->track_stock == 0 && $product->stock_status == 'out_of_stock') || ($product->variant_product == 0 && $product->product_stock <= 0) || ($product->variant_product == 1))) {
-            }else{
-                foreach ($sale_product as $flashsale) {
-                    $saleEnableArray = json_decode($flashsale->sale_product, true);
-                    $startDate = \Carbon\Carbon::parse($flashsale->start_date . ' ' . $flashsale->start_time);
-                    $endDate = \Carbon\Carbon::parse($flashsale->end_date . ' ' . $flashsale->end_time);
-
-                    if ($endDate < $startDate) {
-                        $endDate->addDay();
-                    }
-                    $currentDateTime->setTimezone($startDate->getTimezone());
-
-                    if ($currentDateTime >= $startDate && $currentDateTime <= $endDate) {
-                        if (is_array($saleEnableArray) && in_array($productId, $saleEnableArray)) {
-                            $latestSales[$productId] = [
-                                'discount_type' => $flashsale->discount_type,
-                                'discount_amount' => $flashsale->discount_amount,
-                                'start_date' => $flashsale->start_date,
-                                'end_date' => $flashsale->end_date,
-                                'start_time' => $flashsale->start_time,
-                                'end_time' => $flashsale->end_time,
-                            ];
-                        }
-                    }
-                }
-            }
-        }else{
-            foreach ($sale_product as $flashsale) {
-                $saleEnableArray = json_decode($flashsale->sale_product, true);
-                $startDate = \Carbon\Carbon::parse($flashsale->start_date . ' ' . $flashsale->start_time);
-                $endDate = \Carbon\Carbon::parse($flashsale->end_date . ' ' . $flashsale->end_time);
-    
-                if ($endDate < $startDate) {
-                    $endDate->addDay();
-                }
-                $currentDateTime->setTimezone($startDate->getTimezone());
-    
-                if ($currentDateTime >= $startDate && $currentDateTime <= $endDate) {
-                    if (is_array($saleEnableArray) && in_array($productId, $saleEnableArray)) {
-                        $latestSales[$productId] = [
-                            'discount_type' => $flashsale->discount_type,
-                            'discount_amount' => $flashsale->discount_amount,
-                            'start_date' => $flashsale->start_date,
-                            'end_date' => $flashsale->end_date,
-                            'start_time' => $flashsale->start_time,
-                            'end_time' => $flashsale->end_time,
-                        ];
-                    }
-                }
-            }
+        if ($ssActiveFlashSale !== null) {
+            $latestSales[$productId] = $ssActiveFlashSale;
         }
 
         if ($details) {
             return view('front_end.sections.product_detail_sale_lable', compact('latestSales'))->render();
         }
-        
+
         return view('front_end.sections.product_sales', compact('latestSales'))->render();
     }
 
+    /**
+     * The storefront's flash-sale label for one product, as data.
+     *
+     * `PRICE-001` / `PRICE-006` — THIS ONE HAD DRIFTED, AND THE DRIFT WAS A SALE BADGE ON A
+     * PRODUCT SOLD AT FULL PRICE.
+     *
+     * Its copy of the loop had NO `PreOrder` arm, while `productSalesPage()` above, the
+     * product-detail controller and `ProductPrice()` itself all suppress the campaign for a
+     * signed-in customer looking at an out-of-stock or variant line while pre-ordering is on. So
+     * for a caller that did not carry its own guard — `ProductQuickView`'s view is one, and it is
+     * vendored, so the correction has to be here — the quick view announced a flash sale while
+     * the price beside it had none applied.
+     *
+     * Asking the shared predicate fixes that by construction rather than by adding a FIFTH copy
+     * of the guard, and it brings the tenancy check with it: the predicate refuses a product that
+     * does not belong to the slug's store, which this method never checked, so a campaign naming
+     * another store's product id could previously label it.
+     */
     public static function productSalesTag($slug, $productId)
     {
         $storeId = getCurrenctStoreId($slug);
+
+        $latestSales = [];
+        $ssActiveFlashSale = self::activeFlashSaleFor($storeId, $productId);
+
+        if ($ssActiveFlashSale !== null) {
+            $latestSales[$productId] = $ssActiveFlashSale;
+        }
+
+        return $latestSales;
+    }
+
+    /**
+     * THE ONE FLASH-SALE WINDOW PREDICATE. `PRICE-004` / `PRICE-005` / owner ruling `J18`.
+     * ====================================================================================
+     *
+     * Is a flash sale of `$storeId` naming `$productId` live right now, and if so with what
+     * discount? `null` means no campaign applies — which is a DIFFERENT answer from a campaign
+     * worth nothing, and the two were previously indistinguishable.
+     *
+     * WHY THIS EXISTS RATHER THAN A COPY IN THE POLICY. `ProductPrice()` carried this loop
+     * **twice**, byte for byte, in the two arms of a `module_is_active('PreOrder')` branch, and
+     * `productSales()` and `productSalesTag()` carry two further near-copies. A fifth copy inside
+     * `App\Support\Commerce\DiscountStackPolicy` would be the one that decides whether a
+     * shopper's coupon is withheld, so a disagreement between it and the engine would withhold a
+     * coupon for a discount the shopper never received. The predicate has three parts a copy gets
+     * wrong:
+     *
+     *   1. the `$endDate < $startDate` correction, for a campaign whose window crosses midnight;
+     *   2. the LAST matching campaign wins — the loop overwrites its entry rather than breaking,
+     *      so two live campaigns naming one product resolve to the later ROW, not the better
+     *      discount. That is the shipped behaviour and this method keeps it: `J18` asks for
+     *      determinism, and "whichever row is last" is at least deterministic, where changing it
+     *      would move a charge. Which of two overlapping campaigns should win is named in this
+     *      lane's report as an owner question rather than answered here;
+     *   3. the `PreOrder` arm, which suppresses the flash sale ENTIRELY for a signed-in customer
+     *      looking at an out-of-stock or variant line while pre-ordering is enabled.
+     *
+     * The timezone call and the string-valued `$currentDateTime` are `ProductPrice()`'s own, kept
+     * deliberately: `Carbon::__toString()` renders `Y-m-d H:i:s`, so the string comparisons below
+     * order correctly, and a "tidy-up" to Carbon objects would silently change which campaigns are
+     * live at the boundary.
+     *
+     * @param  int|string  $storeId    the tenant, from the authenticated principal or the route's store
+     * @param  int|string  $productId  the line's product
+     * @param  object|null $product    the already-loaded row, when the caller has one
+     * @return array{discount_type: string|null, discount_amount: mixed}|null
+     */
+    public static function activeFlashSaleFor($storeId, $productId, $product = null): ?array
+    {
+        /*
+         * THE TIMEZONE SET IS THE FIRST STATEMENT, ABOVE EVERY GUARD, AND THAT IS DELIBERATE.
+         *
+         * All FOUR shipped copies of this loop set it as their first statement, before the
+         * `PreOrder` branch and before anything that could return early (`git show
+         * df2a4fed5^:app/Models/FlashSale.php` for `saleDiscount()`, and `ProductPrice()`,
+         * `productSalesPage()` and `productSalesTag()` likewise).
+         * `date_default_timezone_set()` is PROCESS-GLOBAL, so the shipped code leaks
+         * `Asia/Kolkata` to everything that calls `now()` later in the same request -- an order's
+         * `created_at` included. Returning before it, as a tidier lift would, would silently
+         * change those timestamps by five and a half hours on whichever path returns early. That
+         * is a behaviour change on a shipped money path dressed as a refactor, so the leak is
+         * preserved exactly where it was and recorded here instead.
+         *
+         * **THIS PARAGRAPH SAID "ABOVE THE SUPPRESSION CHECK" AND THE CODE NO LONGER MATCHED IT**
+         * (independent review, 2026-12-05): the lift had added two guards ABOVE the call, so on
+         * those paths the zone was not set at all and the prose stated the opposite of the code.
+         * Hoisting it is the faithful half of that correction -- every shipped path set the zone,
+         * including the one that priced a foreign product -- and
+         * `FlashSaleBadgeMatchesTheChargeTest::test_the_predicate_sets_the_process_timezone_even_on_the_paths_that_refuse`
+         * now asserts the ordering, so the two cannot drift apart again in silence.
+         *
+         * `PriceExplanation::matchedFlashSale()` is the one caller that restores the previous zone
+         * around this call, because a PREVIEW must not mutate process state.
+         */
         date_default_timezone_set('Asia/Kolkata');
-        $currentDateTime = \Carbon\Carbon::now();
+
+        if (! is_numeric($storeId) || (int) $storeId <= 0) {
+            return null;
+        }
+
+        $storeId = (int) $storeId;
+
+        if ($product === null && is_numeric($productId)) {
+            $product = Product::find((int) $productId);
+        }
+
+        /*
+         * `Product` IS NOT TENANT-SCOPED. `config/tenancy.php`'s `scoped_models` does not
+         * carry it and `null_tenant` is `open`, so `find()` reaches every tenant's catalogue
+         * (`CLAUDE.md` §1). A product of another store cannot be priced by this store's
+         * campaigns, so the predicate is written here rather than relied on from the scope.
+         *
+         * **IT APPLIES TO A ROW THE CALLER SUPPLIED TOO, AND IT DID NOT UNTIL 2026-12-05.** The
+         * comparison sat INSIDE the `$product === null` arm, so it ran only for the callers that
+         * do not already hold the row -- the two badge methods. Every caller that decides money
+         * passes the row it has already loaded (`ProductPrice()`, `FlashSale::saleDiscount()`,
+         * `PriceExplanation::matchedFlashSale()`), so a store-A storefront showing a store-B
+         * product SUPPRESSED THE BADGE AND STILL APPLIED STORE A'S CAMPAIGN TO THE PRICE --
+         * measured, 72.00 charged against an 80.00 sale price with no badge beside it. That is
+         * the shown-versus-charged split `PRICE-001` exists to remove, arriving in the predicate
+         * written to remove it. Found by an independent tenancy review; pinned by
+         * `FlashSaleBadgeMatchesTheChargeTest::test_a_campaign_cannot_price_a_product_of_another_store`,
+         * which reads all three money callers.
+         *
+         * A SUPPLIED ROW IS NOT TRUSTED TO BE THE STORE'S, and there is deliberately no opt-out.
+         * `PriceExplanation` documented an exemption on the grounds that the explanation must
+         * agree with the CHARGE, and the charge resolved campaigns for the slug's store -- true
+         * when it was written. Now that the charge refuses, an opt-out would RE-CREATE the
+         * disagreement it was written to prevent, so the explanation follows the engine through
+         * this one predicate, which is what `PRICE-001` asks for.
+         */
+        if ($product !== null && (int) ($product->store_id ?? 0) !== $storeId) {
+            return null;
+        }
+
+        if (self::flashSaleSuppressedByPreOrder($storeId, $product)) {
+            return null;
+        }
+
+        $currentDateTime = \Carbon\Carbon::now()->toDateTimeString();
+
         $sale_product = FlashSale::where('store_id', $storeId)
             ->where('is_active', 1)
             ->get();
-        $latestSales = [];
+
+        $latest = null;
 
         foreach ($sale_product as $flashsale) {
             $saleEnableArray = json_decode($flashsale->sale_product, true);
-            $startDate = \Carbon\Carbon::parse($flashsale->start_date . ' ' . $flashsale->start_time);
-            $endDate = \Carbon\Carbon::parse($flashsale->end_date . ' ' . $flashsale->end_time);
+            $startDate = \Carbon\Carbon::parse($flashsale['start_date'] . ' ' . $flashsale['start_time']);
+            $endDate = \Carbon\Carbon::parse($flashsale['end_date'] . ' ' . $flashsale['end_time']);
 
             if ($endDate < $startDate) {
                 $endDate->addDay();
             }
-            $currentDateTime->setTimezone($startDate->getTimezone());
-
             if ($currentDateTime >= $startDate && $currentDateTime <= $endDate) {
                 if (is_array($saleEnableArray) && in_array($productId, $saleEnableArray)) {
-                    $latestSales[$productId] = [
+                    /*
+                     * THE WINDOW TRAVELS WITH THE DISCOUNT, because the two DISPLAY callers need
+                     * it for their countdown and the two PRICE callers ignore it. One predicate
+                     * that answers both is the point of `PRICE-001`; a second one returning four
+                     * more keys would be the fourth copy coming back by another name.
+                     */
+                    $latest = [
                         'discount_type' => $flashsale->discount_type,
                         'discount_amount' => $flashsale->discount_amount,
                         'start_date' => $flashsale->start_date,
@@ -310,7 +444,34 @@ protected $appends = ["in_cart", "in_whishlist", "final_price", "category_name"]
             }
         }
 
-       return $latestSales;
+        return $latest;
+    }
+
+    /**
+     * Does the `PreOrder` module suppress this store's flash sale for this line?
+     *
+     * Lifted verbatim from `ProductPrice()`'s guard, including its `isset()`s and its `==`
+     * comparison, because this is the half of the predicate a re-implementation would omit and
+     * omitting it withholds a coupon for a discount the shopper never got.
+     *
+     * `module_is_active()` resolves its principal from `Auth::check()` first (`CLAUDE.md` §1), so
+     * from a storefront request with no panel session it answers false and the guard does not
+     * engage — which is the shipped behaviour and not something this change may quietly alter.
+     */
+    private static function flashSaleSuppressedByPreOrder(int $storeId, $product): bool
+    {
+        if (! module_is_active('PreOrder')) {
+            return false;
+        }
+
+        $customer = auth('customers')->user() ?? null;
+        $pre_order_detail = \Workdo\PreOrder\app\Models\PreOrder::where('store_id', $storeId)->first();
+
+        return isset($customer) && isset($product) && isset($pre_order_detail)
+            && $pre_order_detail->enable_pre_order == 'on'
+            && (($product->track_stock == 0 && $product->stock_status == 'out_of_stock')
+                || ($product->variant_product == 0 && $product->product_stock <= 0)
+                || ($product->variant_product == 1));
     }
 
     public static function ProductPrice($slug, $productId,$variantId = 0,$price=0)
@@ -333,56 +494,28 @@ protected $appends = ["in_cart", "in_whishlist", "final_price", "category_name"]
         $tax_option = TaxOption::where('store_id', $store->id)
             ->pluck('value', 'name')->toArray();
         
-        date_default_timezone_set('Asia/Kolkata');
-        $currentDateTime = \Carbon\Carbon::now()->toDateTimeString();
-        $sale_product = FlashSale::where('store_id', $store->id)
-            ->where('is_active', 1)
-            ->get();
-
+        /*
+         * `PRICE-004` / `PRICE-005` / owner ruling `J18` — ONE WINDOW PREDICATE, NOT THREE.
+         *
+         * This block held the SAME flash-sale loop twice, in the two arms of a
+         * `module_is_active('PreOrder')` branch whose `else` was a byte-for-byte copy of its `if`.
+         * `Product::activeFlashSaleFor()` is that predicate, with the `PreOrder` guard inside it,
+         * so `DiscountStackPolicy` can ask the engine whether a campaign is live instead of
+         * carrying a fourth copy that could disagree with this one.
+         *
+         * `$latestSales` keeps its shape — a one-entry map keyed by product id — because the
+         * `$latestSales == null` fill below it and the `foreach` after that are load-bearing for
+         * VARIANT products: with no campaign, the fill is what makes the loop run once and take
+         * the variant's own price. Changing the shape here would charge a variant line the
+         * parent product's price.
+         */
         $latestSales = [];
-        if(module_is_active('PreOrder')){
-            $customer = auth('customers')->user() ?? null;
-            $pre_order_detail = \Workdo\PreOrder\app\Models\PreOrder::where('store_id', $store->id)->first();
-            if (isset($customer) && isset($product) && isset($pre_order_detail) && $pre_order_detail->enable_pre_order == 'on' && (($product->track_stock == 0 && $product->stock_status == 'out_of_stock') || ($product->variant_product == 0 && $product->product_stock <= 0) || ($product->variant_product == 1))) {
-            }else{
-                foreach ($sale_product as $flashsale) {
-                    $saleEnableArray = json_decode($flashsale->sale_product, true);
-                    $startDate = \Carbon\Carbon::parse($flashsale['start_date'] . ' ' . $flashsale['start_time']);
-                    $endDate = \Carbon\Carbon::parse($flashsale['end_date'] . ' ' . $flashsale['end_time']);
-        
-                    if ($endDate < $startDate) {
-                        $endDate->addDay();
-                    }
-                    if ($currentDateTime >= $startDate && $currentDateTime <= $endDate) {
-                        if (is_array($saleEnableArray) && in_array($productId, $saleEnableArray)) {
-                            $latestSales[$productId] = [
-                                'discount_type' => $flashsale->discount_type,
-                                'discount_amount' => $flashsale->discount_amount,
-                            ];
-                        }
-                    }
-                }
+        $ssActiveFlashSale = self::activeFlashSaleFor($store->id, $productId, $product);
 
-            }
-        }else{
-            foreach ($sale_product as $flashsale) {
-                $saleEnableArray = json_decode($flashsale->sale_product, true);
-                $startDate = \Carbon\Carbon::parse($flashsale['start_date'] . ' ' . $flashsale['start_time']);
-                $endDate = \Carbon\Carbon::parse($flashsale['end_date'] . ' ' . $flashsale['end_time']);
-    
-                if ($endDate < $startDate) {
-                    $endDate->addDay();
-                }
-                if ($currentDateTime >= $startDate && $currentDateTime <= $endDate) {
-                    if (is_array($saleEnableArray) && in_array($productId, $saleEnableArray)) {
-                        $latestSales[$productId] = [
-                            'discount_type' => $flashsale->discount_type,
-                            'discount_amount' => $flashsale->discount_amount,
-                        ];
-                    }
-                }
-            }
+        if ($ssActiveFlashSale !== null) {
+            $latestSales[$productId] = $ssActiveFlashSale;
         }
+
         if ($latestSales == null) {
             $latestSales[$productId] = [
                 'discount_type' => null,
@@ -392,12 +525,32 @@ protected $appends = ["in_cart", "in_whishlist", "final_price", "category_name"]
         foreach ($latestSales as $productId => $saleData) {
 
             if ($product->variant_product == 0) {
+                // J17 (owner decision, 2026-11-29): a stored `0` in `sale_price` means "no sale
+                // price". These two sites took their base from `$product->sale_price` DIRECTLY,
+                // skipping the `!empty($product->sale_price) ? … : $product->price` guard this very
+                // method applies twenty lines up — so a merchant who left the field blank was
+                // charged `0 - 10.00` clamped to 0.00 (flat) or `0 - 0 x 10/100` = 0.00
+                // (percentage) in a flash sale. `GAP-310`.
+                //
+                // `SalePriceBase::baseFor()` IS that same guard and nothing more. The base for a
+                // non-zero sale price is unchanged, so the flash sale still compounds on the sale
+                // price (72.00 off 80.00 at 10%) — which discounts may stack and against which
+                // base is `J18` and is undecided; this change must not answer it.
+                //
+                // `PRICE-005` / `J18` (owner ruling, 2026-12-03) NOW ANSWERS THE QUESTION THE
+                // PARAGRAPH ABOVE LEFT OPEN. `DiscountStackPolicy::flashSaleBaseFor()` returns
+                // exactly `SalePriceBase::baseFor()` for a store that stacks -- which is every
+                // store until a merchant configures otherwise, so no shopper's charge moves -- and
+                // the LIST price for a store configured for one discount only, where the campaign
+                // outranks the standing sale price and so comes off the undiscounted figure.
+                $saleBase = \App\Support\Commerce\DiscountStackPolicy::flashSaleBaseFor($product, $store->id);
+
                 if ($saleData['discount_type'] == 'flat') {
-                    $price = $product->sale_price - $saleData['discount_amount'];
+                    $price = $saleBase - $saleData['discount_amount'];
                 }
                 if ($saleData['discount_type'] == 'percentage') {
-                    $discount_price =  $product->sale_price * $saleData['discount_amount'] / 100;
-                    $price = $product->sale_price - $discount_price;
+                    $discount_price =  $saleBase * $saleData['discount_amount'] / 100;
+                    $price = $saleBase - $discount_price;
                 }
             } else {
                 $product_variant_data = ProductVariant::where('product_id', $product->id)->where('id',$variantId)->first();

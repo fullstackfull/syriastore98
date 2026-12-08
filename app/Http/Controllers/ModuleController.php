@@ -15,6 +15,12 @@ use Illuminate\Support\Facades\File;
 use ZipArchive;
 use App\Models\Addon;
 use App\Models\Utility;
+use App\Models\ModuleReviewRecord;
+use App\Support\Modules\ModuleNotRemovable;
+use App\Support\Modules\ModuleTrust;
+use App\Support\Modules\PackageDeclaration;
+use App\Support\Modules\RemovableModule;
+use Illuminate\Support\Facades\DB;
 
 class ModuleController extends Controller
 {
@@ -66,7 +72,7 @@ class ModuleController extends Controller
      *
      *  1. 'Manage Module', WITH AN EXPLICIT SUPER-ADMIN PATH -- the SAME name index() already
      *     requires, chosen because it is the
-     *     only screen that posts here (resources/views/module/index.blade.php:218) and because
+     *     only screen that posts here (resources/views/module/index.blade.php:241) and because
      *     it is listed in config/superadminaccess.php:10 alongside 'Module Add' and
      *     'Module remove', i.e. module management is platform-operator scope BY THE
      *     APPLICATION'S OWN CONFIGURATION. The name is seeded by Utility::addNewData()
@@ -128,8 +134,25 @@ class ModuleController extends Controller
     
                     if (empty($addon)) {
                         Artisan::call('migrate --path=/packages/workdo/' . $request->name . '/src/database/migrations');
-                        Artisan::call('package:seed ' . $request->name);
-    
+                        /*
+                         * MARKET-002. ALL FOUR `package:seed` CALLS IN THIS METHOD GO THROUGH THE
+                         * GUARD, because 36 of the packages under `packages/workdo/` have a seeder
+                         * that calls a method on an unchecked `Role::where('name', …)->first()` --
+                         * 38 such sites, a FATAL on any installation without the role each names;
+                         * the figures are asserted by `VendoredSeederRoleLookupCensusTest`. The
+                         * guard reads the names statically, refuses before running anything when
+                         * one is missing, and catches whatever else a seeder throws. It creates no
+                         * role: which permissions a new one would carry is a business rule, not a
+                         * guard's decision.
+                         *
+                         * RETURNING HERE LEAVES NO HALF-REGISTERED MODULE: the `AddOnManager` row
+                         * below has not been written yet, and `$module->enable()` is further down
+                         * still, so a refusal leaves the platform exactly as it was.
+                         */
+                        if ($seedRefusal = \App\Support\Modules\ModuleSeedGuard::seed($request->name)) {
+                            return redirect()->back()->with('error', $seedRefusal);
+                        }
+
                         $filePath = base_path('packages/workdo/' . $request->name . '/module.json');
                         $jsonContent = file_get_contents($filePath);
                         $data = json_decode($jsonContent, true);
@@ -148,7 +171,10 @@ class ModuleController extends Controller
                     $check_parent_module = $this->Check_Parent_Module($module);
                     if ($check_parent_module['status'] == true) {
                         Artisan::call('migrate --path=/packages/workdo/' . $request->name . '/src/database/migrations');
-                        Artisan::call('package:seed ' . $request->name);
+                        if ($seedRefusal = \App\Support\Modules\ModuleSeedGuard::seed($request->name)) {
+                            return redirect()->back()->with('error', $seedRefusal);
+                        }
+
                         $module->enable();
                         return redirect()->back()->with('success', __('Module Enable Successfully!'));
                     } else {
@@ -159,7 +185,9 @@ class ModuleController extends Controller
                 $addon = AddOnManager::where('module', $request->name)->first();
                 if (empty($addon)) {
                     Artisan::call('migrate --path=/packages/workdo/' . $request->name . '/src/database/migrations');
-                    Artisan::call('package:seed ' . $request->name);
+                    if ($seedRefusal = \App\Support\Modules\ModuleSeedGuard::seed($request->name)) {
+                        return redirect()->back()->with('error', $seedRefusal);
+                    }
 
                     $filePath = base_path('packages/workdo/' . $request->name . '/module.json');
                     $jsonContent = file_get_contents($filePath);
@@ -179,7 +207,9 @@ class ModuleController extends Controller
                 $check_parent_module = $this->Check_Parent_Module($module);
                 if ($check_parent_module['status'] == true) {
                     Artisan::call('migrate --path=/packages/workdo/' . $request->name . '/src/database/migrations');
-                    Artisan::call('package:seed ' . $request->name);
+                    if ($seedRefusal = \App\Support\Modules\ModuleSeedGuard::seed($request->name)) {
+                        return redirect()->back()->with('error', $seedRefusal);
+                    }
                     $module->enable();
                     Module::moduleCacheForget($request->name);
                     return redirect()->back()->with('success', __('Module Enable Successfully!'));
@@ -193,19 +223,71 @@ class ModuleController extends Controller
     public function remove($moduleName)
     {
         if (auth()->user() && auth()->user()->isAbleTo('Module remove')) {
-            $module = Module::find($moduleName);
-            if($module) {
-                $module->disable();
-                Permission::where('module',$moduleName)->delete();
-                AddOnManager::where('name',$moduleName)->delete();
-                // Remove the temporary directory
-                $this->deleteDirectory('packages/workdo/' . $moduleName);
-                // Sidebar Performance Changes
-                sideMenuCacheForget('all');
-                return redirect()->back()->with('success', __('Module delete successfully!'));
-            } else {
+            /*
+             * THE WHOLE CONTRACT BEFORE THE FIRST WRITE.
+             *
+             * This replaced `$module = Module::find($moduleName); if ($module) { ... }`, which was
+             * not a guard: `find()`'s final `else` returns a populated object for ANY string, so
+             * every destructive line below ran for every input the router could deliver. The two
+             * reachable losses, and why they are not equally live, are set out in
+             * `RemovableModule`'s docblock; the short version is that `Base` is not a module but IS
+             * the core permission set, and `permission_role` cascades.
+             *
+             * `RemovableModule::resolve()` throws unless the identifier is a verified, installed,
+             * non-protected module whose directory canonically resolves inside
+             * `packages/workdo`. Nothing below it touches the database or the filesystem until it
+             * has returned.
+             */
+            try {
+                $removable = RemovableModule::resolve($moduleName);
+            } catch (ModuleNotRemovable $refusal) {
+                /*
+                 * The SAME message the old `else` branch returned, deliberately: a refusal must not
+                 * tell the caller which check they tripped. The reason travels in the exception for
+                 * a future operator-facing log -- not added here, because this file is covered by
+                 * the line-keyed observability inventory and a NEW `Log::` call needs a stated
+                 * destination and reader that only a person can give.
+                 */
                 return redirect()->back()->with('error', __('Oops something went wrong!'));
             }
+
+            Module::find($removable->name)->disable();
+
+            /*
+             * The two row deletes together, so a failure in the second cannot leave the first
+             * applied. The directory delete stays OUTSIDE and AFTER: a filesystem unlink cannot
+             * join a database transaction, and doing it last means a rolled-back delete never
+             * leaves a module whose files are gone but whose rows remain.
+             *
+             * THE SECOND DELETE READ THE WRONG COLUMN AND SO DELETED ALMOST NOTHING. It was
+             * `where('name', $moduleName)`, and `add_on_managers` keeps the two apart:
+             * `ModuleController` itself writes `$addon->module = $data['name']` and
+             * `$addon->name = $data['alias']` at :142-143, :173-174 and :414-415. MEASURED over all
+             * 70 vendored manifests: `name` equals the directory for 70/70, while `alias` DIFFERS
+             * from it for 62 of 70 ("ProductReview" -> "Product Review", "LandingPage" -> "CMS").
+             * So the old predicate matched 8 modules at most, and left an orphan row for the other
+             * 62 -- which then blocks re-installation, because :411 finds the module by `module`
+             * and skips creation, leaving the re-installed module disabled.
+             *
+             * THIS IS A BEHAVIOUR CHANGE AND IS MEANT TO BE: the row now really goes. It is in the
+             * same direction as the rest of the method (the module's files are being deleted on the
+             * next line, so a surviving row describes a module that no longer exists), and
+             * `module` is the canonical identifier in this very file -- :423 passes it to
+             * `Module::moduleCacheForget()`. Pre-existing, not introduced by the security fix, and
+             * found by review rather than by me.
+             */
+            DB::transaction(function () use ($removable) {
+                Permission::where('module', $removable->name)->delete();
+                AddOnManager::where('module', $removable->name)->delete();
+            });
+
+            // An absolute, canonical, root-confined path -- never a relative string built from input.
+            $this->deleteDirectory($removable->directory);
+
+            // Sidebar Performance Changes
+            sideMenuCacheForget('all');
+
+            return redirect()->back()->with('success', __('Module delete successfully!'));
         } else {
             return redirect()->back()->with('error', __('Permission denied.'));
         }
@@ -241,39 +323,45 @@ class ModuleController extends Controller
         }
     }
 
+    /**
+     * MARKET-002. THE COMPATIBILITY CHECK, NOW DELEGATED TO `App\Support\Modules\ModuleCompatibility`.
+     *
+     * The contract is unchanged -- `['status' => bool, 'msg' => string]`, read by the two call
+     * sites in `enable()` above -- and so is the outcome for every module that ships: **0 of the
+     * 70** vendored manifests declare `parent_module`, measured, so both the old body and the new
+     * one answer `status = true` for all of them. `ModuleCompatibilityTest::
+     * test_every_vendored_module_is_satisfied_through_the_real_adapter` is that regression guard.
+     *
+     * FOUR THINGS THE BODY THAT STOOD HERE GOT WRONG, all of them in the walk, which is why the
+     * walk moved to a class that can be driven through a cycle and a diamond without a package on
+     * disk:
+     *
+     *   1. IT DISCARDED ITS OWN RECURSION. `$this->Check_Parent_Module($module);` -- no
+     *      assignment. So A needs B, B needs C, C switched off, and A was enabled. The intent to
+     *      walk the chain was the vendor's; only the propagation is new.
+     *   2. A CYCLE WAS AN INFINITE RECURSION, and `parent_module` is text an UPLOADER writes.
+     *   3. `foreach ($json['parent_module'] as ...)` OVER A STRING IS A TypeError. A manifest
+     *      declaring `"parent_module": "Beta"` is a fatal from the enable door;
+     *      `PackageDeclaration::declaredDependencies()` answers `[]` for a non-list.
+     *   4. THE MESSAGE SAID `please activate this module` AND THEN IMPLODED THE WHOLE PARENT LIST,
+     *      for a module that was never installed as much as for one merely switched off. An
+     *      operator can act on the second and not on the first.
+     *
+     * `$module->getPath()` IS NOT USED ANY MORE, AND THAT IS THE FIFTH FIX: `App\Classes\Module::
+     * getPath()` returns an ARRAY of every package directory when the module has no
+     * `add_on_managers` row, so `$module->getPath().'/module.json'` was `"Array/module.json"` plus
+     * an "Array to string conversion" warning, `file_get_contents` failed, and the check silently
+     * answered `status = true` -- i.e. it passed BECAUSE it could not read the manifest. The
+     * compatibility class resolves the directory by confined name instead.
+     *
+     * @param  \App\Classes\Module  $module
+     * @return array{status: bool, msg: string}
+     */
     public function Check_Parent_Module($module)
     {
-        $path =$module->getPath().'/module.json';
-        $json = json_decode(file_get_contents($path), true);
-        $data['status'] = true;
-        $data['msg'] = '';
+        $verdict = \App\Support\Modules\ModuleCompatibility::check((string) $module->name);
 
-        if(isset($json['parent_module']) && !empty($json['parent_module']))
-        {
-            foreach ($json['parent_module'] as $key => $value) {
-                $modules = implode(',',$json['parent_module']);
-                $parent_module = module_is_active($value);
-                if($parent_module == true)
-                {
-                    $module = Module::find($value);
-                    if($module)
-                    {
-                         $this->Check_Parent_Module($module);
-                    }
-                }
-                else
-                {
-                    $data['status'] = false;
-                    $data['msg'] = 'please activate this module '.$modules;
-                    return $data;
-                }
-            }
-            return $data;
-        }
-        else
-        {
-            return $data;
-        }
+        return ['status' => $verdict['status'], 'msg' => $verdict['msg']];
     }
 
     public function install(InstallAddonRequest $request)
@@ -345,9 +433,67 @@ class ModuleController extends Controller
             }
             // Define final target directory
             $extractPath = base_path('packages/workdo/' . $fileName);
-            
-            // Remove existing directory if it exists
+
+            /*
+             * AN UPLOAD MUST NOT SILENTLY REPLACE A DIFFERENT MODULE. MARKET-002.
+             *
+             * THE DEFECT, MEASURED. `$fileName` comes from the uploaded FILENAME, and the next lines
+             * recursively deleted whatever was at that path. So `LandingPage.zip` deleted the shipped
+             * LandingPage module -- the CMS that owns `/` and more routes than any other module -- and
+             * put the archive's contents there instead, with one HTTP request, no confirmation and no
+             * record of what had been there.
+             *
+             * THIS IS THE DEFECT THE THEME DOOR WAS ALREADY FIXED FOR, and only the theme door was.
+             * `PHASE-06-THEME-INSTALL-TARGET.md` and `ThemeInstallDoesNotOverwriteAnotherThemeTest`
+             * record "an archive whose entries read `greentic/...` replaced the installed greentic
+             * theme's files in place, and every store on that theme then rendered the replacement".
+             * The module door is the same shape by a different route: there the ARCHIVE picked the
+             * target, here the FILENAME does.
+             *
+             * IT INTERACTS WITH THE MARKET-004 BOUNDARY, which is why it is closed here rather than
+             * left. `ModuleTrust::recordUpload()` below writes a `pending` record for whatever name
+             * this install lands under, and `loadDynamicAddons()` then refuses to load it. So without
+             * this guard, an upload named after a shipped module would both REPLACE it and make it
+             * UNLOADABLE until somebody approved the replacement.
+             *
+             * WHAT IS STILL ALLOWED: updating a module with an archive that IS that module. The
+             * manifest is read from the extracted TEMP copy -- before anything is deleted -- and the
+             * install proceeds when the names agree, or when either side declares no name (a module
+             * with no manifest cannot be told apart from any other, and refusing there would block
+             * re-installing one).
+             *
+             * SEVERITY, STATED HONESTLY: operator-reachable only. Both the route group and
+             * `install()` itself assert `manage-platform-addons`, which is a `users.type` check, so
+             * this is self-inflicted rather than an escalation -- the same disposition the theme door
+             * and the module-removal door carry. It is worth closing because one operator action
+             * should add a module, not silently destroy a different one.
+             */
+            /*
+             * MARKET-002. THE VERSION BEING REPLACED, CAPTURED IN THE ONLY WINDOW IT EXISTS IN.
+             *
+             * Three lines below, `deleteDirectory($extractPath)` destroys it: the manifest is in the
+             * bytes this upload overwrites, `add_on_managers` has no version column, and
+             * `ModuleTrust::recordUpload()` runs after the move. So "is this upload newer or older
+             * than what was there?" -- the versioning half of MARKET-002 -- is answerable here and
+             * nowhere later. It is RECORDED, not acted on: no upload is refused for its version,
+             * because what the platform should do about a downgrade is an owner decision (`J34`).
+             */
+            $replacedVersion = null;
+
             if (is_dir($extractPath)) {
+                $replacedVersion = PackageDeclaration::declaredVersion($extractPath);
+                $installedName = PackageDeclaration::manifest($extractPath)['name'] ?? null;
+                $incomingName = PackageDeclaration::manifest($sourcePath)['name'] ?? null;
+
+                if (is_string($installedName) && is_string($incomingName) && $installedName !== $incomingName) {
+                    $this->deleteDirectory($tempPath);
+
+                    $return['status'] = 'error';
+                    $return['message'] = __('A different add-on is already installed under that name. Rename the file, or remove the installed add-on first.');
+
+                    return response()->json($return);
+                }
+
                 $this->deleteDirectory($extractPath);
             }
             
@@ -370,10 +516,35 @@ class ModuleController extends Controller
                 $jsonContent = file_get_contents($filePath);
                 $data = json_decode($jsonContent, true) ?? [];
             }
+            /*
+             * A NAME THE REVIEW REGISTER CANNOT KEY IS REFUSED BEFORE THE ROW IS WRITTEN.
+             *
+             * `add_on_managers.module` is VARCHAR(255) and takes `$data['name'] ?? $fileName` -- the
+             * archive's OWN manifest. `module_review_records.subject` is VARCHAR(191). So a name
+             * between 192 and 255 characters installed fine and failed the register's insert, and
+             * `ModuleTrust::recordUpload()` cannot undo an install whose files are already on disk:
+             * **no record means trusted**, which would have been a bypass of the whole MARKET-004
+             * boundary by nothing more than a long filename. Found by review of this change.
+             *
+             * REFUSING HERE IS SAFE, and that is why this is the chosen place: the loader plucks
+             * `add_on_managers.module`, so files on disk with no row are never loaded. The extracted
+             * directory is removed anyway rather than left for somebody to wonder about.
+             */
+            $moduleName = (string) ($data['name'] ?? $fileName);
+
+            if (! ModuleTrust::nameFitsTheRegister($moduleName)) {
+                $this->deleteDirectory($extractPath);
+
+                $return['status'] = 'error';
+                $return['message'] = __('The add-on name is too long to be reviewed. Rename the file and try again.');
+
+                return response()->json($return);
+            }
+
             $addon = AddOnManager::where('module', $fileName)->first();
             if (empty($addon)) {
                 $addon = new AddOnManager;
-                $addon->module = $data['name'] ?? $fileName;
+                $addon->module = $moduleName;
                 $addon->name = $data['alias'] ?? $fileName;
                 $addon->monthly_price = 0;
                 $addon->yearly_price = 0;
@@ -382,6 +553,33 @@ class ModuleController extends Controller
                 $addon->package_name = $data['package_name'] ?? $fileName;
                 $addon->save();
             }
+
+            /*
+             * MARKET-004 / EX-010. THE PACKAGE IS ON DISK AND ITS ROW EXISTS, SO THE NEXT REQUEST
+             * WOULD RUN IT. This records that it arrived by upload and has not been reviewed, which
+             * is what `PackageServiceProvider::loadDynamicAddons()` reads before registering a
+             * provider. Without this row the loader trusts the package, because an absent row means
+             * "shipped with the product" -- see `ModuleTrust`'s docblock for why it must.
+             *
+             * THE SUBJECT IS `$addon->module`, NOT `$fileName`, and the difference is real: the row
+             * is written as `$data['name'] ?? $fileName`, so an archive whose `module.json` declares
+             * a different `name` than its filename produces a row the loader keys on and a directory
+             * it does not. `add_on_managers.module` is what the loader plucks, so it is what the
+             * trust register must be keyed on. The DIRECTORY is still `$fileName`, because that is
+             * where the bytes went, and that is where the declarations are read from.
+             *
+             * MARKET-002's review inputs -- declared version, declared dependencies, declared
+             * permission names -- are captured here, by STATIC READ of the package's own files.
+             * Nothing in the package is executed to obtain them; that is the whole prohibition.
+             */
+            ModuleTrust::recordUpload(
+                (string) $addon->module,
+                ModuleReviewRecord::TYPE_MODULE,
+                base_path('packages/workdo/' . $fileName),
+                auth()->id(),
+                $replacedVersion
+            );
+
             Module::moduleCacheForget($addon->module);
             $return['status'] = 'success';
             $return['message'] = __('Install successfully');
@@ -448,6 +646,45 @@ class ModuleController extends Controller
      */
     private function deleteDirectory($dirPath)
     {
+        /*
+         * A SYMLINK IS UNLINKED, NEVER RECURSED INTO. Found by independent review of the Phase 06
+         * removal fix, and it is the one thing that fix did NOT close.
+         *
+         * `RemovableModule::confineWithin()` canonicalises the MODULE directory and proves it sits
+         * inside `packages/workdo`, which closes the case where the module directory itself is a link
+         * pointing out of the tree. It says nothing about a link NESTED inside an accepted module --
+         * and this recursion decided with `is_dir($path)`, which FOLLOWS links. So
+         * `packages/workdo/Api/x -> /elsewhere` would have had every file under the target `unlink`ed
+         * through the link and every directory `rmdir`ed. The link itself then survives, because
+         * `rmdir` on a symlink fails ENOTDIR, so the only symptom is a removal that "did not finish".
+         *
+         * NOT LIVE ON THIS CHECKOUT, AND MEASURED RATHER THAN ASSUMED: `find packages/workdo -type l`
+         * returns ZERO across all 70 modules; no first-party code calls `symlink()`; and neither way a
+         * module arrives can plant one -- `ZipArchive::extractTo()` writes a symlink entry as a
+         * regular FILE containing the target path, and `moveExtractedFiles()` moves with `rename()`,
+         * which preserves that. This is hardening against a future vendored tree, not a reachable
+         * hole today. It is here because the requirement names "unsafe symlink resolution" by name,
+         * because it also covers the three install-path callers, and because it costs two branches.
+         *
+         * ONE GUARD, AT THE SINGLE ENTRY POINT, AND THAT IS ENOUGH -- which I only know because a
+         * mutation said so. The first version of this fix ALSO tested `is_link` on each scanned
+         * child, and dropping that second test broke nothing: `is_dir($path)` follows the link, so
+         * the recursion re-enters this method with the link itself as `$dirPath` and the check below
+         * fires there instead. A link to a FILE never recurses at all -- `is_dir` is false, so
+         * `unlink` removes the link and not its target. The child check was therefore code that no
+         * test could distinguish from its absence, which is the exact shape this slice was already
+         * bitten by once, so it is gone rather than left to rot.
+         *
+         * THE SAME GUARD CLOSES THE TOCTOU between `confineWithin()`'s `realpath()` and this call,
+         * in which the module directory is replaced by a link AFTER it has been proven to be a real
+         * directory inside the root. `realpath()` returning false mid-race needs nothing --
+         * `confineWithin` throws before any write, and a later disappearance just returns false at
+         * the `is_dir` check below.
+         */
+        if (is_link($dirPath)) {
+            return unlink($dirPath);
+        }
+
         if (!is_dir($dirPath)) {
             return false;
         }

@@ -186,15 +186,37 @@ class PaymentSheetAmountAuthorityTest extends SecurityTestCase
      * For this fixture -- one 100.00 product, 10% store tax -- the platform produces:
      *
      *     cart_list total_final_price   110.00     the line prices, which already include tax
-     *     cart_list total_sub_price     121.00     the above plus tax computed AGAIN, on 110
+     *     cart_list total_sub_price     110.00     the corrected basket charge plus carriage
      *     orders.final_price            110.00     what the order records as owed
      *
-     * So the amount must be 11000 minor units. 12100 would mean `total_sub_price` was used, which
-     * would take 121.00 for an order recording 110.00 -- worse than undercharging, because it is
-     * money the order has no record of. 10000 would mean the tax was dropped entirely.
+     * So the amount must be 11000 minor units. 10000 would mean the tax was dropped entirely.
      *
-     * The assertion is pinned to the ORDER's figure, not to a number typed here, which is what
-     * makes it a consistency test rather than a restatement of the implementation.
+     * -------------------------------------------------------------------------------------------
+     * RE-DERIVED ON 2026-12-03, NOT ADJUSTED, AND THE OLD PREMISE SAID TO DO EXACTLY THAT
+     * -------------------------------------------------------------------------------------------
+     * `total_sub_price` read **121.00** here until `GAP-143` (a) landed -- the band applied a
+     * second time, on an already tax-inclusive 110.00 -- and this test asserted that figure as its
+     * premise, with the instruction *"If the platform has been fixed, this test should be
+     * re-derived rather than adjusted."* It has been fixed (owner ruling 2026-12-03 §1 Q1), so the
+     * two keys now AGREE for a basket with no carriage, and simply writing 110.00 in place of
+     * 121.00 would leave a test that cannot tell the two keys apart at all: both would match
+     * whichever one the handler read.
+     *
+     * SO THE DISTINGUISHING POWER COMES FROM THE PROPERTY THAT IS STILL TRUE, and it is the one
+     * the handler's own docblock gives as its reason for choosing this key: **`total_sub_price` is
+     * settable by the payer and `total_final_price` is not.** `payment_sheet` passes the caller's
+     * own request into `cart_list`, so a posted `shipping_final_price` lands in the sub-total.
+     * Measured 2026-12-03 on this fixture: `shipping_final_price = 500` gives sub 610.00 against
+     * final 110.00, and `-999` gives sub -889.00 against final 110.00.
+     *
+     * The adversarial leg below therefore posts that key to the payment sheet itself. 61000 would
+     * mean the payer wrote their own amount -- the defect this whole file exists for, in a new
+     * spelling -- and it is a stronger statement than the 121.00 premise ever made, because it
+     * drives the attack rather than describing a figure.
+     *
+     * The amount assertion is pinned to what the ORDER records as owed, not to a number typed
+     * here, which is what makes it a consistency test rather than a restatement of the
+     * implementation.
      */
     public function test_the_amount_matches_what_the_order_records_as_owed(): void
     {
@@ -222,20 +244,39 @@ class PaymentSheetAmountAuthorityTest extends SecurityTestCase
 
         $this->assertSame('110.00', (string) $cart->json('data.total_final_price'),
             'The tax fixture did not take effect, so this test cannot distinguish the two keys.');
-        $this->assertSame('121.00', (string) $cart->json('data.total_sub_price'),
-            'total_sub_price no longer double-counts the tax. If the platform has been fixed, this '
-            . 'test should be re-derived rather than adjusted.');
+        $this->assertSame('110.00', (string) $cart->json('data.total_sub_price'),
+            'GAP-143 (a): the band is applied once, so this key is the basket charge plus carriage '
+            . 'and reads 110.00 here. 121.00 means the second application is back and this test has '
+            . 'caught the regression owner ruling §1 Q1 forbids.');
+
+        // THE KEYS ARE STILL DIFFERENT QUANTITIES, and only one of them is the payer's to move.
+        // This is what the old 121.00 premise used to provide; see the docblock.
+        $moved = $this->withHeaders(['Authorization' => 'Bearer ' . $token])
+            ->postJson('/api/' . $store->slug . '/cart-list', [
+                'customer_id' => $customer->id,
+                'shipping_final_price' => 500,
+            ]);
+
+        $this->assertSame('610.00', (string) $moved->json('data.total_sub_price'),
+            'premise: a posted carriage still reaches total_sub_price, so the adversarial leg below '
+            . 'is driving a key the payer really can move.');
+        $this->assertSame('110.00', (string) $moved->json('data.total_final_price'),
+            'total_final_price moved with a posted carriage, so the key this handler charges is no '
+            . 'longer server-only and the reason it was chosen has gone.');
 
         $this->stripe = RecordingStripeHttpClient::install();
-        $this->callSheet($store, ['price' => 1, 'currency' => 'usd'], $token);
+
+        // The payer posts the key they CAN move, to the endpoint that charges them.
+        $this->callSheet($store, ['price' => 1, 'currency' => 'usd', 'shipping_final_price' => 500], $token);
 
         $create = $this->stripe->lastPaymentIntentCreate();
         $this->assertNotNull($create, 'no intent was created, so nothing is being measured');
 
         $amount = (int) $create['params']['amount'];
         $this->assertSame(11000, $amount,
-            'The amount was ' . $amount . '. 12100 means total_sub_price was used, which overcharges '
-            . 'by a double-counted tax; 10000 means the tax was dropped.');
+            'The amount was ' . $amount . '. 61000 means the payer set it through '
+            . 'shipping_final_price because total_sub_price was charged; 10000 means the tax was '
+            . 'dropped.');
     }
 
     public function test_an_empty_cart_cannot_start_a_payment(): void

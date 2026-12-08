@@ -1,0 +1,19 @@
+### THE PHASE-2/PHASE-6 RECIPE AS PRINTED, no .env, no APP_ENV on the seed step
+
+$ DB_CONNECTION=sqlite DB_DATABASE=... php artisan migrate --force
+
+exit=0
+
+$ DB_... CACHE_STORE=file php artisan tinker --execute="require .../seed-p2dev.php"
+
+   RuntimeException  seed-p2dev.php is a development fixture and refuses to run outside local/testing. It creates a super-admin account with a known password.
+
+exit=0
+
+$ DB_... CACHE_STORE=file php artisan tinker --execute="require .../enable-p2dev-modules.php"
+REFUSED: the p2dev fixture merchant is absent -- run seed-p2dev.php first
+exit=0
+
+$ APP_ENV=local DB_... CACHE_STORE=file php tests/Support/bin/grant-dev-operator-role.php
+error: no user operator@example.test -- run database/seed-p2dev.php first
+exit=3

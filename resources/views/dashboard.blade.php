@@ -128,7 +128,7 @@
                             <div class="dashboard-card">
                                 <div class="d-flex align-items-center justify-content-between gap-3 mb-4">
                                     <h2 class="ss-card__title">{{ __('Top Category') }}</h2>
-                                    <p class="ss-card__meta">{{ __('By Sales') }}</p>
+                                    <p class="ss-card__meta">{{ __('By order value') }}</p>
                                 </div>
                                 <div class="dash-category-tab" id="useradd-sidenav">
                                     <ul class="nav nav-pills w-100 pro-cat row store-setting-tab" id="pills-cat-tab"
@@ -190,7 +190,7 @@
                             <div class="dashboard-card">
                                 <div class="d-flex align-items-center justify-content-between gap-3 mb-4">
                                     <h2 class="ss-card__title">{{ __('Top Brand') }}</h2>
-                                    <p class="ss-card__meta">{{ __('By Sales') }}</p>
+                                    <p class="ss-card__meta">{{ __('By order value') }}</p>
                                 </div>
                                 <div class="dash-brand-tab" id="brand-sidenav">
                                     <ul class="nav nav-pills w-100 pro-cat row store-setting-tab" id="pills-brand-tab"
@@ -260,9 +260,9 @@
                                 <div class="card-content-info d-flex gap-3 flex-wrap flex-column flex-sm-row">
                                     <div
                                         class="d-flex align-items-center align-items-sm-start gap-3 flex-1 flex-column flex-sm-row">
-                                        <a href="{{ !empty(auth()->user()->profile_image) && file_exists(auth()->user()->profile_image) ? get_file(auth()->user()->profile_image) : asset(Storage::url('uploads/profile/avatar.png')) }}"
+                                        <a href="{{ !empty(auth()->user()->profile_image) && file_exists(auth()->user()->profile_image) ? get_file(auth()->user()->profile_image) : asset('images/avatar-placeholder.svg') }}"
                                             target="_blank" class="user-img">
-                                            <img src="{{ !empty(auth()->user()->profile_image) && file_exists(auth()->user()->profile_image) ? get_file(auth()->user()->profile_image) : asset(Storage::url('uploads/profile/avatar.png')) }}"
+                                            <img src="{{ !empty(auth()->user()->profile_image) && file_exists(auth()->user()->profile_image) ? get_file(auth()->user()->profile_image) : asset('images/avatar-placeholder.svg') }}"
                                                 alt="user-image">
                                         </a>
                                         <div class="user-info">
@@ -366,7 +366,30 @@
                                      * other two — so showing it there is showing a 0% that means
                                      * "not computed". */
                                     $ssStorageUsed      = (float) ($users->storage_limit ?? 0);
+                                    /* P06-STORAGE. `users.storage_limit` is now stored to six
+                                     * decimals, so concatenating the float printed
+                                     * "1.988443MB / 100MB" -- and for usage under ~105 bytes PHP
+                                     * switches to exponential, measured as "4.8E-5MB".
+                                     *
+                                     * A FIRST REPAIR USED `number_format($x, 2)` HERE AND BROKE
+                                     * THE THREE SENTENCES LISTED ABOVE: it renders 12 as "12.00",
+                                     * so all three of this file's documented forms changed and
+                                     * DashboardFigureHonestyTest went red on each. `display()`
+                                     * keeps a whole figure whole, drops the exponent, and still
+                                     * shows a sub-kilobyte file rather than rounding it to a zero
+                                     * that would read as "nothing stored". Display only; the
+                                     * float above stays the float. */
+                                    $ssStorageUsedText  = \App\Support\Storage\StorageUsage::display($ssStorageUsed);
                                     $ssStorageQuota     = (float) ($plan->storage_limit ?? 0);
+                                    /* THE QUOTA SIDE IS DEFENSIVE AND NOT PINNED BY A TEST, and
+                                     * saying so is cheaper than a contrived one. A plan's limit is
+                                     * a whole number of megabytes, so `(string) 500.0` is already
+                                     * "500" and no assertion can tell this call from the raw
+                                     * concatenation -- the same blind spot the used side had until
+                                     * the sub-kilobyte case was added. It is formatted anyway so
+                                     * the two halves of "X / Y" cannot drift apart if a fractional
+                                     * or very small plan limit is ever configured. */
+                                    $ssStorageQuotaText = \App\Support\Storage\StorageUsage::display($ssStorageQuota);
                                     $ssStorageUnlimited = $plan !== null && (int) $ssStorageQuota === -1;
                                     $ssStorageKnown     = $plan !== null && $ssStorageQuota > 0;
                                 @endphp
@@ -378,11 +401,11 @@
                                          empty. Hence the explicit variable. --}}
                                     @php
                                         if ($ssStorageKnown) {
-                                            $ssStorageNote = $ssStorageUsed . 'MB / ' . $ssStorageQuota . 'MB';
+                                            $ssStorageNote = $ssStorageUsedText . 'MB / ' . $ssStorageQuotaText . 'MB';
                                         } elseif ($ssStorageUnlimited) {
-                                            $ssStorageNote = __(':used MB used of unlimited storage', ['used' => $ssStorageUsed]);
+                                            $ssStorageNote = __(':used MB used of unlimited storage', ['used' => $ssStorageUsedText]);
                                         } else {
-                                            $ssStorageNote = __(':used MB used', ['used' => $ssStorageUsed]);
+                                            $ssStorageNote = __(':used MB used', ['used' => $ssStorageUsedText]);
                                         }
                                     @endphp
                                     {{-- THE NOTE IS NOT PART OF THE HEADING. It used to sit inside this
@@ -425,7 +448,15 @@
                                 <a class="text-primary" href="{{ route('product.index') }}">{{ __('View All') }}</a>
                             @endif
                         </div>
-                        <div class="table-responsive">
+                        {{-- P2.5-TBL-RESIDUAL. `.ss-dt-card-body` is where P2.5-WAVE-1's 51 rules
+                             live, and `public/js/custom.js` really initialises this table (its class
+                             carries `dataTable`), so the class brings the sentence-case header, the
+                             dark-mode row rule, the row hover, tabular figures, the themed empty
+                             state AND -- through observeStackedTables(), which selects on exactly
+                             this class -- one labelled block per row below 768px. The dashboard was
+                             the only merchant table left outside both systems on the first screen a
+                             merchant sees. --}}
+                        <div class="table-responsive ss-dt-card-body">
                             <table class="table dataTable">
                                 <thead>
                                     <tr>
@@ -436,7 +467,15 @@
                                             {{ __('Product') }}
                                         </th>
 
-                                        <th scope="col" class="sort text-right" data-sort="completion">
+                                        {{-- `ss-dt-num`, NOT `text-right`. The heading was pinned to
+                                             the physical right in both languages while the money
+                                             below it is aligned by the design system with
+                                             `text-align: end` -- so in Arabic the heading and its own
+                                             figures sat on opposite edges of the column. `ss-dt-num`
+                                             is end-aligned and tabular, and it is on the heading and
+                                             on BOTH value branches so the column is coherent whether
+                                             a row shows a price or the `In Variant` note. --}}
+                                        <th scope="col" class="sort ss-dt-num" data-sort="completion">
                                             {{ __('Price') }}
                                         </th>
                                     </tr>
@@ -490,7 +529,7 @@
                                                 </td>
                                                 @if ($latest->variant_product == 0)
 
-                                                                        <td>
+                                                                        <td class="ss-dt-num">
                                                                             <span class="ss-money">
                                                                                 {{ currency_format_with_sym($latest->final_price ?? 0, getCurrentStore()) ??
                                                     SetNumberFormat($latest->final_price) }}
@@ -498,7 +537,7 @@
                                                                         </td>
                                                 @else
 
-                                                    <td>
+                                                    <td class="ss-dt-num">
                                                         <span class="text-muted">{{ __('In Variant') }}</span>
                                                     </td>
                                                 @endif
@@ -686,7 +725,7 @@
         function add_more_customer_choice_option(i, name) {
             $('#customer_choice_options').append(
                 '<div class="form-group"><input type="hidden" name="choice_no[]" value="' + i + '">' +
-                '<label for="choice_attributes">' + name + ':</label>' +
+                '<label for="choice_attributes">' + $('<div>').text(name).html() + ':</label>' + // P1-SEC-80 round 3 (C-9): the dead twin of the layout's builder, escaped like it
                 '<input type="text" class="form-control variant_choice" name="choice_options_' + i +
                 '[]" __="{{ __('Enter choice values') }}"  data-role="tagsinput" id="variant_tag' + i +
                 '" onchange="update_sku($(this).val())">' +

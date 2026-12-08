@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Cache;
 use App\Traits\ApiResponser;
+use App\Support\Money\RewardPointDiscount;
 
 class NMIPayController extends Controller
 {
@@ -318,7 +319,25 @@ class NMIPayController extends Controller
          * the shopper's real attempt was then refused as a replay. An independent review caught
          * it. The claim belongs exactly where the money does.
          */
-        if (! $this->claimGatewayReturn($request, 'nmi', $requests_data)) {
+        /*
+         * `P01-D2`. CACHE CLAIM ONLY, AND THE REASON IS THE DECLINED CARD BELOW.
+         *
+         * Every other guarded return also takes a DURABLE claim in `order_gateway_references`, so
+         * a replay survives the cache claim's 48-hour TTL. This handler must not: it claims BEFORE
+         * the charge, and this method's own DECLINE branch releases the claim so a mistyped CVV
+         * does not kill the checkout. The durable claim has no release — owner decision D-29.4
+         * forbids one and `GatewayReference` has no such method — so a durable row taken here
+         * would outlive the release and refuse the shopper's genuine retry.
+         *
+         * MEASURED, not reasoned: with the durable claim on, the retry after a decline never
+         * reached the gateway at all and `UnguardedOrderWriterTrustBoundaryTest::
+         * test_a_declined_card_leaves_the_checkout_retryable` went red.
+         *
+         * SO THIS IS A NAMED RESIDUAL: NMI is the one guarded return whose replay protection is
+         * still the cache claim alone. Closing it needs a SECOND claim taken after a successful
+         * charge, which is a separate slice and a separate review.
+         */
+        if (! $this->claimGatewayReturn($request, 'nmi', $requests_data, false)) {
             return $this->gatewayReturnReplayRefusal();
         }
 
@@ -369,9 +388,16 @@ class NMIPayController extends Controller
 
                 $request['method_id'] = $requests_data['method_id'];
             }
-            $user = Cache::remember('admin_details', 3600, function () {
-                return User::where('type','admin')->first();
-            });
+            /*
+             * P4-F014 / P4-F024. THE STORE'S OWN OWNER, not `User::where('type','admin')->first()`
+             * -- which is the first merchant in the shared database, by lowest id, and was cached
+             * under one global key for an hour. One arbitrary tenant's plan decided whether every
+             * other tenant's orders carry a delivery charge, while the shopper was QUOTED from the
+             * right plan (CartController::cart_list_sidebar:38-40,
+             * PaymentController::processOrder:1845-1846) -- a divergence inside one request.
+             * The predicate below is unchanged; only the user asked is. See App\Support\Commerce\StorePlan.
+             */
+            $user = \App\Support\Commerce\StorePlan::ownerOf($store);
             $plan = null;
             if ($user && $user->type == 'admin') {
                 $plan = Plan::find($user->plan_id);
@@ -420,11 +446,17 @@ class NMIPayController extends Controller
                      * recorded in docs/security/P01-ORD-02-PARTIAL-PAYMENT-TOTAL-SOURCE.md section 5.
                      */
                     if (($requests_data['partial_payment_type'] ?? null) === 'pending_payment') {
-                        if ($this->pendingPartialPaymentRow(
+                        /* `GAP-407`: the row is KEPT, not discarded. It is the server's own statement of
+                           which balance and which store this payment settles, and
+                           reconcileCaptureAgainstSettledBalance() compares its store against the capture
+                           claim's rather than assuming they agree. */
+                        $pendingBalance = $this->pendingPartialPaymentRow(
                             $requests_data['partial_payment_id'] ?? null,
                             $store->id ?? null,
                             \Auth::guard('customers')->id()
-                        ) === null) {
+                        );
+
+                        if ($pendingBalance === null) {
                             \Illuminate\Support\Facades\Log::warning('Pending partial payment refused: the balance named does not belong to this customer.', [
                                 'store_id' => $store->id ?? null,
                                 'customer_id' => \Auth::guard('customers')->id(),
@@ -436,6 +468,18 @@ class NMIPayController extends Controller
 
                         $return = \Workdo\PartialPayments\app\Models\PartialPayments::ManagePartialPayment($requests_data, $slug);
                         if ($return['status'] == 'success') {
+                            /*
+                             * `GAP-407` / `J67`. THIS BRANCH WRITES NO ORDER, so OrderObserver::created() never
+                             * fires and nothing binds the capture claimed above it -- which left one permanent,
+                             * unclearable row in the merchant's review queue per online part payment. The
+                             * capture is reconciled HERE instead, as having settled a balance on an order that
+                             * already existed: order_id stays NULL, so the record still says no order came of
+                             * it. ON SUCCESS ONLY -- a refused settlement must stay in the queue, because then
+                             * money may have arrived with nothing recorded against it, which is what the queue
+                             * is for. See ResolvesPendingPartialPayment::reconcileCaptureAgainstSettledBalance().
+                             */
+                            $this->reconcileCaptureAgainstSettledBalance($pendingBalance);
+
                             return redirect()->back()->with('success', __($return['message']));
                         }
                     }
@@ -443,8 +487,13 @@ class NMIPayController extends Controller
             }
             if (!auth('customers')->user()) {
                 if ($request->coupon_code != null) {
-                    $coupon = Coupon::where('id', $request->coupon_info['coupon_id'])->where('store_id', $store->id)->first();
-                    $coupon_email  = $coupon->PerUsesCouponCount();
+                    /* `GAP-410` R2: `['coupon_id']` on a `coupon_info` the caller need not post was
+                       `Undefined array key`; the predicate was added by GAP-413/410 and the NULL was not. */
+                    $coupon = Coupon::where('id', $request->coupon_info['coupon_id'] ?? 0)->where('store_id', $store->id)->first();
+                    /* `GAP-410` R2: a foreign or absent id resolves to NULL here now that the predicate
+                       exists, so the bare call was a fatal -- the same mistake class the writer half of
+                       this fix exists to avoid. No coupon means no prior uses. */
+                    $coupon_email  = $coupon?->PerUsesCouponCount() ?? [];
                     $i = 0;
                     foreach ($coupon_email as $email) {
                         if ($email == $request->billing_info['email']) {
@@ -458,6 +507,26 @@ class NMIPayController extends Controller
                         }
                     }
                 }
+            }
+            /*
+             * `P04-P2-02`, SECOND SLICE. THE COMPARISON ABOVE IS GUEST-ONLY AND PER-USER-ONLY, AND BY
+             * THE TIME IT RUNS THE SHOPPER HAS ALREADY PAID -- so the correct addition here is a
+             * reading, not a refusal. {@see \App\Services\CouponRedemptionGuard::observe()} carries
+             * the whole reason, the three things this reports that the comparison above does not,
+             * and why refusing post-capture is the worst available outcome rather than the safe one.
+             *
+             * IT IS OUTSIDE THE `auth('customers')` WRAPPER ON PURPOSE: a signed-in shopper's cap is
+             * compared nowhere on this path today.
+             */
+            if (!empty($store) && $request->coupon_code != null) {
+                app(\App\Services\CouponRedemptionGuard::class)->observe(
+                    $store,
+                    is_scalar($request->coupon_code) ? trim((string) $request->coupon_code) : null,
+                    auth('customers')->id(),
+                    is_array($request->billing_info) ? ($request->billing_info['email'] ?? null) : null,
+                    null,
+                    'NMIPayController::getNMIProductStatus'
+                );
             }
             if (!auth('customers')->user()) {
                 $rules = [
@@ -530,6 +599,28 @@ class NMIPayController extends Controller
             if (!empty($requests_data['coupon_code'])) {
                 if (isset($requests_data['coupon_info']) && $requests_data['coupon_info']) {
                     $coupon_price = $requests_data['coupon_info']['coupon_discount_amount'] ?? 0;
+                    /* `GAP-1401` / `P01-C2`: AND THE FIGURE THE SERVER'S OWN CART APPLIED, which is NOT the
+                       line above. `$coupon_price` here is `coupon_info.coupon_discount_amount` -- request-
+                       writable (`GAP-413`) and, on a percentage coupon, the configured RATE: 10.00 beside
+                       22.00 really taken off. This column lowers a refund-withholding cap, so it reads
+                       `total_coupon_price` off the payload THIS handler was handed, which the server built
+                       and which is the figure the charge reflects -- AppliedCouponDiscount::fromServerCart().
+                       This branch is the live web route: processOrder() merges a `coupon_info` in before we
+                       are called, so the `else` below -- which has its own apply_coupon() answer -- is not
+                       reached there, and these two columns were NULL and 0.00 on every cod order. */
+                    $ssAppliedCouponDiscount = \App\Support\Commerce\AppliedCouponDiscount::fromServerCart($response);
+                    /* And the total the coupon LEFT TO PAY, by the SAME definition the `else` branch gets from
+                       `apply_coupon()`: that method's `final_price` is
+                       `SetNumber($cart->final_price - $cart->total_coupon_price)`, written identically in both of
+                       its arms (Api\ApiController::apply_coupon()), over the same cart payload this handler holds.
+                       Derived here rather than copied as a figure: the first draft of this line recorded the
+                       cart's raw `final_price` on the belief the two were "measured identical", and
+                       CodAppliedCouponDiscountCoverageTest refused it -- 220.00 against a real 198.00, i.e. the
+                       coupon's own 22.00, which is the one quantity the column is about. */
+                    $ssCouponFinalAmount = $ssAppliedCouponDiscount !== null
+                        && isset($response['final_price']) && is_numeric($response['final_price'])
+                            ? max(0.0, (float) $response['final_price'] - $ssAppliedCouponDiscount)
+                            : null;
                 } else {
                     $coupon_data = $requests_data['coupon_code'];
                     $apply_coupon = [
@@ -548,6 +639,17 @@ class NMIPayController extends Controller
                     if (!empty($apply_coupon['final_price'])) {
                         $cartlist_final_price = $apply_coupon['final_price'];
                         $coupon_price = $apply_coupon['amount'];
+                        /* `GAP-1401` / `P01-C2`: the SERVER's own figure for what the coupon took off, from this
+                           handler's own `apply_coupon()` call, carried to the `order_coupon_details` writer below.
+                           A SEPARATE VARIABLE rather than `$coupon_price`, because that one is also assigned
+                           from `$requests_data['coupon_info']` on two of these handlers and a refund ceiling must
+                           not read a figure a caller can post. */
+                        $ssAppliedCouponDiscount = (float) $apply_coupon['amount'];
+                        /* `P01-C2`: and the total the coupon LEFT TO PAY, from the same answer, for the writer
+                           below -- `coupon_final_amount` was written from a cart key this path does not set, so
+                           it was 0.00 on every web order and the order screen's "price" row read zero. Guarded
+                           identically to the figure above, for the same reason. */
+                        $ssCouponFinalAmount = (float) $apply_coupon['final_price'];
                         $order_array['coupon']['status'] = true;
                     }
                 }
@@ -573,27 +675,91 @@ class NMIPayController extends Controller
                     if (!empty($apply_coupon['final_price'])) {
                         $cartlist_final_price = $apply_coupon['final_price'];
                         $coupon_price = $apply_coupon['amount'];
+                        /* `GAP-1401` / `P01-C2`: the SERVER's own figure for what the coupon took off, from this
+                           handler's own `apply_coupon()` call, carried to the `order_coupon_details` writer below.
+                           A SEPARATE VARIABLE rather than `$coupon_price`, because that one is also assigned
+                           from `$requests_data['coupon_info']` on two of these handlers and a refund ceiling must
+                           not read a figure a caller can post. */
+                        $ssAppliedCouponDiscount = (float) $apply_coupon['amount'];
+                        /* `P01-C2`: and the total the coupon LEFT TO PAY, from the same answer, for the writer
+                           below -- `coupon_final_amount` was written from a cart key this path does not set, so
+                           it was 0.00 on every web order and the order screen's "price" row read zero. Guarded
+                           identically to the figure above, for the same reason. */
+                        $ssCouponFinalAmount = (float) $apply_coupon['final_price'];
                         $order_array['coupon']['status'] = true;
                     }
                 }
             }
             $delivery_price = 0;
             if ($planShippingMethod == 'on') {
-                if (isset($requests_data['shipping_final_price'])) {
-                    $delivery_price = $requests_data['shipping_final_price'];
-                } else {
-                    if (!empty($request->method_id)) {
-                        $del_charge = new CartController();
-                        $delivery_charge = $del_charge->get_shipping_method($request, $slug);
-                        $content = $delivery_charge->getContent();
+                /*
+                 * `#137` AUDIT, 2026-12-04 -- THE CLIENT SHORT-CIRCUIT IS DELETED HERE, AS IT
+                 * ALREADY WAS IN THE CANONICAL PATH, AND THIS HANDLER WAS THE ONE THE SWEEP MISSED.
+                 * ---------------------------------------------------------------------------------
+                 *
+                 * WHAT WAS HERE: `if (isset($requests_data['shipping_final_price'])) { $delivery_price
+                 * = $requests_data['shipping_final_price']; } else { <server computation> }`. So
+                 * whenever the stored checkout state carried a shipping figure, the server never
+                 * computed one -- the posted shipping price became the charged shipping price.
+                 * `PaymentService::getProductStatus()` deleted exactly this, in exactly these words
+                 * ("it let the posted shipping price become the charged shipping price"), and
+                 * replaced it with an unconditional server computation plus a discard warning.
+                 * NMI kept it. Measured 2026-12-04: after that sweep this was the LAST reader of
+                 * `$requests_data['shipping_final_price']` in `app/` -- `PaymentController`'s only
+                 * occurrence is a write of 0 -- so this change finishes the sweep rather than
+                 * starting a new policy.
+                 *
+                 * HOW IT WAS FOUND, which is worth recording because the first instrument missed
+                 * it. A per-file count of the exact string `$delivery_price = $data['shipping_final_price'];`
+                 * found one site in each of the seven gateway writers and reported this file as
+                 * fully repaired. `ShippingComponentFidelityTest`'s SAFE-SET case -- "no file may
+                 * read anything named `shipping_final_price` into `$delivery_price`" -- found the
+                 * second site immediately. A list of dangerous spellings is always short by the one
+                 * nobody thought of; this one differed only in the array being read.
+                 *
+                 * CONTROL NOW ALWAYS FALLS THROUGH to the server computation, which is the shape of
+                 * the canonical path. Two consequences, both deliberate:
+                 *
+                 *   - the tax line below now runs whenever `method_id` is present, where before it
+                 *     was skipped on the client-shipping branch. That is the same structural change
+                 *     the canonical path made.
+                 *   - its fallback is corrected from `$content['final_tax_price']` to
+                 *     `$data['final_tax_price']`. `$content` is the raw JSON **string**; indexing a
+                 *     string by a non-numeric key cannot return that field, so the fallback could
+                 *     never fire -- the canonical path records the same reading. Correcting it to
+                 *     the decoded array is strictly safer than leaving a dead read that this change
+                 *     makes reachable in one more case. THE CLIENT-PREFERRED TAX VALUE ITSELF IS NOT
+                 *     TOUCHED HERE: `$requests_data['tax_price']` still wins where it is present.
+                 *     That is a separate finding with its own disposition, and absorbing it into
+                 *     this repair would merge two defects into one row.
+                 */
+                if (!empty($request->method_id)) {
+                    $del_charge = new CartController();
+                    $delivery_charge = $del_charge->get_shipping_method($request, $slug);
+                    $content = $delivery_charge->getContent();
 
-                        $data = json_decode($content, true);
-                        $delivery_price = $data['shipping_final_price'];
-                        $tax_price = $requests_data['tax_price'] ?? ( $content['final_tax_price'] ?? 0);
-                    } 
-                    // else {
-                    //     return $this->error(['message' => __('Shipping Method not found')]);
-                    // }
+                    $data = json_decode($content, true);
+                    $delivery_price = $data['total_final_price'] ?? 0;   // `#137` 2026-12-04: the NUMERIC carriage. `shipping_final_price` is a currency-formatted display string from `CartController::get_shipping_method()`, and `orders.delivery_price` is cast `float`, so `"$25.00"` was stored as 0.00. See that method's own note.
+                    $tax_price = $requests_data['tax_price'] ?? ($data['final_tax_price'] ?? 0);
+                }
+                // else {
+                //     return $this->error(['message' => __('Shipping Method not found')]);
+                // }
+
+                if (isset($requests_data['shipping_final_price'])
+                    && ! \App\Services\OrderTotalReconciler::amountsMatch(
+                        (string) $requests_data['shipping_final_price'],
+                        (string) $delivery_price
+                    )
+                ) {
+                    \Illuminate\Support\Facades\Log::warning(
+                        'Checkout: client-supplied shipping_final_price discarded (server value used)',
+                        [
+                            'site' => __METHOD__,
+                            'client_shipping_final_price' => (string) $requests_data['shipping_final_price'],
+                            'server_shipping_final_price' => (string) $delivery_price,
+                        ]
+                    );
                 }
             } else {
                 if (!empty($tax_price)) {
@@ -665,7 +831,17 @@ class NMIPayController extends Controller
                     [
                         'tax_price' => $tax_price,
                         'shipping_price' => $delivery_price,
-                        'coupon_price' => $coupon_price,
+                        /* `P01-C2` ITEM (d), the same correction as `PaymentService::getProductStatus()`
+                           and for the same measured reason: on the branch this handler takes when a
+                           `coupon_info` is already present, `$coupon_price` is
+                           `coupon_info.coupon_discount_amount` -- the configured RATE on a percentage
+                           coupon, and request-writable (`GAP-413`). `ManageDeposit()` subtracts it from
+                           the money the card is charged. The applied figure is the one `cart_list()`
+                           quoted. See PartialPaymentDepositCoupon::componentFor(). */
+                        'coupon_price' => \App\Support\Commerce\PartialPaymentDepositCoupon::componentFor(
+                            $ssAppliedCouponDiscount ?? null,
+                            $coupon_price
+                        ),
                         'total_sub_price' => $total_sub_price,
                     ],
                     $total_sub_price
@@ -1045,15 +1221,25 @@ class NMIPayController extends Controller
             $order->is_guest = $is_guest;
             $order->product_id = $prodduct_id_array;
             $order->product_json = json_encode($products);
-            $order->product_price = $product_price;
+            /*
+             * GAP-143 (a): `orders.product_price` WAS ASSIGNED HERE FROM `$product_price`, the cart's
+             * tax-inclusive merchandise figure. Under the ruled `net_base` representation it is derived
+             * from the other three components once `final_price` is decided -- see the assignment below
+             * the `final_price` branches.
+             */
             $order->coupon_price = $coupon_price;
             $order->delivery_price = $delivery_price;
             $order->tax_price = $tax_price;
+            /* GAP-1394 / GAP-1395: the total owed for the BASKET, which is `final_price` on every arm
+               where that IS the amount owed, and the arm's own pre-reduction figure on the reward and
+               partial-payment arms, where it is not. Null means "final_price is the basket total".
+               Declared before the branches so a new arm has to choose. */
+            $basketTotalOwed = null;
             if (!auth('customers')->user()) {
                 if ($planShippingMethod == "on") {
                     $order->final_price = $final_sub_total_price;
                 } else {
-                    $order->final_price = $final_price + $tax_price - $coupon_price;
+                    $order->final_price = $final_price - $coupon_price;
                 }
 
             }elseif (module_is_active('PartialPayments')) {
@@ -1094,13 +1280,17 @@ class NMIPayController extends Controller
                 // and therefore the figure the pre-change `$requests_data['cartlist_final_price']` carried
                 // on this path. Using the bare cart subtotal here would quietly change the amount for every
                 // store that takes the fallback.
+                /* GAP-1395: `final_price` on this arm is the module's DEPOSIT, not the amount owed for
+                   the basket -- the remainder lives in the PartialPayments module's own tables. The
+                   basket total is what the plain arm of this writer would have charged. */
+                $basketTotalOwed = $planShippingMethod == "on" ? $final_sub_total_price : $final_price - $coupon_price;
                 $order->final_price = $partialPaymentDeposit ?? $final_sub_total_price;
                 \Workdo\PartialPayments\app\Models\OrderPartialPayments::OrderPartialPayments($order, $slug , $request);
             }else{
                 if (module_is_active('RewardClubPoint') && isset($requests_data['club_point_is_active']) && $requests_data['club_point_is_active'] == 'on') {
                     $customerDetail = Customer::find($customer_id);
                     $rewardSetting = getAdminAllSetting($store->created_by,$store->id) ?? null;
-                    $saveRewardPrice = ($customerDetail->total_club_point * $rewardSetting['reward_point_price'] ?? 0) / ($rewardSetting['reward_points'] ?? 0);
+                    $saveRewardPrice = RewardPointDiscount::for((float) ($customerDetail->total_club_point ?? 0), $rewardSetting);
                     if ($planShippingMethod == "on") {
                         /*
                          * NOT `- $saveRewardPrice`. The reward discount is ALREADY inside this
@@ -1117,24 +1307,65 @@ class NMIPayController extends Controller
                          * order now records the amount the card was charged, as the
                          * non-reward branch below it does.
                          *
-                         * The shipping-OFF branches are deliberately untouched: they build from
-                         * `total_final_price`, which processRewardPoints() does not adjust, and
-                         * their dropping of `$coupon_price` is the pre-existing item S32
-                         * records for all six gateway handlers, gated on S24.
+                         * The shipping-OFF branches are deliberately untouched BY THAT REPAIR:
+                         * they build from `total_final_price`, which processRewardPoints() does
+                         * not adjust, and their dropping of `$coupon_price` is the pre-existing
+                         * item S32 records for all six gateway handlers, gated on S24.
+                         *
+                         * "UNTOUCHED" NAMES THAT REPAIR ONLY, AND NO LONGER THE LINE BELOW. D5
+                         * (2026-11-17) wrapped the shipping-OFF branch at :1135 in
+                         * `RewardPointDiscount::applyTo()` so a discount larger than the basket
+                         * can no longer write a negative total there. That is a separate change
+                         * with its own reason; this paragraph is about the double-subtraction.
+                         * Independent review flagged the bare word "untouched" as reading false
+                         * against the line directly beneath it.
+                         *
+                         * THIS ON-BRANCH IS NOW NON-NEGATIVE BY IMPORT, which is worth knowing
+                         * because nothing here enforces it: `$final_sub_total_price` carries the
+                         * reward discount already applied by processRewardPoints(), and THAT
+                         * subtraction is itself capped as of D5 (PaymentController:2665). So this
+                         * line's floor lives in another file.
                          */
                         $order->final_price = $final_sub_total_price;
                     } else {
-                        $order->final_price = $final_price + $tax_price - $saveRewardPrice;
+                        /* GAP-1394: the reward discount is taken off `final_price` and recorded in NO order
+                           component -- `orders.reward_discount` is written by nothing in `app/`. So the total
+                           owed for the BASKET is this arm's pre-discount figure, and `product_price` must come
+                           from that or the stored merchandise (and the vendored reward accrual that reads it)
+                           shrinks by the discount. See OrderPriceComponents' docblock. */
+                        $basketTotalOwed = $final_price;
+                        $order->final_price = RewardPointDiscount::applyTo($final_price, $saveRewardPrice);
                     }
                 } else {
                     if ($planShippingMethod == "on") {
                         $order->final_price = $final_sub_total_price;
                     } else {
-                        $order->final_price = $final_price + $tax_price - $coupon_price;
+                        $order->final_price = $final_price - $coupon_price;
                     }
                 }
             }
             event(new AddAdditionalFields($order,$request->all(),$store));
+            /*
+             * GAP-143 (a) / owner ruling 2026-12-03 §1 Q2 -- `orders.product_price` IS THE NET
+             * MERCHANDISE, AND IT IS DERIVED HERE SO THE ROW RECONCILES BY IDENTITY.
+             *
+             * `net_base` APPROVED: *"product_price = net merchandise value before separately recorded tax
+             * ... final_price MUST reconcile against the correctly defined components."* This writer's
+             * four components come from a different mixture of the cart payload, the shipping quote and
+             * apply_coupon() than every other writer's, so a `product_price` sourced separately would
+             * reconcile only when five figures agreed. `OrderPriceComponents::productPriceFor()` is
+             * `final_price - tax_price - delivery_price + coupon_price` -- OrderTotalReconciler's own
+             * identity rearranged -- so it cannot move a charge and cannot fail to add up. With no
+             * discount recorded it IS the net merchandise exactly; with one it is the net after the
+             * discount plus the recorded discount, which that class's docblock states and prices.
+             *
+             * AFTER the `final_price` branches and after AddAdditionalFields, deliberately: a listener
+             * holds `$order` by handle and anything it changes about the total has to be reflected here.
+             */
+            $order->product_price = \App\Support\Commerce\OrderPriceComponents::productPriceFor(
+                $basketTotalOwed ?? $order->final_price,
+                $order->tax_price, $order->delivery_price, $order->coupon_price
+            );
             $order->payment_comment = !empty($requests_data['payment_comment']) ? $requests_data['payment_comment'] : '';
             $order->payment_type = $requests_data['payment_type'];
             /*
@@ -1151,7 +1382,7 @@ class NMIPayController extends Controller
                 __METHOD__,
                 $this->checkoutNonceOf($requests_data)
             );
-            $order->delivery_id = $requests_data['method_id'] ?? 0;
+            $order->delivery_id = \App\Support\Shipping\OrderShippingMethod::idForStore($requests_data['method_id'] ?? 0, $store->id ?? 0, 'NMIPayController'); // P04-RET-01: the posted method_id, judged against the store this order is written for. Twelve writers stored it unvalidated, so an order could record another tenant's shipping method -- CarrierPerformance's header measured it and F263 closed only the quote paths. OrderShippingMethodOwnershipTest.
             $order->delivery_comment = !empty($requests_data['delivery_comment']) ? $requests_data['delivery_comment'] : '';
             if (module_is_active('PreOrder') && \Auth::guard('customers')->user() && isset($requests_data['order_type']) && $requests_data['order_type'] == 'pre_order') {
                 $order->delivered_status = 8;
@@ -1216,7 +1447,9 @@ class NMIPayController extends Controller
             // add in Order Coupon Detail table start
             if (!empty($requests_data['coupon_info'])) {
                 $coupon_data = $requests_data['coupon_info'];
-                $Coupon = Coupon::find($coupon_data['coupon_id']);
+                $Coupon = !empty($coupon_data['coupon_id'])
+                    ? Coupon::where('id', $coupon_data['coupon_id'])->where('store_id', $store->id)->first()
+                    : null; // GAP-410: store-scoped; see PaymentService::getProductStatus()'s GAP-413 note.
                 if($Coupon) {
                     // coupon stock decrease end
 
@@ -1224,80 +1457,163 @@ class NMIPayController extends Controller
                     $OrderCouponDetail = new OrderCouponDetail();
                     $OrderCouponDetail->order_id = $order->id;
                     $OrderCouponDetail->product_order_id = $order->product_order_id;
-                    $OrderCouponDetail->coupon_id = $coupon_data['coupon_id'];
-                    $OrderCouponDetail->coupon_name = $coupon_data['coupon_name'];
-                    $OrderCouponDetail->coupon_code = $coupon_data['coupon_code'];
-                    $OrderCouponDetail->coupon_discount_type = $coupon_data['coupon_discount_type'];
-                    $OrderCouponDetail->coupon_discount_number = $coupon_data['coupon_discount_number'];
-                    $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'];
-                    $OrderCouponDetail->coupon_final_amount = $coupon_data['coupon_final_amount'];
+                    $OrderCouponDetail->coupon_id = $Coupon?->id;
+                    $OrderCouponDetail->coupon_name = $Coupon->coupon_name ?? '-';
+                    $OrderCouponDetail->coupon_code = $Coupon->coupon_code ?? '-';
+                    $OrderCouponDetail->coupon_discount_type = $Coupon->coupon_type ?? 'percentage';
+                    $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
+                    $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0; // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
+                    /* `P01-C2`: see `$ssCouponFinalAmount` above. The fallback is what this line said
+                       before, so a path that establishes nothing keeps its own figure -- which on the
+                       cash-on-delivery writers is the 0.00 this column has always held. */
+                    $OrderCouponDetail->coupon_final_amount = isset($ssCouponFinalAmount)
+                        ? max(0.0, $ssCouponFinalAmount)
+                        : ($coupon_data['coupon_final_amount'] ?? 0);
+                    /* `GAP-1401` / `P01-C2`: the money this handler really took off, when it derived it
+                       itself. `isset` and not `?? 0`: NULL means "not established" and leaves every
+                       existing figure alone, and the two writers whose `$coupon_price` can come from
+                       request input never set this variable at all -- see
+                       {@see \App\Support\Commerce\AppliedCouponDiscount}. */
+                    $OrderCouponDetail->applied_discount_amount = isset($ssAppliedCouponDiscount)
+                        ? max(0.0, (float) $ssAppliedCouponDiscount)
+                        : null;
                     
-                    $OrderCouponDetail->save();
+                    /* GAP-410: no resolved coupon, no record. The row used to be written with the
+                       REQUEST's `coupon_id` even when nothing resolved in this store. */
+                    if ($Coupon) {
+                        $OrderCouponDetail->save();
+                    }
 
                     // Coupon history
                     $UserCoupon = new UserCoupon();
                     $UserCoupon->user_id = !empty($request->customer_id) ? $request->customer_id : null;
-                    $UserCoupon->coupon_id = $Coupon->id;
-                    $UserCoupon->amount = $coupon_data['coupon_discount_amount'];
+                    $UserCoupon->coupon_id = $Coupon?->id;
+                    /* `P01-C2`: the money the server really gave away, when this handler derived it
+                       itself -- the same figure as the `order_coupon_details` writer beside this one, for
+                       the reasons in {@see \App\Support\Commerce\AppliedCouponDiscount}. The fallback is
+                       what this line said before, so a path that establishes nothing keeps its own figure.
+                       `max(0.0, ...)` for the reason `capFor()` floors its own answer: a negative is not a
+                       discount. */
+                    $UserCoupon->amount = isset($ssAppliedCouponDiscount)
+                        ? max(0.0, (float) $ssAppliedCouponDiscount)
+                        : ($coupon_data['coupon_discount_amount'] ?? 0);
                     $UserCoupon->order_id = $order->id;
                     $UserCoupon->date_used = now();
                     
-                    $UserCoupon->save();
+                    /* GAP-410: no resolved coupon, no redemption. Gated EXPLICITLY rather than relying on
+                       an enclosing test -- at the relay sites there was none, and the store predicate turned a
+                       latent `$Coupon->id`-on-null into a live 500 by making null reachable for the first time. */
+                    if ($Coupon) {
+                        $UserCoupon->save();
+                    }
                 }
 
 
-                $discount_string = '-' . $coupon_data['coupon_discount_amount'];
                 $CURRENCY = Utility::GetValueByName('CURRENCY');
                 $CURRENCY_NAME = Utility::GetValueByName('CURRENCY_NAME');
-                if ($coupon_data['coupon_discount_type'] == 'flat') {
-                    $discount_string .= $CURRENCY;
-                } else {
-                    $discount_string .= '%';
-                }
+                /* `P01-C2`: ONE DEFINITION OF WHICH FIGURE CARRIES THE `%`, and the figures come from the
+                   columns that hold them. This read `'-' . $coupon_data['coupon_discount_amount']` and
+                   appended `'%'` for every type but `flat` -- so `fixed product discount` printed a per-item
+                   CURRENCY amount as a percentage, and on `apply_coupon()`'s free-shipping arm, which
+                   overwrites that key with the cart's allocated MONEY, a 10% coupon printed "-22%".
+                   {@see \App\Support\Commerce\PrintedCouponFigures} holds the decision for all twenty-one
+                   copies of it; the configured value comes from the store-scoped coupon row this handler
+                   already resolved, never from the request. */
+                $discount_string = \App\Support\Commerce\PrintedCouponFigures::discountString(
+                    $coupon_data['coupon_discount_type'] ?? null,
+                    $Coupon->discount_amount ?? ($coupon_data['coupon_discount_number'] ?? 0),
+                    $ssAppliedCouponDiscount ?? ($coupon_data['coupon_discount_amount'] ?? 0),
+                    (string) $CURRENCY,
+                );
 
                 $discount_string .= ' ' . __('for all products');
                 $order_array['coupon']['code'] = $coupon_data['coupon_code'] ?? null;
                 $order_array['coupon']['discount_string'] = $discount_string ?? null;
                 $order_array['coupon']['price'] = SetNumber($coupon_data['coupon_final_amount'] ?? 0.00);
             } elseif (!empty($requests_data['cartlist']['coupon_code'])) {
-                $coupon_data = is_object($requests_data['cartlist']['coupon_info']) ? (array) $requests_data['cartlist']['coupon_info'] : $requests_data['cartlist']['coupon_info'];
-                $Coupon = Coupon::find($coupon_data['coupon_id']);
+                /* `GAP-410` R1: the enclosing `elseif` tests `coupon_code`, the SIBLING key, so this read
+                   was `Undefined array key "coupon_info"` -- on the relay a 500 AFTER `$order->save()`
+                   and after the billing row, i.e. order and stock written with no response. The origin
+                   site in `PaymentService` got this guard from `P4-F064`; it was never carried here. */
+                $coupon_data = $requests_data['cartlist']['coupon_info'] ?? null;
+                $coupon_data = is_object($coupon_data) ? (array) $coupon_data : $coupon_data;
+                $Coupon = !empty($coupon_data['coupon_id'])
+                    ? Coupon::where('id', $coupon_data['coupon_id'])->where('store_id', $store->id)->first()
+                    : null; // GAP-410: store-scoped; see PaymentService::getProductStatus()'s GAP-413 note.
                 // coupon stock decrease end
                 if($Coupon) {
                     // Order Coupon history
                     $OrderCouponDetail = new OrderCouponDetail();
                     $OrderCouponDetail->order_id = $order->id;
                     $OrderCouponDetail->product_order_id = $order->product_order_id;
-                    $OrderCouponDetail->coupon_id = $coupon_data['coupon_id'];
-                    $OrderCouponDetail->coupon_name = $coupon_data['coupon_name'];
-                    $OrderCouponDetail->coupon_code = $coupon_data['coupon_code'];
-                    $OrderCouponDetail->coupon_discount_type = $coupon_data['coupon_discount_type'];
-                    $OrderCouponDetail->coupon_discount_number = $coupon_data['coupon_discount_number'];
-                    $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'];
-                    $OrderCouponDetail->coupon_final_amount = $coupon_data['coupon_final_amount'];
+                    $OrderCouponDetail->coupon_id = $Coupon?->id;
+                    $OrderCouponDetail->coupon_name = $Coupon->coupon_name ?? '-';
+                    $OrderCouponDetail->coupon_code = $Coupon->coupon_code ?? '-';
+                    $OrderCouponDetail->coupon_discount_type = $Coupon->coupon_type ?? 'percentage';
+                    $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
+                    $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0; // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
+                    /* `P01-C2`: see `$ssCouponFinalAmount` above. The fallback is what this line said
+                       before, so a path that establishes nothing keeps its own figure -- which on the
+                       cash-on-delivery writers is the 0.00 this column has always held. */
+                    $OrderCouponDetail->coupon_final_amount = isset($ssCouponFinalAmount)
+                        ? max(0.0, $ssCouponFinalAmount)
+                        : ($coupon_data['coupon_final_amount'] ?? 0);
+                    /* `GAP-1401` / `P01-C2`: the money this handler really took off, when it derived it
+                       itself. `isset` and not `?? 0`: NULL means "not established" and leaves every
+                       existing figure alone, and the two writers whose `$coupon_price` can come from
+                       request input never set this variable at all -- see
+                       {@see \App\Support\Commerce\AppliedCouponDiscount}. */
+                    $OrderCouponDetail->applied_discount_amount = isset($ssAppliedCouponDiscount)
+                        ? max(0.0, (float) $ssAppliedCouponDiscount)
+                        : null;
                     
-                    $OrderCouponDetail->save();
+                    /* GAP-410: no resolved coupon, no record. The row used to be written with the
+                       REQUEST's `coupon_id` even when nothing resolved in this store. */
+                    if ($Coupon) {
+                        $OrderCouponDetail->save();
+                    }
 
                     // Coupon history
                     $UserCoupon = new UserCoupon();
                     $UserCoupon->user_id = !empty($request->customer_id) ? $request->customer_id : null;
-                    $UserCoupon->coupon_id = $Coupon->id;
-                    $UserCoupon->amount = $coupon_data['coupon_discount_amount'];
+                    $UserCoupon->coupon_id = $Coupon?->id;
+                    /* `P01-C2`: the money the server really gave away, when this handler derived it
+                       itself -- the same figure as the `order_coupon_details` writer beside this one, for
+                       the reasons in {@see \App\Support\Commerce\AppliedCouponDiscount}. The fallback is
+                       what this line said before, so a path that establishes nothing keeps its own figure.
+                       `max(0.0, ...)` for the reason `capFor()` floors its own answer: a negative is not a
+                       discount. */
+                    $UserCoupon->amount = isset($ssAppliedCouponDiscount)
+                        ? max(0.0, (float) $ssAppliedCouponDiscount)
+                        : ($coupon_data['coupon_discount_amount'] ?? 0);
                     $UserCoupon->order_id = $order->id;
                     $UserCoupon->date_used = now();
                     
-                    $UserCoupon->save();
+                    /* GAP-410: no resolved coupon, no redemption. Gated EXPLICITLY rather than relying on
+                       an enclosing test -- at the relay sites there was none, and the store predicate turned a
+                       latent `$Coupon->id`-on-null into a live 500 by making null reachable for the first time. */
+                    if ($Coupon) {
+                        $UserCoupon->save();
+                    }
                 }
 
 
-                $discount_string = '-' . $coupon_data['coupon_discount_amount'];
                 $CURRENCY = Utility::GetValueByName('CURRENCY');
                 $CURRENCY_NAME = Utility::GetValueByName('CURRENCY_NAME');
-                if ($coupon_data['coupon_discount_type'] == 'flat') {
-                    $discount_string .= $CURRENCY;
-                } else {
-                    $discount_string .= '%';
-                }
+                /* `P01-C2`: ONE DEFINITION OF WHICH FIGURE CARRIES THE `%`, and the figures come from the
+                   columns that hold them. This read `'-' . $coupon_data['coupon_discount_amount']` and
+                   appended `'%'` for every type but `flat` -- so `fixed product discount` printed a per-item
+                   CURRENCY amount as a percentage, and on `apply_coupon()`'s free-shipping arm, which
+                   overwrites that key with the cart's allocated MONEY, a 10% coupon printed "-22%".
+                   {@see \App\Support\Commerce\PrintedCouponFigures} holds the decision for all twenty-one
+                   copies of it; the configured value comes from the store-scoped coupon row this handler
+                   already resolved, never from the request. */
+                $discount_string = \App\Support\Commerce\PrintedCouponFigures::discountString(
+                    $coupon_data['coupon_discount_type'] ?? null,
+                    $Coupon->discount_amount ?? ($coupon_data['coupon_discount_number'] ?? 0),
+                    $ssAppliedCouponDiscount ?? ($coupon_data['coupon_discount_amount'] ?? 0),
+                    (string) $CURRENCY,
+                );
 
                 $discount_string .= ' ' . __('for all products');
                 $order_array['coupon']['code'] = $coupon_data['coupon_code'] ?? null;
@@ -1395,7 +1711,7 @@ class NMIPayController extends Controller
                          * which is why that sweep missed it.
                          *
                          * `$products` here is `storedCheckoutCartList()`, i.e.
-                         * `json_decode(json_encode($cartlist), true)` (GuardsGatewayReturn:599) --
+                         * `json_decode(json_encode($cartlist), true)` (GuardsGatewayReturn:600) --
                          * an ARRAY. The sibling line in this very loop reads it correctly as
                          * `$product['product_id']`; this one used `$product->variant_id`, object
                          * syntax on an array, which yields null and raises a warning that Laravel

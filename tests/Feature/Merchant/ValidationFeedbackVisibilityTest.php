@@ -43,7 +43,7 @@ use Tests\Feature\Security\SecurityTestCase;
  * are not, because the string serves two unrelated purposes in this codebase:
  *
  *   SERVER-SIDE, inside an `@error(...)` block — a Laravel validation message. THIS is the defect.
- *       resources/views/order/createOrder.blade.php   13 messages
+ *       resources/views/order/createOrder.blade.php   14 messages  (13 until `ORD-007`)
  *       resources/views/customer/create.blade.php      6 messages
  *
  *   STATIC, with no `@error` and no server error behind it — Bootstrap's CLIENT-side validation
@@ -73,7 +73,12 @@ class ValidationFeedbackVisibilityTest extends SecurityTestCase
 
     /** The two views that really render server-side validation messages, and how many each has. */
     private const AFFECTED_VIEWS = [
-        'resources/views/order/createOrder.blade.php' => 13,
+        /* 13 UNTIL `ORD-007` (2026-12-05) ADDED THE "How this order came in" CHANNEL SELECT.
+           The ratchet did exactly its job: a new field on a censused screen must be counted here
+           or the count stops meaning anything. Both halves were re-read rather than incremented on
+           faith -- the new `<select>` carries `is-invalid` conditionally, so the SECOND assertion
+           (marks >= messages) holds for the right reason and not because the margin absorbed it. */
+        'resources/views/order/createOrder.blade.php' => 14,
         'resources/views/customer/create.blade.php' => 6,
     ];
 

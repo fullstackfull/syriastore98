@@ -32,6 +32,24 @@ use Symfony\Component\HttpFoundation\Response;
  *   spamprevent.edit / spamprevent.destroy   GET spamprevent/{id}/edit, DELETE spamprevent/{id}  ({id} is a CUSTOMER id)
  *       - signed-in, plan-entitled users of ANY tenant could read or delete any customer's whole thread. Now: the customer must belong to the
  *         caller's current store (operator exempt).
+ *   orderreview.store         POST order-review-store/{slug}/{order?}  (ReviewReminder)  -- P01-B1/P01-B2, 2026-12-06
+ *       - FOUND BY FOLLOWING THIS GUARD'S OWN CENSUS INTO THE MODULE IT DID NOT COVER. The census that built this list read SpamPrevent
+ *         and ProductReview. `ReviewReminder` declares the same shape in a `['web']`-only group and
+ *         `ReviewReminderController::orderReviewStore()` writes `store_id = $request->store_id ?? 0` -- the BODY's tenant -- after
+ *         `Order::find(Crypt::decrypt($order_id))` with no predicate (`Order` is not in `scoped_models`, and APP_KEY is in git history,
+ *         so neither limb narrows anything). The row then lands on the named merchant's screen: `ReviewOrdersDataTable::query()` reads
+ *         `where('store_id', getCurrentStore())`. MEASURED before the fix, four ways: a review written into store B while store A's slug
+ *         was driven; store B's order reviewed under store A's slug; `store_id` 0 when the body sent none, orphaning the row; and a review
+ *         stored for a slug naming no store at all. Now: the store is the SLUG's, derived not compared, the order must belong to it, and an
+ *         unknown slug is refused.
+ *       - NO XSS LIMB HERE, deliberately, and this is where the ProductReview analogy STOPS. `ReviewOrdersDataTable` also lists
+ *         `description` in `rawColumns(...)`, which predicts the same stored-script finding -- and it is wrong: that DataTable's
+ *         `editColumn('description', ...)` wraps the value in `e($description)` before building the cell, so the module escapes it itself.
+ *         Checked rather than inferred; adding an encode here would have been a second escape and would have shown `&lt;` to the merchant.
+ *       - RESIDUAL, STATED: a caller holding a forged ciphertext can still review an order OF THE SLUG'S OWN STORE without owning it --
+ *         fake reviews inside one tenant. `product_review.store` requires no ownership either, and matching that precedent is deliberate:
+ *         what closes here is the tenant boundary, which is what P01-B2 is about. The emailed review link is anonymous by design (guest
+ *         orders), so requiring a session would break the feature rather than scope it.
  *   product_review.store      POST {storeSlug}/product-review  (ProductReview)
  *       - an anonymous visitor planted a review into ANY store (store_id from the body) with a status of their choosing, and the title and
  *         description went in raw although the merchant's review table prints `description` UNESCAPED through the DataTable's rawColumns
@@ -44,7 +62,21 @@ use Symfony\Component\HttpFoundation\Response;
 class ModuleStorefrontInputGuard
 {
     /** The route NAMES this guard acts on (RouteCensusGateTest reads it to prove a manifest `guarded:ModuleStorefrontInputGuard` key is really covered). */
-    public const ROUTE_NAMES = ['spamprevent.store', 'fetch.comments', 'spamprevent.admin.store', 'spamprevent.edit', 'spamprevent.destroy', 'product_review.store', 'skip.cart.empty'];
+    public const ROUTE_NAMES = ['spamprevent.store', 'fetch.comments', 'spamprevent.admin.store', 'spamprevent.edit', 'spamprevent.destroy', 'product_review.store', 'orderreview.store', 'skip.cart.empty',
+        'boost.sales.get.sale.price', 'get.sale.price'];
+
+    /**
+     * The two price-quote routes, and the slug parameter each declares.  P1-SEC-102.
+     *
+     * Kept as a map rather than a second `match` arm list so that the handler's own store resolution
+     * and this guard's cannot drift: both routes are declared `{storeSlug}/...`, and the vendored
+     * handlers resolve the store from `request()->segment(1)`, which for these two uris IS that
+     * parameter. `priceQuote()` asserts the two agree rather than assuming it.
+     */
+    private const PRICE_QUOTE_ROUTES = [
+        'boost.sales.get.sale.price' => 'storeSlug',
+        'get.sale.price' => 'storeSlug',
+    ];
 
     public function handle(Request $request, Closure $next): Response
     {
@@ -61,8 +93,96 @@ class ModuleStorefrontInputGuard
             'spamprevent.admin.store' => $this->merchantReply($request, $next),
             'spamprevent.edit', 'spamprevent.destroy' => $this->threadOfOwnCustomer($request, $next, $route->parameter('spamprevent')),
             'product_review.store' => $this->review($request, $next, $route->parameter('storeSlug')),
+            // `slug`, not `storeSlug`: ReviewReminder names its parameter differently, and the handler reads `$request->slug`.
+            'orderreview.store' => $this->orderReview($request, $next, $route->parameter('slug'), $route->parameter('order')),
             'skip.cart.empty' => $this->emptyOwnCart($request, $next),
+            'boost.sales.get.sale.price', 'get.sale.price' => $this->priceQuote($request, $next, $route),
         };
+    }
+
+    /**
+     * A SHOP QUOTES FOR WHAT IT SELLS.  P1-SEC-102, found by P05-09's authenticated-route inventory.
+     *
+     * `BoostSalesController::product_price()` and `FrequentlyProductController::product_price()` are
+     * the same handler to the byte apart from one body key, and both open
+     *
+     *     $product_id = Product::find($request->product_id);   // no tenant predicate anywhere
+     *     $subtotal   = $request->price +/- $product_id->sale_price;   // and it is RETURNED
+     *
+     * with `Product` absent from `config/tenancy.php` `scoped_models`, so `StoreScope` adds nothing
+     * for any principal. MEASURED before this arm existed, anonymously through store A's slug: a
+     * store-B product with `status = 0` came back as `{"subtotal":777}`, and an id no product has
+     * came back 500 -- a cross-tenant read of unpublished pricing plus an enumeration oracle over
+     * the whole table, with no credential at all.
+     *
+     * THE RULE IS THE SAME ONE `productOfStoreOrAbsent()` ALREADY ENFORCES for the review and
+     * comment doors (P1-SEC-34), and it is reused rather than copied: a second copy of a predicate
+     * is the hazard this repository has measured being wrong AND passing.
+     *
+     *   - the slug must resolve a store, through the same shared helper the sibling cart guard uses,
+     *     so that what is AUTHORISED here and what the handler ACTS ON cannot be two different rows
+     *     -- which is `ComparesRowOwnership`'s standing error and `P1-SEC-97`'s collation lesson. A
+     *     slug the helper cannot resolve is refused;
+     *   - a `product_id` that is PRESENT must name a product of that store;
+     *   - ABSENT is not refused, for the reason `ModuleCartWriteGuard` records: turning a handler's
+     *       own missing-input error into a 403 is a visible regression for an ordinary mis-click,
+     *       and an absent key discloses nothing -- the handler answers the same 500 for every
+     *       caller, which is not an oracle.
+     *
+     * NOBODY IS EXEMPT, THE PLATFORM OPERATOR INCLUDED: `P1-SEC-68`'s shape-before-whose rule. The
+     * question is what THIS shop charges for a product, and a shop cannot answer it for a product
+     * it does not sell whoever asks. `StorefrontPriceQuoteTenantScopeTest` pins that decision.
+     *
+     * NOT A `status` CHECK, AND THAT IS MEASURED RATHER THAN CONCEDED: both modules' own
+     * `ViewComposer` offers the popup's products with no `status` predicate, so a rule demanding
+     * `status = 1` would refuse a quote for a product the shop's popup is DISPLAYING. The sibling
+     * `ModuleCartWriteGuard` draws the line in the same place. The residual -- an anonymous caller
+     * can price an unpublished product of the shop they are browsing -- is recorded under
+     * `P1-SEC-102` as a product decision, and pinned in both modules so it cannot move silently.
+     *
+     * ON THE ROUTE-NAME KEY: `FrequentlyProduct`'s name is the generic `get.sale.price`. Measured on
+     * the booted table, both names resolve to exactly one uri, and the failure direction is closed
+     * rather than open -- a route with no `storeSlug`, or whose slug is not the first segment, is
+     * REFUSED here rather than passed through unchecked.
+     */
+    private function priceQuote(Request $request, Closure $next, \Illuminate\Routing\Route $route): Response
+    {
+        $parameter = self::PRICE_QUOTE_ROUTES[(string) $route->getName()] ?? 'storeSlug';
+        $slug = $route->parameter($parameter);
+
+        /*
+         * WHICH SLUG THE HANDLER WILL USE. Both vendored handlers read `request()->segment(1)`, not
+         * the parameter -- `ComparesRowOwnership`'s standing error is a guard that authorises one
+         * row while the handler acts on another -- so the two are required to agree. For these uris
+         * they do by construction; a module update that moves the slug out of the first segment
+         * makes this refuse rather than silently check the wrong store.
+         */
+        if (! is_string($slug) || $slug === '' || $slug !== (string) $request->segment(1)) {
+            return $this->deny($request);
+        }
+
+        /*
+         * `getRouteStoreId()`, THE SHARED HELPER, AND NOT A LOOKUP OF THIS GUARD'S OWN.
+         *
+         * `ModuleCartWriteGuard` -- the already-merged sibling on the CART half of these same two
+         * vendored handlers -- resolves the slug's store with it, so guard and guard cannot drift on
+         * the same two routes. It reads the `storeSlug` parameter, falls back to `{slug}`, memoises
+         * per request and resolves through Eloquent (`Store::where('slug', $slug)->value('id')`),
+         * which is the same row the handlers' own `->first()` takes: `Store` is absent from
+         * `config/tenancy.php` `scoped_models` and carries no scope, so neither form adds a
+         * predicate and the two cannot disagree.
+         *
+         * It also keeps this guard out of the raw-query censuses. A `DB::table('stores')` here was
+         * measured moving `RawQueryTenancyInventoryTest`'s app total by one and reddening four
+         * assertions across three files -- a real cost for a lookup the host already had.
+         */
+        $storeId = getRouteStoreId();
+
+        if ($storeId === null || ! $this->productOfStoreOrAbsent($request, (int) $storeId)) {
+            return $this->deny($request);
+        }
+
+        return $next($request);
     }
 
     /**
@@ -303,6 +423,99 @@ class ModuleStorefrontInputGuard
         $request->merge($merge);
 
         return $next($request);
+    }
+
+    /**
+     * A STORE'S REVIEW SCREEN SHOWS ONLY REVIEWS OF ITS OWN ORDERS.  P01-B1 / P01-B2.
+     *
+     * `ReviewReminderController::orderReviewStore()` is anonymous by design -- the review link is
+     * e-mailed after delivery and a guest order has no session to check -- so the control is the
+     * SLUG, exactly as `review()` does it for ProductReview.
+     *
+     * THREE THINGS, AND THE THIRD IS THE ONE A "COMPARE, DON'T DERIVE" FIX WOULD HAVE MISSED:
+     *
+     *   1. the slug must name a store, or nothing is stored;
+     *   2. the order the ciphertext resolves to must belong to THAT store -- the handler's own
+     *      `Order::find()` has no predicate and `Order` is not in `config/tenancy.php`'s
+     *      `scoped_models`, so this is the only place the question is asked;
+     *   3. `store_id` is REPLACED with the slug store's id rather than merely compared against
+     *      the body's. A guard that only refused a mismatch would leave the handler's
+     *      `$request->store_id ?? 0` default in place when the body sends none, and the row would
+     *      land in store 0 -- in no tenant, invisible to every merchant screen. That case was
+     *      measured before the fix and is its own test.
+     *
+     * THE ID IS RESOLVED THE WAY THE HANDLER RESOLVES IT. `orderReviewStore()` reads the route's
+     * `{order?}` and `Crypt::decrypt()`s it, so this reads the same parameter the same way; the
+     * raw-integer form is accepted too for the reason `OrderDocumentAccessGuard::resolveOrderId()`
+     * gives -- the encryption is not a control here (APP_KEY is published), authorization is the
+     * store comparison below, and accepting both forms means the guard and the handler cannot
+     * disagree about which row was authorised. A raw id the handler will then reject is refused
+     * here as "not this store's" or passes to the handler's own DecryptException branch; either
+     * way nothing is stored.
+     *
+     * NEVER A 401: deny() answers 403 JSON for a POST.
+     */
+    private function orderReview(Request $request, Closure $next, mixed $slug, mixed $order): Response
+    {
+        $store = is_string($slug) && $slug !== ''
+            ? DB::table('stores')->where('slug', $slug)->first(['id'])
+            : null;
+
+        if (! $store) {
+            return $this->deny($request);
+        }
+
+        $orderId = $this->orderIdFrom($order);
+
+        if ($orderId === null) {
+            return $this->deny($request);
+        }
+
+        /*
+         * ASKED AS A SCOPED `exists()` RATHER THAN "READ THE store_id, THEN COMPARE IT IN PHP",
+         * and the reason is an instrument rather than a preference. `RawQueryTenancyInventoryTest`
+         * decides "scoped" by `str_contains($statement, 'store_id')`, so the read form -- which
+         * names `store_id` as the COLUMN IT READS -- would have been counted as scoped while
+         * carrying no predicate at all; that census records two earlier sites in exactly that
+         * class. Putting the comparison in SQL makes the statement genuinely what the census says
+         * it is, and it is the simpler question besides.
+         *
+         * A NULL `store_id` fails closed for free: `where('store_id', <id>)` never matches NULL.
+         * That matters here -- `Order` is in no scope and `P01-LEDGER-PLT-02` records writers that
+         * produced NULL-store rows -- so such an order is reviewable under no slug.
+         *
+         * "no such order" and "another store's order" deny identically and deliberately: the
+         * status must not tell the two apart, which is `OrderDocumentAccessGuard::deny()`'s rule
+         * for the same reason.
+         */
+        $ownOrder = DB::table('orders')
+            ->where('id', $orderId)
+            ->where('store_id', (int) $store->id)
+            ->exists();
+
+        if (! $ownOrder) {
+            return $this->deny($request);
+        }
+
+        $request->merge(['store_id' => (string) $store->id]);
+
+        return $next($request);
+    }
+
+    /** The order id a `{order}` parameter denotes -- encrypted or raw -- or null. */
+    private function orderIdFrom(mixed $value): ?int
+    {
+        if (! is_string($value) || $value === '') {
+            return null;
+        }
+
+        try {
+            $decrypted = \Illuminate\Support\Facades\Crypt::decrypt($value);
+        } catch (\Throwable $e) {
+            $decrypted = null;
+        }
+
+        return $this->id($decrypted ?? $value);
     }
 
     /**

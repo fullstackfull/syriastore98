@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Tests\Feature\Security\SecurityTestCase;
 use Tests\Support\Commerce\OrderWriteCensus;
+use Tests\Support\StripsSourceComments;
 
 /**
  * F237 — PHASE TWO OF THE TWO-PHASE STOCK ATTRIBUTION WAS NEVER WIRED.
@@ -57,6 +58,7 @@ use Tests\Support\Commerce\OrderWriteCensus;
  */
 class StockAttributionTest extends SecurityTestCase
 {
+    use StripsSourceComments;
     use RefreshDatabase;
 
     // ---------------------------------------------------------------------------------------
@@ -71,7 +73,7 @@ class StockAttributionTest extends SecurityTestCase
      * same method (`PaymentController::whatsapp`, order write at `:4956`) — and then asks the record
      * the question the cancellation asks: *did this order take stock out?*
      *
-     * Rows are read with `DB::table()`, never Eloquent: 79 of the 95 models are `Cachable` and under
+     * Rows are read with `DB::table()`, never Eloquent: most models are `Cachable` and under
      * `CACHE_STORE=array` a stale read lives for the rest of the test, so an Eloquent assertion here
      * could pass whether or not the fix works.
      */
@@ -218,7 +220,7 @@ class StockAttributionTest extends SecurityTestCase
                  *
                  * Independent review found that this check quietly passed for nine of the eleven
                  * sites because they open no transaction at all, while the docblock claimed the
-                 * atomicity property for all of them. Recording them makes the real coverage
+                 * atomicity property for all of them. P4-F026 brought that nine down to seven. Recording them makes the real coverage
                  * visible: the atomicity requirement is satisfied where a transaction exists, and
                  * on the rest the order is already committed when the attribution runs, so a crash
                  * between the two leaves an unattributed row -> UNKNOWN -> restore, the safe
@@ -254,14 +256,23 @@ class StockAttributionTest extends SecurityTestCase
         );
 
         /*
-         * The nine sites that open no transaction, asserted as a SET so the docblock above cannot
+         * The SEVEN sites that open no transaction, asserted as a SET so the docblock above cannot
          * drift from the code. These are safe (see the per-site note in the loop) but they are not
          * covered by the atomicity requirement, and that distinction is the point of listing them.
+         *
+         * IT WAS NINE UNTIL P4-F026, and the two that left are the two that matter most:
+         * `Api/ApiController::place_order` and `::ordersave` are the storefront order writers
+         * every mobile client uses, and they now wrap the order, its attribution and its four
+         * child rows in one transaction. This list only ever shrinks by a writer GAINING a
+         * boundary, so a name reappearing here means one was taken away.
+         *
+         * THE SET IS ASSERTED IN BOTH DIRECTIONS ON PURPOSE. When the boundary landed this
+         * assertion failed with two names removed rather than added -- the correct and useful
+         * failure, because a ratchet that only noticed growth would have let the docblock above
+         * keep claiming nine while the code said seven.
          */
         $this->assertSame(
             [
-                'Api/ApiController.php::place_order',
-                'Api/ApiController.php::ordersave',
                 'AuthorizeNetPaymnetController.php::getOrderPaymentStatus',
                 'CinetPayController.php::getProductStatus',
                 'EasebuzzController.php::getProductStatus',
@@ -273,8 +284,9 @@ class StockAttributionTest extends SecurityTestCase
             $withoutTransaction,
             'the set of attribution sites that run outside a transaction changed. Each one is safe '
             . '-- the order is already committed, so a crash leaves the row unattributed, which '
-            . 'reads UNKNOWN and restores -- but none of them satisfies the atomicity requirement, '
-            . 'and only PaymentController::getProductStatus and ::whatsapp do.'
+            . 'reads UNKNOWN and restores -- but none of them satisfies the atomicity requirement. '
+            . 'PaymentController::getProductStatus, ::whatsapp and the two storefront API writers '
+            . 'do.'
         );
 
         $this->assertSame(
@@ -801,7 +813,19 @@ class StockAttributionTest extends SecurityTestCase
         $uninstrumented = [];
 
         foreach ((array) glob(base_path('app/Services/*.php')) as $file) {
-            $source = (string) file_get_contents($file);
+            /*
+             * **COMMENTS STRIPPED HERE TOO, for the reason the sibling census above now records
+             * at length, and this one was hit by a docblock EXPLAINING why its file does not
+             * write an order.** `App\Services\OrderExchange` builds a non-persisted view of an
+             * order with `clone`, and said so in prose that named the constructor it was NOT
+             * calling — which this census read as a call. CLAUDE.md's rule is to reword the
+             * comment rather than to add the file to an exception list, and the comment WAS
+             * reworded; the stripper is here because the next docblock to name a constructor
+             * should not be able to put a file into a census about order writers.
+             */
+            $source = $this->sourceWithoutComments(
+                'app/Services/' . basename($file)
+            );
 
             $writesAnOrder = preg_match('/new\s+Order\s*\(|\bOrder::(create|forceCreate|updateOrCreate)\s*\(/', $source) === 1;
             $decrements = str_contains($source, 'decrementVariantStock') || str_contains($source, 'decrementProductStock');
@@ -869,10 +893,29 @@ class StockAttributionTest extends SecurityTestCase
         $unthreaded = [];
 
         foreach ($sites as $relative => $_expected) {
-            $source = (string) file_get_contents(base_path($relative));
+            /*
+             * **COMMENTS ARE STRIPPED, AND THE PREMISE THAT MADE THAT UNNECESSARY WAS FALSE.**
+             *
+             * This read `file_get_contents()` with the note: *"Every restore call, with its
+             * argument list, comments already irrelevant because a commented-out call carries no
+             * arguments to judge."* The second half is true of a commented-out CALL and says
+             * nothing about a comment that merely NAMES one — and `app/Models/Order.php` has
+             * carried exactly that for weeks: *"for the reason the `restoreProductStock()` call
+             * beside it already gives"*. The pattern below is `/s` and non-greedy, so that mention
+             * opens a match which then runs forward to the next `);` **in real code** and judges
+             * whatever arguments it finds there.
+             *
+             * It passed only by luck: the `);` that happened to follow carried a qualifying token.
+             * On 2026-12-02 a docblock was inserted between the two and this census reported
+             * `app/Models/Order.php` as an unthreaded restore site, quoting 400 characters of
+             * prose as the argument list — which is how the false match became visible. The
+             * finding was not real; the premise was wrong.
+             *
+             * `sourceWithoutComments()` is the shared stripper four other censuses here already
+             * use, and CLAUDE.md records this trap firing eight times in three syntaxes.
+             */
+            $source = $this->sourceWithoutComments($relative);
 
-            /* Every restore call, with its argument list, comments already irrelevant because a
-               commented-out call carries no arguments to judge. */
             preg_match_all(
                 '/restore(?:Variant|Product)Stock\s*\(([^;]*?)\)\s*;/s',
                 $source,
@@ -1009,6 +1052,11 @@ class StockAttributionTest extends SecurityTestCase
         ] as [$table, $row]) {
             DB::table($table)->insertOrIgnore($row + ['created_at' => now(), 'updated_at' => now()]);
         }
+
+        /* `GAP-389`: the relay order writer refuses a `payment_type` naming a channel the store
+           has not enabled, so a fixture that drives `POST {slug}/whatsapp` is a merchant who
+           offers it. The gate's own two directions are `RelayChannelOrderGateTest`'s. */
+        $this->enableRelayChannel($store);
 
         return [$merchant, $store];
     }

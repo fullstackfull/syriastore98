@@ -415,7 +415,108 @@ public function destroy(Customer $customer)
             } else {
                 $orders = Order::where('customer_id', $id)->where('store_id', $customerStoreId)->get();
             }
-            return view('customer.view', compact('orders'));
+
+            /*
+             * MKT-005 / P05-11 -- «سجل حركات», THE LOYALTY POINT HISTORY.
+             *
+             * `MKT-005` is «نقاط ولاء وVIP وإحالات مع سجل حركات» -- loyalty points, VIP and
+             * referrals, WITH A TRANSACTION LOG. This screen is where the log is read: a merchant
+             * is already here to answer a question about one customer.
+             *
+             * READ-ONLY, AND THAT IS LOAD-BEARING. Nothing here writes a balance. The ledger is an
+             * observer of record; `customers.total_club_point` stays the authority. Points are
+             * money-adjacent, so making the log authoritative -- or correcting a drift from it --
+             * is the owner's decision and is reported as one.
+             *
+             * THE STORE IS `$customerStoreId`, THE SAME ONE THE ORDERS ABOVE USE, and for the same
+             * reason F169 gives: `getCurrentStore()` returns the hardcoded literal `1` for a
+             * `super admin` with an empty `current_store`, and the operator branch deliberately
+             * SKIPS the customer-store check -- so a `getCurrentStore()` predicate would show a
+             * store-7 customer alongside another store's history. The customer row has already
+             * been resolved and, for a merchant, already store-checked; its own `store_id` is the
+             * authority on whose movements these are.
+             *
+             * CAPABILITY-GATED ON `Schema::hasColumn`, inside `LoyaltyBalance`, and never on
+             * `module_is_active()` -- which resolves its principal from `Auth::check()` and so
+             * answers false wherever nobody is signed in while every other indicator reads true.
+             * The column is vendored and absent on most environments, so the view has an explicit
+             * branch that SAYS the programme is not installed rather than showing an empty table,
+             * which would read as "this customer never earned a point".
+             */
+            /*
+             * `GAP-965` -- WHICH PROGRAMME IS THE AUTHORITY, AND NOT "IS THE VENDORED ONE HERE".
+             *
+             * THE TWO PROGRAMMES ARE MUTUALLY EXCLUSIVE BY CONSTRUCTION:
+             * `LoyaltyProgramme::substrateAvailable()` is
+             * `LoyaltyLedger::available() && ! LoyaltyBalance::available()`. So the single
+             * `LoyaltyBalance::available()` this block used to pass as `available` was FALSE on
+             * every store running the first-party programme -- i.e. on every environment that has
+             * not installed the vendored `RewardClubPoint` module -- and the view's whole body
+             * sits behind that key. MEASURED: a store with the programme switched on and a shopper
+             * holding 120 points was shown *"The loyalty points programme is not installed on this
+             * store, so there are no points and no history to show."* while that shopper's own
+             * panel showed the balance, its worth and every movement.
+             *
+             * That sentence exists for a good reason (`GAP-191`: an empty table reads as "this
+             * customer never earned a point") and it is still printed -- but only in the state it
+             * describes, which is NEITHER programme present. Three states, three statements:
+             * `vendored`, `programme`, `none`.
+             *
+             * THE RECONCILIATION IS ONLY ASKED IN THE VENDORED BRANCH, and that is not an
+             * optimisation. `LoyaltyReconciliation` compares the LEDGER against the vendored
+             * COLUMN; the first-party balance is the sum of its own log, so there is no second
+             * figure to disagree with it and nothing to find. Asked anyway it answers
+             * `UNOBSERVABLE`, which the view would render as a green "Balance matches the history"
+             * badge over the sentence "This history cannot be checked on this store." -- two
+             * vacuous claims that contradict each other. A null says "not applicable here".
+             *
+             * THE STORE IS `$customerStoreId` THROUGHOUT, for the reason F169 gives above.
+             */
+            $ssVendoredInstalled = \App\Support\Loyalty\LoyaltyBalance::available();
+            $ssProgrammeIsAuthority = \App\Support\Loyalty\LoyaltyProgramme::substrateAvailable();
+            $ssProgramme = \App\Support\Loyalty\LoyaltyProgramme::forStore($customerStoreId);
+
+            $ssBalance = $ssVendoredInstalled
+                ? \App\Support\Loyalty\LoyaltyBalance::forCustomer($customerStoreId, (int) $customer->id)
+                : ($ssProgrammeIsAuthority
+                    ? \App\Support\Loyalty\LoyaltyProgramme::balanceFor($customerStoreId, (int) $customer->id)
+                    : null);
+
+            $loyalty = [
+                'available' => $ssVendoredInstalled || $ssProgrammeIsAuthority,
+                'authority' => $ssVendoredInstalled
+                    ? 'vendored'
+                    : ($ssProgrammeIsAuthority ? 'programme' : 'none'),
+                'balance' => $ssBalance,
+                /*
+                 * WHAT IT IS WORTH, and only where this programme owns the point value. The
+                 * vendored module carries its own and this screen must not invent one for it.
+                 */
+                'worth' => $ssProgrammeIsAuthority && $ssBalance !== null && $ssBalance > 0
+                    ? $ssProgramme->valueOf($ssBalance)
+                    : null,
+                'rewarding' => $ssProgramme->rewardsAnything(),
+                'store_id' => $customerStoreId,
+                /*
+                 * THE LINK FOLLOWS THE DOOR IT POINTS AT. `marketing.loyalty.index` is gated by
+                 * `MarketingScreenAccess::refusal()` on `Manage Loyalty`, so offering it to
+                 * somebody that predicate refuses is the product sending a merchant to a
+                 * "Permission denied." flash.
+                 */
+                'may_configure' => \App\Services\MarketingScreenAccess::refusal($user, 'Manage Loyalty') === null,
+                'history' => \App\Support\Loyalty\LoyaltyLedger::historyFor(
+                    $customerStoreId,
+                    (int) $customer->id
+                ),
+                'verdict' => $ssVendoredInstalled
+                    ? \App\Support\Loyalty\LoyaltyReconciliation::forCustomer(
+                        $customerStoreId,
+                        (int) $customer->id
+                    )
+                    : null,
+            ];
+
+            return view('customer.view', compact('orders', 'loyalty'));
         } else {
             return redirect()->back()->with('error', __('Permission denied.'));
         }
@@ -579,6 +680,30 @@ public function destroy(Customer $customer)
 
         $totalSpend = ActivityLog::totalspend($ids, $timelineStoreId > 0 ? $timelineStoreId : null);
 
+        /*
+         * GAP-156. THE TWO LEDGER FIGURES, beside a `Total Spend` that has never been one.
+         *
+         * `ActivityLog::totalspend()` above sums `orders.final_price` with no payment predicate --
+         * a cancelled order, a refunded order and an order nobody paid for each count in full.
+         * That is an order-value figure and it stays, now labelled as one; what this adds is the
+         * money question it was being read as the answer to, split into the two figures §15 says
+         * are not interchangeable: what was collected, and what was kept after reversals.
+         *
+         * BUILT FROM `$customer`, THE ROW THE OWNERSHIP CHECK ABOVE ALREADY CLEARED, and never
+         * from the route parameter or from `getCurrentStore()`. `CustomerMoneyFigures` scopes
+         * every query to `$customer->store_id` for the reason this handler already documents at
+         * length: the operator is deliberately admitted to ANY store's customer here, so the
+         * VIEWER's store is the wrong tenant to read and `getCurrentStore()` answers the literal 1
+         * for an operator with no current store. That is also the currency bug this fixes -- the
+         * view formatted `Total Spend` with `getCurrentStore()` while the sum came from the
+         * customer's own store, so a store-7 shopper's spend was printed in store 1's currency.
+         *
+         * NOT AN AUTHORIZATION CONTROL. `CustomerMoneyFigures` answers "whose orders and how
+         * much"; it does not decide who may ask. The check that this caller may read this customer
+         * is the block above, and it has to stay there.
+         */
+        $customerMoney = \App\Support\Customers\CustomerMoneyTiles::forCustomer($customer);
+
         $customer_data = Customer::find($ids);
 
 
@@ -588,7 +713,7 @@ public function destroy(Customer $customer)
          * that explains why it is the customer's own store and not `getCurrentStore()` -- rather
          * than being re-derived in a Blade template ten times.
          */
-        return view('customer.timeline', compact('logs', 'activityLog', 'totalSpend', 'customer_data', 'timelineStoreId'));
+        return view('customer.timeline', compact('logs', 'activityLog', 'totalSpend', 'customer_data', 'timelineStoreId', 'customerMoney'));
     }
 
 
@@ -620,7 +745,27 @@ public function destroy(Customer $customer)
         } else if ($id == 'Last active') {
             $data['condition'] = Customer::$fields_status1;
             $data['message']  = __("Pick a date to compare the customer's last activity against.");
-        } else if ($id == 'Total Spend' || $id == 'No. of Orders' || $id == "AOV") {
+        } else if (in_array($id, \App\Support\Customers\CustomerListFilter::NUMERIC_FIELDS, true)) {
+            /*
+             * GAP-156, FOUND BY THE INDEPENDENT REVIEW OF THAT CHANGE. This was
+             * `$id == 'Total Spend' || $id == 'No. of Orders' || $id == "AOV"` -- the three
+             * numeric fields, written out. Adding two more to `Customer::customer_field()` made
+             * them fall to the `else`, which returns an EMPTY condition list; both screens hide
+             * the operator and value controls when that list is empty -- each gates them on
+             * `if (response.condition && response.condition.length > 0)` and clears them in its
+             * `else`. So the Field select offered "Payments Collected", and choosing it did
+             * nothing at all. (That fragment replaced two line citations on 2026-12-06: an
+             * insertion in `customer/index.blade.php` had moved its copy and left both numbers
+             * pointing at unrelated code with the claim itself unchanged.)
+             *
+             * That is fault class 3 from `CustomerListFilter`'s own docblock -- "an operator the
+             * screen offers, which silently does nothing, and whose nothing reads as an answer" --
+             * reintroduced from the opposite end, by me, in the change that fixed it.
+             *
+             * Asking the FILTER which fields are numeric is what stops it happening a third time:
+             * a field added to `NUMERIC_FIELDS` now gets its operators here automatically, and one
+             * that is not numeric cannot accidentally acquire them.
+             */
             $data['condition'] = Customer::$fields_status2;
             $data['message']  = __("Type a number to compare against.");
         } else {
@@ -740,7 +885,72 @@ public function destroy(Customer $customer)
 
         $customers = $query->get();
 
-        $filter = view('customer.filter', compact('customers', 'activitylog'))->render();
+        /*
+         * GAP-156. THE FOURTH SURFACE, AND THE ONE THE FIRST THREE MISSED.
+         *
+         * `customer/filter.blade.php` is a SECOND copy of the customer list -- the `<tr>` rows this
+         * handler returns -- and it printed `$customer->total_spend()` as a bare, unlabelled money
+         * cell plus an AOV derived from it. That figure sums `orders.final_price` with NO payment
+         * predicate: a cancelled order, a refunded order and an order nobody ever paid for all
+         * count in full. On this surface nothing said so, and nothing stood beside it, so the
+         * number read as what the shopper had paid.
+         *
+         * THE DUPLICATION IS WHY IT WAS MISSED, and this exact pair has already produced a defect
+         * of its own: P2.5-R-06 found all three numeric filter faults in BOTH
+         * `CustomerDataTable::query()` and this method -- six instances of three bugs -- because a
+         * reader who repaired one copy had not repaired the screen. The list acquired the §15
+         * figures and the honest title; this copy did not.
+         *
+         * IT IS ALSO THE HALF THAT CAN SELECT ON WHAT IT WOULD NOT PRINT.
+         * `CustomerListFilter::NUMERIC_FIELDS` now carries `Payments Collected` and `Net Retained`,
+         * and `apply()` above is the shared implementation, so this fragment could ALREADY be
+         * filtered by a ledger figure while showing only order value. PHASE-05-METRIC-DEFINITIONS.md
+         * §15.2 states the rule the other way round -- "the filter refuses precisely what the tile
+         * refuses, so the list can never select on a number it declines to print" -- and this
+         * surface was the one place it did not hold.
+         *
+         * THE BULK PATH, which this handler can use and the DataTable cannot: a yajra row callback
+         * is handed one model and never sees its page, while this method holds the whole
+         * collection. One grouped ledger read for the direct-attribution customers instead of one
+         * per row -- `CustomerMoneyFigures::forCustomers()`'s own reason for existing.
+         *
+         * THE TILES ARE STILL BUILT PER CUSTOMER, and that cost is stated rather than hidden:
+         * `CustomerMoneyTiles::fromFigures()` reads the store's `defult_currancy` setting each
+         * time, so a page of N customers pays N of those reads. That is exactly what the shipped
+         * list already pays (`CustomerDataTable::moneyCell()` memoises per row, not per page), and
+         * the alternative -- a `static` currency memo -- is the thing that file's own comment warns
+         * against, because a static outlives the request under a resident worker and outlives the
+         * TEST under PHPUnit.
+         *
+         * SCOPED TO THE CUSTOMER'S OWN STORE, never to `getCurrentStore()`: the viewer's store is
+         * the wrong tenant to format money in, and `getCurrentStore()` answers the literal 1 for an
+         * operator with no current store. `CustomerMoneyFigures::forCustomers()` groups its reads
+         * by store for that reason, and the store id handed to the tiles below is the row's own.
+         *
+         * KEYED BY CUSTOMER ID ALONE, which is where this differs from `CustomerDataTable`'s memo
+         * and why that difference is safe: that memo keys on store AND customer because it is
+         * filled one row at a time and two stores could present the same customer id. This array
+         * is built from a single `$customers` collection, whose ids are a primary key and therefore
+         * unique within it whatever stores they span.
+         */
+        $customerFigures = \App\Support\Customers\CustomerMoneyFigures::forCustomers($customers);
+        $customerMoney = [];
+
+        foreach ($customers as $listedCustomer) {
+            $listedCustomerId = (int) $listedCustomer->id;
+            $figures = $customerFigures[$listedCustomerId] ?? null;
+
+            if ($figures === null) {
+                continue;
+            }
+
+            $customerMoney[$listedCustomerId] = \App\Support\Customers\CustomerMoneyTiles::fromFigures(
+                $figures,
+                (int) ($listedCustomer->store_id ?? 0),
+            );
+        }
+
+        $filter = view('customer.filter', compact('customers', 'activitylog', 'customerMoney'))->render();
 
         return response()->json($filter);
     }

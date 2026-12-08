@@ -1,0 +1,30 @@
+{
+  "capture": "finance-payment-status-inline__ar_rtl_dark.png",
+  "capturedAt": "2026-12-01T02:51:01.461Z",
+  "claimed": {
+    "surface": "finance-payment-status-inline",
+    "route": "/finance",
+    "container": "form[action*=\"order-financial\"]",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/finance",
+    "search": "",
+    "title": "Ecommercego saas - المالية",
+    "status": 200,
+    "landmarkSelector": "form[action*=\"order-financial\"]",
+    "landmarkFound": true,
+    "contentTextLen": 1296,
+    "contentInnerTextLen": 57,
+    "contentHead": "معلق مقبوض غير مقبوض سبب تغيير حالة الدفع للطلب #62 تحديث",
+    "visibleControls": 3,
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "debugbarRoots": 0,
+    "contentSha256": "b23638d3d274b5c72600c808ba9e42a6"
+  }
+}

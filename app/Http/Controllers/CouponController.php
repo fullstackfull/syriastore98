@@ -14,19 +14,66 @@ use App\Models\ShopifyConection;
 use App\Models\WoocommerceConection;
 use App\DataTables\CouponDataTable;
 use App\DataTables\UserCouponDataTable;
+use App\Support\Commerce\CouponSpendRule;
 
 class CouponController extends Controller
 {
     /**
      * Display a listing of the resource.
      */
-    public function index(CouponDataTable $dataTable)
+    public function index(Request $request, CouponDataTable $dataTable)
     {
         if ($refusal = $this->couponReadRefusal()) {
             return $refusal;
         }
 
-        return $dataTable->render('coupon.index');
+            /*
+             * MKT-002. The merchant's filter selection survives navigation and reload.
+             *
+             * INSIDE THE PERMISSION GATE, deliberately: a caller who may not see this list never
+             * reads or writes the memory, and never learns from a redirect that one exists.
+             *
+             * THE RESTORE IS A 302, NOT A CLIENT-SIDE FILL. yajra sets the table's `ajax.url` to
+             * `url()->full()` as evaluated when the page RENDERS, so filling the controls -- or
+             * rewriting the query with `history.replaceState` -- would leave the table's second leg
+             * requesting the UNFILTERED url: the page would look filtered and the rows would not be.
+             * A redirect makes a restored request byte-identical to a typed one. This is
+             * `ProductController::index`'s reasoning, which applies here for the same reason.
+             */
+            if ($request->has(\App\Services\TableFilterMemory::CLEAR)) {
+                \App\Services\TableFilterMemory::forget('coupon');
+
+                return redirect()->route('coupon.index');
+            }
+
+            if (\App\Services\TableFilterMemory::shouldRestore($request)) {
+                $remembered = \App\Services\TableFilterMemory::recall('coupon');
+
+                if ($remembered !== []) {
+                    return redirect()->route('coupon.index', $remembered)
+                        ->with('ss_filters_restored', true);
+                }
+            }
+
+            \App\Services\TableFilterMemory::remember($request, 'coupon');
+
+        /*
+         * `MKT-001` (d). WHAT THE `Redemptions` COLUMN COVERS, resolved here and not in the view.
+         *
+         * THE STORE COMES FROM THE AUTHENTICATED PRINCIPAL, never from the request: `getCurrentStore()`
+         * is the same derivation `CouponDataTable::query()` uses for the list's own tenant predicate,
+         * so the sentence on the screen and the rows beneath it are about one store. CLAUDE.md records
+         * that a predicate built from caller-supplied input is not a tenant check, and this handler
+         * reads no identifier at all.
+         *
+         * THE DATATABLE RESOLVES ITS OWN, AND THAT IS NOT A DUPLICATE COST: yajra fetches the rows in
+         * a SECOND request, in which nothing this method computed exists. Each leg answers for itself.
+         */
+        return $dataTable->render('coupon.index', [
+            'redemptionCoverage' => \App\Support\Metrics\CouponRedemptionsByCoupon::forStore(
+                (int) getCurrentStore()
+            ),
+        ]);
     }
 
     /**
@@ -57,15 +104,18 @@ class CouponController extends Controller
         }
 
         if (auth()->user() && auth()->user()->isAbleTo('Create Coupon')) {
-            if ($request->coupon_type !== 'percentage' && isset($request->minimum_spend)) {
-                $discountAmount = $request->discount_amount;
-                $minimumSpend = $request->minimum_spend;
-                $maxSpend = $request->maximum_spend;
-                if ($discountAmount >= $minimumSpend) {
-                    return redirect()->back()->with('error', __('Discount amount is bigger than Minimum spend'));
-                } elseif ($maxSpend <= $discountAmount) {
-                    return redirect()->back()->with('error', __('Discount amount is bigger than Maximum spend'));
-                }
+            /*
+             * GAP-525. THE SAME EXPRESSION OF THIS RULE THE FORM'S BROWSER GUARD IS RENDERED FROM.
+             * The block that used to stand here is reproduced inside `CouponSpendRule::refusal()`
+             * -- loose comparisons and all, see its docblock for why each oddity is preserved --
+             * and `CouponSpendGuardAgreesWithTheServerTest` drives this route over a nine-row truth
+             * table to hold the two to the same answers. Nothing about what is refused changed.
+             */
+            if ($refusal = CouponSpendRule::refusal(
+                $request->coupon_type, $request->discount_amount,
+                $request->minimum_spend, $request->maximum_spend,
+            )) {
+                return redirect()->back()->with('error', $refusal);
             }
 
             if ($request->coupon_type == 'percentage') {
@@ -363,15 +413,12 @@ class CouponController extends Controller
             return $this->refuseForeignCoupon($coupon, 'update');
         }
 
-        if ($request->coupon_type !== 'percentage' && isset($request->minimum_spend)) {
-            $discountAmount = $request->discount_amount;
-            $minimumSpend = $request->minimum_spend;
-            $maxSpend = $request->maximum_spend;
-            if ($discountAmount >= $minimumSpend) {
-                return redirect()->back()->with('error', __('Discount amount is bigger than Minimum spend'));
-            } elseif ($maxSpend <= $discountAmount) {
-                return redirect()->back()->with('error', __('Discount amount is bigger than Maximum spend'));
-            }
+        // GAP-525. The shared rule, as in store() above.
+        if ($refusal = CouponSpendRule::refusal(
+            $request->coupon_type, $request->discount_amount,
+            $request->minimum_spend, $request->maximum_spend,
+        )) {
+            return redirect()->back()->with('error', $refusal);
         }
 
         if ($request->coupon_type == 'percentage') {

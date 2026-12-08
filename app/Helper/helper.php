@@ -280,7 +280,7 @@ if (!function_exists('SetNumberFormat')) {
     function SetNumberFormat($number = 0)
     {
         $settings = getAdminAllSetting();
-        $currency = $settings['defult_currancy_symbol'] ?? ($settings['CURRENCY'] ?? '$');
+        $currency = \App\Support\Money\CurrencySymbol::clean($settings['defult_currancy_symbol'] ?? ($settings['CURRENCY'] ?? '$')); // P1-SEC-80 round 4: a stored symbol is printed raw in lists and at the till
         $number_output = number_format($number, 2);
         return $currency . str_replace(',', '', $number_output);
     }
@@ -404,11 +404,26 @@ if (!function_exists('paid_download_url')) {
              * It posts to `AccountProfileController::downloadable_prodcut()`, which resolves the
              * order through `ownedOrder()`'s `customer_id` predicate and MAILS the grant to the
              * address on the order — a stronger proof of entitlement than a page anyone can open.
+             *
+             * SEC-INTAKE #188 CORRECTION. That button is not reachable for an ORDINARY guest
+             * either, so "what a guest gets instead" overstates it. `ownedOrder()` requires a
+             * signed-in customer whose id matches, so a `customer_id = 0` order has no path to a
+             * grant at all -- which
+             * `PaidDownloadLinkInPagesTest::test_the_guest_limb_of_the_controller_is_now_recorded_as_unreachable`
+             * already measures. The button's behaviour for other order shapes is tracked in the
+             * intake record rather than here.
              */
             $signedInCustomerId = auth('customers')->id();
 
+            /*
+             * SEC-INTAKE #188: `is_guest`, not just `customer_id`. An adopted guest order carries
+             * a real customer id with `is_guest = 1` (`app/Services/PaymentService.php:3019-3033`),
+             * so the matched customer passed the id test and had a capability MINTED for them --
+             * `DownloadGrant::issue()` below is a cache WRITE, not a read.
+             */
             if (empty($signedInCustomerId)
-                || (int) $signedInCustomerId !== (int) ($orderModel->customer_id ?? 0)) {
+                || (int) $signedInCustomerId !== (int) ($orderModel->customer_id ?? 0)
+                || (int) ($orderModel->is_guest ?? 0) !== 0) {
                 return null;
             }
 
@@ -612,38 +627,114 @@ if (!function_exists('SetConfigEmail')) {
 }
 
 if (!function_exists('upload_theme_image')) {
-    function upload_theme_image($theme_image, $key = 0, $user_id = 0)
+    /**
+     * Store one uploaded IMAGE and report where it went: under `uploads/<store id>/` when a store is named or the caller is a
+     * panel user with a current store, and loose in `uploads/` when neither is true (a panel account with no store of its own --
+     * the store-less place `StoredUpload`'s tenant rule cannot judge; unchanged, and recorded in P01-SECURITY-WORK-QUEUE).
+     *
+     * P1-SEC-72. This used to store whatever it was handed, under the extension the CLIENT named, below the application root --
+     * and its first caller is reachable by anyone who registers on a storefront. What may be stored, and under which extension,
+     * is now decided by App\Services\ThemeImageUpload for all seven call sites (two are vendored and cannot be edited, which is
+     * why the rule is here and not at the callers). Read that class before changing anything below.
+     *
+     * THE ORDER IS THE SECOND HALF OF THE FIX: decide -> store -> charge.
+     *   - It used to charge the plan's storage FIRST, so a refused file would still have been billed -- and for the avatar the
+     *     bill goes to the merchant, on a stranger's request.
+     *   - It then reported success whatever `putFileAs()` answered (the `theme` disk does not throw), so a failed write handed the
+     *     caller `image_path => false`. A write that fails now charges nothing and reports failure.
+     *
+     * THE STORED NAME IS THE SERVER'S: a sanitised `$key`, the date, the time, twelve random hex characters and the extension
+     * ThemeImageUpload derived from the file's BYTES. The random part replaces `rand(0, 100)`, with which two uploads in the same
+     * second landed on the same name once in 101 and the second silently replaced the first.
+     *
+     * A FOLDER THIS CREATES IS MADE READABLE. The `theme` disk declares no visibility, so the framework creates a missing
+     * directory 0700 -- and since an avatar now goes to its store's folder, a customer's upload can be the first file a store
+     * ever has. On a host where the web server reads static files as another user that folder could not be served from until
+     * the platform's other uploader next forced it to 0777 (measured by the review: 0700). A folder created here is set to
+     * 0755; an existing folder's mode is never touched.
+     *
+     * @param  mixed  $theme_image  whatever the request carried: only a valid uploaded image is stored
+     * @param  int|string  $key  a caller-chosen prefix for the stored name
+     * @param  int  $user_id  whose plan storage is charged. 0 charges NOBODY, and six of the seven callers pass nothing: the
+     *                        `??` below never reaches its right-hand side, because 0 is not null. Recorded, not changed here --
+     *                        what a merchant's plan is charged for is the owner's (P01-SECURITY-WORK-QUEUE, storage counters)
+     * @param  int|null  $store_id  the folder to store under when the caller is not a panel user: `getCurrentStore()` reads the
+     *                              panel's guard and answers nothing for a storefront customer, whose avatar therefore used to
+     *                              land loose in `uploads/`, beside every other store's
+     * @param  bool  $for_customer  true for a storefront customer's upload: raster images only, and a fixed size ceiling
+     * @return array{status: bool, image_url: string, image_path: string, message: string, reason: string}  `reason` says why
+     *         nothing was stored -- `empty`, `invalid` (not an accepted image), `write` (the disk refused) or `plan` (the plan's
+     *         storage is full) -- so that a caller can choose what to tell whom; it is '' on success
+     */
+    function upload_theme_image($theme_image, $key = 0, $user_id = 0, $store_id = null, $for_customer = false)
     {
         $return['status'] = false;
         $return['image_url'] = '';
         $return['image_path'] = '';
         $return['message'] = __('Something went wrong.');
+        $return['reason'] = 'empty';
 
-        if (!empty($theme_image)) {
-            $theme_image = $theme_image;
-            $result = Utility::updateStorageLimit($user_id ?? \Auth::user()->creatorId(), $theme_image->getSize());
-            if ($result == 1) {
-                $filenameWithExt = $theme_image->getClientOriginalName();
-                $filename = pathinfo($filenameWithExt, PATHINFO_FILENAME);
-                $extension = $theme_image->getClientOriginalExtension();
-                $filedownloadable1 = $key . rand(0, 100) . date('Ymd') . '_' . time() . '.' . $extension;
-                $dir = 'uploads/' . getCurrentStore() ;
-                $save = Storage::disk('theme')->putFileAs(
-                    $dir,  // upload path
-                    $theme_image, // image name
-                    $filedownloadable1  // image new name
-                );
-                $return['status'] = true;
-                $return['image_url'] = url('uploads/' . $save);
-                $return['image_path'] = $save;
-                $return['message'] = __('Image upload succcessfully.');
-            } else {
-                $return['status'] = false;
-                $return['image_url'] = '';
-                $return['image_path'] = '';
-                $return['message'] = __('Plan storage limit is over so please upgrade the plan.');
-            }
+        if (empty($theme_image)) {
+            return $return;
         }
+
+        $folder = (int) $store_id > 0 ? (int) $store_id : getCurrentStore();
+        $refusal = \App\Services\ThemeImageUpload::refusal($theme_image, (bool) $for_customer);
+        $extension = $refusal === null ? \App\Services\ThemeImageUpload::storedExtension($theme_image, (bool) $for_customer) : null;
+
+        if ($refusal !== null || $extension === null) {
+            // Written for whoever asks, afterwards, whether anybody tried: what was refused, never the file's name or its bytes.
+            \Illuminate\Support\Facades\Log::warning('an image upload was refused', \App\Services\ThemeImageUpload::describe($theme_image) + [
+                'customer_upload' => (bool) $for_customer,
+                'store' => is_numeric($folder) ? (int) $folder : null,
+            ]);
+            $return['message'] = $refusal ?? $return['message'];
+            $return['reason'] = 'invalid';
+
+            return $return;
+        }
+
+        $dir = rtrim('uploads/' . $folder, '/');
+        $name = preg_replace('/[^A-Za-z0-9_-]/', '', (string) $key) . date('Ymd') . '_' . time() . '_' . bin2hex(random_bytes(6)) . '.' . $extension;
+        $disk = Storage::disk('theme');
+
+        if (! $disk->exists($dir)) {
+            $disk->makeDirectory($dir);
+            @chmod($disk->path($dir), 0755);
+        }
+
+        $save = $disk->putFileAs($dir, $theme_image, $name);
+
+        if (! is_string($save) || $save === '') {
+            $return['reason'] = 'write';
+
+            return $return;
+        }
+
+        try {
+            $result = Utility::updateStorageLimit($user_id ?? \Auth::user()->creatorId(), $theme_image->getSize());
+        } catch (\Throwable $e) {
+            // The file is on disk and nobody was charged for it: without this it would stay there, named by no row.
+            $disk->delete($save);
+
+            throw $e;
+        }
+
+        if ($result != 1) {
+            // Over the plan's storage: the file just written is this request's own, so removing it is not a tenancy question.
+            $disk->delete($save);
+            $return['message'] = __('Plan storage limit is over so please upgrade the plan.');
+            $return['reason'] = 'plan';
+
+            return $return;
+        }
+
+        $return['status'] = true;
+        $return['image_url'] = url('uploads/' . $save);
+        $return['image_path'] = $save;
+        $return['message'] = __('Image upload succcessfully.');
+        $return['reason'] = '';
+
         return $return;
     }
 }
@@ -726,7 +817,30 @@ if (!function_exists('getAdminAllSetting')) {
         }
         // Check if the user is not 'company' or 'super admin' and find the creator
         if (isset($user->type) && !in_array($user->type, ['admin', 'super admin'])) {
-            $user = User::find($user->created_by);
+            // P1-SEC-67c. "The merchant who employs this staff member" is only that when `created_by` names a MERCHANT. For a principal whose `created_by` is
+            // the platform operator -- a merchant who demoted their own `type`, or staff the operator created -- it is the OPERATOR, and the Settings tabs
+            // that call this helper printed the platform's own mail, storage and gateway fields (executed in OperatorRootedSettingsTest). Fail CLOSED with
+            // no settings, and NOT with "no user": a missing user falls through below to the guest branches, the last of which serves the lowest-id
+            // merchant's settings (P1-SEC-18 F4) -- a worse leak than the one being closed. Staff of a real merchant resolve exactly as before.
+            //
+            // ONLY FOR A `User`. A `Customer` on the default guard (a test's `actingAs($customer, 'customers')`, or any `Auth::shouldUse('customers')`) also reaches this
+            // branch, and its `created_by` is the owner of ITS store -- the operator, for a customer of the platform's own storefront -- so "the creator" is the intended
+            // answer there and the merchant-root rule is a rule about admin-panel principals. (The first draft passed any principal to `merchantTenantRoot(?User)`:
+            // a TypeError for a Customer, caught by the full Feature run in PaidDownloadLinkInPagesTest, not by the targeted tests.)
+            //
+            // ONE READ, as before: "the employer" is loaded once, and the merchant rule (`UserPolicy::isMerchantRow()`, the same definition `merchantTenantRoot()` uses)
+            // is asked of the row in hand. Asking `merchantTenantRoot($user)` and then `User::find($root)` read the employer twice on a path that runs per priced cell.
+            if ($user instanceof User) {
+                $creator = User::find($user->created_by);
+
+                if (! \App\Policies\UserPolicy::isMerchantRow($creator)) {
+                    return [];
+                }
+
+                $user = $creator;
+            } else {
+                $user = User::find($user->created_by);
+            }
         }
         // P1-SEC-18 F4: with no user and no store named, the last branch below serves the LOWEST-ID MERCHANT ON THE PLATFORM
         // to whoever asked. A shopper's request is addressed to a store -- use it; null keeps the old behaviour.
@@ -803,6 +917,48 @@ if (!function_exists('APP_THEME')) {
                 $store = Store::find($storeId);
 
                 if (!$store) {
+                    /*
+                     * THE OPERATOR IS NOT SIGNED OUT FOR A SELECTION THAT NO LONGER EXISTS.
+                     *
+                     * This helper runs from the LAYOUT, so the sign-out below happened in the
+                     * middle of rendering every page. For a merchant that is the designed answer
+                     * to losing their store. For the platform operator it was a trap with no exit:
+                     * `StoreController::destroy()` re-points only the DELETING user's
+                     * `current_store`, so when a merchant deleted a store the operator happened to
+                     * have selected, the operator's selection dangled -- and from then on each
+                     * sign-in rendered one page and signed them out again while drawing it. The
+                     * session ended while the page was being drawn.
+                     * Measured 2026-11-22: `OperatorDashboardWithoutAStoreTest`.
+                     *
+                     * WHAT THIS DOES AND DOES NOT REPAIR -- corrected after independent review,
+                     * because the first version of this comment claimed two things that are false.
+                     *
+                     * It removes the LOCKOUT: the operator gets the same theme the store-less
+                     * operator gets two branches below, and stays signed in.
+                     *
+                     * IT DOES NOT GIVE THEM A WAY TO CHOOSE ANOTHER STORE FROM THE SCREEN. Neither
+                     * switcher renders for this principal: the header's is `type == 'admin'` only
+                     * (`partision/header.blade.php`), and the workspace chip renders only when
+                     * `getStoreById($user->current_store)` resolves
+                     * (`partision/workspace-chip.blade.php`) -- which is exactly what does not.
+                     * The way out is still a hand-made `POST /change-store/{id}`, or repairing
+                     * the pointer at its source.
+                     *
+                     * AND THE OPERATOR'S SELECTION IS NOT IRRELEVANT TO THEIR OWN SCREENS.
+                     * Platform-level settings and file-storage settings are looked up by the
+                     * operator's `current_store` (`getSuperAdminAllSetting()` and the storage
+                     * resolver in this file), so while the pointer dangles those resolve to
+                     * nothing -- for everybody, signed in or not. That is older than this change
+                     * and independent of it; signing the operator out never repaired it.
+                     *
+                     * THE ROOT CAUSE IS UPSTREAM AND IS NOT FIXED HERE: deleting a store leaves
+                     * every OTHER user's `current_store` pointing at it. Recorded on the gap
+                     * register (`GAP-162`) rather than widened into this change.
+                     */
+                    if (\App\Policies\UserPolicy::isOperator($user)) {
+                        return 'stylique';
+                    }
+
                     if (auth()->check()) {
                         auth()->logout();
                     }
@@ -832,12 +988,32 @@ if (!function_exists('currency')) {
 
 
 if (!function_exists('getProductCategory')) {
+    /**
+     * GAP-356 / CUST-003 — A STOREFRONT CATEGORY BLOCK LISTS ONLY PUBLISHED PRODUCTS, AND ONLY
+     * THIS STORE'S.
+     *
+     * `Category::product_details()` is `hasMany(Product::class, 'category_id', 'id')` with neither
+     * predicate, so both have to be added where the storefront asks the question. They are NOT on
+     * the relation on purpose: `Category::getTotalProductAttribute()` counts the same relation for
+     * a MERCHANT, whose "how many products are in this category" must still include the ones they
+     * have unpublished.
+     *
+     * THE STORE PREDICATE IS NOT A PRECAUTION. `Product` is not in `config/tenancy.php`'s
+     * `scoped_models`, so `StoreScope` adds no predicate for any principal (CLAUDE.md §1), the
+     * relation keys on `category_id` alone, and `products.category_id` carries no foreign key --
+     * measured: a store-B product moved on to a store-A category id was listed on store A's page.
+     * `$storeId` is the caller's own store, already the predicate on the categories themselves.
+     */
     function getProductCategory($categoryId, $storeId, $themeId)
     {
+        $published = function ($query) use ($storeId) {
+            $query->where('status', 1)->where('store_id', $storeId);
+        };
+
         if (count($categoryId) > 0) {
-            $categories = Category::with('product_details')->where('status', 1)->whereIn('id', $categoryId)->where('store_id', $storeId)->get();
+            $categories = Category::with(['product_details' => $published])->where('status', 1)->whereIn('id', $categoryId)->where('store_id', $storeId)->get();
         } else {
-            $categories = Category::with('product_details')->where('status', 1)->where('store_id', $storeId)->get();
+            $categories = Category::with(['product_details' => $published])->where('status', 1)->where('store_id', $storeId)->get();
         }
 
         return $categories;
@@ -1177,28 +1353,128 @@ if (!function_exists('metaKeywordSetting')) {
     function metaKeywordSetting($metakeyword = null, $metadesc = null, $metaimage = null, $slug = null)
     {
         $url = route('landing_page', $slug);
-        $metakeyword = $metakeyword ?? config('app.name');
-        $metadesc = $metadesc ?? config('app.name');
-        $metaimage = $metaimage ?? config('app.name');
-        $slug = $slug ?? config('app.name');
-        $script = "
-        <meta name='title' content='$metakeyword'>
-        <meta name='description' content='$metadesc'>
 
-        <meta property='og:type' content='website'>
-        <meta property='og:url' content='$url'>
-        <meta property='og:title' content=' $metakeyword'>
-        <meta property='og:description' content='$metadesc'>
-        <meta property='og:image' content=' $metaimage'>
+        /*
+         * `P03-MP-01`, THE PER-PAGE LIMB — WHAT THIS PARTICULAR PAGE IS ABOUT.
+         *
+         * `GAP-118` made these four values per-STORE. They were still per-store on every page of
+         * the catalogue, which left three measured defects in the output below:
+         *
+         *   * `$url` is `route('landing_page', $slug)` — the shop's FRONT DOOR — so `og:url` and
+         *     `twitter:url` named the home page on every page. A shopper sharing a product link
+         *     published the front door instead of the product.
+         *   * `og:type` was the literal `website` on a product page.
+         *   * `<meta name="description">` carried the store's single configured line on every
+         *     product, and the product's own text reached nothing.
+         *
+         * `App\Support\Storefront\StorefrontPageMeta` answers null for every page that has no
+         * subject of its own and for every render that is not a storefront request, so each `??`
+         * below leaves the existing per-store value exactly where it was — which is what keeps
+         * `P03-MP-02`'s twelve-page assertions measuring what they were written to measure. It
+         * takes its store from the ROUTE, never from this function's arguments and never from the
+         * guard; see that class's docblock for what either would have published.
+         *
+         * NO TAG IS ADDED HERE. The output below is asserted at exactly twelve `<meta>` elements
+         * by `MetaKeywordSettingEscapingTest`, whose cases call this function directly with no
+         * request; only VALUES move. The one extra tag this limb emits — the merchant's own
+         * keywords for a CMS page — is appended at the bottom, where it is conditional.
+         */
+        $pageMeta = \App\Support\Storefront\StorefrontPageMeta::forRequest();
+
+        $metakeyword = $pageMeta?->metaTitle() ?? $metakeyword ?? config('app.name');
+        $metadesc = $pageMeta?->metaDescription() ?? $metadesc ?? config('app.name');
+        $metaimage = $pageMeta?->metaImage() ?? $metaimage ?? config('app.name');
+        $url = $pageMeta?->pageUrl() ?? $url;
+        $ogType = $pageMeta?->ogType() ?? 'website';
+        $slug = $slug ?? config('app.name');
+        // GAP-118 / P03-MP-02, TWO defects in the statement below. See
+        // tests/Unit/Security/MetaKeywordSettingEscapingTest.
+        //
+        // 1. ESCAPE ON OUTPUT. Every value here was interpolated raw into a single-quoted HTML
+        //    attribute, and all four storefront layouts print this string with `{!! !!}`. An
+        //    apostrophe terminates the attribute: `XSS-1' onerror='XSS-1` put a handler on three
+        //    of these elements, and `'><img src=x onerror=…>` closed the tag and injected three
+        //    images -- measured. `e()` is ENT_QUOTES (the apostrophe is the character that
+        //    matters) and ENT_SUBSTITUTE, so a bad byte becomes U+FFFD instead of blanking the
+        //    whole value; Arabic codepoints are untouched. The `(string)` cast is deliberate:
+        //    `e()` returns a Htmlable's markup UNESCAPED, and the cast matches what interpolation
+        //    already did for every other type.
+        //
+        //    The merchant half of this feature is live (`POST /seo-setting` stores metakeyword /
+        //    metadesc / metaimage per store) but NOTHING reads those values back into this helper
+        //    today, so the three arguments are always null and the injection is not reachable by a
+        //    real request yet. Wiring the read-back is Phase 03 SEO scope, deliberately not done
+        //    here; this is so the plumbing connects to a sink that is already safe.
+        //
+        // 2. THE FORMAT STRING, which IS reachable today and is an ARABIC defect. The return was
+        //    `sprintf($script)` -- the fully interpolated markup passed as the FORMAT argument
+        //    with nothing after it, so any `%` in a value is read as a conversion specification.
+        //    `$url` comes from `route('landing_page', $slug)`, which percent-encodes, and
+        //    `User::slugs()` keeps `\p{L}`, so an Arabic store name yields an Arabic slug:
+        //    `متجر-سوريا` becomes `%D9%85%D8%AA…` and PHP 8 raised
+        //    `ArgumentCountError: 37 arguments are required, 1 given` -- HTTP 500 in the `<head>`
+        //    of every storefront page of that store. `e()` does not neutralise `%`, so the
+        //    escaping above is only a fix with this line changed too. `sprintf()` returned its
+        //    format unchanged whenever it did not throw, so returning the string directly is
+        //    behaviour-preserving for every input that worked.
+        $script = "
+        <meta name='title' content='" . e((string) $metakeyword) . "'>
+        <meta name='description' content='" . e((string) $metadesc) . "'>
+
+        <meta property='og:type' content='" . e((string) $ogType) . "'>
+        <meta property='og:url' content='" . e((string) $url) . "'>
+        <meta property='og:title' content=' " . e((string) $metakeyword) . "'>
+        <meta property='og:description' content='" . e((string) $metadesc) . "'>
+        <meta property='og:image' content=' " . e((string) $metaimage) . "'>
 
         <meta property='twitter:card' content='summary_large_image'>
-        <meta property='twitter:url' content='$url'>
-        <meta property='twitter:title' content=' $metakeyword'>
-        <meta property='twitter:description' content=' $metadesc'>
-        <meta property='twitter:image' content=' $metaimage'>
+        <meta property='twitter:url' content='" . e((string) $url) . "'>
+        <meta property='twitter:title' content=' " . e((string) $metakeyword) . "'>
+        <meta property='twitter:description' content=' " . e((string) $metadesc) . "'>
+        <meta property='twitter:image' content=' " . e((string) $metaimage) . "'>
         ";
 
-        return sprintf($script);
+        /*
+         * GAP-117 / P03-MP-01 — THE CANONICAL URL, THE INDEXING DIRECTIVE AND THE STRUCTURED DATA.
+         *
+         * Appended here, and the reason is the four-copy problem rather than a preference. The
+         * owner-approved plan's Phase 03 bullet (`master-plan/MASTER-PRODUCT-PLAN-v1.0-BASE.md:222`,
+         * "تحسين SEO والفهرسة والأداء والصور والبيانات المنظمة") was never built; measured before
+         * this line, a storefront page carried zero `rel=canonical`, zero `<meta name="robots">`
+         * and zero `application/ld+json`.
+         *
+         * THIS FUNCTION IS THE ONLY SEAM CALLED BY ALL FOUR COPIES of
+         * `front_end/layouts/app.blade.php` — line 12 of each of the stylique, greentic and
+         * techzonix copies and of the `resources/views` fallback. The other candidate,
+         * `@include('front_end.partials.appearance')`, is in only THREE of the four (the fallback
+         * copy omits it, recorded in its own header). CLAUDE.md records that a layout-level
+         * storefront change made in fewer than four places silently does nothing for the other
+         * themes, so the four-of-four seam is the one to use — and it keeps the change out of
+         * `themes/`. `StorefrontSeoIndexingTest::test_every_theme_emits_the_seo_block` drives each
+         * installed theme so that is measured rather than reasoned.
+         *
+         * The function's NAME is now narrower than what it emits. That is the acknowledged cost of
+         * the above; the SEO facts themselves live in `App\Support\Storefront\StorefrontSeo`, which
+         * is where to read and change them.
+         *
+         * IT TAKES ITS STORE FROM THE ROUTE AND NOT FROM THIS FUNCTION'S ARGUMENTS OR FROM THE
+         * GUARD. `$slug` here is whatever the layout passed; `getCurrentStore()` reads the DEFAULT
+         * (`web`) guard, which for a visitor holding a merchant panel login answers for THAT
+         * merchant on every storefront request. Either would have published store A's canonical URL
+         * and organization name inside store B's `<head>`. It returns '' for any render that is not
+         * a storefront request, so a console or panel render emits nothing.
+         */
+        $script .= \App\Support\Storefront\StorefrontSeo::markupForCurrentRequest();
+
+        /*
+         * `P03-MP-01` — THE MERCHANT'S OWN KEYWORDS FOR THIS PAGE, which the twelve tags above have
+         * no slot for. Conditional: it emits nothing unless the merchant wrote keywords for the CMS
+         * page being rendered, which is why it is here rather than in the block above, whose
+         * element count `MetaKeywordSettingEscapingTest` holds at exactly twelve on a direct call.
+         */
+        $script .= \App\Support\Storefront\StorefrontPageMeta::extraMarkupForCurrentRequest();
+
+        return $script;
     }
 }
 
@@ -1239,31 +1515,28 @@ if (!function_exists('multi_upload_file')) {
                     $mimes =  !empty($storage_settings['local_storage_validation']) ? $storage_settings['local_storage_validation'] : 'jpeg,jpg,png,svg,zip,txt,gif,docx';
                 }
                 $file = $request;
-                $key_validation = $key_name . '*';
-                if (count($custom_validation) > 0) {
-                    $validation = $custom_validation;
-                } else {
-                    $validation = [
-                        'mimes:' . $mimes,
-                        'max:' . $max_size,
-                    ];
-                }
-                $validator = Validator::make(array($key_name => $request), [
-                    $key_validation => $validation
-                ]);
-                if ($validator->fails()) {
+                // P1-SEC-73 (multi_upload_file): ONE decision for every caller -- see App\Services\PlatformUploadPolicy. This was `mimes:<list>` and `max:` alone, built only
+                // `if (empty($image))`: the sixth argument skipped it, the CLIENT'S extension was never looked at (the stored name keeps it, and a
+                // server acts on the name), and an empty list parsed to `mimes:[null]` and passed everything.
+                $refusal = \App\Services\PlatformUploadPolicy::refusal($file, (string) $name, (string) $mimes, $max_size, $custom_validation);
+                if ($refusal !== null) {
                     $res = [
                         'flag' => 0,
-                        'msg' => $validator->messages()->first(),
+                        'msg' => $refusal,
                     ];
                     return $res;
                 } else {
-                    $name = $name;
+                    // P1-SEC-71 (multi_upload_file): a stranger's upload never replaces a file that is already there -- see PlatformUploadPolicy::nonReplacingName().
+                    $name = \App\Services\PlatformUploadPolicy::nonReplacingName((string) $storage_settings['storage_setting'], (string) $path, $name);
                     $save = Storage::disk($storage_settings['storage_setting'])->putFileAs(
                         $path,
                         $file,
                         $name
                     );
+                    // P1-SEC-73: a failed write is a failure, not a URL for a file that does not exist.
+                    if (! is_string($save) || $save === '') {
+                        return ['flag' => 0, 'msg' => __('The file could not be saved.')];
+                    }
                     if ($storage_settings['storage_setting'] == 'wasabi') {
                         $url = $save;
                     } elseif ($storage_settings['storage_setting'] == 's3') {
@@ -1480,6 +1753,30 @@ if (!function_exists('defaultSetting')) {
                 "more_information_title" => "",
                 'contactus_url' => '#',
 
+                /*
+                 * `PRICE-002` / `PRICE-003` — owner Decision 4
+                 * (`docs/development/OWNER-DECISIONS-2026-12-05.md` §4), ruled: *"For newly
+                 * configured pricing policies, default to HIGHEST_PRIORITY_ONLY unless the
+                 * merchant explicitly enables compatible stacking."*
+                 *
+                 * THIS IS THE ONLY WRITER OF THE NEW DEFAULT, AND IT IS WHAT MAKES THE RULING
+                 * SAFE. `defaultSetting()` runs once per store, at creation, from the six
+                 * store-creation call sites — and the loop below is `if (! $exist)`, so it never
+                 * rewrites a row. So a store created after this lands on the new default, and NO
+                 * EXISTING STORE IS TOUCHED: the ruling's first sentence ("existing stores must
+                 * not experience an unannounced price increase") is kept by the absence of a
+                 * migration rather than by a promise.
+                 *
+                 * It is in the STORE branch only. The `super admin` branch above is the platform's
+                 * own settings bag, which belongs to no store, and `null_tenant => 'open'`
+                 * (`CLAUDE.md` §1) is exactly how such a row comes to answer for one.
+                 *
+                 * `DiscountStackPolicy::defaultForNewConfiguration()` and not the literal, so the
+                 * seeder and the engine cannot disagree about what a new policy is.
+                 */
+                \App\Support\Commerce\DiscountStackPolicy::SETTING =>
+                    \App\Support\Commerce\DiscountStackPolicy::defaultForNewConfiguration(),
+
             ];
         }
 
@@ -1495,7 +1792,24 @@ if (!function_exists('defaultSetting')) {
                 ]);
             }
         }
-        Utility::WhatsappMeassage($user->id);
+        /*
+         * GAP-264 -- THE STORE BEING SEEDED, NOT WHICHEVER ONE THE USER HAPPENS TO HAVE SELECTED.
+         *
+         * This passed no store id, so `WhatsappMeassage()` took its `$store_id == ''` branch and
+         * read `getStoreById($user->current_store)`. Two consequences, and the second is why this
+         * line is a one-argument change rather than a null-guard. (1) For a merchant whose
+         * `current_store` is null -- a merchant creating their FIRST store through
+         * `StoreController::store()`, and every storeless merchant recovering under `GAP-264` --
+         * `$store->id` is a read on null, so the request answered HTTP 500 **after** the store row
+         * had already been written: a half-created store and no way to finish. (2) For a merchant
+         * who DOES have a store selected, it seeded the new store's WhatsApp templates against the
+         * OLD store's id, so the store just created had none and the other one got a second set.
+         *
+         * The explicit branch below already does the right thing and is reached by giving it the id
+         * this function was called with. `defaultSetting()` is only ever called with a real store
+         * id, so there is no caller for which the old branch was correct.
+         */
+        Utility::WhatsappMeassage($user->id, $storeId);
         pageDefaultData($storeId);
         return true;
     }
@@ -1540,22 +1854,30 @@ if (!function_exists('currency_format_with_sym')) {
         if (isset($company_settings['defult_currancy_symbol'])) {
             $currancy_symbol = $company_settings['defult_currancy_symbol'];
         }
-        if (isset($company_settings['currency_format'])) {
-            $format = $company_settings['currency_format'];
-        } else {
-            $format = 2;
-        }
+        // GAP-290. One basis for all four readers -- App\Support\Money\CurrencyDecimals.
+        // `isset()` was not enough: the value that actually reaches here is the EMPTY STRING,
+        // which IS set and is a TypeError in number_format() -- a 500 on every priced surface.
+        // The panel's own round-trip then turns '' into 0, dropping every price's minor units.
+        $format = \App\Support\Money\CurrencyDecimals::fromSettings($company_settings);
+        /* GAP-528. INITIALISED, AND COMPARED STRICTLY -- as `order_currency_format_with_sym`
+           already did, which is why that one formatter was correct. The comparison here used to
+           parenthesise `isset(...) && $currency_space` as its LEFT OPERAND, making it a BOOLEAN, so
+           PHP cast the right-hand string and every non-empty value matched. MEASURED: a store that
+           chose "without space" rendered a space on BOTH sides of the number, and only a store that
+           had never saved the panel got none -- so the control did nothing in the one direction a
+           merchant would ever set it for. */
+        $currency_space = '';
         if (isset($company_settings['currency_space'])) {
-            $currency_space = isset($company_settings['currency_space']) ? $company_settings['currency_space'] : '';
+            $currency_space = $company_settings['currency_space'];
         }
         if (isset($company_settings['site_currency_symbol_name'])) {
             $defult_currancy = $company_settings['defult_currancy'];
             $defult_currancy_symbol = $company_settings['defult_currancy_symbol'];
             $currancy_symbol = $company_settings['site_currency_symbol_name'] == 'symbol' ? $defult_currancy_symbol : $defult_currancy;
         }
-        return (
-            ($symbol_position == "pre") ? $currancy_symbol : '') . ((isset($currency_space) && $currency_space) == 'withspace' ? ' ' : '')
-            . number_format($price, $format, $decimal_separator, $thousand_separator) . ((isset($currency_space) && $currency_space) == 'withspace' ? ' ' : '') .
+        $currancy_symbol = \App\Support\Money\CurrencySymbol::clean($currancy_symbol); return ( // P1-SEC-80 round 4: whichever branch chose it, the symbol is cleaned where it is printed
+            ($symbol_position == "pre") ? $currancy_symbol : '') . (($currency_space === 'withspace') ? ' ' : '')
+            . number_format($price, $format, $decimal_separator, $thousand_separator) . (($currency_space === 'withspace') ? ' ' : '') .
             (($symbol_position == "post") ? $currancy_symbol : '');
     }
 }
@@ -2234,13 +2556,21 @@ if (!function_exists('default_currency_format_with_sym')) {
         if (isset($company_settings['defult_currancy_symbol'])) {
             $currancy_symbol = $company_settings['defult_currancy_symbol'];
         }
-        if (isset($company_settings['currency_format'])) {
-            $format = $company_settings['currency_format'];
-        } else {
-            $format = 2;
-        }
+        // GAP-290. One basis for all four readers -- App\Support\Money\CurrencyDecimals.
+        // `isset()` was not enough: the value that actually reaches here is the EMPTY STRING,
+        // which IS set and is a TypeError in number_format() -- a 500 on every priced surface.
+        // The panel's own round-trip then turns '' into 0, dropping every price's minor units.
+        $format = \App\Support\Money\CurrencyDecimals::fromSettings($company_settings);
+        /* GAP-528. INITIALISED, AND COMPARED STRICTLY -- as `order_currency_format_with_sym`
+           already did, which is why that one formatter was correct. The comparison here used to
+           parenthesise `isset(...) && $currency_space` as its LEFT OPERAND, making it a BOOLEAN, so
+           PHP cast the right-hand string and every non-empty value matched. MEASURED: a store that
+           chose "without space" rendered a space on BOTH sides of the number, and only a store that
+           had never saved the panel got none -- so the control did nothing in the one direction a
+           merchant would ever set it for. */
+        $currency_space = '';
         if (isset($company_settings['currency_space'])) {
-            $currency_space = isset($company_settings['currency_space']) ? $company_settings['currency_space'] : '';
+            $currency_space = $company_settings['currency_space'];
         }
         if (isset($company_settings['site_currency_symbol_name'])) {
             $defult_currancy = $company_settings['defult_currancy'];
@@ -2248,9 +2578,9 @@ if (!function_exists('default_currency_format_with_sym')) {
             $currancy_symbol = $company_settings['site_currency_symbol_name'] == 'symbol' ? $defult_currancy_symbol : $defult_currancy;
         }
 
-        return (
-            ($symbol_position == "pre") ? $currancy_symbol : '') . ((isset($currency_space) && $currency_space) == 'withspace' ? ' ' : '')
-            . number_format($price, $format, $decimal_separator, $thousand_separator) . ((isset($currency_space) && $currency_space) == 'withspace' ? ' ' : '') .
+        $currancy_symbol = \App\Support\Money\CurrencySymbol::clean($currancy_symbol); return ( // P1-SEC-80 round 4: whichever branch chose it, the symbol is cleaned where it is printed
+            ($symbol_position == "pre") ? $currancy_symbol : '') . (($currency_space === 'withspace') ? ' ' : '')
+            . number_format($price, $format, $decimal_separator, $thousand_separator) . (($currency_space === 'withspace') ? ' ' : '') .
             (($symbol_position == "post") ? $currancy_symbol : '');
     }
 }
@@ -2305,11 +2635,11 @@ if (!function_exists('order_currency_format_with_sym')) {
             $currancy_symbol = $company_settings['defult_currancy_symbol'];
         }
 
-        if (isset($company_settings['currency_format'])) {
-            $format = $company_settings['currency_format'];
-        } else {
-            $format = 2;
-        }
+        // GAP-290. One basis for all four readers -- App\Support\Money\CurrencyDecimals.
+        // `isset()` was not enough: the value that actually reaches here is the EMPTY STRING,
+        // which IS set and is a TypeError in number_format() -- a 500 on every priced surface.
+        // The panel's own round-trip then turns '' into 0, dropping every price's minor units.
+        $format = \App\Support\Money\CurrencyDecimals::fromSettings($company_settings);
 
         $currency_space = '';
         if (isset($company_settings['currency_space'])) {
@@ -2336,7 +2666,7 @@ if (!function_exists('order_currency_format_with_sym')) {
             $currancy_symbol = $use_symbol_not_name ? $defult_currancy_symbol : $defult_currancy;
         }
 
-        return (
+        $currancy_symbol = \App\Support\Money\CurrencySymbol::clean($currancy_symbol); return ( // P1-SEC-80 round 4: the order's snapshot of the symbol is a stored value too
             ($symbol_position == "pre") ? $currancy_symbol : '') . (($currency_space === 'withspace') ? ' ' : '')
             . number_format((float) $price, (int) $format, $decimal_separator, $thousand_separator) . (($currency_space === 'withspace') ? ' ' : '') .
             (($symbol_position == "post") ? $currancy_symbol : '');
@@ -3537,13 +3867,60 @@ if (! function_exists('getWebNavMenu')) {
 if (! function_exists('getThemeSetting')) {
     function getThemeSetting($storeId, $theme)
     {
+        /*
+         * PHASE 03 M4-5 — THE DRAFT PREVIEW SEAM, and it is here for a measured reason rather than
+         * convenience. A draft cannot be handed in from a controller: `ViewServiceProvider:23`
+         * composes the storefront layout and at `:65` RECOMPUTES `$themeSettings` by calling this
+         * function, so controller data is silently overwritten. Below this line is the only place
+         * nothing can overwrite.
+         *
+         * It is armed only by `ThemeDraftPreviewController` after authorization, for exactly one
+         * `(store, theme)` pair, and the context is bound `scoped` so it cannot survive the
+         * request. Every other caller -- the 75 anonymous storefront routes included -- gets null
+         * back and reads the live projection exactly as before.
+         */
+        $preview = app(\App\Support\Theme\ThemePreviewContext::class)->settingsFor($storeId, $theme);
+
+        if ($preview !== null) {
+            return $preview;
+        }
+
         $defaultSettings = [];
         $defaultSettingsPath = base_path('themes/'.$theme.'/default_data/settings.php');
+
+        // PHASE 03 M0 -- `stores.theme_id` is NOT NULL (`2023_12_14_090259`), so a store with no
+        // theme chosen carries the empty STRING. This path then became
+        // `themes//default_data/settings.php`, which does not exist, `$defaultSettings` stayed
+        // `[]`, and the merged array below came back WITH NO KEYS AT ALL.
+        //
+        // Every storefront view indexes that array directly -- `$themeSettings['abouts_us_banner_status']`
+        // and ~525 siblings -- and an absent key is a warning, which Laravel's handler promotes to
+        // an ErrorException. MEASURED on a themeless fixture store: `/home` refused and the other
+        // ELEVEN page routes answered 500.
+        //
+        // THE FALLBACK IS EXISTING CONFIGURATION, NOT A NEW RULE. `config/theme.php` already ships
+        // `'active' => 'stylique'`, which is what the theme resolver uses when nothing is set. This
+        // reads that rather than building a path out of an empty string. A store that HAS a theme
+        // never reaches it, and no merchant's stored choice is altered.
+        if (! file_exists($defaultSettingsPath)) {
+            $fallbackTheme = (string) config('theme.active');
+
+            if ($fallbackTheme !== '' && $fallbackTheme !== $theme) {
+                $fallbackPath = base_path('themes/'.$fallbackTheme.'/default_data/settings.php');
+
+                if (file_exists($fallbackPath)) {
+                    $defaultSettingsPath = $fallbackPath;
+                }
+            }
+        }
 
         if (file_exists($defaultSettingsPath)) {
             $defaultSettings = include $defaultSettingsPath;
         }
 
+        // The STORED customisations are deliberately still looked up on the store's OWN `$theme`.
+        // Only the defaults fall back: a themeless store shows the configured theme's defaults, not
+        // settings its merchant once saved against a different theme.
         $themeSettings = ThemeCustomize::where('store_id', $storeId)
                         ->where('theme_id', $theme)
                         ->pluck('value', 'name')
@@ -3978,3 +4355,239 @@ if (!function_exists('getAiModelName')) {
 | right question per context; the resolver did not change its answer.
 |
 */
+
+if (! function_exists('storefront_image')) {
+    /**
+     * A STOREFRONT IMAGE URL THAT IS NEVER THE EMPTY STRING.
+     * =============================================================================================
+     *
+     * PHASE 03 M0. Measured on `damascus-textiles/home`: 83 `<img>` elements, 60 of them broken,
+     * and every one of those sixty had `src=""` -- not a wrong path, not a 404, an EMPTY STRING.
+     * A browser draws that as a broken-image icon, and the storefront produced it for every
+     * product, category and brand without an uploaded picture. 30 of the 32 products in the dev
+     * fixture have none, which is why the count was so high, but the fixture only explains the
+     * COUNT: the behaviour is the storefront's own, and a real merchant mid-upload gets exactly
+     * the same page.
+     *
+     * The cause is `get_file()`'s contract, not a bug in it. It takes a stored path and returns a
+     * URL; given nothing, it correctly returns nothing, and its own `catch` returns `''` too.
+     * Callers that care already guard the INPUT -- `!empty($favicon) ? get_file($favicon) : ...`
+     * appears in three theme layouts and in `ProductController` six times. The storefront's
+     * product, category and brand images simply never got that guard.
+     *
+     * WHY THIS IS NOT A CHANGE TO `get_file()`. Measured before choosing: NO caller anywhere tests
+     * `get_file()`'s RESULT for emptiness -- the guards are all on the argument -- so returning a
+     * placeholder from it would break nothing. It would still be wrong. `get_file()` serves
+     * avatars, invoices, logos, email attachments and remote-storage paths; a product placeholder
+     * is the right answer for exactly one of those. The decision about what a MISSING picture
+     * should look like belongs to the surface that renders it.
+     *
+     * The placeholder is committed under `public/` for the reason the Phase 2.5 avatar placeholder
+     * is: `.gitignore` carries `/storage/*`, `public/storage` is a tracked regular file holding a
+     * vendor build path rather than a symlink, and a fallback that cannot resolve from a clone is
+     * not a fallback.
+     *
+     * @param  string|null  $path     the stored path, as held on the model
+     * @param  string       $fallback a public/ asset to use when there is no image
+     */
+    function storefront_image($path, string $fallback = 'images/product-placeholder.png'): string
+    {
+        $path = is_string($path) ? trim($path) : '';
+
+        if ($path !== '') {
+            $url = (string) get_file($path);
+
+            // `get_file()` returns '' from its own catch as well as for an empty argument, so the
+            // result is re-checked rather than the argument trusted. A stored path that cannot be
+            // resolved must still not reach the browser as src="".
+            if (trim($url) !== '') {
+                return $url;
+            }
+        }
+
+        return asset($fallback);
+    }
+}
+
+/*
+|--------------------------------------------------------------------------
+| GAP-274 — responsive, modern-format delivery of a stored storefront image
+|--------------------------------------------------------------------------
+|
+| APPENDED AT THE END OF THIS FILE ON PURPOSE. CLAUDE.md §6b: four inventories are keyed on
+| `file:line` and `docs/security/P01-OBSERVABILITY-INVENTORY.md` names this file twice
+| (`helper.php:444` and `helper.php:687`). An insertion anywhere above those lines moves them and
+| turns a required CI job red for a change that has nothing to do with them; an append moves
+| nothing.
+|
+*/
+
+if (! function_exists('storefront_webp_source')) {
+    /**
+     * THE `<source>` ELEMENT THAT OFFERS A BROWSER NARROWER WEBP COPIES OF A STORED IMAGE.
+     * =============================================================================================
+     *
+     * Returns `''` when the image has no variants, so a `<picture>` built around it collapses to
+     * the `<img>` it already contained and the page renders EXACTLY as it does today. That is the
+     * common case on an installation that has not re-uploaded anything, and it is the contract:
+     * variants are additive and nothing about the existing `src` changes.
+     *
+     * WHY `<picture>` AND A `<source>`, RATHER THAN `srcset` ON THE `<img>`.
+     * `srcset` candidates carry no format negotiation -- a browser that cannot decode WebP would
+     * still pick one and show nothing. A `<source type="image/webp">` is skipped by exactly those
+     * browsers, so the `<img>`'s own `src` stays the fallback: the ORIGINAL, in its original
+     * format, which is what a browser gets today. One mechanism therefore delivers both the modern
+     * format and the responsive widths, and only one extra file per rung is stored.
+     *
+     * The `<img>` is not modified by this. Its `loading`, `decoding` and `fetchpriority` -- the
+     * markup half of GAP-274, landed in `71559a9ca` -- still govern the fetch, because inside a
+     * `<picture>` the `<img>` is still the element that loads.
+     *
+     * EVERY URL IS ESCAPED, and that is not defensive habit. A stored path reaches here from the
+     * database, `StoredPathPolicy` deliberately refuses neither `"` nor `<` (real upload names
+     * contain odd characters, and refusing them broke a product save after its file was written),
+     * and the skill records that a cover image path ends in the CLIENT's file name. The variant's
+     * own FILE name is built from a reduced `[A-Za-z0-9_-]` stem, but the DIRECTORY it sits in is
+     * the original's and is not reduced, so an unescaped interpolation here would be an attribute
+     * injection on every storefront page.
+     *
+     * @param  string|null  $path     the stored path, as held on the model
+     * @param  string       $sizes    how wide the box will be; see App\Support\Storefront\StorefrontImageSizes
+     * @param  int|null     $storeId  the owning store, when the caller knows it: a variant outside
+     *                                its folder is then not offered at all
+     */
+    function storefront_webp_source($path, string $sizes, $storeId = null): string
+    {
+        $variants = \App\Services\ImageVariants::existing(
+            is_string($path) ? $path : null,
+            is_numeric($storeId) && (int) $storeId > 0 ? (int) $storeId : null
+        );
+
+        if ($variants === []) {
+            return '';
+        }
+
+        $candidates = [];
+
+        foreach ($variants as $width => $relative) {
+            /*
+             * PERCENT-ENCODED PER SEGMENT, BEFORE the URL is built.
+             *
+             * `srcset` is a comma-separated list whose entries are separated from their width
+             * descriptor by WHITESPACE, so a URL containing a space or a comma does not merely look
+             * odd -- it splits one candidate into two and the attribute stops parsing as intended.
+             * The variant's own file name is a reduced `[A-Za-z0-9_-]` stem and cannot contain
+             * either, but the DIRECTORY it sits in is the original's: uploads land in
+             * `uploads/<store id>/` under names a client chose, `StoredPathPolicy` refuses neither a
+             * space nor a quote (real upload names carry them, and refusing them broke a product
+             * save after its file had been written), and `get_file()` does no encoding at all --
+             * it answers `url($path)`.
+             *
+             * `rawurlencode` leaves every character a well-formed variant path is made of
+             * untouched (letters, digits, `-`, `_`, `.`), so an ordinary URL is byte-identical to
+             * the one `get_file()` would have produced. It is applied per SEGMENT so the slashes
+             * survive as slashes.
+             */
+            $url = (string) get_file(implode('/', array_map('rawurlencode', explode('/', $relative))));
+
+            // get_file() answers '' from its own catch as well as for an empty argument; a candidate
+            // with an empty URL would be a srcset entry pointing at the current page.
+            if (trim($url) === '') {
+                continue;
+            }
+
+            $candidates[] = e($url) . ' ' . $width . 'w';
+        }
+
+        if ($candidates === []) {
+            return '';
+        }
+
+        return '<source type="image/webp" srcset="' . implode(', ', $candidates) . '" sizes="' . e($sizes) . '">';
+    }
+}
+
+if (!function_exists('platform_feature_decision')) {
+    /**
+     * PHASE 06 `CTRL-001` / `CTRL-002` — does this store have this feature?
+     *
+     * The three-valued answer, so a caller can tell "a flag refuses this" from "no flag governs
+     * this at all". `App\Support\Control\FeatureControl`'s and `FeatureDecision`'s docblocks carry
+     * the resolution order and why the answer is not a boolean.
+     *
+     * THE STORE IS AN EXPLICIT ARGUMENT AND IS NEVER RESOLVED FROM THE SESSION, which is the one
+     * design decision in this helper. CLAUDE.md records that `getCurrentStore()` reads the DEFAULT
+     * guard (`web`): it is null for a shopper, and for a shopper who ALSO holds a panel login it
+     * answers for *that merchant's* store. A helper that resolved its own subject would therefore
+     * decide a storefront request's feature availability from whichever merchant panel the visitor
+     * happens to be signed into — the exact shape CLAUDE.md names as "the single most productive
+     * pattern in the codebase". A storefront caller passes `getStore($slug)->id`; a panel caller
+     * passes `getCurrentStore()`; neither is guessed here.
+     *
+     * AND NEVER `$request->store_id`. CLAUDE.md: a tenant predicate built from caller-supplied
+     * input "is not a tenant check -- it only compares the caller's own two values", recorded
+     * against four separate defects. The subject passed here decides which FEATURES a request
+     * sees, so a caller-supplied one would let the caller choose its own answer. It is a smaller
+     * prize than a cross-tenant read -- nothing is LOADED by this id, the resolver only compares
+     * it against a stored `target_key` -- but it is the same mistake and belongs on the same list.
+     *
+     * @param  string    $key      the feature key, case-insensitive
+     * @param  int|null  $storeId  the subject store, or null for a caller with no store in hand
+     */
+    function platform_feature_decision(string $key, ?int $storeId = null): \App\Support\Control\FeatureDecision
+    {
+        return \App\Support\Control\FeatureControl::decide($key, $storeId);
+    }
+}
+
+if (!function_exists('platform_feature_enabled')) {
+    /**
+     * PHASE 06 `CTRL-001` / `CTRL-002` — the boolean form, for a caller that has a default in mind.
+     *
+     * `$default` is what the answer is when NO flag governs `$key`. It is an argument rather than a
+     * choice made here because both possible choices are wrong for some caller: `false` makes an
+     * undeclared key hide an existing surface, `true` makes a mistyped key enable one. See
+     * `FeatureDecision`'s docblock.
+     *
+     * The store is an explicit argument for the reason `platform_feature_decision()` states.
+     */
+    function platform_feature_enabled(string $key, ?int $storeId = null, bool $default = false): bool
+    {
+        return \App\Support\Control\FeatureControl::enabled($key, $storeId, $default);
+    }
+}
+
+if (!function_exists('storefrontPageTitle')) {
+    /**
+     * `P03-MP-01` — THE STOREFRONT'S `<title>`, WHICH WAS A GENERIC CONSTANT ON EVERY PAGE.
+     *
+     * All four copies of `front_end/layouts/app.blade.php` printed `yield('page-title')` straight
+     * into `<title>`, and every storefront view sets a STATIC string into that section. Measured on
+     * rendered pages before this function existed: the detail page of every product of every store
+     * titled itself `Products`; the listing the same; home `Home Page`; the blog `Blog Page`;
+     * collections `Collections Page`. **The store's own name appeared in no `<title>` anywhere on
+     * the storefront** -- the single most-read line of a search result, identical for every shop on
+     * the platform.
+     *
+     * The section's text is kept as the FALLBACK rather than discarded: a page with no subject of
+     * its own is still that view's page, and 32 views already supply a reasonable label for it.
+     *
+     * THE STORE COMES FROM THE ROUTE. `App\Support\Storefront\StorefrontPageMeta` is the one
+     * authority (see its docblock for why neither the guard nor an argument can be trusted here),
+     * and it answers null for any render that is not a storefront request -- a panel page or a
+     * console render then keeps exactly the title it had.
+     *
+     * Returns PLAIN TEXT. The four call sites print it with `{{ }}`, so there is exactly one
+     * escaping site and a merchant-written product name cannot close the element.
+     */
+    function storefrontPageTitle($sectionTitle = null)
+    {
+        $pageMeta = \App\Support\Storefront\StorefrontPageMeta::forRequest();
+
+        if ($pageMeta === null) {
+            return trim((string) $sectionTitle);
+        }
+
+        return $pageMeta->documentTitle(is_string($sectionTitle) ? $sectionTitle : null);
+    }
+}

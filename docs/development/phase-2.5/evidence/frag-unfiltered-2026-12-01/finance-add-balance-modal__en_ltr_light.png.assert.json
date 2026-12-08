@@ -1,0 +1,30 @@
+{
+  "capture": "finance-add-balance-modal__en_ltr_light.png",
+  "capturedAt": "2026-12-01T02:46:37.829Z",
+  "claimed": {
+    "surface": "finance-add-balance-modal",
+    "route": "/finance",
+    "container": "#addBalanceModal .modal-dialog",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/finance",
+    "search": "",
+    "title": "Ecommercego saas - Finance",
+    "status": 200,
+    "landmarkSelector": "#addBalanceModal .modal-dialog",
+    "landmarkFound": true,
+    "contentTextLen": 391,
+    "contentInnerTextLen": 59,
+    "contentHead": "Add Balance Amount* Reason / Description Cancel Add Balance",
+    "visibleControls": 5,
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "8259be4b7dd107b302c768096709764f"
+  }
+}

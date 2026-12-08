@@ -232,7 +232,7 @@ class Utility extends Model
             }
         }
 
-        return \App\Payments\RetiredGateways::providerForEnableKey($name) !== null ? 'off' : $return;
+        return \App\Payments\RetiredGateways::providerForEnableKey($name) !== null ? 'off' : \App\Support\Money\CurrencySymbol::cleanSetting($name, $return); // P1-SEC-80 round 4: a symbol or a code is cleaned where it is read
     }
 
     public static function GetValByName($name = '', $store_id = '')
@@ -276,6 +276,52 @@ class Utility extends Model
         $settings = Utility::GetValueByName('site_date_format');
 
         return self::formatMomentForLocale($date, $settings);
+    }
+
+    /**
+     * The merchant's own TIME format, in the merchant's own language. `J183` / `GAP-531`.
+     *
+     * THIS METHOD DID NOT EXIST, AND THAT WAS THE WHOLE DEFECT. `setting/system_setting.blade.php`
+     * offers three time formats, `SettingController::SystemSettings()` stores the choice and
+     * `defaultSetting()` seeds `g:i A` into every store -- and nothing in `app/`,
+     * `resources/views/` or `packages/workdo/` ever formatted a time with the value. A merchant
+     * could pick the 24-hour clock, save it, and every clock in the panel stayed on whatever
+     * literal its view had been written with. The owner ruled: *"Implement the declared time-format
+     * preference correctly."* (`J183`.)
+     *
+     * IT IS `dateFormat()`'s SIBLING ON PURPOSE, not a second implementation, so a time gets
+     * `formatMomentForLocale()`'s Carbon `translatedFormat()` exactly as a date does. That is not
+     * decoration: `date('g:i A')` emits a LATIN `PM` whatever the locale is, which is the defect
+     * `P2.5-PKG-M` fixed for dates (a Latin `Nov 6, 2026` inside a right-to-left line) and which a
+     * plain `date()` call here would have reintroduced for two of the three offered formats.
+     *
+     * THE DEFAULT IS THE SHIPPED ONE, AND THE FALLBACK MATTERS MORE THAN IT LOOKS.
+     * `formatMomentForLocale('')` answers `''` by design -- an unusable format must not throw --
+     * so without this limb a store with no `site_time_format` row would print a BLANK where a time
+     * used to be, which is every store created before the setting existed. `g:i A` is the value
+     * `defaultSetting()` seeds and `Utility::Setting()`'s own defaults bag carries.
+     */
+    public static function timeFormat($date)
+    {
+        $format = (string) Utility::GetValueByName('site_time_format');
+
+        return self::formatMomentForLocale($date, $format !== '' ? $format : 'g:i A');
+    }
+
+    /**
+     * A date and a time, each with its OWN stored pattern. `J183` / `GAP-531`.
+     *
+     * WHY THIS EXISTS RATHER THAN A VIEW JOINING THE TWO CALLS: two panel views printed
+     * `->format('Y-m-d H:i')` whole, so the DATE half was ignoring `site_date_format` as well --
+     * a second finding from the same census, and one that contradicted the Date Format control's
+     * own instruction ("The pattern every date in this panel is printed with"). One method means
+     * the join is written once and a view carries no literal at all.
+     */
+    public static function dateTimeFormat($date)
+    {
+        $formatted = trim(self::dateFormat($date) . ' ' . self::timeFormat($date));
+
+        return $formatted;
     }
 
     /**
@@ -430,53 +476,55 @@ class Utility extends Model
 
 
                 $file = !empty($image) ? $image : (is_array($request) ? $request[$key_name] : $request->$key_name);
-                if (count($custom_validation) > 0) {
-                    $validation = $custom_validation;
-                } else {
 
-                    $validation = [
-                        'mimes:' . $mimes,
-                        'max:' . $max_size,
-                    ];
-                }
+                // P1-SEC-73 (upload_file): ONE decision for every caller -- see App\Services\PlatformUploadPolicy. This was `mimes:<list>` and `max:` alone, built only
+                // `if (empty($image))`: the sixth argument skipped it, the CLIENT'S extension was never looked at (the stored name keeps it, and a
+                // server acts on the name), and an empty list parsed to `mimes:[null]` and passed everything.
+                $refusal = \App\Services\PlatformUploadPolicy::refusal($file, (string) $name, (string) $mimes, $max_size, $custom_validation);
 
-                if (empty($image)) {
-                    $validator = \Validator::make((is_array($request) ? $request : $request->all()), [
-                        $key_name => $validation
-                    ]);
-                }
-
-
-                if (empty($image) && $validator->fails()) {
+                if ($refusal !== null) {
                     $res = [
                         'flag' => 0,
-                        'msg' => $validator->messages()->first(),
+                        'msg' => $refusal,
                     ];
                     return $res;
                 } else {
 
-                    $name = $name;
+                    // P1-SEC-71 (upload_file): a stranger's upload never replaces a file that is already there -- see PlatformUploadPolicy::nonReplacingName().
+                    $name = \App\Services\PlatformUploadPolicy::nonReplacingName($settings['storage_setting'] == 'local' ? 'theme' : (string) $settings['storage_setting'], (string) $path, $name);
 
                     if ($settings['storage_setting'] == 'local') {
                         $path = Str::finish($path, '/');
                         createAndSetPermissionsRecursively($path, 'theme');
                        
                         $image = !empty($image) ? $image : (is_array($request) ? $request[$key_name] : $request->file($key_name));
-                        \Storage::disk('theme')->putFileAs(
+                        $written = \Storage::disk('theme')->putFileAs(
                             $path,
                             $image,
                             $name
                         );
+                        // P1-SEC-73 (upload_file): `putFileAs()` answers false when the write fails, and this reported success with a URL for a file that was never written.
+                        if (! is_string($written) || $written === '') {
+                            return ['flag' => 0, 'msg' => __('The file could not be saved.')];
+                        }
                         $path = $path . $name;
                     } else if ($settings['storage_setting'] == 'wasabi') {
                         $image = !empty($image) ? $image : (is_array($request) ? $request[$key_name] : $request->file($key_name));
                         $path = \Storage::disk('wasabi')->putFileAs($path, $image, $name);
+                        // P1-SEC-73 (upload_file, wasabi): the remote branches check the write as the local one does.
+                        if (! is_string($path) || $path === '') {
+                            return ['flag' => 0, 'msg' => __('The file could not be saved.')];
+                        }
                     } else if ($settings['storage_setting'] == 's3') {
                         $path = \Storage::disk('s3')->putFileAs(
                             $path,
                             $file,
                             $name
                         );
+                        // P1-SEC-73 (upload_file, s3): the remote branches check the write as the local one does.
+                        if (! is_string($path) || $path === '') {
+                            return ['flag' => 0, 'msg' => __('The file could not be saved.')];
+                        }
                     }
 
                     $image_url = '';
@@ -565,6 +613,28 @@ class Utility extends Model
 
     public static function delete_directory($dir)
     {
+        /*
+         * A SYMLINK IS UNLINKED, NEVER RECURSED INTO -- AND IT IS CHECKED FIRST.
+         *
+         * P06-MOD-2. This recursion decided with `is_dir($dir)`, which FOLLOWS links, so a symlink
+         * to a directory anywhere under the tree being removed had every file beneath its TARGET
+         * unlinked through it. The same defect as `ModuleController::deleteDirectory()` (fixed in
+         * `c3010288`), in a second copy of the same helper -- which is why the confinement half now
+         * lives in one shared class instead of being written a third time.
+         *
+         * BEFORE `file_exists`, not after, and that ordering does real work: `file_exists()` follows
+         * the link too, so for a BROKEN symlink it answers false and the old code returned true
+         * while leaving the dangling link in place. Checking `is_link` first removes it.
+         *
+         * Not live on this checkout -- `find` reports zero symlinks under `resources/lang` or
+         * `packages/workdo` -- so this is hardening, and it is here because the only caller that
+         * takes a caller-named path is the language-delete door, where the requirement names unsafe
+         * symlink resolution explicitly.
+         */
+        if (is_link($dir)) {
+            return unlink($dir);
+        }
+
         if (!file_exists($dir)) {
             return true;
         }
@@ -858,18 +928,32 @@ class Utility extends Model
 
 
     //for storage limit start
+    /**
+     * THE CHARGE SIDE. Every merchant upload in the application comes through here -- 40 call sites.
+     *
+     * It computed `number_format($image_size / 1048576, 2)` and then used that DISPLAY STRING as a
+     * number, so **every file under 5,243 bytes was charged 0.00** and a merchant had unlimited
+     * free storage in files of that size. The plan check below compared against the same quantised
+     * figure. `App\Support\Storage\StorageUsage` has the full measurement, the latent
+     * thousands-separator half, and why the persisted form is a fixed-point string rather than a
+     * raw float -- this column is a VARCHAR and a raw float stringifies to scientific notation for
+     * a small file.
+     *
+     * THE COMPARISON IS UNCHANGED IN MEANING AND DELIBERATELY SO: still `<=`, still exempting `-1`,
+     * now against exact floats on both sides instead of a rounded string on one. A plan whose limit
+     * equals the new total still refuses; that is shipped policy, not something this fix decides.
+     */
     public static function updateStorageLimit($createdId, $image_size)
     {
-        $image_size = number_format($image_size / 1048576, 2);
         $user   = User::find($createdId);
         if ($user) {
             $plan = Plan::find($user->plan_id);
-            $total_storage = $user->storage_limit + $image_size;
-            if (isset($plan) && $plan->storage_limit <= $total_storage && $plan->storage_limit != -1) {
+            $total_storage = \App\Support\Storage\StorageUsage::plus($user->storage_limit, $image_size);
+            if (isset($plan) && (float) $plan->storage_limit <= $total_storage && (float) $plan->storage_limit != -1) {
                 $error = __('Plan storage limit is over so please upgrade the plan.');
                 return $error;
             } else {
-                $user->storage_limit = $total_storage;
+                $user->storage_limit = \App\Support\Storage\StorageUsage::persist($total_storage);
             }
 
             $user->save();
@@ -887,11 +971,16 @@ class Utility extends Model
             $fileSize += \File::size($file);
         }
 
-        $image_size = number_format($fileSize / 1048576, 2);
+        /*
+         * THE CREDIT-BACK, and it has to use the same arithmetic as the charge or usage drifts on
+         * every upload-delete cycle. Clamped at zero by `StorageUsage::minus()`: a file charged
+         * 0.00 before this fix is credited its real size now, which could otherwise drive the
+         * stored figure negative and hand the merchant free quota on top of the plan limit.
+         */
         $user   = User::find($createdId);
         if ($user) {
-            $total_storage = $user->storage_limit - $image_size;
-            $user->storage_limit = $total_storage;
+            $total_storage = \App\Support\Storage\StorageUsage::minus($user->storage_limit, $fileSize);
+            $user->storage_limit = \App\Support\Storage\StorageUsage::persist($total_storage);
             $user->save();
         }
 
@@ -948,12 +1037,17 @@ class Utility extends Model
         foreach ($files as $file) {
             $fileSize += \File::size($file);
         }
-        $image_size = number_format($fileSize / 1048576, 2);
-
+        /*
+         * The product credit-back -- the same arithmetic as `changeStorageLimit()` above, for the
+         * same reason. `$user` is dereferenced unguarded here and that is PRE-EXISTING: this method
+         * has always assumed `$company_id` names a row. Left as it is, because adding a guard would
+         * change which callers silently stop crediting, and that is a separate decision from the
+         * arithmetic this slice was opened for.
+         */
         $user   = User::find($company_id);
-        $total_storage = $user->storage_limit - $image_size;
+        $total_storage = \App\Support\Storage\StorageUsage::minus($user->storage_limit, $fileSize);
 
-        $user->storage_limit = $total_storage;
+        $user->storage_limit = \App\Support\Storage\StorageUsage::persist($total_storage);
         $user->save();
 
         $status = false;
@@ -1016,41 +1110,35 @@ class Utility extends Model
 
                 $file = $request->$key_name;
 
+                // P1-SEC-73 (keyWiseUpload_file): ONE decision for every caller -- see App\Services\PlatformUploadPolicy. This was `mimes:<list>` and `max:` alone, built only
+                // `if (empty($image))`: the sixth argument skipped it, the CLIENT'S extension was never looked at (the stored name keeps it, and a
+                // server acts on the name), and an empty list parsed to `mimes:[null]` and passed everything.
+                $refusal = \App\Services\PlatformUploadPolicy::refusal($multifile[$key_name], (string) $name, (string) $mimes, $max_size, $custom_validation);
 
-                if (count($custom_validation) > 0) {
-                    $validation = $custom_validation;
-                } else {
-
-                    $validation = [
-                        'mimes:' . $mimes,
-                        'max:' . $max_size,
-                    ];
-                }
-
-                $validator = \Validator::make($multifile, [
-                    $key_name => $validation
-                ]);
-
-
-                if ($validator->fails()) {
+                if ($refusal !== null) {
                     $res = [
                         'flag' => 0,
-                        'msg' => $validator->messages()->first(),
+                        'msg' => $refusal,
                     ];
                     return $res;
                 } else {
 
-                    $name = $name;
+                    // P1-SEC-71 (keyWiseUpload_file): a stranger's upload never replaces a file that is already there -- see PlatformUploadPolicy::nonReplacingName().
+                    $name = \App\Services\PlatformUploadPolicy::nonReplacingName($settings['storage_setting'] == 'local' ? 'theme' : (string) $settings['storage_setting'], $settings['storage_setting'] == 'local' ? 'uploads/' . $path : (string) $path, $name);
 
                     if ($settings['storage_setting'] == 'local') {
                         // $path = $path . '/';
                         $path = 'uploads/' . $path . '/';
                         createAndSetPermissionsRecursively($path, 'theme');
-                        \Storage::disk('theme')->putFileAs(
+                        $written = \Storage::disk('theme')->putFileAs(
                             $path,
                             $request->file($key_name)[$data_key],
                             $name
                         );
+                        // P1-SEC-73 (keyWiseUpload_file): a failed write is a failure, not a URL for a file that does not exist.
+                        if (! is_string($written) || $written === '') {
+                            return ['flag' => 0, 'msg' => __('The file could not be saved.')];
+                        }
 
 
                         $path = $path . $name;
@@ -1061,6 +1149,10 @@ class Utility extends Model
                             $request->file($key_name)[$data_key],
                             $name
                         );
+                        // P1-SEC-73 (keyWiseUpload_file, wasabi): the remote branches check the write as the local one does.
+                        if (! is_string($path) || $path === '') {
+                            return ['flag' => 0, 'msg' => __('The file could not be saved.')];
+                        }
 
                         // $path = $path.$name;
 
@@ -1071,6 +1163,10 @@ class Utility extends Model
                             $request->file($key_name)[$data_key],
                             $name
                         );
+                        // P1-SEC-73 (keyWiseUpload_file, s3): the remote branches check the write as the local one does.
+                        if (! is_string($path) || $path === '') {
+                            return ['flag' => 0, 'msg' => __('The file could not be saved.')];
+                        }
                     }
 
                     $image_url = '';
@@ -1116,8 +1212,54 @@ class Utility extends Model
         return $theme;
     }
 
-    private static $store_id = null;
-    private static $customer = null;
+    /**
+     * Is the signed-in customer a customer OF THIS STORE?  P4-F123.
+     *
+     * THIS USED TO MEMOISE ITS ANSWER IN TWO PROCESS-GLOBAL STATICS KEYED ON NOTHING:
+     *
+     *     private static $store_id = null;
+     *     private static $customer = null;
+     *     ...
+     *     if (is_null(self::$store_id)) { self::$store_id = Store::where('slug', $slug)->...; }
+     *     else                          { $store_id = self::$store_id; }
+     *     if (is_null(self::$customer)) { self::$customer = Customer::where('store_id', $store_id)
+     *                                        ->where('email', $auth_customer->email)->count(); }
+     *     else                          { $customer = self::$customer; }
+     *
+     * The first call for ANY slug filled both, and every later call in the process returned them --
+     * whatever slug it was given, whoever was signed in. Not keyed on the slug, not on the customer,
+     * not on anything.
+     *
+     * WHAT IT DECIDES, which is why this was worth removing rather than documenting: this function is
+     * the switch that chooses which cart reader prices a basket --
+     * `ApiController::couponSpendBaseline:118` and `apply_coupon:4619` both branch on it between
+     * `Cart::cart_list_cookie()` and `cart_list()`. A stale answer prices the signed-in `carts` rows
+     * where the guest cookie basket was intended, or the reverse, underneath the whole coupon
+     * arithmetic.
+     *
+     * PRODUCTION WAS HARDENING, NOT A HOLE, and that was measured rather than assumed: all 21 call
+     * sites are controllers, middleware or views -- no job, listener, command or observer -- so under
+     * PHP-FPM the statics died with the request, and within one request the slug is the route's store
+     * and the authenticated customer does not change.
+     *
+     * IN THE TEST SUITE IT WAS LIVE. MEASURED: `CustomerAuthCheck()` returned TRUE for a customer of
+     * another store, because the previous test in the same PHPUnit process had filled the memo and
+     * `RefreshDatabase` had meanwhile restarted the id space.
+     * `tests/Feature/Security/CustomerAuthCheckIsNotMemoisedTest` drives exactly that sequence.
+     *
+     * THE RULE THIS BELONGS TO, worth stating because this codebase has three recorded variants of
+     * it: a process-static memo of SCHEMA is safe (`BulkDeleteTenantGuard::$storeColumnMemo` caches
+     * which tables carry a store column, and the schema does not change inside a test process); a
+     * process-static memo of ROWS, IDS or COUNTS is not, because `RefreshDatabase` restarts the id
+     * space inside the static's lifetime. Where a request-scoped memo really is needed, `StoreScope`
+     * already solves it properly -- it pairs each memo with the container instance it was built under
+     * and discards it when that changes (`forgetSlugMemoIfStale()`, `forgetOwnedStoreMemoIfStale()`).
+     * Here the two queries are a slug lookup and a count against `Cachable` models, which is cheaper
+     * than a global.
+     *
+     * Found by independent review sweeping for the shape of a defect this phase had just introduced
+     * and removed in `App\Support\Commerce\StorePlan`.
+     */
     public static function CustomerAuthCheck($slug = null)
     {
         if ($slug == null) {
@@ -1125,18 +1267,10 @@ class Utility extends Model
         }
         $auth_customer = auth('customers')->user();
         if (!empty($auth_customer)) {
-            if (is_null(self::$store_id)) {
-                $store_id = Store::where('slug', $slug)->pluck('id')->first();
-                self::$store_id = $store_id;
-            } else {
-                $store_id = self::$store_id;
-            }
-            if (is_null(self::$customer)) {
-                $customer = Customer::where('store_id', $store_id)->where('email', $auth_customer->email)->count();
-                self::$customer = $customer;
-            } else {
-                $customer = self::$customer;
-            }
+            $store_id = Store::where('slug', $slug)->pluck('id')->first();
+            $customer = Customer::where('store_id', $store_id)
+                ->where('email', $auth_customer->email)
+                ->count();
             if ($customer > 0) {
                 return true;
             } else {
@@ -1147,15 +1281,71 @@ class Utility extends Model
         }
     }
 
-    public static function BuyMoreTheme()
+    /**
+     * THE VENDOR'S ADD-ON CATALOGUE, AND IT MUST NOT BE ABLE TO TAKE A SCREEN DOWN. MARKET-001.
+     *
+     * WHAT THIS RETURNED BEFORE, AND WHAT THAT COST. The body was
+     * `json_decode(file_get_contents('https://ecom-demo.workdo.io/cronjob/addon.json'), true)`
+     * inside a `try`, with `return []` in the catch and **no return statement on the fall-through**:
+     *
+     *   - the fetch fails -> Laravel's `HandleExceptions::handleError` turns the warning into an
+     *     `ErrorException`, which IS an `Exception`, so the catch fires -> `[]`;
+     *   - the fetch succeeds but the payload is empty -> falls off the end -> **null**.
+     *
+     * Both values go straight into a view. `resources/views/module/index.blade.php` guards every
+     * use; `addon/index.blade.php` does `@foreach ($theme['theme'] ...)` and `addon/apps.blade.php`
+     * does `@foreach ($apps['apps'] ...)`, neither guarded. MEASURED by rendering those two views
+     * with each value: **"Undefined array key"**, which Laravel raises as an `ErrorException` and
+     * the operator sees as **HTTP 500**. So `GET /addon` and `GET /addon-apps` were down for any
+     * installation whose egress does not reach that host -- which is the normal state of a
+     * restricted production network, and is not an edge case.
+     *
+     * THREE THINGS CHANGE AND NOTHING ELSE:
+     *
+     *  1. THE SHAPE IS GUARANTEED. The three keys every view reads -- `theme`, `apps`, `add_ons` --
+     *     are always present and always arrays, whatever the remote said. The views are guarded as
+     *     well (belt and braces, since either alone would do and neither is where a reader looks).
+     *  2. `\Throwable`, NOT `\Exception`. A PHP `Error` -- `json_decode` on a resource, a TypeError
+     *     from a changed payload -- is not an `Exception` and was not caught at all. The same
+     *     correction `PackageServiceProvider`'s addon loader needed, for the same reason.
+     *  3. A TIMEOUT. `file_get_contents` on a URL uses `default_socket_timeout`, which is **60
+     *     seconds** by default, so a hanging vendor host held the operator's screen for a minute
+     *     before failing. Six seconds is enough for a catalogue nobody is waiting on.
+     *
+     * WHAT DELIBERATELY DOES NOT CHANGE: the call is still made, to the same host. Whether a
+     * first-party catalogue should replace the vendor's is `MARKET-001`'s question and is coupled to
+     * `MARKET-003`'s unapproved commercial model -- an owner decision, not a bug fix. And the result
+     * is still not cached: `Cache::remember` here would need a TTL nobody has chosen, and the
+     * failure mode this closes was a 500, not a slow page.
+     */
+    public static function BuyMoreTheme(): array
     {
+        $empty = ['theme' => [], 'apps' => [], 'add_ons' => []];
+
         try {
-            $json = json_decode(file_get_contents('https://ecom-demo.workdo.io/cronjob/addon.json'), true);
-            if (!empty($json)) {
-                return $json;
+            $raw = @file_get_contents(
+                'https://ecom-demo.workdo.io/cronjob/addon.json',
+                false,
+                stream_context_create(['http' => ['timeout' => 6]])
+            );
+
+            if (! is_string($raw) || $raw === '') {
+                return $empty;
             }
-        } catch (\Exception $e) {
-            return [];
+
+            $json = json_decode($raw, true);
+
+            if (! is_array($json)) {
+                return $empty;
+            }
+
+            foreach (array_keys($empty) as $key) {
+                $json[$key] = isset($json[$key]) && is_array($json[$key]) ? $json[$key] : [];
+            }
+
+            return $json;
+        } catch (\Throwable $e) {
+            return $empty;
         }
     }
 
@@ -2200,7 +2390,7 @@ class Utility extends Model
      * "Attempt to read property \"id\" on null". There is no storefront request on which
      * `getCurrentStore()` CAN resolve, so this was not an edge case.
      *
-     * AND THE ORDER IS ALREADY WRITTEN WHEN IT FIRES (ApiController::place_order:3690), which is
+     * AND THE ORDER IS ALREADY WRITTEN WHEN IT FIRES (ApiController::place_order()), which is
      * what made it worse than a 500: the row exists, the caller is told the request failed, and a
      * client that retries on error places the order twice -- for COD, two deliveries. Measured.
      *
@@ -2415,8 +2605,23 @@ class Utility extends Model
         $arrValue['order_status'] = isset($order->delivered_status_string) ? $order->delivered_status_string : '-';
         $arrValue['order_date'] = isset($order->order_date) ? self::dateFormat($order->order_date) : 0;
 
-        // Abandon Cart
-        $cart = Cart::where('customer_id', $user_id)->get();
+        /*
+         * `CUST-005` — THE ORDER MAIL'S PRODUCT TABLE, AND THE DEAD READ THAT STOOD ABOVE IT.
+         *
+         * REMOVED: `$cart = Cart::where('customer_id', $user_id)->get();`. The variable was read
+         * by nothing — the loop below iterates `$carts`, which comes from `orders.product_json` or
+         * from `$obj` — and `$user_id` is 0 on every live path (`replaceVariables()` has one
+         * caller and it passes four arguments), so the statement fetched nothing and handed it to
+         * nobody. It was also a second unscoped read of a model that IS in `scoped_models` but
+         * resolves no tenant in a mail context (`null_tenant => 'open'`), which is the worst kind
+         * of reassuring: a reader sees a scoped model and assumes a predicate.
+         *
+         * Removing a statement is itself a census edit — `CLAUDE.md` records a removal from THIS
+         * file reddening three inventories — so this was checked first: nothing in `tests/` keys on
+         * this line or on `cart_table`, and `EloquentScopeBypassInventoryTest`'s entries for
+         * `Utility.php` are method-keyed and name `city_insert()`, `state_insert()` and
+         * `country_insert()`, none of which is touched here.
+         */
         if (!is_array($obj) ||(isset($order->product_json) && !empty($order->product_json))) {
             if (!empty($order)) {
                 $carts = json_decode($order->product_json);
@@ -2431,25 +2636,126 @@ class Utility extends Model
             $listItems .= '    <th>'.__("Price").'</th>';
             $listItems .= '    </tr></thead><tbody>';
 
+            /*
+             * THE PAYLOAD IS THE RECORD; THE PRODUCT ROW IS ONLY A PICTURE.
+             *
+             * `orders.product_json` is written by three writers (`OrderController`,
+             * `Api\DashboardController`, `OrderReplacement`) and every row carries `name`,
+             * `quantity`, `price`, `final_price` and `image`. That is the HISTORICAL record of what
+             * was bought, which is what a receipt should state — and it is also why the tenancy
+             * question on the product read below has a better answer than a predicate alone: the
+             * line does not need the product to be nameable.
+             *
+             * FOUR DEFECTS MEASURED HERE, ALL ON A LIVE PATH. This block runs whenever
+             * `$order->product_json` is set, i.e. on every `Order Created` mail.
+             *
+             * 1. `Product::where('id', $item->product_id)->first()` carried NO store predicate.
+             *    `Product` registers `StoreScope` and is NOT in `config/tenancy.php`'s
+             *    `scoped_models`, so the scope adds no predicate for any principal — a product id
+             *    that is another store's resolved to that store's product, and a deleted one
+             *    resolved to null and was dereferenced on the next two lines.
+             *
+             * 2. **THE QUANTITY COLUMN WAS EMPTY IN EVERY ORDER MAIL.** The loop read `$item->qty`
+             *    and every writer stores `quantity`. On PHP 8.3 that is a warning evaluating to
+             *    `''`, so the column rendered blank rather than failing — a transactional email
+             *    with a Quantity heading and no quantities, invisible to any status assertion.
+             *
+             * 3. **THE PRICE FALLBACK WAS DEAD, BY OPERATOR PRECEDENCE.** `'<td>' .
+             *    $item->final_price ?? $item->price . '</td>'` parses as
+             *    `('<td>' . $item->final_price) ?? ($item->price . '</td>')`, and the left side is
+             *    a string — never null — so `?? $item->price` could never run. A row carrying only
+             *    `price` printed an empty cell. Parenthesised now, which is the whole fix.
+             *
+             * 4. The markup emitted a stray `</td>` before `</tr>`.
+             *
+             * WHAT THIS DELIBERATELY DOES NOT DO: drop a line it cannot name. A receipt that
+             * silently loses a row is worse than one naming a product the merchant has deleted, so
+             * the payload's own `name` is preferred, the product is the fallback, and only a row
+             * with neither — which renders blank today — is skipped.
+             */
             foreach ($carts as $item) {
-                if (isset($item->product_id)) {
-                    $product = Product::where('id', $item->product_id)->first();
-                    $listItems .= '<tr>';
-
-                    $listItems .= '<td>' . '<img src="' . get_file($product->cover_image_path) . '" height="60" width="80" ">' . '</td>';
-                    $listItems .= '<td>' . $product->name . '</td>';
-                    $listItems .= '<td>' . $item->qty . '</td>';
-                    $listItems .= '<td>' . $item->final_price ?? $item->price . '</td>';
-                    $listItems .= '</td>';
-                    $listItems .= '</tr>';
+                if (!is_object($item) || !isset($item->product_id)) {
+                    continue;
                 }
+
+                $product = Product::where('id', $item->product_id)
+                    ->where('store_id', $store->id)
+                    ->first();
+
+                $lineName = isset($item->name) ? trim((string) $item->name) : '';
+
+                if ($lineName === '') {
+                    $lineName = trim((string) ($product->name ?? ''));
+                }
+
+                if ($lineName === '') {
+                    continue;
+                }
+
+                $lineQuantity = $item->quantity ?? $item->qty ?? '';
+                $linePrice = $item->final_price ?? $item->price ?? '';
+                $lineImage = $product
+                    ? get_file($product->cover_image_path)
+                    : (isset($item->image) ? $item->image : '');
+
+                $listItems .= '<tr>';
+                $listItems .= '<td>' . (empty($lineImage) ? '' : '<img src="' . $lineImage . '" height="60" width="80">') . '</td>';
+                $listItems .= '<td>' . $lineName . '</td>';
+                $listItems .= '<td>' . $lineQuantity . '</td>';
+                $listItems .= '<td>' . $linePrice . '</td>';
+                $listItems .= '</tr>';
             }
             $listItems .= '</tbody></table>';
 
             $arrValue['cart_table'] = $listItems;
         }
 
-        $Wishlist = Wishlist::where('customer_id', $user_id)->get();
+        /*
+         * `CUST-005` — THE ABANDONED-FAVOURITES SECTION, WHICH READ EVERY STORE'S FAVOURITES.
+         *
+         * `->where('store_id', $store->id)`. `Wishlist` is in NO `scoped_models` entry and
+         * registers NO global scope (`tests/Unit/Tenancy/ClaudeMdScopedModelClaimTest` measures
+         * both halves), so there was nothing to lean on: `where('customer_id', $user_id)` was the
+         * whole predicate. `$store` is this method's own argument, passed by
+         * `Utility::sendEmailTemplate()` from the caller's resolved store — not request input.
+         *
+         * THREE THINGS MEASURED HERE, AND THE FIRST CHANGES WHAT THE OTHER TWO MEAN.
+         *
+         * 1. `replaceVariables()` HAS EXACTLY ONE CALLER and it passes FOUR arguments, so
+         *    `$user_id` is **0** on every live path. `Wishlist::where('customer_id', 0)` matches no
+         *    row, `isEmpty()` is therefore always true, and this whole block has never executed in
+         *    production: `{wishlist_table}` is replaced by the `'-'` default. So the tenancy hole
+         *    is LATENT, not live — it opens the moment anybody passes a real customer id, which is
+         *    the obvious next change to this mailer. Fixed now, while nothing depends on it.
+         *
+         * 2. THE GATE AND THE BODY DISAGREED. The gate counted `$Wishlist`; the loop iterated
+         *    `$obj`, the cart or order payload. With a real `$user_id` this section would have
+         *    printed the shopper's BASKET under a "favourites" heading — and `$obj`'s elements are
+         *    not wishlist rows, so `$item->product_id` is whatever that payload happens to carry.
+         *    The loop now reads the rows the gate counted, which is what the gate claims.
+         *
+         * 3. A DELETED PRODUCT WAS A FATAL ERROR IN A MAILER. `Product::where('id', …)->first()`
+         *    answers null for a favourite whose product the merchant has since removed, and the
+         *    next line dereferenced it. Skipped instead, and the product read carries the store
+         *    predicate too — `Product` is the other model that registers `StoreScope` and is NOT
+         *    allowlisted, so it adds no predicate for any principal; with the row-level predicate
+         *    above it this is belt and braces, and it makes a cross-store row a SKIPPED row rather
+         *    than another store's product name in a customer's email.
+         *
+         * THE TWO READS THIS PARAGRAPH USED TO DEFER ARE CLOSED, AND THE PARAGRAPH ITSELF WAS THE
+         * STALE THING. It said *"the cart reads two blocks above are deliberately untouched"* and
+         * named both, and the very commit it was written in took them: the dead
+         * `Cart::where('customer_id', $user_id)` was removed (the `CUST-005` note at the head of
+         * this block records it) and the cart loop's `Product::where('id', …)` now carries
+         * `where('store_id', $store->id)` like the one below. Corrected on 2026-12-06 rather than
+         * deleted, because a comment claiming a live defect is still open is worse than no
+         * comment: a reader goes looking for it, does not find it, and concludes the note is about
+         * something else they have not understood. This is `CLAUDE.md`'s stale-citation hazard in
+         * prose rather than in a line number, and nothing asserts prose.
+         */
+        $Wishlist = Wishlist::where('customer_id', $user_id)
+            ->where('store_id', $store->id)
+            ->get();
         if (!$Wishlist->isEmpty()) {
             // Abandon  Wishlist
             $wishItems = '    <table style="width:50%">';
@@ -2458,8 +2764,15 @@ class Utility extends Model
             $wishItems .= '    <th>Name </th>';
             $wishItems .= '    </tr>';
 
-            foreach ($obj as $item) {
-                $product = Product::where('id', $item->product_id)->first();
+            foreach ($Wishlist as $item) {
+                $product = Product::where('id', $item->product_id)
+                    ->where('store_id', $store->id)
+                    ->first();
+
+                if (empty($product)) {
+                    continue;
+                }
+
                 $wishItems .= '<tr>';
 
                 $wishItems .= '<td>' . '<img src="' . get_file($product->cover_image_path) . '" height="60" width="80" ">' . '</td>';
@@ -2529,6 +2842,21 @@ class Utility extends Model
                             )->send(new CommonEmailTemplate($content, $setting, $store));
                         }
                     } catch (\Exception $e) {
+                        /* OPS-001 (`GAP-368`'s mail rail, 2026-12-05). THIS CATCH IS WHY THE RAIL
+                           HAD NOTHING: it swallows the transport exception without even logging
+                           it, so a platform that had stopped sending mail looked identical to one
+                           that was sending it. The row is the first durable trace. It changes
+                           nothing about the answer below -- `record()` catches `\Throwable`
+                           around everything including its own table check -- and this one call
+                           covers all 49 call sites of this function in `app/`, because the
+                           function is the funnel. The transport MESSAGE is deliberately not
+                           stored: see `PlatformIntegrationFailureLog`. */
+                        \App\Services\PlatformIntegrationFailureLog::record(
+                            \App\Services\PlatformIntegrationFailureLog::mailerLabel(),
+                            $e,
+                            \App\Services\PlatformIntegrationFailureLog::KIND_MAIL
+                        );
+
                         $error = __('E-Mail has been not sent due to SMTP configuration');
                     }
                     if (isset($error)) {
@@ -2572,6 +2900,21 @@ class Utility extends Model
                             )->send(new CommonEmailTemplate($content, $setting, $store));
                         }
                     } catch (\Exception $e) {
+                        /* OPS-001 (`GAP-368`'s mail rail, 2026-12-05). THIS CATCH IS WHY THE RAIL
+                           HAD NOTHING: it swallows the transport exception without even logging
+                           it, so a platform that had stopped sending mail looked identical to one
+                           that was sending it. The row is the first durable trace. It changes
+                           nothing about the answer below -- `record()` catches `\Throwable`
+                           around everything including its own table check -- and this one call
+                           covers all 49 call sites of this function in `app/`, because the
+                           function is the funnel. The transport MESSAGE is deliberately not
+                           stored: see `PlatformIntegrationFailureLog`. */
+                        \App\Services\PlatformIntegrationFailureLog::record(
+                            \App\Services\PlatformIntegrationFailureLog::mailerLabel(),
+                            $e,
+                            \App\Services\PlatformIntegrationFailureLog::KIND_MAIL
+                        );
+
                         $error = __('E-Mail has been not sent due to SMTP configuration');
                     }
                     if (isset($error)) {
@@ -2932,6 +3275,15 @@ class Utility extends Model
             "Show Order",
             "Delete Order",
             "Manage Marketing",
+            /* `P05-09`. The campaign composer's name, so the ROW exists; it is granted to the
+               merchant `admin` role by $companyNewPermission below. See the note there. */
+            "Manage Campaigns",
+            /* `MKT-005`. The referral programme report's name. Same treatment, same reason. */
+            "Manage Referrals",
+            /* `MKT-005`. The loyalty rules screen. Same treatment, same reason. */
+            "Manage Loyalty",
+            /* `MKT-003`. The buy-x-get-y promotion screen. Same treatment, same reason. */
+            "Manage Promotions",
             "Manage Woocommerce",
             "Manage Woocommerce Category",
             "Create Woocommerce Category",
@@ -3060,6 +3412,42 @@ class Utility extends Model
             'Request Finance Withdrawal',
             'View Finance Withdrawal Requests',
             'Edit Finance Payment Status',
+
+            // =====================================================================================
+            // P03-D-04 / GAP-107 -- OWNER RULING I10 + I19, 2026-12-02.
+            //
+            //   "Implement the documentation editorial workflow, role-based reviewer permissions,
+            //    delegation and version history. The owner will assign actual people later. Do not
+            //    invent named personnel."
+            //
+            // PHASE-03-DOCS-EDITORIAL-WORKFLOW.md shipped with this as its third owner question and
+            // said exactly what it needed: "Doing so needs a permission seeded in `Utility.php`,
+            // which is a decision about who may read unreleased platform content." These are those
+            // two names, and seeding them is what makes them GRANTABLE -- addNewData() is the only
+            // host mechanism that creates a Permission row, so a gate naming an unseeded permission
+            // is a permanent 403 for everybody.
+            //
+            // THIS LIST CREATES THE Permission ROWS ONLY -- it does NOT grant them to any role,
+            // which is why they are here and not in $companyNewPermission or
+            // $superadminNewPermission below, both of which also call givePermission(). That is the
+            // same reasoning the six finance names above carry and it matters more here: the ruling
+            // says the owner assigns the people later, so nobody is handed documentation review by
+            // this change.
+            //
+            // AND NEITHER PERMISSION GRANTS ANYTHING ON ITS OWN, WHICH IS THE PART A READER OF THIS
+            // LIST MUST NOT MISS. A merchant mints their own roles through the product, so a
+            // merchant can tick `Review Documentation` on a role and grant it to themselves. The
+            // gate is therefore a CONJUNCTION: the permission AND an unrevoked row in
+            // `documentation_reviewers`, which only the platform operator can write and which has
+            // no merchant-facing writer anywhere in the application. Seeding these names alone
+            // changes nobody's access. App\Support\Docs\DocumentationEditorialAccess has the full
+            // argument, and its test drives all four combinations.
+            //
+            // SAFE FOR THE LIVE DATABASE: the loop below is additive and idempotent -- it creates a
+            // Permission row only when no row of that name exists, and addNewData() runs on every
+            // login, so this converges without a migration and without touching any existing grant.
+            \App\Support\Docs\DocumentationEditorialAccess::PERMISSION_REVIEW,
+            \App\Support\Docs\DocumentationEditorialAccess::PERMISSION_APPROVE,
         ];
 
         $arrPermissions = array_unique($arrPermissions);
@@ -3149,6 +3537,56 @@ class Utility extends Model
             'Show Cart',
             'Delete Cart',
             "Manage Marketing",
+            /*
+             * `P05-09` -- THE CAMPAIGN COMPOSER'S OWN NAME, SEEDED HERE RATHER THAN RE-USING
+             * "Manage Marketing", AND THE REASON IS A MEASURED TEST FAILURE RATHER THAN TASTE.
+             *
+             * The composer first shipped gated on `Manage Marketing` on the argument that a new
+             * seeded name would be granted to the `admin` role anyway and would only add lockout
+             * risk. The first half of that was right -- this very loop is what grants it, on every
+             * successful login, so an existing merchant holds it by the time they could look for
+             * the screen. The second half was wrong in a way nothing in the composer's own tests
+             * could see: `Manage Marketing` is the permission that gates the marketing OVERVIEW
+             * itself, so a tile asking for it is visible to everyone who can reach the page, and
+             * `MarketingOverviewScreenTest::test_a_principal_entitled_to_the_section_and_nothing_
+             * in_it_is_told_so` went red -- the overview's honest empty state had become
+             * unreachable, which would have meant deleting a case rather than fixing a cause.
+             *
+             * It is also the better product answer independently: mailing every consenting customer
+             * at once is the highest-consequence action in this section, and a merchant should be
+             * able to delegate coupons or the newsletter list without delegating that.
+             */
+            "Manage Campaigns",
+            /*
+             * `MKT-005` -- THE REFERRAL PROGRAMME REPORT'S OWN NAME, and the reason is the same
+             * structural one the note above records, measured a second time rather than assumed:
+             * the marketing overview filters its tiles by permission, and a tile asking for
+             * `Manage Marketing` -- the permission that gates the overview ITSELF -- is never
+             * filtered out, so the screen's honest empty state becomes unreachable and
+             * `MarketingOverviewScreenTest` goes red. It did, for this tile, on the first attempt
+             * at this slice: the comment beside that tile had reasoned that one such tile was
+             * harmless because the campaign tile would still be filtered, and that was wrong --
+             * the empty state needs EVERY tile to be filterable, not just one.
+             *
+             * It is also defensible on the merits, if less obviously than mass mail: this report
+             * shows what individual customers have earned, which a merchant may reasonably withhold
+             * from staff who manage coupons.
+             */
+            "Manage Referrals",
+            /*
+             * `MKT-005`. THE LOYALTY RULES, AND A SEPARATE NAME FOR THE SAME REASON ONE STEP
+             * STRONGER: these rules decide what every shopper earns and what a point is worth when
+             * they spend it, so the screen is a money control. A merchant may reasonably let staff
+             * run coupons without letting them change the earn rate.
+             */
+            "Manage Loyalty",
+            /*
+             * `MKT-003`. THE BUY-X-GET-Y PROMOTION, and the strongest case yet for a name of its
+             * own: this rule changes what a shopper is CHARGED at the till, on every basket, with
+             * no code to type and no expiry. A merchant may reasonably let staff run coupons and
+             * flash sales without letting them give stock away.
+             */
+            "Manage Promotions",
             'Manage Flash Sale',
             'Create Flash Sale',
             'Delete Flash Sale',
@@ -3265,10 +3703,30 @@ class Utility extends Model
 
         foreach ($companyNewPermission as $op) {
             // check if permission is not assign to owner then assign.
+            /*
+             * `P05-09` -- `findByName()` DOES NOT EXIST ON THIS PROJECT'S `Permission` MODEL AND
+             * THIS BRANCH RAISED `BadMethodCallException` THE FIRST TIME IT WAS EVER REACHED.
+             *
+             * Measured: adding the first `$companyNewPermission` name that is not also in
+             * `$arrPermissions` turned two passing tests into
+             * *"Call to undefined method App\Models\Permission::findByName()"* -- raised from
+             * `addNewData()`, which runs from `AuthenticatedSessionController::store()` and from
+             * registration, i.e. on LOGIN. It had never fired because every name in these two
+             * lists was also in `$arrPermissions`, so the guard above always skipped it. That is
+             * spatie's API; CLAUDE.md's first architectural fact is that this project is Laratrust,
+             * and the working spelling is already in this method -- the `$arrPermissions` loop
+             * above uses `where('name', 'LIKE', $ap)->first()`, which is what this now does.
+             *
+             * This is a latent-defect fix and not a behaviour change: the branch could not
+             * previously complete, so there is no prior behaviour to preserve. It stays rather
+             * than being deleted because it is the only thing that creates a row for a name
+             * granted here and not listed above, and a future name will land in exactly that case.
+             */
             if (!in_array($op, $arrPermissions)) {
-                $permission = (clone $permissionQuery)->findByName($op, 'web');
-                if (!$permission) {
+                $permission = (clone $permissionQuery)->where('name', 'LIKE', $op)->first();
+                if (empty($permission)) {
                     (clone $permissionQuery)->create(['name' => $op, 'guard_name' => 'web']);
+                    $ssSeedChanges++;
                 }
             }
 
@@ -3327,10 +3785,30 @@ class Utility extends Model
         //$superadminPermissions   = $superadminRole->getPermissionNames()->toArray();
         foreach ($superadminNewPermission as $op) {
             // check if permission is not assign to owner then assign.
+            /*
+             * `P05-09` -- `findByName()` DOES NOT EXIST ON THIS PROJECT'S `Permission` MODEL AND
+             * THIS BRANCH RAISED `BadMethodCallException` THE FIRST TIME IT WAS EVER REACHED.
+             *
+             * Measured: adding the first `$companyNewPermission` name that is not also in
+             * `$arrPermissions` turned two passing tests into
+             * *"Call to undefined method App\Models\Permission::findByName()"* -- raised from
+             * `addNewData()`, which runs from `AuthenticatedSessionController::store()` and from
+             * registration, i.e. on LOGIN. It had never fired because every name in these two
+             * lists was also in `$arrPermissions`, so the guard above always skipped it. That is
+             * spatie's API; CLAUDE.md's first architectural fact is that this project is Laratrust,
+             * and the working spelling is already in this method -- the `$arrPermissions` loop
+             * above uses `where('name', 'LIKE', $ap)->first()`, which is what this now does.
+             *
+             * This is a latent-defect fix and not a behaviour change: the branch could not
+             * previously complete, so there is no prior behaviour to preserve. It stays rather
+             * than being deleted because it is the only thing that creates a row for a name
+             * granted here and not listed above, and a future name will land in exactly that case.
+             */
             if (!in_array($op, $arrPermissions)) {
-                $permission = (clone $permissionQuery)->findByName($op, 'web');
-                if (!$permission) {
+                $permission = (clone $permissionQuery)->where('name', 'LIKE', $op)->first();
+                if (empty($permission)) {
                     (clone $permissionQuery)->create(['name' => $op, 'guard_name' => 'web']);
+                    $ssSeedChanges++;
                 }
             }
             // NULL GUARD -- the sibling of the `$companyRole` defect above. `$superadminRole`
@@ -3365,9 +3843,9 @@ class Utility extends Model
 
     public static function city_insert()
     {
-        \DB::statement('SET FOREIGN_KEY_CHECKS=0;');
+        \Schema::disableForeignKeyConstraints();  // MySQL grammar emits this verbatim; SQLite has no SET.
         City::truncate();
-        \DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+        \Schema::enableForeignKeyConstraints();
 
         $csvData = fopen(base_path('country/cities.csv'), 'r');
         $ca = [];
@@ -3390,9 +3868,9 @@ class Utility extends Model
 
     public static function state_insert()
     {
-        \DB::statement('SET FOREIGN_KEY_CHECKS=0;');
+        \Schema::disableForeignKeyConstraints();  // MySQL grammar emits this verbatim; SQLite has no SET.
         State::truncate();
-        \DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+        \Schema::enableForeignKeyConstraints();
         $csvData = fopen(base_path('country/states.csv'), 'r');
         while (($data = fgetcsv($csvData, 555, ',')) !== false) {
             State::create([
@@ -3406,9 +3884,9 @@ class Utility extends Model
 
     public static function country_insert()
     {
-        \DB::statement('SET FOREIGN_KEY_CHECKS=0;');
+        \Schema::disableForeignKeyConstraints();  // MySQL grammar emits this verbatim; SQLite has no SET.
         Country::truncate();
-        \DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+        \Schema::enableForeignKeyConstraints();
         $csvData = fopen(base_path('country/countries.csv'), 'r');
         while (($data = fgetcsv($csvData, 555, ',')) !== false) {
             Country::create([
@@ -3434,6 +3912,17 @@ class Utility extends Model
                 'body' => $msg
             ]);
         } catch (\Exception $e) {
+            /* OPS-001 (`GAP-368`'s SMS rail, 2026-12-05). The single answer to a failed Twilio
+               send -- four call sites in `app/`, all of them this function -- and like the mail
+               catch above it logged nothing, so "is this platform sending SMS" was a
+               configuration reading only. The exception is still returned to the caller
+               unchanged, which is what its four call sites read. */
+            \App\Services\PlatformIntegrationFailureLog::record(
+                \App\Services\PlatformIntegrationFailureLog::TWILIO_LABEL,
+                $e,
+                \App\Services\PlatformIntegrationFailureLog::KIND_SMS
+            );
+
             return $e;
         }
     }
@@ -3673,35 +4162,51 @@ class Utility extends Model
         }
     }
 
+    /**
+     * `MKT-005` / `J37` — ONE DELEGATION. The reward logic lives in `ReferralRewards` now.
+     *
+     * SEVEN CALL SITES REACH THIS METHOD and the signature is unchanged, which is why the fix is a
+     * delegation rather than a rewrite at each of them. What used to be here was wrong in four
+     * measured ways, all on a money path and none of them visible until `J37` authorised the
+     * development and test migrations that made the referral substrate present at all:
+     *
+     *   1. the referrer was matched with NO store predicate -- and `Customer` being in
+     *      `scoped_models` is why that looked safe: on a storefront request the default guard is
+     *      `web` with nobody in it, so no tenant resolves and `null_tenant => open` adds nothing.
+     *      Another merchant's shopper holding the same six-digit code was credited;
+     *   2. "has this buyer already earned" was asked of a table that is in no scope at all, and
+     *      asked per BUYER rather than per ORDER, so a shopper's second referred order paid nothing;
+     *   3. the balance was a read-modify-write, which loses an increment -- a person's money -- when
+     *      two orders are confirmed close together;
+     *   4. a shopper arriving with their OWN code was paid a percentage of their own order.
+     *
+     * The full reasoning, the recovered reward rules it implements, and what is deliberately NOT
+     * fixed are in {@see \App\Support\Referrals\ReferralRewards}.
+     *
+     * `$customer` KEEPS ITS PLACE AND IS PASSED BY NOBODY — MEASURED, AND THIS DOCBLOCK FIRST SAID
+     * THE OPPOSITE. It claimed three of the seven callers pass the shopper explicitly; a grep for
+     * `affiliateTransaction(` across `app/` and all 70 vendored modules returns **seven calls, every
+     * one with a single argument**, and the only two-argument match is this declaration. So the
+     * buyer is always `auth('customers')->user()` and there is no path by which a request value
+     * becomes the principal. The parameter is kept because the signature is a vendored module's to
+     * call after an update, not because anything calls it that way today.
+     *
+     * The correction is recorded rather than quietly made, because it is the shape the project skill
+     * warns about: *"before writing a claim about what a change does, list EVERY call site and read
+     * how each uses the result."* I wrote the claim from the signature instead, and it was wrong.
+     *
+     * EITHER WAY IT IS A PRINCIPAL AND NEVER A REQUEST VALUE, and the service does not trust it on
+     * its own: it compares the buyer's store with the order's and rewards nobody when they disagree.
+     */
     public static function affiliateTransaction($order, $customer = '')
     {
-        if ($customer != '') {
-            $objUser = $customer;
-        } else {
-            $objUser = auth()->guard('customers')->user();
+        $buyer = ($customer != '') ? $customer : auth()->guard('customers')->user();
+
+        if ($buyer === null) {
+            return;
         }
 
-        $user = AffiliateTransaction::where('company_id', $objUser->id)->first();
-
-        $useradmin = User::where('current_store', $objUser->store_id)->first();
-        $affiliateSetting = AffiliateSetting::where('store_id', $objUser->store_id)->first();
-        if ($objUser->used_affiliate_code != 0 && $user == null && (isset($affiliateSetting) && $affiliateSetting->is_enable == 1)) {
-            $transaction         = new AffiliateTransaction();
-            $transaction->company_id = $objUser->id;
-            $transaction->order_id = $order->id;
-            $transaction->product_order_id = $order->product_order_id;
-            $transaction->final_price = $order->final_price;
-            $transaction->commission = $affiliateSetting->percentage;
-            $transaction->affiliate_code = $objUser->used_affiliate_code;
-            $transaction->store_id            = $objUser->store_id;
-            $transaction->save();
-
-            $commissionAmount  = ($order->final_price * $affiliateSetting->percentage) / 100;
-            $user = Customer::where('affiliate_code', $objUser->used_affiliate_code)->first();
-
-            $user->commission_amount = $user->commission_amount + $commissionAmount;
-            $user->save();
-        }
+        \App\Support\Referrals\ReferralRewards::grantFor($order, $buyer);
     }
 
     public static function jsonUpload_file($request, $key_name, $image, $name, $path, $custom_validation = [])
@@ -3709,7 +4214,7 @@ class Utility extends Model
         try {
             $settings = Setting::where('created_by', 1)->pluck('value', 'name')->toArray();
             if (!isset($settings['storage_setting'])) {
-                $settings = Utility::Seting();
+                $settings = Utility::Setting();
             }
 
             if (!empty($settings['storage_setting'])) {
@@ -3746,50 +4251,54 @@ class Utility extends Model
 
 
                 $file = !empty($image) ? $image : (is_array($request) ? $request[$key_name] : $request->$key_name);
-                if (count($custom_validation) > 0) {
-                    $validation = $custom_validation;
-                } else {
 
-                    $validation = [
-                        'mimes:' . $mimes,
-                        'max:' . $max_size,
-                    ];
-                }
+                // P1-SEC-73 (jsonUpload_file): ONE decision for every caller -- see App\Services\PlatformUploadPolicy. This was `mimes:<list>` and `max:` alone, built only
+                // `if (empty($image))`: the sixth argument skipped it, the CLIENT'S extension was never looked at (the stored name keeps it, and a
+                // server acts on the name), and an empty list parsed to `mimes:[null]` and passed everything.
+                $refusal = \App\Services\PlatformUploadPolicy::refusal($file, (string) $name, (string) $mimes, $max_size, $custom_validation);
 
-                if (empty($image)) {
-                    $validator = \Validator::make((is_array($request) ? $request : $request->all()), [
-                        $key_name => $validation
-                    ]);
-                }
-
-
-                if (empty($image) && $validator->fails()) {
+                if ($refusal !== null) {
                     $res = [
                         'flag' => 0,
-                        'msg' => $validator->messages()->first(),
+                        'msg' => $refusal,
                     ];
                     return $res;
                 } else {
+                    // P1-SEC-71 (jsonUpload_file): a stranger's upload never replaces a file that is already there -- see PlatformUploadPolicy::nonReplacingName().
+                    $name = \App\Services\PlatformUploadPolicy::nonReplacingName($settings['storage_setting'] == 'local' ? 'theme' : (string) $settings['storage_setting'], (string) $path, $name);
+
                     if ($settings['storage_setting'] == 'local') {
                         $path = Str::finish($path, '/');
                         createAndSetPermissionsRecursively($path, 'theme');
                        
                         $image = !empty($image) ? $image : (is_array($request) ? $request[$key_name] : $request->file($key_name));
-                        \Storage::disk('theme')->putFileAs(
+                        $written = \Storage::disk('theme')->putFileAs(
                             $path,
                             $image,
                             $name
                         );
+                        // P1-SEC-73 (jsonUpload_file): `putFileAs()` answers false when the write fails, and this reported success with a URL for a file that was never written.
+                        if (! is_string($written) || $written === '') {
+                            return ['flag' => 0, 'msg' => __('The file could not be saved.')];
+                        }
                         $path = $path . $name;
                     } else if ($settings['storage_setting'] == 'wasabi') {
                         $image = !empty($image) ? $image : (is_array($request) ? $request[$key_name] : $request->file($key_name));
                         $path = \Storage::disk('wasabi')->putFileAs($path, $image, $name);
+                        // P1-SEC-73 (jsonUpload_file, wasabi): the remote branches check the write as the local one does.
+                        if (! is_string($path) || $path === '') {
+                            return ['flag' => 0, 'msg' => __('The file could not be saved.')];
+                        }
                     } else if ($settings['storage_setting'] == 's3') {
                         $path = \Storage::disk('s3')->putFileAs(
                             $path,
                             $file,
                             $name
                         );
+                        // P1-SEC-73 (jsonUpload_file, s3): the remote branches check the write as the local one does.
+                        if (! is_string($path) || $path === '') {
+                            return ['flag' => 0, 'msg' => __('The file could not be saved.')];
+                        }
                     }
 
                     $image_url = '';

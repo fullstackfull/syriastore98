@@ -138,11 +138,20 @@ class RazorpayPaymentController extends Controller
         if ($plan) {
             try {
                 $orderID = time();
-                $ch      = curl_init('https://api.razorpay.com/v1/payments/' . $pay_id . '');
-                curl_setopt($ch, CURLOPT_CUSTOMREQUEST, 'GET');
-                curl_setopt($ch, CURLOPT_USERPWD, $this->public_key . ':' . $this->secret_key); // Input your Razorpay Key Id and Secret Id here
-                curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-                $response = json_decode(curl_exec($ch));
+
+                /*
+                 * THE TRANSPORT LIVES IN `App\Services\RazorpayPaymentVerifier`, RESOLVED FROM
+                 * THE CONTAINER SO A TEST CAN DOUBLE IT. A raw handle built here is invisible to
+                 * `Http::fake()` and absent from the container, so there was nothing to replace
+                 * and `PlanPaymentNewlyGuardedTest` -- whose subject is that an enabled provider
+                 * gets PAST the fail-closed guard, so an input refused earlier would delete the
+                 * measurement -- reached Razorpay on every run of the required Feature gate with
+                 * the merchant credential pair attached. The seam's docblock holds the whole
+                 * reasoning, the two TLS options it now passes explicitly, and what was
+                 * deliberately NOT changed (this handler still never judges the answer).
+                 */
+                $response = app(\App\Services\RazorpayPaymentVerifier::class)
+                    ->fetch($pay_id, $this->public_key, $this->secret_key);
 
 
                     if ($request->has('coupon_id') && $request->coupon_id != '') {

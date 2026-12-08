@@ -20,7 +20,7 @@
     `color: #333333` (custom.css): 1.25:1, which looked like a defect in this
     slice and was not. Both branches are rendered now, and the off branch is
     kept because it is reachable from the settings UI
-    (SettingController.php:487) and really does measure 1.25:1 -- recorded as
+    (`SettingController::BusinessSettings()`) and really does measure 1.25:1 -- recorded as
     a pre-existing host-chrome finding, not introduced here.
 
     Not routed, not a merchant screen.

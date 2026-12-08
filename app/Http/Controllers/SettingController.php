@@ -215,6 +215,7 @@ $u->save();
         if (! \App\Services\StoreSettingsAccess::permits(auth()->user())) {
             return redirect()->back()->with('error', __('Permission denied.'));
         }
+        if (($refusal = \App\Services\PlatformManagedSettings::refusalBack(auth()->user())) !== null) { return $refusal; } // J182: storage is the platform's -- see App\Services\PlatformManagedSettings
 
         session()->put(['setting_tab' => 'storage_setting']);
         $theme_id = APP_THEME();
@@ -321,7 +322,7 @@ $u->save();
             return redirect()->back()->with('error', __('Permission denied.'));
         }
 
-        session()->put(['setting_tab' => 'brand_setting']);
+        if (($colourRefusal = \App\Support\Branding\StoreColour::refusalFor($request)) !== null) { return $colourRefusal; } session()->put(['setting_tab' => 'brand_setting']); // P1-SEC-80 round 3 (C-1): see StoreColour; ONE line so the line-keyed inventories below do not move
         // Get the authenticated user
         $user = auth()->user();
 
@@ -498,29 +499,43 @@ $u->save();
             $store->save();
         }
 
-        // if (!empty($request->title_text) || !empty($request->footer_text) || !empty($request->color) || !empty($request->email_verification) || !empty($request->display_landing)) {
-        $SITE_RTL = $request->has('SITE_RTL') ? $request->SITE_RTL : 'off';
-        $post['SITE_RTL'] = $SITE_RTL;
+        /*
+         * GAP-289 — EVERY SWITCH OF THIS PANEL IS NOW RESOLVED FROM THE SET THE PRINCIPAL WAS
+         * ACTUALLY SHOWN, and the eight per-name defaults that stood here -- six `$request->has()`
+         * ternaries and two `isset()` blocks -- are the one table in
+         * App\Support\Settings\PanelSwitchAuthority.
+         *
+         * P03-C-02's reasoning for writing a default AT ALL is unchanged and is kept in that
+         * class: an unchecked `<x-ss.switch>` posts NOTHING, so a handler that writes only what it
+         * receives can never turn a flag back off -- the row keeps its last value and the
+         * principal's second decision is silently discarded.
+         *
+         * WHAT WAS WRONG WAS THE SET, NOT THE DEFAULT. `brand_setting.blade.php` draws Enable
+         * Taxes only for the tenant owner and the four platform flags only for the operator, while
+         * this handler defaulted all eight for EVERY saver, five of them controls that saver may
+         * never have been shown -- so a staff member holding
+         * `Manage Setting` who opened Brand to change the footer text switched TAXES OFF for the
+         * whole store. withheld() also drops a declared name the principal was not shown, so the
+         * same flag cannot be reached by posting it by hand either.
+         */
+        /*
+         * Six other handlers in this file drop these two and this one did not, so every save of the
+         * Brand panel wrote a `_token` row into `settings` for the store. Nothing reads it;
+         * `StoreSettingsAccess` keeps its own list of the request keys that are not settings for
+         * exactly this reason. Found while censusing this handler for GAP-289.
+         */
+        unset($post['_token'], $post['_method']);
 
-        $SIGNUP = $request->has('SIGNUP') ? $request->SIGNUP : 'off';
-        $post['SIGNUP'] = $SIGNUP;
-
-        $taxes = $request->has('taxes') ? $request->taxes : 'off';
-        $post['taxes'] = $taxes;
-
-        $display_landing = $request->has('display_landing') ? $request->display_landing : 'off';
-        $post['display_landing'] = $display_landing;
-
-
-        $email_verification = $request->has('email_verification') ? $request->email_verification : 'off';
-        $post['email_verification'] = $email_verification;
-
-        if (!isset($request->cust_theme_bg)) {
-            $post['cust_theme_bg'] = 'off';
-        }
-        if (!isset($request->cust_darklayout)) {
-            $post['cust_darklayout'] = 'off';
-        }
+        $post = \App\Support\Settings\PanelSwitchAuthority::withheld(
+            \App\Support\Settings\PanelSwitchAuthority::BRAND,
+            $post,
+            $user
+        );
+        $post = array_merge($post, \App\Support\Settings\PanelSwitchAuthority::resolve(
+            \App\Support\Settings\PanelSwitchAuthority::BRAND,
+            $request,
+            $user
+        ));
 
         if (isset($request->color) && $request->color_flag == 'false') {
             $post['color'] = $request->color;
@@ -796,7 +811,7 @@ $u->save();
             $device_type = Utility::get_device_type($_SERVER['HTTP_USER_AGENT']);
 
             $ip = $_SERVER['REMOTE_ADDR'];
-            $query = @unserialize(file_get_contents('http://ip-api.com/php/'.$ip));
+            $query = @unserialize(file_get_contents('http://ip-api.com/php/'.$ip), ['allowed_classes' => false]);
             $date = (new \DateTime())->format('Y-m-d');
             $time = (new \DateTime())->format('H:i:s') . ' UTC';
 
@@ -1315,14 +1330,34 @@ $u->save();
         }
         session()->put(['setting_tab' => 'stock_setting']);
         $theme_id = !empty(APP_THEME()) ? APP_THEME() : '';
-        $validator = \Validator::make(
-            $request->all(),
-            [
-                'low_stock_threshold' => 'required',
-                'out_of_stock_threshold' => 'required',
-                'notification' => 'required',
-            ]
-        );
+
+        /*
+         * GAP-289 — THIS PANEL COULD NOT BE SAVED AT ALL BY A STAFF MEMBER THE ROUTE ADMITS, and
+         * the two halves of the reason were in different files. `stock_setting.blade.php` wraps
+         * BOTH the Enable Stock Management switch AND the two `notification[]` checkboxes in a
+         * block drawn only for the tenant owner, while the rule below asked `notification` of
+         * everyone -- and unchecked checkboxes post nothing. So a staff member holding
+         * `Manage Setting` saw the two threshold fields and a Save button that answered "The
+         * notification field is required." every time, and the thresholds were not stored either,
+         * because the refusal returns before the write.
+         *
+         * The owner's own panel is unchanged: GAP-060 WS5 put that rule there deliberately (an
+         * empty set is a request to turn the alerts off and is NOT the same decision as the stored
+         * set, so the panel says so rather than guessing), and the hint on the fieldset promises
+         * exactly this behaviour. It is now asked of the principal who is shown the boxes.
+         */
+        $authority = \App\Support\Settings\PanelSwitchAuthority::class;
+        $showsNotification = $authority::shows($authority::STOCK, 'notification', auth()->user());
+
+        $rules = [
+            'low_stock_threshold' => 'required',
+            'out_of_stock_threshold' => 'required',
+        ];
+        if ($showsNotification) {
+            $rules['notification'] = 'required';
+        }
+
+        $validator = \Validator::make($request->all(), $rules);
         if ($validator->fails()) {
             $messages = $validator->getMessageBag();
             return redirect()->back()->with('error', implode(' ', $messages->all()));
@@ -1330,8 +1365,10 @@ $u->save();
 
         $post['low_stock_threshold'] = $request->low_stock_threshold;
         $post['out_of_stock_threshold'] = $request->out_of_stock_threshold;
-        $post['stock_management'] = $request->has('stock_management') ? $request->stock_management : 'off';
-        $post['notification'] =  json_encode($request->input('notification'));
+        $post = array_merge($post, $authority::resolve($authority::STOCK, $request, auth()->user()));
+        if ($showsNotification) {
+            $post['notification'] = json_encode($request->input('notification'));
+        }
         foreach ($post as $key => $data) {
             // P1-PLT-07: addressed by (name, store), not by the saving user -- with `created_by` in the match key a staff save
             // inserted a second row for the same name in the same store instead of updating the owner's. Ownership is settled by
@@ -1344,6 +1381,63 @@ $u->save();
         } else {
             return redirect()->back()->with('error', __('Something is wrong'));
         }
+    }
+
+    /**
+     * `CUST-005` / owner question `J19` — WHO MAY REVIEW A PRODUCT IN THIS STORE.
+     *
+     * One switch, written exactly as `StockSettings()` writes `stock_management`, and for the same
+     * reasons at each step:
+     *
+     *   - **The permission check is first and it is `StoreSettingsAccess::permits()`.** `P1-SEC-27`
+     *     records what this family cost without it: `settingForm()` refused a user without
+     *     `Manage Setting` while the POST target it renders had no check at all, so a merchant's
+     *     staff reached every tab by URL. There is no super-admin bypass in this codebase
+     *     (`CLAUDE.md` §1) and that helper is where the operator-first ordering lives, so this must
+     *     not be rewritten as an `isAbleTo()` call.
+     *   - **A refusal is a redirect with an error, never a 401**, because the shipped Flutter app
+     *     forces a logout on any 401 — the rule the sibling handlers all state.
+     *   - **`Setting::putForStore()`, not `updateOrCreate()`.** `P1-PLT-07`: with `created_by` in
+     *     the match key a staff save inserted a SECOND row for the same name in the same store
+     *     instead of updating the owner's, and the readers then served whichever row came first.
+     *     `ReviewEligibility::requiresPurchase()` reads the (name, store) pair, so it has to be
+     *     written as the same pair.
+     *   - **An unchecked switch posts nothing**, so the absent key is written as the explicit
+     *     string `off` rather than left alone. Without that the merchant could turn the gate on and
+     *     never turn it off again: `off` and "no row" mean the same thing to the reader, but only a
+     *     write can change a row that already says `on`. This is the one clause of
+     *     `StockSettings()`'s shape that is load-bearing here rather than copied.
+     *
+     * NO VALIDATOR, DELIBERATELY. `StockSettings()` validates three fields and `GAP-060` records
+     * what that cost when one of them was an unchecked checkbox: the whole panel refused to save
+     * and took two unrelated figures down with it. This panel's only input is a switch whose two
+     * states are both meaningful, so there is nothing a browser can post that needs refusing, and
+     * the value stored is this handler's own literal rather than the request's.
+     */
+    public function ReviewSettings(Request $request)
+    {
+        if (! \App\Services\StoreSettingsAccess::permits(auth()->user())) {
+            return redirect()->back()->with('error', __('Permission denied.'));
+        }
+
+        session()->put(['setting_tab' => 'review_setting']);
+
+        $value = $request->has(\App\Support\Commerce\ReviewEligibility::SETTING)
+            ? \App\Support\Commerce\ReviewEligibility::ON
+            : \App\Support\Commerce\ReviewEligibility::OFF;
+
+        $status = Setting::putForStore(
+            \App\Support\Commerce\ReviewEligibility::SETTING,
+            $value,
+            getCurrentStore(),
+            auth()->user()->id
+        );
+
+        if (isset($status)) {
+            return redirect()->back()->with('success', __('Review setting successfully updated.'));
+        }
+
+        return redirect()->back()->with('error', __('Something is wrong'));
     }
 
     public function WhatsappSettings(Request $request)
@@ -1398,17 +1492,81 @@ $u->save();
         return redirect()->back()->with('success', 'Whatsapp setting successfully updated.');
     }
 
+    /**
+     * Turn one WhatsApp notification on or off. GAP-526.
+     *
+     * THIS ANSWERED HTTP 500 FOR EVERY TOGGLE A MERCHANT MADE, and the cause was a client sending
+     * something the server could not read -- the same shape as GAP-524 and GAP-525.
+     * `whatsapp_notify_setting.blade.php` renders `id="whatsapp-notify-{id}"` (prefixed, because a
+     * bare numeric id is not a usable `for` target and would not be unique on that panel) and
+     * `setting/index.blade.php` sent `$(this).attr('id')`. So `->first()` was null on every request
+     * and the next line assigned to it. The client now sends `data-notification-id`, which is the
+     * row id and says so; this handler is hardened independently, because fixing only the client
+     * would leave the crash reachable by anyone who can call what is a GET route.
+     *
+     * THREE THINGS IT NOW DOES THAT IT DID NOT:
+     *
+     *   - **THE ID IS VALIDATED, NOT COERCED.** `where('id', 'whatsapp-notify-5')` is a string
+     *     compared with an integer column: SQLite returns nothing, and **MySQL casts the string**,
+     *     so `'5abc'` is read as 5 and matches a row the caller did not name. `CLAUDE.md` records
+     *     that SQLite's affinity hides exactly this class of defect, and `CategoryController::
+     *     resolveParentId()` refuses a non-digit id for the same reason. So does this.
+     *   - **THE STORE IS NAMED.** `WhatsappMessage` uses `HasFactory, Cachable` and nothing else --
+     *     no `BelongsToStore` -- and it is absent from `config/tenancy.php`'s `scoped_models`, so it
+     *     adds NO predicate for any principal. `user_id` was the only narrowing, and MEASURED: a
+     *     merchant could flip a notification belonging to ANOTHER OF THEIR OWN STORES from this
+     *     store's panel. An unresolved tenant is treated as outside, because `StoreScope` fails
+     *     open on a null tenant and this predicate must not inherit that.
+     *   - **A MISS IS A REFUSAL, NOT A CRASH**, and it carries a message, because the page's own
+     *     `$.ajax` has no `error` callback at all: a non-2xx answered nothing on screen.
+     *
+     * The authorization test is left exactly as it was. Who may change a store's messaging is not
+     * this change's question, and `WhatsappNotificationToggleTest` pins that a staff user and a
+     * guest are still refused.
+     */
     public function whatsapp_notification(Request $request)
     {
         session()->put(['setting_tab' => 'whatsapp_notify_setting']);
         $usr = auth()->user();
 
         if ($usr->type == 'super admin' || $usr->type == 'admin') {
-            $WhatsappMessage  = WhatsappMessage::where('user_id', $usr->id)->where('id', $request->notification_id)->first();
-            $WhatsappMessage->is_active = $request->status;
+            $notificationId = $request->notification_id;
+
+            if (is_int($notificationId)) {
+                $notificationId = (string) $notificationId;
+            }
+
+            // A plain positive integer or nothing. See the docblock: MySQL would cast '5abc' to 5.
+            if (! is_string($notificationId) || ! ctype_digit($notificationId) || strlen($notificationId) > 18) {
+                return response()->json([
+                    'error' => __('That notification could not be found.'),
+                ]);
+            }
+
+            $currentStore = getCurrentStore();
+
+            if (empty($currentStore)) {
+                return response()->json([
+                    'error' => __('That notification could not be found.'),
+                ]);
+            }
+
+            $WhatsappMessage = WhatsappMessage::where('user_id', $usr->id)
+                ->where('store_id', $currentStore)
+                ->where('id', (int) $notificationId)
+                ->first();
+
+            if ($WhatsappMessage === null) {
+                return response()->json([
+                    'error' => __('That notification could not be found.'),
+                ]);
+            }
+
+            // `is_active` is a flag and `status` is the caller's: normalised rather than written through.
+            $WhatsappMessage->is_active = $request->status == 1 ? 1 : 0;
             $WhatsappMessage->save();
 
-            return response()->json(['success' => 'WhatsappNotification change successfully.']);
+            return response()->json(['success' => __('WhatsappNotification change successfully.')]);
         } else {
             return redirect()->back()->with('error', __('Permission Denied.'));
         }
@@ -1765,6 +1923,13 @@ $u->save();
 
     unset($post['_token']);
     unset($post['_method']);
+    // GAP-290: this handler writes EVERY posted key by name with no validation, so the web door
+    // stored '' or a 400-character string into the value three formatters hand to number_format().
+    // Dropping an unusable one leaves the stored setting untouched rather than inventing a format.
+    if (array_key_exists('currency_format', $post)
+        && ! \App\Support\Money\CurrencyDecimals::isAllowed($post['currency_format'])) {
+        unset($post['currency_format']);
+    }
 
     /*
      * العملة الجديدة المختارة
@@ -1778,47 +1943,64 @@ $u->save();
 
         $post['defult_currancy'] = $data[1];
         $post['CURRENCY_NAME'] = $data[1];
+        $ssCurrencyNamed = true; // GAP-291
 
     } else {
 
-        $post['defult_currancy'] = 'USD';
-        $post['defult_currancy_symbol'] = '$';
-        $post['CURRENCY_NAME'] = 'USD';
-        $post['CURRENCY'] = '$';
+        /*
+         * GAP-291 -- A REQUEST THAT NAMES NO CURRENCY MUST NOT CHANGE THE CURRENCY.
+         *
+         * This limb used to set `'USD'` and fall through into `StoreCurrencyChange::apply()`, so a
+         * POST carrying only the separator fields CONVERTED THE WHOLE CATALOGUE to USD. MEASURED
+         * on a store on SYP with one product at 100.00: a save naming no currency rewrote
+         * `products.price` to 10.00. This panel is ONE form holding the currency select beside the
+         * decimal format and both separators, so "a save intended for the separator" is the
+         * ordinary way to arrive here.
+         *
+         * Skipping the currency machinery entirely -- rather than substituting the STORED currency
+         * -- is deliberate: `prepare()` requires an ACTIVE rate row for its target, so feeding it
+         * the stored code would REFUSE the save for any store whose rate row has been deactivated,
+         * and the merchant came to change a separator. Nothing is converted, nothing is refused,
+         * and the keys they did send are saved.
+         */
+        $ssCurrencyNamed = false;
     }
 
-    $newCurrency = $post['defult_currancy'];
-$currencyRate = CurrencyRate::where('store_id', $storeId)
-    ->where('currency_code', $newCurrency)
-    ->where('is_active', 1)
-    ->first();
+    $newCurrency = $post['defult_currancy'] ?? null;
 
-if (!$currencyRate) {
-    return redirect()->back()->with(
-        'error',
-        __('Selected currency is not available for this store.')
-    );
+    if ($ssCurrencyNamed ?? true) {
+/*
+ * FIN-CUR: the rate lookup, the "is it available" refusal, the P1-SEC-80 round 4 rate check and
+ * the P1-SEC-80 round 4 symbol now live in `StoreCurrencyChange::prepare()`, so that the admin
+ * API writer asks the same four questions instead of none of them. The messages and the redirect
+ * are unchanged -- the service returns those same translated strings -- and this screen's own
+ * operator refusal above is kept where it is.
+ */
+$decision = \App\Services\StoreCurrencyChange::prepare(auth()->user(), (int) $storeId, $newCurrency);
+
+if (! $decision['ok']) {
+    return redirect()->back()->with('error', $decision['message']);
 }
 
-if ($newCurrency !== 'USD' && (float) $currencyRate->rate_per_usd <= 1) {
-    return redirect()->back()->with(
-        'error',
-        __('Please set a valid exchange rate before changing the store currency.')
-    );
-}
+/*
+ * THE DECISION'S CODE, NOT THE REQUEST'S. `prepare()` normalises the requested code --
+ * `strtoupper(trim(...))` -- and `apply()`/`convertStoreCurrentValues()` write THAT value onto
+ * `store_wallets.currency_code` and onto every converted order. Taking only the symbol back and
+ * saving `explode('-', ...)[1]` verbatim left a lower-case or space-padded selection stored as
+ * `settings.defult_currancy = 'syp'` beside a wallet reading `'SYP'`: the very divergence this
+ * slice exists to close. `$newCurrency` is reassigned too, so the `apply()` call below is given
+ * the same spelling the row will carry.
+ */
+$post['defult_currancy'] = $post['CURRENCY_NAME'] = $newCurrency = $decision['currency'];
+$post['defult_currancy_symbol'] = $post['CURRENCY'] = $decision['symbol'];
     /*
      * إذا العملة تغيرت فعلاً
      * نحول القيم الحالية قبل حفظ العملة الجديدة.
      */
-    if ($oldCurrency !== $newCurrency) {
-
-        app(StoreCurrencyConversionService::class)
-            ->convertStoreCurrentValues(
-                $storeId,
-                $oldCurrency,
-                $newCurrency
-            );
-    }
+    // FIN-CUR: the same one-line call the admin API makes; `apply()` holds the
+    // "only when it really changes" test both writers need.
+    \App\Services\StoreCurrencyChange::apply((int) $storeId, $oldCurrency, $newCurrency);
+    } // GAP-291: end of "only when the request actually named a currency"
 
     if (isset($post['site_currency_symbol_position'])) {
 
@@ -1885,9 +2067,9 @@ if ($newCurrency !== 'USD' && (float) $currencyRate->rate_per_usd <= 1) {
             $symbol = $request->defult_currancy;
         }
 
-        if (isset($request->currency_format)) {
-            $format = $request->currency_format;
-        }
+        // GAP-290: the preview defaulted to '1' while the three formatters default to 2, so a
+        // store with no row was shown 1.0 and printed 1.00. One basis now, as for the separators.
+        $format = \App\Support\Money\CurrencyDecimals::of($request->currency_format);
         if (isset($request->currency_space)) {
             $currency_space = isset($request->currency_space) ? $request->currency_space : '';
         }
@@ -1955,6 +2137,11 @@ if ($newCurrency !== 'USD' && (float) $currencyRate->rate_per_usd <= 1) {
                 'loyality_pro_setting' => 'setting.loyality_pro_setting',
                 'shopify_setting' => 'setting.shopify_setting',
                 'stock_setting' => 'setting.stock_setting',
+                /* `CUST-005` / `J19`. A TAB OF THIS SCREEN AND NOT A NEW ROUTE: the pane is fetched
+                   by `data-url="{{ route('setting.form') }}"` with `data-tab`, like every sibling,
+                   so the merchant reaches it through the Settings screen they already know and no
+                   second settings surface exists to drift from this one. */
+                'review_setting' => 'setting.review_setting',
                 'twilio_setting' => 'setting.twilio_setting',
                 'whatsapp_notify_setting' => 'setting.whatsapp_notify_setting',
                 'whatsapp_setting' => 'setting.whatsapp_setting',
@@ -1967,6 +2154,7 @@ if ($newCurrency !== 'USD' && (float) $currencyRate->rate_per_usd <= 1) {
                 'whatsapp_msg_setting' => 'setting.whatsapp_msg_setting',
                 'tax_opt_setting' => 'setting.tax_opt_setting',
                 'refund_setting' => 'setting.refund_setting',
+                'discount_setting' => 'setting.discount_setting',
                 'seo_setting' => 'setting.seo_setting'
             ];
 
@@ -2060,6 +2248,7 @@ $currencyRates = $storeExists
                 $get_setting = $setting['email_setting'] ?? 'smtp';
                 $view = view($views[$tabType], compact('get_setting', 'email_setting', 'setting'));
             } elseif ($tabType == 'storage_setting') {
+                if (($refusal = \App\Services\PlatformManagedSettings::refusalJson($user)) !== null) { return $refusal; } // J182: storage is the platform's -- see App\Services\PlatformManagedSettings
                 $file_type = config('files_types');
                 $view = view($views[$tabType], compact('setting', 'file_type'));
             } elseif ($tabType == 'pwa_setting') {
@@ -2170,6 +2359,36 @@ elseif ($tabType == 'otp_setting') {
     );
 }
             
+            elseif ($tabType == 'seo_setting') {
+                /*
+                 * `P03-MP-01` / `GAP-117` — the engineering remainder that read "no merchant-facing
+                 * surface". The SEO tab offered a meta title, keywords, a description and an image;
+                 * the store's sitemap, its `robots` verdict and its published language versions
+                 * appeared nowhere in the product, and two of those fail silently (see
+                 * `App\Support\Storefront\StorefrontVisibility`).
+                 *
+                 * THE STORE COMES FROM THE AUTHENTICATED PRINCIPAL, NEVER FROM THE REQUEST.
+                 * `getCurrentStore()` reads `auth()->user()->current_store` on the default `web`
+                 * guard, which is the right source for a panel screen and is what the twelve
+                 * sibling branches above already use; this route accepts only `tab_type`, and a
+                 * store id taken from the body would be the shape CLAUDE.md records as having
+                 * produced four separate defects. The permission gate is
+                 * `StoreSettingsAccess::permits()` at the top of this method.
+                 *
+                 * `$storeExists` is reused rather than re-derived: `getCurrentStore()` returns the
+                 * hardcoded literal 1 for a `super admin` with no `current_store`, so the row may
+                 * not exist at all, and a summary built on a missing store would be a panel of
+                 * confident wrong facts. The view renders without it, exactly as the tab did
+                 * before this branch.
+                 */
+                $ssVisibility = $storeExists
+                    ? \App\Support\Storefront\StorefrontVisibility::for(
+                        \App\Models\Store::withoutGlobalScopes()->findOrFail($storeId)
+                    )
+                    : null;
+
+                $view = view($views[$tabType], compact('setting', 'timezones', 'plan', 'ssVisibility'));
+            }
             else {
                 $view = view($views[$tabType] ?? $views['email_setting'], compact('setting', 'timezones', 'plan'));
             }

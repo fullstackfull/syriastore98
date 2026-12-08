@@ -129,7 +129,27 @@ class StoreController extends Controller
 
         $plan = Plan::find($user->plan_id);
 
-        if ($total_store < $plan->max_stores || $plan->max_stores == -1) {
+        /*
+         * SAAS-001. `$plan` IS NULLABLE AND THE LIMIT CHECK BELOW DEREFERENCED IT.
+         *
+         * Two row shapes make it null and both are real in this schema: `users.plan_id` is
+         * nullable, so a merchant can hold no plan at all; and `PlanController::destroy()` calls
+         * `$plan->delete()` without repointing its subscribers, so a stored `plan_id` can dangle.
+         * `PlatformRevenueFiguresTest` has a case for each (`test_a_merchant_with_no_plan_is_in_no
+         * _bucket`, `test_a_subscription_pointing_at_a_missing_plan_is_counted_as_unreadable`), and
+         * `PlanAssignmentCascadeSafetyTest::test_a_dangling_old_plan_id_does_not_throw_before_the
+         * _entitlement_is_saved` records the same shape costing a captured payment elsewhere.
+         *
+         * Reading `->max_stores` on null is a PHP warning that Laravel promotes to an
+         * `ErrorException`, so this door answered HTTP 500 instead of enforcing the limit. Driven,
+         * both shapes, by `tests/Feature/Saas/UsageLimitWithoutAPlanTest.php`.
+         *
+         * NO ALLOWANCE IS INVENTED HERE. `SAAS-001` names usage limits but does not say what
+         * "no plan" is allowed, and that is an owner decision -- so a merchant without a readable
+         * plan gets the refusal this handler already has for an exhausted allowance. That is the
+         * conservative answer and it changes nothing for any merchant who has a plan.
+         */
+        if ($plan && ($total_store < $plan->max_stores || $plan->max_stores == -1)) {
 
             $slug = User::slugs($request->storename);
 
@@ -141,6 +161,29 @@ class StoreController extends Controller
                 'default_language' => $user->default_language ?? 'en',
                 'created_by' => $user->id,
             ]);
+
+            /*
+             * GAP-264 -- A MERCHANT WHO HAD NO STORE NOW HAS THIS ONE SELECTED.
+             *
+             * `users.current_store` is the tenant discriminator, and this branch never wrote it: a
+             * merchant creating a store simply kept whatever was selected before. For a merchant
+             * who had NOTHING selected -- the storeless principal `GAP-264` is about, and any
+             * merchant creating their first store through this screen -- that left the
+             * discriminator empty after the one action meant to fix it. `getCurrentStore()` has a
+             * `created_by` fallback, so the panel does limp along without this; the row is the
+             * fact, and a fallback existing is not a reason to leave it unwritten. Measured: with
+             * the column empty, `getOrderChart()`'s raw read of it disagreed with every other
+             * store resolution on the request and signed the merchant out mid-dashboard.
+             *
+             * ONLY WHEN IT IS EMPTY, DELIBERATELY. Switching the active store out from under a
+             * merchant who already has one, as a side effect of adding a second, would be a
+             * surprise on every screen they open next -- and `changeStore()` is the door for that,
+             * with its own audit record (`R4-03`).
+             */
+            if (empty($user->current_store)) {
+                $user->current_store = $store->id;
+                $user->save();
+            }
 
             /*
              * Create default store settings first
@@ -561,7 +604,7 @@ foreach ($defaultCurrencies as $currency) {
         }
 
         $slug = User::slugs($request->storename);
-
+        $ssAuditOld = ['user_name' => $user->name, 'user_email' => $user->email, 'store_name' => $store->name, 'store_slug' => $store->slug, 'store_email' => $store->email]; // `P2.5-K-04` (owner, 2026-11-30), the THIRD phrase of the decision's own diagnosis -- "Identity change with no permission, no policy and NO AUDIT BASIS." The permission and the policy are the gate at the top of this method; this is the basis, and the previous values are captured here because the five writes below destroy them. Not a new mechanism: `UserController::update()` already records the same two `users` columns through the other identity door. It refuses nothing -- a refused attempt never reaches this line, which `P25K04MerchantIdentityDoorTest::test_a_refused_attempt_records_nothing` asserts, because a log that records refusals says changes happened that did not. ON ONE LINE, IN PLACE OF A BLANK ONE, SO NO LINE NUMBER IN THIS FILE MOVES: 124 `StoreController:<n>` citations across ~40 files were measured against a block version of this change, and CLAUDE.md records that cost once already.
         $store->name = $request->storename;
         $store->slug = $slug;
         $store->email = $request->email;
@@ -570,7 +613,7 @@ foreach ($defaultCurrencies as $currency) {
         $user->name = $request->name;
         $user->email = $request->email;
         $user->update();
-
+        AuditLog::record('store_identity_updated', $store, $ssAuditOld, ['user_id' => $user->id, 'user_name' => $user->name, 'user_email' => $user->email, 'store_name' => $store->name, 'store_slug' => $store->slug, 'store_email' => $store->email]); // `P2.5-K-04`. `audit_logs.store_id` is NULL and that is MEASURED, not assumed -- an earlier draft of this comment claimed the row is "filed under the store the change was made TO". `AuditAttribution::storeOfSubject()` reads `$subject->getAttribute('store_id')` and a `Store` row has no such column, so the subject contributes nothing and the actor branch then answers null on purpose ("the operator is not a tenant"). The row is therefore attributable BY SUBJECT (`subject_type` + `subject_id`) and NOT by a store filter -- a real limit, now asserted rather than described. Left as the shared attribution helper designs it: special-casing `Store` there would change a predicate 18 other call sites read, which is wider than this decision authorises.
         return redirect()->back()->with('success', __('User Successfully Updated!'));
     }
 
@@ -583,23 +626,23 @@ foreach ($defaultCurrencies as $currency) {
      * four different ways -- three of them against a literal that MySQL's collation and PHP's
      * `===` disagree about.
      *
-     * Operator-only, and deliberately no `isAbleTo()` fallback. These methods edit ANY merchant's
-     * store and rewrite that merchant's email address and their storefront's public slug; a
-     * permission-holding non-operator must not reach them, and adding a permission branch would
-     * widen a platform-level surface rather than narrow it.
+     * `P2.5-K-04`, OWNER DECISION 2026-11-30: *"gate the merchant-identity door."* THE ANSWER NOW COMES FROM A POLICY AND REQUIRES A PERMISSION. What stood here was the operator string comparison and nothing else, which the decision names exactly: *"it rewrites a merchant's NAME and EMAIL gated on `type == 'super admin'` alone, and in this codebase that string comparison is the only control on the door. Identity change with no permission, no policy and no audit basis."* Measured through the real route before this change, an operator holding an EMPTY permission set took `users.name`, `users.email`, `stores.name`, `stores.slug` and `stores.email` in one 302 and wrote nothing to `audit_logs`, and `GET /stores/{userId}/edit` answered 200.
+     * {@see \App\Policies\StorePolicy} carries the whole account. The permission is `Edit User` -- the sibling identity door's own ability, not a new name -- and it is asked BEFORE operator status because that is the owner's recorded decision of 2026-11-10, quoted inside `P0-USER-DELETION-CASCADE.md` §8.1: *"Preserve least-privilege authorization ... Do not reorder the policy merely to bypass a permission denial."* `UserPolicy::update()` has the identical first line, so the two identity doors cannot drift, and `Utility::addNewData()` grants that name to the role named `super admin` on every successful login -- the grant part (2) of this same decision affirms.
+     *
+     * WHAT THIS DOCBLOCK USED TO SAY, AND WHY THE REPLACEMENT IS NOT A CONTRADICTION. It said *"Operator-only, and deliberately no `isAbleTo()` fallback ... adding a permission branch would widen a platform-level surface rather than narrow it."* That was, and remains, true of a permission offered as an ALTERNATIVE to operator status. The policy requires BOTH, so the surface is narrower and not wider: `P25K04StoreIdentityPolicyTest::test_a_permission_holding_non_operator_may_not` drives four non-operator types holding `Edit User` and refuses each, and nobody previously refused is now admitted.
      *
      * The comparison is kept byte-identical to what shipped -- `== 'super admin'`, not
      * `UserPolicy::isOperator()` -- because normalising it would admit an actor whose `type` is
      * `'Super Admin'` or carries a trailing space, and who is currently refused here. That would
      * be a broadening, and the owner instruction of 2026-11-11 is "Do not broaden operator
      * permissions." The disagreement between this test and the database's collation is real and is
-     * reported as an owner decision rather than settled here.
+     * reported as an owner decision rather than settled here; it now lives inside the policy, where `test_the_operator_test_is_not_broadened` pins all four spellings so a later cleanup cannot resolve it in the admitting direction. `Gate::forUser(...)->allows()` rather than `authorize()`, so both methods keep answering `redirect()->back()->with('error', ...)` and no caller learns a new response shape; asked of `Store::class` rather than a resolved row, so the question is answered before either method reads anything and the two pre-existing "unresolvable id" refusals keep their own place.
      */
     private function callerMayAdministerStores(): bool
     {
         $actor = auth()->user();
 
-        return $actor && $actor->type == 'super admin';
+        return $actor instanceof User && \Illuminate\Support\Facades\Gate::forUser($actor)->allows(\App\Policies\StorePolicy::ABILITY_ADMINISTER_IDENTITY, Store::class);
     }
 
     /**
@@ -654,7 +697,11 @@ foreach ($defaultCurrencies as $currency) {
         $blockers = [];
 
         DB::transaction(function () use ($user, &$blockers) {
-            $locked = User::whereKey($user->getKey())->lockForUpdate()->first();
+            /* `disableCache()`, or the lock is not taken at all -- `GAP-448`, measured 2026-12-06: the
+               model-caching package's cache key does not include the lock clause, so on a warm
+               cache `lockForUpdate()` on a `Cachable` model emits NO SQL and the code merely
+               reads as locked. Pinned by `LockForUpdateSurvivesTheModelCacheTest`. */
+            $locked = User::disableCache()->whereKey($user->getKey())->lockForUpdate()->first();
 
             if ($locked === null) {
                 return;
@@ -855,7 +902,14 @@ foreach ($defaultCurrencies as $currency) {
         // compared eleven different ways across this codebase and the next person copying one of
         // them should copy the normalising form.
         if (strtolower(trim((string) $user->type)) !== 'super admin') {
-            $query->where('created_by', $user->creatorId());
+            // P1-SEC-66: no merchant tenant root, no owned store (see changeStore()).
+            $root = \App\Policies\UserPolicy::merchantTenantRoot($user);
+
+            if ($root === null) {
+                return null;
+            }
+
+            $query->where('created_by', $root);
         }
 
         return $query->first();
@@ -869,11 +923,32 @@ foreach ($defaultCurrencies as $currency) {
         // caller, so this lookup MUST be constrained to stores the caller owns.
         // Without the predicate, pointing current_store at any store id nullified
         // every `where('store_id', getCurrentStore())` filter in the application.
-        // creatorId() resolves staff members to their owning admin (User.php:95).
+        // UserPolicy::merchantTenantRoot() resolves staff members to their owning
+        // admin (and refuses a demoted row, which is why it is not creatorId()).
+        //
+        // AND THE PREDICATE IS SKIPPED FOR THE PLATFORM OPERATOR BY DESIGN, so the
+        // sentence above is the MERCHANT's case only: a `super admin` switches to
+        // any store on the platform, and this route needs no impersonation to
+        // reach. That is recorded (`operator_store_switched`, below) and it is NOT
+        // gated by `config('support_access.enforce')`, which governs
+        // `LoginWithAdmin()` alone. Whether it should be is owner question 1c in
+        // docs/development/phase-6/PHASE-06-SUPPORT-ACCESS-OWNER-QUESTIONS.md --
+        // written here because a reader who stops at the first sentence concludes
+        // the door is narrower than it is, which is exactly what happened on
+        // 2026-12-05 to the support-access config heading and twice to its report.
         $query = Store::where('id', $id);
 
         if ($user->type !== 'super admin') {
-            $query->where('created_by', $user->creatorId());
+            // P1-SEC-66: the tenant root must be a MERCHANT. `creatorId()` alone is the operator's id for a user rooted at the platform (a merchant who
+            // demoted their own `type`, or staff the operator created), and the operator's own store carries `created_by = 1`: this let that user point
+            // `current_store` -- the discriminator -- at the operator's store.
+            $root = \App\Policies\UserPolicy::merchantTenantRoot($user);
+
+            if ($root === null) {
+                abort(403, __('You do not have permission to access this store.'));
+            }
+
+            $query->where('created_by', $root);
         }
 
         $store = $query->first();
@@ -888,8 +963,51 @@ foreach ($defaultCurrencies as $currency) {
             return redirect()->back()->with('error', __('Store is locked'));
         }
 
+        $previous = $user->current_store;
+
         $user->current_store = $store->id;
         $user->update();
+
+        /*
+         * THE SECOND WAY INTO A MERCHANT'S TENANT, AND IT LEFT NO TRACE.
+         *
+         * `SUPPORT-004` of the recovered plan asks for temporary, scoped support access with merchant
+         * consent and an AUDIT LOG. Only the audit half exists, and it covered one door of two:
+         * `App\Support\Audit\RecordImpersonation` records `LoginWithAdmin` ("log in as this
+         * merchant"). This handler is the other. For a merchant the lookup above confines the target
+         * to their own tenant; for the platform operator that predicate is SKIPPED by design, so one
+         * request points `users.current_store` -- the discriminator every
+         * `where('store_id', getCurrentStore())` reads -- at any merchant's store, and the whole panel
+         * then answers for that tenant.
+         *
+         * It is the LESS visible of the two, not the more: impersonation at least changes the
+         * signed-in user, so later rows carry the merchant's id; a store switch leaves the OPERATOR's
+         * id on them with nothing saying whose data was on the screen.
+         *
+         * AFTER THE WRITE, DELIBERATELY. A row written before it would claim a tenant was entered
+         * when the switch was refused, and a trail that over-reports is worse than one that is
+         * silent, because it will be believed.
+         *
+         * ONLY THE OPERATOR ENTERING SOMEBODY ELSE'S TENANT. A merchant or a staff member is confined
+         * by the predicate above to stores their own tenant owns, which is ordinary product use and
+         * visible to that tenant; recording it would fill the support-access trail with noise, and a
+         * noisy trail is not read. `isOperator()` rather than the raw `!==` above because operator
+         * status is a string comparison whose stored case and padding are not guaranteed -- and it is
+         * strictly the broader test, so no cross-tenant switch escapes it.
+         *
+         * NO PERMISSION CHANGES. Who may switch, and the operator's bypass, are untouched; narrowing
+         * either is an owner decision. The temporary, scoped and consented halves of `SUPPORT-004`
+         * need storage this container may not migrate and remain open on `GAP-176`.
+         */
+        if (\App\Policies\UserPolicy::isOperator($user) && (int) $store->created_by !== (int) $user->id) {
+            \App\Models\AuditLog::record(
+                'operator_store_switched',
+                $store,
+                ['current_store' => $previous],
+                ['current_store' => $store->id],
+                $user instanceof \App\Models\User ? $user : null
+            );
+        }
 
         return redirect()->back()->with('success', __('Store Change Successfully!'));
     }
@@ -1074,7 +1192,208 @@ foreach ($defaultCurrencies as $currency) {
 
         $this->authorize('impersonate', $user);
 
-        Impersonate::take($request->user(), $user);
+        /*
+         * `SUPPORT-004` / `SUPPORT-005` — THE CONSENT, EXPIRY AND SCOPE CLAUSES, CONSULTED HERE.
+         *
+         * Until this call the only control on "log in as this merchant" was
+         * `UserPolicy::impersonate` (operator only, not self, not another operator) plus the audit
+         * row `App\Support\Audit\RecordImpersonation` writes. That satisfies the AUDIT clause of
+         * `SUPPORT-004` and none of the other three: the operator self-authorised, the session
+         * never expired, and there was no way to ask for less than everything.
+         *
+         * AFTER `authorize()`, DELIBERATELY. The policy answers "is this person allowed to do
+         * support work at all"; the grant answers "is there a live authorisation for THIS access".
+         * A grant must never admit someone the policy refuses, so the policy runs first and this is
+         * strictly narrowing. It also means a `tenant-authz-reviewer` reading the policy still sees
+         * the whole permission story in one place.
+         *
+         * TWO MODES, AND NEITHER IS SILENT — `config('support_access.enforce')`, owner question 1:
+         *
+         *   ENFORCED      no live grant covering every store the merchant owns => refused, with a
+         *                 `support_access_refused` audit row naming why.
+         *   NOT ENFORCED  (the shipped default) the access proceeds exactly as it does today, and a
+         *                 `support_access_ungranted` row is written. That row is the point: it makes
+         *                 the gap `SUPPORT-004` names COUNTABLE before the owner has to decide
+         *                 whether to switch enforcement on, and nobody has that number today.
+         *
+         * When a grant IS live, `recordUse()` writes one `support_access_used` row and advances the
+         * grant's counters, so "what did support actually do with the access I gave them" has an
+         * answer per use rather than per session.
+         *
+         * WHY THE DEFAULT IS `false`. With the table empty, `true` refuses every support login on
+         * the first deploy — support staff could not help a merchant who is on the phone — and the
+         * merchant-facing consent screen is the half of this requirement that is not built here.
+         * Switching it on is an operational decision with a prerequisite, so it is named as owner
+         * question 1 rather than taken by this change. `SupportAccessEnforcementTest` drives both
+         * modes and asserts opposite outcomes, so the enforced path is executed in CI and is not
+         * dormant code.
+         */
+        $supportAccess = \App\Support\SupportAccess\SupportAccessGate::impersonationDecision(
+            $request->user(),
+            $user
+        );
+
+        /*
+         * THE ACTOR IS CAPTURED BEFORE `take()`, and every audit call below uses it.
+         *
+         * `take()` calls `quietLogin($to)`, so after it the session guard holds the IMPERSONATED
+         * MERCHANT -- `RecordImpersonation`'s docblock measured this in the vendor source. A row
+         * built from `$request->user()` after that point reads as the merchant having acted on
+         * themselves. `AuditLog::record()` takes an explicit actor for exactly this hazard.
+         */
+        $actingOperator = $request->user() instanceof \App\Models\User ? $request->user() : null;
+
+        /*
+         * THE ENFORCED REFUSAL. `take()` never runs, so this row IS the fact: an access was asked
+         * for and refused for want of consent.
+         */
+        /*
+         * THE ENFORCEMENT MODE, RESOLVED ONCE AND PASSED — `SupportAccessEnforcement`.
+         *
+         * `isEnforced()` alone was a boolean and the door branched on it directly. Two states are
+         * not enough, because `true` could not be switched on: with an empty grant table it refuses
+         * every support login, and the day it is switched on is always such a day. The four states
+         * that class defines make the flip survivable — see its docblock. `NOT_READY` also removes
+         * the **HTTP 500** this handler really answered on a host whose migration had not run,
+         * which is the state `SUPPORT-004` (c) records for production.
+         *
+         * RESOLVED ONCE, ABOVE BOTH BRANCHES. `mode()` is deliberately not memoised (an
+         * authorization answer that is cached is an authorization answer that is stale), so asking
+         * it twice could straddle a migration finishing and let the refusal and the audit row
+         * disagree about which mode was in force.
+         */
+        $enforcementMode = \App\Support\SupportAccess\SupportAccessEnforcement::mode();
+
+        if (! $supportAccess['allowed']
+            && \App\Support\SupportAccess\SupportAccessEnforcement::refuses($enforcementMode)) {
+            \App\Support\SupportAccess\SupportAccessAudit::recordUngranted(
+                \App\Support\SupportAccess\SupportAccessAudit::REFUSED,
+                $user,
+                $actingOperator,
+                ['stores' => $supportAccess['stores'], 'scope' => 'full']
+            );
+
+            return redirect()->back()->with(
+                'error',
+                __('Support access to that merchant needs their consent. Request access first.')
+            );
+        }
+
+        /*
+         * `take()` SWALLOWS EVERY EXCEPTION AND RETURNS false, and this ignored it.
+         *
+         * `ImpersonateManager::take()` is `catch (\Exception $e) { unset($e); return false; }`, so a
+         * session failure, a guard failure or anything else inside it is silent. The old line was
+         * `Impersonate::take(...)` with the result discarded, followed by an unconditional
+         * `redirect('dashboard')` -- so the operator was sent to a dashboard that was still THEIR
+         * dashboard, no `TakeImpersonation` event was dispatched, nothing was logged, and the screen
+         * said otherwise. Checking the boolean also means the audit row and the redirect cannot
+         * disagree: `App\Listeners\RecordImpersonation` writes only on the event, which only fires
+         * when `take()` succeeded.
+         */
+        if (Impersonate::take($request->user(), $user) !== true) {
+            return redirect()->back()->with('error', __('Could not sign in as that merchant.'));
+        }
+
+        /*
+         * THE UNGRANTED ROW IS WRITTEN HERE, AFTER THE TAKE SUCCEEDED, AND AN EXISTING TEST IS WHY.
+         *
+         * It was written above, before `take()`, and that broke
+         * `ImpersonationIsAuditedTest::test_an_impersonation_that_fails_is_reported_rather_than_redirected_as_success`,
+         * which asserts that a FAILED impersonation leaves the trail empty. That test is right and
+         * the placement was wrong: `take()` swallows every exception and returns false, so a row
+         * written before it claims support reached a merchant's data when it did not.
+         *
+         * It is also this controller's own stated principle, stated earlier in `changeStore()`:
+         * "AFTER THE WRITE, DELIBERATELY. A row written before it would claim a tenant was entered
+         * when the switch was refused, and a trail that over-reports is worse than one that is
+         * silent, because it will be believed." The same applies to the gap counter -- and it
+         * applies with more force here, because this row's whole purpose is to be COUNTED by the
+         * owner when they decide whether to switch enforcement on. A count inflated by failed
+         * attempts would overstate the gap and corrupt the one number that decision needs.
+         *
+         * The enforced REFUSED row above is the opposite case and belongs where it is: there
+         * `take()` never runs, and the refusal is itself the fact being recorded.
+         */
+        if (! $supportAccess['allowed']) {
+            /*
+             * THE ACTION NAME IS THE MODE'S, NOT A CONSTANT — and it is why the gap figure can be
+             * trusted. `SupportAccessEnforcement::ungrantedAction()`:
+             *
+             *   MEASURING   `support_access_ungranted` — unchanged, the row (d) makes countable.
+             *   NOT_READY   `support_access_enforcement_not_ready`. NOT an ungranted row: with no
+             *               schema no consent CAN exist, so counting it as a missing consent would
+             *               report a total gap as evidence about operator behaviour when it is
+             *               only evidence that a migration has not run — and that figure is the
+             *               input to the owner's enforcement decision.
+             *   GRACE       `support_access_enforcement_grace` — the count of accesses that WOULD
+             *               have been refused, which is what says whether the window may close.
+             *   ENFORCING   null, and nothing is written. That mode never reaches here: it returned
+             *               above. Writing an "admitted" row for a refusing mode is how a trail
+             *               comes to claim an access that never happened.
+             */
+            $ungrantedAction = \App\Support\SupportAccess\SupportAccessEnforcement::ungrantedAction(
+                $enforcementMode
+            );
+
+            if ($ungrantedAction !== null) {
+                $details = [
+                    'stores' => $supportAccess['stores'],
+                    'scope' => 'full',
+                    'door' => 'impersonation',
+                    'enforcement_mode' => $enforcementMode,
+                ];
+
+                // WHY the mechanism could not be honoured, kept apart from the fact that it could
+                // not: "run the migration" and "fix the timestamp" are different remedies, and a
+                // row that says only "not ready" sends the reader to try both.
+                $notReadyReason = \App\Support\SupportAccess\SupportAccessEnforcement::notReadyReason();
+
+                if ($notReadyReason !== null) {
+                    $details['not_ready_reason'] = $notReadyReason;
+                }
+
+                $graceEndsAt = \App\Support\SupportAccess\SupportAccessEnforcement::graceEndsAt();
+
+                if ($graceEndsAt !== null) {
+                    $details['enforcement_starts_at'] = $graceEndsAt->toIso8601String();
+                }
+
+                \App\Support\SupportAccess\SupportAccessAudit::recordUngranted(
+                    $ungrantedAction,
+                    $user,
+                    $actingOperator,
+                    $details
+                );
+            }
+        }
+
+        /*
+         * ONE `support_access_used` ROW PER GRANT, AND ONLY ONCE THE TAKE SUCCEEDED.
+         *
+         * Same reasoning as the `operator_store_switched` row above in `changeStore()`: a row
+         * written before the action would claim access was used when it was refused, and a trail
+         * that over-reports is worse than one that is silent, because it will be believed.
+         * `take()` returns false on any internal failure, so the boolean above is the only honest
+         * signal that access actually happened.
+         *
+         * THE ACTOR IS CAPTURED BEFORE `take()`. CLAUDE.md and `RecordImpersonation`'s docblock both
+         * record why: `take()` calls `quietLogin($to)`, so after it the session guard holds the
+         * IMPERSONATED MERCHANT, and a row built from `$request->user()` here would read as the
+         * merchant having used their own support grant. `AuditLog::record()` takes an explicit actor
+         * for exactly this hazard; `$actingOperator` is read above the call.
+         *
+         * `$supportAccess['grants']` is one grant per store the merchant owns, each already checked
+         * live by the gate — so a merchant with four stores sees the use recorded against all four
+         * consents, which is what they consented to.
+         */
+        foreach ($supportAccess['grants'] as $liveGrant) {
+            \App\Support\SupportAccess\SupportAccessGrants::recordUse(
+                $liveGrant,
+                $actingOperator,
+                ['door' => 'impersonation', 'target_user_id' => (int) $user->id]
+            );
+        }
 
         return redirect('dashboard');
     }

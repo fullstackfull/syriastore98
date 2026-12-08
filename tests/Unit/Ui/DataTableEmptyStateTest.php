@@ -141,7 +141,21 @@ class DataTableEmptyStateTest extends TestCase
         }
 
         // And they are on the BODY, which is what `document.body.getAttribute` reads.
-        $this->assertMatchesRegularExpression('/<body[^>]*data-ss-dt-no-rows=/s', $layout,
+        /*
+         * BLADE EXPRESSIONS ARE STRIPPED BEFORE THE TAG IS MATCHED, AND THAT IS NOT TIDINESS.
+         *
+         * This assertion used `/<body[^>]*.../` against the raw source, and on 2026-12-01 it went
+         * RED in the blocking Unit suite while `data-ss-admin` was present and correct. The cause:
+         * `P02-G5` added `data-ss-rail="{{ app(...)->get(...) }}"` to the same tag, and `->`
+         * contains a `>`, so `[^>]*` stopped inside the attribute VALUE and never reached the
+         * attributes after it. Two tests failed, neither of them about the rail.
+         *
+         * The assertion is about the HTML attributes, not the Blade values, so the values are
+         * removed first. Any future attribute whose expression contains `->`, `>=` or a generic
+         * would otherwise break this the same way, silently and in a file nobody was editing.
+         */
+        $this->assertMatchesRegularExpression('/<body[^>]*data-ss-dt-no-rows=/s',
+            self::withoutBladeExpressions($layout),
             'the labels are not on the <body> tag, so document.body.getAttribute() in '
             . 'custom.js:78 returns null for every one of them and all 19 tables silently fall '
             . "back to the library's English");
@@ -278,5 +292,15 @@ class DataTableEmptyStateTest extends TestCase
         $this->assertSame(0, preg_match_all('/#[0-9a-fA-F]{3,6}\b/', $builder),
             'the empty-state builder hard-codes a colour. It must take every colour from the '
             . '.ss-empty classes so both themes are served by one definition');
+    }
+
+    /**
+     * A Blade view's tag attributes, with every `{{ ... }}` expression replaced by an empty quoted
+     * value. See the note at the `<body>` assertion for why this exists: `->` inside an expression
+     * contains a `>` and breaks any `[^>]*` tag match.
+     */
+    private static function withoutBladeExpressions(string $source): string
+    {
+        return (string) preg_replace('/\{\{.*?\}\}/s', '""', $source);
     }
 }

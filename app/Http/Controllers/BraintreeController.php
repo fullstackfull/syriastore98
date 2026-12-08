@@ -217,6 +217,45 @@ class BraintreeController extends Controller
                 ]);
 
                 if ($result->success) {
+                    /*
+                     * `P04-P6-05` -- KEEP BRAINTREE'S OWN TRANSACTION IDENTIFIER FOR THE ORDER THE
+                     * NEXT REQUEST WRITES, so a refund of this order has something to name.
+                     *
+                     * THIS LINE IS THE WHOLE OF WHY BRAINTREE CAN HAVE A REFUND RAIL. The money
+                     * has just been taken -- `sale()` with `submitForSettlement` -- and
+                     * `$result->transaction->id` is the provider's identifier for it. It was being
+                     * discarded: the answer below uses nothing from the result but its success.
+                     * `RefundDriverRegistry` had `Braintree` listed as having no capture reference,
+                     * which was measured on the INITIATION leg (a `clientToken`, which names no
+                     * payment) and is the wrong leg for this gateway.
+                     *
+                     * THE SERVER SESSION AND NOT THE `return_url`: the browser is about to be sent
+                     * to `store.payment.status`, and a reference that travelled in that URL would
+                     * be caller-supplied on a path that decides which Braintree payment a later
+                     * refund takes money back from. `APP_KEY` is unrotated here, so not even an
+                     * encrypted id in a URL is a control.
+                     *
+                     * TOTAL AND IGNORED: the customer has just been charged. A reference that
+                     * cannot be remembered is a refund that refuses later for want of evidence,
+                     * which the rail states honestly, and that is a far smaller harm than failing
+                     * this return. `App\Services\Payments\Refunds\CaptureHandoff` checks the
+                     * nonce, the payment type and the store before it binds anything.
+                     */
+                    $ssCheckoutState = (array) \Illuminate\Support\Facades\Session::get('request_data', []);
+
+                    app(\App\Services\Payments\Refunds\BraintreeCaptureHandoff::class)->remember(
+                        isset($result->transaction->id) ? (string) $result->transaction->id : null,
+                        $session->store_id ?? null,
+                        /* `is_string` AND NOT A CAST: the stored state is request bytes, so this
+                           key can be an array, and `remember()` takes a `?string`. A cast would
+                           TypeError on a paid order; a non-string nonce reads as absent, which
+                           makes the handoff skip the nonce agreement and still check the payment
+                           type and the store. */
+                        is_string($ssCheckoutState[\App\Http\Controllers\Concerns\GuardsGatewayReturn::CHECKOUT_NONCE_KEY] ?? null)
+                            ? (string) $ssCheckoutState[\App\Http\Controllers\Concerns\GuardsGatewayReturn::CHECKOUT_NONCE_KEY]
+                            : null
+                    );
+
                     return response()->json(['success' => true, 'return_url' => route('store.payment.status', $slug)]);
                 } else if ($result->transaction) {
                     \Session::flash('error', $result->transaction->processorResponseText);

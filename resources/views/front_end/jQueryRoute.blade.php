@@ -16,12 +16,43 @@
             </div>
         </div>
         @if ($themeSettings['header_status'] && $themeSettings['header_status'] == '1')
-        <div id="mobile-menu" class="mobile-menu fixed inset-y-0 right-0 z-50 bg-white shadow-xl transform translate-x-full transition-transform duration-300 ease-in-out overflow-y-auto">
+        {{-- GAP-095 / P03-A-04. THE CLOSED OFF-CANVAS MENU WAS IN THE TAB ORDER ON EVERY PAGE.
+
+             MEASURED, in a real browser, over 5 surfaces x 3 themes x 2 languages: the last three
+             tab stops of every single one of the 30 pages were this panel's logo link, its Close
+             button and its language button, at x=1456..1744 in a 1440px viewport. A sighted
+             keyboard user tabs past the footer and focus leaves the visible page -- no ring, however
+             well it contrasts, helps when the focused element is 300px beyond the right edge. WCAG
+             2.4.3 (Focus Order) and 2.4.7 (Focus Visible). 90 stops, 3 per page, every page.
+
+             WHY IT HAPPENED: `translate-x-full` moves the panel off-screen but leaves it RENDERED,
+             and the engine keeps a rendered element tabbable. The panel is `fixed inset-y-0` at
+             every width, so this was never a mobile-only problem -- it was on the desktop page too.
+
+             THE FIX IS THE THEMES' OWN CONVENTION, NOT A NEW ONE. All three themes' `custom.js`
+             open the panel with `mobileMenu.classList.remove('hidden')` and close it with
+             `setTimeout(() => mobileMenu.classList.add('hidden'), 300)` -- stylique:138/149,
+             greentic:585/594, techzonix:87/99, read in all three. So `hidden` IS the closed state
+             and the server-rendered markup simply never declared it; adding it makes the initial
+             state byte-identical to the state the theme's own close handler produces, and the open
+             handler removes it exactly as before.
+
+             VISUALLY INERT, and that was checked rather than assumed: `.mobile-menu` is
+             `transform: translateX(100%)` until `.show` is added (`main-style.css:346-353` in each
+             theme), so the panel is off-screen at every width in the closed state either way.
+             `hidden` changes what the KEYBOARD can reach, not what anyone can see.
+
+             ONE EDIT COVERS ALL FOUR LAYOUT COPIES, which is unusual here and worth saying: this
+             partial has no theme override -- `front_end/jQueryRoute.blade.php` exists only under
+             `resources/views/` and all four copies of `front_end/layouts/app.blade.php` include
+             it. The four-copies rule still applies to the layouts themselves. --}}
+        <div id="mobile-menu" class="mobile-menu hidden fixed inset-y-0 right-0 z-50 bg-white shadow-xl transform translate-x-full transition-transform duration-300 ease-in-out overflow-y-auto">
             <div class="flex justify-between items-center p-4 border-b">
             <a href="{{ route('landing_page', $slug) }}" class="block max-w-[110px] w-full">
-                <img src="{{ get_file($themeSettings['header_logo'] ?? '') }}" alt="logo" class="logo-img">
+                <img loading="eager" src="{{ get_file($themeSettings['header_logo'] ?? '') }}" alt="logo" class="logo-img">
             </a>
-            <button id="close-mobile-menu" class="text-gray-500 hover:text-green-800 transition-colors">
+            {{-- M2-E a11y: icon-only, no accessible name (axe button-name, critical). --}}
+            <button id="close-mobile-menu" aria-label="{{ __('Close') }}" class="text-gray-500 hover:text-green-800 transition-colors">
                 <i class="fas fa-times text-xl"></i>
             </button>
             </div>
@@ -70,7 +101,7 @@
             <div class="bg-white rounded-lg p-6 m-4 max-w-sm w-full">
                 <div class="text-center">
                     <div class="mb-4">
-                        <img src="{{ $faviconUrl ?? get_file($themeSettings['header_favicon'] ?? '') }}" alt="App Icon" class="w-16 h-16 mx-auto rounded-lg">
+                        <img loading="lazy" decoding="async" src="{{ $faviconUrl ?? get_file($themeSettings['header_favicon'] ?? '') }}" alt="App Icon" class="w-16 h-16 mx-auto rounded-lg">
                     </div>
                     <h3 class="text-lg font-semibold mb-2">{{ __('Install App') }}</h3>
                     <p class="text-gray-600 mb-4">{{ __('Install our app for a better experience') }}</p>
@@ -87,7 +118,7 @@
         </div>
     @endif
   <!-- Search Popup -->
-  <x-search-popup />
+  <x-search-popup :slug="$slug" />
 
 
   <!-- Modal -->
@@ -171,6 +202,10 @@
     var size_module_active = {{ module_is_active('SizeGuideline') ? 'true' : 'false' }};
     var site_url = $('meta[name="base-url"]').attr('content');
     var theme404Page = "{{ route('theme.404', $store->slug) }}";
+    {{-- RULING D-26 -- `front-theme.js`'s datalist search paths read this instead of
+         `theme404Page`. It is declared beside it so the two cannot be confused: a search that
+         resolves to nothing is a result set of zero on the catalogue, not an error. --}}
+    var catalogueSearchPage = "{{ route('page.product-list', $store->slug) }}";
 </script>
 <script src="{{ asset('assets/js/floating-wpp.min.js') }}"></script>
 <script src="{{ asset('assets/js/plugins/notifier.js') }}"></script>
@@ -327,7 +362,7 @@
         fbq('init', '{{ $fbpixel_code ?? '' }}');
         fbq('track', 'PageView');
     </script>
-    <noscript><img height="1" width="1" style="display:none"
+    <noscript><img loading="eager" height="1" width="1" style="display:none"
         src="https://www.facebook.com/tr?id=0000&ev=PageView&noscript={{ $fbpixel_code ?? '' }}" /></noscript>
 
 @if(\Request::route()->getName() == 'page.contact_us')
@@ -360,29 +395,104 @@
 @push('page-script')
 <script>
 $(document).ready(function() {
+    /*
+     * `CUST-003` / RULING D-26 (owner, 2026-12-06) -- A SEARCH ENDS ON THE CATALOGUE, NOT ON THE
+     * 404 PAGE. This is the one copy of `handleSearch` and it serves both the desktop header form
+     * and the mobile popup, in all three themes.
+     *
+     * WHAT IT DID, MEASURED BEFORE THE CHANGE: the no-result branch sent the browser to
+     * `theme.404?search=<term>` -- a page that cannot show results and from which the only way
+     * back to the catalogue is the chrome. Worse, that branch was DEAD for the case it was written
+     * for: `HomeController::search_products()` answers a no-match query with a ONE-ELEMENT array
+     * whose `url` is `<slug>/error`, so `response.length > 0` was true and the shopper landed on
+     * the error page instead. Both roads led away from the products.
+     *
+     * THE JUMP WAS NOT A FIRST-EXACT-MATCH JUMP, AND THIS IS THE PART WORTH READING.
+     * `search_products()` returns EVERY row matching `name LIKE %term%` (through the shared
+     * `ProductNameIndex` fold) in no imposed order, and this handler took `response[0].url`. So
+     * typing a word that matches forty products sent the shopper to whichever row the engine
+     * returned first -- a partial match, chosen arbitrarily, presented as "the" answer. The jump is
+     * now gated on an EXACT name match (trimmed, case-insensitive, scanning the list rather than
+     * only its head); everything else is a result SET and goes to the catalogue, which is the only
+     * surface that can show a set. The measurement was reported to the owner with this slice.
+     *
+     * THE SENTINEL HAD TO BE EXCLUDED BY NAME. On a no-match the handler echoes the TYPED TERM back
+     * as the single element's `name`, so an exact-name comparison matches the sentinel and would
+     * have jumped to `<slug>/error` -- the pre-change behaviour wearing the new gate's clothes.
+     * `search_products()` now marks both branches with `found`, and `found === false` is skipped
+     * here. `front-theme.js`'s datalist path (`search_data`) carried exactly this defect and is
+     * fixed with the same key.
+     *
+     * `encodeURIComponent` -- the old branch concatenated the raw term, so a term holding `&` or
+     * `#` lost everything after it.
+     *
+     * NO-SCRIPT IS UNCHANGED AND IS NOW PROTECTED FROM THIS FUNCTION: both forms are real
+     * `method="GET"` forms pointing at `page.product-list` with the term in `search_product`, and
+     * if the named input is not in the document this handler returns BEFORE `preventDefault()` so
+     * the browser submits the form itself. That is not hypothetical tidiness: techzonix's desktop
+     * input carried no `id`, so `$('#desktop-search-input').val()` was `undefined`, `.trim()` threw
+     * a TypeError after the default had already been prevented, and submitting that theme's header
+     * search did NOTHING AT ALL. The `id` is added in that theme's header; this guard is why a
+     * future theme with the same omission degrades to a working form instead of a dead one.
+     */
+    var ssCatalogueSearchPage = '{{ route("page.product-list", $store->slug) }}';
+
+    function ssCatalogueSearchUrl(term) {
+        return ssCatalogueSearchPage + '?search_product=' + encodeURIComponent(term);
+    }
+
+    function ssFirstExactMatch(response, searchTerm) {
+        if (!response || !response.length) {
+            return null;
+        }
+
+        // Trimmed HERE as well as at the call site, so the gate is correct for any caller
+        // rather than only for the one that happens to trim first.
+        var wanted = String(searchTerm === undefined || searchTerm === null ? '' : searchTerm).trim().toLowerCase();
+
+        if (!wanted) {
+            return null;
+        }
+
+        for (var i = 0; i < response.length; i++) {
+            var row = response[i];
+
+            if (!row || row.found === false || !row.url) {
+                continue;
+            }
+
+            if (String(row.name === undefined || row.name === null ? '' : row.name).trim().toLowerCase() === wanted) {
+                return row;
+            }
+        }
+
+        return null;
+    }
+
     function handleSearch(formId, inputId) {
         $(formId).on('submit', function(e) {
+            var $input = $(inputId);
+
+            if (!$input.length) {
+                return;
+            }
+
             e.preventDefault();
-            
-            const searchTerm = $(inputId).val().trim();
+
+            const searchTerm = String($input.val() === undefined || $input.val() === null ? '' : $input.val()).trim();
             if (!searchTerm) return;
-            
+
             $.ajax({
                 url: '{{ route("search.product", $store->slug) }}',
                 type: 'GET',
                 data: { product: searchTerm },
                 success: function(response) {
-                    if (response && response.length > 0) {
-                        // If we get a URL, redirect to the product page
-                        window.location.href = response[0].url;
-                    } else {
-                        // If no results, redirect to product list with search term
-                        window.location.href = '{{ route("theme.404", $slug) }}?search=' + searchTerm;
-                    }
+                    var exact = ssFirstExactMatch(response, searchTerm);
+
+                    window.location.href = exact ? exact.url : ssCatalogueSearchUrl(searchTerm);
                 },
                 error: function() {
-                    // On error, redirect to product list with search term
-                    window.location.href = '{{ route("theme.404", $slug) }}?search=' + searchTerm;
+                    window.location.href = ssCatalogueSearchUrl(searchTerm);
                 }
             });
         });

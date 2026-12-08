@@ -47,8 +47,26 @@
  * HOW TO RUN. Points at any throwaway MySQL you control; creates and drops its own database and
  * refuses a database name without 'verify' in it:
  *
- *   DB_HOST=127.0.0.1 DB_USERNAME=root DB_PASSWORD= \
+ *   MYSQL_SOCK=/run/mysqld/mysqld.sock MYSQL_USER_NAME=root MYSQL_PASS= \
  *   php tests/Support/Security/bin/verify-reserved-role-name-collation-on-mysql.php
+ *
+ * or with MYSQL_HOST / MYSQL_PORT_NUM (or DB_HOST / DB_PORT) instead of a socket.
+ *
+ * IT HONOURS A SOCKET, AND UNTIL 2026-12-01 IT DID NOT -- WHICH MADE IT REPORT AN ENVIRONMENT
+ * BLOCKER THAT WAS A SCRIPT DEFECT. This file built `new PDO("mysql:host={$host}")` and read no
+ * socket variable at all, so on a server whose `root` authenticates over the unix socket -- the
+ * MariaDB default, and what `service mariadb start` gives you in this container -- the CLI works
+ * while PDO over 127.0.0.1 answers *"[1698] Access denied for user 'root'@'localhost'"*. The
+ * script then printed `SKIP: no MySQL reachable at 127.0.0.1` and exited 0, i.e. asserted
+ * NOTHING, while `run-mysql-verifications.sh` was already handing it `MYSQL_SOCK` (see its
+ * `run_one verify-reserved-role-name-collation-on-mysql` entry, which has passed that variable
+ * all along). An operator reading the banner concluded "no MySQL in this container"; the truth
+ * was "this script cannot use the MySQL in this container". Measured both directions on
+ * 10.11.14-MariaDB: socket-blind -> SKIP, 0 checks; socket-aware -> 23 checks, 0 failures.
+ *
+ * So the precondition a skip states must be the one that actually failed. `sec13`'s pattern --
+ * socket first, host/port as the fallback -- is the one to copy, and the three `ssprobe` scripts
+ * in this directory now take `SS_PROBE_SOCKET` for the same reason.
  */
 
 require __DIR__ . '/../../../../vendor/autoload.php';
@@ -72,7 +90,9 @@ function check(bool $ok, string $label, string $detail = ''): void
 
 // Accepts the MYSQL_* names run-mysql-verifications.sh passes, and the DB_* names a human would
 // reach for when running this file alone.
+$socket = getenv('MYSQL_SOCK') ?: (getenv('MYSQL_SOCKET') ?: (getenv('DB_SOCKET') ?: ''));
 $host = getenv('MYSQL_HOST') ?: (getenv('DB_HOST') ?: '127.0.0.1');
+$port = getenv('MYSQL_PORT_NUM') ?: (getenv('DB_PORT') ?: '3306');
 $user = getenv('MYSQL_USER_NAME') ?: (getenv('DB_USERNAME') ?: 'root');
 $pass = getenv('MYSQL_PASS') !== false ? getenv('MYSQL_PASS') : (getenv('DB_PASSWORD') ?: '');
 $db = getenv('MYSQL_DATABASE') ?: (getenv('DB_DATABASE') ?: 'verify_reserved_role_names');
@@ -85,10 +105,20 @@ if (! str_contains($db, 'verify')) {
 out('RESERVED ROLE NAMES -- unique index + collation, on real MySQL');
 out(str_repeat('=', 78));
 
+// Socket first, host/port as the fallback -- the `verify-sec13-migration-on-mysql.php` pattern.
+// The skip banner names WHICH endpoint failed, so "no MySQL here" can never again be inferred
+// from a script that simply did not try the socket.
+$dsn = $socket !== ''
+    ? "mysql:unix_socket={$socket}"
+    : "mysql:host={$host};port={$port}";
+$endpoint = $socket !== '' ? 'socket ' . $socket : $host . ':' . $port;
+
 try {
-    $pdo = new PDO("mysql:host={$host}", $user, $pass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $pdo = new PDO($dsn, $user, $pass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 } catch (\Throwable $e) {
-    out('SKIP: no MySQL reachable at ' . $host . ' -- ' . $e->getMessage());
+    out('SKIP: no MySQL reachable over ' . $endpoint . ' as ' . $user . ' -- ' . $e->getMessage());
+    out('  If this is "Access denied for user \'root\'@\'localhost\'", the server almost certainly');
+    out('  authenticates root over the unix socket: set MYSQL_SOCK=/run/mysqld/mysqld.sock.');
     exit(0);
 }
 
@@ -97,9 +127,32 @@ $pdo->exec("CREATE DATABASE `{$db}`");
 
 $capsule = new Capsule;
 $capsule->addConnection([
-    'driver' => 'mysql', 'host' => $host, 'database' => $db,
+    'driver' => 'mysql', 'host' => $host, 'port' => $port, 'unix_socket' => $socket,
+    'database' => $db,
     'username' => $user, 'password' => $pass,
-    'charset' => 'utf8mb4', 'collation' => 'utf8mb4_0900_ai_ci', 'strict' => false,
+    /*
+     * THE COLLATION THIS APPLICATION ACTUALLY CONFIGURES, NOT MySQL 8's SERVER DEFAULT.
+     *
+     * This said `utf8mb4_0900_ai_ci`, and the docblock above still explains that as "MySQL's
+     * default here" -- true of the MySQL 8.0 SERVER, and not what this application gets:
+     * `config/database.php:52` and `:72` both ship `env('DB_COLLATION', 'utf8mb4_unicode_ci')`.
+     * So this script verified its claim under a collation the application never asks for.
+     *
+     * The CONCLUSION survives the correction -- both collations are accent- and
+     * case-insensitive, which is the property the reserved-name bypass turns on -- but the
+     * evidence did not match the configuration, and on this project that distinction has cost
+     * real dispositions.
+     *
+     * It also made the script UNRUNNABLE outside MySQL 8: `utf8mb4_0900_ai_ci` is a MySQL 8.0
+     * collation that MariaDB does not implement, so the connector raised
+     * `SQLSTATE[HY000] 1273 Unknown collation` as an uncaught PDOException -- a stack trace
+     * rather than a stated precondition. Reading the application's own default fixes both:
+     * measured green on 10.11.14-MariaDB, and `DB_COLLATION` still overrides it for a run
+     * against a server whose default you want to pin instead.
+     */
+    'charset' => 'utf8mb4',
+    'collation' => getenv('DB_COLLATION') ?: 'utf8mb4_unicode_ci',
+    'strict' => false,
 ]);
 $capsule->setAsGlobal();
 $capsule->bootEloquent();

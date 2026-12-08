@@ -1,0 +1,30 @@
+{
+  "capture": "stock-low-rows__ar_rtl_light.png",
+  "capturedAt": "2026-12-01T02:49:01.955Z",
+  "claimed": {
+    "surface": "stock-low-rows",
+    "route": "/stock-reports",
+    "container": "#low-stock-table",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/stock-reports",
+    "search": "",
+    "title": "Ecommercego saas - تقارير المخزون",
+    "status": 200,
+    "landmarkSelector": "#low-stock-table",
+    "landmarkFound": true,
+    "contentTextLen": 419,
+    "contentInnerTextLen": 273,
+    "contentHead": "اسم المنتج فئة حالة المخزون كمية المخزون الإجراءات Hand-loomed Table Runner Soaps مخزون منخفض 3 Woven Panel No. 01 Homeware مخزون منخفض 4 Wo",
+    "visibleControls": 5,
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "6478ec58fc9df30db9b1429380fae829"
+  }
+}

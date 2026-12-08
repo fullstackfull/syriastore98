@@ -5,12 +5,40 @@
         
                 <div class="relative h-48 bg-gray-100">
                     <a href="{{ url($store->slug . '/product/' . $product->slug) }}">
-                        <img src="{{ get_file($product->cover_image_path) }}" alt="Ultra HD Smart Watch Pro"
+                        {{-- GAP-274: the <img> gains the loading policy the markup half gave the other
+                             46 tags -- this file is outside the trees that census reads, which is how
+                             it kept both the browser default and a shipped demo alt that announced
+                             every product in the catalogue as one named watch. --}}
+                        <picture>
+                        {!! storefront_webp_source($product->cover_image_path, \App\Support\Storefront\StorefrontImageSizes::PRODUCT_CARD, $product->store_id) !!}
+                        <img src="{{ storefront_image($product->cover_image_path) }}" alt="{{ $product->name }}"
+                            loading="lazy" decoding="async"
                             class="w-full h-full object-contain p-4">
-                        {!! \App\Models\Product::actionLinks( $store, $product) !!}
+                        </picture>
                     </a>
-                    <div class="pro-btn-wrapper absolute top-4 right-4 flex flex-col gap-3 transition-all duration-300">
-                        <a href="javascript:void(0)" class="wishlist-btn wishbtn-globaly wishlist-btn h-8 w-8 rounded flex items-center justify-center bg-primary hover:bg-primary/80 transition-all duration-300" tabindex="0"
+
+                    {{-- MKT-010 — MOVED OUT OF THE `<a>`.
+                         The hook emits the module buttons, which are themselves links and buttons,
+                         and they were nested INSIDE this anchor. Interactive content inside an `<a>`
+                         is invalid HTML and genuinely breaks the keyboard path: the inner control
+                         may be unreachable, or activating it also follows the outer link, so a
+                         shopper pressing "compare" lands on the product page instead. Moved to a
+                         sibling of the anchor inside the same positioned box, which is where
+                         stylique already has it -- so this is also the parity fix. --}}
+                    {!! \App\Models\Product::actionLinks( $store, $product) !!}
+                    {{-- GAP-220 RTL: `end-4`, the LOGICAL inset, not the physical one. Measured in
+                         Chromium against this theme's own bundled Tailwind runtime JIT
+                         (`themes/techzonix/assets/js/tailwind.js`, which maps `end-*` to
+                         `inset-inline-end`): the overlay used to compute `right: 16px` in BOTH
+                         directions and sat 17px from the card's right edge in Arabic too, over the
+                         mirrored content. It now computes `inset-inline-end: 16px` and swaps sides
+                         with `dir`. Changed in all three themes at once, because one theme
+                         mirroring alone is a different layout rather than a fix. --}}
+                    <div class="pro-btn-wrapper absolute top-4 end-4 flex flex-col gap-3 transition-all duration-300">
+                        {{-- M2-E a11y: techzonix's wishlist control is an <a>, not a <button> like the
+                             other two themes, so the button-name sweep did not reach it. It only
+                             became visible once the fixture's product grid actually rendered. --}}
+                        <a href="javascript:void(0)" aria-label="{{ $product->in_whishlist ? __('Remove from Wishlist') : __('Add to Wishlist') }}" class="wishlist-btn wishbtn-globaly wishlist-btn h-8 w-8 rounded flex items-center justify-center bg-primary hover:bg-primary/80 transition-all duration-300" tabindex="0"
                             product_id="{{ $product->id }}"
                             in_wishlist="{{ $product->in_whishlist ? 'remove' : 'add' }}">
                             <svg xmlns="http://www.w3.org/2000/svg" width="17" height="15" viewBox="0 0 17 15"
@@ -41,7 +69,7 @@
                         @include('front_end.hooks.product_rating')
                     </div>
                     <div class="border-t p-4">
-                        <button class="w-full btn-primary addtocart-btn btn addcart-btn-globaly" product_id="{{ $product->id }}">
+                        <button aria-label="{{ __('Add to Cart') }}" class="w-full btn-primary addtocart-btn btn addcart-btn-globaly" product_id="{{ $product->id }}">
                             <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                     d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z">

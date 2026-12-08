@@ -26,27 +26,54 @@ class SupportTicketDataTable extends DataTable
         ->editColumn('ticket_id', function (SupportTicket $ticket) {
             if (auth()->user() && auth()->user()->isAbleTo('Replay Support Ticket')) {
                 $url = route('support_ticket.edit', $ticket->id);
-                $ticket_number = '<a class="btn btn-outline-primary" href="'.$url.'">#'.$ticket->ticket_id.'</a>';
+                $ticket_number = '<a class="btn btn-outline-primary" href="'.e($url).'">#'.e($ticket->ticket_id).'</a>';
             } else {
                 $ticket_number = '-';
             }
 
             return $ticket_number;
         })
-         ->editColumn('order_id', function (SupportTicket $ticket) {
-                $url = route('order.view', \Illuminate\Support\Facades\Crypt::encrypt($ticket->id));
-                $order_number = '<a class="btn btn-outline-primary" href="'.$url.'">#'.($ticket->orderData->product_order_id ?? '-').'</a>';
-            
-            return $order_number;
+        /*
+         * `SUPPORT-001`, 2026-12-06 — THIS COLUMN LINKED TO THE WRONG ORDER, AND IT SHOWED THE
+         * RIGHT NUMBER WHILE DOING IT, WHICH IS WHY NOBODY SAW IT.
+         *
+         * It read `Crypt::encrypt($ticket->id)` — the TICKET's own id — while printing
+         * `$ticket->orderData->product_order_id`, which `SupportTicket::orderData()` resolves through
+         * `order_id`. So the label named the shopper's order and the href addressed whatever order
+         * happens to carry the ticket's id: a different order, another tenant's, or none. What a
+         * merchant then saw depended on `OrderDocumentAccessGuard`, which owns row ownership for
+         * this URI — a refusal for an order outside their store, and for the collision case (an
+         * order of theirs whose id equals the ticket's) the WRONG ORDER rendered as the right one.
+         * A support reply written against another shopper's order is the cost.
+         *
+         * NOT A TENANCY FIX AND NOT CLAIMED AS ONE: the guard already decides who may open an
+         * order and is unchanged. This makes the link address the order the row is about.
+         *
+         * AND A TICKET WITH NO ORDER NOW PRINTS A DASH RATHER THAN A LINK. `support_tickets.order_id`
+         * is nullable and a ticket raised from the help desk has none, so the old shape rendered a
+         * clickable `#-` pointing at `Crypt::encrypt($ticket->id)` — an invitation to open
+         * somebody's order from a row that names none.
+         */
+        ->editColumn('order_id', function (SupportTicket $ticket) {
+            $reference = $ticket->orderData->product_order_id ?? null;
+
+            if ($ticket->order_id === null || trim((string) $ticket->order_id) === '' || $reference === null) {
+                return '-';
+            }
+
+            $url = route('order.view', \Illuminate\Support\Facades\Crypt::encrypt($ticket->order_id));
+
+            return '<a class="btn btn-outline-primary" href="'.e($url).'">#'.e($reference).'</a>';
         })
         ->editColumn('created_at', function (SupportTicket $ticket) {
             return $ticket->created_at ? $ticket->created_at->format('Y-m-d H:i:s') : '-';
         })
         ->editColumn('customer_id', function (SupportTicket $ticket) {
-            return $ticket->UserData ? $ticket->UserData->name : '';
+            // P1-SEC-79: the shopper's name is free text at registration, and `customer_id` is a raw column
+            return $ticket->UserData ? e($ticket->UserData->name) : '';
         })
         ->editColumn('status', function (SupportTicket $ticket) {
-            return '<span class="badge fix_badges bg-primary p-2 px-3 rounded-1">'.$ticket->status.'</span>';
+            return '<span class="badge fix_badges bg-primary p-2 px-3 rounded-1">'.e($ticket->status).'</span>';
         })
         ->addColumn('action', function (SupportTicket $ticket) {
             return view('support.action', compact('ticket'));

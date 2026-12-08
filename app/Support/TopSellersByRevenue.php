@@ -2,6 +2,10 @@
 
 namespace App\Support;
 
+use App\Support\Money\CurrencySymbol;
+use App\Support\Money\OrderCurrencyStamp;
+use App\Support\Metrics\MoneyText;
+use App\Support\Reports\ReportFigureNote;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -58,10 +62,141 @@ use Illuminate\Support\Facades\DB;
  * WHAT A LINE'S REVENUE IS, and why the reader is defensive
  * ══════════════════════════════════════════════════════════════════════════════════════════════
  *
- * Measured across `app/` and the vendored modules, the writers do not agree on key names:
- * `product_id` 97 sites, `price` 56, `final_price` 37, `variant_id` 36, **`quantity` 33 and `qty`
- * 23**. So a reader that knows only one spelling returns zero revenue for a third of the platform's
- * orders — silently, which is the failure mode this card already had.
+ * The writers do not agree on key names. Census, 2026-12-01, and **the definition is part of the
+ * claim**: every `*.php` under `app/` and `packages/workdo/`, tokenised, counting each place a
+ * quoted literal equal to the key is followed by `=>` — the WRITER position, comments excluded
+ * because the tokenizer sees them as comments:
+ *
+ *     `product_id` = 213, `price` = 81, `final_price` = 64, `variant_id` = 98,
+ *     **`quantity` = 75 and `qty` = 51**, in 39 and 23 distinct files respectively.
+ *
+ * (RE-MEASURED AT THE 2026-12-07 INTEGRATION, through the suite's own scanner in ONE pass as the
+ * recovered lanes landed: all six moved. Bundles, multi-warehouse stock and the shipment reader
+ * write a product and a quantity per line, so they drive the three NON-price keys hardest
+ * (`product_id` 184 -> 213, `variant_id` 79 -> 98, `quantity` 61 -> 75), while the money keys moved
+ * less (`price` 77 -> 81, `final_price` 61 -> 64, `qty` 45 -> 51). Re-measured, not bumped: the
+ * failure named `product_id` and the other five were taken in the same pass so the next run is
+ * green rather than red on the next key. The property these counts support is unchanged.)
+ *
+ * (`P05-04` MOVED ONE KEY BY ONE, 2026-12-06: `final_price` 60 -> 61, and the other five were
+ * re-measured in the same pass on this tree and did not move. THE NEW SITE IS NOT A LINE WRITER
+ * AND NOT A PRICE. It is the single `'final_price' => $amount` inside
+ * `App\Support\Customers\CustomerOrderValue::forOrders()`, where a per-CURRENCY grouped total
+ * is handed to `ReportCurrencyNarrowing::accepts()`, whose contract is an (amount, code) pair
+ * spelled like an order row. So the key names a customer's whole denominated spend, not one
+ * product line, and this reader never sees it -- which is why the figure moved and the property
+ * the figure exists to support did not. Attributed per file rather than by diff: a writer-position
+ * count of the two files the slice touched is 4 at `HEAD` and 4 now in
+ * `Api\DashboardController`, 0 and 0 in `Customer` and `CustomerDataTable`, so the whole +1 is
+ * the new file.)
+ *
+ * (RE-MEASURED AGAIN ON THE INTEGRATED HEAD, 2026-12-05, AFTER `INV-008`: THREE MOVED --
+ * `product_id` 179 -> 184, `variant_id` 75 -> 79, `quantity` 59 -> 61 in 26 -> 28 files --
+ * and `price`, `final_price` and `qty` did not. The new sites are the shipment reader and its
+ * line rows (`App\Services\OrderShipments`, the two migrations and the order partial): a parcel
+ * line names a product and a quantity, so it writes those keys and no money key, which is why
+ * the three that moved are exactly the three that are not prices. **ALL SIX WERE RE-MEASURED IN
+ * ONE PASS THROUGH THE SUITE'S OWN SCANNER** -- not by bumping the one key the failure named,
+ * which would have left `variant_id` and `quantity` wrong and failed on the next run. That is
+ * the "figures read off successive failing runs" mistake this docblock already records twice.
+ * (FIVE MOVED ON 2026-12-05 ACROSS TWO LANES AND ALL SIX WERE RE-MEASURED IN ONE PASS, as this
+ * docblock's own history twice records having to do after reading figures off successive failing
+ * runs. Measured per key with the census's own definition on the MERGED head, not by counting
+ * either lane's diff: a diff count cannot tell a moved line from a new one, and this file's
+ * history already records a grep over-counting by 3 against the same census. Neither lane's
+ * figures are true of this tree -- `variant_id` and `quantity` moved on one branch and not the
+ * other, `price` on the other and not the first, so the two docblocks disagreed on four of the
+ * six keys and each was right about itself.
+ *
+ * `INV-003` -- NO ORDER LINE. `WarehouseInventory::transfer()` upserts and increments a row of
+ * `product_warehouse_stock`, a per-depot HOLDING -- how many of a product one warehouse has --
+ * which this reader never sees. A transfer moves units between a store's own depots and changes
+ * no order, no cart and no revenue, which is exactly why it needed no owner authority.
+ *
+ * `PRD-005` -- NOR IS THIS, AND IT MOVED ONLY `product_id` (177 -> 179; the other five were
+ * re-measured in the same pass on this tree and none moved). The two sites are both in
+ * `App\Services\ProductComplements`: the `product_id` key of the row shape `chosenFor()` returns
+ * to the merchant's screen, and the `product_id` column of the row `add()` inserts into
+ * `product_complements`. That column names the product a SUGGESTION hangs off. The table has no
+ * price and no quantity column at all -- deliberately, because a complementary product is bought
+ * as an ordinary line at its ordinary price and bundle pricing is `PRICE-003`'s -- so neither site
+ * can be a line writer even in principle. `App\Support\Database\ProductComplementSchema` is the
+ * guard that keeps it that way: a migration adding either column fails it.
+ *
+ * `PRD-003`/`PRD-006` -- NOR ARE THESE. The four new `product_id` sites are
+ * `ProductCustomisationController::store()` and `ProductCustomisations::put()`, which write the
+ * PRODUCT a customisation field belongs to and the product an ANSWER was given for, plus two
+ * `casts` entries on the two new models. A customisation answer is keyed on a cart line or an
+ * order, but it is not a line: it carries no quantity and no money.
+ *
+ * AND THE THREE NEW `price` SITES WRITE NOTHING AT ALL -- they are the only three in this
+ * census's history that are READS, and the distinction is load-bearing because `PRD-004`'s
+ * customisation price is explicitly another lane's (`PRICE-003`). All three are in
+ * `App\Support\Catalogue\CollectionRule`: the operator list a smart collection may use against
+ * `products.price`, that field's KIND, and its label. They name an EXISTING column so a merchant
+ * can write "price at most 50"; no price column was added to any table and no existing one was
+ * touched.)
+ *
+ * (FOUR MOVED ON 2026-12-03 WITH THE `GAP-143` SINGLE-TAX CORRECTION, AND UNLIKE THE
+ * 2026-12-02 BATCH BELOW EVERY ONE OF THE 29 NEW SITES *IS* A CART- OR ORDER-LINE WRITER:
+ * `product_id` 163 -> 171, `variant_id` 63 -> 73, `qty` 35 -> 45 and `final_price` 59 -> 60,
+ * while `price` and `quantity` held. They are the line descriptor each cart, till and API
+ * reader now hands `SingleTaxApplication::lineComponents()` instead of re-deriving the band
+ * from a tax-inclusive figure -- `ProductController` 9, `PosController` 6, `ApiController` 5,
+ * `Cart` 5, `SingleTaxApplication` 3 -- plus one `final_price` in
+ * `HistoricalTaxOverchargeReport`'s read-only row shape. Measured per file with the census's
+ * OWN definition on the merge base and on this head, not by counting the diff's `+` lines:
+ * a diff count cannot tell a moved line from a new one, and this file's history already
+ * records a grep over-counting by 3 against the same census.
+ *
+ * **AND `final_price` WAS ALREADY STALE BEFORE THIS BRANCH, so this ratchet was red on
+ * arrival rather than reddened here:** the merge base `37bd9ac2c` states 57 and measures 59.
+ * `claude/wizardly-turing-yx6ndm` has since corrected that one copy to 59, so an integrator
+ * resolving a conflict on this line reads 60 as that 59 plus this slice's single new site,
+ * and takes 171 / 73 / 45 as final -- the other three base figures did not move.)
+ *
+ * (THREE MOVED AGAIN LATER ON 2026-12-02, AND UNLIKE THE BATCH BELOW SOME OF THESE *ARE*
+ * ORDER-LINE WRITERS, so do not reuse that reassurance: `product_id` 155 → 163,
+ * `final_price` 56 → 57, `variant_id` 58 → 63, while `price`, `quantity` and `qty` held.
+ * Measured with the census's own `census()` rather than a grep, and ALL SIX were re-measured
+ * rather than only the one the test reported — it stops at its first failure, so correcting
+ * just `product_id` would have gone red again on the next run. Tokenised per file, the new
+ * code sites are `OrderExchange` 9 (`product_id` x6, `variant_id` x3) and `ReturnInspection`
+ * +2, both genuine order-line writers from the exchange and inspection work, plus
+ * `ReferralRewards` 1 (`final_price`). **A GREP SAID +17 AND THE CENSUS SAYS +14, AND THE
+ * CENSUS IS RIGHT:** `ProductBundle` holds 0 of these keys in CODE and 2 in COMMENTS, so a
+ * comment-reading probe over-counts — the census-reads-comments trap arriving inside the
+ * probe written to check it, which is this repository's most repeated lesson.)
+ *
+ * (Three of the six moved on 2026-12-02 — `product_id` 152 → 155, `price` 70 → 74, `variant_id`
+ * 57 → 58 — and **not one of the eight new sites is an order-line writer.** They are
+ * `CHAN-001`…`CHAN-004`'s channel work: three `Log::warning` context keys, three keys of
+ * `ChannelOutboundSync`'s own return shape, one key of the JSON body it would send to Shopify, and
+ * one column name in `ChannelCatalogue`'s rule insert. Re-measured and corrected rather than
+ * relaxed, which is what `ProductLineKeySpellingCensusTest`'s message asks for — the census is doing
+ * exactly what its definition says, because the definition is a SPELLING and not a semantics:
+ * *"a quoted literal equal to the key, followed by `=>`"*. **So do not read these six as counts of
+ * code that puts a product line on an order**; they are counts of the SPELLING a reader of such code
+ * has to know about, which is what makes them the right instrument for this card and the wrong one
+ * for anything else.)
+ *
+ * `final_price` went 55 -> 56 on 2026-12-02 (`J57`): the COD credit guard in
+ * `OrderFinancialService::markFinancialAsPaid()` builds the rule's input as an object literal and
+ * names the key. Re-measured by this census, not adjusted by the difference.
+ *
+ * So a reader that knows only one spelling is blind to the other's writers — silently, which is the
+ * failure mode this card already had.
+ *
+ * **THESE SIX FIGURES ARE ASSERTED BY `Tests\Unit\Metrics\ProductLineKeySpellingCensusTest`, and
+ * that exists because the previous version of this sentence was wrong in both available ways.** It
+ * read *"Measured across `app/` and the vendored modules … `product_id` 97 sites, `price` 56,
+ * `final_price` 37, `variant_id` 36, `quantity` 33 and `qty` 23"*. Those six numbers are reproduced
+ * EXACTLY by `grep -roh --include='*.php' "'<key>' *=>" app | wc -l` over **`app/` alone**, at the
+ * commit that wrote them (`59c79155d`, 2026-11-01) — add the vendored modules and not one of the
+ * six matches, so the stated scope described a census that had not been run, and a later reader who
+ * measured the stated scope concluded the figures were invented. They had also drifted: the same
+ * `app/`-only census answers 122, 58, 41, 52, 38, 26 on this head. The numbers above are not safe
+ * because they are freshly measured; they are safe because something re-measures them.
  *
  * The rule: a line's own stated total (`final_price`, then `total_orignal_price`) wins when it is
  * present and numeric, because that is what the line says it was sold for. Otherwise quantity ×
@@ -73,15 +208,41 @@ use Illuminate\Support\Facades\DB;
  */
 class TopSellersByRevenue
 {
+    /*
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     * ANA-TOP — WHAT A MERCHANT WHO CHANGED CURRENCY WILL ACTUALLY SEE, stated because it is a
+     * large visible change and the honest answer at the same time.
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * `StoreCurrencyConversionService::convertStoreCurrentValues()` rewrites `orders.currency_code`
+     * on ONLY `payment_type = 'cod'` AND `delivered_status = 0` rows (that service, :138-142 and
+     * :205). So a store that switched currency keeps its entire DELIVERED history under the old
+     * code -- which is also the measured proof that mixed `currency_code` within one store really
+     * happens, rather than being a theoretical worry.
+     *
+     * On the all-time tab such a store now sees every row's headline figure WITHHELD, with the old
+     * currency's money in the caveat beside it, because there is no approved basis for adding the
+     * two. Before this change it saw one confident number that was the two added together under one
+     * symbol. The new reading is worse-looking and correct; the old one was comfortable and false.
+     *
+     * NOT HIDDEN FROM THE OWNER: this is the one consequence of the slice a merchant will notice
+     * without being told, and it is a product question (offer a per-currency tab? a stated rate?)
+     * rather than an engineering one. No conversion is invented here to avoid it.
+     */
     public const CATEGORY = 'category';
     public const BRAND = 'brand';
+
+    /* The same last-resort label `FinanceLedgerFigures` uses, and for the same reason: a code is
+       needed to name an amount, and inventing a different default here would make two screens
+       disagree about an unconfigured store. It labels; it never converts. */
+    private const FALLBACK_CURRENCY = 'USD';
 
     /**
      * @param  string      $dimension  self::CATEGORY | self::BRAND
      * @param  int|string  $storeId
      * @param  string|null $from       inclusive lower bound (Y-m-d H:i:s), or null for all time
      * @param  string|null $to         EXCLUSIVE upper bound, or null for all time
-     * @return array<int, object{sale_name:string, sale_image_path:?string, total_sale:float}>
+     * @return list<object{sale_name:string, sale_image_path:?string, total_sale:?float, currency:string, currency_is_configured:bool, other_currencies:array<string,float>, unrecorded_currency_amount:float, caveat:string}>
      */
     public static function compute(string $dimension, $storeId, ?string $from = null, ?string $to = null): array
     {
@@ -116,8 +277,14 @@ class TopSellersByRevenue
                 continue;
             }
 
-            $revenueByDimension[(int) $dimensionId] =
-                ($revenueByDimension[(int) $dimensionId] ?? 0.0) + $revenueByProduct[$productId];
+            $dimensionId = (int) $dimensionId;
+
+            /* PER CURRENCY, so two currencies are never added. The inner key is the normalised
+               code, or `''` for a row whose currency could not be read. */
+            foreach ($revenueByProduct[$productId] ?? [] as $currency => $amount) {
+                $revenueByDimension[$dimensionId][$currency] =
+                    ($revenueByDimension[$dimensionId][$currency] ?? 0.0) + $amount;
+            }
         }
 
         if ($revenueByDimension === []) {
@@ -130,25 +297,227 @@ class TopSellersByRevenue
             ->get(['id', $nameColumn . ' as sale_name', $imageColumn . ' as sale_image_path'])
             ->keyBy('id');
 
+        [$primary, $primaryIsConfigured] = self::primaryCurrency($storeId, $revenueByDimension);
         $rows = [];
 
-        foreach ($revenueByDimension as $dimensionId => $revenue) {
+        foreach ($revenueByDimension as $dimensionId => $byCurrency) {
             if (! isset($labels[$dimensionId])) {
                 /* A category or brand belonging to another store, or deleted. Dropped rather than
                    rendered nameless — a row with revenue and no label is worse than no row. */
                 continue;
             }
 
-            $rows[] = (object) [
+            /*
+             * THE UNRECORDED BUCKET FOLDS INTO THE PRIMARY, AND SAYS SO. Dropping it would be the
+             * other failure: trading a wrong number for a quietly smaller one. `MetricResult`
+             * makes the same choice for an UNKNOWN currency, through
+             * `assumingUnknownCurrencyIs()` plus a `CURRENCY_UNRECORDED` caveat, and this follows
+             * it.
+             *
+             * IT DOES NOT FOLLOW IT FOR THE MIXED CASE, and the first version of this comment
+             * claimed otherwise. `MetricResult::total()` REFUSES a multi-currency result outright;
+             * this publishes the primary bucket as a single number and lists the rest. That is a
+             * second rule, defensible for a RANKING -- a ranking with no number cannot be ranked
+             * -- but it is a different choice and saying it mirrored the first was wrong.
+             */
+            $unrecorded = round($byCurrency[''] ?? 0.0, 2);
+            $own = round(($byCurrency[$primary] ?? 0.0) + $unrecorded, 2);
+
+            $others = [];
+
+            foreach ($byCurrency as $code => $amount) {
+                if ($code === '' || $code === $primary) {
+                    continue;
+                }
+
+                $amount = round($amount, 2);
+
+                if ($amount > 0) {
+                    $others[$code] = $amount;
+                }
+            }
+
+            if ($own <= 0 && $others === []) {
+                continue;
+            }
+
+            /* Ordered, so a row's foreign list reads the same way twice. `MoneyText::buckets()`
+               ksorts for this reason and an unsorted list here would have been the one place the
+               app's currency lists were unstable. */
+            ksort($others);
+
+            $row = (object) [
                 'sale_name' => (string) $labels[$dimensionId]->sale_name,
                 'sale_image_path' => $labels[$dimensionId]->sale_image_path,
-                'total_sale' => round($revenue, 2),
+                /* `null`, never 0.00, when this row earned nothing in the store's own currency.
+                   A zero would rank it against rows that really did earn nothing. */
+                'total_sale' => $own > 0 ? $own : null,
+                'currency' => $primary,
+                /*
+                 * WHETHER THE STORE CHOSE THIS CURRENCY OR WE INFERRED IT, because the VIEW has to
+                 * know. `currency_format_with_sym()` prints `settings.defult_currancy_symbol` --
+                 * a DIFFERENT row from the `defult_currancy` this figure is denominated in. When
+                 * the store configured neither, the amount is denominated in the busiest bucket
+                 * while the symbol still defaults to `$`: the figure would read `$100.00` and its
+                 * own caveat, built from the real code, would say `100.00 EUR` -- disagreeing
+                 * about the unit on one line.
+                 *
+                 * That is the GAP-156 shape again, between two settings ROWS rather than two
+                 * stores, and the independent review of this slice found it. False here means the
+                 * view must label with the CODE instead of the store's symbol.
+                 */
+                'currency_is_configured' => $primaryIsConfigured,
+                'other_currencies' => $others,
+                'unrecorded_currency_amount' => $unrecorded,
             ];
+
+            /* THE CAVEAT IS BUILT HERE, not in the view. A Blade template that calls a static to
+               decide what disclosure to print is a second place the rule lives, and the reports
+               and exports would each need their own copy of the call. One row, carrying its own
+               disclosure, is what lets four surfaces agree. */
+            $row->caveat = self::rowCaveat($row);
+
+            $rows[] = $row;
         }
 
-        usort($rows, fn ($a, $b) => $b->total_sale <=> $a->total_sale);
+        /* Ranked on the store's OWN currency only, because ranking across currencies would need a
+           conversion basis nobody has approved. A row with revenue only in another currency is
+           still listed -- after the ranked ones, and never silently dropped -- with its own amount
+           disclosed instead of a comparable position it cannot honestly hold. */
+        usort($rows, fn ($a, $b) => ($b->total_sale ?? -1) <=> ($a->total_sale ?? -1));
 
         return $rows;
+    }
+
+    /**
+     * Which currency this store's ranking is denominated in.
+     *
+     * THE STORE'S CONFIGURED CODE WHEN IT HAS ONE, because that is the currency the merchant reads
+     * every other figure in. Otherwise the bucket carrying the most money, which keeps a store
+     * whose setting is missing or unreadable from having its whole ranking classed as foreign.
+     *
+     * @param  array<int, array<string, float>>  $revenueByDimension
+     * @return array{0: string, 1: bool}  the code, and whether the STORE configured it
+     */
+    private static function primaryCurrency(int $storeId, array $revenueByDimension): array
+    {
+        /*
+         * READ THROUGH `OrderCurrencyStamp`, NOT FROM A QUERY OF OUR OWN.
+         *
+         * The first draft of this method read `settings.defult_currancy` directly. That made it a
+         * SECOND reader of a decision that already had an owner -- and it read one key where the
+         * owner reads two. A store configured under the fallback `currency` key was therefore
+         * called unconfigured here and the ranking was denominated in whichever currency happened
+         * to be busiest, while every order that store placed was being stamped with the configured
+         * one. Reading through the stamp also picks up the P1-SEC-80 sanitisation that
+         * `Utility::GetValueByName()` applies at the point of read.
+         */
+        $configured = CurrencySymbol::code(
+            (string) (OrderCurrencyStamp::configuredCodeFor($storeId) ?? '')
+        );
+
+        if ($configured !== '') {
+            return [$configured, true];
+        }
+
+        $totals = [];
+
+        foreach ($revenueByDimension as $byCurrency) {
+            foreach ($byCurrency as $code => $amount) {
+                if ($code !== '') {
+                    $totals[$code] = ($totals[$code] ?? 0.0) + $amount;
+                }
+            }
+        }
+
+        if ($totals === []) {
+            return [self::FALLBACK_CURRENCY, false];
+        }
+
+        /* `krsort` BEFORE `arsort` so an exact tie resolves by currency code rather than by the
+           order the database happened to return rows in. PHP 8's sort is stable, so without this
+           two engines could denominate an exactly-tied unconfigured store differently -- a
+           difference nobody could explain from the data. */
+        krsort($totals);
+        arsort($totals);
+
+        return [(string) array_key_first($totals), false];
+    }
+
+    /**
+     * The one-line disclosure a row needs, or '' when it needs none.
+     *
+     * Built here rather than in the view so the dashboard card, the reports and the exports can
+     * carry the same sentence. A figure whose caveat differs between two screens showing the same
+     * number is two figures.
+     *
+     * BUT THE SENTENCES HERE ARE NEW, AND THAT IS A DEBT RATHER THAN A DESIGN. The review of this
+     * slice measured it: `MetricCaveat` already owns texts for two of these three situations --
+     * "These amounts are in more than one currency and have not been converted." and "Some of
+     * these orders predate currency recording and are counted in your store's currency." So the
+     * app now has FOUR sentences for two situations, not one each, and the reports and exports are
+     * not yet wired to any of them. Reconciling the wording onto `MetricCaveat` belongs with the
+     * report/export half of ANA-TOP, where all four surfaces can be changed together; doing it
+     * here alone would move the card's wording away from the two screens it already matches.
+     *
+     * @param  object{currency: string, other_currencies: array<string, float>, unrecorded_currency_amount: float, total_sale: ?float}  $row
+     */
+    public static function rowCaveat($row): string
+    {
+        /*
+         * WHAT THE FIGURE IS, FIRST, AND FROM THE SHARED SOURCE -- this is the ranking-semantics
+         * half of ANA-TOP.
+         *
+         * The cards were labelled "By Sales" while counting every order line in the window: unpaid,
+         * cancelled and refunded at full value, with no payment predicate anywhere
+         * (`revenueByProduct()` has none, by design -- owner Option A means
+         * `orders.payment_status` is the customer's settlement record and a cancellation does not
+         * rewrite it, so no predicate on `orders` could turn this into collected money). It is an
+         * ORDER-DEMAND ranking and it now says so.
+         *
+         * `ReportFigureNote::orderValue()` IS THE APPROVED SENTENCE and §11 makes it the single
+         * source both a screen's hint and an export cell read, "so the two cannot drift". Writing a
+         * fourth sentence here would be the drift that rule exists to prevent -- and the figure's
+         * own definition is exactly what this card never stated: "The total value of items ordered.
+         * This is not payments received, and not profit."
+         */
+        $notes = [ReportFigureNote::orderValue()];
+
+        /*
+         * `J81` — AND WHAT THE RANKING LEAVES OUT, SECOND.
+         *
+         * The population changed on 2026-12-06 (see `revenueByProduct()` for the decision), so the
+         * card must say so: a merchant who watches a figure fall and is told nothing has lost
+         * confidence in both the old number and the new one. The sentence names the two exclusions
+         * and, just as importantly, the one thing that is NOT excluded -- an unpaid order -- because
+         * "cancelled orders are out" invites the reader to assume payment was filtered too, and it
+         * was not.
+         */
+        $notes[] = __('Cancelled orders, replacement orders and imported history are left out of this ranking. Unpaid orders are still counted.');
+
+        if (($row->total_sale ?? null) === null) {
+            $notes[] = __('Nothing was earned in your store currency here, so this row has no comparable total.');
+        }
+
+        if (! empty($row->other_currencies)) {
+            $listed = [];
+
+            foreach ($row->other_currencies as $code => $amount) {
+                $listed[] = MoneyText::amount((float) $amount, (string) $code);
+            }
+
+            $notes[] = __('Also earned in another currency, which is not added in and not converted: :amounts.', [
+                'amounts' => implode(', ', $listed),
+            ]);
+        }
+
+        if (($row->unrecorded_currency_amount ?? 0.0) > 0) {
+            $notes[] = __('Includes :amount from orders that carry no currency, counted in your store currency.', [
+                'amount' => MoneyText::amount((float) $row->unrecorded_currency_amount, (string) $row->currency),
+            ]);
+        }
+
+        return implode(' ', $notes);
     }
 
     /**
@@ -160,8 +529,91 @@ class TopSellersByRevenue
     {
         $query = DB::table('orders')->where('store_id', $storeId);
 
+        /*
+         * ═══════════════════════════════════════════════════════════════════════════════════════
+         *  `J81` — THE RANKING'S POPULATION, DECIDED. TWO PREDICATES, AND NEITHER IS A PAYMENT ONE.
+         * ═══════════════════════════════════════════════════════════════════════════════════════
+         *
+         * WHAT WAS WRONG. This method carried **no** row predicate beyond the store and the window:
+         * zero occurrences of `payment_status`, `order_status`, `delivered_status` or `status`. So
+         * the merchant's Top Category and Top Brand cards ranked by order value including CANCELLED
+         * orders, REISSUES and IMPORTED HISTORY -- which made them strictly broader than `J48`, the
+         * only ranking rule this product has an approved text for, and broader than `DATA-007`,
+         * whose predicate is meant to be applied by "every figure that reports what a store SOLD".
+         * `P05-04` lodged the discrepancy as `J81` and called it a cheap decision either way.
+         *
+         * THE DECISION (lane L, 2026-12-06, under the standing authority over reporting
+         * definitions): **apply `J48`'s rule to these two cards.** A ranking of what sold must not
+         * be led by goods a customer ordered and then cancelled, and the operator's equivalent two
+         * cards already exclude exactly that; one product should not hold two answers to "what is
+         * a top seller". So:
+         *
+         *   1. **CANCELLED ORDERS OUT**, as `(delivered_status IS NULL OR delivered_status != 2)`
+         *      -- the identical predicate `GrossMerchandiseValue(includeCancelled: false)` applies,
+         *      spelt the same way for the same reason: `delivered_status` is nullable, and a bare
+         *      `!= 2` silently drops every row that has no fulfilment state at all.
+         *   2. **`DATA-007`'s POPULATION**, through `Order::onlyNewSales()` -- so a reissue is not
+         *      counted twice (its every economic value is COPIED from the order it replaces, so
+         *      the pair is one sale in two rows) and imported historical orders are not reported as
+         *      new sales. This is not a second decision: that predicate's own contract says it is
+         *      applied by every figure reporting what a store sold, and this one was missed.
+         *
+         * WHAT IS DELIBERATELY *NOT* ADDED, AND THIS IS THE LOAD-BEARING HALF. **NO PAYMENT
+         * PREDICATE.** `J48` says "retaining valid orders regardless of payment status", and owner
+         * Option A makes that permanent here rather than merely unapproved: `orders.payment_status`
+         * is the customer's settlement record and a cancellation does not rewrite it, so no
+         * predicate on `orders` could turn this into collected money. An UNPAID order still counts,
+         * and `TopSellersRevenueAccuracyTest` asserts that in as many words -- the figure remains an
+         * order-DEMAND ranking, which is what its caveat says. **RETURNS (status 3) STILL COUNT**,
+         * for the same reason `HomeController`'s order-value tile keeps them: `F257` and `J48` name
+         * cancelled orders and nothing else, and widening it here would be inventing the next
+         * decision rather than implementing this one.
+         *
+         * THE FIGURES MOVE, AND A MERCHANT MUST BE TOLD WHAT CHANGED RATHER THAN SEE A NUMBER FALL.
+         * `rowCaveat()` now states the exclusion, so the card discloses its own population instead
+         * of a merchant discovering the drop and trusting neither figure.
+         */
+        $query->where(function ($notCancelled) {
+            $notCancelled->whereNull('orders.delivered_status')
+                ->orWhere('orders.delivered_status', '!=', \App\Http\Controllers\HomeController::ORDER_STATUS_CANCEL);
+        });
+
+        \App\Models\Order::onlyNewSales($query);
+
         /* HALF-OPEN `[from, to)`. A closed upper bound counts a midnight order in two periods, and
            `whereDate` would additionally force a per-row function call that no index can serve. */
+
+        /*
+         * `created_at`, AND THAT IS DELIBERATE RATHER THAN AN OVERSIGHT -- IT WAS MEASURED.
+         * ------------------------------------------------------------------------------------
+         * Every other panel on this dashboard, and every report, windows on `orders.order_date`
+         * (HomeController has 20-odd such predicates). This one object is the outlier, which
+         * looked like a defect worth a slice: two cards on one screen, one "This Month" tab,
+         * different sets of orders.
+         *
+         * THE CENSUS REFUTED THE SWAP. All 19 sites in this repository that create an `orders`
+         * row set `order_date` in the same statement block, every one of them to
+         * `date('Y-m-d H:i:s')` or `now()` -- the same instant Eloquent stamps into `created_at`.
+         * Nothing anywhere updates the column afterwards: there is no merchant-facing order-date
+         * editor, so the value is write-once. For every row the application has ever written the
+         * two columns therefore agree to the second, and the two windows select the same orders.
+         *
+         * What the swap WOULD change is the one case where they differ. `order_date` is
+         * `dateTime()->nullable()` and `created_at` is not, so a row imported or back-filled
+         * outside the application can hold a null `order_date`. Today this card counts such a row
+         * and every other panel silently drops it. Swapping would align the card by making it
+         * drop the row too -- agreement bought by losing data, which is the wrong direction.
+         *
+         * So the card keeps `created_at` and the divergence is recorded instead of "fixed".
+         * `TopSellersRevenueAccuracyTest` pins both halves: that an order written the way the
+         * application writes one lands in the same window under either column, and that a row
+         * with a null `order_date` is still counted here.
+         *
+         * STILL OPEN, and NOT fixed by this slice: the HomeController panels' null-dropping.
+         * Correcting those means a fallback on ~20 predicates, several inside the `MONTH(`/
+         * `YEAR(` selectRaw handlers that cannot run under this suite at all, so it needs the
+         * MySQL harness and a slice of its own.
+         */
         if ($from !== null) {
             $query->where('created_at', '>=', $from);
         }
@@ -173,32 +625,55 @@ class TopSellersByRevenue
         $revenue = [];
 
         /* Chunked, because a busy store's year has more orders than one array should hold, and the
-           old query's cost was the database's problem rather than the request's. */
-        $query->orderBy('id')->select('id', 'product_json')->chunk(500, function ($orders) use (&$revenue) {
-            foreach ($orders as $order) {
-                $lines = json_decode((string) $order->product_json, true);
+           old query's cost was the database's problem rather than the request's.
 
-                if (! is_array($lines)) {
-                    continue;
-                }
+           ANA-TOP: `currency_code` IS NOW SELECTED, and that is the whole defect. This method used
+           to return one bare float per product, so a store that changed currency had its USD and
+           EUR line amounts added together as plain numbers and the view then printed the total
+           under a single symbol. The amount was arithmetic on incommensurable units, and nothing
+           on screen said so.
 
-                foreach ($lines as $line) {
-                    if (! is_array($line)) {
+           `CurrencySymbol::code()` is the single definition of "is a currency code" in this
+           repository and returns `''` for anything that is not three letters -- which is not
+           hypothetical: P5-R14 measured the storefront API writing a SYMBOL into this column, and
+           the column is nullable. Those rows land in the `''` bucket and are NOT dropped; see
+           `compute()`, which folds them into the store's own currency and discloses the amount. */
+        $query->orderBy('id')->select('id', 'product_json', 'currency_code')
+            ->chunk(500, function ($orders) use (&$revenue) {
+                foreach ($orders as $order) {
+                    $lines = json_decode((string) $order->product_json, true);
+
+                    if (! is_array($lines)) {
                         continue;
                     }
 
-                    $productId = $line['product_id'] ?? null;
+                    $currency = CurrencySymbol::code($order->currency_code ?? '');
 
-                    if (! is_numeric($productId) || (int) $productId <= 0) {
-                        continue;
+                    foreach ($lines as $line) {
+                        if (! is_array($line)) {
+                            continue;
+                        }
+
+                        $productId = $line['product_id'] ?? null;
+
+                        if (! is_numeric($productId) || (int) $productId <= 0) {
+                            continue;
+                        }
+
+                        $amount = self::lineRevenue($line);
+
+                        if ($amount <= 0) {
+                            continue;
+                        }
+
+                        $productId = (int) $productId;
+                        $revenue[$productId][$currency] =
+                            ($revenue[$productId][$currency] ?? 0.0) + $amount;
                     }
-
-                    $revenue[(int) $productId] = ($revenue[(int) $productId] ?? 0.0) + self::lineRevenue($line);
                 }
-            }
-        });
+            });
 
-        return array_filter($revenue, fn ($amount) => $amount > 0);
+        return $revenue;
     }
 
     /**

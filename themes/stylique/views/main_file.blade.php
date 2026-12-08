@@ -5,7 +5,59 @@
 @endsection
 
 @section('content')
-    <main>
+
+    {{-- GAP-099 / P03-B-06 — THE SAVED SECTION ORDER, WHICH NOTHING ON THE STOREFRONT READ.
+
+         `ThemeCustomizeController::updateOrder()` has always stored `theme_customize_orders` for
+         (store, theme, page), and `ThemeCustomizeOrder::resolveFor()` had exactly ONE caller: the
+         editor screen redisplaying what it had just saved. So a merchant dragged sections, got
+         'Order change successfully.' and this page rendered its hard-coded sequence.
+
+         THE MARKUP DID NOT MOVE, AND THAT IS DELIBERATE. Each block below is wrapped where it
+         already stood and emitted from the loop at the foot of this file. Extracting the blocks
+         into partials was the first design and is wrong for this file: `StorefrontImageFallbackTest`
+         and `StorefrontAccessibleNamesTest` both read this template as TEXT and assert on markup
+         inside these sections, so moving it would have turned two passing tests red while changing
+         nothing a shopper sees.
+
+         `$ssBlocks` IS THE DEFAULT SEQUENCE AND MOVED TO THE CATALOGUE ON 2026-12-06. This
+         paragraph read *"lives here, beside the markup it names, so the two cannot drift"*, and the
+         second clause was the real argument rather than the first: what stops them drifting is
+         `StorefrontSectionOrderPermutationTest` comparing the declaration against this file's own
+         `@push` names, which it still does against
+         `App\Support\Theme\StorefrontSectionOrder::SECTIONS`. The list moved because the
+         merchant's reorder screen became a second reader of it. `$ssOrderable` is the subset a
+         merchant may permute; `product_list` is the module hook anchor and is not a theme section,
+         so it keeps its slot between bestseller and testimonial whatever the merchant saves.
+
+         THE STORE COMES FROM THE ROUTE, NOT FROM auth(). `$store` is the row
+         `ViewServiceProvider` already resolved out of `request()->route('storeSlug')`;
+         `getCurrentStore()` reads the DEFAULT (`web`) guard, which is null for a shopper and
+         answers for the wrong merchant when the visitor also holds a panel session. --}}
+    @php
+        /* `P03-B-06` — THE SEQUENCE AND ITS ORDERABLE SUBSET COME FROM THE CATALOGUE.
+           They were two literals here, which was right while the renderer was their only reader;
+           the merchant's reorder screen is a second reader, and a list stated in two places that
+           must agree is this repository's most expensive recurring defect. THE TIE TO THE MARKUP
+           BELOW IS UNCHANGED -- `StorefrontSectionOrderPermutationTest` compares the catalogue
+           against this file's own `@push` names, in both directions, which is what enforced it all
+           along. See `App\Support\Theme\StorefrontSectionOrder::SECTIONS` for what the two
+           readers used to disagree about and what it cost a merchant. The theme id is a LITERAL
+           and not `$currentTheme`: this file belongs to one theme, and a variable here could
+           resolve to another theme's list. */
+        $ssBlocks = \App\Support\Theme\StorefrontSectionOrder::blocksFor('stylique', 'home');
+        $ssOrderable = \App\Support\Theme\StorefrontSectionOrder::orderableFor('stylique', 'home');
+        $ssSequence = \App\Support\Theme\StorefrontSectionOrder::sequence(
+            isset($store) ? (int) $store->id : null,
+            $currentTheme ?? '',
+            'home',
+            $ssBlocks,
+            $ssOrderable
+        );
+    @endphp
+    {{-- GAP-095: this element was a nested main landmark. A document may hold only one, and the one that exists on EVERY storefront page -- and that the skip link targets -- is the layout's, so this one is a div. Nothing in any theme stylesheet or script selects the element: measured zero `main` selectors across all three. --}}
+    <div class="ss-page">
+        @push('ss-home:slider')
         <!-- Hero Slider Section -->
         @if (isset($themeSettings['slider_status']) && $themeSettings['slider_status'] == 1)
             <section class="section-spacing pb-0">
@@ -63,7 +115,9 @@
                 </div>
             </section>
         @endif
+        @endpush
 
+        @push('ss-home:logo')
         <!-- logo Section -->
         @if (!empty($themeSettings['logo_status']) && $themeSettings['logo_status'] == 1)
         <section class="section-spacing">
@@ -97,7 +151,9 @@
             </div>
         </section>
         @endif
+        @endpush
 
+        @push('ss-home:collection')
         <!-- Feature Collections Banner -->
         @if (!empty($themeSettings['collection_status']) && $themeSettings['collection_status'] == 1)
             <section class="section-spacing bg-gray-50">
@@ -105,7 +161,7 @@
                     <div class="grid md:grid-cols-2 gap-6">
                     @foreach (collect($MainCategoryList)->reverse()->take(2) as $category)
                                 <div class="relative rounded-lg overflow-hidden group">
-                                    <img src="{{ get_file($category->image_path)}}"
+                                    <img src="{{ storefront_image($category->image_path)}}"
                                         alt="{{ $category->name }}"
                                         loading="lazy" width="200" height="200"
                                         class="w-full md:h-96 h-64 object-cover transition-transform duration-500 group-hover:scale-105 rtl:scale-x-[-1] rtl:group-hover:[--tw-scale-x:-1.05]"
@@ -133,7 +189,9 @@
                 </div>
             </section>
         @endif
+        @endpush
 
+        @push('ss-home:product')
         <!-- Products Section -->
         @if (!empty($themeSettings['product_status']) && $themeSettings['product_status'] == 1)
             <section class="section-spacing">
@@ -159,7 +217,9 @@
                 </div>
             </section>
         @endif
+        @endpush
 
+        @push('ss-home:category')
         <!-- Category Section -->
         @if (!empty($themeSettings['category_status']) && $themeSettings['category_status'] == 1)
             <section class="section-spacing bg-gray-50">
@@ -176,7 +236,7 @@
                         @foreach (collect($MainCategoryList)->take(3) as $category)
                             <div class="group relative rounded-lg overflow-hidden transition-transform duration-300 hover:scale-105">
                                 <img
-                                    src="{{ get_file($category->image_path) }}"
+                                    src="{{ storefront_image($category->image_path) }}"
                                     alt="{{ $category->name }}"
                                     width="400" height="400"
                                     loading="lazy"
@@ -198,8 +258,10 @@
                 </div>
             </section>
         @endif
+        @endpush
 
         
+        @push('ss-home:bestseller')
         @if (!empty($themeSettings['bestseller_status']) && $themeSettings['bestseller_status'] == 1)
             <section class="section-spacing collection-sec">
                 <div class="md:container mx-auto px-4 w-full">
@@ -265,7 +327,35 @@
                 </div>
             </section>
         @endif
+        @endpush
+        @push('ss-home:product_list')
         @include('front_end.hooks.product_list')
+        @endpush
+
+        {{-- `PRD-006` «وربطها بالثيمات» -- THE MERCHANT'S PLACED COLLECTIONS, ON THE HOME PAGE.
+        
+                     TWO BLOCKS, ONE PER HOME SLOT (`CollectionSlot::HOME_FEATURED` and `HOME_SECONDARY`),
+                     rendered by the one shared partial. The partial renders NOTHING unless a merchant
+                     really placed a collection in that slot for the theme this page is rendered from, so a
+                     store that has placed none gets byte-identical markup to before.
+        
+                     IN `$ssBlocks` AND NOT IN `$ssOrderable`, which is the same decision `product_list`
+                     above records: these are slots a merchant fills from the collections screen rather
+                     than theme sections they drag, so they keep fixed positions -- featured straight after
+                     the slider, secondary just before the module hook -- whatever ordering is saved. Adding
+                     them to the orderable set would also mean teaching the editor screen two new labels,
+                     which is a merchant-experience change and not this slice's.
+        
+                     THE PARTIAL IS SHARED BY ALL THREE THEMES AND BY THE PRODUCT AND SHOP PAGES. A copy
+                     per theme is what `CLAUDE.md` records as the four-copies-of-app.blade.php hazard; the
+                     only per-theme thing here is WHERE the block sits in that theme's sequence. --}}
+        @push('ss-home:collection_featured')
+        @include('front_end.partials.collection-slot', ['ssSlot' => \App\Support\Catalogue\CollectionSlot::HOME_FEATURED])
+        @endpush
+        @push('ss-home:collection_secondary')
+        @include('front_end.partials.collection-slot', ['ssSlot' => \App\Support\Catalogue\CollectionSlot::HOME_SECONDARY])
+        @endpush
+        @push('ss-home:testimonial')
         <!-- Testimonials Section -->
         @if (!empty($themeSettings['testimonial_status']) && $themeSettings['testimonial_status'] == 1)
             <section class="section-spacing bg-gray-50">
@@ -305,15 +395,24 @@
                                                 @endphp
                                                 {!! $stars !!}
                                             </div>
+                                            {{-- GAP-370 / J43. ESCAPED, and it used to be `{!! !!}`.
+                                                 `Testimonial::description` is a SHOPPER's review
+                                                 text -- written through `POST api/{slug}/add-review`
+                                                 and through a plain `Form::textarea` in the panel --
+                                                 and this is the store's home page, so a raw print
+                                                 was stored XSS from any registered customer to every
+                                                 visitor. `themes/greentic` prints the same column
+                                                 with `{{ }}` and is the reference.
+                                                 `StorefrontFreeTextEscapingTest` holds it. --}}
                                             <p class="text-gray-600 mb-6">
-                                                {!! $review->description ?? 'This customer did not leave a written review.' !!}
+                                                {{ $review->description ?? 'This customer did not leave a written review.' }}
                                             </p>
                                         </div>
 
                                         <!-- Reviewer Info -->
                                         <div class="flex items-center gap-4">
                                             <img
-                                            src="{{ get_file($review->avatar) }}"
+                                            src="{{ storefront_image($review->avatar, 'images/avatar-placeholder.svg') }}"
                                                 alt="Customer"
                                                 class="w-12 h-12 rounded-full object-cover"
                                             />
@@ -340,6 +439,8 @@
                 </div>
             </section>
         @endif                                         
+        @endpush
+        @push('ss-home:blog')
         <!-- Blog Section -->
         @if (!empty($themeSettings['blog_status']) && $themeSettings['blog_status'] == 1)
             <section class="section-spacing">
@@ -366,7 +467,9 @@
             </div>
             </section>
         @endif
+        @endpush
 
+        @push('ss-home:service')
         <!-- Service Section -->
         @if (isset($themeSettings['service_status']) && $themeSettings['service_status'] == 1)
             <section class="section-spacing pt-0">
@@ -387,6 +490,14 @@
                 </div>
             </section>
         @endif
-    </main>
+        @endpush
+
+        {{-- Every block above is emitted here, once, in the merchant's saved order. A key with no
+             pushed content yields the empty string, so a section whose status flag is off costs
+             nothing and the sequence stays total. --}}
+        @foreach ($ssSequence as $ssBlock)
+            @stack('ss-home:' . $ssBlock)
+        @endforeach
+    </div>
 @endsection
 

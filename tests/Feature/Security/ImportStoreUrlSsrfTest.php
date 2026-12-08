@@ -42,6 +42,31 @@ class ImportStoreUrlSsrfTest extends TestCase
 {
     use RefreshDatabase;
 
+    /**
+     * THE ONE HOST THIS CLASS MUST BE ALLOWED TO *TRY*, BECAUSE TRYING IS WHAT IT MEASURES.
+     * =============================================================================================
+     *
+     * `test_a_public_shopify_answer_is_not_refused_by_the_address_check()` is the positive control
+     * for the SSRF address check: its whole claim is that a PUBLIC answer is **not** refused, so the
+     * request has to get as far as the dial. `App\Services\ShopifyAdminApi::request()` owns a raw
+     * `curl_init()` with no seam, so there is nothing to double and remedy 1 does not exist.
+     *
+     * **AND THIS CLASS CARRIED THE FALSE BELIEF VERBATIM.** Its sibling case's comment says
+     * *"nothing in this container can reach `mystore.myshopify.com`"* — the same sentence CLAUDE.md
+     * §3 records sending a fabricated bearer token to `api.paystack.co`, written here about a host
+     * that is a real Shopify-managed name. Measured 2026-12-05 with the shims installed: this case
+     * really did open `https://mystore.myshopify.com/admin/api/2023-07/products.json` carrying the
+     * token `'tok'`, on every run of the required Feature gate. No packet leaves now — containment
+     * in `Tests\Support\Security\StrayOutboundCall` is unconditional — and this declaration only
+     * suppresses the failure, which is why it names the host rather than setting a flag.
+     *
+     * It was found by running the 19 classes that drive a non-payment raw-curl site in `app/`, not
+     * by the payment-rail measurement that built the harness: 418 of 419 clean, this one over.
+     *
+     * @var list<string>
+     */
+    protected array $outboundHostsThisTestMayAttempt = ['mystore.myshopify.com'];
+
     protected function tearDown(): void
     {
         SafeRemoteFetch::resolveUsing(null);
@@ -299,7 +324,9 @@ class ImportStoreUrlSsrfTest extends TestCase
         /*
          * ASSERTED ON THE REFUSAL, not on the return value, and the first draft of this test got that
          * wrong -- it asserted `get()` returns false, which is ALSO what a failed network call returns,
-         * and nothing in this container can reach `mystore.myshopify.com`. So it passed whether or not
+         * and nothing in this container WAS BELIEVED TO reach `mystore.myshopify.com` -- a belief this
+         * class held in writing and which was false, see `$outboundHostsThisTestMayAttempt` above.
+         * So it passed whether or not
          * the address was ever judged (measured: a mutant that replaced check() with a hard-coded public
          * target survived it). The refusal's own log line is what separates the two, so the separation is
          * what is asserted: present for a private answer, ABSENT for a public one where the only failure

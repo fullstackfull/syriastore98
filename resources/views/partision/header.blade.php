@@ -56,7 +56,7 @@ $theme_url = App\Http\Controllers\HomeController::getThemeUrl($store);
                     <li class="dropdown dash-h-item drp-company">
                         <a class="dash-head-link dropdown-toggle arrow-none me-0" data-bs-toggle="dropdown" href="#"
                             role="button" aria-haspopup="false" aria-expanded="false">
-                                    <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+                                    <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="ss-appbar__glyph"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
                             <span class="hide-mob">
                                 @if (!Auth::guest())
                                 {{-- P2.5-A-03. THE NAME IS BIDI-ISOLATED, and the `!` is why.
@@ -184,7 +184,7 @@ $theme_url = App\Http\Controllers\HomeController::getThemeUrl($store);
                                 <path id="_74846e5be5db5b666d3893933be03656"
                                     data-name="74846e5be5db5b666d3893933be03656"
                                     d="M7.719,8.911H8.9V10.1H7.719v1.185H6.539V10.1H5.36V8.911h1.18V7.726h1.18ZM5.36,13.652h1.18v1.185H5.36v1.185H4.18V14.837H3V13.652H4.18V12.467H5.36Zm13.626-2.763H10.138V10.3a1.182,1.182,0,0,1,1.18-1.185h2.36V2h1.77V9.111h2.36a1.182,1.182,0,0,1,1.18,1.185ZM18.4,18H16.044a9.259,9.259,0,0,0,.582-2.963.59.59,0,1,0-1.18,0A7.69,7.69,0,0,1,14.755,18H12.5a9.259,9.259,0,0,0,.582-2.963.59.59,0,1,0-1.18,0A7.69,7.69,0,0,1,11.216,18H8.958a22.825,22.825,0,0,0,1.163-5.926H18.99A19.124,19.124,0,0,1,18.4,18Z"
-                                    transform="translate(-3 -2)" fill="#060606"></path>
+                                    transform="translate(-3 -2)" fill="currentColor"></path>
                             </svg>
                         </a>
                     </li>
@@ -233,6 +233,27 @@ $theme_url = App\Http\Controllers\HomeController::getThemeUrl($store);
                         </a>
                     </li>
 
+                    {{-- PHASE 06 SUPPORT-002 -- «مساعدة سياقية»: help for the screen you are on.
+                         A LINK, not a dropdown, for the reason the bell above records in full. The
+                         component resolves the surface from the current route name; everything it
+                         says is in the component so this partial gains one line. --}}
+                    <x-ss.contextual-help-link />
+
+                    {{-- PHASE 06 SUPPORT-002, the other half -- «إعلانات المنصة»: what the platform
+                         tells its merchants. Added 2026-11-29 because the consolidated gates
+                         reported `merchant.announcements` as a delivered screen NO file named, so
+                         the only way to open it was to type its uri. The component carries the
+                         reasoning; this partial gains one line, as its sibling above did. --}}
+                    <x-ss.announcements-link />
+
+                    {{-- SUPPORT-004 / J30: the merchant's support-access consent screen was the
+                         THIRD delivered screen in this project reachable only by typing its uri.
+                         The component gates itself on `SupportAccessConsent::permits()` -- the same
+                         predicate the handler refuses 403 on -- so the link never advertises a
+                         screen that would refuse the reader. The gate is still the handler's; this
+                         is a courtesy. One line here, as its two siblings above. --}}
+                    <x-ss.support-access-link />
+
                     @if (auth()->user() && auth()->user()->type == 'admin')
                     <li class="web-browse-icon">
                         {{-- `rel="noopener noreferrer"`: this opens the merchant's own storefront
@@ -249,14 +270,14 @@ $theme_url = App\Http\Controllers\HomeController::getThemeUrl($store);
                              a real mistranslation, but a copy change and a separate row.) --}}
                         <a href="{{ $theme_url ?? '#' }}" target="_blank" rel="noopener noreferrer" data-bs-toggle="tooltip"
                         title="{{ __('Store Link') }}" aria-label="{{ __('Store Link') }}" class="dash-head-link cust-btn">
-                           <svg data-replit-metadata="client/src/components/icons/CustomIcons.tsx:36:4" data-component-name="svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#060606" stroke-width="2" class="w-4 h-4"><path data-replit-metadata="client/src/components/icons/CustomIcons.tsx:37:6" data-component-name="path" d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline data-replit-metadata="client/src/components/icons/CustomIcons.tsx:38:6" data-component-name="polyline" points="9,22 9,12 15,12 15,22"></polyline><path data-replit-metadata="client/src/components/icons/CustomIcons.tsx:39:6" data-component-name="path" d="m15 7 3 3-3 3M8 13l-3-3 3-3"></path></svg>
+                           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="ss-appbar__glyph"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9,22 9,12 15,12 15,22"></polyline><path d="m15 7 3 3-3 3M8 13l-3-3 3-3"></path></svg>
                         </a>
                     </li>
                     <li class="web-browse-icon">
                         {{-- `aria-label` alongside `title`; existing key, see above. --}}
                         <a href="{{ route('pos.index') }}" data-bs-toggle="tooltip"
                         title="{{ __('POS') }}" aria-label="{{ __('POS') }}" class="dash-head-link cust-btn h-100 ">
-                           <svg data-replit-metadata="client/src/components/icons/CustomIcons.tsx:46:4" data-component-name="svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#060606" stroke-width="2" class="w-5 h-5 mr-3 text-primary"><rect data-replit-metadata="client/src/components/icons/CustomIcons.tsx:47:6" data-component-name="rect" x="2" y="4" width="20" height="16" rx="2"></rect><path data-replit-metadata="client/src/components/icons/CustomIcons.tsx:48:6" data-component-name="path" d="M7 15h10M7 11h4"></path><circle data-replit-metadata="client/src/components/icons/CustomIcons.tsx:49:6" data-component-name="circle" cx="18" cy="8" r="2"></circle></svg>
+                           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="ss-appbar__glyph"><rect x="2" y="4" width="20" height="16" rx="2"></rect><path d="M7 15h10M7 11h4"></path><circle cx="18" cy="8" r="2"></circle></svg>
                         </a>
                     </li>
                     
@@ -297,7 +318,7 @@ $theme_url = App\Http\Controllers\HomeController::getThemeUrl($store);
                         <a class="dash-head-link arrow-none me-0 h-100 megamenu-btn"
                             data-bs-toggle="dropdown" href="#" role="button" aria-haspopup="false" aria-expanded="false"
                             data-bs-placement="bottom">
-                            <svg data-replit-metadata="client/src/components/icons/CustomIcons.tsx:24:4" data-component-name="svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#060606" stroke-width="2" class="w-4 h-4"><circle data-replit-metadata="client/src/components/icons/CustomIcons.tsx:25:6" data-component-name="circle" cx="13.5" cy="6.5" r=".5"></circle><circle data-replit-metadata="client/src/components/icons/CustomIcons.tsx:26:6" data-component-name="circle" cx="17.5" cy="10.5" r=".5"></circle><circle data-replit-metadata="client/src/components/icons/CustomIcons.tsx:27:6" data-component-name="circle" cx="8.5" cy="7.5" r=".5"></circle><circle data-replit-metadata="client/src/components/icons/CustomIcons.tsx:28:6" data-component-name="circle" cx="6.5" cy="12.5" r=".5"></circle><path data-replit-metadata="client/src/components/icons/CustomIcons.tsx:29:6" data-component-name="path" d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg>
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="ss-appbar__glyph"><circle cx="13.5" cy="6.5" r=".5"></circle><circle cx="17.5" cy="10.5" r=".5"></circle><circle cx="8.5" cy="7.5" r=".5"></circle><circle cx="6.5" cy="12.5" r=".5"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg>
                             <span class="hide-mob">{{ ucfirst($store->name ?? '') }}</span>
                             {{-- P2.5 header-triggers-nameless-below-992. THE WORSE HALF OF THE PAIR:
                                  this trigger's name was not empty below 992px, it was GARBAGE. The
@@ -390,7 +411,7 @@ $theme_url = App\Http\Controllers\HomeController::getThemeUrl($store);
                     <li class="dropdown dash-h-item drp-language">
                         <a class="dash-head-link dropdown-toggle  arrow-none me-0 h-100" data-bs-toggle="dropdown"
                             href="#" role="button" aria-haspopup="false" aria-expanded="false">
-                            <svg data-replit-metadata="client/src/components/icons/CustomIcons.tsx:14:4" data-component-name="svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#060606" stroke-width="2" class="w-4 h-4"><circle data-replit-metadata="client/src/components/icons/CustomIcons.tsx:15:6" data-component-name="circle" cx="12" cy="12" r="10"></circle><line data-replit-metadata="client/src/components/icons/CustomIcons.tsx:16:6" data-component-name="line" x1="2" y1="12" x2="22" y2="12"></line><path data-replit-metadata="client/src/components/icons/CustomIcons.tsx:17:6" data-component-name="path" d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="ss-appbar__glyph"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
                             <span>{{ Str::upper($currentLanguage) }}</span>
                             <i class="ti ti-chevron-down drp-arrow nocolor"></i>
                         </a>

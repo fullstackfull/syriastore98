@@ -69,7 +69,8 @@ class PosController extends Controller
      * Independent review caught it, and the hole it left was WORSE than the defect being fixed.
      * Keyed on basket content alone, two separate walk-ins each buying one unit of the same SKU at
      * the same till 90 seconds apart hash identically — the POS screen posts byte-identical fields
-     * (`pos/index.blade.php:836-841`). So the SECOND customer's sale was answered as a replay:
+     * (the `data:` payload of `pos/index.blade.php`'s `.payment-done-btn` click handler: `vc_name`,
+     * `store_id`, `discount`, `price`). So the SECOND customer's sale was answered as a replay:
      * cash taken, no order row, no stock decrement, and a printed invoice for the FIRST sale. That
      * loses a sale silently, which is the opposite failure from the one this exists to stop.
      *
@@ -147,6 +148,65 @@ class PosController extends Controller
         }
     }
 
+    /**
+     * THE TILL'S CUSTOMER AND THEIR ADDRESS, both derived from the SIGNED-IN PRINCIPAL.
+     *
+     * One shared predicate for the three doors that resolve a named customer at the till --
+     * `create()`, `store()` and `printView()` -- which until 2026-12-01 each carried their own copy
+     * of two statements with three defects between them. The copies are what made the defects
+     * survive: a fix to one would have left the other two. `ApiController::resolveStoreCustomer()`
+     * is the same shape on the storefront side.
+     *
+     * WHAT CHANGED, AND WHY EACH PART, measured by `PosCustomerAddressTenancyTest`:
+     *
+     *   1. THE STORE COMES FROM `getCurrentStore()`, NOT FROM `$request->store_id`. The old copies
+     *      keyed both statements on a caller-supplied value while the SAME METHOD used
+     *      `getCurrentStore()` for its session key, its store lookup and its tax options. For an
+     *      ordinary merchant the request value could not actually reach another tenant -- `Customer`
+     *      is scoped, so a foreign `store_id` made the FIRST statement miss and the handler raised
+     *      on the null before the address was queried -- but `CLAUDE.md` is explicit that a
+     *      predicate built from caller input is not a tenant check, and it stopped being inert for
+     *      a principal the scope does not narrow: `StoreScope::MODE_SUPER_ADMIN` adds no predicate
+     *      at all, so the platform operator working in one store could compose ANOTHER store's
+     *      shopper onto this store's sale and receipt. That is misattribution of a real sale rather
+     *      than a privilege escalation -- the operator's cross-store visibility is deliberate -- and
+     *      it is closed by asking the principal rather than the request.
+     *
+     *   2. THE ADDRESS IS MATCHED ON `customer_id`, NOT ON `id`. The old copies read
+     *      `DeliveryAddress::where('id', $customer_detail->id)`, i.e. an ADDRESS's primary key
+     *      against a CUSTOMER's, although `delivery_addresses` carries a `customer_id` column with
+     *      a foreign key on it. Measured: a customer who HAS an address in this store got a panel
+     *      whose "Shipped To" read `-`, because the address's own id is not the customer's; and
+     *      `store()` wrote that address id into `purchased_products.customer_id`. The row the old
+     *      shape returned was whichever address happened to share a number.
+     *
+     *   3. A NAME THAT MATCHES NOTHING RETURNS NULLS instead of raising. `$customer_detail->id` was
+     *      dereferenced with no null check, so one mistyped name at the till was an HTTP 500 on
+     *      `pos/create` and on `printview/pos`. Both callers below treat a null customer exactly as
+     *      they already treated "no name given": a walk-in sale.
+     *
+     * @return array{0: ?\App\Models\Customer, 1: ?\App\Models\DeliveryAddress}
+     */
+    private function tillCustomerAndAddress(?string $name): array
+    {
+        $storeId = getCurrentStore();
+
+        if (empty($name) || empty($storeId)) {
+            return [null, null];
+        }
+
+        $customer = Customer::where('first_name', $name)->where('store_id', $storeId)->first();
+
+        if ($customer === null) {
+            return [null, null];
+        }
+
+        return [
+            $customer,
+            DeliveryAddress::where('customer_id', $customer->id)->where('store_id', $storeId)->first(),
+        ];
+    }
+
     public function create(Request $request)
     {
         if (auth()->user() && auth()->user()->isAbleTo('Create Pos')) {
@@ -155,12 +215,7 @@ class PosController extends Controller
             if (isset($sess) && !empty($sess) && count($sess) > 0) {
                 $user = auth()->user();
                 $settings = getAdminAllSetting();
-                if (!empty($request->vc_name)) {
-                    $customer_detail = Customer::where('first_name', $request->vc_name)->where('store_id', $request->store_id)->first();
-                    $customer = DeliveryAddress::where('id', '=', $customer_detail->id)->where('store_id', $request->store_id)->first();
-                } else {
-                    $customer = [];
-                }
+                [$customer_detail, $customer] = $this->tillCustomerAndAddress($request->vc_name);
                 $new_pos_id = time();
                 $session_key = 'new_pos_id_' . getCurrentStore();
                 session()->put($session_key, $new_pos_id);
@@ -174,27 +229,27 @@ class PosController extends Controller
                     'date' => date('Y-m-d'),
                     'pay' => 'show',
                 ];
-                if (!empty($details['customer']) || isset($customer_detail)) {
-                    $storedetails = '<h7 class="text-dark">' . ucfirst($details['store']['name'])  . '</p></h7>';
+                if (!empty($details['customer']) || !empty($customer_detail)) {
+                    $storedetails = '<h7 class="text-dark">' . e(ucfirst($details['store']['name']))  . '</p></h7>';
 
                     if (!empty($details['customer'])) {
-                        $customerdetails = '<h6 class="text-dark">' . ucfirst($customer_detail->name) . '</h6> <p class="m-0 h6 font-weight-normal">' . $customer_detail->phone . '</p>' . '<p class="m-0 h6 font-weight-normal">' .  $details['customer']['address'] . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['city_name'] . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['country_name'] . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['postcode'] ?? '' . '</p>';
+                        $customerdetails = '<h6 class="text-dark">' . e(ucfirst($customer_detail->name)) . '</h6> <p class="m-0 h6 font-weight-normal">' . e($customer_detail->phone) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['address']) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['city_name']) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['country_name']) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['postcode'] ?? '') . '</p>';
 
-                        $shippdetails = '<h6 class="text-dark"><b>' . ucfirst($customer_detail->name) . '</h6> </b>' . '<p class="m-0 h6 font-weight-normal">' . $customer_detail->phone . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['address'] . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['city_name']  . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['country_name'] . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['postcode'] . '</p>';
+                        $shippdetails = '<h6 class="text-dark"><b>' . e(ucfirst($customer_detail->name)) . '</h6> </b>' . '<p class="m-0 h6 font-weight-normal">' . e($customer_detail->phone) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['address']) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['city_name']) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['country_name']) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['postcode']) . '</p>';
                     } else {
-                        $customerdetails = '<h2 class="h6"><b>' . ucfirst($customer_detail->name) . '</b><h2>';
+                        $customerdetails = '<h2 class="h6"><b>' . e(ucfirst($customer_detail->name)) . '</b><h2>';
                         $shippdetails = '-';
                     }
                 } else {
                     $customerdetails = '<h2 class="h6"><b>' . __('Walk-in Customer') . '</b><h2>';
-                    $storedetails = '<h7 class="text-dark">' . ucfirst($details['store']['name'])  . '</p></h7>';
+                    $storedetails = '<h7 class="text-dark">' . e(ucfirst($details['store']['name']))  . '</p></h7>';
                     $shippdetails = '-';
                 }
 
-                $store['city'] = !empty($store->city) ? ", " . $store->city . "," : '';
-                $store['country'] = !empty($store->country) ? ", " . $store->country . "," : '';
+                $store['city'] = !empty($store->city) ? ", " . e($store->city) . "," : '';
+                $store['country'] = !empty($store->country) ? ", " . e($store->country) . "," : '';
 
-                $userdetails = '<h6 class="text-dark"><b>' . ucfirst($details['user']['name']) . ' </b><p class="m-0 font-weight-normal">' . $store->address . $store['city'] . '</p>' . '<p class="m-0 font-weight-normal">' .  $store->state . $store['country']  . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $store->zipcode . '</p>';
+                $userdetails = '<h6 class="text-dark"><b>' . e(ucfirst($details['user']['name'])) . ' </b><p class="m-0 font-weight-normal">' . e($store->address) . $store['city'] . '</p>' . '<p class="m-0 font-weight-normal">' . e($store->state) . $store['country']  . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($store->zipcode) . '</p>';
                 $details['customer']['details'] = $customerdetails;
                 $details['store']['details'] = $storedetails;
                 $details['customer']['shippdetails'] = $shippdetails;
@@ -209,27 +264,46 @@ class PosController extends Controller
                     $product = Product::find($value['product_id']);
                     $subtotal = $value['orignal_price'] * $value['quantity'];
 
-                    $Tax =  Tax::where('id', $product->tax_id)->where('store_id', getCurrentStore())->first();
-                    $tax_price = 0;
-                    $product_tax = '';
-                    if ((isset($tax_option['price_type']) && $tax_option['price_type'] != 'inclusive') && (isset($tax_option['shop_price']) && $tax_option['shop_price'] != 'including')) {
-                        if ($Tax && count($Tax->tax_methods()) > 0) {
-                            foreach ($Tax->tax_methods() as $key1 => $value1) {
-                                $amount = $subtotal * $value1->tax_rate / 100;
-                                //$cart_array['tax_info'][$key1]["tax_price"] = SetNumber($amount);
-                                //$product_tax .= !empty($value1) ? "<span class='badge bg-primary'>" . $value1->name . ' (' . $value1->tax_rate . '%)' . "</span><br>" : '';
-                                $tax_price += $amount;
+                    /*
+                     * `GAP-1398`, THE TILL SCREEN'S OWN DERIVATION -- the amount the cashier reads
+                     * off the Tax column and tells the customer.
+                     *
+                     * It derived `$subtotal x rate / 100` where `$subtotal` is
+                     * `orignal_price x quantity`, i.e. the GROSS that already contains the band:
+                     * 22.00 on 2 x 100.00 at 10% where 20.00 is contained. So the screen disagreed
+                     * with the order the very next request writes.
+                     *
+                     * THE FIGURE NOW COMES FROM THE SESSION LINE, which is where
+                     * `ProductController::addToCart()` records the contained share and where
+                     * `store()` sums it. One definition, and the screen cannot drift from the sale.
+                     * The per-method breakdown is the same shape; `counterLineComponents()` splits
+                     * the contained total across the methods proportionally.
+                     *
+                     * `$subtotal + $tax_price` BELOW WAS A DEAD LOCAL and is gone: the row prints
+                     * `$value['total_orignal_price']` and `$mainsubtotal` accumulates that same key,
+                     * so the addition reached no figure. Removed because it is the defect's shape
+                     * and a reader would have trusted it.
+                     */
+                    $tillComponents = \App\Support\Commerce\SingleTaxApplication::counterLineComponents([
+                        'pre_discount' => (float) $subtotal,
+                        'discount' => 0.0,
+                        'product_id' => $value['product_id'] ?? ($product->id ?? 0),
+                        'variant_id' => $value['variant_id'] ?? 0,
+                        'qty' => (int) $value['quantity'],
+                        'tax_id' => $product->tax_id ?? null,
+                    ], $store->slug, getCurrentStore());
 
-                                $cart_array['tax_info'][$key1]["tax_name"] = $value1->name;
-                                $cart_array['tax_info'][$key1]["tax_type"] = $value1->tax_rate;
-                                $cart_array['tax_info'][$key1]["tax_amount"] = $amount;
-                                $product_tax .= !empty($value1) ? "<span class='badge bg-primary'>" . $value1->name . ' (' . $value1->tax_rate . '%)' . "</span><br>" : '';
-                                $cart_array['tax_info'][$key1]["id"] = $value1->id;
-                                $cart_array['tax_info'][$key1]["tax_price"] = SetNumber($amount);
-                            }
-                        }
+                    $tax_price = (float) ($value['tax'] ?? $tillComponents['tax']);
+                    $product_tax = '';
+
+                    foreach ($tillComponents['methods'] as $key1 => $method) {
+                        $cart_array['tax_info'][$key1]["tax_name"] = $method['name'];
+                        $cart_array['tax_info'][$key1]["tax_type"] = $method['rate'];
+                        $cart_array['tax_info'][$key1]["tax_amount"] = $method['amount'];
+                        $product_tax .= "<span class='badge bg-primary'>" . e($method['name']) . ' (' . e($method['rate']) . '%)' . "</span><br>";
+                        $cart_array['tax_info'][$key1]["id"] = $method['id'];
+                        $cart_array['tax_info'][$key1]["tax_price"] = SetNumber($method['amount']);
                     }
-                    $subtotal = $subtotal + $tax_price;
 
                     $sales['data'][$key]['name']       = $value['name'];
                     $sales['data'][$key]['quantity']   = $value['quantity'];
@@ -298,12 +372,7 @@ class PosController extends Controller
 
             $currency_symbol = Utility::GetValueByName('defult_currancy_symbol', getCurrentStore()) ?? '$';
             $price = floatval(str_replace(',', '.', str_replace($currency_symbol, '', $request->price)));
-            if (!empty($request->vc_name)) {
-                $customer = Customer::where('first_name', $request->vc_name)->where('store_id', $request->store_id)->first();
-                $cust_details = DeliveryAddress::where('id', '=', $customer->id)->where('store_id', $request->store_id)->first();
-            } else {
-                $cust_details = [];
-            }
+            [$customer, $cust_details] = $this->tillCustomerAndAddress($request->vc_name);
             $store = getStoreById(getCurrentStore());
             $sales = session()->get('pos_' . getCurrentStore());
             $loopPrice = 0;
@@ -398,7 +467,8 @@ class PosController extends Controller
                      * THE FIRST REQUEST IS STILL IN FLIGHT, so there is no order id to hand back
                      * yet and nothing truthful to call a success. HTTP 409 is deliberate: the POS
                      * screen's own `error:` callback already shows `data.error` as a toast
-                     * (`pos/index.blade.php:857-861`), so the refusal is VISIBLE to the cashier
+                     * (the `error:` callback of `pos/index.blade.php`'s `.payment-done-btn` click
+                     * handler, which calls `show_toastr(..., 'error')`), so the refusal is VISIBLE to the cashier
                      * without a line of new front-end code. A 200 would have been swallowed
                      * silently by the `data.code == 200` branch and read as a completed sale.
                      */
@@ -523,17 +593,56 @@ class PosController extends Controller
                 $pos->is_guest = $is_guest;
                 $pos->product_id = $product_id;
                 $pos->product_json = json_encode($sales);
-                $pos->final_price = ($loopPrice + $tax_amount - (float)$discount) ?? $price;
+                /*
+                 * `GAP-1398` / owner ruling 2026-12-03 §1 Q1 and Q2 — THE TILL CHARGED THE BAND
+                 * TWICE AND RECORDED MERCHANDISE FROM REQUEST INPUT.
+                 *
+                 * `+ $tax_amount` IS GONE. `$loopPrice` is `Σ orignal_price x quantity`, and
+                 * `orignal_price` is `getProductActualPrice()` -- `Product::ProductPrice()` -- which
+                 * has already embedded the merchant's band. `$tax_amount` is `Σ $value['tax']`, the
+                 * applicable tax CONTAINED in that charge now that
+                 * `ProductController::addToCart()` records the contained share rather than a second
+                 * derivation. Adding it charged the band again. MEASURED 2026-12-03 on 2 x 100.00
+                 * at 10%: stored `final_price` 242.00, `tax_price` 22.00, `product_price` 220.00 --
+                 * a row that RECONCILED perfectly while the shopper was overcharged 22.00.
+                 *
+                 * `product_price` IS NOW THE RULED `net_base` FIGURE and comes from the one
+                 * definition the other fourteen writers use. The branch it replaces was wrong in
+                 * both arms: the exclusive arm wrote `$loopPrice`, the GROSS, which under Q2 must be
+                 * the net merchandise before separately recorded tax; and the inclusive arm wrote
+                 * `$price`, which is `floatval($request->price)` -- **a figure the client posted**.
+                 * MEASURED on an inclusive store: `product_price` 0.00 beside a `final_price` of
+                 * 200.00, because the test posted no `price`. A merchant's own ledger took its
+                 * merchandise value from the browser.
+                 *
+                 * THE DISCOUNT IS `coupon_price`, UNCHANGED, and `PosController`'s own clamp above
+                 * (`$request->discount <= $mainsubtotal`) still bounds it, so the payable cannot go
+                 * negative -- `J18`.
+                 */
+                $pos->final_price = max(0.0, round($loopPrice - (float) $discount, 2));
 
-
-                if ((isset($tax_option['price_type']) && $tax_option['price_type'] != 'inclusive') && (isset($tax_option['shop_price']) && $tax_option['shop_price'] != 'including')) {
-                    $pos->product_price = $loopPrice;
-                } else {
-                    $pos->product_price = $price;
-                }
                 $pos->coupon_price = (float)$discount;
-                $pos->delivery_price = '';
+                /*
+                 * `GAP-1398`. WAS THE EMPTY STRING, AND THAT IS WHY THE TILL ROW COULD NOT
+                 * RECONCILE AT ALL. Owner ruling §1 Q2 binds `final_price` to reconcile against the
+                 * components; `OrderTotalReconciler` refuses `''` as
+                 * `component_not_representable:delivery_price` and answers `matches: false` for
+                 * every till sale ever written, correct or not -- so the one instrument that would
+                 * have caught the double application here was blind to this writer by construction.
+                 *
+                 * `orders.delivery_price` is `float NULLABLE DEFAULT 0` (the 2024_01_23 migration),
+                 * so MySQL has been coercing this to 0.0 on the way in and nothing in `app/`,
+                 * `packages/` or `resources/` compares the column with `''` -- both grepped. A till
+                 * sale has no carriage, and 0 is that fact rather than the absence of one.
+                 */
+                $pos->delivery_price = 0;
                 $pos->tax_price = $tax_amount;
+                $pos->product_price = \App\Support\Commerce\OrderPriceComponents::productPriceFor(
+                    $loopPrice,
+                    $pos->tax_price,
+                    0,
+                    $pos->coupon_price
+                );
                 /*
                  * F146. THE LITERAL, NOT `__('POS')`.
                  *
@@ -612,7 +721,22 @@ class PosController extends Controller
                 foreach ($sales as $product_id) {
                     $purchased_products = new PurchasedProducts();
                     $purchased_products->product_id = $product_id['id'];
-                    $purchased_products->customer_id = isset($cust_details->id) ? $cust_details->id : '';
+                    /*
+                     * THE CUSTOMER, NOT THEIR ADDRESS. This read `$cust_details->id` -- the
+                     * `delivery_addresses` row -- into a column named `customer_id`, so a till sale
+                     * recorded an ADDRESS id as its customer. The sibling line that writes
+                     * `$pos->customer_id` ten lines above already uses `$customer`, which is the
+                     * `Customer`; these two disagreed about the same sale. Measured by
+                     * `PosCustomerAddressTenancyTest`, and the mismatch only became visible once
+                     * the address lookup started finding a row at all: before
+                     * `tillCustomerAndAddress()` matched on `customer_id`, `$cust_details` was
+                     * almost always null and this wrote the empty string.
+                     *
+                     * Nothing reads this table -- the only other mention of `PurchasedProducts` in
+                     * `app/` or `packages/workdo/` is an unused import in `CashfreeController` --
+                     * so no surface changes behaviour; the stored value simply stops being wrong.
+                     */
+                    $purchased_products->customer_id = isset($customer->id) ? $customer->id : '';
                     $purchased_products->order_id = $pos->id;
                     $purchased_products->store_id = $store->id;
 
@@ -631,7 +755,8 @@ class PosController extends Controller
                  * BUT A BARE `forget` HERE WOULD HAVE BROKEN THE RECEIPT, which the directive
                  * names as a contract to preserve. `printView()` builds the printed invoice from
                  * this same session key, and the POS screen fires BOTH requests from one click
-                 * (`pos/index.blade.php:829` posts the sale, `:866` gets the receipt), so they
+                 * (the `.payment-done-btn` click handler in `pos/index.blade.php` posts the
+                 * sale, that view's `[data-pos-ajax-popup]` click handler gets the receipt), so they
                  * race. Clear the key and whichever request loses the race renders
                  * "Cart is empty!" instead of an invoice.
                  *
@@ -697,7 +822,8 @@ class PosController extends Controller
 
         /*
          * F269. THE RECEIPT'S FALLBACK, and it exists because the POS screen fires two requests
-         * from one click: `pos/index.blade.php:829` posts the sale, `:866` gets this invoice, and
+         * from one click: the `.payment-done-btn` click handler in `pos/index.blade.php`
+         * posts the sale, that view's `[data-pos-ajax-popup]` click handler gets this invoice, and
          * nothing orders them. `store()` now consumes the basket, so whichever of the two lands
          * second finds the live key gone -- and without this the invoice would read
          * "Cart is empty!" for a sale that completed perfectly.
@@ -729,13 +855,7 @@ class PosController extends Controller
         $store = getStoreById(getCurrentStore());
         $settings = getAdminAllSetting();
 
-        if (!empty($request->vc_name)) {
-            $customer_detail = Customer::where('first_name', $request->vc_name)->where('store_id', $request->store_id)->first();
-            $customer = DeliveryAddress::where('id', '=', $customer_detail->id)->where('store_id', $request->store_id)->first();
-        } else {
-            $customer_detail = '';
-            $customer = [];
-        }
+        [$customer_detail, $customer] = $this->tillCustomerAndAddress($request->vc_name);
 
         $details = [
             'pos_id' => $new_pos_id,
@@ -746,27 +866,27 @@ class PosController extends Controller
             'pay' => 'show',
         ];
         if (!empty($details['customer']) || !empty($customer_detail)) {
-            $storedetails = '<h7 class="text-dark">' . ucfirst($details['store']['name'])  . '</p></h7>';
+            $storedetails = '<h7 class="text-dark">' . e(ucfirst($details['store']['name']))  . '</p></h7>';
 
             if (!empty($details['customer'])) {
-                $customerdetails = '<h6 class="text-dark">' . ucfirst($customer_detail->name) . '</h6> <p class="m-0 h6 font-weight-normal">' . $customer_detail->phone . '</p>' . '<p class="m-0 h6 font-weight-normal">' .  $details['customer']['address'] . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['city_name'] . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['country_name'] . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['postcode'] ?? '' . '</p>';
+                $customerdetails = '<h6 class="text-dark">' . e(ucfirst($customer_detail->name)) . '</h6> <p class="m-0 h6 font-weight-normal">' . e($customer_detail->phone) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['address']) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['city_name']) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['country_name']) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['postcode'] ?? '') . '</p>';
 
-                $shippdetails = '<h6 class="text-dark"><b>' . ucfirst($customer_detail->name) . '</h6> </b>' . '<p class="m-0 h6 font-weight-normal">' . $customer_detail->phone . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['address'] . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['city_name']  . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['country_name'] . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['postcode'] . '</p>';
+                $shippdetails = '<h6 class="text-dark"><b>' . e(ucfirst($customer_detail->name)) . '</h6> </b>' . '<p class="m-0 h6 font-weight-normal">' . e($customer_detail->phone) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['address']) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['city_name']) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['country_name']) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['postcode']) . '</p>';
             } else {
-                $customerdetails = '<h2 class="h6"><b>' . ucfirst($customer_detail->name) . '</b><h2>';
+                $customerdetails = '<h2 class="h6"><b>' . e(ucfirst($customer_detail->name)) . '</b><h2>';
                 $shippdetails = '-';
             }
         } else {
             $customerdetails = '<h2 class="h6"><b>' . __('Walk-in Customer') . '</b><h2>';
-            $storedetails = '<h7 class="text-dark">' . ucfirst($details['store']['name'])  . '</p></h7>';
+            $storedetails = '<h7 class="text-dark">' . e(ucfirst($details['store']['name']))  . '</p></h7>';
             $shippdetails = '-';
         }
 
 
-        $store['city'] = !empty($store->city) ? ", " . $store->city . "," : '';
-        $store['country'] = !empty($store->country) ? ", " . $store->country . "," : '';
+        $store['city'] = !empty($store->city) ? ", " . e($store->city) . "," : '';
+        $store['country'] = !empty($store->country) ? ", " . e($store->country) . "," : '';
 
-        $userdetails = '<h6 class="text-dark"><p class="m-0 font-weight-normal">' . $store->address . $store['city'] . '</p>' . '<p class="m-0 font-weight-normal">' .  $store->state . $store['country']  . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $store->zipcode . '</p>';
+        $userdetails = '<h6 class="text-dark"><p class="m-0 font-weight-normal">' . e($store->address) . $store['city'] . '</p>' . '<p class="m-0 font-weight-normal">' . e($store->state) . $store['country']  . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($store->zipcode) . '</p>';
 
         $details['customer']['details'] = $customerdetails;
         $details['store']['details'] = $storedetails;
@@ -783,25 +903,43 @@ class PosController extends Controller
             foreach ($sess as $key => $value) {
                 $subtotal = $value['orignal_price'] * $value['quantity'];
 
-                $Tax = Tax::where('store_id', $store->id)->first();
-                $tax_price = 0;
-                $product_tax = '';
-                if (!empty($value['tax']) && (isset($tax_option['price_type']) && $tax_option['price_type'] != 'inclusive') && (isset($tax_option['shop_price']) && $tax_option['shop_price'] != 'including')) {
-                    if ($Tax && count($Tax->tax_methods()) > 0) {
-                        foreach ($Tax->tax_methods() as $key1 => $value1) {
+                /*
+                 * `GAP-1398`, THE PRINTED RECEIPT'S COPY. Same defect, same correction as the till
+                 * screen's block above: it derived the band from the gross and printed 22.00 where
+                 * 20.00 is contained, on the piece of paper the customer keeps.
+                 *
+                 * TWO DIFFERENCES FROM THAT BLOCK ARE PRESERVED RATHER THAN TIDIED: this one
+                 * resolved `Tax::where('store_id', ...)->first()` -- the store's FIRST tax group
+                 * rather than the product's own, which is a separate pre-existing defect (a store
+                 * with two tax classes printed the wrong one's rates) -- and it required
+                 * `!empty($value['tax'])`. Taking the tax class from the PRODUCT fixes the first as
+                 * a consequence of using the one derivation; the second is kept as the session
+                 * figure's own `?? 0`, so a line recorded with no tax still prints none.
+                 *
+                 * `$subtotal + $tax_price` below was a dead local here too and is gone.
+                 */
+                $tillComponents = \App\Support\Commerce\SingleTaxApplication::counterLineComponents([
+                    'pre_discount' => (float) $subtotal,
+                    'discount' => 0.0,
+                    'product_id' => $value['product_id'] ?? 0,
+                    'variant_id' => $value['variant_id'] ?? 0,
+                    'qty' => (int) $value['quantity'],
+                    'tax_id' => \App\Models\Product::find($value['product_id'] ?? 0)->tax_id ?? null,
+                ], $store->slug, $store->id);
 
-                            $amount = $subtotal * $value1->tax_rate / 100;
-                            $tax_price += $amount;
-                            $cart_array['tax_info'][$key1]["tax_name"] = $value1->name;
-                            $cart_array['tax_info'][$key1]["tax_type"] = $value1->tax_rate;
-                            $cart_array['tax_info'][$key1]["tax_amount"] = $amount;
-                            $product_tax .= !empty($value1) ? "<span class='badge bg-primary'>" . $value1->name . ' (' . $value1->tax_rate . '%)' . "</span><br>" : '';
-                            $cart_array['tax_info'][$key1]["id"] = $value1->id;
-                            $cart_array['tax_info'][$key1]["tax_price"] = SetNumber($amount);
-                        }
+                $tax_price = (float) ($value['tax'] ?? 0);
+                $product_tax = '';
+
+                if (! empty($value['tax'])) {
+                    foreach ($tillComponents['methods'] as $key1 => $method) {
+                        $cart_array['tax_info'][$key1]["tax_name"] = $method['name'];
+                        $cart_array['tax_info'][$key1]["tax_type"] = $method['rate'];
+                        $cart_array['tax_info'][$key1]["tax_amount"] = $method['amount'];
+                        $product_tax .= "<span class='badge bg-primary'>" . e($method['name']) . ' (' . e($method['rate']) . '%)' . "</span><br>";
+                        $cart_array['tax_info'][$key1]["id"] = $method['id'];
+                        $cart_array['tax_info'][$key1]["tax_price"] = SetNumber($method['amount']);
                     }
                 }
-                $subtotal = $subtotal + $tax_price;
 
                 $sales['data'][$key]['name']       = $value['name'];
                 $sales['data'][$key]['quantity']   = $value['quantity'];

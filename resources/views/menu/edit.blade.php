@@ -120,6 +120,18 @@
                         <div class="row" id="main-row">
                             <div class="col-xxl-3 col-lg-5 col-md-6 cat-form menu-tab-view" id="accordionExample ">
                                 <h5>{{ __('Add Menu Items') }}</h5>
+                                {{-- P2.5-F-02. ONE PREDICATE FOR THE WHOLE COLUMN, and it is the
+                                     SAME directive that already gated the four "Add to Menu"
+                                     buttons -- `@permission` compiles to a plain `if`, so the
+                                     `@else` below shares its condition and the two cannot drift.
+                                     A second spelling of the same check (a fresh `isAbleTo`, a
+                                     view variable) is how a gated control ends up outliving its
+                                     gate. Measured before the change: a merchant holding
+                                     `Edit Menu` but not `Create Menu` was admitted by
+                                     `MenuController::edit()` and served all three pickers, every
+                                     checkbox and every "Select All" -- with all four submit
+                                     buttons gated away. A dead form, not a conservative one. --}}
+                                @permission('Create Menu')
                                 <div class="accordion accordion-flush">
                                     <div class="accordion-item card">
                                         <h2 class="accordion-header" id="COD">
@@ -242,7 +254,7 @@
                                                 data-bs-toggle="collapse" data-bs-target="#custom-links"
                                                 aria-controls="custom-links" aria-expanded="false">
                                                 <span class="d-flex align-items-center">
-                                                    {{ __('Custom Links ') }}
+                                                    {{ __('Custom Links') }}
                                                 </span>
                                             </button>
                                         </h2>
@@ -266,10 +278,30 @@
                                         </div>
                                     </div>
                                 </div>
+                                @else
+                                {{-- The read-only state. Nothing here is a control: a merchant who
+                                     cannot add items keeps the half of this screen they CAN use
+                                     (renaming the menu and reordering what is in it, both gated on
+                                     `Edit Menu`, both in the column beside this one) and is told
+                                     plainly why the other half is absent. `<x-ss.empty>` is the
+                                     design system's vehicle for a region with nothing to act on.
+                                     No linguistic acceptance is claimed for either string. --}}
+                                <x-ss.empty icon="lock" :title="__('Adding menu items needs permission')"
+                                    :body="__('You can rename this menu and reorder the items already in it. To add categories, pages, brands or custom links, ask your administrator to grant you permission to create menu items.')" />
+                                @endpermission
                             </div>
 
-                            <div class="col-xxl-9 col-lg-7 col-md-6 cat-view">
-                                @if ($menu == '')
+                            {{-- `P2.5-F-02`. THIS COLUMN WAS OPENED OUTSIDE THE BRANCH THAT
+                                 HOLDS ITS CONTENT AND ITS CLOSER, so on the live path it was
+                                 emitted and never closed -- one of the three missing closers
+                                 measured over the real route. Everything below until the matching
+                                 @endif is unreachable: the condition compares a model to a string,
+                                 so it is `'{...}' == ''` for a loaded menu and `'[]' == ''` for an
+                                 empty one, and never true. Moving the opening tag INSIDE the
+                                 condition is what makes the dead code self-contained; deleting the
+                                 dead branch would be the larger change and is not this slice. --}}
+                            @if ($menu == '')
+                                <div class="col-xxl-9 col-lg-7 col-md-6 cat-view">
                                     <h5>{{ __('Create New Menu') }}</h5>
                                     {!! Form::open(['route' => 'menus.index', 'data-validate', 'novalidate']) !!}
                                     <div class="row">
@@ -299,7 +331,15 @@
                                         </div>
                                     </div>
                                 </div>
-                            </div>
+                            {{-- `P2.5-F-02`. A STRAY `</div>` STOOD HERE AND IT IS WHY TWO LIVE
+                                 CLOSERS WERE ONCE REMOVED FROM THE FOOT OF THIS SECTION. Measured
+                                 by a stack walk of this dead branch: it over-closed by exactly two,
+                                 here and before its `@endif`, which made the FILE's source count
+                                 balance at 66/66 while the RENDERED page was short two closers.
+                                 `P2.5-WAVE-17` read the file count, removed two closers that were
+                                 doing real work on the live path, and recorded that the change
+                                 "changed no pixel" -- true of the four other views it touched and
+                                 not of this one. The real over-closing was always in here. --}}
                             <div class="accordion accordion-flush">
                                 <div class="accordion-item card">
                                     <h2 class="accordion-header" id="COD">
@@ -347,7 +387,7 @@
                                             data-bs-toggle="collapse" data-bs-target="#custom-links"
                                             aria-controls="custom-links" aria-expanded="false">
                                             <span class="d-flex align-items-center">
-                                                {{ __('Custom Links ') }}
+                                                {{ __('Custom Links') }}
                                             </span>
                                         </button>
                                     </h2>
@@ -371,10 +411,21 @@
                                     </div>
                                 </div>
                             </div>
-                        </div>
+                        {{-- `P2.5-F-02`. The dead branch's second stray `</div>` was here; see the
+                             note above. Removing both leaves this branch balanced at 20/20, the
+                             file at 66/66 and the rendered page at 0 -- all three at once, which
+                             no single-document census could have reported. --}}
                         @endif
 
-                        <div class="col-sm-9 cat-view">
+                        {{-- `P2.5-F-02`. `col-sm-9` ALONE IS NOT THE COMPLEMENT OF THE PICKER
+                             COLUMN and never was: that column is `col-xxl-3 col-lg-5 col-md-6`, so
+                             a 9-of-12 content column overflows the row at md (6 + 9) and at lg
+                             (5 + 9) and wraps underneath. It did not LOOK broken only because the
+                             orphan above swallowed this column, which the parser then sized to 73%
+                             of the width the grid had already given it -- measured 598px inside
+                             821px, in all four of light/dark x LTR/RTL. These are the widths the
+                             dead branch's own newer markup declares: 3+9, 5+7, 6+6. --}}
+                        <div class="col-xxl-9 col-lg-7 col-md-6 cat-view">
                             @if ($menu == '')
                             <h5>{{ __('Create New Menu') }}</h5>
                             {!! Form::open(['route' => 'menus.index', 'data-validate', 'novalidate']) !!}
@@ -435,6 +486,13 @@
                 </div>
             </div>
         </div>
+        {{-- `P2.5-F-02`. The two closers below were absent, so `col-xl-12` and the section's own
+             `row` were left open and the LAYOUT's closers were consumed closing them -- which is
+             why the stack dump of the rendered page named `dash-container` and `dash-content`, two
+             elements this view does not contain. Four other admin screens measured balanced on the
+             same shell, which is what proved the shell innocent and kept this out of `D-25`. --}}
+    </div>
+</div>
     @endsection
 
 

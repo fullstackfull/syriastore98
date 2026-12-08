@@ -74,7 +74,7 @@
                 <div class="flex items-start gap-3">
                 <div class="h-20 w-20 flex-shrink-0 border bg-gray-100 rounded-lg">
                     <a href="{{ route('page.product', [$slug, getProductSlug($product['product_id'])]) }}">
-                        <img src="{{ get_file($product['image']) }}" alt="cart-image" class="h-full w-full object-contain rounded-lg">
+                        <img loading="lazy" decoding="async" src="{{ get_file($product['image']) }}" alt="cart-image" class="h-full w-full object-contain rounded-lg">
                     </a>
                 </div>
                 <div>
@@ -155,6 +155,14 @@
                     {{ __('Ordered on') }}: <span class="font-medium text-gray-700">{{ \Carbon\Carbon::parse($order->order_date)->format('F j, Y') }}</span>
                 @endif
                 </p>
+                {{-- P04-RET-02 (Owner Decision 10): whether a return is still open, and until
+                     when. One include, so the five states are worded in ONE place and the
+                     storefront cannot drift from the server's own answer. --}}
+                @include('front_end.pages.partials.return-window', ['order' => $order])
+                {{-- INV-008 (owner ruling, 2026-12-05): whether part of this order is already on its
+                     way. One include, so the list and the order detail read the same server
+                     answer. --}}
+                @include('front_end.sections.order_shipment_summary', ['order' => $order])
             </div>
             <div class="flex gap-3 flex-wrap">
                 <button class="inline-flex items-center gap-1 justify-center bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 py-2 px-4 rounded-md transition-all duration-300 text-sm font-medium"

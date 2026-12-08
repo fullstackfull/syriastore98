@@ -126,7 +126,6 @@ class FlutterwaveController extends Controller
                     );
                     return redirect()->route('plan.index')->with('success', __('Plan activated Successfully!'));
 
-                    $assignPlan = $authuser->assignPlan($plan->id);
 
                     $res['msg']  = __("Plan successfully upgraded.");
                     $res['flag'] = 2;

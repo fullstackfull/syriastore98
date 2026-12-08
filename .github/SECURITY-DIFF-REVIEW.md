@@ -39,6 +39,16 @@ The `sensitive-diff-review` CI job flags a pull request when the diff touches an
 - `packages/workdo/LynomiaChat/src/app/**` — the integration's own services, jobs and controllers
 - `.github/**` — the gates themselves
 
+## The evidence prepared for the current candidate
+
+This file is the standing process and says nothing about any particular diff. The
+candidate-specific pack — the frozen SHAs, the sensitive slice enumerated by area against **both**
+bases, eleven unticked inspection items with the evidence to challenge, and the two CI gates that
+went red — one fixed by a fixture value change, one expected to STAY red on a decision that is the
+reviewer's and not engineering's — is `docs/development/FINAL-SECURITY-REVIEW-EVIDENCE.md`. Read it
+alongside this checklist. It is preparation for the review and **is not the review**: every box in
+it is unticked and no assistant may tick one.
+
 ## The checklist
 
 Answer each in the pull request description. "N/A" is a valid answer; silence is not.

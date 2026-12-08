@@ -15,7 +15,11 @@
             @foreach ($response->data->product_list as $product)
         <div class="flex gap-3 border-b pb-4">
             <a href="{{ url($slug.'/product/'. getProductSlug($product->product_id)) }}" class="w-20 h-24 rounded-md overflow-hidden bg-gray-100 border p-3">
-                <img src="{{ get_file($product->image) }}" alt="Artisan Sourdough Bread"
+                {{-- The alt was a hardcoded `Artisan Sourdough Bread`, left over from the HTML template this
+                     view was cut from, and printed for EVERY line of the slide-out basket -- so a screen
+                     reader announced a shopper's whole cart as one sourdough loaf, in both languages. Not a
+                     translation defect: no `__()` call means no key census could ever see it. --}}
+                <img loading="lazy" decoding="async" src="{{ get_file($product->image) }}" alt="{{ $product->name }}"
                     class="object-contain h-full w-full" />
             </a>
             <div class="flex-1">
@@ -28,6 +32,9 @@
                 <p class="text-sm text-gray-600">@if ($product->variant_id != 0)
                         {!! \App\Models\ProductVariant::variantlist($product->variant_id) !!}
                     @endif</p>
+                @include('front_end.partials.cart-line-availability')
+                @include('front_end.partials.cart-line-bundle')
+                @include('front_end.partials.cart-line-customisation')
                 <div class="flex justify-between items-center mt-2 gap-2 flex-wrap">
                     <div class="qty-spinner flex items-center border rounded-md max-w-[90px] w-full">
                         <button
@@ -64,6 +71,19 @@
             <span>{{ __('Subtotal') }}</span>
             <span class=" font-bold">{{ currency_format_with_sym(($response->data->final_price ?? 0), $store->id) ?? SetNumberFormat($response->data->final_price ?? ($response->data->sub_total ?? 0)) }}</span>
         </div>
+        @if (($response->data->total_bogo_price ?? 0) > 0)
+            {{-- MKT-003. The savings line, in the same form the checkout uses; the reasoning for
+                 stating rather than subtracting it is in `checkout-cart-list.blade.php`. --}}
+            <div class="flex justify-between pb-2">
+                <span>
+                    {{ __('Promotion') }}
+                    @if (! empty($response->data->bogo_sentence))
+                        <span class="text-sm opacity-75">({{ $response->data->bogo_sentence }})</span>
+                    @endif
+                </span>
+                <span class="font-bold bogo_amount_currency">{{ __('You saved') }} {{ currency_format_with_sym(($response->data->total_bogo_price ?? 0), $store->id) ?? SetNumberFormat($response->data->total_bogo_price ?? 0) }}</span>
+            </div>
+        @endif
         <div class="flex justify-between pb-2">
             <span>{{ __('Tax') }}</span>
             <span class=" font-bold">{{ currency_format_with_sym(($response->data->tax_price ?? 0), $store->id) ?? SetNumberFormat($response->data->tax_price) }}</span>

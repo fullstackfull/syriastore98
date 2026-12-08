@@ -214,6 +214,23 @@ class OrderDocumentRouteResolutionTest extends TestCase
             // asserts its own exemptions are not dead.
             'print-settings' => 'addon settings resource, stub show(), authenticated + PlanModuleCheck',
             'automatic-print-setting' => 'addon settings, already behind auth + PlanModuleCheck',
+            // NOT AN ORDER DOCUMENT, and `OrderDocumentAccessGuard` would be the WRONG guard for
+            // it: `subscription/invoice/{number}` is the PLATFORM's invoice to a MERCHANT for their
+            // own subscription (`SAAS-001`, `plan_invoices`), not a merchant's invoice to a
+            // shopper for an order, so the guard's TARGETS -- which resolve an order and test the
+            // caller against its store -- have no order to resolve here. Protected instead by the
+            // predicate the handler cannot avoid: `SubscriptionController::invoice()` resolves the
+            // owner from the AUTHENTICATED principal (`tenantRoot($actor)`) and
+            // `SubscriptionInvoices::find($number, $ownerId)` predicates on it, so a guessed or
+            // enumerated number answers null rather than another merchant's document -- asserted
+            // in both directions by
+            // `MerchantSubscriptionScreenTest::test_one_merchant_cannot_open_anothers_invoice`,
+            // which drives a second merchant at a real number and gets "not found in your
+            // account". The route sits inside the authenticated admin group, and the handler also
+            // refuses a platform operator by name, pointing them at Store 360.
+            'subscription/invoice/{number}' => 'platform subscription invoice, not an order '
+                . 'document: the owner predicate is on the repository call and is driven by '
+                . 'MerchantSubscriptionScreenTest::test_one_merchant_cannot_open_anothers_invoice',
         ];
 
         // THE EXEMPTIONS MUST BE REACHABLE. The first version of this test carried five entries
@@ -344,6 +361,10 @@ class OrderDocumentRouteResolutionTest extends TestCase
             // belongs here in the same commit that introduces it, or the census passes
             // vacuously over it.
             'order_preview',
+            // ORD-008 (GAP-185), added WITH the handler and the route, for the same reason the
+            // line above gives. `order_packing_list` renders the picking and packing document,
+            // the third sibling of `shippinglabel` and `order_receipt`.
+            'order_packing_list',
         ];
 
         // Reasoned exemptions. Each says WHY, and each reason was VERIFIED by reading the handler
@@ -570,9 +591,15 @@ class OrderDocumentRouteResolutionTest extends TestCase
     }
 
     /**
-     * TRIPWIRE. The guard matches on verb + uri, and nine of its seventeen target uris are
+     * TRIPWIRE. The guard matches on verb + uri, and FOURTEEN of its TWENTY-TWO target uris are
      * module-owned strings in code CI forbids editing. An upstream rename would silently
      * unhook the guard, so the uris are pinned here against the route table itself.
+     *
+     * (Was "nine of its seventeen" until 2026-12-06. Both halves were stale and nothing asserted
+     * either, which is this project's duplicated-figure rule arriving in a docblock about pinning
+     * things. Re-measured in THIS method's environment -- 22 targets, 14 module-owned, 8 absent
+     * from the GET table of which 7 are excused below -- and deliberately not re-stated anywhere
+     * else.)
      */
     public function test_every_guard_target_uri_still_exists_in_the_route_table(): void
     {
@@ -600,6 +627,28 @@ class OrderDocumentRouteResolutionTest extends TestCase
             // packages/workdo/PartialPayments/src/routes/web.php:27. Module-only for the same
             // reason as the six above, and the tripwire below still proves it is really declared.
             '{storeSlug?}/customerpayment/{id}',
+            // `ORD-09`, added 2026-12-06. The host-side rewrite of the vendored modules' emailed
+            // order links put this uri in TARGETS -- correctly, since that is the whole point of
+            // controlling those links from the host -- and did not add it here, so this tripwire
+            // reddened reporting an "upstream rename has unhooked the guard". IT HAD NOT: the
+            // route is declared at AuctionProduct's src/routes/web.php as
+            // `auction.order.details`, and the guard target is right. What was missing was the
+            // statement that it is module-only, like the six AuctionProduct/Lottery uris above it.
+            //
+            // THE FAILURE MESSAGE NAMED THE WRONG CAUSE, which is worth recording in the file that
+            // produced it: "a rename has unhooked the guard" and "a target was added without its
+            // module exclusion" are opposite facts -- a security hole against a bookkeeping
+            // omission -- and this assertion cannot tell them apart, because it only knows the uri
+            // is not in the table. The loop above, which requires every excused uri to still be
+            // declared in some module route file, is what distinguishes them, and it is the reason
+            // adding a name here is safe rather than a way of silencing the tripwire.
+            //
+            // AND THE LOOP REPORTS ONE AT A TIME. `assertContains` inside a foreach stops at the
+            // first missing uri, so a change adding three module-only targets costs three red
+            // runs to discover. Measured in one pass instead, in this method's own environment
+            // (which matters: it enables AutomaticOrderPrinting, so a probe that does not shows
+            // three further uris as missing that are not) -- exactly one target was unexcused.
+            '{storeSlug}/auction-order/{id}',
         ];
 
         // Every excluded uri must still be a real declaration somewhere, or the exclusion is

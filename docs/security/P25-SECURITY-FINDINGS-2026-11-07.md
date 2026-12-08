@@ -188,10 +188,10 @@ These came out of the `tenant-authz-reviewer` passes over the slice above. **Non
 and each says what principal can reach it today, because "a defect exists" and "a defect is
 reachable" are different claims and conflating them is how an audit ceiling gets inflated.
 
-### 5.1 `Api\DashboardController::store()` — a second, UNROUTED copy of the e-mail oracle
+### 5.1 `Api\DashboardController`'s `store()` — a second, UNROUTED copy of the e-mail oracle
 
 §2 above fixed the ordering in `addCustomer()`. **The same ordering exists, untouched, in
-`Api\DashboardController::store()` (~line 6257):** `$storeId = $request->query('store_id')`, then
+`Api\DashboardController`'s `store()` (~line 6257):** `$storeId = $request->query('store_id')`, then
 `$request->validate([... Rule::unique('customers','email')->where('store_id', $storeId)])`, and only
 then `$this->resolveOwnedStore($storeId)` with its 403.
 
@@ -496,7 +496,7 @@ in their own right (`MerchantPermissions.php:138-141`).
 
 ### 6.4 Three findings carried forward — NOT fixed here, and none caused by this change
 
-1. **`Api\DashboardController::store()` (`:6257-6325`) is an unrouted twin with none of the three
+1. **`Api\DashboardController`'s `store()` (`:6257-6325`) is an unrouted twin with none of the three
    repairs.** No permission gate, validation *before* `resolveOwnedStore()` (the §5.1 / §2 e-mail
    oracle), and the query-string `store_id` straight into the insert. Confirmed unrouted: no
    `Route::…'store'` for this controller, no `Route::resource`/`apiResource` on it anywhere.

@@ -33,6 +33,31 @@
             data-bs-placement="top" title="{{ __('Receipt') }}"><i class="ti ti-receipt" aria-hidden="true"></i>
         </a>
         {{--
+            ORD-008 (GAP-185) -- THE PACKING DOCUMENT WAS BUILT AND NOTHING LINKED IT.
+
+            `order-packing-list/{id}` has a route, a handler (`OrderController::order_packing_list`),
+            a view, an `OrderDocumentAccessGuard` entry of its own and `OrderPackingListScreenTest`
+            driving all three of its answers -- and no screen in the application named it, so the
+            only way to open the picking and packing list was to type the uri. Measured by
+            `Tests\Feature\Ui\DeliveredScreenReachabilityTest`, whose census reads route names
+            out of comment-stripped sources precisely so that a sentence like this one cannot
+            satisfy it.
+
+            It goes HERE, beside its two siblings: the shipping label and the invoice are the other
+            two documents 04-C names (`Picking وPacking والباركود والملصقات والفواتير`), both are
+            already on this screen, and all three take the same `Crypt::encrypt($order['id'])`
+            segment and are guarded by the same middleware entry keyed on the uri.
+
+            `target="_blank"` and `rel="noopener noreferrer"` match the shipping label above rather
+            than the receipt: a picking list is printed while the order screen stays open.
+        --}}
+        <a href="{{ route('order.packing_list', \Illuminate\Support\Facades\Crypt::encrypt($order['id'])) }}"
+            target="_blank" rel="noopener noreferrer"
+            class="ss-btn ss-btn--sm ss-btn--icon ss-btn--secondary" data-bs-toggle="tooltip"
+            aria-label="{{ __('Picking and packing list') }}" data-bs-placement="top"
+            title="{{ __('Picking and packing list') }}"><i class="ti ti-package" aria-hidden="true"></i>
+        </a>
+        {{--
             P2-04-6. THREE THINGS, one of which only breaks in production.
 
             `config('app.url')`, NOT `env('APP_URL')`. `env()` reads `$_ENV`, which
@@ -79,12 +104,137 @@
 @endsection
 
 @section('content')
+    @php
+        /*
+         * P4-F033 — WHICH STATUS MOVES THIS PAGE MAY OFFER. ASKED OF THE WRITER'S OWN MACHINE.
+         * =========================================================================================
+         *
+         * WHAT WAS WRONG. The "Set order status" menu below was five hand-written lists of
+         * `delivered_status` integers, one per control, and the `cancel` list read
+         * `0, 4, 5, 7, 8`. `FulfilmentStateMachine` — which `Order::order_status_change()` now asks
+         * before any arm writes — permits `cancel` out of PENDING ALONE: the rule is literally
+         * `$rawFrom != 0 ? MESSAGE_CANCEL_REFUSED : null`. So on a Confirmed, a Picked Up, a
+         * Partially Paid and a Pre Order order this page drew "Cancel Order", and the only answer
+         * it could ever get back was "The order has been delivered. So you cannot cancel the
+         * order." FOUR offered-and-refused controls, measured on the rendered page.
+         *
+         * The server half was already right and is not touched. What follows is the UI half.
+         *
+         * THE MACHINE IS THE GATE, AND IT IS ASKED IN EXACTLY ONE PLACE — the `permits()` call in
+         * the loop. Nothing below may be offered unless it answers yes, so this menu cannot drift
+         * past the server again: narrow the matrix and the controls narrow with it.
+         *
+         * THE `from` LISTS ARE A NARROWING, AND THEY ARE NOT THE MACHINE'S JOB.
+         * =========================================================================================
+         *
+         * `FulfilmentStateMachine`'s own docblock is explicit that it is NOT a full workflow
+         * restriction: "Backwards moves AMONG the in-flight states -- Shipped back to Confirmed,
+         * say -- stay permitted, because a merchant correcting a mis-click is a business-rule
+         * question". Its matrix is therefore BROADER than this screen's affordances on purpose,
+         * and three of them matter:
+         *
+         *   - it permits `return` out of Confirmed, Picked Up and Shipped. This page has only ever
+         *     offered Return Order out of Delivered, and widening that would put undelivered goods
+         *     into the return and refund workflow (`return_status = 1`, and `product_return()`
+         *     reduces `final_price`) — a material business-rule change, which CLAUDE.md section 2
+         *     puts in the escalate-to-owner set.
+         *   - it permits `confirmed` out of Picked Up and Shipped, and `pickedup` out of Shipped.
+         *     This page offers no backwards step and adding one is a product decision.
+         *   - it permits `delivered` out of Delivered (a re-stamp). Not a move, so not offered.
+         *
+         * So each row keeps the states this screen has ALWAYS drawn it for, written out with the
+         * machine's own state constants so a reader can lay them beside `matrix()` — and the
+         * machine then has the last word on every one of them. The intersection can only ever
+         * remove a control, never add one. Widening any `from` list is a product change and needs
+         * an owner decision; it is not a tidy-up.
+         *
+         * `stateOf()` RATHER THAN THE RAW VALUE for the `from` test, because `delivered_status`
+         * really does hold values outside 0..8 — one shipped handler writes the literal `'-'`
+         * (`Api\ApiController:10471`). It answers `null` for those, which matches no `from` list,
+         * so such an order draws no status menu. That is what it does today: the enclosing
+         * condition was `in_array($order['order_status'], [0, 1, 4, 5, 6, 7, 8])`, and 2, 3 and
+         * anything unrecognised have never had one. Measured, not assumed.
+         */
+        $ssFsm = \App\Support\Orders\FulfilmentStateMachine::class;
+
+        $ssRawStatus = $order['order_status'];
+        $ssState = $ssFsm::stateOf($ssRawStatus);
+
+        /* Short handles, so the markup below names no status word of its own. */
+        $ssConfirmed = $ssFsm::CONFIRMED;
+        $ssPickedUp  = $ssFsm::PICKED_UP;
+        $ssShipped   = $ssFsm::SHIPPED;
+        $ssDelivered = $ssFsm::DELIVERED;
+        $ssCancel    = $ssFsm::CANCEL;
+        $ssReturn    = $ssFsm::RETURNED;
+
+        $ssScreenOffers = [
+            $ssConfirmed => [$ssFsm::PENDING, $ssFsm::STATE_PRE_ORDER],
+            $ssPickedUp  => [$ssFsm::PENDING, $ssFsm::STATE_CONFIRMED, $ssFsm::STATE_PARTIALLY_PAID, $ssFsm::STATE_PRE_ORDER],
+            $ssShipped   => [$ssFsm::PENDING, $ssFsm::STATE_CONFIRMED, $ssFsm::STATE_PICKED_UP, $ssFsm::STATE_PARTIALLY_PAID, $ssFsm::STATE_PRE_ORDER],
+            $ssDelivered => [$ssFsm::PENDING, $ssFsm::STATE_CONFIRMED, $ssFsm::STATE_PICKED_UP, $ssFsm::STATE_SHIPPED, $ssFsm::STATE_PARTIALLY_PAID, $ssFsm::STATE_PRE_ORDER],
+            $ssCancel    => [$ssFsm::PENDING, $ssFsm::STATE_CONFIRMED, $ssFsm::STATE_PICKED_UP, $ssFsm::STATE_PARTIALLY_PAID, $ssFsm::STATE_PRE_ORDER],
+            $ssReturn    => [$ssFsm::STATE_DELIVERED],
+        ];
+
+        $ssStatusMenu = [];
+
+        foreach ($ssScreenOffers as $ssWord => $ssFromStates) {
+            if ($ssState === null || ! in_array($ssState, $ssFromStates, true)) {
+                continue;
+            }
+
+            if (! $ssFsm::permits($ssRawStatus, $ssWord)) {
+                continue;
+            }
+
+            $ssStatusMenu[$ssWord] = true;
+        }
+
+        /*
+         * THE GUEST RULE IS THIS SCREEN'S AND SURVIVES THE REWRITE. Return Order has always been
+         * gated on `is_guest == 0` as well as on delivery, and the machine knows nothing about it.
+         */
+        if ($order['is_guest'] != 0) {
+            unset($ssStatusMenu[$ssReturn]);
+        }
+    @endphp
     <div class="row">
     <div class="col-md-12">
             <div class="mt-2 " id="multiCollapseExample1">
                 <div class="ss-card">
                     <div class="ss-card__body">
                         <div class="row row-gap  justify-content-end">
+                            {{-- GAP-060 / P02-I4. ONE INSTRUCTION FOR BOTH TOOLBAR SELECTS, and the
+                                 shape is measured rather than preferred.
+
+                                 WHY NOT ONE HINT PER CONTROL, which is the pattern everywhere else
+                                 in this round: each of these columns is `d-flex align-items-center`
+                                 and measures **188x40 at 1440px, 340x40 at 390px**, with the select
+                                 as its only child. A `<p>` added as a second flex ROW child sits
+                                 BESIDE the select and halves it; stacked with `flex-column`, a
+                                 ~150-character sentence in a 172px box wraps to seven or eight
+                                 lines and takes this toolbar from 40px to roughly 190px. That is a
+                                 redesign of the order screen's header, not an instruction.
+
+                                 AND THE FACT IS SHARED, which is what makes one sentence correct
+                                 rather than merely convenient. `:1012` and `:1033` below bind
+                                 `change` on `#payment_status` and `#delivery_boy` straight to
+                                 `order.payment.status` and `order.assign`: both POST IMMEDIATELY,
+                                 there is no Save button in this toolbar and no confirmation step,
+                                 and both only raise a success toast afterwards. Neither control
+                                 says so. `aria-describedby` may name the same id from more than one
+                                 control, so describing both from here is exact, not approximate.
+
+                                 It takes its own full-width column FIRST, so the row's gap and its
+                                 `justify-content-end` are untouched and the toolbar keeps its shape.
+
+                                 A DESCRIPTION IS NOT A NAME: both selects keep the `aria-label`
+                                 they already had, because they have no visible label to fall back
+                                 on. --}}
+                            <div class="col-12 px-2">
+                                <x-ss.field-help for="order-controls">{{ __('The payment status and delivery assignment below save immediately when you change them. There is no Save button for these two and no confirmation step.') }}</x-ss.field-help>
+                            </div>
                             <div class="col-xxl-2 col-lg-3 col-sm-4 col-12 px-2 d-flex align-items-center">
                                 <div class="btn-group w-100" id="deliver_btn">
                                     <button
@@ -102,48 +252,37 @@
                                         data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="true">
                                         {{ __('Status') }} : {{ $order['order_status_text'] }}
                                     </button>
-                                    @if (in_array($order['order_status'], [0, 1, 4, 5, 6, 7, 8]))
+                                    {{-- P4-F033. `$ssStatusMenu` is built at the top of this
+                                         section, and the menu is drawn when it holds something:
+                                         the shell is no longer rendered for an order with nothing
+                                         to offer, which is what a delivered GUEST order used to
+                                         get -- a dropdown containing a heading and no controls. --}}
+                                    @if (! empty($ssStatusMenu))
                                         <div class="dropdown-menu ss-menu" data-popper-placement="bottom-start">
                                             <h5 class="dropdown-header text-wrap ss-menu__group" style="font-size: 14px;">{{ __('Set order status') }}</h5>
-                                            @if ($order['order_status'] == 0 || $order['order_status'] == 8)
-                                                <a class="dropdown-item order_status ss-menu__item" href="#" data-value="confirmed">
+                                            @if (isset($ssStatusMenu[$ssConfirmed]))
+                                                <a class="dropdown-item order_status ss-menu__item" href="#" data-value="{{ $ssConfirmed }}">
                                                     <i class="ti ti-circle-check text-success me-1"></i> {{ __(' Confirmed') }}
                                                 </a>
                                                 @stack('AddOrderStatus')
                                             @endif
-                                            @if ($order['order_status'] == 0 || $order['order_status'] == 4 || $order['order_status'] == 7 || $order['order_status'] == 8)
-                                                <a class="dropdown-item order_status ss-menu__item" href="#" data-value="pickedup">
+                                            @if (isset($ssStatusMenu[$ssPickedUp]))
+                                                <a class="dropdown-item order_status ss-menu__item" href="#" data-value="{{ $ssPickedUp }}">
                                                     <i class="ti ti-package text-success me-1"></i> {{ __(' Picked Up') }}
                                                 </a>
                                             @endif
-                                            @if (
-                                                $order['order_status'] == 0 ||
-                                                    $order['order_status'] == 5 ||
-                                                    $order['order_status'] == 4 ||
-                                                    $order['order_status'] == 7 ||
-                                                    $order['order_status'] == 8)
-                                                <a class="dropdown-item order_status ss-menu__item" href="#" data-value="shipped">
+                                            @if (isset($ssStatusMenu[$ssShipped]))
+                                                <a class="dropdown-item order_status ss-menu__item" href="#" data-value="{{ $ssShipped }}">
                                                     <i class="ti ti-truck-delivery text-success me-1"></i> {{ __(' Shipped') }}
                                                 </a>
                                             @endif
-                                            @if (
-                                                $order['order_status'] == 0 ||
-                                                    $order['order_status'] == 4 ||
-                                                    $order['order_status'] == 5 ||
-                                                    $order['order_status'] == 6 ||
-                                                    $order['order_status'] == 7 ||
-                                                    $order['order_status'] == 8)
-                                                <a class="dropdown-item order_status ss-menu__item" href="#" data-value="delivered">
+                                            @if (isset($ssStatusMenu[$ssDelivered]))
+                                                <a class="dropdown-item order_status ss-menu__item" href="#" data-value="{{ $ssDelivered }}">
                                                     <i class="ti ti-check text-success me-1"></i> {{ __(' Delivered') }}
                                                 </a>
                                             @endif
-                                            @if (
-                                                $order['order_status'] == 0 ||
-                                                    $order['order_status'] == 4 ||
-                                                    $order['order_status'] == 5 ||
-                                                    $order['order_status'] == 7 ||
-                                                    $order['order_status'] == 8)
-                                                <a class="dropdown-item order_status ss-menu__item ss-menu__item--danger" href="#" data-value="cancel">
+                                            @if (isset($ssStatusMenu[$ssCancel]))
+                                                <a class="dropdown-item order_status ss-menu__item ss-menu__item--danger" href="#" data-value="{{ $ssCancel }}">
                                                     <i class="ti ti-ban text-danger me-1"></i> {{ __(' Cancel Order') }}
                                                 </a>
                                             @endif
@@ -176,8 +315,14 @@
                                                     <i class="ti ti-refresh text-danger me-1" aria-hidden="true"></i> {{ __('Cancel and Replace') }}
                                                 </a>
                                             @endif
-                                            @if ($order['order_status'] == 1 && $order['is_guest'] == 0)
-                                                <a class="dropdown-item order_status ss-menu__item ss-menu__item--danger" href="#" data-value="return">
+                                            {{-- The `is_guest == 0` half of this gate now lives
+                                                 beside the rest of the menu's rules, at the top of
+                                                 the section: it is this screen's own rule and the
+                                                 state machine knows nothing about it, so it is
+                                                 written where a reader can see it is not the
+                                                 machine's. --}}
+                                            @if (isset($ssStatusMenu[$ssReturn]))
+                                                <a class="dropdown-item order_status ss-menu__item ss-menu__item--danger" href="#" data-value="{{ $ssReturn }}">
                                                     <i class="ti ti-arrow-back-up text-danger me-1"></i> {{ __(' Return Order') }}
                                                 </a>
                                             @endif
@@ -205,6 +350,7 @@
                                     'class' => 'form-control select category h-100 ss-select',
                                     'style' => 'padding-right: 35px !important;',
                                     'id' => 'delivery_boy',
+                                    'aria-describedby' => 'order-controls-help',
                                     'aria-label' => __('Delivery Boy'),
                                     'disabled' => $disableSelectBox,
                                 ]) !!}
@@ -225,10 +371,18 @@
                                 {{-- P2.5 detail-note-form-labels-unassociated. Unnamed for the same
                                      reason as the driver select above, and it CHANGES THE PAYMENT STATUS.
                                      See that comment for why `aria-label` and not a Blade interpolation. --}}
+                                {{-- `J57`. `data-ss-last-value` carries the STORED value so the script below can put
+                                     the select back when the write is refused. Without it the reset guard
+                                     (`typeof previous !== 'undefined'`) skips the FIRST refusal and the select
+                                     keeps showing a status the column does not hold -- the half-fix is worse
+                                     than none, because the merchant then believes the second state. `data-ss-*`
+                                     is the convention this file already uses (`data-ss-copy`). --}}
                                 {!! Form::select('payment_status', $ssPaymentOptions, $order['payment_status'], [
                                     'class' => 'form-control select category btn-badge h-100 ss-select',
                                     'id' => 'payment_status',
+                                    'aria-describedby' => 'order-controls-help',
                                     'aria-label' => __('Payment Status'),
+                                    'data-ss-last-value' => $order['payment_status'],
                                 ]) !!}
                             </div>
                         </div>
@@ -244,11 +398,10 @@
                         <div class="row">
                             <div class="col-md-6 col-sm-12 col-lg-6 ">
                                 <div class="p-3 d-flex gap-3">
-                                    <div style="background-color: #E8F8FF; border-radius: 4px; padding: 5px; display: inline-flex;">
-                                        <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">
-                                            <circle cx="18" cy="18" r="18" fill="#E8F8FF"></circle>
-                                            <path d="M16.98 28.055C17.0959 28.2289 17.291 28.3333 17.5 28.3333C17.709 28.3333 17.9041 28.2289 18.02 28.055C19.4992 25.8364 21.6778 23.0963 23.196 20.3096C24.4099 18.0815 25 16.1811 25 14.5C25 10.3645 21.6355 7 17.5 7C13.3645 7 10 10.3645 10 14.5C10 16.1811 10.5901 18.0815 11.804 20.3096C13.3211 23.0942 15.5039 25.841 16.98 28.055ZM17.5 8.25C20.9462 8.25 23.75 11.0538 23.75 14.5C23.75 15.9668 23.2097 17.6716 22.0983 19.7116C20.7897 22.1137 18.9222 24.5503 17.5 26.5987C16.078 24.5506 14.2104 22.1138 12.9017 19.7116C11.7903 17.6716 11.25 15.9668 11.25 14.5C11.25 11.0538 14.0538 8.25 17.5 8.25Z" fill="#002332"></path>
-                                            <path d="M17.5 18.25C19.5677 18.25 21.25 16.5677 21.25 14.5C21.25 12.4323 19.5677 10.75 17.5 10.75C15.4323 10.75 13.75 12.4323 13.75 14.5C13.75 16.5677 15.4323 18.25 17.5 18.25ZM17.5 12C18.8785 12 20 13.1215 20 14.5C20 15.8785 18.8785 17 17.5 17C16.1215 17 15 15.8785 15 14.5C15 13.1215 16.1215 12 17.5 12Z" fill="#002332"></path>
+                                    <div class="ss-iconbadge ss-iconbadge--info" aria-hidden="true">
+                                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" fill="none">
+                                            <path d="M16.98 28.055C17.0959 28.2289 17.291 28.3333 17.5 28.3333C17.709 28.3333 17.9041 28.2289 18.02 28.055C19.4992 25.8364 21.6778 23.0963 23.196 20.3096C24.4099 18.0815 25 16.1811 25 14.5C25 10.3645 21.6355 7 17.5 7C13.3645 7 10 10.3645 10 14.5C10 16.1811 10.5901 18.0815 11.804 20.3096C13.3211 23.0942 15.5039 25.841 16.98 28.055ZM17.5 8.25C20.9462 8.25 23.75 11.0538 23.75 14.5C23.75 15.9668 23.2097 17.6716 22.0983 19.7116C20.7897 22.1137 18.9222 24.5503 17.5 26.5987C16.078 24.5506 14.2104 22.1138 12.9017 19.7116C11.7903 17.6716 11.25 15.9668 11.25 14.5C11.25 11.0538 14.0538 8.25 17.5 8.25Z" fill="currentColor"></path>
+                                            <path d="M17.5 18.25C19.5677 18.25 21.25 16.5677 21.25 14.5C21.25 12.4323 19.5677 10.75 17.5 10.75C15.4323 10.75 13.75 12.4323 13.75 14.5C13.75 16.5677 15.4323 18.25 17.5 18.25ZM17.5 12C18.8785 12 20 13.1215 20 14.5C20 15.8785 18.8785 17 17.5 17C16.1215 17 15 15.8785 15 14.5C15 13.1215 16.1215 12 17.5 12Z" fill="currentColor"></path>
                                         </svg>
                                     </div>
                                     {{-- `data-ss-address` IS THE VERIFICATION HOOK. The heading cannot be
@@ -299,13 +452,12 @@
                             </div>
                             <div class="col-md-6 col-sm-12 col-lg-6 ">
                             <div class="p-3 d-flex gap-3">
-                                <div style="background-color: rgba(255, 174, 189, 0.41) !important; border-radius: 4px; padding: 5px; display: inline-flex;">
-                                    <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">
-                                        <circle cx="18" cy="18" r="18" fill="rgba(255, 174, 189, 0.41) !important" fill-opacity="0.31" />
-                                        <path d="M27.1475 22.2505V22.2605C27.1421 22.9341 26.5923 23.4806 25.9175 23.4806H10.0834C9.40525 23.4806 8.85336 22.9287 8.85336 22.2505V13.0835C8.85336 12.4053 9.40525 11.8534 10.0834 11.8534H25.9175C26.5956 11.8534 27.1475 12.4053 27.1475 13.0835V22.2505ZM25.9175 10.98H10.0834C8.924 10.98 7.98 11.924 7.98 13.0835V22.2506C7.98 23.41 8.924 24.354 10.0834 24.354H25.9175C27.0769 24.354 28.0209 23.41 28.0209 22.2506V13.0835C28.0209 11.924 27.0769 10.98 25.9175 10.98Z" fill="#D80027" stroke="#D80027" stroke-width="0.04" />
-                                        <path d="M27.1475 15.9801H8.85336V14.3534H27.1475V15.9801ZM27.5842 13.48H8.4167C8.17564 13.48 7.98 13.6756 7.98 13.9167V16.4168C7.98 16.6579 8.17564 16.8535 8.4167 16.8535H27.5843C27.8253 16.8535 28.021 16.6579 28.021 16.4168V13.9167C28.0209 13.6756 27.8253 13.48 27.5842 13.48Z" fill="#D80027" stroke="#D80027" stroke-width="0.04" />
-                                        <path d="M14.2503 19.314H10.9168C10.6757 19.314 10.4801 19.5096 10.4801 19.7507C10.4801 19.9917 10.6757 20.1873 10.9168 20.1873H14.2503C14.4913 20.1873 14.687 19.9917 14.687 19.7506C14.687 19.5096 14.4913 19.314 14.2503 19.314Z" fill="#D80027" stroke="#D80027" stroke-width="0.04" />
-                                        <path d="M16.7504 20.98H10.9168C10.6757 20.98 10.4801 21.1756 10.4801 21.4167C10.4801 21.6578 10.6757 21.8534 10.9168 21.8534H16.7504C16.9914 21.8534 17.1871 21.6578 17.1871 21.4167C17.1871 21.1756 16.9914 20.98 16.7504 20.98Z" fill="#D80027" stroke="#D80027" stroke-width="0.04" />
+                                <div class="ss-iconbadge ss-iconbadge--danger" aria-hidden="true">
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" fill="none">
+                                        <path d="M27.1475 22.2505V22.2605C27.1421 22.9341 26.5923 23.4806 25.9175 23.4806H10.0834C9.40525 23.4806 8.85336 22.9287 8.85336 22.2505V13.0835C8.85336 12.4053 9.40525 11.8534 10.0834 11.8534H25.9175C26.5956 11.8534 27.1475 12.4053 27.1475 13.0835V22.2505ZM25.9175 10.98H10.0834C8.924 10.98 7.98 11.924 7.98 13.0835V22.2506C7.98 23.41 8.924 24.354 10.0834 24.354H25.9175C27.0769 24.354 28.0209 23.41 28.0209 22.2506V13.0835C28.0209 11.924 27.0769 10.98 25.9175 10.98Z" fill="currentColor" stroke="currentColor" stroke-width="0.04" />
+                                        <path d="M27.1475 15.9801H8.85336V14.3534H27.1475V15.9801ZM27.5842 13.48H8.4167C8.17564 13.48 7.98 13.6756 7.98 13.9167V16.4168C7.98 16.6579 8.17564 16.8535 8.4167 16.8535H27.5843C27.8253 16.8535 28.021 16.6579 28.021 16.4168V13.9167C28.0209 13.6756 27.8253 13.48 27.5842 13.48Z" fill="currentColor" stroke="currentColor" stroke-width="0.04" />
+                                        <path d="M14.2503 19.314H10.9168C10.6757 19.314 10.4801 19.5096 10.4801 19.7507C10.4801 19.9917 10.6757 20.1873 10.9168 20.1873H14.2503C14.4913 20.1873 14.687 19.9917 14.687 19.7506C14.687 19.5096 14.4913 19.314 14.2503 19.314Z" fill="currentColor" stroke="currentColor" stroke-width="0.04" />
+                                        <path d="M16.7504 20.98H10.9168C10.6757 20.98 10.4801 21.1756 10.4801 21.4167C10.4801 21.6578 10.6757 21.8534 10.9168 21.8534H16.7504C16.9914 21.8534 17.1871 21.6578 17.1871 21.4167C17.1871 21.1756 16.9914 20.98 16.7504 20.98Z" fill="currentColor" stroke="currentColor" stroke-width="0.04" />
                                     </svg>
                                 </div>
                                 <h5 class="d-flex align-items-center mb-0" data-ss-address="billing">{{ __('Billing Information') }}</h5>
@@ -419,6 +571,77 @@
                                                          reliably link to. --}}
                                                     <span class="h6 text-sm ss-text-strong">{{ $item['name'] }}</span> <br>
                                                     <span class="text-sm"> {{ $item['variant_name'] }} </span>
+                                                    {{-- INV-006. WAS THIS LINE SOLD BEYOND AVAILABLE STOCK?
+                                                         `place_order()` writes product_json from the cart list
+                                                         verbatim, so the basket slice's `availability` key is
+                                                         already on every line of every order placed since and
+                                                         nothing read it: a pre-ordered line printed here exactly
+                                                         like one on the shelf. The word, not the colour, carries
+                                                         the meaning, and a line from before that slice has no key
+                                                         at all and is left unmarked rather than called in stock. --}}
+                                                    @if (\App\Support\Commerce\SaleAvailability::lineWasBackorder($item))
+                                                        <br><span class="ss-badge ss-badge--info"
+                                                                  data-ss-line-backorder="1">{{ \App\Support\Commerce\SaleAvailability::backorderLineLabel() }}</span>
+                                                        <br><span class="text-sm">{{ \App\Support\Commerce\SaleAvailability::backorderLineNote() }}</span>
+                                                    @endif
+                                                    {{-- `J62` / `PRD-005` clause (ii). WHICH BUNDLE THIS LINE WAS BOUGHT AS.
+                                                         The same shape as the backorder badge above: a key the two cart
+                                                         readers already write onto every basket line, and therefore onto
+                                                         every `product_json` line of every order placed afterwards, read
+                                                         back by one class. `BundleOrderLine::sentence()` names the members
+                                                         and quantities from the order's OWN sibling lines and issues no
+                                                         query -- a catalogue lookup from an order line is the shape this
+                                                         view's own note above records as a measured cross-tenant read, and
+                                                         an order is a record of what was bought rather than of today's
+                                                         catalogue. A line from before this feature has no key at all and
+                                                         is left unmarked. --}}
+                                                    @php $ssLineBundleSentence = \App\Support\Commerce\BundleOrderLine::sentence($item, $order['product']); @endphp
+                                                    @if ($ssLineBundleSentence !== '')
+                                                        {{-- THE GROUP MARKER WRAPS THE BADGE AND THE SENTENCE TOGETHER, which is
+                                                             the shopper screen's shape too. It used to sit on the badge alone, and
+                                                             the two screens therefore needed two different readers: a harness that
+                                                             found the marker here read the label and NOT the members, which is what
+                                                             this screen exists to show. One marker per bought-as-a-bundle line, on
+                                                             an element containing everything that line says about it. --}}
+                                                        <br><span data-ss-line-bundle="{{ \App\Support\Commerce\BundleOrderLine::groupOn($item) }}"><span class="ss-badge ss-badge--info">{{ \App\Support\Commerce\BundleOrderLine::label(\App\Support\Commerce\BundleOrderLine::on($item)['kind'] ?? '') }}</span><br><span class="text-sm">{{ $ssLineBundleSentence }}</span></span>
+                                                    @endif
+
+                                                    {{-- `PRD-003` / `PRD-004`. WHAT THE SHOPPER ASKED THIS STORE TO MAKE.
+                                                         *«حفظ خيارات التخصيص … في سجل الطلب»* — and this is the read
+                                                         that makes the record useful: a merchant filling the order has
+                                                         to see the engraving on the line it belongs to.
+
+                                                         THE PAIRS AND NOT ONE SENTENCE, unlike the shopper's basket.
+                                                         This cell is where the work is read off, so each field gets its
+                                                         own row; `CustomisationOrderLine::sentence()` is for the
+                                                         surfaces that have room for one line.
+
+                                                         FROM THE LINE'S OWN KEY AND NOT FROM THE PIVOT, which is a
+                                                         correctness point rather than a performance one:
+                                                         `ProductCustomisations::attachCartToOrder()` nulls `cart_id`
+                                                         as it stamps `order_id`, so after checkout the rows no longer
+                                                         say which LINE each answer came from — and two
+                                                         differently-engraved copies of one product are now two lines.
+                                                         A per-line read from the pivot would print both engravings
+                                                         under both. `CustomisationOrderLine` issues no query at all,
+                                                         which this view's own note above explains is also why a
+                                                         catalogue lookup from an order line is forbidden here.
+
+                                                         THE LABEL IS THE MERCHANT'S OWN WORDING, SNAPSHOT AT THE TIME
+                                                         — never `__()`, which would print a lookup key for an Arabic
+                                                         store, and never re-read from the live field, which would
+                                                         rewrite a past receipt when a field is renamed. A line from
+                                                         before this feature has no key and is left unmarked. --}}
+                                                    @php $ssLineCustomisations = \App\Support\Catalogue\CustomisationOrderLine::on($item); @endphp
+                                                    @if ($ssLineCustomisations !== [])
+                                                        <br><span data-ss-line-customisation="{{ count($ssLineCustomisations) }}">
+                                                            <span class="ss-badge ss-badge--info">{{ __('Personalised') }}</span>
+                                                            @foreach ($ssLineCustomisations as $ssAnswer)
+                                                                <br><span class="text-sm ss-text-strong">{{ $ssAnswer['label'] }}:</span>
+                                                                <span class="text-sm">{{ $ssAnswer['value'] !== '' ? $ssAnswer['value'] : __('an uploaded file') }}</span>
+                                                            @endforeach
+                                                        </span>
+                                                    @endif
                                                 </td>
                                                 <td>
                                                     @if ($order['paymnet_type'] == 'POS')
@@ -583,10 +806,68 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                                         <span>{{ __('Order Status') }} :</span>
                                         <span class="text-start ps-3"><b>{{ $order['order_status_text'] }}</b></span>
                                     </li>
+                                    {{--
+                                        `P04-RET-02` -- THE RETURN WINDOW THAT APPLIES TO THIS
+                                        ORDER. Owner Decision 10, 2026-12-05.
+
+                                        THIS LINE PRINTED A HARD-CODED `-` FOR EVERY ORDER EVER
+                                        SHOWN. The label said *"Last Return Date"*, the value was
+                                        the literal dash, and nothing anywhere computed it -- the
+                                        merchant-facing half of the same gap `14f514dcf` closed on
+                                        the shopper's side, where an accessor answered the ORDER
+                                        DATE under the label *"Returned on"*. There was no window
+                                        to print, so there was nothing a non-dash could have said.
+
+                                        Now it answers from `Order::order_detail()`'s own
+                                        `return_window_*` keys, which is the SAME answer the
+                                        shipped Flutter admin app receives from
+                                        `Api\DashboardController::ViewOrder` -- one computation,
+                                        two surfaces, so the web screen and the app cannot disagree
+                                        about a customer's entitlement.
+
+                                        THE DASH SURVIVES AS ONE OF FIVE ANSWERS, not as the only
+                                        one: an order with no recorded policy (every order placed
+                                        before this change) and an order with no recorded delivery
+                                        date each say so in words, because *"do not invent a
+                                        delivery date for historical orders where evidence is
+                                        missing"* applies to what the MERCHANT is shown too. A
+                                        merchant told a window closed on a date the platform
+                                        fabricated would refuse a real claim on it.
+                                    --}}
                                     <li class="d-flex justify-content-end">
-                                        <span>{{ __('Last Return Date') }} :</span>
-                                        <span class="text-start ps-3"><b>-</b></span>
+                                        <span>{{ __('Last day to return') }} :</span>
+                                        <span class="text-start ps-3">
+                                            @switch($order['return_window_state'] ?? \App\Services\ReturnWindowPolicy::STATE_NOT_RECORDED)
+                                                @case(\App\Services\ReturnWindowPolicy::STATE_OPEN)
+                                                    <b>{{ \Carbon\Carbon::parse($order['return_window_closes_on'])->translatedFormat('F j, Y') }}</b>
+                                                    @if (($order['return_window_days_left'] ?? null) !== null)
+                                                        <span>({{ __(':count days left', ['count' => $order['return_window_days_left']]) }})</span>
+                                                    @endif
+                                                    @break
+                                                @case(\App\Services\ReturnWindowPolicy::STATE_CLOSED)
+                                                    <b>{{ __('Returns closed on :date', ['date' => \Carbon\Carbon::parse($order['return_window_closes_on'])->translatedFormat('F j, Y')]) }}</b>
+                                                    @break
+                                                @case(\App\Services\ReturnWindowPolicy::STATE_NOT_DELIVERED)
+                                                    <b>{{ __('The return window starts when this order is delivered.') }}</b>
+                                                    @break
+                                                @case(\App\Services\ReturnWindowPolicy::STATE_DELIVERY_DATE_NOT_RECORDED)
+                                                    <b>{{ __('This order has no recorded delivery date, so no return window can be shown.') }}</b>
+                                                    @break
+                                                @default
+                                                    <b>{{ __('No return policy was recorded for this order.') }}</b>
+                                            @endswitch
+                                        </span>
                                     </li>
+                                    {{-- The carve-out is stated beside the window on the merchant's
+                                         screen as well as the shopper's: a merchant reading
+                                         "Returns closed" is the person who will refuse a claim for
+                                         damaged goods, and Decision 10 forbids the setting removing
+                                         that right. --}}
+                                    @if (($order['return_window_state'] ?? null) === \App\Services\ReturnWindowPolicy::STATE_CLOSED)
+                                        <li class="d-flex justify-content-end">
+                                            <span class="text-start">{{ __('Defective, incorrect or misdescribed goods keep their statutory return rights regardless of this window.') }}</span>
+                                        </li>
+                                    @endif
                                 </ul>
                                 @if(isset($order['additional_note']) || isset($order['payment_comment']))
                                 <div>
@@ -600,6 +881,58 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                     @stack('OrderPartialPaymentView')
                 </div>
                 <div class="col-xxl-5">
+                    {{--
+                        ORD-008 (GAP-185) — THE PICKING AND PACKING STAGE, ABOVE THE ORDER NOTES.
+
+                        THIS IS THE NAVIGATION, and there is deliberately no screen of its own: the
+                        parcel, the picking list, the shipping label, the invoice and the status
+                        menu are all already on this page, so a merchant picking and packing is
+                        standing here. The project's own standard is that *"an unreachable screen
+                        ... is not complete product delivery"*, and the packing DOCUMENT was exactly
+                        that until a link was added a few lines above — built, guarded, tested, and
+                        named by nothing.
+
+                        NOT behind `@permission`, unlike the Order Notes card below it. The CARD is
+                        readable by anyone who may open this screen, because a packer holding `Show
+                        Order` needs to see where the parcel is; the CONTROLS are drawn only from
+                        `$ssFulfilmentTargets`, which `OrderController::order_view()` leaves empty
+                        for a caller the `updateStatus` policy refuses. A Laratrust `@permission`
+                        here would also be the wrong gate: it answers nothing about WHICH store's
+                        order this is, and `Order` is not in `config/tenancy.php`'s `scoped_models`.
+                    --}}
+                    @include('order.partials.delivery-detail-edit')
+
+                    @include('order.partials.fulfilment-stage')
+
+                    {{-- INV-008. THE RECORDED SHIPMENTS, WHAT IS STILL TO SHIP, AND THE FORM THAT
+                         RECORDS A PARCEL. Beneath ORD-008's card because the sequence a merchant
+                         works in is pick, pack, then hand over -- and because the two are separate
+                         additive dimensions: neither writes the other, and an order may be packed
+                         with nothing shipped or shipped with nothing recorded as packed. The card
+                         states its own unavailability rather than drawing nothing, because the
+                         migrations are development-and-test only until an owner authorises them. --}}
+                    @include('order.partials.shipments')
+
+                    {{-- RET-003 / RET-004 / RET-007. Draws nothing when this order records no
+                         exchange, so the common case is unchanged. See the partial's own header
+                         for why a card is needed at all on a screen the exchange deliberately
+                         does not touch. --}}
+                    @include('order.partials.exchange-record')
+
+                    {{-- `P04-COD-01`. THE CASH COLLECTION, AND THE FORM THAT RECORDS IT.
+
+                         HERE, BENEATH THE FULFILMENT CARDS, because the sequence a merchant works
+                         in is pack, hand over, then take the money -- and because the payment
+                         control at the top of this screen now REFUSES `Paid` on a COD order with
+                         no authoritative collection. Until this card there was nothing anywhere in
+                         `resources/views/` that posted to the door which satisfies that refusal:
+                         the merchant was refused the status and offered no way to earn it.
+
+                         DRAWS NOTHING on an order that is not cash-on-delivery, so the common case
+                         is unchanged -- and when it does draw, it says WHICH of five situations it
+                         is in rather than going blank. See the partial's own header. --}}
+                    @include('order.partials.cod-collection')
+
                     @permission('Manage Order Note')
                     <div class="ss-card p-0">
                         <div class="ss-card__header d-flex justify-content-between pb-0">
@@ -664,6 +997,14 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                                                 {!! Form::close() !!}
                                                 @endpermission
                                             </div>
+                                            {{-- ORD-005. The "edited" marker for every reader, and
+                                                 the correction form for the note's own author.
+                                                 OUTSIDE `cart-time-wrapper` on purpose: that
+                                                 wrapper is a one-line flex row justified to the
+                                                 end, and a disclosure panel inside it would open
+                                                 into a narrow column. The partial's own docblock
+                                                 carries why its marker uses no `.time` class. --}}
+                                            @include('order.partials.note-edit', ['note' => $note])
                                         </div>
                                     </div>
                             @endforeach
@@ -701,7 +1042,18 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                                         // swapping the two columns would silently drop the id and re-break
                                         // the `for` with no visible change.
                                         'id' => 'note_type',
+                                        // GAP-060 / WS I4. The instruction is bound here; the
+                                        // `x-ss.field-help` below owns only the id.
+                                        'aria-describedby' => 'note_type-help',
                                     ]) !!}
+                                    {{-- GAP-060 / WS I4. MEASURED, not guessed: a `to_customer`
+                                         note is read back by `AccountProfileController::customerorder()`
+                                         and by the storefront order-detail handler, both filtering
+                                         `note_type = 'to_customer'`, and rendered on the shopper's
+                                         own order page. A `private_note` is read by neither. So the
+                                         two options differ in who can see the note, which is the
+                                         one thing this control did not say. --}}
+                                    <x-ss.field-help for="note_type">{{ __('A private note is for your team only. To customer shows the note to the customer on their order page.') }}</x-ss.field-help>
                                 </div>
                                 <div class="form-group col-md-4">
                                     <input type="submit" value="Create" class="btn btn-primary btn-badge">
@@ -712,6 +1064,10 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                         </div>
                     </div>
                     @endpermission
+                    {{-- ORD-008 (GAP-185). The picking and packing half of
+                         "Picking وPacking والباركود والملصقات والفواتير"; the label and invoice
+                         halves are the two buttons at the top of this page. --}}
+                    @include('order.partials.packing-slip')
                     @stack('showdigitalproductattachment')
                     @stack('CheckoutAttachment')
                     @stack('ViewAdditionalFields')
@@ -888,6 +1244,25 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                 method: 'POST',
                 data: data,
                 context: this,
+                /*
+                 * P4-F040 -- THE SUCCESS TOAST USED TO FIRE ON EVERY OUTCOME, THE REFUSAL INCLUDED.
+                 *
+                 * `show_toastr('Success', 'Order status changed.', 'success')` sat in `complete:`,
+                 * which jQuery runs after `success:` AND after `error:`, unconditionally. The
+                 * branch below was already right -- `data.status == false` is the server's refusal
+                 * -- so a merchant whose move `FulfilmentStateMachine` had REFUSED saw the refusal
+                 * and "Order status changed." side by side, and a merchant whose request failed at
+                 * the network saw an error and a success. The literal was also not translated, so
+                 * it reached an Arabic merchant in English on an otherwise Arabic page.
+                 *
+                 * THIS IS P4-F038 ON THE OTHER SIDE OF THE WIRE: there the admin API wrapped a
+                 * refusal in a success ENVELOPE; here the server was right and the SCREEN overrode
+                 * it. The toast is MOVED, not deleted -- a merchant who sees nothing cannot tell a
+                 * success from a dropped click, and a test asserts it is still shown.
+                 *
+                 * `complete:` keeps the loader hide, which must happen on every outcome.
+                 * Pinned in both directions by OrderStatusToastTellsTheTruthTest.
+                 */
                 success: function(data) {
                     $('#loader').fadeOut();
                     if (data.status == false) {
@@ -895,6 +1270,7 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                     } else {
                         var newStatusText = data.order_status;
                         $('.order_status_btn').text('{{ __('Status') }} : ' + newStatusText);
+                        show_toastr('{{ __('Success') }}', '{{ __('Order status changed.') }}', 'success');
                     }
                 },
                 error: function(xhr, status, error) {
@@ -903,13 +1279,36 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                 },
                 complete: function() {
                     $('#loader').fadeOut();
-                   show_toastr('{{ __('Success') }}', 'Order status changed.', 'success');
                 }
             });
         });
 
+        {{-- `J57` -- THIS HANDLER SHOWED EVERY ANSWER AS A SUCCESS, AND THE NEW REFUSAL MADE THAT
+             A LIE RATHER THAN MERELY UNHELPFUL. Found by the independent review of the J57 change,
+             not by its tests.
+
+             `order_payment_status` answers HTTP 200 for a refusal as well as for a write -- that is
+             deliberate (`ApiResponser`'s shape, and a 401/409 here is a client contract change) --
+             and it now has a refusal to answer: a COD order with no authoritative cash-collection
+             evidence, once the collection mechanism is available. The old `success` callback read
+             only `data.message` and always passed `'success'`, so the merchant would have seen the
+             REFUSAL sentence in a GREEN toast while the select kept showing `Paid` and the column
+             stayed `Unpaid`.
+
+             This is P1-PLT-08's defect in the mirror -- that one showed the merchant NOTHING on a
+             refusal; this one would have shown them a confirmation of something that did not
+             happen. The `error` callback the sibling `#delivery_boy` handler gained for P1-PLT-08
+             is reproduced here for the 403 the policy throws, and `data.status` is read for the
+             in-band refusal.
+
+             LATENT, NOT LIVE, AT THE TIME OF WRITING: `cod_collection_events` has no migration, so
+             `CodSettlementRule::refusalForAssertedSettlement()` answers null and this door still
+             writes. It goes live with the migration, which is the owner's act -- so the branch has
+             to exist before then, or the gate ships a green toast for a refused settlement. --}}
         $(document).on('change', '#payment_status', function() {
             var payment_status = $(this).val();
+            var select = $(this);
+            var previous = select.data('ssLastValue');
             var data = {
                 payment_status: payment_status,
                 order_id: "{{ $order['id'] }}",
@@ -922,9 +1321,111 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                 context: this,
                 success: function(data) {
                     $('#loader').fadeOut();
+
+                    if (data && data.status === false) {
+                        var refusal = data.message
+                            ? data.message
+                            : '{{ __('The payment status could not be changed.') }}';
+
+                        show_toastr('{{ __('Error') }}', refusal, 'error');
+
+                        if (typeof previous !== 'undefined') {
+                            select.val(previous);
+                        }
+
+                        return;
+                    }
+
+                    select.data('ssLastValue', payment_status);
                     show_toastr('{{ __('Success') }}', data.message, 'success')
 
 
+                },
+                error: function(xhr) {
+                    $('#loader').fadeOut();
+
+                    var message = (xhr.responseJSON && xhr.responseJSON.message)
+                        ? xhr.responseJSON.message
+                        : '{{ __('The payment status could not be changed.') }}';
+
+                    show_toastr('{{ __('Error') }}', message, 'error');
+
+                    if (typeof previous !== 'undefined') {
+                        select.val(previous);
+                    }
+                }
+            });
+        });
+
+        /*
+         * `P04-COD-01` -- RECORDING A CASH COLLECTION.
+         *
+         * AJAX AND NOT A PLAIN FORM POST, because `CodCollectionController::store()` answers a
+         * `JsonResponse` for every outcome and has tests pinning that shape; a browser-navigated
+         * POST would render raw JSON at the merchant. The handler sits HERE, beside the
+         * `#payment_status` handler immediately above, because the refusal this form satisfies is
+         * the one that handler reports -- and a reader looking for "why can I not mark this paid"
+         * finds both in one place.
+         *
+         * EVERY REFUSAL IS THE SERVER'S SENTENCE. `CodCollectionService::refusalFor()` names the
+         * field and the rule that refused, and `record()` answered a bare `false` for five
+         * different reasons before the door started reporting them. Replacing that with a generic
+         * message here would undo the thing that made the door usable; the fallback below is only
+         * for a response that carries no message at all.
+         */
+        $(document).on('submit', '#ss-cod-collection-form', function(event) {
+            event.preventDefault();
+
+            var form = $(this);
+            var submit = form.find('#ss-cod-collection-submit');
+
+            /* The submit is disabled for the round trip. `cod_collection_events.order_id` is
+               UNIQUE, so a double submission is refused at the engine -- but the merchant would
+               read that refusal as a failure rather than as their own second click. */
+            submit.prop('disabled', true);
+            $('#loader').fadeIn();
+
+            $.ajax({
+                type: 'POST',
+                url: '{{ route('cod.collection.store') }}',
+                data: form.serialize(),
+                success: function(data) {
+                    $('#loader').fadeOut();
+
+                    if (data && data.status === false) {
+                        submit.prop('disabled', false);
+
+                        show_toastr(
+                            '{{ __('Error') }}',
+                            data.message ? data.message : '{{ __('The cash collection could not be recorded.') }}',
+                            'error'
+                        );
+
+                        return;
+                    }
+
+                    show_toastr(
+                        '{{ __('Success') }}',
+                        data && data.message ? data.message : '{{ __('The cash collection has been recorded.') }}',
+                        'success'
+                    );
+
+                    /* RELOADED RATHER THAN PATCHED IN PLACE. A recorded collection changes three
+                       things on this screen at once -- this card becomes a record, the payment
+                       control stops refusing `Paid`, and the wallet credit is released -- and all
+                       three are computed server-side. Re-rendering is the only way the screen
+                       cannot disagree with the rule. */
+                    location.reload();
+                },
+                error: function(xhr) {
+                    $('#loader').fadeOut();
+                    submit.prop('disabled', false);
+
+                    var message = (xhr.responseJSON && xhr.responseJSON.message)
+                        ? xhr.responseJSON.message
+                        : '{{ __('The cash collection could not be recorded.') }}';
+
+                    show_toastr('{{ __('Error') }}', message, 'error');
                 }
             });
         });

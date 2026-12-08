@@ -1,0 +1,29 @@
+{
+  "capture": "coupon__dark-en.png",
+  "capturedAt": "2026-12-01T01:45:37.624Z",
+  "claimed": {
+    "surface": "/coupon",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/coupon",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Coupon",
+    "h1": "Coupon",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 350,
+    "contentInnerTextLen": 329,
+    "contentHead": "Status Any Active Inactive Type Any Percentage Fixed amount off a product Flat amount off the basket Expiry Any Expired Still valid From To Apply filters 10 25 ",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "0946bad37092205d3da7627fe4991d31"
+  }
+}

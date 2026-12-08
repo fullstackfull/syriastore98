@@ -19,7 +19,9 @@ use Illuminate\Support\Facades\File;
  * writers take any name/value), so `config/*` deleted the application's config. WebSettingsSecretsTest drives the real
  * routes (`/customize-settings` then `/business-settings`); this file pins the helper that now stands in front of every caller.
  *
- * `uploads/` IS A TRACKED DIRECTORY in this repository (407 files, `uploads/2/...`, `uploads/11/...`). The test database's store ids
+ * `uploads/` IS A TRACKED DIRECTORY in this repository (`uploads/2/...`, `uploads/11/...`; the set is
+ * enumerated in `tests/Support/Security/root-uploads-manifest.txt` and frozen by
+ * `RootUploadsSetIsFrozenTest` -- the count that used to sit here read 407 against a real 413). The test database's store ids
  * start at 1, so a fixture folder `uploads/<store id>` would collide with real tracked folders -- and a teardown that deleted it
  * did delete 72 tracked files from the working tree (restored with `git checkout -- uploads/`). So the stores below are re-keyed
  * to ids no real folder uses, and teardown removes ONLY the fixture folders named here and never anything it did not create.
@@ -33,6 +35,7 @@ class StoredUploadTest extends SecurityTestCase
     private User $foreignMerchant;
     private Store $foreignStore;
     private bool $createdUploadsRoot = false;
+    private bool $fixtureFoldersAreOurs = false;
 
     private const OWN_STORE_ID = 987001;
     private const FOREIGN_STORE_ID = 987002;
@@ -47,6 +50,9 @@ class StoredUploadTest extends SecurityTestCase
             $this->assertDirectoryDoesNotExist(base_path('uploads/' . $id));
             $this->assertDirectoryDoesNotExist(base_path('uploads/uploads/' . $id));
         }
+        // Only now may tearDown delete them: PHPUnit runs tearDown even when an assertion in setUp fails, and until 2026-11-18 this
+        // class then deleted the very folder its guard had just refused to adopt -- the promise in the class docblock was not kept.
+        $this->fixtureFoldersAreOurs = true;
 
         [$this->merchant, $this->store] = $this->makeTenant();
         [$this->foreignMerchant, $this->foreignStore] = $this->makeTenant();
@@ -64,7 +70,7 @@ class StoredUploadTest extends SecurityTestCase
 
     protected function tearDown(): void
     {
-        foreach ([self::OWN_STORE_ID, self::FOREIGN_STORE_ID] as $id) {
+        foreach ($this->fixtureFoldersAreOurs ? [self::OWN_STORE_ID, self::FOREIGN_STORE_ID] : [] as $id) {
             File::deleteDirectory(base_path('uploads/' . $id));
             File::deleteDirectory(base_path('uploads/uploads/' . $id));   // the product gallery's doubled prefix
         }

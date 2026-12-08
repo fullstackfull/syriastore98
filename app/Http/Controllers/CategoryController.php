@@ -179,7 +179,34 @@ class CategoryController extends Controller
         }
         $categories = $query->get();
         $categoryTree = buildCategoryTree($categories);
-        return view('category.edit', compact('category', 'categoryTree'));
+
+        /*
+         * GAP-524. THE PARENTS THIS FORM MUST NOT OFFER, computed by the SAME walk the handler
+         * refuses with -- `parentChainReaches()`, called by `resolveParentId()` two methods below.
+         *
+         * The `<option>` loop used to disable `$cat['id'] == $category->id` and nothing else, so
+         * every DESCENDANT of the edited category was selectable, looked valid, and was refused on
+         * submit with `The parent category is not valid.` -- which, per
+         * `Tests\Feature\Merchant\ModalFormRefusalFeedbackTest` section 3, costs the merchant
+         * the entire form, because the AJAX-modal path cannot carry their input back.
+         *
+         * WHY THE WALK RATHER THAN A SUBTREE SCAN OVER `$categories`, which is already in memory
+         * and would be cheaper: `resolveParentId()`'s walk climbs with `Category::find()`, which is
+         * NOT store-scoped (`Category` is absent from `config/tenancy.php`'s `scoped_models`, so
+         * the trait adds no predicate -- see categoryIsOutsideCurrentStore() below). A chain that
+         * leaves this store is therefore followed by the server and would be invisible to a scan of
+         * the in-store collection, and the client would disagree with the server again on exactly
+         * the rows this rule exists for. Calling the same method is the only way the two cannot
+         * drift. `Category` is `Cachable`, so the repeated finds are served from cache.
+         */
+        $disabledParentIds = [];
+        foreach ($categoryTree as $node) {
+            if ($this->parentChainReaches((int) $node['id'], (int) $category->id)) {
+                $disabledParentIds[] = (int) $node['id'];
+            }
+        }
+
+        return view('category.edit', compact('category', 'categoryTree', 'disabledParentIds'));
     }
 
     /**
@@ -349,22 +376,39 @@ class CategoryController extends Controller
             return null;
         }
 
-        if ($self !== null) {
-            // walk UP from the proposed parent: reaching the category itself means the parent is the category or one of its descendants
-            $seen = [];
-            $cursor = $parent;
-
-            while ($cursor !== null && ! isset($seen[$cursor->id])) {
-                if ((int) $cursor->id === (int) $self->id) {
-                    return null;
-                }
-
-                $seen[$cursor->id] = true;
-                $cursor = empty($cursor->parent_id) ? null : Category::find($cursor->parent_id);
-            }
+        if ($self !== null && $this->parentChainReaches($parentId, (int) $self->id)) {
+            return null;
         }
 
         return $parentId;
+    }
+
+    /**
+     * Does the `parent_id` chain AT AND ABOVE `$parentId` pass through `$selfId`? P1-INV-11 / GAP-524.
+     *
+     * Reaching the category itself means the proposed parent IS that category or one of its
+     * descendants; storing it would make a cycle, and `buildCategoryTree()` would recurse on it.
+     *
+     * EXTRACTED SO THERE IS ONE COPY OF THE RULE. `resolveParentId()` refuses on it and
+     * `edit()` greys out the options it refuses; the two disagreeing is GAP-524 itself, and a
+     * second implementation of the walk is how they would disagree again. `$seen` ends the climb on
+     * a `parent_id` loop written by any other writer instead of looping until the process dies.
+     */
+    private function parentChainReaches(int $parentId, int $selfId): bool
+    {
+        $seen = [];
+        $cursor = Category::find($parentId);
+
+        while ($cursor !== null && ! isset($seen[$cursor->id])) {
+            if ((int) $cursor->id === $selfId) {
+                return true;
+            }
+
+            $seen[$cursor->id] = true;
+            $cursor = empty($cursor->parent_id) ? null : Category::find($cursor->parent_id);
+        }
+
+        return false;
     }
 
     /**
@@ -653,7 +697,7 @@ class CategoryController extends Controller
             $html .= ' <div class="col-xxl-2 col-lg-3  col-sm-4 zoom-in cat-list-btn">
             <div class="overflow-hidden" data-id="'.$cat->id.'">
                <div class="h-100 '.$dcls.'" data-cat-id="'.$cat->id.'">
-                  <button type="button" class="btn h-100 w-100  btn-sm pos-product-text">'.$cat->name.'</button>
+                  <button type="button" class="btn h-100 w-100  btn-sm pos-product-text">'.e($cat->name).'</button>
                </div>
             </div>
          </div>';

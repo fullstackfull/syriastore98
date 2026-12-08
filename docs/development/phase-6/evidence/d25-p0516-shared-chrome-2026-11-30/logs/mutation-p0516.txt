@@ -1,0 +1,38 @@
+MUTATIONS — P05-16, ONE COMPONENT AT A TIME AND THEN ALL THREE.
+
+THE SINGLE-COMPONENT RUNS ARE THE POINT. CLAUDE.md records a measured failure where 'a
+mutation dropping one component's 44px target survived because another component had the same
+rule'. Each run below leaves the OTHER TWO components carrying the floor, so it reddens only
+if the assertion for the mutated component really reads that component's own block.
+Expectation each time: the named control's tests redden; the contrast file stays GREEN.
+
+================ p0516-search ================
+   FAILED  Tests\Unit\Ui\SharedChromeTapTargetTest > each control reads the…    
+  Tests:    1 failed, 30 passed (243 assertions)
+MUTATION p0516-search APPLIED   92e44531c7624db7 -> 13f52bd1b45493a8
+MUTATION p0516-search RESTORED  92e44531c7624db7 == 92e44531c7624db7  (mtime restored)
+
+================ p0516-toggle ================
+   FAILED  Tests\Unit\Ui\SharedChromeTapTargetTest > each control reads the…    
+   FAILED  Tests\Unit\Ui\SharedChromeTapTargetTest > the rail toggle raises…    
+  Tests:    2 failed, 29 passed (241 assertions)
+MUTATION p0516-toggle APPLIED   92e44531c7624db7 -> 79e925a765124d8c
+MUTATION p0516-toggle RESTORED  92e44531c7624db7 == 92e44531c7624db7  (mtime restored)
+
+================ p0516-crumb ================
+   FAILED  Tests\Unit\Ui\SharedChromeTapTargetTest > each control reads the…    
+   FAILED  Tests\Unit\Ui\SharedChromeTapTargetTest > the breadcrumb link dec…   
+  Tests:    2 failed, 29 passed (241 assertions)
+MUTATION p0516-crumb APPLIED   92e44531c7624db7 -> 08c50a0643cae434
+MUTATION p0516-crumb RESTORED  92e44531c7624db7 == 92e44531c7624db7  (mtime restored)
+
+================ p0516 ================
+   FAILED  Tests\Unit\Ui\SharedChromeTapTargetTest > each control reads the…    
+   FAILED  Tests\Unit\Ui\SharedChromeTapTargetTest > each control reads the…    
+   FAILED  Tests\Unit\Ui\SharedChromeTapTargetTest > each control reads the…    
+   FAILED  Tests\Unit\Ui\SharedChromeTapTargetTest > the breadcrumb link dec…   
+   FAILED  Tests\Unit\Ui\SharedChromeTapTargetTest > the rail toggle raises…    
+  Tests:    5 failed, 26 passed (239 assertions)
+MUTATION p0516 APPLIED   92e44531c7624db7 -> 338456d025c3ea71
+MUTATION p0516 RESTORED  92e44531c7624db7 == 92e44531c7624db7  (mtime restored)
+

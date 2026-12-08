@@ -23,7 +23,15 @@
  * serving the pre-write row -- the trap CLAUDE.md records under "Model caching", and the reason
  * the first attempt at this appeared to do nothing.
  *
- * usage: php set-admin-preview-state.php <storeId> <light|dark> <ltr|rtl> <lang> <email>
+ * THE ENVIRONMENT IS NOT OPTIONAL AND IS NO LONGER ONLY DOCUMENTED. `DevFixtureDatabaseGuard`
+ * refuses, before the application boots, anything that is not an EXISTING `p2dev.sqlite` on a
+ * sqlite connection, checking every source rather than the first one present. Prefix the command;
+ * do NOT `export` those variables -- `serve-dev.sh` records that exporting them destroyed the
+ * fixture twice.
+ *
+ * usage:
+ *   DB_CONNECTION=sqlite DB_DATABASE=<repo>/database/p2dev.sqlite CACHE_STORE=file \
+ *     php set-admin-preview-state.php <storeId> <light|dark> <ltr|rtl> <lang> <email>
  */
 
 use App\Models\Setting;
@@ -31,8 +39,59 @@ use App\Models\User;
 use Illuminate\Support\Facades\Cache;
 
 require __DIR__ . '/../../../../vendor/autoload.php';
+
+/*
+ * THIS WAS THE ONE WRITE TOOL OF ITS FAMILY WITH NO GUARD, AND IT IS THE MOST-CALLED ONE.
+ * -------------------------------------------------------------------------------------------------
+ * `P2.5-SAFETY-W` put `DevFixtureDatabaseGuard` in front of every WRITING dev tool under
+ * `docs/development/phase-2.5/tools/` -- six of them -- because each resolved its target purely
+ * from the environment and carried only a comment saying which environment to pass, and the owner's
+ * directive is explicit that a written warning is not a control. This file was missed, while thirty
+ * harnesses execute it once per combination. It UPDATES OR CREATES two `settings` rows, WRITES
+ * `users.language` on whichever principal it is handed, and calls `Cache::flush()`.
+ *
+ * MEASURED 2026-12-01, before this guard existed: run with DB_CONNECTION and DB_DATABASE unset it
+ * fell through to the configured default, failed with `no such table: users` -- AND EXITED 0. So a
+ * caller's `execFileSync` did not throw, and the harness carried on believing the theme, direction
+ * and language had been set. On a developer's machine or a server, where `.env` names the real
+ * MySQL, the same run would have changed a REAL user's interface language and the store's dark-mode
+ * setting, flushed the cache, and printed its success line.
+ *
+ * The guard lives under `tests/`, which composer maps by autoload-DEV, so on a production install
+ * this class does not exist and the refusal below is unconditional. That is deliberate and is the
+ * strongest form of it.
+ */
+if (! class_exists(\Tests\Support\DevFixtureDatabaseGuard::class)) {
+    fwrite(STDERR, "REFUSING TO WRITE: Tests\\Support\\DevFixtureDatabaseGuard is not autoloadable, "
+        . "which means this is a --no-dev install. Development fixture tools do not run here.\n");
+    exit(1);
+}
+
+try {
+    \Tests\Support\DevFixtureDatabaseGuard::assertCurrentEnvironmentIsADevFixture();
+} catch (\RuntimeException $e) {
+    fwrite(STDERR, "\n" . $e->getMessage() . "\n\n");
+    exit(1);
+}
+
 $app = require_once __DIR__ . '/../../../../bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+
+/*
+ * AND A FAILURE AFTER THE BOOT MUST BE A NON-ZERO EXIT, which it was not.
+ *
+ * `HandleExceptions::bootstrap()` installs Laravel's own handler, which RENDERS a fatal and leaves
+ * the exit status at 0. Measured: `no such table: users` printed a Symfony error block and exited
+ * 0, so `execFileSync` returned normally and every caller treated a tool that had written NOTHING
+ * as a tool that had set the state. This replaces that handler, after the boot so it wins, and is
+ * the exit-code half of the rule this file's own summary line already follows: report what
+ * happened, not what was asked for.
+ */
+set_exception_handler(function (\Throwable $e): void {
+    fwrite(STDERR, 'FAILED: ' . get_class($e) . ': ' . $e->getMessage() . "\n"
+        . '  nothing is guaranteed to have been written. ' . $e->getFile() . ':' . $e->getLine() . "\n");
+    exit(1);
+});
 
 [$self, $storeId, $theme, $dir, $lang, $email] = array_pad($argv, 6, null);
 
@@ -61,18 +120,48 @@ if (! $storeId || ! $theme || ! $dir || ! $lang || ! $email) {
  *
  * @return string what actually happened, for the summary
  */
-$write = function (string $name, string $value) use ($storeId): string {
-    $row = Setting::where('name', $name)->where('store_id', $storeId)->first();
+$write = function (string $name, string $value, User $principal) use ($storeId): string {
+    /*
+     * THE ROW HAS TO BE OWNED BY THE PRINCIPAL WHOSE CHROME IS BEING SET, and for the platform
+     * operator that is NOT the merchant's row. Measured 2026-11-24, after a capture run produced
+     * four byte-identical light/dark pairs for `/platform/analytics`:
+     *
+     *   layouts/app.blade.php:2-7  takes `getAdminAllSetting()` for type `admin` and
+     *                              `getSuperAdminAllSetting()` for everyone else.
+     *   helper.php:753             getSuperAdminAllSetting() reads
+     *                              `Setting::where('created_by', $operator->id)
+     *                                      ->where('store_id', $operator->current_store)`
+     *                              and the operator's `current_store` is NULL, which Laravel
+     *                              compiles to `store_id is null` (confirmed with ->toSql()).
+     *
+     * So a row written as (store_id = 1, created_by = <first admin>) is invisible to the
+     * operator's layout, and every "dark" operator capture silently rendered LIGHT -- the exact
+     * failure the note further down this file records happening once before, for a different
+     * reason. Writing the row the principal can actually read is what fixes it, and it was proved
+     * by inserting that row by hand first: both operator screens then reported
+     * `data-ss-theme=dark`, `source=host`, `bg=rgb(34,36,44)`.
+     *
+     * A MERCHANT'S BEHAVIOUR IS UNCHANGED, deliberately: the old `created_by` was "the first
+     * type-`admin` user", which for the merchant principal is that merchant, and `$storeId` is
+     * still the caller's argument. Every existing harness passes a merchant e-mail.
+     */
+    $isOperator = \App\Policies\UserPolicy::isOperator($principal);
+    $owner = $isOperator ? $principal->id : (\App\Models\User::where('type', 'admin')->value('id') ?? 1);
+    $store = $isOperator ? $principal->current_store : $storeId;
+
+    $query = Setting::where('name', $name)->where('created_by', $owner);
+    $store === null ? $query->whereNull('store_id') : $query->where('store_id', $store);
+    $row = $query->first();
 
     if (! $row) {
         Setting::create([
             'name' => $name,
             'value' => $value,
-            'store_id' => $storeId,
-            'created_by' => \App\Models\User::where('type', 'admin')->value('id') ?? 1,
+            'store_id' => $store,
+            'created_by' => $owner,
         ]);
 
-        return "{$name}={$value} (row created)";
+        return "{$name}={$value} (row created for created_by={$owner} store_id=" . var_export($store, true) . ')';
     }
 
     $row->value = $value;
@@ -81,16 +170,16 @@ $write = function (string $name, string $value) use ($storeId): string {
     return "{$name}={$value}";
 };
 
-$written = [];
-$written[] = $write('cust_darklayout', $theme === 'dark' ? 'on' : 'off');
-$written[] = $write('SITE_RTL', $dir === 'rtl' ? 'on' : 'off');
-
 $user = User::where('email', $email)->first();
 
 if (! $user) {
     fwrite(STDERR, "error: no user {$email}\n");
     exit(3);
 }
+
+$written = [];
+$written[] = $write('cust_darklayout', $theme === 'dark' ? 'on' : 'off', $user);
+$written[] = $write('SITE_RTL', $dir === 'rtl' ? 'on' : 'off', $user);
 
 $user->language = $lang;
 $user->save();
@@ -102,4 +191,5 @@ Cache::flush();
 /* THE SUMMARY REPORTS WHAT WAS WRITTEN, not what was asked for. The previous version echoed
    the ARGUMENTS, so it said `cust_darklayout=on` on a run that had written nothing at all. */
 echo "store={$storeId} " . implode(' ', $written)
-   . " users.language={$lang} ({$email})\n";
+   . " users.language={$lang} ({$email}, type={$user->type}, current_store="
+   . var_export($user->current_store, true) . ")\n";

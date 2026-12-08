@@ -10,6 +10,24 @@ $(function() {
             $(this).summernote('destroy');
         }
     });
+    /*
+     * P03-B-02 -- `.ss-field` AND NOT `.form-group`, IN EIGHT PLACES, AND THIS IS THE ONE THING
+     * THE CONVERSION REALLY BROKE.
+     *
+     * Every `closest('.form-group')` below is a STRUCTURAL hook: the script walks up from a
+     * control to its field wrapper and then back down to the preview, the label or the input.
+     * `customize.blade.php` no longer renders `form-group` -- the design system's wrapper is
+     * `ss-field` -- so all eight resolved to an EMPTY jQuery set and every one of them silently
+     * did nothing.
+     *
+     * MEASURED, not reasoned about: clicking the icon-picker trigger on
+     * `/theme-customize/stylique/page/footer` produced `.icon-dropdown` count 0, with NO console
+     * error and NO page error, because `formGroup.append(dropdown)` on an empty set is a no-op.
+     * A class census over the markup cannot see this: the class that went missing is named in a
+     * SCRIPT, not in a `class` attribute, which is why
+     * `ThemeEditorShellDesignSystemTest::test_every_class_the_shell_scripts_select_on_exists_in
+     * _the_shell` now asserts the other direction.
+     */
     // Icon picker functionality
     $(document).on('click', '.icon-picker-button', function(e) {
         e.stopPropagation();
@@ -18,16 +36,22 @@ $(function() {
         $('.icon-dropdown').remove();
         
         var currentButton = $(this);
-        var iconInput = currentButton.closest('.input-group').find('.icon-input');
-        var iconPreview = currentButton.closest('.form-group').find('.icon-preview i');
-        var formGroup = currentButton.closest('.form-group');
+        var iconInput = currentButton.closest('.ss-input-group').find('.icon-input');
+        var iconPreview = currentButton.closest('.ss-field').find('.icon-preview i');
+        var formGroup = currentButton.closest('.ss-field');
         
         // Create icon picker dropdown
-        var dropdown = $('<div class="icon-dropdown position-absolute bg-white border rounded shadow p-2 mt-1" style="z-index: 1050; max-height: 300px; overflow-y: auto; width: 100%;"></div>');
+        /* P03-B-02. THIS BUILT A `bg-white` PANEL WITH AN INLINE `z-index`, and the admin's dark
+           mode is `[data-ss-theme]` on <html> set by the server -- so the picker opened as a WHITE
+           surface on a dark page, under dark-theme ink, every time. `.icon-dropdown` now owns the
+           whole appearance from `public/css/store-syria-theme-editor.css` in design-system tokens,
+           including `--ss-z-dropdown`, so the panel follows the theme and the stacking order is the
+           system's rather than a number typed here. */
+        var dropdown = $('<div class="icon-dropdown"></div>');
         formGroup.append(dropdown);
         
         // Add search input
-        var searchInput = $('<input type="text" class="form-control form-control-sm mb-2" placeholder="Search icons...">');
+        var searchInput = $('<input type="text" class="ss-input mb-2" placeholder="{{ __('Search icons...') }}">');
         dropdown.append(searchInput);
         
         // Add icons container
@@ -49,16 +73,37 @@ $(function() {
         
         $.each(icons, function(i, icon) {
             var isSelected = (currentIcon === icon);
-            var iconItem = $('<div class="icon-item p-2 border rounded text-center m-1" data-icon="' + icon + '" style="cursor: pointer; width: 80px; height: 80px; display: flex; flex-direction: column; justify-content: center; align-items: center;' + (isSelected ? ' border-primary border-2' : '') + '">' +
-                '<i class="' + icon + '" style="font-size: 24px;"></i>' +
-                '<div class="small mt-2" style="font-size: 10px; overflow: hidden; text-overflow: ellipsis; width: 100%;">' + icon + '</div>' +
+            /* Size, layout, ellipsis and the selected ring were SEVEN inline `style` declarations
+               plus `border-primary border-2`. An inline style outranks every stylesheet and is
+               invisible to a token audit, which is how a 10px label on a host border survived
+               here. `.icon-item`, `.icon-item__name` and `.icon-item--selected` own all of it. */
+            var iconItem = $('<div class="icon-item' + (isSelected ? ' icon-item--selected' : '') +
+                '" data-icon="' + icon + '" role="button" tabindex="0">' +
+                '<i class="' + icon + '" aria-hidden="true"></i>' +
+                '<div class="icon-item__name">' + icon + '</div>' +
                 '</div>');
                 
-            iconItem.on('click', function() {
-                var selectedIcon = $(this).data('icon');
+            /* `role="button"` PROMISES KEYBOARD ACTIVATION, so it comes with the handler rather
+               than without. A `<div>` carrying the role and only a `click` binding is announced as
+               a button and cannot be pressed -- which is worse than no role at all, because the
+               announcement is now wrong. Enter and Space, the two keys a real button answers;
+               Space's default is scrolling, so it is prevented. */
+            function choose(element) {
+                var selectedIcon = $(element).data('icon');
                 iconInput.val(selectedIcon);
                 iconPreview.attr('class', selectedIcon);
                 dropdown.remove();
+            }
+
+            iconItem.on('click', function() {
+                choose(this);
+            });
+
+            iconItem.on('keydown', function(e) {
+                if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+                    e.preventDefault();
+                    choose(this);
+                }
             });
             
             iconsContainer.append(iconItem);
@@ -90,13 +135,13 @@ $(function() {
         $('.icon-input').each(function() {
             var iconClass = $(this).val();
             if (iconClass) {
-                $(this).closest('.form-group').find('.icon-preview i').attr('class', iconClass);
+                $(this).closest('.ss-field').find('.icon-preview i').attr('class', iconClass);
             }
             
             // Fix label association
             var id = $(this).attr('id');
             if (id) {
-                $(this).closest('.form-group').find('label.icon-field-label').attr('for', id);
+                $(this).closest('.ss-field').find('label.icon-field-label').attr('for', id);
             }
         });
     }
@@ -115,7 +160,7 @@ $(function() {
                 $(val).attr('id', uniqueId);
                 
                 // Find the closest label within the same form group and update its for attribute
-                $(val).closest('.form-group').find('label').attr('for', uniqueId);
+                $(val).closest('.ss-field').find('label').attr('for', uniqueId);
             });
             var image = $(this).find('input[type="hidden"]').attr('name');
             // Handle image fields
@@ -157,7 +202,7 @@ $(function() {
             setTimeout(function() {
                 $('.icon-input').each(function() {
                     var id = $(this).attr('id');
-                    $(this).closest('.form-group').find('label.icon-field-label').attr('for', id);
+                    $(this).closest('.ss-field').find('label.icon-field-label').attr('for', id);
                 });
             }, 10);
         },
@@ -204,7 +249,7 @@ $(function() {
                     iconInputs.each(function(index) {
                         if (index === key) {
                             $(this).val(item.icon);
-                            $(this).closest('.form-group').find('.icon-preview i').attr('class', item.icon);
+                            $(this).closest('.ss-field').find('.icon-preview i').attr('class', item.icon);
                         }
                     });
                 }, 100);
@@ -274,7 +319,7 @@ $(function() {
                 var name = $(val).attr('name');
                 var uniqueId = name ? name.replace(/\[|\]/g, '_') : 'field_' + Math.random().toString(36).substr(2, 9);
                 $(val).attr('id', uniqueId);
-                $(val).closest('.form-group').find('label').attr('for', uniqueId);
+                $(val).closest('.ss-field').find('label').attr('for', uniqueId);
             });
             var image = $(this).find('input[type="hidden"]').attr('name');
             var imagearray = $(this).find('input[type="hidden"]').attr('name').toArray();

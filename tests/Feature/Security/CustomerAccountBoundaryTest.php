@@ -177,11 +177,27 @@ class CustomerAccountBoundaryTest extends SecurityTestCase
             ],
             'support.ticket' => [
                 'support.ticket',
-                'support_ticket:561-565 renders an empty list for a guest.',
+                // CORRECTED, AND THE OLD TEXT WAS FALSE. This read "support_ticket:561-565 renders
+                // an empty list for a guest." It did not: the guest branch handed the view a bare
+                // `collect()` while the view calls `onFirstPage()`/`currentPage()`/`lastPage()`, so
+                // an anonymous visit was an HTTP 500 -- measured. The security conclusion held (it
+                // threw before printing anything, so nothing leaked) but the stated premise did
+                // not, and the line citation had drifted by ~175 lines. The handler now builds an
+                // empty LengthAwarePaginator, so the sentence below is true as written and
+                // `GuestSupportTicketPageTest` holds it.
+                'AccountProfileController::support_ticket renders an empty list for a guest: the '
+                . 'branch builds an empty LengthAwarePaginator, which the paginated view can read.',
             ],
             // The checkout flow, re-asserted here so that this file alone is
             // enough to catch a storefront regression introduced by this change.
-            'place.order' => ['place.order', 'Guest checkout submit.'],
+            //
+            // `'place.order' => ['place.order', 'Guest checkout submit.']` WAS HERE AND IS GONE.
+            // It was never a guest checkout submit: `OrderController` has no `place_order` method,
+            // so every POST to that route raised BadMethodCallException and this case was
+            // asserting that an HTTP 500 was reachable without a session. `GAP-267` deleted the
+            // route; the guest checkout that works posts to `payment.process`. Removed rather than
+            // kept because this case opens with `assertTrue(Route::has($name))`, so a name nothing
+            // declares fails it -- correctly.
             'status.cancel' => ['status.cancel', 'Guest order cancellation from the emailed link.'],
             'product.cart' => ['product.cart', 'Add-to-cart for an anonymous shopper.'],
             'checkout' => ['checkout', 'The checkout page itself.'],
@@ -474,43 +490,39 @@ class CustomerAccountBoundaryTest extends SecurityTestCase
         $this->assertNotSame(302, $response->getStatusCode(),
             'Anonymous newsletter signup was redirected to a login page.');
 
-        // NEW-add-newsletter-undeclared-column -- AND THE ROW STILL DOES NOT
-        // LAND, for a reason that has nothing to do with authorization.
-        //
-        // AccountProfileController::add_newsletter:421-427 writes
-        // `$newsletter->user_id`, and the `newsletters` table HAS NO user_id
-        // COLUMN. Measured, not inferred -- Schema::getColumnListing:
-        //   id, customer_id, email, store_id, created_at, updated_at
-        // and the insert raises
-        //   SQLSTATE[HY000]: General error: 1 table newsletters has no column
-        //   named user_id
-        //   (insert into "newsletters" ("email", "user_id", ...))
-        // so this endpoint 500s for EVERY caller, signed in or not. Same class
-        // as orders.currency_code: a column written by code and declared by no
-        // migration.
-        //
-        // PRE-EXISTING AND UNRELATED TO THIS CHANGE: the route's middleware is
-        // untouched by it, and the failure is an insert error, not a redirect.
-        // The handler lives in AccountProfileController, which this agent does
-        // not own, so it is reported as a cross-agent dependency rather than
-        // fixed here -- and the end-to-end half of this test is SKIPPED with
-        // the reason named, not deleted, so it goes live the moment the column
-        // or the handler is corrected.
-        //
-        // The storefront themes post to `newsletter.store`
-        // (NewsletterController), a DIFFERENT endpoint, which is why footer
-        // signup works in production despite this one being broken.
-        if (!Schema::hasColumn('newsletters', 'user_id')) {
-            $this->markTestSkipped(
-                'BLOCKED: AccountProfileController::add_newsletter writes '
-                . 'newsletters.user_id, which no migration declares, so the insert '
-                . 'always fails (cross-agent dependency -- schema + the '
-                . 'AccountProfileController owner). The authorization assertions '
-                . 'above ran and passed before this skip.'
-            );
-        }
+        /*
+         * `P01-LEDGER-MIG-04`, 2026-12-06 -- THE SKIP IS GONE AND THE END-TO-END HALF IS LIVE.
+         *
+         * This block used to skip on `! Schema::hasColumn('newsletters', 'user_id')`, because
+         * `AccountProfileController::add_newsletter` wrote `newsletters.user_id`, which no
+         * migration declares, so the insert raised
+         *
+         *     SQLSTATE[HY000]: General error: 1 table newsletters has no column named user_id
+         *
+         * and the endpoint 500'd for EVERY caller, signed in or not. The skip was correct at the
+         * time: declaring the column would have meant guessing a type GATE F forbids guessing.
+         *
+         * THE HANDLER NOW WRITES THE COLUMN THE TABLE DECLARES AND EVERY READER USES --
+         * `customer_id`, which `NewsletterController::store()` and `NewsletterDataTable` have
+         * always used, and which nothing anywhere read `user_id` instead of. No column was
+         * declared and no type was guessed. The full reasoning is in that handler's own docblock.
+         *
+         * SO THE ROW LANDS, AND THE ASSERTIONS BELOW ARE WHAT THIS TEST WAS ALWAYS FOR. The entry
+         * in `.github/known-test-outcomes.json` is DELETED in the same change, which that gate
+         * REQUIRES rather than permits: it asserts the declared set in both directions, so a
+         * listed skip that stops skipping fails CI until the entry goes.
+         */
+        $response->assertOk();
 
         $this->assertDatabaseHas('newsletters', ['email' => $email]);
+
+        // AN ANONYMOUS SUBSCRIBER IS A GUEST (0), NEVER SOME OTHER SHOPPER'S ID, and carries no
+        // store: `add-newsletter` declares no `{storeSlug}`, so there is nothing to derive one
+        // from that is not request input or the mutable default guard. Asserted so that a later
+        // "improvement" taking it from either cannot land quietly.
+        $row = \Illuminate\Support\Facades\DB::table('newsletters')->where('email', $email)->first();
+        $this->assertSame(0, (int) $row->customer_id, 'An anonymous subscriber was attributed to a customer.');
+        $this->assertNull($row->store_id, 'An anonymous subscriber was attributed to a store that could only have come from the caller.');
     }
 
     /**

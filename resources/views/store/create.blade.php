@@ -13,7 +13,7 @@
 
     @if (auth()->user()->type == 'super admin' && !empty($setting['chatgpt_key']))
         <div class="d-flex justify-content-end">
-            <a href="#" class="btn btn-primary btn-badge me-2 ai-btn" data-size="lg" data-ss-panel-open="ai-generate"
+            <a href="#" class="ss-btn ss-btn--secondary ss-btn--sm me-2 ai-btn" data-size="lg" data-ss-panel-open="ai-generate"
                 data-ss-panel-url="{{ route('generate', ['store']) }}" data-bs-toggle="tooltip" data-bs-placement="top"
                 title="{{ __('Generate') }}" data-title="{{ __('Generate Content With AI') }}">
                 <i class="ti ti-wand"></i> {{ __('Generate with AI') }}
@@ -23,7 +23,7 @@
 
     @if (auth()->user()->type == 'admin' && $plan && $plan->enable_chatgpt == 'on')
         <div class="d-flex justify-content-end">
-            <a href="#" class="btn btn-primary me-2 ai-btn btn-badge" data-size="lg" data-ss-panel-open="ai-generate"
+            <a href="#" class="ss-btn ss-btn--secondary ss-btn--sm me-2 ai-btn" data-size="lg" data-ss-panel-open="ai-generate"
                 data-ss-panel-url="{{ route('generate', ['store']) }}" data-bs-toggle="tooltip" data-bs-placement="top"
                 title="{{ __('Generate') }}" data-title="{{ __('Generate Content With AI') }}">
                 <i class="ti ti-wand"></i> {{ __('Generate with AI') }}
@@ -42,6 +42,34 @@
     ]) !!}
         </div>
 
+        {{-- GAP-264. WHY A MERCHANT WHO DID NOT ASK FOR THIS SCREEN IS LOOKING AT IT.
+
+             A merchant with no resolvable store used to be signed out by their own dashboard, sign
+             in again, and be signed out again -- forever. They are now sent here, with the session
+             kept, because `StoreController::create()`/`store()` already admit a `type`-`admin`
+             merchant: the capability existed and the one principal who needed it was bounced before
+             reaching it.
+
+             A ONE-SHOT SESSION FLAG, NOT A CONDITION ON THE STORE COUNT. "No store" is also true of
+             a merchant who legitimately opened this form to create their first one, and a permanent
+             notice on a normal screen is its own defect -- `x-ss.maintenance-notice`'s docblock
+             records the same rule for the same reason. `StorelessMerchantCanProvisionAStoreTest`
+             asserts both directions.
+
+             NOT A TOAST. The layout's flash channel disappears after a few seconds; an explanation
+             the merchant has to act on belongs on the page. --}}
+        @if (session('storeless_recovery'))
+            <div class="form-group col-md-12">
+                <x-ss.card class="ss-storeless-notice mb-0">
+                    <h2 class="h6 mb-2">
+                        <x-ss.status-badge tone="warning" :label="__('Notice')" />
+                        {{ __('Your panel has no store to show') }}
+                    </h2>
+                    <p class="mb-0">{{ __('The store this account was using is no longer available, so there is nothing for the dashboard to open. Create a store here and your panel will come back with it.') }}</p>
+                </x-ss.card>
+            </div>
+        @endif
+
         @if (auth()->user()->type == 'admin')
             <div class="form-group col-md-12 select-themes plan-select">
                 @php
@@ -59,7 +87,7 @@
                             <div class="col-xxl-3 col-xl-4 col-md-6 theme-item">
                                 <input class="form-check-input email-template-checkbox d-none" type="radio"
                                     id="theme_{{ !empty($value) ? $value : '' }}" name="theme_id"
-                                    value="{{ !empty($value) ? $value : '' }}" @if (!empty($value) ? $store->theme_id == $value : 0)
+                                    value="{{ !empty($value) ? $value : '' }}" @if (!empty($value) && !empty($store) && $store->theme_id == $value)
                                     checked="checked" @endif />
                                 <label for="theme_{{ !empty($value) ? $value : '' }}">
                                     <span class="theme-label">{{ ucfirst($value) }}</span>
@@ -91,7 +119,7 @@
 
         <div class="pb-0 modal-footer">
             <a href="{{ route('dashboard') }}" class="btn btn-secondary btn-badge me-2">{{ __('Back') }} </a>
-            <input type="submit" value="Create" class="btn btn-primary btn-badge">
+            <input type="submit" value="Create" class="ss-btn ss-btn--primary">
         </div>
     </div>
     {!! Form::close() !!}

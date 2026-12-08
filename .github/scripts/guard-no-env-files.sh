@@ -29,7 +29,9 @@
 # repository whose history still carries a live APP_KEY and the database credential set.
 #
 # AND THAT SENTENCE WAS THEN USED AS EVIDENCE. It is quoted as a release-gate result in
-# `docs/development/phase-1/PHASE-01-FINAL-DECISION-REPORT.md:1164` and in
+# `docs/development/phase-1/PHASE-01-FINAL-DECISION-REPORT.md` (section H.4, "The mandatory
+# gate", the row whose first cell is `guard-no-env-files.sh` -- cited by ROW, not by line,
+# because an edit anywhere above it moves the line, and one did on 2026-12-04) and in
 # `PR3-ATTESTATION-S21.md:221`, both as "exit 0 -- no live .env in the checkout or the
 # index". A control whose premise expires and goes quiet is worse than one that fails,
 # because its silence gets written down as proof of absence. That is the fourth control of

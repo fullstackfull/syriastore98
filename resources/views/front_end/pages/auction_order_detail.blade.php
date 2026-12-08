@@ -29,7 +29,7 @@
                             <div class="col-xl-7">
                                 <div
                                     class=" d-flex all-button-box justify-content-md-end justify-content-end text-end">
-                                    <button type="submit" onclick="saveAsPDF();" title="Print" aria-label="Print"
+                                    <button type="submit" onclick="saveAsPDF();" title="Print" aria-label="{{ __('Print') }}"
                                         class="btn continue-btn  ">
                                         <i class="ti ti-printer" style="font-size:20px"> </i>
                                         <span class="btn-inner--text text-white">{{ __('Print') }}</span>
@@ -285,7 +285,7 @@
                         @for ($i = 0; $i < $section->footer->section->footer_link->loop_number ?? 1; $i++)
                             <li>
                                 <a href="{{ $section->footer->section->footer_link->social_link->{$i} ?? '#'}}" target="_blank" id="social_link_{{ $i }}">
-                                    <img src="{{ asset($section->footer->section->footer_link->social_icon->{$i}->image ?? 'themes/' . $currentTheme . '/assets/images/youtube.svg') }}" class="{{ 'social_icon_'. $i .'_preview' }}" alt="icon" id="social_icon_{{ $i }}">
+                                    <img loading="lazy" decoding="async" src="{{ asset($section->footer->section->footer_link->social_icon->{$i}->image ?? 'themes/' . $currentTheme . '/assets/images/youtube.svg') }}" class="{{ 'social_icon_'. $i .'_preview' }}" alt="icon" id="social_icon_{{ $i }}">
                                 </a>
                             </li>
                         @endfor

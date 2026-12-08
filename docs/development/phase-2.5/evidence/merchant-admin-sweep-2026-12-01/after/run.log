@@ -1,0 +1,338 @@
+
+=== light-en (theme=light dir=ltr lang=en) ===
+    state: store=1 cust_darklayout=off SITE_RTL=off users.language=en (merchant@example.test, type=admin, current_store=1)
+  /Brand-order-sale-reports                controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/5 icon-fail=0/0 | small=10 nameless=0
+  /Status-reports                          controls page=6/6v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=5 nameless=0
+  /analytics                               controls page=15/15v chrome=80 | text-fail=0 ctrl-fail=0/6 icon-fail=0/0 | small=14 nameless=0
+  /app-setting                             controls page=38/13v chrome=80 | text-fail=0 ctrl-fail=0/7 icon-fail=0/0 | small=7 nameless=0
+  /blog                                    controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /blog-category                           controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /category                                controls page=26/25v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/13 | small=24 nameless=0
+  /category-order-sale-reports             controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/5 icon-fail=0/0 | small=10 nameless=0
+  /contacts                                controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /coupon                                  controls page=23/21v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/6 | small=20 nameless=0
+  /customer                                controls page=37/35v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/14 | small=34 nameless=0
+  /customer-grid                           controls page=15/14v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/5 | small=13 nameless=0
+  /customer-segments                       controls page=9/9v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/0 | small=8 nameless=0
+  /customer/create                         controls page=11/11v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/1 | small=9 nameless=0
+  /dashboard                               controls page=51/40v chrome=80 | text-fail=0 ctrl-fail=0/20 icon-fail=0/1 | small=34 nameless=0
+  /deliveryboy                             controls page=2/2v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/1 | small=1 nameless=0
+  /deliveryboy-list                        controls page=13/12v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/6 | small=11 nameless=0
+  /finance                                 controls page=84/14v chrome=80 | text-fail=0 ctrl-fail=0/6 icon-fail=0/0 | small=13 nameless=0
+  /finance-reports                         controls page=5/5v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/0 | small=4 nameless=0
+  /finance/unreconciled-captures           controls page=3/3v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/0 | small=1 nameless=0
+  /finance/withdrawals                     controls page=21/9v chrome=80 | text-fail=0 ctrl-fail=0/8 icon-fail=0/0 | small=7 nameless=0
+  /menus                                   controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /merchant-announcements                  controls page=1/1v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/0 | small=0 nameless=0
+  /merchant-help                           controls page=20/20v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/0 | small=19 nameless=0
+  /merchant-notifications                  controls page=2/1v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/0 | small=0 nameless=0
+  /newsletter                              controls page=18/16v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/5 | small=15 nameless=0
+  /order                                   controls page=94/91v chrome=80 | text-fail=0 ctrl-fail=0/5 icon-fail=0/48 | small=90 nameless=0
+  /order-country-reports                   controls page=8/8v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=7 nameless=0
+  /order-grid                              controls page=82/81v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/52 | small=80 nameless=0
+  /order-kanban                            controls page=176/175v chrome=80 | text-fail=0 ctrl-fail=0/57 icon-fail=0/0 | small=173 nameless=0
+  /order-reports                           controls page=9/9v chrome=80 | text-fail=0 ctrl-fail=0/4 icon-fail=0/0 | small=8 nameless=0
+  /order-reports-data                      controls page=9/9v chrome=80 | text-fail=0 ctrl-fail=0/4 icon-fail=0/0 | small=8 nameless=0
+  /order/create                            controls page=27/24v chrome=80 | text-fail=0 ctrl-fail=0/5 icon-fail=0/1 | small=21 nameless=0
+  /pages                                   controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /product                                 controls page=65/62v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/37 | small=61 nameless=0
+  /product-attributes                      controls page=22/21v chrome=80 | text-fail=0 ctrl-fail=0/4 icon-fail=0/9 | small=20 nameless=0
+  /product-brand                           controls page=28/27v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/11 | small=26 nameless=0
+  /product-label                           controls page=25/24v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/11 | small=23 nameless=0
+  /product-list                            controls page=31/20v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/14 | small=18 nameless=0
+  /product-order-sale-reports              controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/5 icon-fail=0/0 | small=10 nameless=0
+  /product/create                          controls page=651/64v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/3 | small=61 nameless=0
+  /profile                                 controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=8 nameless=0
+  /recovery-queue                          controls page=4/4v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/0 | small=3 nameless=0
+  /reports                                 controls page=8/8v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=7 nameless=0
+  /roles                                   controls page=30/27v chrome=80 | text-fail=0 ctrl-fail=0/4 icon-fail=0/13 | small=26 nameless=0
+  /setting                                 controls page=28/26v chrome=80 | text-fail=0 ctrl-fail=0/24 icon-fail=0/0 | small=10 nameless=0
+  /shipping                                controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /shipping-zone                           controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /stock-report                            controls page=24/16v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/7 | small=12 nameless=0
+  /stock-reports                           controls page=44/21v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/12 | small=17 nameless=0
+  /stores/create                           controls page=8/5v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=4 nameless=0
+  /support-access                          controls page=1/1v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/0 | small=0 nameless=0
+  /support_ticket                          controls page=10/9v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=8 nameless=0
+  /taxes                                   controls page=17/16v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/8 | small=15 nameless=0
+  /theme-customize                         controls page=1/1v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/0 | small=0 nameless=0
+  /top-all-reports                         controls page=6/6v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=5 nameless=0
+  /user-list                               controls page=30/29v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/18 | small=28 nameless=0
+  /users                                   controls page=22/10v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/4 | small=8 nameless=0
+  /verification                            controls page=11/11v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=10 nameless=0
+  /warehouses                              controls page=9/9v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/0 | small=8 nameless=0
+  /warehouses/stock                        controls page=7/7v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/1 | small=5 nameless=0
+
+=== dark-en (theme=dark dir=ltr lang=en) ===
+    state: store=1 cust_darklayout=on SITE_RTL=off users.language=en (merchant@example.test, type=admin, current_store=1)
+  /Brand-order-sale-reports                controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/5 icon-fail=0/0 | small=10 nameless=0
+  /Status-reports                          controls page=6/6v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=5 nameless=0
+  /analytics                               controls page=15/15v chrome=80 | text-fail=0 ctrl-fail=0/6 icon-fail=0/0 | small=14 nameless=0
+  /app-setting                             controls page=38/13v chrome=80 | text-fail=0 ctrl-fail=0/7 icon-fail=0/0 | small=7 nameless=0
+  /blog                                    controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /blog-category                           controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /category                                controls page=26/25v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/13 | small=24 nameless=0
+  /category-order-sale-reports             controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/5 icon-fail=0/0 | small=10 nameless=0
+  /contacts                                controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /coupon                                  controls page=23/21v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/6 | small=20 nameless=0
+  /customer                                controls page=37/35v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/14 | small=34 nameless=0
+  /customer-grid                           controls page=15/14v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/5 | small=13 nameless=0
+  /customer-segments                       controls page=9/9v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/0 | small=8 nameless=0
+  /customer/create                         controls page=11/11v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/1 | small=9 nameless=0
+  /dashboard                               controls page=51/40v chrome=80 | text-fail=0 ctrl-fail=0/20 icon-fail=0/1 | small=34 nameless=0
+  /deliveryboy                             controls page=2/2v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/1 | small=1 nameless=0
+  /deliveryboy-list                        controls page=13/12v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/6 | small=11 nameless=0
+  /finance                                 controls page=84/14v chrome=80 | text-fail=0 ctrl-fail=0/6 icon-fail=0/0 | small=13 nameless=0
+  /finance-reports                         controls page=5/5v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/0 | small=4 nameless=0
+  /finance/unreconciled-captures           controls page=3/3v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/0 | small=1 nameless=0
+  /finance/withdrawals                     controls page=21/9v chrome=80 | text-fail=0 ctrl-fail=0/8 icon-fail=0/0 | small=7 nameless=0
+  /menus                                   controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /merchant-announcements                  controls page=1/1v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/0 | small=0 nameless=0
+  /merchant-help                           controls page=20/20v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/0 | small=19 nameless=0
+  /merchant-notifications                  controls page=2/1v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/0 | small=0 nameless=0
+  /newsletter                              controls page=18/16v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/5 | small=15 nameless=0
+  /order                                   controls page=25/22v chrome=80 | text-fail=0 ctrl-fail=0/5 icon-fail=0/8 | small=21 nameless=0
+  /order-country-reports                   controls page=8/8v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=7 nameless=0
+  /order-grid                              controls page=82/81v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/52 | small=80 nameless=0
+  /order-kanban                            controls page=176/175v chrome=80 | text-fail=0 ctrl-fail=0/57 icon-fail=0/0 | small=173 nameless=0
+  /order-reports                           controls page=9/9v chrome=80 | text-fail=0 ctrl-fail=0/4 icon-fail=0/0 | small=8 nameless=0
+  /order-reports-data                      controls page=9/9v chrome=80 | text-fail=0 ctrl-fail=0/4 icon-fail=0/0 | small=8 nameless=0
+  /order/create                            controls page=27/24v chrome=80 | text-fail=0 ctrl-fail=0/5 icon-fail=0/1 | small=21 nameless=0
+  /pages                                   controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /product                                 controls page=19/16v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/7 | small=15 nameless=0
+  /product-attributes                      controls page=22/21v chrome=80 | text-fail=0 ctrl-fail=0/4 icon-fail=0/9 | small=20 nameless=0
+  /product-brand                           controls page=28/27v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/11 | small=26 nameless=0
+  /product-label                           controls page=25/24v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/11 | small=23 nameless=0
+  /product-list                            controls page=31/20v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/14 | small=18 nameless=0
+  /product-order-sale-reports              controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/5 icon-fail=0/0 | small=10 nameless=0
+  /product/create                          controls page=651/64v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/3 | small=61 nameless=0
+  /profile                                 controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=8 nameless=0
+  /recovery-queue                          controls page=4/4v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/0 | small=3 nameless=0
+  /reports                                 controls page=8/8v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=7 nameless=0
+  /roles                                   controls page=30/27v chrome=80 | text-fail=0 ctrl-fail=0/4 icon-fail=0/13 | small=26 nameless=0
+  /setting                                 controls page=28/26v chrome=80 | text-fail=0 ctrl-fail=0/24 icon-fail=0/0 | small=10 nameless=0
+  /shipping                                controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /shipping-zone                           controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /stock-report                            controls page=31/16v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/7 | small=12 nameless=0
+  /stock-reports                           controls page=16/8v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/2 | small=4 nameless=0
+  /stores/create                           controls page=8/5v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=4 nameless=0
+  /support-access                          controls page=1/1v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/0 | small=0 nameless=0
+  /support_ticket                          controls page=10/9v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=8 nameless=0
+  /taxes                                   controls page=17/16v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/8 | small=15 nameless=0
+  /theme-customize                         controls page=1/1v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/0 | small=0 nameless=0
+  /top-all-reports                         controls page=6/6v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=5 nameless=0
+  /user-list                               controls page=30/29v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/18 | small=28 nameless=0
+  /users                                   controls page=22/10v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/4 | small=8 nameless=0
+  /verification                            controls page=11/11v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=10 nameless=0
+  /warehouses                              controls page=9/9v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/0 | small=8 nameless=0
+  /warehouses/stock                        controls page=7/7v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/1 | small=5 nameless=0
+
+=== light-ar (theme=light dir=rtl lang=ar) ===
+    state: store=1 cust_darklayout=off SITE_RTL=on users.language=ar (merchant@example.test, type=admin, current_store=1)
+  /Brand-order-sale-reports                controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/5 icon-fail=0/0 | small=10 nameless=0
+  /Status-reports                          controls page=6/6v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=5 nameless=0
+  /analytics                               controls page=15/15v chrome=80 | text-fail=0 ctrl-fail=0/6 icon-fail=0/0 | small=14 nameless=0
+  /app-setting                             controls page=38/13v chrome=80 | text-fail=0 ctrl-fail=0/7 icon-fail=0/0 | small=7 nameless=0
+  /blog                                    controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /blog-category                           controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /category                                controls page=11/10v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/5 | small=9 nameless=0
+  /category-order-sale-reports             controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/5 icon-fail=0/0 | small=10 nameless=0
+  /contacts                                controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /coupon                                  controls page=23/21v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/6 | small=20 nameless=0
+  /customer                                controls page=37/35v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/14 | small=34 nameless=0
+  /customer-grid                           controls page=15/14v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/5 | small=13 nameless=0
+  /customer-segments                       controls page=9/9v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/0 | small=8 nameless=0
+  /customer/create                         controls page=11/11v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/1 | small=9 nameless=0
+  /dashboard                               controls page=51/40v chrome=80 | text-fail=0 ctrl-fail=0/20 icon-fail=0/1 | small=34 nameless=0
+  /deliveryboy                             controls page=2/2v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/1 | small=1 nameless=0
+  /deliveryboy-list                        controls page=13/12v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/6 | small=11 nameless=0
+  /finance                                 controls page=84/14v chrome=80 | text-fail=0 ctrl-fail=0/6 icon-fail=0/0 | small=13 nameless=0
+  /finance-reports                         controls page=5/5v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/0 | small=4 nameless=0
+  /finance/unreconciled-captures           controls page=3/3v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/0 | small=1 nameless=0
+  /finance/withdrawals                     controls page=21/9v chrome=80 | text-fail=0 ctrl-fail=0/8 icon-fail=0/0 | small=7 nameless=0
+  /menus                                   controls page=10/9v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=8 nameless=0
+  /merchant-announcements                  controls page=1/1v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/0 | small=0 nameless=0
+  /merchant-help                           controls page=20/20v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/0 | small=19 nameless=0
+  /merchant-notifications                  controls page=2/1v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/0 | small=0 nameless=0
+  /newsletter                              controls page=18/16v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/5 | small=15 nameless=0
+  /order                                   controls page=94/91v chrome=80 | text-fail=0 ctrl-fail=0/5 icon-fail=0/48 | small=90 nameless=0
+  /order-country-reports                   controls page=8/8v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=7 nameless=0
+  /order-grid                              controls page=82/81v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/52 | small=80 nameless=0
+  /order-kanban                            controls page=176/175v chrome=80 | text-fail=0 ctrl-fail=0/57 icon-fail=0/0 | small=173 nameless=0
+  /order-reports                           controls page=9/9v chrome=80 | text-fail=0 ctrl-fail=0/4 icon-fail=0/0 | small=8 nameless=0
+  /order-reports-data                      controls page=9/9v chrome=80 | text-fail=0 ctrl-fail=0/4 icon-fail=0/0 | small=8 nameless=0
+  /order/create                            controls page=27/24v chrome=80 | text-fail=0 ctrl-fail=0/5 icon-fail=0/1 | small=21 nameless=0
+  /pages                                   controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /product                                 controls page=65/62v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/37 | small=61 nameless=0
+  /product-attributes                      controls page=22/21v chrome=80 | text-fail=0 ctrl-fail=0/4 icon-fail=0/9 | small=20 nameless=0
+  /product-brand                           controls page=28/27v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/11 | small=26 nameless=0
+  /product-label                           controls page=25/24v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/11 | small=23 nameless=0
+  /product-list                            controls page=31/20v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/14 | small=18 nameless=0
+  /product-order-sale-reports              controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/5 icon-fail=0/0 | small=10 nameless=0
+  /product/create                          controls page=651/64v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/3 | small=61 nameless=0
+  /profile                                 controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=8 nameless=0
+  /recovery-queue                          controls page=4/4v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/0 | small=3 nameless=0
+  /reports                                 controls page=8/8v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=7 nameless=0
+  /roles                                   controls page=30/27v chrome=80 | text-fail=0 ctrl-fail=0/4 icon-fail=0/13 | small=26 nameless=0
+  /setting                                 controls page=28/26v chrome=80 | text-fail=0 ctrl-fail=0/24 icon-fail=0/0 | small=10 nameless=0
+  /shipping                                controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /shipping-zone                           controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /stock-report                            controls page=44/16v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/7 | small=12 nameless=0
+  /stock-reports                           controls page=44/21v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/12 | small=17 nameless=0
+  /stores/create                           controls page=8/5v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=4 nameless=0
+  /support-access                          controls page=1/1v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/0 | small=0 nameless=0
+  /support_ticket                          controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /taxes                                   controls page=17/16v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/8 | small=15 nameless=0
+  /theme-customize                         controls page=1/1v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/0 | small=0 nameless=0
+  /top-all-reports                         controls page=6/6v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=5 nameless=0
+  /user-list                               controls page=30/29v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/18 | small=28 nameless=0
+  /users                                   controls page=22/10v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/4 | small=8 nameless=0
+  /verification                            controls page=11/11v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=9 nameless=0
+  /warehouses                              controls page=9/9v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/0 | small=8 nameless=0
+  /warehouses/stock                        controls page=7/7v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/1 | small=5 nameless=0
+
+=== dark-ar (theme=dark dir=rtl lang=ar) ===
+    state: store=1 cust_darklayout=on SITE_RTL=on users.language=ar (merchant@example.test, type=admin, current_store=1)
+  /Brand-order-sale-reports                controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/5 icon-fail=0/0 | small=10 nameless=0
+  /Status-reports                          controls page=6/6v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=5 nameless=0
+  /analytics                               controls page=15/15v chrome=80 | text-fail=0 ctrl-fail=0/6 icon-fail=0/0 | small=14 nameless=0
+  /app-setting                             controls page=38/13v chrome=80 | text-fail=0 ctrl-fail=0/7 icon-fail=0/0 | small=7 nameless=0
+  /blog                                    controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /blog-category                           controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /category                                controls page=26/25v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/13 | small=24 nameless=0
+  /category-order-sale-reports             controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/5 icon-fail=0/0 | small=10 nameless=0
+  /contacts                                controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /coupon                                  controls page=23/21v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/6 | small=20 nameless=0
+  /customer                                controls page=37/35v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/14 | small=34 nameless=0
+  /customer-grid                           controls page=15/14v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/5 | small=13 nameless=0
+  /customer-segments                       controls page=9/9v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/0 | small=8 nameless=0
+  /customer/create                         controls page=11/11v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/1 | small=9 nameless=0
+  /dashboard                               controls page=51/40v chrome=80 | text-fail=0 ctrl-fail=0/20 icon-fail=0/1 | small=34 nameless=0
+  /deliveryboy                             controls page=2/2v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/1 | small=1 nameless=0
+  /deliveryboy-list                        controls page=13/12v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/6 | small=11 nameless=0
+  /finance                                 controls page=84/14v chrome=80 | text-fail=0 ctrl-fail=0/6 icon-fail=0/0 | small=13 nameless=0
+  /finance-reports                         controls page=5/5v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/0 | small=4 nameless=0
+  /finance/unreconciled-captures           controls page=3/3v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/0 | small=1 nameless=0
+  /finance/withdrawals                     controls page=21/9v chrome=80 | text-fail=0 ctrl-fail=0/8 icon-fail=0/0 | small=7 nameless=0
+  /menus                                   controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /merchant-announcements                  controls page=1/1v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/0 | small=0 nameless=0
+  /merchant-help                           controls page=20/20v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/0 | small=19 nameless=0
+  /merchant-notifications                  controls page=2/1v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/0 | small=0 nameless=0
+  /newsletter                              controls page=18/16v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/5 | small=15 nameless=0
+  /order                                   controls page=94/91v chrome=80 | text-fail=0 ctrl-fail=0/5 icon-fail=0/48 | small=90 nameless=0
+  /order-country-reports                   controls page=8/8v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=7 nameless=0
+  /order-grid                              controls page=82/81v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/52 | small=80 nameless=0
+  /order-kanban                            controls page=176/175v chrome=80 | text-fail=0 ctrl-fail=0/57 icon-fail=0/0 | small=173 nameless=0
+  /order-reports                           controls page=9/9v chrome=80 | text-fail=0 ctrl-fail=0/4 icon-fail=0/0 | small=8 nameless=0
+  /order-reports-data                      controls page=9/9v chrome=80 | text-fail=0 ctrl-fail=0/4 icon-fail=0/0 | small=8 nameless=0
+  /order/create                            controls page=27/24v chrome=80 | text-fail=0 ctrl-fail=0/5 icon-fail=0/1 | small=21 nameless=0
+  /pages                                   controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /product                                 controls page=65/62v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/37 | small=61 nameless=0
+  /product-attributes                      controls page=22/21v chrome=80 | text-fail=0 ctrl-fail=0/4 icon-fail=0/9 | small=20 nameless=0
+  /product-brand                           controls page=28/27v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/11 | small=26 nameless=0
+  /product-label                           controls page=25/24v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/11 | small=23 nameless=0
+  /product-list                            controls page=31/20v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/14 | small=18 nameless=0
+  /product-order-sale-reports              controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/5 icon-fail=0/0 | small=10 nameless=0
+  /product/create                          controls page=651/64v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/3 | small=61 nameless=0
+  /profile                                 controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=8 nameless=0
+  /recovery-queue                          controls page=4/4v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/0 | small=3 nameless=0
+  /reports                                 controls page=8/8v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=7 nameless=0
+  /roles                                   controls page=30/27v chrome=80 | text-fail=0 ctrl-fail=0/4 icon-fail=0/13 | small=26 nameless=0
+  /setting                                 controls page=28/26v chrome=80 | text-fail=0 ctrl-fail=0/24 icon-fail=0/0 | small=10 nameless=0
+  /shipping                                controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /shipping-zone                           controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /stock-report                            controls page=44/16v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/7 | small=12 nameless=0
+  /stock-reports                           controls page=44/21v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/12 | small=17 nameless=0
+  /stores/create                           controls page=8/5v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=4 nameless=0
+  /support-access                          controls page=1/1v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/0 | small=0 nameless=0
+  /support_ticket                          controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/5 | small=10 nameless=0
+  /taxes                                   controls page=17/16v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/8 | small=15 nameless=0
+  /theme-customize                         controls page=1/1v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/0 | small=0 nameless=0
+  /top-all-reports                         controls page=6/6v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=5 nameless=0
+  /user-list                               controls page=30/29v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/18 | small=28 nameless=0
+  /users                                   controls page=22/10v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/4 | small=8 nameless=0
+  /verification                            controls page=11/11v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=9 nameless=0
+  /warehouses                              controls page=9/9v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/0 | small=8 nameless=0
+  /warehouses/stock                        controls page=7/7v chrome=80 | text-fail=0 ctrl-fail=0/2 icon-fail=0/1 | small=5 nameless=0
+
+================ GROUPED CENSUS (theme, kind, colour pair) ================
+
+(none)
+================ CONTROL INVENTORY, PER SURFACE (exact counts) ================
+
+surface                                       light-en     dark-en    light-ar     dark-ar   page controls (all / visible), per combination
+/Brand-order-sale-reports                        12/11       12/11       12/11       12/11
+/Status-reports                                    6/6         6/6         6/6         6/6
+/analytics                                       15/15       15/15       15/15       15/15
+/app-setting                                     38/13       38/13       38/13       38/13
+/blog                                            12/11       12/11       12/11       12/11
+/blog-category                                   12/11       12/11       12/11       12/11
+/category                                        26/25       26/25       11/10       26/25
+/category-order-sale-reports                     12/11       12/11       12/11       12/11
+/contacts                                        12/11       12/11       12/11       12/11
+/coupon                                          23/21       23/21       23/21       23/21
+/customer                                        37/35       37/35       37/35       37/35
+/customer-grid                                   15/14       15/14       15/14       15/14
+/customer-segments                                 9/9         9/9         9/9         9/9
+/customer/create                                 11/11       11/11       11/11       11/11
+/dashboard                                       51/40       51/40       51/40       51/40
+/deliveryboy                                       2/2         2/2         2/2         2/2
+/deliveryboy-list                                13/12       13/12       13/12       13/12
+/finance                                         84/14       84/14       84/14       84/14
+/finance-reports                                   5/5         5/5         5/5         5/5
+/finance/unreconciled-captures                     3/3         3/3         3/3         3/3
+/finance/withdrawals                              21/9        21/9        21/9        21/9
+/menus                                           12/11       12/11        10/9       12/11
+/merchant-announcements                            1/1         1/1         1/1         1/1
+/merchant-help                                   20/20       20/20       20/20       20/20
+/merchant-notifications                            2/1         2/1         2/1         2/1
+/newsletter                                      18/16       18/16       18/16       18/16
+/order                                           94/91       25/22       94/91       94/91
+/order-country-reports                             8/8         8/8         8/8         8/8
+/order-grid                                      82/81       82/81       82/81       82/81
+/order-kanban                                  176/175     176/175     176/175     176/175
+/order-reports                                     9/9         9/9         9/9         9/9
+/order-reports-data                                9/9         9/9         9/9         9/9
+/order/create                                    27/24       27/24       27/24       27/24
+/pages                                           12/11       12/11       12/11       12/11
+/product                                         65/62       19/16       65/62       65/62
+/product-attributes                              22/21       22/21       22/21       22/21
+/product-brand                                   28/27       28/27       28/27       28/27
+/product-label                                   25/24       25/24       25/24       25/24
+/product-list                                    31/20       31/20       31/20       31/20
+/product-order-sale-reports                      12/11       12/11       12/11       12/11
+/product/create                                 651/64      651/64      651/64      651/64
+/profile                                         12/11       12/11       12/11       12/11
+/recovery-queue                                    4/4         4/4         4/4         4/4
+/reports                                           8/8         8/8         8/8         8/8
+/roles                                           30/27       30/27       30/27       30/27
+/setting                                         28/26       28/26       28/26       28/26
+/shipping                                        12/11       12/11       12/11       12/11
+/shipping-zone                                   12/11       12/11       12/11       12/11
+/stock-report                                    24/16       31/16       44/16       44/16
+/stock-reports                                   44/21        16/8       44/21       44/21
+/stores/create                                     8/5         8/5         8/5         8/5
+/support-access                                    1/1         1/1         1/1         1/1
+/support_ticket                                   10/9        10/9       12/11       12/11
+/taxes                                           17/16       17/16       17/16       17/16
+/theme-customize                                   1/1         1/1         1/1         1/1
+/top-all-reports                                   6/6         6/6         6/6         6/6
+/user-list                                       30/29       30/29       30/29       30/29
+/users                                           22/10       22/10       22/10       22/10
+/verification                                    11/11       11/11       11/11       11/11
+/warehouses                                        9/9         9/9         9/9         9/9
+/warehouses/stock                                  7/7         7/7         7/7         7/7
+
+================ RESULT ================
+label                   after
+principal               merchant@example.test
+surfaces requested      61
+combinations            4 (light-en, dark-en, light-ar, dark-ar)
+cells measured          244 of 244
+renderer crashes        0 (session rebuilt and the route re-driven)
+premise failures        0
+contrast findings       0 in 0 groups
+small-target findings   4293
+nameless-control findings 0
+measurements            /tmp/claude-0/-home-user/c6def3f0-c3ea-541f-ab65-5c12c5b0bac9/scratchpad/sweep-after/measurements.json
+PASS

@@ -58,8 +58,18 @@
     </div>
 
     <div class="ss-card__body">
-        <fieldset class="ss-field">
+        <fieldset class="ss-field" aria-describedby="storage_setting-group-help">
             <legend class="ss-label">{{ __('Storage Driver') }}</legend>
+            {{-- J182. This group was deliberately SILENT while the panel was merchant-facing, because
+                 an instruction for a control with no effect is a false statement: a merchant's row is
+                 stamped with their own tenant root and the uploader reads `created_by = 1`. The owner
+                 ruled that storage is platform-managed and the panel is the operator's
+                 (App\Services\PlatformManagedSettings), so the sentence below is now true -- and it
+                 states the fact an operator cannot see from the screen: the choice is not this
+                 store's, it is every store's. --}}
+            <p class="ss-field__hint" id="storage_setting-group-help">
+                {{ __('This is the platform\'s own storage. Every store\'s uploads are written with the driver selected here.') }}
+            </p>
             @php $driver = $setting['storage_setting'] ?? 'local'; @endphp
             <div class="ss-choice">
                 <input type="radio" class="ss-choice__input" name="storage_setting"
@@ -85,13 +95,13 @@
                     <label class="ss-label" for="local_storage_validation">{{ __('Only Upload Files') }}</label>
                     <select class="ss-select" name="local_storage_validation[]" data-role="tagsinput"
                             id="local_storage_validation" multiple
-                            aria-describedby="local_storage_validation-hint">
+                            aria-describedby="local_storage_validation-help">
                         @foreach ($file_type as $f)
                             <option @selected(in_array($f, $csv('local_storage_validation'), true))>{{ $f }}</option>
                         @endforeach
                     </select>
-                    <p class="ss-field__hint" id="local_storage_validation-hint">
-                        {{ __('Only these file extensions may be uploaded') }}
+                    <p class="ss-field__hint" id="local_storage_validation-help">
+                        {{ __('Only the list belonging to the driver selected above is used, so filling this in for another driver changes nothing. It applies to every store\'s uploads, and file types a server would run - html, js, exe, php - are dropped whether or not you tick them.') }}
                     </p>
                 </div>
             </div>
@@ -156,11 +166,15 @@
                 <div class="ss-field">
                     <label class="ss-label" for="s3_storage_validation">{{ __('Only Upload Files') }}</label>
                     <select class="ss-select" name="s3_storage_validation[]" data-role="tagsinput"
-                            id="s3_storage_validation" multiple>
+                            id="s3_storage_validation" multiple
+                            aria-describedby="s3_storage_validation-help">
                         @foreach ($file_type as $f)
                             <option @selected(in_array($f, $csv('s3_storage_validation'), true))>{{ $f }}</option>
                         @endforeach
                     </select>
+                    <p class="ss-field__hint" id="s3_storage_validation-help">
+                        {{ __('Only the list belonging to the driver selected above is used, so filling this in for another driver changes nothing. It applies to every store\'s uploads, and file types a server would run - html, js, exe, php - are dropped whether or not you tick them.') }}
+                    </p>
                 </div>
             </div>
             <div class="col-lg-6">
@@ -226,11 +240,15 @@
                 <div class="ss-field">
                     <label class="ss-label" for="wasabi_storage_validation">{{ __('Only Upload Files') }}</label>
                     <select class="ss-select" name="wasabi_storage_validation[]" data-role="tagsinput"
-                            id="wasabi_storage_validation" multiple>
+                            id="wasabi_storage_validation" multiple
+                            aria-describedby="wasabi_storage_validation-help">
                         @foreach ($file_type as $f)
                             <option @selected(in_array($f, $csv('wasabi_storage_validation'), true))>{{ $f }}</option>
                         @endforeach
                     </select>
+                    <p class="ss-field__hint" id="wasabi_storage_validation-help">
+                        {{ __('Only the list belonging to the driver selected above is used, so filling this in for another driver changes nothing. It applies to every store\'s uploads, and file types a server would run - html, js, exe, php - are dropped whether or not you tick them.') }}
+                    </p>
                 </div>
             </div>
             <div class="col-lg-6">

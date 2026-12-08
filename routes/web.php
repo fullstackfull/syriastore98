@@ -24,6 +24,10 @@ use App\Http\Controllers\CoingateController;
 use App\Http\Controllers\SspayController;
 use App\Http\Controllers\ToyyibpayController;
 use App\Http\Controllers\PaytabsController;
+use App\Http\Controllers\InventoryController;
+use App\Http\Controllers\OrderDeliveryDetailController;
+use App\Http\Controllers\OrderShipmentController;
+use App\Http\Controllers\OrderFollowUpController;
 use App\Http\Controllers\IyziPayController;
 use App\Http\Controllers\BankTransferController;
 use App\Http\Controllers\PayFastController;
@@ -36,17 +40,21 @@ use App\Http\Controllers\XenditPaymentController;
 use App\Http\Controllers\MidtransController;
 use App\Http\Controllers\EmailTemplateController;
 use App\Http\Controllers\HomeController;
+use App\Http\Controllers\PlatformDocsController;
+use App\Http\Controllers\PlatformSiteController;
 use App\Http\Controllers\ShippingController;
 use App\Http\Controllers\ShippingZoneController;
 use App\Http\Controllers\ShippingMethodController;
 use App\Http\Controllers\CountryController;
 use App\Http\Controllers\StateController;
+use App\Http\Controllers\SubscriptionController;
 use App\Http\Controllers\CityController;
 use Illuminate\Support\Facades\Artisan;
 use App\Http\Controllers\PixelFieldsController;
 use App\Http\Controllers\BlogController;
 use App\Http\Controllers\BlogCategoryController;
 use App\Http\Controllers\WebhookController;
+use App\Http\Controllers\WarehouseController;
 use App\Http\Controllers\TaxController;
 use App\Http\Controllers\TaxOptionController;
 use App\Http\Controllers\TaxMethodController;
@@ -72,6 +80,8 @@ use App\Http\Controllers\ProductQuestionController;
 use App\Http\Controllers\AccountProfileController;
 use App\Http\Controllers\AddonController;
 use App\Http\Controllers\WishlistController;
+use App\Http\Controllers\SupportQueueController;
+use App\Http\Controllers\SupportTeamController;
 use App\Http\Controllers\SupportTicketController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\OrderController;
@@ -81,6 +91,8 @@ use App\Http\Controllers\ReportController;
 use App\Http\Controllers\Customer\Auth\CustomerLoginController;
 use App\Http\Controllers\ThemeAnalyticController;
 use App\Http\Controllers\OrderNoteController;
+use App\Http\Controllers\CodCollectionController;
+use App\Http\Controllers\CodReconciliationController;
 use App\Http\Controllers\WoocomCategoryController;
 use App\Http\Controllers\WoocomProductController;
 use App\Http\Controllers\WoocomCustomerController;
@@ -95,9 +107,18 @@ use App\Http\Controllers\ContactController;
 use App\Http\Controllers\TagController;
 use App\Http\Controllers\NepalstePaymnetController;
 use App\Http\Controllers\ModuleController;
+use App\Http\Controllers\ModuleReviewController;
 use App\Http\Controllers\KhaltiPaymnetController;
 use App\Http\Controllers\PayHerePaymnetController;
 use App\Http\Controllers\ProductBrandController;
+use App\Http\Controllers\ProductCollectionController;
+use App\Http\Controllers\ProductCustomisationController;
+use App\Http\Controllers\ProductBundleDefinitionController;
+use App\Http\Controllers\ProductComplementController;
+use App\Http\Controllers\ProductTemplateController;
+use App\Http\Controllers\BackorderPolicyController;
+use App\Http\Controllers\StockHoldController;
+use App\Http\Controllers\StocktakeController;
 use App\Http\Controllers\AuthorizeNetPaymnetController;
 use App\Http\Controllers\TapPaymnetController;
 use App\Http\Controllers\PhonePePaymentController;
@@ -124,6 +145,7 @@ use App\Http\Controllers\PowertranzPaymentController;
 use App\Http\Controllers\SSLCommerzPaymentController;
 use App\Http\Controllers\PaymentSettingController;
 use App\Http\Controllers\ThemeCustomizeController;
+use App\Http\Controllers\ThemeVersionController;
 use App\Http\Controllers\DeliverySyriaController;
 use App\Http\Controllers\OtpIntegrationController;
 use App\Http\Controllers\StoreFinanceController;
@@ -402,11 +424,97 @@ Route::middleware(['web'])->group(function () {
   // module page before login
   Route::get('add-on', [HomeController::class, 'Software'])->name('apps.software');
   Route::any('/', [HomeController::class, 'Landing'])->name('start')->middleware('setlocate');
+
+  /*
+  |--------------------------------------------------------------------------
+  | PHASE 03 M5 — the official Store Syria website
+  |--------------------------------------------------------------------------
+  |
+  | The platform's own public pages: what Store Syria is, what it does, what it costs, how to
+  | start, and how to reach us. The merchant's STOREFRONT is a different thing entirely and lives
+  | under `{storeSlug}/...` in routes/customer.php.
+  |
+  | WHY THEY ARE DECLARED HERE AND NOT IN A GROUP FURTHER DOWN. `routes/customer.php` is required
+  | at the foot of this file and declares `{storeSlug?}/faq`, `{storeSlug?}/contact-us` and the
+  | rest. Laravel matches in declaration order, so `/platform/faq` must be registered before those
+  | patterns or the storefront would answer for the platform's own page. `PlatformSiteRoutesTest`
+  | pins it by resolving each URL through the real router and asserting the controller.
+  |
+  | `setlocate` only — the same middleware the root route carries. These pages are public by
+  | design, read no request input, touch no tenant and write nothing, so there is nothing here for
+  | `auth`, `xss` or `verified` to protect.
+  |
+  | The LandingPage module still owns `/`. Nothing here replaces it or duplicates its builder.
+  */
+  Route::middleware('setlocate')->prefix('platform')->name('platform.')->group(function () {
+      Route::get('/', [PlatformSiteController::class, 'home'])->name('home');
+      Route::get('features', [PlatformSiteController::class, 'features'])->name('features');
+      Route::get('pricing', [PlatformSiteController::class, 'pricing'])->name('pricing');
+      Route::get('getting-started', [PlatformSiteController::class, 'onboarding'])->name('onboarding');
+      Route::get('faq', [PlatformSiteController::class, 'faq'])->name('faq');
+      Route::get('contact', [PlatformSiteController::class, 'contact'])->name('contact');
+      Route::get('legal', [PlatformSiteController::class, 'legal'])->name('legal');
+
+      /*
+       * PHASE 03 M6 — the bilingual documentation centre.
+       *
+       * NOT `/api-docs`, which is `packages/workdo/Api/src/routes/web.php:18`, sits behind the
+       * merchant auth stack and documents the HTTP API rather than the product.
+       *
+       * `docs/search` IS DECLARED BEFORE `docs/{category}` and the order is load-bearing: both are
+       * two-segment GETs, so the later pattern would otherwise swallow `/platform/docs/search` and
+       * answer it with a 404 for a category named "search". `PlatformDocsRoutesTest` resolves the
+       * URL through the real router and asserts the controller method, which is the only check
+       * that can tell those two 404s apart.
+       *
+       * There is no `/{locale}/` segment. `setlocate` has already resolved the reader's language
+       * and the site chrome's switch already works; a locale in the path would give every article
+       * two addresses that disagree with the header.
+       */
+      Route::get('docs', [PlatformDocsController::class, 'index'])->name('docs.index');
+      Route::get('docs/search', [PlatformDocsController::class, 'search'])->name('docs.search');
+      Route::get('docs/{category}', [PlatformDocsController::class, 'category'])->name('docs.category');
+      Route::get('docs/{category}/{article}', [PlatformDocsController::class, 'article'])->name('docs.article');
+
+      /*
+       * `P03-MP-01(b)` — THE OFFICIAL SITE'S OWN SITEMAP, with each entry's Arabic and English
+       * versions. One member of the platform sitemap index declared at the foot of this file; see
+       * `App\Http\Controllers\Seo\PlatformSitemapController`.
+       *
+       * IT IS IN THIS GROUP FOR THE REASON THIS GROUP'S HEADER GIVES, measured the hard way: as a
+       * two-segment declaration at the foot of the file it was SWALLOWED by
+       * `{storeSlug}/sitemap.xml`, which matches it with `storeSlug = 'platform'` and aborts 404
+       * for the store that does not exist. Declared here it is registered before `customer.php`,
+       * exactly as `/platform/faq` must be.
+       *
+       * `withoutMiddleware('setlocate')`: this document renders no view and emits no translated
+       * string, and its contents must not depend on the reader's locale — the language versions are
+       * in the annotations, not in the choice of URLs. Throttled for the reason
+       * `StorefrontSitemapRoute` records: an anonymous GET that enumerates rows is a cheap
+       * amplifier.
+       */
+      Route::get('sitemap.xml', [\App\Http\Controllers\Seo\PlatformSitemapController::class, 'official'])
+          ->middleware('throttle:30,1')
+          ->withoutMiddleware('setlocate')
+          ->name('sitemap');
+  });
   Route::get('pricing', [HomeController::class, 'Pricing'])->name('apps.pricing');
 
-  // Session Save Addon Routes
-  Route::get('add-on/session/create', [ModuleController::class, 'AddOnSessioncreate'])->name('add-on.session.create');
-  Route::post('add-on/session/save', [ModuleController::class, 'AddOnSessionSave'])->name('add-on.session.save');
+  // GAP-268. THE "Session Save Addon Routes" PAIR WAS HERE AND IS DELETED:
+  //   GET  add-on/session/create  ->  ModuleController@AddOnSessioncreate
+  //   POST add-on/session/save    ->  ModuleController@AddOnSessionSave
+  // Neither method exists -- `ModuleController` defines index, enable, remove,
+  // Check_Child_Module, Check_Parent_Module, install, add, moveExtractedFiles and
+  // deleteDirectory -- so both were an HTTP 500 for any request that reached them. Deleted
+  // rather than implemented: the names `add-on.session.create` and `add-on.session.save` are
+  // referenced NOWHERE outside their own declarations -- measured across app/, resources/,
+  // routes/, packages/, themes/, config/, database/, bootstrap/, .github/ AND tests/. THE SUITE
+  // WAS MISSING FROM THAT LIST ON THE FIRST PASS AND IT COST FIVE FEATURE ASSERTIONS: three
+  // pre-existing files asserted these names still existed (a public-route allowlist, a positive
+  // storefront list and a both-ways dead-action census), and the census that swept product code
+  // never looked at them. Product code is not the whole of "nothing references this" -- there is no view to
+  // render and no "addon session" concept anywhere else in the application, so there is no
+  // intent to implement against. 404 is the honest answer.
 
   Route::middleware(['auth', 'xss', 'setlocate', 'verified'])->group(function () {
 
@@ -480,6 +588,28 @@ Route::middleware(['web'])->group(function () {
 
     Route::resource('plan', PlanController::class);
 
+    /*
+     * SAAS-001 / SAAS-002 — THE MERCHANT'S OWN SUBSCRIPTION AND BILLING SCREEN.
+     *
+     * `plan.index` above is the plan CATALOGUE. These four are the merchant's own account: what
+     * they are on, until when, what they are using of it, what they have paid, and the
+     * end-of-term cancellation. Operator-first authorization on the EXISTING `Manage Plan`
+     * permission is inside the controller; both write doors refuse a platform operator outright,
+     * because `creatorId()` resolves an operator to their own row and `getCurrentStore()` answers
+     * a hard-coded `1` for one with no `current_store` -- and store 1 is a real merchant's shop.
+     *
+     * THE INVOICE NUMBER IS CONSTRAINED TO THE SERIES ALPHABET. It is a path segment, so a value
+     * carrying a slash would change which route matched; `SubscriptionInvoices::find()` also
+     * predicates on the owner, so a guessed number answers null rather than another merchant's
+     * document.
+     */
+    Route::get('subscription', [SubscriptionController::class, 'index'])->name('subscription.index');
+    Route::get('subscription/invoice/{number}', [SubscriptionController::class, 'invoice'])
+        ->where('number', '[A-Za-z0-9\-]+')
+        ->name('subscription.invoice');
+    Route::post('subscription/cancel', [SubscriptionController::class, 'cancel'])->name('subscription.cancel');
+    Route::post('subscription/resume', [SubscriptionController::class, 'resume'])->name('subscription.resume');
+
     //strip
     Route::get('/stripe/{code}', [StripePaymentController::class, 'stripe'])->name('stripe.plan');
 
@@ -494,7 +624,10 @@ Route::middleware(['web'])->group(function () {
         ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
         ->name('plan.order.refund');
 
-    Route::resource('plan-request', PlanRequestController::class);
+    // GAP-268. MEASURED: PlanRequestController defines index / userRequest / cancelRequest /
+    // acceptRequest. The six other resource actions -- create, store, show, edit, update,
+    // destroy -- were each an HTTP 500, so they are not registered.
+    Route::resource('plan-request', PlanRequestController::class)->only(['index']);
     Route::get('request-send/{id}', [PlanRequestController::class, 'userRequest'])->name('send.request');
     Route::get('request-cancel/{id}', [PlanRequestController::class, 'cancelRequest'])->name('request.cancel');
     Route::get('request-response/{id}/{response}', [PlanRequestController::class, 'acceptRequest'])->name('response.request');
@@ -697,7 +830,26 @@ Route::get(
     Route::get('nepalste/status/', [NepalstePaymnetController::class, 'planGetNepalsteStatus'])->name('nepalste.status');
     Route::get('nepalste/cancel/', [NepalstePaymnetController::class, 'planGetNepalsteCancel'])->name('nepalste.cancel');
 
-    Route::post('plan-disable', [PlanController::class, 'planDisable'])->name('plan.disable');
+    /*
+     * NEW-PLAN-DISABLE-UNGATED-01. THE SAME DEFECT AS `order.approve` AND `plan.order.refund`
+     * ABOVE, found 2026-11-24, and gated the same way for the same measured reason.
+     *
+     * The route carried `web`, `Authenticate`, `XSS`, `SetLocate` and `EmailIsVerified` and
+     * nothing else -- read from the router, not from this file -- while `planDisable` does
+     * `Plan::where('id', $request->id)->update(['is_disable' => $request->is_disable])` straight
+     * from the body. `plans` is a PLATFORM table: one request from any authenticated,
+     * email-verified visitor withdrew a plan from sale for every merchant on it, or put one the
+     * operator had withdrawn back on sale.
+     *
+     * PLATFORM-OPERATOR AND NOT A PERMISSION, decided from the application's own UI exactly as
+     * the refund gate was: the switch is rendered only inside
+     * `@if (\Auth::user()->type == 'super admin' && $plan->price > 0)`
+     * (resources/views/plans/index.blade.php:77). `Edit Plan` would be the wrong gate -- it is a
+     * MERCHANT permission a tenant can grant itself on the roles screen.
+     */
+    Route::post('plan-disable', [PlanController::class, 'planDisable'])
+        ->name('plan.disable')
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class);
     Route::get('plan-trial/{id}', [PlanController::class, 'planTrial'])->name('plan.trial');
 
     Route::post('plan-pay-with-khalti', [KhaltiPaymnetController::class, 'planPayWithKhalti'])->name('pay.khalti.payment');
@@ -850,6 +1002,35 @@ Route::get(
     Route::post('chatgpt-setting', [SettingController::class, 'ChatgptSettings'])->name('chatgpt.setting');
     Route::post('stock-settings', [SettingController::class, 'StockSettings'])->name('stock.settings');
 
+    /*
+     * `CUST-005` / owner question `J19` — whether a product review requires a completed purchase.
+     *
+     * A POST ONLY. Its pane is fetched by `setting.form` with `data-tab=review_setting`, like every
+     * sibling tab, so there is no new named GET route in the panel and no second settings screen.
+     * Gated inside the handler by `StoreSettingsAccess::permits()`, as the 28 sibling settings
+     * writers are -- `P1-SEC-27` records what this family cost when a POST target had no check.
+     */
+    Route::post('review-settings', [SettingController::class, 'ReviewSettings'])->name('review.settings');
+
+    /*
+     * `PRICE-004` / `PRICE-005` / owner ruling `J18` — the merchant's discount-stacking rule.
+     * Its own controller, gated by `StoreSettingsAccess::permits()` in the handler, inside this
+     * group's middleware exactly as the 28 sibling settings writers are.
+     */
+    Route::post('discount-settings', [\App\Http\Controllers\DiscountStackSettingController::class, 'store'])->name('discount.settings');
+
+    /*
+     * `P03-MP-01` §8 bullet 8 — the merchant's own control over appearing in the platform store
+     * directory (`GET /sitemap.xml`, the `<sitemapindex>` over every active store). Its own
+     * controller for the reason the line above has one, gated in the handler, inside this group's
+     * middleware exactly as its 29 sibling settings writers are.
+     *
+     * POST ONLY, and the control renders inside the SEO tab's existing `storefront_visibility`
+     * panel — so no new named GET route, and no new help surface obligation.
+     */
+    Route::post('storefront-directory-listing', [\App\Http\Controllers\Storefront\StorefrontDirectoryListingController::class, 'store'])
+        ->name('storefront.directory.listing');
+
     /** Email Setting Routes */
     Route::post('email-settings', [SettingController::class, 'saveEmailSettings'])->name('email.settings');
     Route::post('email-test', [SettingController::class, 'TestMail'])->name('email.test');
@@ -877,7 +1058,8 @@ Route::get(
     Route::post('{id}/local-shipping', [ShippingMethodController::class, 'localShippingUpdate'])->name('local-shipping.update');
 
     /** Blog Routes */
-    Route::resource('blog', BlogController::class);
+    // GAP-268. MEASURED: BlogController has no `show`; the other six exist.
+    Route::resource('blog', BlogController::class)->except(['show']);
     /** Blog  Category Routes */
     Route::resource('blog-category', BlogCategoryController::class);
 
@@ -899,7 +1081,30 @@ Route::get(
     /** Faqs Routes */
     Route::resource('faqs', FaqController::class);
     // Store Setting
-    Route::resource('stores', StoreController::class);
+    /*
+     * `ADM-002` — THE EARLIER OF TWO IDENTICAL `Route::resource('stores', …)` DECLARATIONS IS GONE.
+     *
+     * `ADM-002`'s *Next action* in the traceability matrix asked for exactly this: *"Remove one of
+     * the two `Route::resource('stores', …)` declarations, or record why both stand."* There were
+     * two, 26 lines apart, inside this same group, byte-identical — the shape CLAUDE.md §1 warns
+     * about, where *later route declarations REPLACE earlier ones for the same method+URI, silently
+     * dropping the earlier middleware.* One `Route::resource` generates seven routes, so this was
+     * the widest version of that defect in the file.
+     *
+     * NOTHING WAS LOST TODAY AND THAT WAS ALREADY MEASURED, which is why this is a cleanup and not
+     * a fix: `NoAccidentalDuplicateRouteDeclarationsTest` carried it as a declared EXACT
+     * re-declaration — same action, same name, same middleware — and found no `stores` duplicate in
+     * the BUILT table, because `RouteCollection::add()` had already collapsed the seven pairs.
+     *
+     * THE LATER DECLARATION IS THE ONE KEPT, DELIBERATELY. It is the one that was WINNING the slot,
+     * so keeping it leaves the built table's registration order for every `stores.*` route exactly
+     * as it was. Removing the later one and keeping this earlier one would have installed a
+     * different — if identical — route object at a different position, which is a change nobody
+     * needs to reason about. MEASURED rather than argued: the whole built table was dumped before
+     * and after (1,495 routes; method, uri, name, action and gathered middleware, sorted) and the
+     * two dumps are IDENTICAL. `stores/user/create` is three segments, so `stores/{store}` never
+     * matched it and its position relative to the surviving resource is immaterial.
+     */
     Route::get('stores/user/create', [StoreController::class, 'userCreate'])->name('store.user.create');
     Route::get('store/customdomain', [StoreController::class, 'customDomain'])->name('store.customdomain');
     Route::get('store/subdomain', [StoreController::class, 'subDomain'])->name('store.subdomain');
@@ -1023,9 +1228,20 @@ Route::get(
      * REMOVED rather than pointed at a method, because nothing calls it: `route(
      * 'products.sku_combination_edit')` appears in no Blade template and no JavaScript (0 hits in
      * resources/ and public/). The POST sibling `products.sku_combination` -> `sku_combination()`
-     * is left alone: its method exists, so it does not 500, and it is likewise unreferenced by
-     * any view -- removing a route that works is a contract change this task was not asked to
-     * make.
+     * is left alone -- BUT NOT FOR THE REASON THIS COMMENT GAVE, and the reason it gave is why
+     * nobody looked again. It read "its method exists, so it does not 500". **The METHOD exists;
+     * the VIEW does not.** `sku_combination()` returns `view('product.sku_combinations')`, which
+     * is absent, so the route answers HTTP 500 for a verified provisioned merchant -- measured,
+     * with 0 references to `sku_combination` in `resources/` or `public/`. A question answered
+     * about the wrong object: true of the method, false of the route, and the claim is what
+     * caused this route to be passed over by the census that withdrew its sibling. `GAP-318`.
+     *
+     * It is STILL left alone, on three grounds that do hold: nothing calls it; its live
+     * replacement is `attribute_combination_data()`, the renderer the product editor actually
+     * injects; and inventing a Blade file for an endpoint nothing calls is building a feature,
+     * while deleting the route reopens P1-INV-10. `KnownUnrenderableRoutesTest` pins it in the
+     * FALSE direction -- whoever makes that view exist is told to delete the test and correct
+     * this paragraph.
      */
     Route::any('products/attribute_combination_data/edit', [ProductController::class, 'attribute_combination_data'])->name('products.attribute_combination_data');
 
@@ -1042,7 +1258,9 @@ Route::get(
     Route::post('products/variant-image', [ProductController::class, 'variant_image_store'])->name('product.variant.image.store');
     Route::delete('products/variant-image', [ProductController::class, 'variant_image_destroy'])->name('product.variant.image.destroy');
 
-    Route::resource('app-setting', AppSettingController::class);
+    // GAP-268. MEASURED: AppSettingController defines index, create and store (plus named
+    // routes of its own below). show / edit / update / destroy were each an HTTP 500.
+    Route::resource('app-setting', AppSettingController::class)->only(['index', 'create', 'store']);
     Route::get('mobile-screen-content', [AppSettingController::class, 'MobileScreenContent'])->name('mobilescreen.content');
     Route::post('theme-settings', [AppSettingController::class, 'ThemeSettings'])->name('theme.settings');
     Route::DELETE('ownerstore-remove/{id}', [StoreController::class, 'ownerstoredestroy'])->name('ownerstore.remove');
@@ -1059,15 +1277,35 @@ Route::get(
     Route::post('woocommerce-settings', [SettingController::class, 'WoocommerceSettings'])->name('woocommerce.settings');
 
     Route::resource('woocom_coupon', WoocomCouponController::class);
-    Route::resource('woocom_product', WoocomProductController::class);
-    Route::resource('woocom_category', WoocomCategoryController::class);
+    // GAP-268. MEASURED: WoocomProductController has no `create` or `store`; the other five exist.
+    // GAP-268 follow-up. `->whereNumber()` because withdrawing `create` UNSHADOWED `show`:
+    // `Route::resource` declares `<r>/create` before `<r>/{param}`, so `GET woocom_product/create`
+    // began binding `{woocom_product} = 'create'` and reaching `@show`. MEASURED safe -- every
+    // link passes a numeric id (`route('woocom_product.show'|'.edit', $customer->id)`,
+    // resources/views/woocommerce/product_action.blade.php) -- and it hardens the parameter.
+    Route::resource('woocom_product', WoocomProductController::class)
+        ->except(['create', 'store'])
+        ->whereNumber('woocom_product');
+    // GAP-268. MEASURED: WoocomCategoryController has no `update` or `destroy`; the other five exist.
+    Route::resource('woocom_category', WoocomCategoryController::class)->except(['update', 'destroy']);
     Route::resource('woocom_customer', WoocomCustomerController::class);
 
     // shopify
     Route::post('shopify-settings', [SettingController::class, 'shopifySettings'])->name('shopify.settings');
 
-    Route::resource('shopify_product', ShopifyProductController::class);
-    Route::resource('shopify_category', ShopifyCategoryController::class);
+    // GAP-268. MEASURED: ShopifyProductController defines index, show and edit (plus
+    // fetchProducts / getNextPageInfo). create / store / update / destroy were each an HTTP 500.
+    // GAP-268 follow-up: see `woocom_product` above. `route('shopify_product.show'|'.edit',
+    // $product_data['id'])` (resources/views/shopify/product.blade.php) is a Shopify numeric id.
+    Route::resource('shopify_product', ShopifyProductController::class)
+        ->only(['index', 'show', 'edit'])
+        ->whereNumber('shopify_product');
+    // GAP-268. MEASURED: ShopifyCategoryController has no `create` or `store`; the other five exist.
+    // GAP-268 follow-up: see `woocom_product` above. `route('shopify_category.show'|'.edit',
+    // $cat_data['id'])` (resources/views/shopify/category.blade.php) is a Shopify numeric id.
+    Route::resource('shopify_category', ShopifyCategoryController::class)
+        ->except(['create', 'store'])
+        ->whereNumber('shopify_category');
     Route::resource('shopify_customer', ShopifyCustomerController::class);
     Route::resource('shopify_coupon', ShopifyCouponController::class);
 
@@ -1098,15 +1336,1054 @@ Route::get(
     // $this->authorize() itself, so the control does not rest on this grouping
     // alone -- relying on grouping alone is what failed in SEC-F2.
     Route::middleware('can:manage-platform-addons')->group(function () {
-        Route::resource('addon', AddonController::class);
+        // GAP-268. MEASURED: AddonController defines index, create and destroy (plus
+        // ThemeInstall / ThemeEnable / AddonApps, declared by name just below). store / show /
+        // edit / update were each an HTTP 500.
+        Route::resource('addon', AddonController::class)->only(['index', 'create', 'destroy']);
         Route::get('addon-apps', [AddonController::class, 'AddonApps'])->name('addon.apps');
         Route::post('theme-addon', [AddonController::class, 'ThemeInstall'])->name('addon.theme');
         Route::post('theme-enable', [AddonController::class, 'ThemeEnable'])->name('theme.enable');
+
+        /*
+         * MARKET-002 / MARKET-004. THE ADD-ON REVIEW REGISTER.
+         *
+         * Declared inside this group, beside install and theme-enable, because it decides the same
+         * question they do: whether code that arrived by upload may run. `ModuleTrust` refuses an
+         * uploaded package until a decision is recorded here, so without these three routes the
+         * install door would be a dead end — and removing the ability to install is not what
+         * MARKET-004 asks for; it asks for untrusted code not to EXECUTE.
+         *
+         * `can:manage-platform-addons` is the Gate (AuthServiceProvider::boot()), a `users.type`
+         * string comparison. NOT an `isAbleTo()` permission name: CLAUDE.md §1 records that
+         * Laratrust has no operator bypass, so a permission check would refuse the platform
+         * operator on any database where the name was not seeded for their role. Every method
+         * asserts the Gate again itself, for the reason the comment above this group gives.
+         */
+        Route::get('module-review', [ModuleReviewController::class, 'index'])->name('module.review.index');
+        Route::get('module-review/{subject_type}/{subject}', [ModuleReviewController::class, 'show'])->name('module.review.show');
+        Route::post('module-review-decision', [ModuleReviewController::class, 'decide'])->name('module.review.decide');
     });
 
+    /*
+     * P5-4 — THE MERCHANT ANALYTICS SCREEN. ANA-001…ANA-004.
+     *
+     * Declared beside the reports because it IS one and shares their gate. `ReportPermission` is
+     * attached explicitly here rather than inherited from a constructor, because the handler lives on
+     * its own controller (ReportController cannot run under the Feature suite at all: 36 `MONTH(` and
+     * 9 `YEAR(` in `selectRaw` are absent from SQLite, so a screen whose purpose is honest figures
+     * would have been untestable). The action method is `index`, which `ReportPermission::ACTIONS`
+     * maps to the seeded `Manage Reports` — no new permission name, because a name absent from
+     * `Utility::addNewData()` cannot exist as a row and evaluates false for everybody, the tenant
+     * owner included. The middleware's own ordering (operator, then tenant owner, then permission) is
+     * what makes this correct for the platform operator, who holds no Laratrust role.
+     */
+    Route::get('analytics', [\App\Http\Controllers\MerchantAnalyticsController::class, 'index'])
+        ->middleware(\App\Http\Middleware\ReportPermission::class)
+        ->name('analytics.index');
+
+    /**
+     * `MKT-001` (c). THE MARKETING SECTION'S LANDING PAGE.
+     *
+     * `CompanyMenuListener` registered `marketing` with `'route' => ''` -- a sidebar parent that was
+     * a container and nothing else, so "marketing" had nowhere to go. This is where it goes.
+     *
+     * NO middleware of its own -- WHICH IS NOT THE SAME AS NO MIDDLEWARE, and the distinction is
+     * spelled out because CLAUDE.md records this codebase misreading it repeatedly (a `-guest`
+     * route suffix that is not public). This declaration sits inside the
+     * `['auth', 'xss', 'setlocate', 'verified']` group, so `route:list -v` shows `web`,
+     * `Authenticate`, `XSS`, `SetLocate` and `EmailIsVerified` on it: an anonymous visitor never
+     * reaches the handler. What it adds NOTHING of is a marketing gate.
+     *
+     * AND THAT IS DELIBERATE, as the opposite of the `/analytics` line
+     * above. `ReportPermission` exists because the report screens are a family with an action map;
+     * the marketing screens are gated INSIDE their handlers by the one shared predicate
+     * `MarketingScreenAccess::refusal()`, and all five of them do it that way. A new middleware here
+     * would be a second place the question is asked -- and CLAUDE.md records that a handler-level
+     * check behind an `abort()`ing middleware is invisible to an HTTP test, which is how a gateless
+     * handler passed a green suite. One question, in the handler, callable directly by a test.
+     *
+     * NO PARAMETER, so there is no identifier for the request to supply. The store is never read.
+     */
+    Route::get('marketing', [\App\Http\Controllers\MarketingOverviewController::class, 'index'])
+        ->name('marketing.overview');
+
+
+    /**
+     * P5-8. The same figures as a file. SAME middleware as the screen -- an export with a weaker
+     * guard than the surface it exports is how a control gets lost. `ReportPermission::ACTIONS`
+     * maps `export` to the same seeded `Manage Reports` as `index`, so no new permission name is
+     * introduced (a name absent from `Utility::addNewData()` cannot exist as a row and evaluates
+     * false for everybody, the tenant owner included).
+     */
+    Route::get('analytics/export', [\App\Http\Controllers\MerchantAnalyticsController::class, 'export'])
+        ->middleware(\App\Http\Middleware\ReportPermission::class)
+        ->name('analytics.export');
+
+    /**
+     * ANA-003. A merchant's standing request for that export on a schedule.
+     *
+     * SAME MIDDLEWARE AS THE SCREEN AND THE DOWNLOAD, for the reason the note above gives: a write
+     * that creates a recurring send must not be reachable by anyone who cannot read the figures it
+     * would send. `ReportPermission::ACTIONS` names both actions explicitly rather than leaning on
+     * its fail-closed fallback.
+     *
+     * The RECIPIENT is not a parameter -- see `AnalyticsReportSchedule`. It is the authenticated
+     * user's own account address, so this cannot become an authenticated mail relay.
+     */
+    Route::post('analytics/schedules', [\App\Http\Controllers\MerchantAnalyticsController::class, 'storeSchedule'])
+        ->middleware(\App\Http\Middleware\ReportPermission::class)
+        ->name('analytics.schedules.store');
+
+    Route::delete('analytics/schedules/{id}', [\App\Http\Controllers\MerchantAnalyticsController::class, 'destroySchedule'])
+        ->middleware(\App\Http\Middleware\ReportPermission::class)
+        ->name('analytics.schedules.destroy');
+
+    /**
+     * ANA-003(d). Pause or resume a schedule without destroying its configuration.
+     *
+     * SAME MIDDLEWARE AS THE SCHEDULE'S OWN CREATE AND DELETE, because it is the same authority:
+     * it decides whether this store's figures are e-mailed on a timer. `ReportPermission::ACTIONS`
+     * names `setScheduleActive` explicitly rather than leaning on the fail-closed fallback.
+     *
+     * POST AND NOT PATCH, matching the five sibling writes on this screen: the panel's forms are
+     * plain Blade forms and the only method-spoofed one here is the DELETE above, which needs the
+     * verb to distinguish it from the create on the same path.
+     *
+     * The desired state travels in the body as `active` rather than being inferred, so a double
+     * submit is idempotent -- see the handler for why a toggle is not.
+     */
+    Route::post('analytics/schedules/{id}/active', [\App\Http\Controllers\MerchantAnalyticsController::class, 'setScheduleActive'])
+        ->middleware(\App\Http\Middleware\ReportPermission::class)
+        ->name('analytics.schedules.active');
+
+    /**
+     * ANA-009. The merchant's own floors on their own metrics.
+     *
+     * SAME MIDDLEWARE AS THE SCREEN, and for a sharper reason than the schedule route above: this
+     * write decides what the store is told about its money, so it must not be reachable by someone
+     * who cannot read those figures on the screen. `ReportPermission::ACTIONS` names
+     * `storeThresholds` explicitly; its fallback is `Manage Reports` fail-closed, which would have
+     * been the same answer, but an unnamed action is an accident waiting for the next permission.
+     *
+     * NO STORE PARAMETER. The target store is `resolveStore()`'s, i.e. the authenticated
+     * principal's, and an operator with nothing selected is refused rather than writing onto store 1.
+     */
+    /**
+     * `ANA-003`(b) — CUSTOM REPORTS: the merchant defines the report, these four routes serve it.
+     *
+     * SAME MIDDLEWARE AS `/analytics` AND ITS EXPORT, for the reason the notes above give and one
+     * more that is specific to this surface: a custom report reads the same `orders` rows the
+     * analytics screen reads, grouped differently. A weaker gate here would hand every figure on
+     * that screen to a principal who may not open it, by a different URL — which is exactly
+     * `P1-SEC-09`, the defect `ReportPermission` was written for. `ReportPermission::ACTIONS`
+     * names all four actions EXPLICITLY rather than leaning on its fail-closed fallback, so
+     * deleting an entry reddens `AnalyticsRouteAuthorizationCensusTest` instead of silently
+     * falling back to the same answer by accident.
+     *
+     * THE ROUTE NAMES ALL BEGIN `analytics.`, which is not cosmetic:
+     * `ContextualHelp::surfaceForRoute()` keys on the FIRST dot-segment, so these four resolve the
+     * `reports` help surface that `analytics.index` already resolves — and the guide gained a
+     * section on custom reports in both languages with this change, rather than pointing a new
+     * screen at prose that does not mention it.
+     *
+     * THE DELETE TAKES NO ROUTE PARAMETER. A report is identified by the name a merchant typed,
+     * which may contain a slash or Arabic letters, so it travels in the body; see
+     * `MerchantAnalyticsController::destroyCustomReport()`.
+     */
+    Route::get('analytics/reports', [\App\Http\Controllers\MerchantAnalyticsController::class, 'customReports'])
+        ->middleware(\App\Http\Middleware\ReportPermission::class)
+        ->name('analytics.reports');
+
+    Route::get('analytics/reports/export', [\App\Http\Controllers\MerchantAnalyticsController::class, 'exportCustomReport'])
+        ->middleware(\App\Http\Middleware\ReportPermission::class)
+        ->name('analytics.reports.export');
+
+    Route::post('analytics/reports', [\App\Http\Controllers\MerchantAnalyticsController::class, 'storeCustomReport'])
+        ->middleware(\App\Http\Middleware\ReportPermission::class)
+        ->name('analytics.reports.store');
+
+    Route::delete('analytics/reports', [\App\Http\Controllers\MerchantAnalyticsController::class, 'destroyCustomReport'])
+        ->middleware(\App\Http\Middleware\ReportPermission::class)
+        ->name('analytics.reports.destroy');
+
+    Route::post('analytics/thresholds', [\App\Http\Controllers\MerchantAnalyticsController::class, 'storeThresholds'])
+        ->middleware(\App\Http\Middleware\ReportPermission::class)
+        ->name('analytics.thresholds.store');
+
+    /**
+     * `D2` / `GAP-225` -- the trend, unusual-figure and forecast settings. `ANA-009`'s other half.
+     *
+     * SAME MIDDLEWARE AS THE FLOOR'S OWN WRITE, for the same reason: a write that decides what this
+     * store calls a drop, or calls unusual, must not be reachable by somebody who cannot read the
+     * figures it is about. `ReportPermission::ACTIONS` names `storeMovementSettings` explicitly
+     * rather than leaning on the fail-closed fallback, because an implicit gate is one nobody can
+     * find by reading that map.
+     *
+     * IT CONFIGURES AND SENDS NOTHING. `MetricMovement` computes and explains; `D2` keeps outbound
+     * delivery disabled until approved configuration exists, and a safe-set import census over that
+     * class fails on anything that could deliver.
+     */
+    Route::post('analytics/movement', [\App\Http\Controllers\MerchantAnalyticsController::class, 'storeMovementSettings'])
+        ->middleware(\App\Http\Middleware\ReportPermission::class)
+        ->name('analytics.movement.store');
+
+    /**
+     * P5-7. THE SAME FIGURES ACROSS EVERY TENANT, for the platform operator only.
+     *
+     * `PlatformOperatorOnly` and NOT `ReportPermission`, which is the difference that matters. The
+     * report middleware admits three principals in order -- operator, then the tenant OWNER, then
+     * the holder of `Manage Reports` -- and the second and third of those are merchants. This
+     * handler reads EVERY store (`Store` is not in `config/tenancy.php`'s `scoped_models`, so no
+     * global scope narrows it for anybody), so admitting a tenant owner here would be a
+     * cross-tenant disclosure. A merchant also creates their own roles, so a permission name is
+     * substantially self-assignable and is the wrong shape of gate for this screen.
+     *
+     * Inside the same `auth` group, so an anonymous caller is redirected to sign in by `auth` --
+     * which runs first -- rather than told 403 by the operator check. 403 and never 401 for a
+     * signed-in non-operator: repo B maps any 401 to a forced logout.
+     */
+    Route::get('platform/analytics', [\App\Http\Controllers\PlatformAnalyticsController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.analytics');
+
+    // P5-8. Same gate as the screen above, for the same reason, across every tenant at once.
+    Route::get('platform/analytics/export', [\App\Http\Controllers\PlatformAnalyticsController::class, 'export'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.analytics.export');
+
+    /*
+     * GAP-195 / OPS-002 — REAL RESOURCE MEASUREMENTS, for the platform operator only.
+     *
+     * Declared here, beside the cross-tenant analytics screen, because it is the same kind of
+     * surface and takes the same gate for the same reason: `PlatformOperatorOnly` and NOT a
+     * permission name, because a merchant creates their own roles and a permission is therefore
+     * substantially self-assignable, while the subject of this screen is the machine every tenant
+     * shares. Inside the same `auth` group, so an anonymous caller is redirected to sign in by
+     * `auth` — which runs first — rather than told 403 by the operator check; and 403 and never
+     * 401 for a signed-in non-operator, because repo B maps any 401 to a forced logout.
+     *
+     * NO PARAMETER, ON PURPOSE. The handler reads nothing from the request, and a `path` segment
+     * on a screen that calls `disk_free_space()` would hand the caller an arbitrary-filesystem
+     * probe. `PlatformResourcesScreenTest` asserts that a query string changes nothing.
+     */
+    Route::get('platform/resources', [\App\Http\Controllers\SuperAdminResourcesController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.resources');
+
+    /*
+     * OPS-001 — THE DATABASE, QUEUE AND INTEGRATION MEASUREMENTS, for the platform operator only.
+     *
+     * The other three subjects of the recovered requirement whose SERVERS half is the route above:
+     * "مراقبة الخوادم وقواعد البيانات والطوابير والتكاملات". A SEPARATE SCREEN rather than four
+     * more tables on `platform/resources`, because the two answer different questions and fail
+     * differently — `/platform/resources` is about the machine this request is running on, which is
+     * one host of however many, while this one is about the shared database, the shared queue and
+     * the integrations every tenant's checkout depends on. The resources screen's own closing
+     * sentence named these three as unmeasured and now links here instead.
+     *
+     * Same gate as its neighbours and for the same reason: `PlatformOperatorOnly`, not a permission
+     * name, because a merchant creates their own roles through the product and a permission is
+     * therefore substantially self-assignable. AND THE SUBJECT MAKES IT STRICTER THAN THE MACHINE
+     * SCREEN, NOT LOOSER: this page discloses, per payment gateway, how many stores have it
+     * switched on and how many of those are misconfigured. That is commercial information about
+     * third parties and an attacker's shopping list, so identity is the gate.
+     *
+     * NO PARAMETER, ON PURPOSE. The handler reads nothing from the request. A `store_id` in the
+     * query string on a screen whose figures span every tenant would be a cross-tenant selector
+     * wearing a filter's clothes, which `CLAUDE.md` records as having produced four separate
+     * defects here. `PlatformOperationsScreenTest::test_a_query_string_changes_nothing` asserts it.
+     */
+    Route::get('platform/operations', [\App\Http\Controllers\SuperAdminOperationsController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.operations');
+
+    /*
+     * OPS-003 — THE PLATFORM'S OWN INCIDENT LOG, for the platform operator only.
+     *
+     * "إدارة الحوادث والتنبيهات والتشخيص" — incident, alert and diagnostics management. The RECORD
+     * half: what went wrong with the shared infrastructure, the states it passed through, and who
+     * moved it. The ALERT half is not here and is not coming by accident:
+     * `App\Support\Operations\PlatformIncidentPolicy` records the five decisions that would be
+     * needed first, and a test asserts that nothing on this platform alerts anybody.
+     *
+     * THE FIRST WRITING SURFACE IN THIS GROUP, and that changes what the gate is protecting. Its
+     * three read-only neighbours disclose; these three routes let a caller WRITE the platform's
+     * operational history, which is the one record that must not be forgeable. Same gate for the
+     * same reason — `PlatformOperatorOnly` and not a permission name, because a merchant creates
+     * their own roles through the product and `isAbleTo()` alone would refuse the operator — and
+     * `SuperAdminIncidentsController` repeats the test in all five actions, because a later
+     * declaration of the same verb and URI REPLACES the earlier one and silently drops its
+     * middleware (`GAP-268` found a real duplicate in this file).
+     *
+     * `{incident}` IS NOT A ROUTE-MODEL BINDING, deliberately. The handler calls `find()` and
+     * answers its own redirect for a missing row, so a bad id is an error message on the index and
+     * not a 404 page — and nothing about it is implicitly resolved before the operator check runs.
+     * There is no tenant dimension to get wrong here: the table has no `store_id` at all.
+     *
+     * Inside the same `auth` group as its neighbours, so an anonymous caller is redirected to sign
+     * in by `auth` — which runs first — rather than told 403; and 403 and never 401 for a signed-in
+     * non-operator, because repo B maps any 401 to a forced logout.
+     */
+    Route::get('platform/incidents', [\App\Http\Controllers\SuperAdminIncidentsController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.incidents.index');
+
+    Route::post('platform/incidents', [\App\Http\Controllers\SuperAdminIncidentsController::class, 'store'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.incidents.store');
+
+    Route::get('platform/incidents/{incident}', [\App\Http\Controllers\SuperAdminIncidentsController::class, 'show'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.incidents.show');
+
+    Route::post('platform/incidents/{incident}/transition', [\App\Http\Controllers\SuperAdminIncidentsController::class, 'transition'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.incidents.transition');
+
+    Route::post('platform/incidents/{incident}/note', [\App\Http\Controllers\SuperAdminIncidentsController::class, 'note'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.incidents.note');
+
+    /*
+     * `P01-LEDGER-SEC-32` (d) — THE OPERATOR'S HOST-CLAIM RELEASE PATH, owner decision `D4`.
+     *
+     * After `P1-SEC-32` (a)/(b) a host is held by one store and every other store is refused
+     * permanently, with no expiry and no reclaim — so a host saved by the wrong store LOCKED the
+     * rightful owner out forever. `D4`: *"forced release/transfer is operator-only after verifying
+     * ownership, with previous holder, new holder, operator, reason and time in the audit log; DNS
+     * change alone never transfers a claim"*.
+     *
+     * `PlatformOperatorOnly` here AND the identity test inside both actions AND the same test
+     * inside `HostClaimRelease::release()` — three, not belt-and-braces: `CLAUDE.md` records that
+     * a later declaration of the same method+URI silently replaces this one and drops its
+     * middleware (`GAP-268` found a real duplicate in this file), and on this route that would be
+     * a stranger taking a merchant's domain away.
+     */
+    Route::get('platform/host-claims', [\App\Http\Controllers\SuperAdminHostClaimsController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.host-claims.index');
+
+    Route::post('platform/host-claims/release', [\App\Http\Controllers\SuperAdminHostClaimsController::class, 'release'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.host-claims.release');
+
+    /*
+     * `P01-F7` — THE OPERATOR'S SECURITY LOG, the reader half.
+     *
+     * The inventory (`docs/security/P01-OBSERVABILITY-INVENTORY.md`) enumerates the security-
+     * relevant log lines, `config/logging.php` floors the level so they cannot be configured into
+     * silence, and `ObservabilityReachesTheChannelTest` proves a record arrives. This is the only
+     * part of that chain that was still missing: somewhere an operator can READ them without
+     * opening a file over SSH. It is deliberately NOT an alert — notifying anybody needs an
+     * address, a channel or a provider account, which is owner decision `J42`.
+     *
+     * GET ONLY, and there is no writer: nothing on this screen changes anything, which is why one
+     * declaration is the whole surface.
+     *
+     * `PlatformOperatorOnly` here AND the same identity test inside the action — not belt-and-
+     * braces: a later declaration of this method+URI would silently replace this line and drop its
+     * middleware (`GAP-268` found a real duplicate in this file), and what is behind this door is
+     * every tenant's log lines in one file.
+     */
+    Route::get('platform/security-log', [\App\Http\Controllers\SuperAdminSecurityLogController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.security-log.index');
+
+    /*
+     * `P01-LEDGER-SEC-32` (c) — THE MERCHANT'S DNS-CONTROL CHALLENGE, owner decision `D-07`.
+     *
+     * A FIRST-PARTY SCREEN because the Domain tab that saves `domains`/`enable_domain` is in the
+     * vendored `Marketing` module, which must not be edited. The CONTROL is host-side — it runs
+     * from the `Setting` model's `saving` event, so the vendored writer passes through it — but a
+     * hook cannot tell a merchant which TXT record to publish, and refusing the save without
+     * telling them would be a lockout.
+     *
+     * NOT operator-gated: this is the merchant's own store. `DomainVerificationController` gates on
+     * `Manage Store Setting` with the operator tested FIRST, because Laratrust has no super-admin
+     * bypass here and `isAbleTo()` alone refuses the platform operator.
+     */
+    Route::get('domain-verification', [\App\Http\Controllers\DomainVerificationController::class, 'index'])
+        ->middleware('auth')
+        ->name('domain.verification.index');
+
+    Route::post('domain-verification/verify', [\App\Http\Controllers\DomainVerificationController::class, 'verify'])
+        ->middleware('auth')
+        ->name('domain.verification.verify');
+
+    /*
+     * GAP-192 / SAAS-007 — THE PLATFORM'S OWN REVENUE (MRR/ARR), SEPARATE FROM MERCHANT SALES.
+     *
+     * A SEPARATE SCREEN FROM `platform/analytics` ON PURPOSE, because the separation IS the
+     * recovered requirement: "فصل إيرادات المنصة MRR/ARR عن GMV ومبيعات التجار". Two more tiles on
+     * the analytics screen would put an MRR next to a cross-tenant GMV, which is how somebody
+     * eventually adds them — they are different money, from different payers, in different
+     * currencies, and `plans.price` has no currency column at all.
+     *
+     * Same gate as its two neighbours and for the same reason: `PlatformOperatorOnly`, not a
+     * permission name, because a merchant creates their own roles. This screen reports what every
+     * merchant on the platform pays, so it is commercial information about third parties.
+     */
+    Route::get('platform/revenue', [\App\Http\Controllers\SuperAdminRevenueController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.revenue');
+
+    /*
+     * `IAM-001` — FINE-GRAINED AREAS FOR SUPER ADMIN STAFF.
+     *
+     * «صلاحيات دقيقة لموظفي Super Admin.» Operator access was BINARY until this landed: every
+     * operator-gated route's only test is `UserPolicy::isOperator()`, so an account that can read
+     * platform revenue could also decommission a Lynomia link. These three routes are where an
+     * UNRESTRICTED operator scopes a staff account to named areas of the `platform/*` surface.
+     *
+     * SAME GATE AS EVERY NEIGHBOUR AND FOR THE SAME REASON — `PlatformOperatorOnly`, never a
+     * permission name, because a merchant creates their own roles and a permission is therefore
+     * substantially self-assignable while `users.type` is not. And `operator-access` is the ONE
+     * area `OperatorAreas` refuses to make grantable, so the middleware already turns away every
+     * RESTRICTED operator here: a scoped account cannot widen itself. Each handler asks the same
+     * question again from the principal, because a later declaration for the same method+URI
+     * replaces this one and silently drops the middleware.
+     *
+     * The subject is a ROUTE PARAMETER. There is no `user_id` form field on the screen, so there
+     * is nothing for a caller to put a different id into after the page was rendered.
+     */
+    Route::get('platform/operator-access', [\App\Http\Controllers\OperatorAccessController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.operator-access.index');
+
+    Route::post('platform/operator-access/{user}/restrict', [\App\Http\Controllers\OperatorAccessController::class, 'restrict'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.operator-access.restrict');
+
+    Route::post('platform/operator-access/{user}/lift', [\App\Http\Controllers\OperatorAccessController::class, 'lift'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.operator-access.lift');
+
+    /*
+     * GAP-232 / ADM-002 — STORE 360°: EVERY STORE'S STATE, AND ONE STORE'S, FOR THE OPERATOR.
+     *
+     * The recovered decision is `مساحة Store 360° لمراجعة حالة كل متجر وإدارته من أنظمته الأصلية`
+     * — a Store 360° space to review the state of EACH store and manage it FROM ITS OWN SYSTEMS.
+     *
+     * WHY A NEW PAIR OF ROUTES AND NOT `stores.show`, WHICH IS THE OBVIOUS HOME. `Route::resource`
+     * already declares `GET stores/{store}` as `stores.show`, and `StoreController::show()` is an
+     * EMPTY STUB — measured on a response, not read off the source: as the operator AND as a
+     * merchant that uri answers **HTTP 200 with a zero-length body**, because the method body is
+     * literally `//` and the route carries `web,auth,xss,setlocate,verified` and NO operator gate
+     * and NO permission. Filling that stub would have put a cross-tenant read behind a route any
+     * verified user reaches, so the 360° lives beside the other `platform/*` operator screens
+     * where the gate is, and `stores.show` is left exactly as it was — pinned by
+     * `StoreThreeSixtyOperatorGateTest::test_premise_stores_show_is_still_an_ungated_empty_stub`,
+     * so the day somebody fills it, its gate is decided deliberately.
+     *
+     * THIS PARENTHESIS USED TO SAY `Route::resource('stores', ...)` IS DECLARED TWICE IN THIS FILE
+     * AND IT NO LONGER IS — corrected 2026-12-04, measured by `grep -c "Route::resource('stores'"`,
+     * which answers ONE. The duplicate was removed under `ADM-002`; the surviving declaration sits
+     * in the Store Setting group above, with the full account of what the duplicate cost in the
+     * comment beside it. The reason this correction is worth making rather than deleting is that
+     * the stale version read as a STANDING HAZARD, so the next reader either re-removes a duplicate
+     * that is not there or distrusts the rest of a docblock that is otherwise measured.
+     * The argument the parenthesis supported still holds on its own: a control attached to one
+     * member of a `Route::resource` is fragile precisely because a later declaration for the same
+     * method+uri would replace it and silently drop the middleware.
+     *
+     * SAME GATE AS ITS FOUR NEIGHBOURS AND FOR THE SAME REASON: `PlatformOperatorOnly`, NOT a
+     * permission name. `isAbleTo()` refuses the platform operator outright here — there is no
+     * super-admin bypass — and a merchant creates their own roles through the product, so a
+     * permission is substantially self-assignable while these two screens read every tenant.
+     * Inside the same `auth` group, so an anonymous caller is redirected to sign in by `auth`,
+     * which runs first; 403 and never 401 for a signed-in non-operator, because repo B's
+     * `lib/network/network.dart` maps any 401 to a forced logout that clears stored preferences.
+     *
+     * THE HANDLERS CHECK THE SAME THING AGAIN, and that is not redundancy for its own sake:
+     * CLAUDE.md records that a handler-level check behind an `abort()`ing middleware is INVISIBLE
+     * to an HTTP test. Measured here by mutation rather than quoted: with the handler check
+     * deleted, the route-driven refusal cases stayed GREEN and only the direct-call case went red.
+     *
+     * `{store}` IS AN ORDINARY ROUTE-MODEL BINDING AND IS NOT CALLER-SUPPLIED TENANCY. A tenant
+     * predicate built from request input is not a tenant check — four defects in this codebase say
+     * so — but that rule is about deriving the CALLER's tenant from what the caller sent. The
+     * operator has no tenant: the gate above decides whether they may read any store, and the
+     * parameter then chooses which one, the way `plan.upgrade` and `stores.link` already do.
+     */
+    Route::get('platform/stores', [\App\Http\Controllers\StoreThreeSixtyController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.stores.index');
+
+    Route::get('platform/stores/{store}', [\App\Http\Controllers\StoreThreeSixtyController::class, 'show'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.stores.show');
+
+    /*
+     | `SUPPORT-004` / `SUPPORT-005` / `P06-03` — THE OPERATOR'S SUPPORT-ACCESS QUEUE.
+     |
+     | The half both requirement rows name and both put on Phase 06 rather than on the owner:
+     | `SUPPORT-004` (b)'s *"the operator-facing request and approval UI"* and `SUPPORT-005`'s
+     | *"`SupportAccessGrants::decide()` is callable and nothing calls it from a screen, so the
+     | N-approver rule is enforced in code and exercised only by tests."* The merchant's own
+     | consent screen (`support-access`, in the `auth` group further down) has had a deliberate
+     | hole in it for want of this one, and says so in its own docblock.
+     |
+     | `PlatformOperatorOnly` AND NOT A PERMISSION NAME, for the same reason as every neighbour
+     | above: a merchant creates their own roles through the product, so "holds permission X" is
+     | substantially self-assignable and is the wrong KIND of gate for a screen that reads every
+     | tenant's grants at once. There is also no support permission to name — the vocabulary holds
+     | exactly two, `Manage Support Ticket` and `Delete Support Ticket`, and both are a merchant's
+     | own helpdesk inside their own tenant (`SUPPORT-005`'s elevation measurement, §7 of
+     | `PHASE-06-SAAS-REMEASUREMENT-2026-11-30.md`).
+     |
+     | THE GATE IS REPEATED IN EVERY HANDLER and that is not redundant: this middleware `abort()`s,
+     | so `GAP-307` applies — the route answers 403 whether or not the handler checks anything, and
+     | `PlanController::planDisable` admitted a `Customer` typed `super admin` behind exactly such a
+     | green gate. `SupportAccessOperatorQueueTest` calls the handlers directly.
+     |
+     | FOUR WRITERS AND ONE READER. These are the SECOND set of writing routes behind this gate
+     | after the incident log, and the first that can authorise a reach into a merchant's data —
+     | though only part of one: a grant written here allows nothing until the merchant consents or
+     | two other operators approve. `PlatformOperatorOnly`'s own partition table and
+     | `PlatformOperatorOnlyPrincipalTest::GROUP_SIZES` are moved from 29 to 34 in the same change,
+     | because a count that lives only in prose is what went stale there five times.
+     |
+     | NO ROUTE-MODEL BINDING ON `{grant}`, deliberately and for the merchant screen's reason:
+     | `SupportAccessGrant` carries no `StoreScope` (its usual reader is the operator), so a binding
+     | would resolve every tenant's grants and make the lookup a separate statement from the
+     | authorization. The handler reads the segment as an id, or `0`, which is never a key.
+     */
+    Route::get('platform/support-access', [\App\Http\Controllers\SupportAccessOperatorController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.support_access.index');
+
+    Route::post('platform/support-access', [\App\Http\Controllers\SupportAccessOperatorController::class, 'store'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.support_access.store');
+
+    Route::post('platform/support-access/{grant}/approve', [\App\Http\Controllers\SupportAccessOperatorController::class, 'approve'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.support_access.approve');
+
+    Route::post('platform/support-access/{grant}/decline', [\App\Http\Controllers\SupportAccessOperatorController::class, 'decline'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.support_access.decline');
+
+    Route::post('platform/support-access/{grant}/revoke', [\App\Http\Controllers\SupportAccessOperatorController::class, 'revoke'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.support_access.revoke');
+
+    /*
+     |--------------------------------------------------------------------------
+     | `IAM-001` — OPERATOR STAFF AND THEIR DELEGATED CAPABILITIES
+     |--------------------------------------------------------------------------
+     |
+     | Recovered decision text (plan section **06-G**, the IAM table, row 1):
+     | *«صلاحيات دقيقة لموظفي Super Admin.»* — fine-grained permissions for Super Admin **staff**.
+     |
+     | `PHASE-06-IAM-FAMILY.md` §2 classified this requirement **MISSING FUNCTIONALITY (large)** and
+     | §3 said what it would need: *"a capability namespace a tenant cannot reach at all — not a
+     | `permissions` row. Concretely: a first-party list of operator capabilities, a grant table
+     | keyed on `users.id`, and `PlatformOperatorOnly` re-expressed as 'operator AND holds this
+     | capability', with the owner (a full operator) holding every capability implicitly so the
+     | control cannot lock the platform out."* That is `App\Support\Iam\OperatorCapabilities`,
+     | `operator_capability_grants`, and `App\Http\Middleware\OperatorCapabilityGate` — which is a
+     | SEPARATE middleware on the `web` and `api` groups rather than a clause inside
+     | `PlatformOperatorOnly`, because reversing that middleware's operator-first ordering is a
+     | lockout rather than a tightening (`FinancePermission`, six unseeded finance names) and
+     | because the surface is bigger than the one it gates: `PlanController@destroy` is a dangerous
+     | operator door in this very group with its gate in the handler, which `IAM-003` §4.1a
+     | measured as the shape *"a surface census cannot see"*.
+     |
+     | `PlatformOperatorOnly` AND NOT A PERMISSION NAME, for the same reason as every neighbour
+     | above, and here the reason is the requirement itself: a merchant creates their own roles
+     | through the product, so a `permissions` name is substantially self-assignable, and
+     | `permissions_as_gates => false` means `isAbleTo()` refuses the platform operator anyway.
+     | §3 of the family document calls that *"wrong in both directions at once"*.
+     |
+     | THE GATE IS REPEATED IN EVERY HANDLER and that is not redundant: this middleware `abort()`s,
+     | so `GAP-307` applies — the route answers 403 whether or not the handler checks anything, and
+     | `PlanController::planDisable` admitted a `Customer` typed `super admin` behind exactly such a
+     | green gate. `OperatorCapabilityDelegationTest` calls all five handlers directly.
+     |
+     | **A THIRD REFUSAL SITS IN THE HANDLER AND IS NOT A COPY OF THE OTHER TWO:**
+     | `refuseAnyoneButAFullOperator()` refuses a SCOPED operator as well as a non-operator, because
+     | one request here is permanent self-escalation. `OperatorCapabilities::PLATFORM_STAFF` is
+     | absent from `GRANTABLE` and `OperatorDelegations::delegate()` refuses an actor who holds a
+     | delegation, so three independent clauses say the same thing about the one screen whose
+     | compromise would make the family decorative.
+     |
+     | FOUR WRITERS AND ONE READER. They take `platform/` to 40 and the gate's blast radius to 68;
+     | `PlatformOperatorOnly`'s own partition table and
+     | `PlatformOperatorOnlyPrincipalTest::GROUP_SIZES` move in the same change, because a count
+     | that lives only in prose is what went stale there six times.
+     |
+     | NO ROUTE-MODEL BINDING ON `{user}`, for the support-access desk's reason: the handler reads
+     | the segment as an id and applies the `type` predicate as part of the LOOKUP, so it cannot
+     | hand back a merchant for a caller to then delegate to, and a segment that is not a run of
+     | digits is `0`, which is never a key.
+     */
+    Route::get('platform/staff', [\App\Http\Controllers\OperatorStaffController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.staff.index');
+
+    Route::post('platform/staff', [\App\Http\Controllers\OperatorStaffController::class, 'store'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.staff.store');
+
+    Route::post('platform/staff/{user}/capabilities', [\App\Http\Controllers\OperatorStaffController::class, 'capabilities'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.staff.capabilities');
+
+    Route::post('platform/staff/{user}/revoke', [\App\Http\Controllers\OperatorStaffController::class, 'revoke'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.staff.revoke');
+
+    Route::post('platform/staff/{user}/restore', [\App\Http\Controllers\OperatorStaffController::class, 'restore'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.staff.restore');
+
+    /*
+     * GAP-107 / P03-D-04 — THE DOCUMENTATION CENTRE'S EDITORIAL SURFACE, for the platform
+     * operator only.
+     *
+     * The public centre is `platform/docs/...`, registered in the unauthenticated group near the
+     * top of this file and serving PUBLISHED articles only. These two routes are the other side of
+     * that: what state every article is in, and the draft itself rendered for the reviewer who has
+     * to approve it. Both read `DocumentationLibrary::editorial*`, which sees drafts.
+     *
+     * DECLARED HERE, BESIDE `platform/analytics`, `platform/resources` AND `platform/revenue`,
+     * because it is the same kind of surface and takes the same gate for the same reason:
+     * `PlatformOperatorOnly` and NOT a permission name. A merchant creates their own roles through
+     * the product, so a permission is substantially self-assignable, while the subject here is the
+     * platform's own unpublished content. `isAbleTo()` alone would also refuse the platform
+     * operator outright -- there is no super-admin bypass in this codebase -- so a permission gate
+     * would be wrong in both directions at once.
+     *
+     * Inside the same `auth` group as its neighbours, so an anonymous caller is redirected to sign
+     * in by `auth` -- which runs first -- rather than told 403 by the operator check; and 403 and
+     * never 401 for a signed-in non-operator, because repo B maps any 401 to a forced logout.
+     *
+     * THE HANDLERS CHECK AGAIN. `DocumentationEditorialController::refuseAnyoneButTheOperator()`
+     * repeats the test, because relying on route grouping alone has failed in this repository
+     * before and a later edit that moves one of these routes out of the group would otherwise open
+     * unpublished content silently.
+     *
+     * `platform/documentation` AND NOT `platform/docs/...`: the public patterns `docs/{category}`
+     * and `docs/{category}/{article}` are declared EARLIER in this file and Laravel matches in
+     * declaration order, so a preview route under `platform/docs/` would be swallowed by the
+     * public category pattern and answer a reader's 404 instead.
+     */
+    /*
+     * OWNER RULING I10 + I19, 2026-12-02 -- THE GATE ON THESE TWO ROUTES CHANGED, AND NOTHING ELSE
+     * ABOUT THEM DID.
+     *
+     *   "Implement the documentation editorial workflow, role-based reviewer permissions,
+     *    delegation and version history. The owner will assign actual people later."
+     *
+     * `DocumentationEditorialAccessOnly` REPLACES `PlatformOperatorOnly` here. PlatformOperatorOnly
+     * abort(403)s every non-operator before any handler runs, so with it on these routes a
+     * delegated reviewer is refused before the handler's own gate is reached -- the delegation half
+     * of the ruling would be dead code that every HTTP test agrees with.
+     *
+     * NOTHING IS WIDENED. The new middleware's operator limb is PlatformOperatorOnly's own, through
+     * the same UserPolicy::isOperator() call behind the same `instanceof User` clause in the same
+     * order. The only principal it admits and that one did not holds `Review Documentation` AND an
+     * unrevoked row in `documentation_reviewers` -- a row only the operator can write, through a
+     * screen only the operator can reach. App\Support\Docs\DocumentationEditorialAccess has the
+     * argument for why that conjunction is the control rather than belt-and-braces.
+     *
+     * AND IT MOVES A RATCHETED FIGURE: PlatformOperatorOnly's docblock partitions every route on
+     * that gate and PlatformOperatorOnlyPrincipalTest asserts it in BOTH directions. These two
+     * leaving take the `platform/` group 34 -> 32 and the total 62 -> 60; both files are updated in
+     * the same change, which is what that test exists to force.
+     *
+     * `platform/documentation` AND NOT `platform/docs/...`: the public patterns `docs/{category}`
+     * and `docs/{category}/{article}` are declared EARLIER in this file and Laravel matches in
+     * declaration order, so a preview route under `platform/docs/` would be swallowed by the public
+     * category pattern and answer a reader's 404 instead.
+     */
+    Route::get('platform/documentation', [\App\Http\Controllers\DocumentationEditorialController::class, 'index'])
+        ->middleware(\App\Http\Middleware\DocumentationEditorialAccessOnly::class)
+        ->name('platform.documentation.index');
+
+    Route::get('platform/documentation/{category}/{article}', [\App\Http\Controllers\DocumentationEditorialController::class, 'preview'])
+        ->middleware(\App\Http\Middleware\DocumentationEditorialAccessOnly::class)
+        ->name('platform.documentation.preview');
+
+    /*
+     * OWNER RULING I10 + I19 -- THE TWO WRITES THE WORKFLOW NOW HAS, AND IT STILL HAS NO OTHERS.
+     *
+     * THE CORPUS IS STILL FILES IN THE REPOSITORY. PHASE-03-DOCS-EDITORIAL-WORKFLOW.md §3.3 stands:
+     * "A web form that rewrote `resources/docs/*.md` would write to a container filesystem that is
+     * replaced on the next deploy, and the edit would be lost with no trace." Neither route below
+     * writes an article. One records a REVIEW DECISION against a revision of the text, the other
+     * delegates or revokes the right to read unreleased content -- both are rows about the process,
+     * never the prose, and a contract test still fails if a form, a button or a filesystem write
+     * against `resources/docs/` appears.
+     *
+     * TWO ROUTES AND NO `{id}` SEGMENT, PlatformMaintenanceController's shape and its reasoning:
+     * the id arrives in the BODY, where SubstituteBindings -- `web`-group middleware, which runs
+     * BEFORE route middleware -- cannot answer 404 ahead of the gate, which is how a refusal test
+     * comes to be satisfied by a route that never reached the guard.
+     *
+     * THE TWO GATES DIFFER, AND THAT IS THE POINT OF HAVING TWO ROUTES. A review DECISION is
+     * `DocumentationEditorialAccessOnly` plus `Approve Documentation` inside the handler, so a
+     * delegate can be given reading without the authority to sign anything off. DELEGATING is
+     * `PlatformOperatorOnly`: only the platform operator may decide who reads unreleased content,
+     * and a delegate must not be able to delegate onward.
+     *
+     * THE REVIEW WRITE DROPS `xss`, AND THIS IS `platform/site-content`'s CASE. The route carries a
+     * reviewer's NOTE -- prose about why something is not ready -- and XSS deletes
+     * ['&lt;', '&gt;', 'javascript', 'alert'] from every string it handles, so "the javascript
+     * example in step 3 is wrong" would be stored with the word missing and nothing to say it had
+     * happened. The note is printed through Blade {{ }} on the editorial screen and nowhere else,
+     * and DocumentationDelegationTest drives a hostile note to that screen and asserts the
+     * escaping. CSRF is in the `web` GROUP, not in `xss`.
+     */
+    Route::post('platform/documentation/review', [\App\Http\Controllers\DocumentationEditorialController::class, 'review'])
+        ->middleware(\App\Http\Middleware\DocumentationEditorialAccessOnly::class)
+        ->withoutMiddleware('xss')
+        ->name('platform.documentation.review');
+
+    Route::post('platform/documentation/delegate', [\App\Http\Controllers\DocumentationEditorialController::class, 'delegate'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->withoutMiddleware('xss')
+        ->name('platform.documentation.delegate');
+
+    /*
+     * `IAM-003` — TWO-PERSON APPROVAL FOR DANGEROUS OPERATOR ACTIONS. The second operator's queue.
+     *
+     * Recovered decision text (`docs/development/master-plan/DECISION-ID-REGISTER.md:239`):
+     * *"موافقات ثنائية للإجراءات الخطرة."* — two-person approval for dangerous actions.
+     *
+     * DECLARED HERE, BESIDE THE OTHER `platform/*` SCREENS, and taking the same gate for the same
+     * reason: `PlatformOperatorOnly` and NOT a permission name. A merchant creates their own roles
+     * through the product, so a permission is substantially self-assignable — and `isAbleTo()`
+     * alone would refuse the platform operator outright, since there is no super-admin bypass in
+     * this codebase, so a permission gate would be wrong in both directions at once.
+     *
+     * Inside the same `auth` group as its neighbours, so an anonymous caller is redirected to sign
+     * in by `auth` — which runs first — rather than told 403 by the operator check; and 403 and
+     * never 401 for a signed-in non-operator, because repo B maps any 401 to a forced logout.
+     *
+     * THE HANDLERS CHECK AGAIN. `OperatorApprovalController::refuseAnyoneButTheOperator()` repeats
+     * the test on every method, because relying on route grouping alone has failed in this
+     * repository before, and because `GAP-307` measured a handler-level check behind an
+     * `abort()`ing middleware being invisible to its own green HTTP tests.
+     *
+     * NO ROUTE-MODEL BINDING ON `{approval}`. It is a plain segment the controller parses with
+     * `FILTER_VALIDATE_INT` and looks up itself: `SubstituteBindings` is `web`-group middleware and
+     * therefore runs BEFORE this route's `PlatformOperatorOnly`, so a bound model that did not
+     * exist would answer 404 ahead of the gate and satisfy a refusal assertion the guard never
+     * reached.
+     *
+     * THESE THREE ROUTES TAKE THE GATE'S MEASURED BLAST RADIUS FROM 37 TO 40, all three inside the
+     * existing `platform/` bucket (9 → 12). `PlatformOperatorOnlyPrincipalTest::GROUP_SIZES` and
+     * the partition table in `PlatformOperatorOnly`'s own docblock are updated in the same change —
+     * that test fails in both directions precisely so this cannot be forgotten.
+     */
+    Route::get('platform/approvals', [\App\Http\Controllers\OperatorApprovalController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.approvals.index');
+
+    Route::post('platform/approvals/{approval}/approve', [\App\Http\Controllers\OperatorApprovalController::class, 'approve'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.approvals.approve');
+
+    Route::post('platform/approvals/{approval}/reject', [\App\Http\Controllers\OperatorApprovalController::class, 'reject'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.approvals.reject');
+
+    /*
+     * ADM-001 / OWNER DECISION `J35` (DECIDED 2026-12-06) — THE OPERATOR'S DECISION QUEUE.
+     *
+     * ONE GET AND NO WRITER, which is the ruling rather than an unfinished first slice: every item
+     * routes to the screen that already owns its decision, each of which carries its own gate,
+     * validation, recorded actor / timestamp / reason and bilingual refusal. A decide door here
+     * would be a second way to perform the underlying action.
+     * `OperatorDecisionQueueTest::test_the_queue_declares_no_state_changing_route_of_its_own()`
+     * asserts the absence against the booted route table, so a POST cannot be added quietly.
+     *
+     * It takes this gate for the reason its eleven `platform/*` neighbours do, and it moves
+     * `PlatformOperatorOnlyPrincipalTest::GROUP_SIZES['platform/']` by exactly 1 — that test fails
+     * in both directions so the arithmetic cannot be skipped. Its uri is `platform/<one segment>`
+     * with no parameter, which is the shape `OperatorPlatformNavigationTest` computes its
+     * navigation census from, so `SuperAdminMenuListener` carries an entry for it in this same
+     * change; four earlier operator screens shipped unreachable for want of exactly that.
+     */
+    Route::get('platform/decisions', [\App\Http\Controllers\OperatorDecisionQueueController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.decisions.index');
+
+    /*
+     * GAP-104 / P03-C-05 — THE OFFICIAL WEBSITE'S CONTENT EDITOR, for the platform operator only.
+     *
+     * The public site is `platform/...`, registered in the unauthenticated group near the top of
+     * this file. These three routes are the other side of it: what an operator may change about the
+     * platform's own public words without a code change, review, merge and deploy — which is the
+     * capability GAP-104 records as absent, and the reason the five legal documents and the contact
+     * details could previously only be published by a developer.
+     *
+     * DECLARED HERE, BESIDE `platform/analytics`, `platform/resources`, `platform/revenue` AND
+     * `platform/documentation`, because it is the same kind of surface and takes the same gate for
+     * the same reason: `PlatformOperatorOnly` and NOT a permission name. A merchant creates their
+     * OWN roles through the product, so a permission is substantially self-assignable, while the
+     * subject here is what the company says about itself at its own address. `isAbleTo()` alone
+     * would also refuse the platform operator outright — there is no super-admin bypass in this
+     * codebase — so a permission gate would be wrong in both directions at once.
+     *
+     * Inside the same `auth` group as its neighbours, so an anonymous caller is redirected to sign
+     * in by `auth` — which runs first — rather than told 403 by the operator check; and 403 and
+     * never 401 for a signed-in non-operator, because repo B maps any 401 to a forced logout.
+     *
+     * THE HANDLERS CHECK AGAIN. `PlatformContentController` repeats the test in all three actions,
+     * because relying on route grouping alone has failed in this repository before and a later edit
+     * that moved one of these routes out of the group would otherwise open the company's own public
+     * copy — including, once the owner supplies it, the text that binds the business.
+     *
+     * `platform/site-content` AND NOT `platform/content`: nothing collides either way today, but
+     * the public group earlier in this file owns `platform/{literal}` for seven page names and
+     * `platform/docs/{category}`, and a one-word second segment is the shape most likely to be
+     * added to it later. `PlatformContentEditorGateTest` resolves all three names through the real
+     * router and asserts the resolved middleware stack, which is the only check that can tell a
+     * shadowed route from a working one.
+     */
+    Route::get('platform/site-content', [\App\Http\Controllers\PlatformContentController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.site_content.index');
+
+    Route::get('platform/site-content/{page}', [\App\Http\Controllers\PlatformContentController::class, 'edit'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.site_content.edit');
+
+    /*
+     * THE WRITE ROUTE DROPS `xss`, AND ONLY `xss`, AND ONLY ON THIS ROUTE. Found by the
+     * authorization review of this change and MEASURED before acting.
+     *
+     * `App\Http\Middleware\XSS` deletes four substrings from EVERY string in EVERY request it
+     * handles -- `['&lt;', '&gt;', 'javascript', 'alert']` (XSS.php:35, applied at :116) -- with an
+     * exemption list that covers credential-shaped keys only. This is the one route in the
+     * application whose entire purpose is to carry PROSE the operator typed, so an acceptable-use
+     * document reading "you may not inject javascript into your storefront" saved, reported
+     * success, and published "you may not inject  into your storefront" on the company's own
+     * website. `str_replace` is case-sensitive, so "JavaScript" survived and "javascript" did not.
+     * For the five legal documents that is binding text being altered without anybody seeing it.
+     *
+     * WHAT IS GIVEN UP, named rather than waved away: nothing this path relies on. `XSS` is an
+     * INPUT sanitiser, not an output encoder, and the controls that actually stop markup reaching
+     * a reader are downstream and tested -- Blade escaping for a `line` or `block` field, and
+     * `DocumentationRenderer::html()` (`html_input => 'strip'`, `allow_unsafe_links => false`) for
+     * a `markdown` one. The mutation that replaces that renderer with a raw echo reddens
+     * `test_html_in_a_published_legal_document_is_stripped`, which is what proves the renderer and
+     * not this middleware was doing the work.
+     *
+     * The other thing `XSS` does -- redirecting a super admin to the installer when a migration is
+     * pending (XSS.php:56-78) -- still happens on the two GET routes above, so an operator reaching
+     * this screen is still bounced. It is a setup check, not an authorization control.
+     *
+     * CSRF IS UNAFFECTED: `ValidateCsrfToken` is in the `web` GROUP, not in `xss`, and XSS.php's
+     * own docblock records that it has already run by the time this middleware does.
+     */
+    Route::post('platform/site-content/{page}', [\App\Http\Controllers\PlatformContentController::class, 'update'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->withoutMiddleware('xss')
+        ->name('platform.site_content.update');
+
+    /*
+     * PHASE 06 `CTRL-001` / `CTRL-002` / `CTRL-003` — THE FEATURE CONTROL PLANE'S OPERATOR SCREEN.
+     *
+     * Declared here, beside `platform/analytics`, `platform/resources`, `platform/revenue`,
+     * `platform/documentation` and `platform/site-content`, because it is the same kind of surface
+     * and takes the same gate for the same reason: `PlatformOperatorOnly` and NOT a permission name.
+     * A merchant creates their OWN roles through the product, so a permission is substantially
+     * self-assignable, while the subject here is WHICH TENANTS a feature reaches. CLAUDE.md records
+     * that `isAbleTo()` alone would also refuse the platform operator outright — there is no
+     * super-admin bypass in this codebase — so a permission gate would be wrong in both directions
+     * at once.
+     *
+     * Inside the same `auth` group as its neighbours, so an anonymous caller is redirected to sign
+     * in by `auth` — which runs first — rather than told 403 by the operator check; and 403 and
+     * never 401 for a signed-in non-operator, because repo B maps any 401 to a forced logout.
+     *
+     * THE HANDLER CHECKS AGAIN, in all four actions, because relying on route grouping alone has
+     * failed in this repository before: `RouteCollection::addToCollections()` keys on
+     * method+domain+uri, so a later declaration of the same verb and URI REPLACES the earlier one
+     * and silently drops its middleware (`GAP-268` found a real instance).
+     *
+     * THE THREE WRITES ARE POSTs AND CARRY NO ROUTE PARAMETER. A GET would let a crawled link, a
+     * prefetch or a stale bookmark switch a platform feature off; and a `{key}` segment would be
+     * bound before the gate ran — `SubstituteBindings` is `web`-group middleware, so a missing
+     * model answers 404 ahead of the operator check, which is how a refusal test comes to be
+     * satisfied by a route that never reached the guard. The key arrives in the body and is
+     * validated there.
+     *
+     * THE THREE WRITES DROP `xss`, AND ONLY `xss`, FOR THE SAME REASON `platform/site-content`'s
+     * WRITE DOES — AND THIS COMMENT SAID THE OPPOSITE UNTIL IT WAS MEASURED.
+     *
+     * `App\Http\Middleware\XSS` deletes four substrings from EVERY string in EVERY request it
+     * handles — `['&lt;', '&gt;', 'javascript', 'alert']`, `XSS::STRIPPED_SUBSTRINGS`, applied by a
+     * case-sensitive `str_replace` with an exemption list covering credential-shaped keys only.
+     * The first draft of this block claimed these routes "carry identifiers and a number, none of
+     * which can contain those substrings in a form the middleware would touch". That is false, and
+     * obviously so once executed:
+     *
+     *     str_replace(XSS::STRIPPED_SUBSTRINGS, '', 'stock-alerts')   ===   'stock-s'
+     *
+     * `alert` is not an exotic word in a feature key — `stock-alerts`, `price-alert`,
+     * `alert-banner` are the names somebody really types. So an operator would declare a flag, the
+     * screen would report success, a DIFFERENT key would be stored, and the code asking for the
+     * key they typed would get `NotControlled` for ever. Silently. The same applies to a pilot
+     * group named `stock-alerts` and to a target naming one.
+     *
+     * WHAT IS GIVEN UP, named rather than waved away: nothing these routes rely on. `XSS` is an
+     * INPUT sanitiser, not an output encoder. Of the fields these three accept, `key`, `value` and
+     * `group` are validated against `^[A-Za-z0-9._-]+$` — which cannot express markup at all —
+     * `axis`, `effect` and `action` against `in:` lists, and `store_id` and `percentage` as
+     * integers. The only free prose is `label` (≤120) and `description` (≤2000), and both are
+     * printed in exactly one place, `resources/views/platform/feature_control.blade.php`, through
+     * Blade `{{ }}`. That escaping is what stops markup reaching a reader, and
+     * `PlatformFeatureControlScreenTest::test_markup_in_a_label_is_escaped_rather_than_rendered`
+     * proves it rather than asserting it — the mutation that replaces that print with `{!! !!}`
+     * reddens it.
+     *
+     * CSRF IS UNAFFECTED: `ValidateCsrfToken` is in the `web` GROUP, not in `xss`, and XSS.php's
+     * own docblock records that the token has already been compared by the time it runs.
+     *
+     * The other thing `XSS` does — redirecting a `super admin` to the installer when a migration is
+     * pending — still happens on the GET route above, so an operator reaching this screen is still
+     * bounced. It is a setup check, not an authorization control.
+     *
+     * `platform/feature-control` AND NOT `platform/features`: the public group earlier in this file
+     * already owns `platform/features` (`platform.features`, the official website's features page),
+     * and Laravel matches in declaration order — so that name would be shadowed by a public page
+     * and an operator would be shown marketing copy. `PlatformFeatureControlScreenTest` resolves
+     * all four names through the real router and asserts the controller, which is the only check
+     * that can tell a shadowed route from a working one.
+     */
+    Route::get('platform/feature-control', [\App\Http\Controllers\PlatformFeatureControlController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.feature_control.index');
+
+    Route::post('platform/feature-control/state', [\App\Http\Controllers\PlatformFeatureControlController::class, 'state'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->withoutMiddleware('xss')
+        ->name('platform.feature_control.state');
+
+    Route::post('platform/feature-control/target', [\App\Http\Controllers\PlatformFeatureControlController::class, 'target'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->withoutMiddleware('xss')
+        ->name('platform.feature_control.target');
+
+    Route::post('platform/feature-control/pilot', [\App\Http\Controllers\PlatformFeatureControlController::class, 'pilot'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->withoutMiddleware('xss')
+        ->name('platform.feature_control.pilot');
+
+    /*
+     * PHASE 06 `CTRL-003` — THE MAINTENANCE ANNOUNCEMENTS THE PLATFORM SHOWS ITS MERCHANTS.
+     *
+     * The second limb of *"سياسات عامة وإعلانات صيانة وسجل تغييرات"*. Same gate and same reasoning
+     * as its five `platform/*` neighbours: `PlatformOperatorOnly` and NOT a permission name,
+     * because a merchant creates their own roles through the product while the subject here is what
+     * the platform says to every tenant at once. The handler repeats the test in both actions.
+     *
+     * TWO ROUTES AND NO `{id}` SEGMENT. A resource controller would put five more declarations on
+     * this gate for no gain, and there is deliberately no `destroy` at all — withdrawing
+     * unpublishes, because what the platform published and when is the record somebody asks for
+     * after an incident. The id arrives in the body, where `SubstituteBindings` cannot answer 404
+     * ahead of the operator check (it is `web`-group middleware and runs BEFORE route middleware,
+     * which is how a refusal test comes to be satisfied by a route that never reached the guard).
+     *
+     * THE WRITE DROPS `xss`, AND THIS IS `platform/site-content`'s CASE EXACTLY — the strongest
+     * instance of it in this change. The route's entire purpose is to carry PROSE the operator
+     * typed about tonight's maintenance, and `XSS` deletes `['&lt;', '&gt;', 'javascript',
+     * 'alert']` from every string it handles: "we are fixing the javascript error on the checkout
+     * page" would publish, to every merchant on the platform, as "we are fixing the  error on the
+     * checkout page", with nothing anywhere to say it had happened. `str_replace` is
+     * case-sensitive, so "JavaScript" would survive and "javascript" would not.
+     *
+     * WHAT IS GIVEN UP: nothing this path relies on. `XSS` is an INPUT sanitiser, not an output
+     * encoder. The titles and bodies are printed in exactly two places — `platform/maintenance`
+     * and `components/ss/maintenance-notice` — both through Blade `{{ }}`, and
+     * `MaintenanceAnnouncementTest` drives a hostile title through the real route to the real
+     * merchant banner and asserts the escaping, so the control is proved rather than asserted. The
+     * dates are `date`-validated and the severity is an `in:` list. CSRF is in the `web` GROUP, not
+     * in `xss`.
+     */
+    Route::get('platform/maintenance', [\App\Http\Controllers\PlatformMaintenanceController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.maintenance.index');
+
+    Route::post('platform/maintenance', [\App\Http\Controllers\PlatformMaintenanceController::class, 'apply'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->withoutMiddleware('xss')
+        ->name('platform.maintenance.apply');
+
+    /*
+     * PHASE 06 CTRL-003 / OWNER RULING J46 -- THE MERCHANT-READABLE RELEASE NOTES, OPERATOR SIDE.
+     *
+     * CTRL-003's third limb is «سجل تغييرات», a change log, and it has two defensible readings.
+     * `platform_control_changes` is the operator's audit record -- the first reading, and the one
+     * that was built. J46 ruled for BOTH: "Preserve an operator audit-oriented change record and
+     * provide a separate merchant-readable release-notes surface where required by the original
+     * plan." These two routes are the second reading's write side; `merchant-release-notes` below
+     * is its read side.
+     *
+     * NOT A SECOND CHANGE LOG. Every write here records an entry in `platform_control_changes`
+     * through PlatformChangeLog::SUBJECT_RELEASE_NOTE, so the operator's audit record covers the
+     * release notes, and the release notes never read the audit record. One arrow, so neither
+     * surface can quietly become the other -- App\Support\Control\ReleaseNotes has the full
+     * reasoning, including why a `merchant_visible` column on an APPEND-ONLY table would have been
+     * a contradiction rather than a shortcut.
+     *
+     * SAME GATE AND SAME REASONING AS ITS SIX `platform/*` NEIGHBOURS: PlatformOperatorOnly and
+     * NOT a permission name, because a merchant mints their own roles through the product while the
+     * subject here is what the platform publishes to every tenant at once. The handler repeats the
+     * test in both actions, because a later declaration of the same verb and URI REPLACES this one
+     * and drops its middleware with it (GAP-268 found a real instance in this file).
+     *
+     * TWO ROUTES AND NO `{id}` SEGMENT, and there is deliberately no `destroy` -- withdrawing
+     * unpublishes, because what the platform told its merchants about a release and when is the
+     * record somebody asks for afterwards. The id arrives in the BODY, where SubstituteBindings
+     * cannot answer 404 ahead of the operator check (it is `web`-group middleware and runs BEFORE
+     * route middleware, which is how a refusal test comes to be satisfied by a route that never
+     * reached the guard).
+     *
+     * `platform/release-notes` AND NOT `platform/releases`: the public group earlier in this file
+     * owns `platform/{literal}` for seven page names, and a one-word second segment is the shape
+     * most likely to collide with an eighth.
+     *
+     * THE WRITE DROPS `xss`, AND THIS IS `platform/site-content`'s CASE EXACTLY. The route's whole
+     * purpose is to carry PROSE the operator typed about a release, and XSS deletes
+     * ['&lt;', '&gt;', 'javascript', 'alert'] from every string it handles: "we fixed the javascript
+     * error on the product form" would publish, to every merchant, as "we fixed the  error on the
+     * product form", with nothing anywhere to say it had happened. What stops markup reaching a
+     * reader is Blade's {{ }} on both screens, and ReleaseNotesSurfaceTest drives a hostile title
+     * through this route to the real merchant screen and asserts the escaping. CSRF is in the `web`
+     * GROUP, not in `xss`.
+     */
+    Route::get('platform/release-notes', [\App\Http\Controllers\PlatformReleaseNotesController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.release_notes.index');
+
+    Route::post('platform/release-notes', [\App\Http\Controllers\PlatformReleaseNotesController::class, 'apply'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->withoutMiddleware('xss')
+        ->name('platform.release_notes.apply');
+
     // Report
-    Route::resource('reports', ReportController::class);
+    // GAP-268. MEASURED: ReportController defines index and 36 named report handlers, none of
+    // which is a resource action. create / store / show / edit / update / destroy were each an
+    // HTTP 500.
+    Route::resource('reports', ReportController::class)->only(['index']);
     Route::get('reports-chart', [ReportController::class, 'reports_chart'])->name('reports.chart');
+
+    /*
+     * ANA-001. Finance in the Reports centre. TWO GATES, both required: the group's own
+     * `ReportPermission` (which maps this action to `View Finance Dashboard`, NOT `Manage Reports` --
+     * see the note on that constant) and `finance.permission` on top, the same middleware `/finance`
+     * uses. Either alone would be enough to refuse the wrong principal; both are here because the
+     * two are maintained by different lists and a change to one should not silently widen the other.
+     */
+    Route::get('finance-reports', [ReportController::class, 'financeReport'])
+        ->middleware('finance.permission:View Finance Dashboard')
+        ->name('reports.finance');
     Route::get('report-export', [ReportController::class, 'export'])->name('reports.export');
     Route::get('order-reports', [ReportController::class, 'OrderReport'])->name('reports.order_report');
     Route::get('order-reports-chart', [ReportController::class, 'order_reports_chart'])->name('reports.order.chart');
@@ -1133,6 +2410,13 @@ Route::get(
     Route::get('Status-reports', [ReportController::class, 'showOrderStatusReport'])->name('reports.orderStatusReport');
     Route::get('order-country-reports', [ReportController::class, 'showCountryOrderReport'])->name('reports.orderCountryReport');
 
+    /* Section 04-D bullet 10 -- «تقارير أداء لشركات التوصيل من بيانات فعلية». Inside the
+       reports group, so `ReportPermission` gates it from `ReportController`'s constructor;
+       its action is mapped to `Manage Order Reports` there, and `ReportAuthorizationTest`
+       fails if a routed report action is ever left out of that map. */
+    Route::get('delivery-performance-reports', [ReportController::class, 'deliveryPerformanceReport'])
+        ->name('reports.delivery_performance');
+
     Route::resource('wishlist', WishlistController::class);
     Route::post('abandon-wish-emailsend', [WishlistController::class, 'abandon_wish_emailsend'])->name('wish.emailsend');
     Route::post('abandon-wishlist-message-send', [WishlistController::class, 'abandonWishlistMsgSend'])->name('wishlist.message.send');
@@ -1155,10 +2439,88 @@ Route::get(
     Route::post('abandon-wish-emailsend', [WishlistController::class, 'abandon_wish_emailsend'])->name('wish.emailsend');
 
     //support-ticket
-    Route::resource('support_ticket', SupportTicketController::class);
-    Route::get('ticket-view/{id}', [SupportTicketController::class, 'show'])->name('support_ticket.view');
+    // GAP-268. MEASURED: SupportTicketController defines index, edit and destroy (plus
+    // conversion_store / ticket_status_change). create / show / store / update were each an
+    // HTTP 500.
+    Route::resource('support_ticket', SupportTicketController::class)->only(['index', 'edit', 'destroy']);
+    // GAP-268. `Route::get('ticket-view/{id}', [SupportTicketController::class, 'show'])
+    // ->name('support_ticket.view')` WAS HERE, and it is why restricting the resource above
+    // removed 54 of the expected 55 broken actions instead of all of them: `@show` was routed
+    // TWICE, so the action stayed in the table after the resource stopped naming it. Deleted
+    // rather than repointed, on three measurements: the method does not exist (guaranteed
+    // HTTP 500); the name `support_ticket.view` is referenced NOWHERE outside its own
+    // declaration; and viewing a ticket is already served -- `SupportTicketController::edit`
+    // renders `support.edit`, the ticket conversation screen, at `support_ticket.edit`.
     Route::post('ticket/{id}/conversion', [SupportTicketController::class, 'conversion_store'])->name('conversion.store');
     Route::post('ticket-status-change/{id}', [SupportTicketController::class, 'ticket_status_change'])->name('support_ticket.status.change');
+    /*
+     * `SUPPORT-001` -- WHO OWNS A TICKET, AND BY WHEN. The assignee and SLA halves of gap (a).
+     *
+     * DECLARED ONCE, AND BELOW ITS SIBLINGS ON PURPOSE: CLAUDE.md records that a later declaration
+     * REPLACES an earlier one for the same method+URI and silently drops the earlier middleware,
+     * which is how `support_ticket.view` survived the resource being restricted. `ticket/{id}/assign`
+     * collides with nothing -- `conversion.store` is `ticket/{id}/conversion` and the resource's
+     * members are `support_ticket/{id}`.
+     *
+     * The group's middleware is the gate that answers first; the handler's own `Manage Support
+     * Ticket` check and tenant confinement are inside `SupportTicketController::assign()`.
+     */
+    Route::post('ticket/{id}/assign', [SupportTicketController::class, 'assign'])->name('support_ticket.assign');
+
+    /**
+     * `SUPPORT-001` — SUPPORT TEAMS, the third of gap (a) after the assignee and SLA halves.
+     *
+     * FIVE ROUTES, ALL INSIDE THIS GROUP, so `auth` answers an anonymous request before any
+     * handler runs. The authorization that matters is in `SupportTeamController::refuse()` and is
+     * asserted by CALLING the handlers rather than by driving these paths: CLAUDE.md / `GAP-307`
+     * records that a handler-level check behind an `abort()`ing or redirecting middleware is
+     * invisible to an HTTP test, because the route answers the same whether or not the handler
+     * checks anything.
+     *
+     * NOT A `Route::resource`, deliberately. A resource would declare `create`, `show` and `edit`
+     * routes this screen does not have — and an unhandled named GET route is exactly what
+     * `ContextualHelpPanelCoverageTest` demands a help surface for, so the three phantoms would
+     * each need a help article about a screen that does not exist.
+     *
+     * `support-team/{team}` COLLIDES WITH NOTHING: the ticket desk's own members are
+     * `support_ticket/{id}` and `ticket/{id}/...`. Checked rather than assumed, because CLAUDE.md
+     * records that a later declaration REPLACES an earlier one for the same method+URI and
+     * silently drops the earlier middleware — which is how `support_ticket.view` survived the
+     * resource being restricted.
+     *
+     * The team id is a ROUTE PARAMETER on every member route, never a body key: the skill's §4
+     * rule, after a door that read `input('id')` where its handler took the identifier as an
+     * argument pointed its record at a plan no URL named.
+     */
+    Route::get('support-team', [SupportTeamController::class, 'index'])->name('support_team.index');
+    Route::post('support-team', [SupportTeamController::class, 'store'])->name('support_team.store');
+    Route::post('support-team/{team}/rename', [SupportTeamController::class, 'update'])->name('support_team.rename');
+    Route::post('support-team/{team}/members', [SupportTeamController::class, 'members'])->name('support_team.members');
+    Route::post('support-team/{team}/queues', [SupportTeamController::class, 'routes'])->name('support_team.queues');
+    Route::delete('support-team/{team}', [SupportTeamController::class, 'destroy'])->name('support_team.destroy');
+
+    /**
+     * `SUPPORT-001` — THE SUPPORT QUEUE, the fourth of gap (a): what the desk owes, and who owes it.
+     *
+     * TWO ROUTES, inside this group so `auth` answers an anonymous request first. The authorization
+     * is `SupportQueueController::refuse()`'s and is asserted by CALLING the handlers, for
+     * `GAP-307`'s reason: a handler-level check behind a redirecting middleware is invisible to an
+     * HTTP test, because the route answers the same whether or not the handler checks anything.
+     *
+     * THE ROUTE NAME'S FIRST SEGMENT IS `support_queue`, WITH AN UNDERSCORE, while the URI is
+     * `support-queue` with a hyphen — deliberately matching `support_team` and `support_ticket`,
+     * because `ContextualHelp::surfaceForRoute()` splits the NAME on a dot and keys on the first
+     * segment, so a hyphenated name would resolve no help surface however the map is written. That
+     * is recorded in `ContextualHelp`'s own map beside the `support_team` entry.
+     *
+     * `support-queue/reassign` IS A POST AND CARRIES NO IDENTIFIER IN THE PATH, which is the one
+     * place this block departs from the team routes' *"the id is a route parameter"* rule — and it
+     * is not an exception to it: the hand-over names a person it is moving tickets FROM and a person
+     * it is moving them TO, and neither is the resource the URL addresses. The tickets are selected
+     * from the tenant-confined query, never from the path.
+     */
+    Route::get('support-queue', [SupportQueueController::class, 'index'])->name('support_queue.index');
+    Route::post('support-queue/reassign', [SupportQueueController::class, 'reassign'])->name('support_queue.reassign');
 
     //Question-answer
     Route::resource('product-question', ProductQuestionController::class);
@@ -1171,6 +2533,366 @@ Route::get(
     Route::post('generate/response', [AITemplateController::class, 'aiGenerate'])
         ->middleware('throttle:ai-generate')
         ->name('generate.response');
+
+    /*
+     * MKT-004 — CUSTOMER SEGMENTS, static and dynamic.
+     *
+     * `Manage Customer` IS THE GATE AND IT IS SEEDED. The controller enforces it (operator, then
+     * the tenant owner, then the permission -- the ordering this codebase gets wrong by default),
+     * and the name is the same one `/customer` requires, because a segment lists the same people
+     * with the same e-mail addresses. Introducing a new name would be worse than reusing this one:
+     * a permission absent from `Utility::addNewData()` cannot exist as a row and evaluates FALSE
+     * for everybody, the tenant owner included, and that exact lockout has happened here.
+     *
+     * NO `store_id` IS A PARAMETER on any of these. The store comes from
+     * `OperatorStoreSelection::reportStoreId()`, so an operator with nothing selected is refused
+     * rather than editing store 1's segments (GAP-223(b)).
+     *
+     * The member routes take the SEGMENT in the URL and the customer in the body, and both are
+     * re-resolved inside the store -- `customers.id` values are reused across tenants in a shared
+     * database, so a posted id that names another store's customer must not resolve.
+     */
+    Route::get('customer-segments', [\App\Http\Controllers\CustomerSegmentController::class, 'index'])
+        ->name('customer-segments.index');
+    Route::post('customer-segments', [\App\Http\Controllers\CustomerSegmentController::class, 'store'])
+        ->name('customer-segments.store');
+    Route::get('customer-segments/{id}', [\App\Http\Controllers\CustomerSegmentController::class, 'show'])
+        ->name('customer-segments.show');
+    Route::delete('customer-segments/{id}', [\App\Http\Controllers\CustomerSegmentController::class, 'destroy'])
+        ->name('customer-segments.destroy');
+    Route::post('customer-segments/{id}/members', [\App\Http\Controllers\CustomerSegmentController::class, 'addMember'])
+        ->name('customer-segments.members.add');
+    Route::delete('customer-segments/{id}/members', [\App\Http\Controllers\CustomerSegmentController::class, 'removeMember'])
+        ->name('customer-segments.members.remove');
+
+    /*
+     * `P05-09` / `MKT-001` — THE CAMPAIGN COMPOSER. Write, preview, schedule, send, read the result.
+     *
+     * `Manage Marketing` IS THE GATE, through `MarketingScreenAccess::refusal()` — the ONE predicate
+     * the Marketing overview and five of its tiles already share. Operator first (Laratrust has no
+     * super-admin bypass), then the permission, then the two store guards that make `GAP-223(b)`'s
+     * refusal happen instead of store 1 being served to an operator who selected nothing. The name
+     * is seeded by `Utility::addNewData()` and granted to the `admin` role, so the tenant owner holds
+     * it; a new name would be a permanent 403 for everybody, which has happened here.
+     *
+     * NO `store_id` IS A PARAMETER on any of these, and every id is a METHOD ARGUMENT rather than a
+     * body field — `Request::__get` reads `all()` BEFORE route parameters, so a posted `id` would
+     * otherwise win over the URL, which is the project skill's §4 in one sentence.
+     *
+     * `campaigns/create` AND `campaigns/preview` ARE DECLARED BEFORE `campaigns/{id}` and that
+     * ordering is load-bearing: both are two-segment GETs/POSTs under the same prefix, and Laravel
+     * matches in declaration order, so `{id}` would otherwise swallow the literal. The ordering note
+     * on `platform/docs/search` in this file records the same trap arriving the other way round.
+     *
+     * NOTHING HERE SENDS TO ANYBODY THE LEDGER HAS NOT RECORDED AN EXPLICIT AGREEMENT FOR.
+     * `App\Support\Marketing\CampaignAudience` decides that, in every enforcement mode — see its
+     * docblock for why a composer built in this change does not inherit the send gate's `off`
+     * default — and the preview calls the same object, so the figure on the screen is the figure the
+     * send uses.
+     */
+    Route::get('marketing/campaigns', [\App\Http\Controllers\MarketingCampaignController::class, 'index'])
+        ->name('marketing.campaigns.index');
+    Route::get('marketing/campaigns/create', [\App\Http\Controllers\MarketingCampaignController::class, 'create'])
+        ->name('marketing.campaigns.create');
+    Route::post('marketing/campaigns/preview', [\App\Http\Controllers\MarketingCampaignController::class, 'preview'])
+        ->name('marketing.campaigns.preview');
+    Route::post('marketing/campaigns', [\App\Http\Controllers\MarketingCampaignController::class, 'store'])
+        ->name('marketing.campaigns.store');
+    Route::get('marketing/campaigns/{id}', [\App\Http\Controllers\MarketingCampaignController::class, 'show'])
+        ->name('marketing.campaigns.show');
+    Route::post('marketing/campaigns/{id}/schedule', [\App\Http\Controllers\MarketingCampaignController::class, 'schedule'])
+        ->name('marketing.campaigns.schedule');
+    Route::post('marketing/campaigns/{id}/send', [\App\Http\Controllers\MarketingCampaignController::class, 'send'])
+        ->name('marketing.campaigns.send');
+    Route::post('marketing/campaigns/{id}/cancel', [\App\Http\Controllers\MarketingCampaignController::class, 'cancel'])
+        ->name('marketing.campaigns.cancel');
+
+    /*
+     * `P04-P4-02` / `INV-001` — THE MERCHANT'S DOOR ONTO THE WAREHOUSE DIMENSION.
+     *
+     * `App\Services\WarehouseInventory` carried the whole engine and nothing reached it: the
+     * traceability matrix recorded that *"a merchant cannot create a warehouse through the
+     * product"*. These seven routes are that door and nothing below it — every mutation in
+     * `WarehouseController` is a call to that service, and not one of them writes
+     * `products.product_stock`, which is the only column `ProductStockService`'s oversell predicate
+     * names.
+     *
+     * `Manage Products` IS THE GATE AND IT IS SEEDED, which matters more than it sounds: a
+     * permission absent from `Utility::addNewData()` cannot exist as a row, can be held by no role,
+     * and evaluates FALSE for everybody including the tenant owner — the lockout that happened here
+     * when six finance names were gated on while none was seeded. So no new name is introduced, and
+     * the controller enforces the ordering this codebase gets wrong by default: PLATFORM OPERATOR
+     * first (Laratrust has no super-admin bypass, so `isAbleTo()` alone refuses the one principal
+     * who sees every store), then the tenant OWNER, then the permission.
+     *
+     * NO `store_id` IS A PARAMETER ON ANY OF THEM. The store comes from
+     * `OperatorStoreSelection::reportStoreId()`, so an operator with nothing selected is refused
+     * rather than editing store 1's warehouses (GAP-223(b)), and a posted `store_id` is read by
+     * nothing — `WarehouseScreenTest` sends the other tenant's id on every hostile case to prove it.
+     *
+     * NO PERMISSION MIDDLEWARE, DELIBERATELY, and the consequence is written down because it is a
+     * trap in the other direction: a handler-level check behind an `abort()`ing middleware is
+     * INVISIBLE to an HTTP test (CLAUDE.md §1 — `PlanController::planDisable` admitted a `Customer`
+     * typed `super admin` behind a gate whose HTTP tests were green). The handler's own check is
+     * therefore the whole control here, and
+     * `WarehouseScreenTest::test_the_handler_refuses_a_foreign_warehouse_when_called_directly`
+     * calls it directly so that adding middleware later cannot make the HTTP cases stop measuring
+     * anything.
+     *
+     * THERE IS NO `GET warehouses/{id}`, so `warehouses/stock` has no literal-versus-placeholder
+     * ordering question to get wrong: `{id}` appears only on the `edit`, `PUT` and `DELETE`
+     * declarations. Later declarations REPLACE earlier ones for the same method+URI in this
+     * codebase, silently dropping the earlier middleware, so a `show` added later would have to be
+     * read against this.
+     */
+    Route::get('warehouses', [WarehouseController::class, 'index'])->name('warehouses.index');
+    Route::post('warehouses', [WarehouseController::class, 'store'])->name('warehouses.store');
+    Route::get('warehouses/stock', [WarehouseController::class, 'stock'])->name('warehouses.stock');
+    Route::post('warehouses/stock/{product}', [WarehouseController::class, 'allocate'])
+        ->name('warehouses.allocate');
+    /*
+     * `INV-003` — the MOVE, beside the SET it complements. A POST under `warehouses/` and not a
+     * segment of `warehouses/stock/{product}`, because the two doors take different bodies and a
+     * single handler branching on which keys arrived is how a posted key ends up deciding which
+     * rule applies. There is no `POST warehouses/{id}`, so `transfer` cannot be read as an id.
+     */
+    Route::post('warehouses/transfer/{product}', [WarehouseController::class, 'transfer'])
+        ->name('warehouses.transfer');
+    Route::get('warehouses/{id}/edit', [WarehouseController::class, 'edit'])->name('warehouses.edit');
+    Route::put('warehouses/{id}', [WarehouseController::class, 'update'])->name('warehouses.update');
+    Route::delete('warehouses/{id}', [WarehouseController::class, 'destroy'])->name('warehouses.destroy');
+
+    /*
+     * `INV-002` / `INV-009` — THE STOCK-LEVELS SCREEN: recorded, available, promised and on hand.
+     *
+     * ONE DECLARATION, ONE VERB, AND NO `store_id` PARAMETER. The handler is a GET that writes
+     * nothing; the store comes from `OperatorStoreSelection::reportStoreId()` and from no request
+     * key, because a tenant predicate built from caller-supplied input is this repository's most
+     * productive defect class. A later declaration for the same method+URI would REPLACE this one
+     * and silently drop this group's middleware, which is why there is no second spelling of the
+     * path — `InventoryDoorTest::test_the_premise_that_the_route_is_declared_once_and_guarded`
+     * asserts it against the resolved route table.
+     *
+     * Deliberately a SIBLING of `warehouses/stock` and not a section of it: that screen answers
+     * *where* the units are and is a no-op for a store with no warehouses, while this one answers
+     * *how many there really are* and is answered for every store.
+     */
+    Route::get('inventory', [InventoryController::class, 'index'])->name('inventory.index');
+
+    /*
+     * ---------------------------------------------------------------------------------------------
+     * `INV-003` — THE STOCK HISTORY: *why is this 7 and not 9*. ONE GET, AND NOTHING ELSE.
+     * ---------------------------------------------------------------------------------------------
+     *
+     * A SECTION of `inventory` and not a sibling, which is the opposite choice from
+     * `backorder-policy` and `stock-hold` above and is made for their own stated reason read the
+     * other way: those two WRITE, so hanging them on a pure-read door would contradict the posture
+     * `InventoryController` is asserted on. This one is a READ of the same figures the same screen
+     * prints, so it belongs to it -- and `ContextualHelp::surfaceForRoute()` compares the route
+     * name's FIRST dot-segment, so `inventory.history` resolves to the `inventory` surface that is
+     * already mapped. **No new help entry is needed and none is invented**: the article a merchant
+     * needs here is `products/stock-and-availability`, which is already one of that surface's
+     * articles and gained a section on reading the history in BOTH languages with this route.
+     *
+     * NO ROUTE-MODEL BINDING, deliberately, and the same reason `stock-hold/{hold}` gives: a bound
+     * `Product` is resolved before the handler runs and therefore before any store is known, and
+     * `Product` is in no `scoped_models` list so the binding would carry no tenant predicate of its
+     * own. The handler takes the id as a method argument and asks about the ROW --
+     * `InventoryController::history()` records why the lookup is deliberately unfiltered and where
+     * the control actually is.
+     *
+     * `{product}` IS NUMERIC-CONSTRAINED so this path cannot shadow a future literal section of
+     * `inventory/…`, and because a non-numeric id would otherwise reach the handler only to be
+     * refused there.
+     */
+    Route::get('inventory/{product}/history', [InventoryController::class, 'history'])
+        ->whereNumber('product')
+        ->name('inventory.history');
+
+    /*
+     * `INV-006` — THE BACKORDER POLICY: the store's default for new products, and the date a
+     * permitted backorder is promised for.
+     *
+     * A SIBLING OF `inventory` AND NOT A SECTION OF IT, deliberately: that screen is a pure READ
+     * door whose own docblock says it writes nothing to any column, and hanging a write on it would
+     * contradict the posture it is asserted on. This one writes a `settings` document and never
+     * `products.stock_order_status`.
+     *
+     * THE TWO WRITES ARE POST, never GET -- see the note on `product-brand-status`: four handlers on
+     * the product pages were once GETs that wrote a column from query input, so an `<img src>` on
+     * any page a signed-in merchant visited flipped a row with no token and no click.
+     *
+     * `backorder-policy` IS ITS OWN FIRST SEGMENT, which `ContextualHelp::surfaceForRoute()`
+     * compares whole -- so `inventory`'s mapping does not claim it and it has its own declared
+     * entry. The product id in the path is checked against the caller's store IN THE HANDLER:
+     * `Product` registers `StoreScope` and is NOT in `scoped_models`, so the scope adds no
+     * predicate and route-model binding would hand over any tenant's product.
+     *
+     * `POST backorder-policy` and `POST backorder-policy/{product}` are different URIs, so neither
+     * can take the other's slot -- `RouteCollection` keys on method+domain+uri.
+     */
+    Route::get('backorder-policy', [BackorderPolicyController::class, 'index'])
+        ->name('backorder-policy.index');
+    Route::post('backorder-policy', [BackorderPolicyController::class, 'storeDefault'])
+        ->name('backorder-policy.default');
+    Route::post('backorder-policy/{product}', [BackorderPolicyController::class, 'promise'])
+        ->name('backorder-policy.promise');
+
+    /*
+     * `INV-002` — RESERVED STOCK: the ledger of units promised to something that has not taken them.
+     *
+     * A SIBLING OF `inventory` AND NOT A SECTION OF IT, for the reason the block above gives: that
+     * screen is a pure READ door asserted on writing no column, and this one writes a ledger row.
+     *
+     * NEITHER WRITE IS A GET -- see `product-brand-status`: four handlers on the product pages were
+     * once GETs that wrote a column from query input, so an `<img src>` on any page a signed-in
+     * merchant visited flipped a row with no token and no click. Releasing a reservation makes
+     * units sellable again, which is precisely the kind of effect that must not be reachable from a
+     * third-party page.
+     *
+     * `stock-hold` IS ITS OWN FIRST SEGMENT, which `ContextualHelp::surfaceForRoute()` compares
+     * whole, so `inventory`'s mapping does not claim it and it has its own declared entry.
+     *
+     * The hold id in the path is checked against the caller's store IN THE HANDLER and route-model
+     * binding is deliberately not used: `product_stock_holds` has no Eloquent model at all (see
+     * `StockHolds`), so there is nothing for the router to bind and nothing that would carry a
+     * tenant predicate if there were.
+     */
+    Route::get('stock-hold', [StockHoldController::class, 'index'])
+        ->name('stock-hold.index');
+    Route::post('stock-hold', [StockHoldController::class, 'store'])
+        ->name('stock-hold.store');
+    Route::post('stock-hold/{hold}/release', [StockHoldController::class, 'release'])
+        ->name('stock-hold.release');
+    /* `INV-002`, 2026-12-06: whether a reservation stops a sale in this store. A POST for the same
+       reason the two above are: it decides whether the shop can sell, which is the most effectful
+       thing on this screen, and a GET would make it reachable from a third-party page. No new named
+       GET, so `ContextualHelp`'s surface map is unchanged and `stock-hold` still has exactly one
+       declared entry. */
+    Route::post('stock-hold/binding-policy', [StockHoldController::class, 'bindingPolicy'])
+        ->name('stock-hold.binding-policy');
+
+    /*
+     * ---------------------------------------------------------------------------------------------
+     * `INV-003` — STOCKTAKE AND ADJUSTMENTS: the arithmetic, after the record.
+     * ---------------------------------------------------------------------------------------------
+     *
+     * The record of the absolute writes shipped first (`inventory/{product}/history`); this is the
+     * path the plan's *"stocktakes and adjustments"* actually names -- one that MOVES
+     * `products.product_stock` and `product_variants.stock` by a figure the merchant enters.
+     *
+     * A SIBLING OF `inventory` AND NOT A SECTION OF IT, for the reason the two blocks above give:
+     * `InventoryController` is a pure READ door whose own docblock says it writes no column, and
+     * hanging the one door that deliberately moves a sellable total onto it would contradict the
+     * posture it is asserted on.
+     *
+     * NEITHER WRITE IS A GET, and here that matters more than anywhere else on this surface. Four
+     * handlers on the product pages were once GETs that wrote a column from query input, so an
+     * `<img src>` on any page a signed-in merchant visited flipped a row with no token and no
+     * click. These two change what shoppers may buy.
+     *
+     * `stocktake` IS ITS OWN FIRST SEGMENT, which `ContextualHelp::surfaceForRoute()` compares
+     * whole, so `inventory`'s mapping does not claim it and it has its own declared entry and its
+     * own bilingual guide.
+     *
+     * NO ROUTE-MODEL BINDING AND NO ID IN EITHER PATH. The line travels in the BODY and is confined
+     * in the handler: `Product` registers `StoreScope` and is in NO `scoped_models` list, so the
+     * scope adds no predicate for any principal and a bound model would be resolved before the
+     * handler runs and therefore before any store is known. `StocktakeController::line()` records
+     * why its lookup is deliberately unfiltered and where the control actually is.
+     *
+     * `POST stocktake/count` and `POST stocktake/adjust` are different URIs, so neither can take
+     * the other's slot -- `RouteCollection` keys on method+domain+uri, and a later declaration of
+     * the same pair silently REPLACES the earlier one along with its middleware.
+     */
+    Route::get('stocktake', [StocktakeController::class, 'index'])
+        ->name('stocktake.index');
+    Route::post('stocktake/count', [StocktakeController::class, 'count'])
+        ->name('stocktake.count');
+    Route::post('stocktake/adjust', [StocktakeController::class, 'adjust'])
+        ->name('stocktake.adjust');
+
+    /*
+     * MKT-007 — THE RECOVERY QUEUE and the ages that fill it.
+     *
+     * `Abandon Cart` IS THE GATE and the controller enforces it (operator, then the tenant owner,
+     * then the permission). It is the same seeded name the existing one-click recovery requires, so
+     * the audience is the people who already follow baskets up -- neither widened nor narrowed.
+     *
+     * THREE ROUTES AND STILL NONE OF THEM SENDS ANYTHING, WHICH IS A STRONGER STATEMENT THAN THE
+     * ONE THIS COMMENT USED TO MAKE AND IS WORTH THE CORRECTION.
+     *
+     * It read: *"TWO ROUTES AND NEITHER SENDS ANYTHING. There is deliberately no send or release
+     * route: automatic promotional sending stays disabled until the required consent enforcement is
+     * approved and active."* `MKT-007`'s release slice built the sending, so the second sentence's
+     * premise is gone -- but the first sentence stays true BY DESIGN. There is still no route that
+     * sends: `recovery-queue.automation` writes a merchant's rules to `settings` and returns a
+     * redirect, and the sending happens in `marketing:release-recovery-nudges` on the scheduler,
+     * per store, with the consent ledger consulted per address. A web route that mailed a store's
+     * shoppers on a button press would be a request-shaped mass send, and nothing about this
+     * feature needs one.
+     *
+     * The per-basket follow-up a merchant can already do stays where it is (`carts.emailsend`),
+     * behind the same ledger reservation -- and the sweep now shares that reservation's identity
+     * key, so the two cannot double up on one basket.
+     */
+    Route::get('recovery-queue', [\App\Http\Controllers\RecoveryQueueController::class, 'index'])
+        ->name('recovery-queue.index');
+    Route::post('recovery-queue/ages', [\App\Http\Controllers\RecoveryQueueController::class, 'storeAges'])
+        ->name('recovery-queue.ages');
+    Route::post('recovery-queue/automation', [\App\Http\Controllers\RecoveryQueueController::class, 'storeAutomation'])
+        ->name('recovery-queue.automation');
+
+    /*
+     * `MKT-005` — THE MERCHANT'S REFERRAL PROGRAMME REPORT. ONE ROUTE, READ-ONLY, NO WRITER.
+     *
+     * The rule lives in `affiliate_settings`, a vendored-owned table with a vendored editor, and a
+     * second writer for the same row is the "two authorities for the same rows" drift
+     * `ReferralRewards`'s docblock refuses. So there is deliberately no POST here and the screen
+     * says where the percentage is set.
+     *
+     * Gated by `MarketingScreenAccess::refusal()` inside the handler, operator-first, on
+     * `Manage Referrals` — ITS OWN NAME AND NOT THE SECTION'S `Manage Marketing`, which this
+     * sentence named until `MarketingOverviewScreenTest` went red: the overview filters its tiles
+     * by permission and `Manage Marketing` gates the overview itself, so a tile asking for it is
+     * visible to everybody who can reach the page and the honest empty state becomes unreachable.
+     * The name is seeded on every login by `Utility::addNewData()`, so its arrival locks nobody out.
+     */
+    Route::get('marketing/referrals', [\App\Http\Controllers\ReferralProgrammeController::class, 'index'])
+        ->name('marketing.referrals.index');
+
+    /*
+     * `MKT-005` — «نقاط ولاء». THE MERCHANT'S LOYALTY RULES. ONE READ AND ONE WRITE.
+     *
+     * UNLIKE THE REFERRAL SCREEN THIS ONE HAS A WRITER, and the difference is the table: the
+     * referral rule lives in vendored-owned `affiliate_settings` with a vendored editor, while
+     * these rules are `settings` rows this application owns outright and nothing else writes. One
+     * authority either way, which is the rule rather than the asymmetry.
+     *
+     * Gated by `MarketingScreenAccess::refusal()` inside the handler, operator-first, on
+     * `Manage Loyalty` — its own name, seeded on every login by `Utility::addNewData()`.
+     */
+    Route::get('marketing/loyalty', [\App\Http\Controllers\LoyaltyProgrammeController::class, 'index'])
+        ->name('marketing.loyalty.index');
+    Route::post('marketing/loyalty', [\App\Http\Controllers\LoyaltyProgrammeController::class, 'store'])
+        ->name('marketing.loyalty.store');
+
+    /*
+     * `MKT-003` — «اشترِ واحصل على هدية». THE MERCHANT'S BUY-X-GET-Y PROMOTION. ONE READ, ONE WRITE.
+     *
+     * THE RULE IS FIRST PARTY AND THE ARITHMETIC IS NOT HERE. `App\Support\Promotions\BogoRule`
+     * carries the rule and the measurement that refutes the one-line alternative (the vendored
+     * pricing engine contains the string `variant` zero times, so handing variant lines to it
+     * would price them off the product row); `App\Services\Commerce\BogoBasketAllocator` decides
+     * which units are free, in integer minor units.
+     *
+     * Gated by `MarketingScreenAccess::refusal()` inside the handler, operator-first, on
+     * `Manage Promotions` — its own name, seeded on every login by `Utility::addNewData()`.
+     */
+    Route::get('marketing/promotions', [\App\Http\Controllers\BogoPromotionController::class, 'index'])
+        ->name('marketing.promotions.index');
+    Route::post('marketing/promotions', [\App\Http\Controllers\BogoPromotionController::class, 'store'])
+        ->name('marketing.promotions.store');
 
     // Customer Route
     /*
@@ -1217,8 +2939,31 @@ Route::get(
 
     // Order Route
     Route::get('order/export', [OrderController::class, 'fileExport'])->name('order.export');
-    Route::resource('order', OrderController::class);
-    Route::get('order/all', [OrderController::class, 'allOrders']);
+    // GAP-268. MEASURED: OrderController has no `edit` or `update` -- the order screens use
+    // `order_view`, `updateStatus` and the named routes below. The other five exist.
+    // SAAS-004, DECIDED 2026-12-06, WIRED 2026-12-07. `store` is declared separately so it carries
+    // the merchant-side selling guard and nothing else on this resource does. The decision is "gate
+    // new sales, not obligations", and `SAAS-004`'s other half PRESERVES access to existing orders
+    // -- so `GET order`, `GET order/{order}` and `DELETE order/{order}` stay open (no guard).
+    // `LapsedSubscriptionMerchantSellingGuard` enforces ONLY when the owner's activation flag
+    // `saas.merchant_selling_gate_active` is set (default FALSE -> INERT in production); see
+    // config/saas.php and docs/development/phase-6/PHASE-06-SAAS-004-SELLING-POLICY-QUESTION.md §3b.
+    // `store` is split OUT of the resource, so `ORD-004` (`Ord004Ord005OrderEditContractTest`) now
+    // sees the exclusion `['edit','update','store']`. The explicit `POST order` is declared BEFORE
+    // the resource so the router keeps exactly one `POST order` (CLAUDE.md "later declaration
+    // replaces earlier").
+    Route::post('order', [OrderController::class, 'store'])
+        ->middleware(\App\Http\Middleware\LapsedSubscriptionMerchantSellingGuard::class)
+        ->name('order.store');
+    Route::resource('order', OrderController::class)->except(['edit', 'update', 'store']);
+    // GAP-268. `Route::get('order/all', [OrderController::class, 'allOrders'])` WAS HERE and is
+    // deleted. `OrderController` has no `allOrders`, and the route was additionally UNREACHABLE:
+    // the resource above declares `GET order/{order}` first, Laravel matches in declaration
+    // order, so `GET /order/all` bound `{order} = 'all'` and dispatched `OrderController@show`.
+    // Measured against the booted router, and still asserted -- that URI must keep resolving to
+    // `order/{order}`, or this deletion was not the no-op it is described as. The route was also
+    // unnamed and referenced nowhere.
+    // Pinned by DeadControllerRoutesWithdrawnTest::test_premise_order_all_is_shadowed_by_the_resource_show_route.
     // GATE C, limb 1 -- NEW-order-view-auth-shadowed-by-duplicate-registration.
     //
     // THIS registration was DEAD. `order-view/{id}` was declared twice: here,
@@ -1255,6 +3000,18 @@ Route::get(
     // P2-04-7. A READ-ONLY view of the same orders. GET, because it reads; every status control
     // on it posts to `order.status.change`, which is the only order-status writer.
     Route::get('order-kanban', [OrderController::class, 'order_kanban_view'])->name('order.kanban');
+    /*
+     * `ORD-009` -- THE "NEEDS FOLLOW-UP" CENTRE. A GET, beside the order list's other views.
+     *
+     * Declared ONCE: a later declaration REPLACES an earlier one for the same method and URI,
+     * silently dropping the earlier middleware, and `OrderFollowUpCentreTest` asserts the count.
+     *
+     * NO `store_id` PARAMETER, deliberately and permanently. The store comes from
+     * `OperatorStoreSelection::reportStoreId()` inside the handler; a tenant predicate built from
+     * caller-supplied input is CLAUDE.md's most productive defect class here -- four separate
+     * defects -- and `Order` is in no `scoped_models` list, so there is no scope to fall back on.
+     */
+    Route::get('order-follow-up', [OrderFollowUpController::class, 'index'])->name('order.followup');
 
     /*
      * P2-04-9 -- saved filter views. Inside this group, so `auth` applies; every handler then
@@ -1290,6 +3047,20 @@ Route::get(
      */
     Route::post('merchant-favourite-page', [\App\Http\Controllers\MerchantPageShortcutController::class, 'toggle'])
         ->name('merchant.pages.favourite');
+
+    /*
+     * P02-G5. ONE WORKSPACE UI PREFERENCE, FOR THE CALLER'S OWN SESSION.
+     *
+     * No permission middleware, deliberately, and the controller's class note says why: the value
+     * is the caller's own UI choice, stored in the caller's own session, disclosing nothing and
+     * affecting no other principal. The `auth` middleware on this group is the whole gate.
+     *
+     * Declared beside the favourites toggle because it is the same shape of endpoint -- a POST
+     * carrying one closed-vocabulary name, with the principal and the store taken from the session
+     * and never from the request.
+     */
+    Route::post('workspace-preference', [\App\Http\Controllers\MerchantWorkspacePreferenceController::class, 'store'])
+        ->name('merchant.workspace.preference');
 
     /*
      * P2-06-3. The merchant's notifications on the web, against the SAME `store_notifications`
@@ -1328,6 +3099,225 @@ Route::get(
         ->name('merchant.notifications.read-all');
 
     /*
+     * PHASE 06 SUPPORT-002 -- «وإعلانات للويب وFlutter»: the merchant's durable list of what the
+     * PLATFORM announced.
+     *
+     * NOT THE SAME THING AS THE NOTIFICATIONS ABOVE, and the distinction is the reason this is a
+     * separate screen rather than a tab on that one. A `store_notifications` row is a TENANT's own
+     * row about its own orders and customers, scoped and per-merchant. An announcement is the
+     * PLATFORM talking to every tenant on it, with no `store_id` to scope by. Folding them would
+     * mean one screen whose rows answer to two different isolation rules, which is how a
+     * cross-tenant read gets written by somebody who reasonably assumed the other kind.
+     *
+     * NOT A SECOND ANNOUNCEMENT SYSTEM EITHER. CTRL-003 owns the table, the operator's writes and
+     * the transient in-panel banner; this reads the same rows through
+     * App\Support\Help\MerchantAnnouncements, which is also what `api/admin/announcements` calls,
+     * so the web and the Flutter app cannot drift. ARCH-002 forbids a parallel engine and a second
+     * table would have been one.
+     *
+     * `merchant-announcements`, NOT `announcements`, for the reason the block above records about
+     * `merchant-notifications`: `routes/api.php` declares `announcements` inside
+     * `Route::prefix('admin')`, so the two cannot collide TODAY -- and two identically-named
+     * declarations in `routes/` are a hazard whether or not today's prefixes happen to separate
+     * them, because CLAUDE.md records that a later declaration silently REPLACES an earlier one for
+     * the same method+URI and drops its middleware with it.
+     *
+     * GET ONLY. A merchant cannot dismiss, delete or acknowledge a platform announcement: what the
+     * platform told its merchants, and when, is the record somebody asks for after an incident, and
+     * CTRL-003 offers the operator no delete for the same reason.
+     */
+    Route::get('merchant-announcements', [\App\Http\Controllers\MerchantAnnouncementController::class, 'index'])
+        ->name('merchant.announcements');
+
+    /*
+     * PHASE 06 CTRL-003 / OWNER RULING J46 -- THE MERCHANT READS WHAT CHANGED IN THE PRODUCT.
+     *
+     * NOT THE SAME SCREEN AS `merchant-announcements` ABOVE, and the distinction is why this is a
+     * second route rather than a tab. An ANNOUNCEMENT says what is happening to the platform: an
+     * outage tonight, a window, a severity, and since J45 possibly an audience. A RELEASE NOTE says
+     * what the product now does: platform-wide, dated by release rather than by window, no
+     * severity and no audience at all. Folding them would put rows answering to two different
+     * publication rules on one screen -- the same hazard the announcement/notification split one
+     * block above records about two different ISOLATION rules.
+     *
+     * NO AUDIENCE, AND UNDER J47 THAT IS A DECISION RATHER THAN AN OMISSION. A release note shown
+     * to some merchants and not others tells its recipients that a feature exists for a subset,
+     * which is internal operational targeting leaking through a publication channel. A merchant who
+     * does not have a feature is told about it by `my-features`, in terms of their own account.
+     *
+     * GET ONLY. A merchant cannot dismiss, acknowledge or hide a release note, for the reason the
+     * block above gives: what the platform told its merchants, and when, is the record somebody
+     * asks for afterwards.
+     *
+     * `merchant-release-notes`, NOT `release-notes`, for the reason the two blocks above record:
+     * two identically-named declarations in `routes/` are a hazard whether or not today's prefixes
+     * separate them, because a later declaration silently REPLACES an earlier one for the same
+     * method+URI and drops its middleware with it.
+     */
+    Route::get('merchant-release-notes', [\App\Http\Controllers\MerchantReleaseNotesController::class, 'index'])
+        ->name('merchant.release_notes');
+
+    /*
+     * PHASE 06 CTRL-001 / OWNER RULING J47 -- WHAT THIS MERCHANT'S OWN ACCOUNT HAS.
+     *
+     * > J47 -- Keep internal pilot membership details private unless explicitly intended for
+     * > merchant disclosure. Merchants should receive accurate explanations of their available
+     * > features without exposing internal operational targeting.
+     *
+     * The shipped posture was "nothing merchant-facing was built", which left a merchant who
+     * notices their panel differs from a neighbour's with no way to find out why and a support
+     * conversation with nothing the merchant can read. This screen is the explanation; the privacy
+     * is kept by what it is ALLOWED to say, and that is decided in
+     * App\Support\Control\MerchantFeatureExplanations rather than in the view: a name, a
+     * description and ONE OF TWO sentences, with no bucket, percentage, axis, group or target row
+     * anywhere in the payload.
+     *
+     * THE WORDS ARE OPT-IN PER FEATURE. A flag appears here only when the operator has written
+     * MERCHANT-FACING copy for it, in the four columns `2026_12_02_000300` adds -- never from
+     * `label`, which is the operator's own shorthand and would disclose an internal ring's
+     * existence and the reader's membership of it through a name.
+     *
+     * NO REQUEST INPUT AT ALL. The handler takes no arguments: no store id, no key, no filter. The
+     * store comes from getCurrentStore() on the `web` guard, because a merchant who could pass a
+     * store id would read another tenant's availability -- a tenant breach and the targeting
+     * disclosure J47 forbids, in one request.
+     *
+     * `my-features`, NOT `features`: the public group earlier in this file already owns
+     * `platform/features` (the official website's features page), and a bare `features` is the
+     * shape most likely to be declared twice -- a later declaration of the same method+URI
+     * silently REPLACES the earlier one and drops its middleware with it.
+     *
+     * GET ONLY. A merchant cannot opt into or out of a feature here: availability is the
+     * operator's decision, and a control implying otherwise would be a worse answer than none.
+     */
+    Route::get('my-features', [\App\Http\Controllers\MerchantFeatureAvailabilityController::class, 'index'])
+        ->name('merchant.features');
+
+    /*
+     * PHASE 06 SUPPORT-002 -- «مساعدة سياقية»: the help for the screen the merchant came from.
+     *
+     * The header's help control resolves the CURRENT route name to a surface key server-side and
+     * links here carrying it, so a screen gains contextual help by one line in
+     * ContextualHelp::routeSegments() and no view is edited at all.
+     *
+     * `surface` ARRIVES IN THE QUERY STRING AND IS NOT A PREDICATE OVER DATA. It selects between
+     * entries of a class constant whose values are filenames in `resources/docs/`; there is no
+     * tenant row in the answer and an unknown key answers with the full map and says so. The
+     * handler derives its PRINCIPAL from `auth('web')` and tests `instanceof User` itself, because
+     * CLAUDE.md records that a handler check behind an abort()ing middleware is invisible to an
+     * HTTP test.
+     *
+     * NOT UNDER `platform/docs/`, deliberately. Those patterns are declared EARLIER in this file,
+     * are unauthenticated, and `docs/{category}` would swallow a two-segment sibling -- the same
+     * trap the operator's documentation preview route records.
+     */
+    Route::get('merchant-help', [\App\Http\Controllers\ContextualHelpController::class, 'index'])
+        ->name('merchant.help');
+
+    /*
+     * PHASE 04 `P04-CH-01` / `CHAN-001`…`CHAN-004` — THE MERCHANT'S SALES-CHANNEL SCREENS.
+     *
+     * §04-G's five obligations shipped as engines (`App\Support\Channels\*`) with no reader at all:
+     * a census of `app/` for those class names found two vendored inbound controllers and one
+     * console command, and no route and no view. So the switches that are the MERCHANT's by the
+     * plan's own wording — «قواعد ظهور ونشر وتسعير حسب القناة» and «عزل التكاملات غير الجاهزة» —
+     * were settable only from a test. These five declarations are that reader.
+     *
+     * `merchant-sales-channels`, NOT `channels`: `routes/api.php`'s admin prefix and the
+     * notification vocabulary both use the bare word, and CLAUDE.md records that a later
+     * declaration silently REPLACES an earlier one for the same method+URI and drops its
+     * middleware with it. The prefix also matches `merchant-announcements` and `merchant-help`
+     * above, which carry the same reasoning.
+     *
+     * NO PERMISSION MIDDLEWARE, AND THAT IS NOT AN OMISSION. The gate is
+     * `MerchantChannelAccess`, called by the handler, because CLAUDE.md records twice that a
+     * handler-level check behind an `abort()`ing middleware is INVISIBLE to an HTTP test — once with
+     * a `Customer` typed `super admin` reaching a real handler at HTTP 200 (`GAP-307`). The group's
+     * `auth` redirects rather than aborting, so the handler's own clause is reachable and
+     * `MerchantChannelScreenTest` drives it by calling the method. The resolver also has to answer
+     * WHICH STORE, not only whether, and a middleware cannot hand that down.
+     *
+     * `{channel}` IS NOT ROUTE-MODEL-BOUND. There is no `SalesChannel` model, deliberately:
+     * CLAUDE.md's model-caching census asserts the contents of `app/Models/`, and more to the point
+     * route-model binding would resolve the row BEFORE any tenant predicate ran — the exact shape
+     * of the S19 stock drain. The handlers take the id as a method argument (so a posted body key
+     * cannot displace it, per the skill's `Request::__get` note), parse it with `filter_var`, and
+     * ask `ChannelCatalogue::channelForStore()` with the resolved tenant.
+     *
+     * NO DESTROY. Deleting a channel would orphan or destroy the per-product rules behind it, and
+     * `is_enabled` already answers "stop using this channel" without losing the merchant's work.
+     * A delete that also had to decide the fate of the rules is a data question, not a button.
+     */
+    Route::get('merchant-sales-channels', [\App\Http\Controllers\MerchantChannelController::class, 'index'])
+        ->name('merchant.channels');
+
+    Route::post('merchant-sales-channels', [\App\Http\Controllers\MerchantChannelController::class, 'store'])
+        ->name('merchant.channels.store');
+
+    Route::put('merchant-sales-channels/{channel}', [\App\Http\Controllers\MerchantChannelController::class, 'update'])
+        ->name('merchant.channels.update');
+
+    Route::get('merchant-sales-channels/{channel}/rules', [\App\Http\Controllers\MerchantChannelController::class, 'rules'])
+        ->name('merchant.channels.rules');
+
+    Route::post('merchant-sales-channels/{channel}/rules', [\App\Http\Controllers\MerchantChannelController::class, 'saveRule'])
+        ->name('merchant.channels.rules.save');
+
+    /*
+     * `P04-CH-01` OBLIGATION 2 — «مزامنة ثنائية محكومة». THE OUTBOUND TRIGGER.
+     *
+     * `ChannelOutboundSync::push()` had NO CALLER AT ALL until these two declarations: no route, no
+     * command, no listener. Its own header reserved the question as `J292` — *"who triggers a push"*
+     * — and the answer taken here is THE MERCHANT, from their own channel screen, with no scheduler
+     * and no queue job, because an unattended job that rewrites a third party's catalogue on its own
+     * timetable is a change a merchant cannot explain afterwards. The decision and `J291`'s (one
+     * attempt, never an automatic retry) are recorded in full on `ChannelSyncRunner`.
+     *
+     * **BOTH ARE `POST`.** A push writes into a third party's catalogue, so a GET would be a
+     * state-changing GET — reachable by a prefetch, a crawler and an `<img src>`, which is how a
+     * merchant's Shopify prices would get republished by somebody else's page. `StateChangingGetInventoryTest`
+     * exists for exactly this class of mistake.
+     *
+     * NO PERMISSION MIDDLEWARE, for the reason the group above gives: the gate is
+     * `MerchantChannelAccess` called by the handler, so the clause stays reachable by an HTTP test.
+     * The handlers additionally apply owner decision F206's catalogue-write clause, because a push
+     * writes the merchant's price into a channel under the merchant's own credential.
+     */
+    Route::post('merchant-sales-channels/{channel}/sync-product', [\App\Http\Controllers\MerchantChannelController::class, 'syncProduct'])
+        ->name('merchant.channels.sync.product');
+
+    Route::post('merchant-sales-channels/{channel}/sync', [\App\Http\Controllers\MerchantChannelController::class, 'syncChannel'])
+        ->name('merchant.channels.sync');
+
+    /*
+     * `CHAN-004` / §04-G OBLIGATION 4 -- EXTERNAL ORDER IMPORT.
+     *
+     * The GET is READ-ONLY and is the screen: which external orders were seen, what each became,
+     * and which lines an import could not match. The two POSTs are the only state-changing doors,
+     * for the same reason the sync pair above is POST -- bringing orders in CREATES ORDERS AND
+     * DECREMENTS STOCK, so as a GET it would be reachable by a prefetch, a crawler or an `<img
+     * src>`, and the consequence here is commercial records rather than a republished price.
+     *
+     * NO PERMISSION MIDDLEWARE, as in the group above: the gate is `MerchantChannelAccess` called
+     * by the handler, so the clause stays reachable by an HTTP test rather than being answered by
+     * an `abort()`ing middleware the handler never sees behind. The two POSTs additionally apply
+     * owner decision F206's catalogue-write clause; the GET does not, because F206 preserves the
+     * operator's READ of a merchant's catalogue in the same sentence that forbids the write, and
+     * diagnosing a stuck import is that case.
+     *
+     * The route NAME's first dot-segment is `merchant`, which `ContextualHelp` already carries, so
+     * `ContextualHelpPanelCoverageTest` needs no new help surface for these three.
+     */
+    Route::get('merchant-sales-channels/{channel}/imports', [\App\Http\Controllers\MerchantChannelController::class, 'imports'])
+        ->name('merchant.channels.imports');
+
+    Route::post('merchant-sales-channels/{channel}/imports', [\App\Http\Controllers\MerchantChannelController::class, 'fetchOrders'])
+        ->name('merchant.channels.imports.fetch');
+
+    Route::post('merchant-sales-channels/{channel}/imports/resolve', [\App\Http\Controllers\MerchantChannelController::class, 'resolveImportLine'])
+        ->name('merchant.channels.imports.resolve');
+
+    /*
      * P2-03-6. The product quick-preview fragment, read-only.
      *
      * Unlike the order preview, this needs NO entry in OrderDocumentAccessGuard -- that guard is
@@ -1337,6 +3327,17 @@ Route::get(
      */
     Route::get('product-preview/{id}', [ProductController::class, 'product_preview'])
         ->name('product.preview');
+
+    /*
+     * PRICE-006. The read-only price preview and explanation, JSON.
+     *
+     * Same shape and same gate as `product.preview` above: authorised by the handler itself
+     * (operator first, then `Manage Products`, then the product's own `store_id` against the
+     * principal's current store), because `Product` carries no effective global scope and the
+     * breakdown exposes a store's commercial configuration. The id is raw, for the same reason.
+     */
+    Route::get('product-price-explanation/{id}', [ProductController::class, 'price_explanation'])
+        ->name('product.price.explanation');
 
     /*
      * P2-04-5. The read-only quick-preview fragment for the order side panel.
@@ -1350,7 +3351,15 @@ Route::get(
     Route::get('order-preview/{id}', [OrderController::class, 'order_preview'])
         ->name('order.preview');
     // Pos Route
-    Route::resource('pos', PosController::class);
+    // GAP-268. MEASURED: PosController defines index, create and store (plus printView /
+    // cartDiscount). show / edit / update / destroy were each an HTTP 500.
+    // SAAS-004: the till SALE carries the merchant-side selling guard, which enforces ONLY when the
+    // owner's flag `saas.merchant_selling_gate_active` is set (default FALSE -> inert in production).
+    // Same posture as `POST order` above; `index`/`create` stay open (browsing the till is not a sale).
+    Route::resource('pos', PosController::class)->only(['index', 'create']);
+    Route::post('pos', [PosController::class, 'store'])
+        ->middleware(\App\Http\Middleware\LapsedSubscriptionMerchantSellingGuard::class)
+        ->name('pos.store');
     Route::get('product-categories', [CategoryController::class, 'getProductCategories'])->name('product.categories');
     Route::get('search-products', [ProductController::class, 'searchProducts'])->name('search.products');
     Route::get('search-products-sku', [ProductController::class, 'searchProductsSku'])->name('search.products.sku');
@@ -1359,7 +3368,10 @@ Route::get(
     Route::patch('update-cart', [ProductController::class, 'updateCart']);
     Route::delete('remove-from-cart', [ProductController::class, 'removeFromCart'])->name('remove-from-cart');
     Route::get('printview/pos', [PosController::class, 'printView'])->name('pos.printview');
-    Route::post('pos/data/store', [PosController::class, 'store'])->name('pos.data.store');
+    // SAAS-004: the second spelling of the same till sale; same flag-gated guard as `POST pos`.
+    Route::post('pos/data/store', [PosController::class, 'store'])
+        ->middleware(\App\Http\Middleware\LapsedSubscriptionMerchantSellingGuard::class)
+        ->name('pos.data.store');
     Route::post('empty-cart', [ProductController::class, 'emptyCart'])->name('empty-cart');
     // POS variant Route
     Route::get('pos/product-variant/{id}/{session}', [ProductController::class, 'productVariant'])->name('pos.product.variant');
@@ -1427,6 +3439,127 @@ Route::get(
     Route::post('product-brand-status', [ProductBrandController::class, 'changeStatus'])->name('product-brand.status');
     Route::post('product-brand-popular', [ProductBrandController::class, 'changePopular'])->name('product-brand.popular');
 
+    /*
+     * PRD-006 — product collections, manual and smart, and their link to a theme.
+     *
+     * A RESOURCE ROUTE PLUS ONE EXTRA POST, and the extra one is POST rather than GET on purpose:
+     * `placements` WRITES. Four handlers on this same page were GETs that wrote a column from
+     * query input, so an `<img src>` on any page a signed-in merchant visited flipped a row with
+     * no token and no click — see the note on `product-brand-status` below.
+     *
+     * `only(...)` and not the bare resource: there is no `show` screen, and a declared route with
+     * no handler is a 500 rather than a 404.
+     */
+    Route::resource('product-collection', ProductCollectionController::class)
+        ->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
+    Route::post('product-collection/{id}/placements', [ProductCollectionController::class, 'placements'])
+        ->name('product-collection.placements');
+
+    /*
+     * PRD-003 — per-product customisations (text, file, colour, and a chosen option).
+     *
+     * Nested under the product because a customisation has no meaning without one, and the id in
+     * the path is checked against the caller's store in the handler — `Product` is registered with
+     * `StoreScope` and is NOT in `config/tenancy.php`'s `scoped_models`, so the scope adds no
+     * predicate and route-model binding would hand over any tenant's product.
+     */
+    Route::get('product/{product}/customisation', [ProductCustomisationController::class, 'index'])
+        ->name('product-customisation.index');
+    Route::post('product/{product}/customisation', [ProductCustomisationController::class, 'store'])
+        ->name('product-customisation.store');
+    Route::put('product/{product}/customisation/{id}', [ProductCustomisationController::class, 'update'])
+        ->name('product-customisation.update');
+    Route::delete('product/{product}/customisation/{id}', [ProductCustomisationController::class, 'destroy'])
+        ->name('product-customisation.destroy');
+
+    /*
+     * PRD-005 — complementary products («منتجات مكملة»), the half of that decision that was
+     * assigned to no owner decision and to no other workstream.
+     *
+     * Nested under the product for the same reason the customisations are: a suggestion has no
+     * meaning without the product it appears on, and the id in the path is checked against the
+     * caller's store IN THE HANDLER — `Product` is registered with `StoreScope` and is NOT in
+     * `config/tenancy.php`'s `scoped_models`, so the scope adds no predicate and route-model
+     * binding would hand over any tenant's product.
+     *
+     * THE TWO WRITES ARE POST AND DELETE, never GET. Four handlers on the product pages were once
+     * GETs that wrote a column from query input, so an `<img src>` on any page a signed-in
+     * merchant visited flipped a row with no token and no click — see the note on
+     * `product-brand-status` above.
+     *
+     * `order` is declared BEFORE the `{complementId}` DELETE and on a different verb, so neither
+     * can shadow the other: `RouteCollection` keys on method+domain+uri and a later declaration
+     * for the same pair silently replaces the earlier one along with its middleware.
+     */
+    Route::get('product/{product}/complement', [ProductComplementController::class, 'index'])
+        ->name('product-complement.index');
+    Route::post('product/{product}/complement', [ProductComplementController::class, 'store'])
+        ->name('product-complement.store');
+    Route::post('product/{product}/complement/order', [ProductComplementController::class, 'reorder'])
+        ->name('product-complement.reorder');
+    Route::delete('product/{product}/complement/{complementId}', [ProductComplementController::class, 'destroy'])
+        ->name('product-complement.destroy');
+
+    /*
+     * PRD-005 / OWNER DECISION `J62` — the merchant's composer for a FIXED or FLEXIBLE bundle.
+     *
+     * `J62` landed the definition layer, the selection limits and the pricing integration and
+     * declared NO ROUTE for any of it, which is a shape no census in this repository could find:
+     * `DeliveredScreenReachabilityTest` finds a delivered feature whose routes name only each
+     * other, and a service layer with no routes is not something it can ask about. The entry point
+     * from the product row is asserted by `ProductBundleComposerScreenTest` instead.
+     *
+     * Nested under the product for the same reason the customisations and complements are, and the
+     * id in the path is checked against the caller's store IN THE HANDLER — `Product` is registered
+     * with `StoreScope` and is NOT in `config/tenancy.php`'s `scoped_models`, so the scope adds no
+     * predicate and route-model binding would hand over any tenant's product.
+     *
+     * THE TWO WRITES ARE POST AND DELETE, never GET — see the note on `product-brand-status`: four
+     * handlers on the product pages were once GETs that wrote a column from query input, so an
+     * `<img src>` on any page a signed-in merchant visited flipped a row with no token and no click.
+     * There is one definition per product, so the DELETE needs no second id and cannot shadow the
+     * GET: `RouteCollection` keys on method+domain+uri.
+     */
+    Route::get('product/{product}/bundle', [ProductBundleDefinitionController::class, 'index'])
+        ->name('product-bundle.index');
+    Route::post('product/{product}/bundle', [ProductBundleDefinitionController::class, 'store'])
+        ->name('product-bundle.store');
+    Route::delete('product/{product}/bundle', [ProductBundleDefinitionController::class, 'destroy'])
+        ->name('product-bundle.destroy');
+
+    /*
+     * PRD-002 (`GAP-183`) — REUSABLE PRODUCT TEMPLATES, and the store's business type.
+     *
+     * NOT nested under `product/`, unlike the bundle, the complements and the customisations above:
+     * a template exists BEFORE any product does and is the thing a new product is spawned FROM, so
+     * hanging it off `product/{product}` would make it unreachable in the one state a merchant most
+     * needs it — an empty catalogue.
+     *
+     * `product-template` IS ITS OWN FIRST SEGMENT and that is load-bearing twice over.
+     * `ContextualHelp::surfaceForRoute()` compares the whole first dot segment of the route NAME,
+     * so `product` does not claim this and the mapping is declared for it explicitly; and
+     * `RouteCollection` keys on method+domain+uri, so `product-template` cannot shadow — or be
+     * shadowed by — the `product` resource, whatever order they are declared in.
+     *
+     * THE TWO WRITES ARE POST AND DELETE, never GET — see the note on `product-brand-status` above:
+     * four handlers on the product pages were once GETs that wrote a column from query input, so an
+     * `<img src>` on any page a signed-in merchant visited flipped a row with no token and no click.
+     * `business-type` is declared on POST and the key DELETE is on a different verb, so neither can
+     * take the other's slot.
+     *
+     * APPLYING a template is NOT a route here. It is `product.create?template=<key>`, read by
+     * `ProductController::create()` — a GET that writes nothing, so the create form is the one place
+     * a product is written from and there is no second write path into `products`.
+     */
+    Route::get('product-template', [ProductTemplateController::class, 'index'])
+        ->name('product-template.index');
+    Route::post('product-template', [ProductTemplateController::class, 'store'])
+        ->name('product-template.store');
+    Route::post('product-template/business-type', [ProductTemplateController::class, 'businessType'])
+        ->name('product-template.business-type');
+    Route::delete('product-template/{key}', [ProductTemplateController::class, 'destroy'])
+        ->name('product-template.destroy');
+
     // Product Label
     Route::resource('product-label', ProductLabelController::class);
     // P2-05-1. POST, not GET -- see the note on product-brand-status above.
@@ -1438,14 +3571,96 @@ Route::get(
     Route::get('/currency/{id}/edit', [CurrencyController::class, 'edit'])->name('currency.edit');
 
     /** Themes Setting Route */
-    Route::get('theme-customize', [ThemeCustomizeController::class, 'index'])->name('theme.index');
-    Route::get('theme-customize/{theme}/pages', [ThemeCustomizeController::class, 'themePages'])->name('theme.pages');
-    Route::get('theme-customize/{theme}/page/{slug?}/{sub_slug?}', [ThemeCustomizeController::class, 'themeCustomize'])->name('theme.customize');
-    Route::post('theme-customize/{theme}/update', [ThemeCustomizeController::class, 'themeCustomizeUpdate'])->name('theme.customize.update');
-    Route::post('theme-customize/file-get', [ThemeCustomizeController::class, 'imageFileGet'])->name('theme.file.get');
-    Route::get('theme-customize/{theme}/pages/order/{slug?}/{sub_slug?}', [ThemeCustomizeController::class, 'changeOrder'])->name('theme.customize.order');
-    Route::post('theme-customize/{theme}/order/update', [ThemeCustomizeController::class, 'updateOrder'])->name('theme.customize.update.order');
-    Route::post('theme-preview/make-active', [ThemeCustomizeController::class, 'makeActiveTheme'])->name('theme-preview.make-active');
+    /*
+     * PHASE 03 M4-2 -- OWNER DECISION 2026-11-15. ONE BOUNDARY, ALL EIGHT ROUTES, BOTH VERBS.
+     *
+     * Before this group existed the two verbs disagreed: the four GETs each opened with
+     * `isAbleTo('Manage Themes')` while the three POSTs carried NO permission middleware and were
+     * entitled by store ownership alone, so a `type`-`staff` user with no role and no permission
+     * could not open the editor and COULD drive every write in it by direct POST
+     * (`ThemeCustomizeWebRoutesTest.php:177-186`). `theme.file.get` had no authorization of ANY
+     * kind: any authenticated verified user posted a path and got back a URL minted from the super
+     * admin's storage configuration.
+     *
+     * `theme.editor` resolves the store through the gate -- never `getCurrentStore()`, never a
+     * `{store}` parameter from the caller -- and admits the operator naming a store explicitly, the
+     * verified tenant owner, or a same-tenant holder of `Manage Themes`. The controller keeps its
+     * own check as `mayManageThemes()`, which asks the SAME gate this middleware does, so the two
+     * cannot disagree: defence in depth, and deleting it on the strength of a middleware line is how
+     * a guard goes missing when a route is later moved out of a group.
+     *
+     * THAT IS NOT THE OLD CHECK, and an earlier version of this comment said it was ("the
+     * controller's own `isAbleTo()` checks are LEFT IN PLACE"). The four read handlers used to run
+     * a bare `isAbleTo('Manage Themes')`, which refuses the platform operator (no bypass exists)
+     * and the verified tenant owner (who holds no permission row). The gate admits both on
+     * purpose, so a verified owner without the permission goes from a 302 to a 200 on those four
+     * GETs, pinned by `ThemeEditorAuthorizationMatrixTest::test_the_owner_can_open_the_editor_
+     * without_holding_the_permission`.
+     */
+    Route::middleware(['theme.editor'])->group(function () {
+        Route::get('theme-customize', [ThemeCustomizeController::class, 'index'])->name('theme.index');
+        Route::get('theme-customize/{theme}/pages', [ThemeCustomizeController::class, 'themePages'])->name('theme.pages');
+        Route::get('theme-customize/{theme}/page/{slug?}/{sub_slug?}', [ThemeCustomizeController::class, 'themeCustomize'])->name('theme.customize');
+        Route::post('theme-customize/{theme}/update', [ThemeCustomizeController::class, 'themeCustomizeUpdate'])->name('theme.customize.update');
+        Route::post('theme-customize/file-get', [ThemeCustomizeController::class, 'imageFileGet'])->name('theme.file.get');
+        Route::get('theme-customize/{theme}/pages/order/{slug?}/{sub_slug?}', [ThemeCustomizeController::class, 'changeOrder'])->name('theme.customize.order');
+        Route::post('theme-customize/{theme}/order/update', [ThemeCustomizeController::class, 'updateOrder'])->name('theme.customize.update.order');
+        Route::post('theme-preview/make-active', [ThemeCustomizeController::class, 'makeActiveTheme'])->name('theme-preview.make-active');
+
+        /*
+         * PHASE 03 M4-6 -- PUBLISH, ROLLBACK AND HISTORY. `ThemePublishingService` has existed
+         * since M3-D with NO production caller; this is its front door, inside the same
+         * `theme.editor` boundary as every other theme route.
+         *
+         * NO `theme-preview/` PREFIX, deliberately. `theme-preview/make-active` above already owns
+         * part of it and the vendored WorkDo `ThemeCustomizer` owns `theme-preview/{theme?}/
+         * change-style` and `theme-preview-content/{theme?}`. A later declaration REPLACES an
+         * earlier one for the same method+URI and silently drops its middleware -- and no WorkDo
+         * module loads in a test run without an `add_on_managers` row, so a collision there is
+         * invisible in CI and live in production.
+         */
+        Route::post('theme-version/{theme}/publish', [ThemeVersionController::class, 'publish'])->name('theme.version.publish');
+        Route::post('theme-version/{theme}/rollback', [ThemeVersionController::class, 'rollback'])->name('theme.version.rollback');
+        Route::get('theme-version/{theme}/history', [ThemeVersionController::class, 'history'])->name('theme.version.history');
+    });
+
+    /*
+     * PHASE 03 M4-5 -- THE AUTHENTICATED DRAFT PREVIEW, and the first authenticated route in this
+     * codebase that renders a STOREFRONT view. It sits OUTSIDE the `theme.editor` group because its
+     * rule is different by design: previewing a draft is tenant-membership work, so staff may do it,
+     * while publishing stays on the management rule. `theme.draft.preview` owns that check.
+     *
+     * The URL carries neither a `{theme}` parameter nor a `themes` segment, and does not use the
+     * `theme-preview/` prefix -- see `ThemeDraftPreview`'s docblock for what each of those three
+     * would switch on. The version id carries the theme.
+     *
+     * IT DOES CARRY `{storeSlug}`, AND THAT IS NOT OPTIONAL. MEASURED: without it the page answers
+     * 404 even though the controller returns a View, because `ViewServiceProvider`'s composer
+     * resolves `$store` from `request()->route('storeSlug')` and `abort(404)`s when it is null --
+     * the same composer that recomputes `$themeSettings`, one layer deeper than the settings seam
+     * reaches. Naming the parameter `storeSlug` puts the request on the composer's SAFE branch
+     * (`:50-51`), the one that looks the store up by slug; the dangerous branch at `:52-55` is
+     * keyed on `{theme}`, which this route does not have.
+     *
+     * The slug is caller-supplied, so `ThemeDraftPreview` refuses unless it is the slug of the
+     * store the GATE resolved. A predicate built from request input is not a tenant check.
+     */
+    /*
+     * PHASE 03 M4-7 -- SAVING A DRAFT IS NOT A LIVE WRITE, so it sits behind the WIDER boundary.
+     * Inside `theme.editor` it was unreachable for the principal it exists for: measured, staff
+     * holding no permission were refused by the middleware before the handler's own membership
+     * check ran. Drafts live in `theme_versions`, which no storefront path reads.
+     */
+    Route::middleware(['theme.draft'])->group(function () {
+        Route::post('theme-version/{theme}/draft', [ThemeVersionController::class, 'saveDraft'])
+            ->name('theme.version.draft');
+    });
+
+    Route::middleware(['theme.draft.preview'])->group(function () {
+        Route::get('theme-draft/{storeSlug}/{version}/preview', [ThemeVersionController::class, 'preview'])
+            ->whereNumber('version')
+            ->name('theme.draft.preview');
+    });
 
   // ===================================================================
   // SEC-F2 / NEW-public-mutating-routes / NEW-order-payment-status.
@@ -1482,7 +3697,66 @@ Route::get(
    */
   Route::post('order-replace/{id}', [OrderController::class, 'order_replace'])->name('order.replace')->middleware('themelanguage');
   Route::post('order-payment-status', [OrderController::class, 'order_payment_status'])->name('order.payment.status')->middleware('themelanguage');
-  Route::resource('order-note', OrderNoteController::class);
+  /*
+   * `J57` -- THE COLLECTION-RECORDING SURFACE, and it is HERE on purpose.
+   *
+   * Inside the same `auth` group as `order-payment-status`, because it is the other end of the
+   * same workflow: the owner's ruling is that COD settlement needs authoritative cash-collection
+   * evidence, and this is where that evidence is recorded. It is authorised by the same
+   * `OrderPolicy` ability (`Manage Order`, through `recordCashCollection`), so a merchant who may
+   * assert a payment may record the collection that justifies it and no wider permission is
+   * introduced.
+   *
+   * The brace comment above this block records what being OUTSIDE this group cost
+   * `order-payment-status`: an anonymous arbitrary payment_status write on any order in any store.
+   * A new route for a money-adjacent write belongs inside it and nowhere else.
+   */
+  Route::post('cod-collection', [CodCollectionController::class, 'store'])->name('cod.collection.store')->middleware('themelanguage');
+  /*
+   * `P04-COD-01` -- THE RECONCILIATION READ, beside the door that writes the events it totals.
+   *
+   * In this `auth` group with its two neighbours because it is the same workflow and the same
+   * tenant question: the screen reports one store's cash-collection events against that store's
+   * cash-on-delivery orders, and the store comes from the authenticated principal. It is a GET and
+   * writes nothing -- settlement stays at `order-payment-status`, behind
+   * `CodSettlementRule::refusalForAssertedSettlement()`.
+   *
+   * `Manage Order` through `MerchantPermissions::allows()` rather than an `OrderPolicy` ability,
+   * because there is no single order to authorise: the policy's methods all take one. The
+   * permission is the SAME one the recording door asks, which is the rule a read surface has to
+   * respect in that direction -- a reader may not be gated more tightly than the writer.
+   */
+  Route::get('cod-reconciliation', [CodReconciliationController::class, 'index'])->name('cod.reconciliation')->middleware('themelanguage');
+  /*
+   * `ORD-005` -- CORRECTING AN ORDER'S DELIVERY DATA. HERE FOR THE SAME REASON AS ITS NEIGHBOURS.
+   *
+   * Inside this `auth` group, beside `order-status-change` and `order-replace`, because it is the
+   * same kind of operation on the same row and is authorised by the same `OrderPolicy` ability
+   * (`Manage Order`, through `editDeliveryData`). The brace comment above records what being
+   * OUTSIDE this group cost `order-payment-status`: an anonymous arbitrary write on any order in
+   * any store.
+   *
+   * `{id}` IS WHAT THE HANDLER READS, and it is a segment rather than a body field for the reason
+   * measured on `order-status-change`: `Request::__get` reads `all()` before the route parameters,
+   * so a posted `id` wins over the URL and a POST carrying a victim's id acted on the victim.
+   *
+   * NOT A METHOD ON THE `order` RESOURCE, and not `edit`/`update` on it either.
+   * `Ord004Ord005OrderEditContractTest` asserts that resource keeps excluding both verbs, because
+   * an order edit endpoint is what `ORD-004` and `EX-006` forbid. This door writes only
+   * `DeliveryDataEdit::EDITABLE`, which is why it can exist at all, and a separate controller
+   * named for that one job keeps the narrowness readable from the route list.
+   */
+  Route::post('order-delivery-detail/{id}', [OrderDeliveryDetailController::class, 'update'])
+      ->name('order.delivery.detail.update')->middleware('themelanguage');
+  // GAP-268. MEASURED: OrderNoteController defined exactly `store` and `destroy`, and index /
+  // create / show / edit / update were each an HTTP 500 -- which is why this list is explicit.
+  //
+  // `ORD-005` ADDED `update` ON 2026-12-05, and it is listed here because the HANDLER now exists:
+  // `OrderNoteController::update()` lets the AUTHOR of a typed note correct its wording, behind
+  // `OrderNotePolicy::update()`. The other four verbs stay off the list for GAP-268's original
+  // reason. `edit` is NOT added: there is no separate edit SCREEN -- the control is on the order
+  // detail page beside the note it edits, so a route that renders a form has nothing to render.
+  Route::resource('order-note', OrderNoteController::class)->only(['store', 'update', 'destroy']);
 
   Route::post('update-order-status/{id}', [OrderController::class, 'updateStatus'])->name('order.order_status_update')->middleware('themelanguage');
 
@@ -1567,7 +3841,232 @@ Route::get(
   Route::post('order-return', [OrderController::class, 'order_return'])->name('order.return')->middleware('themelanguage');
   Route::get('orders/order_view/{id}', [OrderController::class, 'show'])->name('order.order_view')->middleware('themelanguage');
   Route::get('order-receipt/{id}', [OrderController::class, 'order_receipt'])->name('order.receipt')->middleware('themelanguage');
+  /*
+   * ORD-008 (GAP-185) — THE THIRD SIBLING ORDER DOCUMENT, declared beside the second on purpose.
+   *
+   * The master plan's 04-C clause is "Picking وPacking والباركود والملصقات والفواتير": the label
+   * (`shippinglabel/pdf/{id}`, in this same group above) and the invoice (`order-receipt/{id}`,
+   * the line above) were already here; this is the picking and packing one. Same group, same
+   * `themelanguage` middleware, same `Crypt::encrypt($order->id)` segment, same handler shape —
+   * so a reader sees three siblings rather than two and an oddity.
+   *
+   * ITS OWNERSHIP RULE IS NOT IMPLIED BY THE RESEMBLANCE. `OrderDocumentAccessGuard::TARGETS` is
+   * keyed on the URI, so this route is guarded only because it was added to that map in the same
+   * change — the property that map's own P2-04-5 note exists to preserve. The handler decrypts the
+   * segment and derives the order exactly as `order_receipt()` does and asks no ownership question
+   * of its own; `OrderPackingListScreenTest` drives the owning merchant, another store's order
+   * (403, which only the guard produces) and a missing row (302, which only the handler does).
+   */
+  Route::get('order-packing-list/{id}', [OrderController::class, 'order_packing_list'])->name('order.packing_list')->middleware('themelanguage');
+  /*
+   * ORD-008 (GAP-185) — THE FOURTH SIBLING, AND THE ONLY ONE THAT IS NOT PER ORDER.
+   *
+   * The three documents above each describe ONE order. A warehouse picks a WAVE, so this one takes
+   * `?orders[]=…` and prints one line per SKU with the total units across the wave. Measured absent
+   * before this change: no pick-list, picklist or batch-picking surface anywhere in `app/`,
+   * `resources/views/` or `routes/`.
+   *
+   * ITS OWNERSHIP RULE IS NOT `OrderDocumentAccessGuard`'S, AND THE DIFFERENCE IS THE REASON THE
+   * HANDLER LIVES SOMEWHERE ELSE. That map is keyed on a URI carrying one `{id}` and resolves one
+   * order; a wave names many and carries no id segment at all, so there is nothing for the map to
+   * key on and no earlier decision for the handler to lean on. `OrderPickListController::index()`
+   * therefore asks the question itself, operator-first, and filters the caller's ids against the
+   * PRINCIPAL's store — never against a request value. `Ord008PickListDoorTest` keys every refusal
+   * on its message, because a 302 from a gate and a 302 from an empty wave are the same status and
+   * opposite facts.
+   *
+   * It is in no `OrderController@` census because it is not an `OrderController` action — the same
+   * reason `OrderShipmentController` is its own class.
+   */
+  Route::get('order-pick-list', [\App\Http\Controllers\OrderPickListController::class, 'index'])->name('order.pick_list')->middleware('themelanguage');
   Route::post('order-return-request', [OrderController::class, 'order_return_request'])->name('order.return.request')->middleware('themelanguage');
+
+  /*
+   * RET-002 (the plan's 04-F: "فحص حالة المنتج قبل إعادته للبيع") — the door that records the
+   * inspected condition of ONE returned line. `App\Services\ReturnInspection::blocksRestock()` is
+   * what reads it, from all three restock doors.
+   *
+   * Declared beside `order.return.request` on purpose: same group, same `themelanguage`
+   * middleware, same handler shape, and the SAME ability — `OrderPolicy::updateStatus`, checked
+   * inside the handler, operator-first. It invents no permission.
+   *
+   * ITS OWNERSHIP RULE IS NOT IMPLIED BY THE RESEMBLANCE, which is the property the
+   * `order.packing_list` note above this block exists to preserve. The handler resolves the order
+   * with `Order::find()`, authorises it, and then takes the store from `$order->store_id` — never
+   * from request input, which would only compare the caller's own two values.
+   * `ReturnConditionInspectionDoorTest` drives the owning merchant, another store's merchant, an
+   * unrecognised verdict, a product that is not on the order, and a missing order.
+   */
+  Route::post('order-return-inspection', [OrderController::class, 'order_return_inspection'])->name('order.return.inspection')->middleware('themelanguage');
+
+  /*
+   * `RET-002` — AND THE READ THAT THE DOOR ABOVE HAD NO SURFACE FOR: THE RETURNS TO INSPECT.
+   *
+   * The POST above shipped the door and the gate. Until this route the only control that posts to it
+   * was on `order/refund_details.blade.php`, so **inspecting a returned item was reachable only
+   * through a refund request** — and the order list cannot stand in for the worklist either:
+   * `OrderDataTable::applyFilters()` narrows the return dimension on `return_status = 1` alone, so an
+   * APPROVED return (`2`) is not reachable from it at all. For a store with
+   * `RefundPolicy::REQUIRE_INSPECTION` on, each uninspected line is stock the merchant is holding
+   * and cannot sell. `App\Support\Orders\ReturnInspectionQueue`'s header carries all three
+   * measurements.
+   *
+   * A READ, AND IT ADDS NO WRITER. Every per-line control posts to `order.return.inspection` above —
+   * the same route, the same `OrderPolicy::updateStatus` check inside the same handler, the same
+   * verdict vocabulary. `order.shipment.queue` took the same posture, as did `order_kanban_view`
+   * before it (*"it creates NO update path"*).
+   *
+   * **NO `{id}` SEGMENT AND NO STORE PARAMETER**, and unlike the parcel doors there is no id in the
+   * URL to protect: the store comes from `OperatorStoreSelection::reportStoreId()` and the only thing
+   * read from the request is the `ss_return_state` filter, which the service narrows to its own
+   * vocabulary. The door it offers controls for reads its ids from the BODY and has no route
+   * parameter of its own, so the `P1-ORD-04` shadowing hazard has nothing to shadow there;
+   * `OrderReturnQueueController`'s header records why that door is reused exactly as it stands.
+   *
+   * **IT CARRIES A SIDEBAR ENTRY IN THE SAME CHANGE** (`CompanyMenuListener`, `Manage Order`, order
+   * 5), because this is a screen of its own and `DeliveredScreenReachabilityTest` asks about exactly
+   * that. `Ret002ReturnInspectionQueueTest` asserts the entry and the route name together.
+   *
+   * NOT ON `OrderController`: `Feature\Merchant\OrderActionPermissionCensusTest` enumerates every
+   * `OrderController@` route and fails for one that is neither censused nor declared guarded
+   * elsewhere, and `OrderShipmentController` and `OrderPickListController` are the precedent.
+   */
+  Route::get('order-return-queue', [\App\Http\Controllers\OrderReturnQueueController::class, 'index'])
+      ->name('order.return.queue')->middleware('themelanguage');
+
+  /*
+   * `RET-003` / `RET-004` (the plan's 04-F) — RECORD AN EXCHANGE AGAINST A DELIVERED ORDER, under
+   * the owner's `J41` of 2026-12-02.
+   *
+   * Declared beside `order.return.inspection` on purpose: same group, same `themelanguage`
+   * middleware, same handler shape, and the SAME ability — `OrderPolicy::updateStatus`, checked
+   * inside the handler and again inside `App\Services\OrderExchange`, operator-first. It invents no
+   * permission, because an exchange against a delivered order is a change to that order's
+   * commercial state and a new permission name would be a row no role holds.
+   *
+   * ITS OWNERSHIP RULE IS NOT IMPLIED BY THE RESEMBLANCE, which is the property the two notes above
+   * exist to preserve. `Order::find()` has no tenant predicate — `Order` is absent from
+   * `config/tenancy.php`'s `scoped_models` — so the policy is the ownership question, and the
+   * service then takes the store from `$order->store_id` and validates the REPLACEMENT product
+   * against it. A `store_id` from the request would only compare the caller's own two values.
+   *
+   * IT WRITES NO COLUMN OF `orders`: *"Do not reopen the delivered order"* is the ruling's second
+   * clause, and `J41OrderExchangeTest::test_the_delivered_order_is_not_reopened_or_modified_at_all`
+   * compares the whole row before and after.
+   */
+  Route::post('order-exchange', [OrderController::class, 'order_exchange'])->name('order.exchange')->middleware('themelanguage');
+
+  /*
+   * `J330` — ASK THE CUSTOMER FOR AN EXCHANGE DIFFERENCE, OR WITHDRAW THE ASK. Owner ruling,
+   * 2026-12-05: *"Build the actual collection rail for legitimate exchanges where the customer owes
+   * a difference ... Provide an explicit payment request and customer acceptance flow."*
+   *
+   * Declared beside `order.exchange` on purpose: same group, same `themelanguage` middleware, same
+   * handler shape, and the SAME ability — `OrderPolicy::updateStatus`, checked inside the handler
+   * and again inside `App\Services\ExchangeDifferenceCollection`, operator-first. It invents no
+   * permission, because asking a customer for money owed on an order is a change to that order's
+   * commercial state and a new permission name would be a row no role holds.
+   *
+   * ITS OWNERSHIP RULE IS NOT IMPLIED BY THE RESEMBLANCE, which is the property the notes above
+   * exist to preserve. `Order::find()` has no tenant predicate — `Order` is absent from
+   * `config/tenancy.php`'s `scoped_models` — so the policy IS the ownership question, and the
+   * service then takes the store and the customer from the ORDER row and validates the
+   * caller-supplied exchange id against BOTH that store and that order. A `store_id` from the
+   * request would only compare the caller's own two values.
+   *
+   * IT WRITES NO COLUMN OF `orders` AND NO MONEY FIGURE ANYWHERE: the amount and the currency are
+   * read off the exchange row, and `order_exchanges` is touched only by a provider's own confirmed
+   * settlement, through `OrderExchange::settleCollectionFrom()`.
+   */
+  Route::post('order-exchange-collection', [OrderController::class, 'order_exchange_collection'])->name('order.exchange.collection')->middleware('themelanguage');
+
+  /*
+   * ORD-008 (GAP-185) — THE DOOR THAT MOVES AN ORDER THROUGH THE PICKED AND PACKED STAGES.
+   *
+   * The plan's 04-C clause is «Picking وPacking والباركود والملصقات والفواتير», and four of its five
+   * nouns were already here: the label, the invoice and the picking/packing DOCUMENT are the three
+   * GET routes a few lines above, and the barcode is a module. This is the fifth — the WORKFLOW —
+   * approved by the owner on 2026-11-29 as an additive representation rather than two new
+   * `delivered_status` values. `App\Support\Orders\FulfilmentStage`'s header carries the
+   * measurement of why the column could not take them.
+   *
+   * Declared beside `order.return.inspection` on purpose: same group, same `themelanguage`
+   * middleware, same handler shape, and the SAME ability — `OrderPolicy::updateStatus`, checked
+   * inside the handler, operator-first. It invents no permission.
+   *
+   * ITS OWNERSHIP RULE IS NOT IMPLIED BY THE RESEMBLANCE, which is the property the two notes above
+   * exist to preserve. The handler resolves the order with `Order::find()` — which has no tenant
+   * predicate, because `Order` is not in `config/tenancy.php`'s `scoped_models` — authorises it, and
+   * only then takes the store from `$order->store_id`, never from request input.
+   * `Ord008FulfilmentStageDoorTest` drives the owning merchant, another store's merchant in both
+   * directions, a staff member holding nothing, the platform operator, each of the four transition
+   * refusals keyed on its own sentence, and a missing order.
+   *
+   * No GET route: the stage is read and written on the order detail screen, which is where a human
+   * finds it, so there is no screen of its own for `DeliveredScreenReachabilityTest` to ask about.
+   */
+  Route::post('order-fulfilment-stage', [OrderController::class, 'order_fulfilment_stage'])->name('order.fulfilment.stage')->middleware('themelanguage');
+
+  /*
+   * `INV-008` — THE MERCHANT'S DISPATCH DOOR. Owner ruling 2026-12-05: *"Approve implementing
+   * proper recorded shipments with an independent shipment data model. [...] Complete the intended
+   * merchant-facing workflow"*.
+   *
+   * TWO WRITES AND, SINCE 2026-12-06, ONE GET — and the reason the GET was absent is kept because it
+   * is still true of the screen it was about. *One order's* parcels are listed and recorded on the
+   * order detail screen, which is where a human finds them, so there is no PER-ORDER screen of its
+   * own for `DeliveredScreenReachabilityTest` to ask about — a second place to go for one fact about
+   * the order in front of you is what that test records the cost of. The GET added below answers a
+   * different question (*which of my parcels are waiting to go out*), which belongs to no order; see
+   * its own note.
+   *
+   * **THE ORDER ID IS A ROUTE SEGMENT ON BOTH**, because `Request::__get` reads `all()` before the
+   * route parameters, so a posted `id` would win over the URL — measured on `order-status-change`,
+   * where a POST carrying a victim's id acted on the victim (`P1-ORD-04`).
+   *
+   * NOT ON `OrderController`, for two reasons: `Ord004Ord005OrderEditContractTest` asserts that
+   * controller declares no `edit`/`update` and that its resource keeps excluding both verbs, and
+   * `Feature\Merchant\OrderActionPermissionCensusTest` enumerates every `OrderController@` route and
+   * fails for one that is neither censused nor declared guarded elsewhere. `ORD-005`'s
+   * `order-delivery-detail/{id}` is the precedent in both respects.
+   *
+   * Authorization is `OrderPolicy::updateStatus` INSIDE each handler — the same ability as the status
+   * door and the stage door, because a new permission name would be one `Utility::addNewData()` does
+   * not seed and therefore one nobody holds.
+   */
+  /*
+   * AND THE GET THAT THE NOTE ABOVE SAID THERE WAS NONE OF — THE DISPATCH QUEUE, added 2026-12-06.
+   *
+   * THE NOTE IS CORRECTED RATHER THAN DELETED, because its reasoning was right about the screen it
+   * was reasoning about and wrong only as a general claim. *"The parcels are listed and recorded on
+   * the order detail screen, which is where a human finds them"* holds for ONE ORDER's parcels, and
+   * a second place to go for a fact about the order in front of you is what
+   * `DeliveredScreenReachabilityTest` records the cost of. It does not hold for the OTHER question a
+   * merchant asks every morning — *which parcels of mine are waiting to go out* — which is not about
+   * an order in front of them and has no home on an order screen. The shipment table's own migration
+   * had already named that reader: `index(['store_id', 'state'])` is declared there as *"THE DISPATCH
+   * BOARD'S QUERY [...] which the merchant list screen pages"*, and until this route nothing paged it.
+   *
+   * A READ, AND IT ADDS NO WRITER. The per-row controls post to `order.shipment.state` below — the
+   * same route, the same `OrderPolicy::updateStatus` check inside the handler, the same state
+   * machine. The order board took the same posture (`order_kanban_view`: *"it creates NO update
+   * path"*).
+   *
+   * **IT CARRIES A SIDEBAR ENTRY IN THE SAME CHANGE** (`CompanyMenuListener`, `Manage Order`, order
+   * 4), because this one IS a screen of its own and `DeliveredScreenReachabilityTest` asks about
+   * exactly that. `Inv008DispatchQueueTest` asserts the entry and the route name together.
+   *
+   * NO `{id}` SEGMENT and no store parameter: the store comes from
+   * `OperatorStoreSelection::reportStoreId()` and the only thing read from the request is the
+   * `ss_shipment_state` filter, which the service narrows to its own vocabulary.
+   */
+  Route::get('order-shipments', [OrderShipmentController::class, 'index'])
+      ->name('order.shipment.queue')->middleware('themelanguage');
+
+  Route::post('order-shipment/{id}', [OrderShipmentController::class, 'store'])
+      ->name('order.shipment.store')->middleware('themelanguage');
+  Route::post('order-shipment/{id}/state/{shipment}', [OrderShipmentController::class, 'transition'])
+      ->name('order.shipment.state')->middleware('themelanguage');
 
   Route::post('update-refund-status', [OrderRefundController::class, 'updateRefundStatus'])->name('update-refund-status')->middleware('themelanguage');
   Route::post('cancel-refund-status', [OrderRefundController::class, 'CancelRefundStatus'])->name('cancel.refund.status')->middleware('themelanguage');
@@ -1575,10 +4074,178 @@ Route::get(
   Route::post('/update-final-price/{id}', [OrderRefundController::class, 'updateFinalPrice'])->name('updateFinalPrice')->middleware('themelanguage');
   Route::post('/refund-amount/{id}', [OrderRefundController::class, 'RefundAmonut'])->name('refund.amount')->middleware('themelanguage');
 
-  Route::resource('refund-request', OrderRefundController::class)->middleware('themelanguage');
+  // GAP-268. MEASURED: OrderRefundController defines index and show (plus updateStatus /
+  // CancelRefundStatus / RefundStock / RefundAmonut). create / store / edit / update / destroy
+  // were each an HTTP 500.
+  // GAP-268 follow-up. DELIBERATELY NOT `->whereNumber()`, unlike the three import resources.
+  // Withdrawing `create` unshadowed `show` here too, so `GET refund-request/create` now binds
+  // `{refund_request} = 'create'` and reaches `@show`, where `Crypt::decrypt('create')` throws
+  // and `catch (\Throwable $th)` redirects back with an error. That is not a 404 -- and the
+  // obvious tidy-up is a LIVE REGRESSION: this id is an ENCRYPTED BLOB, not a number
+  // (`route('refund-request.show', Crypt::encrypt($refund_request->order_id))`,
+  // resources/views/order/refund-action.blade.php:2), so a numeric constraint would 404 every
+  // real refund link to tidy a URL nothing requests. Pinned as-is by
+  // tests/Unit/Routing/ResourceWithdrawalDoesNotRedirectTrafficTest.
+  Route::resource('refund-request', OrderRefundController::class)
+      ->only(['index', 'show'])
+      ->middleware('themelanguage');
   Route::post('refund-settings', [OrderRefundController::class, 'updateStatus'])->name('refund.settings')->middleware('themelanguage');
 
+  /*
+   * `P04-RET-02` -- THE PER-STORE RETURN WINDOW. Owner Decision 10, 2026-12-05.
+   *
+   * A SEPARATE DOOR FROM `refund.settings` ABOVE, although both save the same panel. That handler
+   * loops over every posted name and writes each into `order_refund_settings.is_active`, a
+   * boolean-ish column for a switch; a window is a NUMBER OF DAYS in `settings`. Routing it through
+   * a boolean writer would store `14` where every reader expects on/off and leave the window
+   * unreadable. `App\Http\Controllers\ReturnPolicySettingController` carries the full argument.
+   *
+   * Same gate as its neighbour (`StoreSettingsAccess::permits()`, which asks the OPERATOR limb
+   * first), same `themelanguage` middleware, same group -- so it inherits exactly the
+   * authentication and tenancy this block already establishes and reads no `store_id` from the
+   * request.
+   */
+  Route::post('return-window-settings', [\App\Http\Controllers\ReturnPolicySettingController::class, 'update'])->name('return.window.settings')->middleware('themelanguage');
+
+  /*
+   * `J334` — THE CORRECTION PATH THAT REPLACES DELETING A REFUND RECORD. Owner ruling, 2026-12-03.
+   *
+   * Ordinary deletion of a financial refund record is prohibited for merchants, staff and platform
+   * operators (`BulkDeleteTenantGuard::FINANCIAL_RECORDS`); the ruling asks for *"a restricted,
+   * audited correction mechanism that annotates or corrects through explicit compensating events
+   * rather than deleting evidence"* in its place. This is that door. It appends one `audit_logs`
+   * row and changes nothing on the record, so the record stays visible to the duplicate-payment
+   * check — which is the owner's explicit constraint.
+   *
+   * `{id}` IS THE REFUND RECORD and the handler takes it as a METHOD ARGUMENT, so it reads the
+   * route parameter and a posted `id` key cannot redirect it. Deliberately NOT `->whereNumber()`:
+   * `findRefundInCurrentStore()` already parses with `FILTER_VALIDATE_INT` and answers 404 for
+   * anything else, which keeps the refusal in one place and shaped like its siblings'.
+   *
+   * No `destroy` route is added here or anywhere, and none may be: the prohibition is the point.
+   */
+  Route::post('refund-correction/{id}', [OrderRefundController::class, 'recordCorrection'])
+      ->name('refund.correction')
+      ->middleware('themelanguage');
+
   Route::post('product-page-setting', [AppSettingController::class, 'product_page_setting'])->name('product.page.setting');
+
+  /*
+   |--------------------------------------------------------------------------
+   | GAP-194 / KYC-001 … KYC-003 — verification of individuals and companies
+   |--------------------------------------------------------------------------
+   |
+   | Phase 06 section 06-C, التوثيق والامتثال. Three approved sentences: verify individuals and
+   | companies; manage PRIVATE documents, reviews, renewal and ACCESS LOGS; keep Store Syria's own
+   | verification SEPARATE from payment-provider and government-licence verification.
+   |
+   | TWO SIDES, TWO GATES, AND THEY ARE DELIBERATELY NOT THE SAME GATE.
+   |
+   |   the merchant's own five routes   carry the group's `auth` and NOTHING ELSE at the route, and
+   |                                    each handler asks `KycAccess::permitsOwnDocuments()` with a
+   |                                    store it derived from the PRINCIPAL (`KycAccess::ownStore()`)
+   |                                    or from the ROW. A permission name alone would be the wrong
+   |                                    gate twice over: a merchant creates their own roles, so it is
+   |                                    substantially self-assignable, and this feature's permission
+   |                                    is deliberately NOT seeded, so a route-level `can:` would
+   |                                    refuse every merchant on earth.
+   |   the operator's three routes      carry `PlatformOperatorOnly` as well, because reviewing and
+   |                                    seeing the cross-store queue is a platform action. A MERCHANT
+   |                                    MUST NEVER APPROVE THEIR OWN IDENTITY PAPERS — that is a
+   |                                    safety invariant, not a policy choice — and `KycAccess::permitsReview()`
+   |                                    says the same thing inside the handler.
+   |
+   | THE DOWNLOAD IS A GET THAT WRITES, and that is correct here: it writes the ACCESS LOG row, which
+   | is the requirement. `KycDocumentStore::readForActor()` is the only reader of the bytes and it
+   | records before it returns, so there is no way to open a document without leaving a trace.
+   |
+   | NO DELETE ROUTE, ON PURPOSE. Retention of identity papers is an owner decision (`D-P6-46`) and a
+   | destructive operation on personal data is an escalation. A replaced document is superseded.
+   |
+   | Inside this `auth` group so an anonymous caller is redirected to sign in by `auth`, which runs
+   | first, rather than told 403; and 403 and never 401 for a signed-in principal who may not,
+   | because repo B maps any 401 to a forced logout.
+   */
+  Route::get('verification', [\App\Http\Controllers\KycVerificationController::class, 'index'])
+      ->name('kyc.index');
+  Route::post('verification/documents', [\App\Http\Controllers\KycVerificationController::class, 'store'])
+      ->name('kyc.documents.store');
+  Route::post('verification/{record}/submit', [\App\Http\Controllers\KycVerificationController::class, 'submit'])
+      ->name('kyc.submit');
+  Route::get('verification/documents/{document}/download', [\App\Http\Controllers\KycVerificationController::class, 'download'])
+      ->name('kyc.documents.download');
+  Route::get('verification/documents/{document}/access-log', [\App\Http\Controllers\KycVerificationController::class, 'accessLog'])
+      ->name('kyc.documents.access-log');
+
+  /*
+   |--------------------------------------------------------------------------
+   | `SUPPORT-004` / `J30` — the merchant's support-access consent screen
+   |--------------------------------------------------------------------------
+   |
+   | The owner answered `J30` on 2026-11-30: "Measure first, then enforce." These three routes are
+   | the consent half — the page `PHASE-06-SUPPORT-ACCESS-OWNER-QUESTIONS.md` named first under
+   | *What is NOT built*. `config('support_access.enforce')` stays `false`; nothing here reads it.
+   |
+   | THE GROUP'S `auth` AND NOTHING ELSE AT THE ROUTE, deliberately, and for the same two reasons
+   | the KYC merchant routes above carry nothing else:
+   |
+   |   NOT `PlatformOperatorOnly`   this is a MERCHANT screen and the operator must be REFUSED. An
+   |                               operator who could consent on the merchant's behalf would be
+   |                               self-authorising, which is the state `SUPPORT-004` exists to end.
+   |   NOT a `can:` PERMISSION      a merchant creates their own roles, so a permission name is
+   |                               substantially self-assignable; and the owner's answer names the
+   |                               TENANT ROOT, which is an ownership fact rather than a permission.
+   |
+   | So the gate is `App\Support\SupportAccess\SupportAccessConsent::permits()`, inside the handler,
+   | and `SupportAccessConsentScreenTest::test_the_routes_carry_only_the_group_auth` asserts this
+   | route table rather than trusting it — because a handler-level check behind an `abort()`ing
+   | middleware is invisible to an HTTP test, and the converse claim needs the same evidence.
+   |
+   | NO ROUTE-MODEL BINDING on `{grant}`: `SupportAccessGrant` carries no `StoreScope` (its usual
+   | reader is the platform operator, for whom a scope would be wrong), so a binding would resolve
+   | every tenant's grants. The handler's lookup IS the authorization.
+   */
+  Route::get('support-access', [\App\Http\Controllers\SupportAccessConsentController::class, 'index'])
+      ->name('support-access.index');
+  Route::post('support-access/{grant}/consent', [\App\Http\Controllers\SupportAccessConsentController::class, 'consent'])
+      ->name('support-access.consent');
+  Route::post('support-access/{grant}/revoke', [\App\Http\Controllers\SupportAccessConsentController::class, 'revoke'])
+      ->name('support-access.revoke');
+
+  /*
+   | `J31`'s APPROVER LIMB -- THE REVIEW ROUTES ADMIT A DELEGATED REVIEWER, THE DELEGATION ROUTES
+   | DO NOT.
+   |
+   | The three review routes carry `KycReviewerOnly` (operator OR a user holding
+   | `Review Store Verification` AND an unrevoked `kyc_reviewers` row), because
+   | `PlatformOperatorOnly` cannot un-abort and would have refused every delegate before any
+   | handler ran -- making the approver half of the ruling dead code every HTTP test agreed with.
+   | That middleware's docblock carries the full argument and the ratchet arithmetic.
+   |
+   | THE TWO DELEGATION WRITERS STAY ON `PlatformOperatorOnly`, DELIBERATELY NARROWER THAN THE
+   | SCREEN THEY SIT ON: a delegate must not be able to delegate onward, which would make the
+   | operator's revocation unreliable -- revoke one row and a row that row created still stands.
+   | `platform/documentation/delegate` is the same asymmetry for the same reason.
+   |
+   | POST ONLY for both writers, and `{delegation}` is NOT route-model bound: `kyc_reviewers` has
+   | no model at all (it is a raw-table repository, `KycReviewers`), so there is nothing to bind
+   | and no scope to be wrong about. The handler's lookup is the authorization.
+   */
+  Route::get('platform/verification', [\App\Http\Controllers\KycVerificationController::class, 'queue'])
+      ->middleware(\App\Http\Middleware\KycReviewerOnly::class)
+      ->name('kyc.queue');
+  Route::post('platform/verification/documents/{document}/decide', [\App\Http\Controllers\KycVerificationController::class, 'decideDocument'])
+      ->middleware(\App\Http\Middleware\KycReviewerOnly::class)
+      ->name('kyc.documents.decide');
+  Route::post('platform/verification/{record}/decide', [\App\Http\Controllers\KycVerificationController::class, 'decideRecord'])
+      ->middleware(\App\Http\Middleware\KycReviewerOnly::class)
+      ->name('kyc.records.decide');
+  Route::post('platform/verification/reviewers', [\App\Http\Controllers\KycVerificationController::class, 'delegateReviewer'])
+      ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+      ->name('kyc.reviewers.delegate');
+  Route::post('platform/verification/reviewers/{delegation}/revoke', [\App\Http\Controllers\KycVerificationController::class, 'revokeReviewer'])
+      ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+      ->name('kyc.reviewers.revoke');
   });
   // ^^^ the `auth` group now closes HERE, after the administrative block.
 
@@ -1616,6 +4283,79 @@ Route::get(
   Route::post('/format-price', [ProductController::class, 'formatPrice'])->name('format.price');
   require __DIR__ . '/customer.php';
 });
+
+/*
+ * GAP-117 / `P03-MP-01` — THE PER-STORE XML SITEMAP.
+ *
+ * Declared from first-party code so the URI, the name, the throttle and the action have ONE owner;
+ * see `App\Support\Storefront\StorefrontSitemapRoute`. Until this line existed the route was
+ * declared only by two tests' `setUp()`, so `GET /{slug}/sitemap.xml` was a 404 in production and
+ * every sitemap assertion passed against a route the application did not have — which is why the
+ * census now carries an assertion that does NOT call `declare()` itself.
+ *
+ * AFTER the `customer.php` require, and outside the `web` group that closes on the line above.
+ * Two reasons, both measured rather than assumed:
+ *
+ *   - ORDER. A later declaration replaces an earlier one for the same method+URI, silently
+ *     dropping the earlier middleware. Nothing can take this slot: every existing two-segment
+ *     storefront route has a LITERAL second segment, there is no `Route::fallback`, no
+ *     two-parameter route, and no module declares `sitemap` in any module route file (grepped across every
+ *     module's own routes). NOTE: that glob is deliberately written in words — spelling it
+ *     with a star-slash inside a block comment CLOSES THE COMMENT, which is how the first
+ *     draft of this very block produced a parse error, and is the same trap GAP-256 hit in
+ *     CSS an hour earlier.
+ *     So this adds a slot rather than taking one.
+ *   - OUTSIDE `ActiveTheme`/`themelanguage` ON PURPOSE. `ActiveTheme` calls
+ *     `visitor()->visit($store)`, so serving this from inside that group would log every crawler
+ *     fetch of a machine-readable file as a shop VISIT and inflate the merchant's analytics.
+ *     Neither middleware is a security control and this route renders no view, so nothing is lost.
+ */
+\App\Support\Storefront\StorefrontSitemapRoute::declare();
+
+/*
+ * `P03-MP-01(b)` — THE HOST ROOT'S `robots.txt`, THE PLATFORM SITEMAP INDEX AND THE OFFICIAL
+ * SITE'S OWN SITEMAP.  The owner refused the close of this limb and named "tenant-aware sitemaps",
+ * which selects `J113`'s option 1: a `Sitemap:` directive takes ONE absolute URL, so a shared root
+ * file can only speak for many tenants through a sitemap INDEX whose members are the per-tenant
+ * documents. See `App\Http\Controllers\Seo\PlatformSitemapController`.
+ *
+ * `robots.txt` CARRIES NO MIDDLEWARE, and that is the one decision here that is not cosmetic. A
+ * crawler reads a 5xx `robots.txt` as "disallow everything" for a period, so the file that governs
+ * every tenant AND the platform's own marketing site must not be able to fail with the application.
+ * `withoutMiddleware('web')` also excludes `SetLocate`, which is appended to that group and whose
+ * anonymous path reads the operator row; the handler then composes a constant and `url()`.
+ * `PlatformSitemapIndexAndRobotsTest::test_robots_txt_runs_no_database_query` counts the queries.
+ * The same spelling is already used four times at the foot of this file, so it is not a new shape.
+ *
+ * `public/robots.txt` IS DELETED IN THE SAME CHANGE and that is a precondition, not a tidy-up: the
+ * standard `try_files` serves `public/` before the application, so the file would shadow this route
+ * silently and the only symptom would be a missing `Sitemap:` directive.
+ *
+ * ONE SEGMENT EACH, so nothing can take these two slots: every storefront route carries a literal
+ * segment after `{storeSlug?}` and there is no one-parameter route at the host root (the commented
+ * `Route::get('{storeSlug?}', ...)` in `customer.php` is the one that would have conflicted).
+ *
+ * THE OFFICIAL SITE'S OWN SITEMAP IS **NOT** DECLARED HERE, AND THE FIRST DRAFT PUT IT HERE AND
+ * MEASURED A 404. `platform/sitemap.xml` is two segments, and `StorefrontSitemapRoute`'s
+ * `{storeSlug}/sitemap.xml` is declared above it and MATCHES IT with `storeSlug = 'platform'` —
+ * Laravel matches in declaration order, so the storefront pattern won the request, found no store
+ * with that slug and aborted 404. Probed through the real router:
+ * `match('/platform/sitemap.xml')` answered `storefront.sitemap`. So it is declared inside the
+ * `platform` prefix group instead, which is registered BEFORE `customer.php` is required — the
+ * identical ordering that group's own header pins for `/platform/faq`, and the reason that header
+ * exists.
+ *
+ * BOTH XML ROUTES ARE THROTTLED, for the reason `StorefrontSitemapRoute` records for the per-store
+ * one: an anonymous GET that enumerates rows is a cheap amplifier, and the index enumerates every
+ * store on the platform. `throttle:30,1` is far above any crawler's real sitemap rate.
+ */
+Route::get('robots.txt', [\App\Http\Controllers\Seo\PlatformSitemapController::class, 'robots'])
+    ->withoutMiddleware('web')
+    ->name(\App\Http\Controllers\Seo\PlatformSitemapController::ROBOTS_NAME);
+
+Route::get('sitemap.xml', [\App\Http\Controllers\Seo\PlatformSitemapController::class, 'index'])
+    ->middleware('throttle:30,1')
+    ->name(\App\Http\Controllers\Seo\PlatformSitemapController::INDEX_NAME);
 
 
 
@@ -1895,7 +4635,7 @@ Route::post('/zid/events/{v?}', function (\Illuminate\Http\Request $r) {
 // in the URI, so it passed while this route -- same closure shape, same
 // Crypt::decryptString disclosure, different URI -- stayed live. The URI-specific
 // assertion is kept and a property-based one is added next to it:
-// tests/Feature/Security/RouteShadowingTest::test_no_unauthenticated_closure_route_decrypts_credentials
+// tests/Feature/Security/RouteShadowingTest::test_no_unauthenticated_route_dumps_decrypted_credentials
 // now scans the route table for closure routes outside `auth` whose source
 // contains Crypt::decryptString, so instance three cannot be added silently.
 //
@@ -1912,3 +4652,96 @@ Route::get('/zid/oauth/redirect', [ZidOAuthController::class, 'redirect']);
 
 
 Route::get('/zid/connect/return', [\App\Http\Controllers\ZidOAuthController::class, 'connectReturn']);
+
+// =================================================================================================
+//  GAP-268 (THE MONEY HALF). THE FOUR MYFATOORAH ROUTES A VENDORED PACKAGE DECLARES AND NO METHOD
+//  SERVES -- WITHDRAWN HERE, BECAUSE HERE IS THE ONLY PLACE THAT CAN REACH THEM.
+// =================================================================================================
+//
+//  WHAT WAS BROKEN. `EveryRouteActionExistsTest` measured 73 controller actions a route names and
+//  no class defines. Four were MyFatoorah's, and one was money:
+//
+//      POST myfatoorah/webhook  ->  MyFatoorahController, action `webhook`      HTTP 500, measured
+//                                   -- A METHOD THAT CLASS DOES NOT DEFINE, which is the defect
+//
+//  WHERE THEY COME FROM -- not from this directory. `grep -rn MyFatoorahController routes/` returns
+//  three declarations and all three name `planPayWithmyfatoorah` or `paymentCallback`, the two
+//  methods that exist. The four broken ones are declared by
+//  `vendor/myfatoorah/laravel-package/src/MyFatoorahServiceProvider::register()`, auto-discovered
+//  because `extra.laravel.dont-discover` is empty. That package PUBLISHES its own sample controller
+//  over `app/Http/Controllers/MyFatoorahController.php`; WorkDo overwrote that file with their own
+//  two-method version, so the package's four routes were orphaned by the overwrite.
+//
+//  WHY NOT `dont-discover`. The same `register()` also defines
+//  MYFATOORAH_LARAVEL_PACKAGE_VERSION, and THREE live payment call sites read it --
+//  app/Services/PaymentService.php, app/Http/Controllers/MyFatoorahController.php and
+//  packages/workdo/Campaigns/src/app/Services/CampaignsPaymentService.php. Un-discovering the
+//  provider would turn all three into an undefined-constant fatal: a real regression on a money
+//  path, to close a latent one. Pinned by
+//  MyFatoorahPackageRoutesWithdrawnTest::test_premise_three_payment_call_sites_depend_on_the_providers_constant.
+//
+//  WHY A HOST DECLARATION REACHES THEM. `register()` runs before `routes/web.php` is loaded, and
+//  `RouteCollection` keys on method+domain+uri, so these four declarations REPLACE the package's.
+//  This is CLAUDE.md's "later route declarations replace earlier ones, silently dropping the
+//  earlier middleware" -- the one case where that behaviour is the remedy rather than the hazard.
+//  The package's four carry NO middleware at all (measured), so nothing is dropped.
+//
+//  WHAT THESE ANSWER, AND WHAT THEY DELIBERATELY DO NOT DO.
+//
+//  404. They record nothing. NO PAYMENT RECORD IS CREATED OR CHANGED AND NO MONEY MOVES.
+//
+//  404 is not invented: it is the vendored integration's OWN answer for this configuration. The
+//  package's sample `webhook()` opens
+//      $secretKey = config('myfatoorah.webhook_secret_key');
+//      if (empty($secretKey)) { return response(null, 404); }
+//  and `config/myfatoorah.php` ships that key as '' with no env() behind it -- the webhook was
+//  never enabled on the MyFatoorah account. Had the method existed it would answer 404 today, so
+//  the 500 was never a capture dropped in flight; it was a trap for whoever pastes a secret key in
+//  later. Two more measurements agree: the package's `changeTransactionStatus()` writes nothing
+//  (its four steps are COMMENTS), so the package never shipped capture recording either; and this
+//  product books its captures synchronously in `paymentCallback()`, which creates the `PlanOrder`
+//  and calls `assignPlan()`.
+//
+//  THE PAYMENT DECISION LEFT OPEN, so it is not mistaken for finished work: whether Store Syria
+//  should consume MyFatoorah webhooks AT ALL. A plan purchase is booked only on the browser
+//  callback, so a payer who closes the tab after paying is charged and never activated. Closing
+//  that needs a handler that writes a payment record -- a change to payment behaviour, and an
+//  owner decision. NOT done here.
+//
+//  `withoutMiddleware('web')` IS LOAD-BEARING, and not for tidiness. This file is wrapped in the
+//  `web` group; `myfatoorah/webhook` is not in `bootstrap/app.php`'s `validateCsrfTokens(except:)`
+//  list; CSRF runs BEFORE the action. Without the exclusion a provider's tokenless POST answers
+//  419 and the declared 404 is never reached -- a route table that says one thing and does another.
+//  Excluding the group by name resolves it to its members and rejects each, which reproduces the
+//  package's own empty middleware exactly. Driven, not assumed:
+//  MyFatoorahPackageRoutesWithdrawnTest::test_the_webhook_answers_404_to_a_tokenless_post.
+//
+//  The names are kept. Nothing references them (measured: zero hits for `myfatoorah.callback`,
+//  `myfatoorah.cardView`, `myfatoorah.webhook` across app/, resources/, routes/, packages/,
+//  themes/, config/, database/, bootstrap/, .github/ and tests/ -- the suite was missing from the
+//  first pass of this census and cost five Feature assertions elsewhere), but `route()` on an
+//  undeclared name throws at RENDER time, which
+//  turns one dead click into a blank page. Keeping them costs nothing and removes that class.
+//
+//  The package's sample VIEWS were published too (`resources/views/myfatoorah/`). They are reached
+//  only from each other and from the three methods withdrawn here; they are left in place because
+//  deleting published vendor assets is not a routing change.
+$myFatoorahSampleFlowWithdrawn = static function () {
+    abort(404);
+};
+
+Route::get('myfatoorah', $myFatoorahSampleFlowWithdrawn)
+    ->withoutMiddleware('web')
+    ->name('myfatoorah');
+
+Route::get('myfatoorah/callback', $myFatoorahSampleFlowWithdrawn)
+    ->withoutMiddleware('web')
+    ->name('myfatoorah.callback');
+
+Route::get('myfatoorah/checkout', $myFatoorahSampleFlowWithdrawn)
+    ->withoutMiddleware('web')
+    ->name('myfatoorah.cardView');
+
+Route::post('myfatoorah/webhook', $myFatoorahSampleFlowWithdrawn)
+    ->withoutMiddleware('web')
+    ->name('myfatoorah.webhook');

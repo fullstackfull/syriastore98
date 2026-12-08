@@ -7,6 +7,16 @@ to *"close remaining active code-level disclosure paths"* and to *"escalate any 
 exposure immediately rather than silently ignoring it."* It is **outside P1-OWN-10's own acceptance
 criteria**, which is why acting on that row alone would have missed it.
 
+> **RESOLVED 2026-12-08 (D11, owner-authorized).** The 36 non-merchant test artefacts this document
+> analyses (one 695-byte generated fixture image committed 36 times, 18 under a doubled
+> `uploads/uploads/2/` path) were removed via the prepared, precondition-checked resolver
+> `tests/Support/Security/bin/resolve-d11-root-upload-conflict.sh --apply`. The blobs stay reachable
+> in the four commits that added them (recoverable; not a history rewrite). The **407 historical
+> merchant uploads are untouched and frozen in both directions** by
+> `tests/Unit/Security/RootUploadsSetIsFrozenTest`, and `guard-no-new-root-uploads.sh` is green
+> against `main` because the diff is empty — nothing was exempted. The measurement-drift discussion
+> below ("it is 443 now") is kept as written; the current tracked count is **407** again.
+
 ---
 
 ## 1. What is exposed
@@ -193,6 +203,77 @@ decide, with the files in front of them:
 **Preserving these files does not remove their confidentiality risk.** They remain readable by
 everyone with repository access and, until the §3 containment or the §6 `DocumentRoot` change
 lands, by anyone who can reach the server over HTTP. The CI guard stops the set growing; it does
-nothing about the 407 already there, and nothing in this document should be read as saying
+nothing about the ones already there, and nothing in this document should be read as saying
 otherwise.
 
+**AMENDED 2026-12-01 — THE GUARD IS SOUND AND NEVER RAN, AND THE SET GREW WHILE IT SAT THERE.**
+`ci.yml` triggers on `pull_request` and on `push` restricted to `[main, master]`; every lane in this
+project pushes to a `claude/...` branch and the integration branch is one too, so no push in this
+workstream fires that workflow at all. Seeding the dev fixture wrote product images under the root
+`uploads/` and they were committed with the evidence. Run by hand against a base predating them, the
+guard exits **1** and names them — so **a correct check wired to an event that does not occur is
+indistinguishable from no check**, which is `GAP-307` reached from the CI side rather than the
+middleware side.
+
+**RE-MEASURED 2026-12-04, AND THE 2026-12-01 WORDING WAS WRONG IN BOTH HALVES.** It said the set
+grew by *"thirty"* and that *"the thirty arrived in `c265b1b3b`"*. Measured against the integration
+pull request's real base `38450f6d3` (and identically against `main`): **36** paths under `uploads/`
+exist in the candidate that did not exist at the base, introduced by **four** commits —
+`c265b1b3b` (12), `4f0dd95b5` (12), `5081061d5` (6) and `10049dd2d` (6). So `c265b1b3b` carried
+**12 of the 36, not 30 of 30**: the count was low and the attribution named one commit for four.
+
+**AND THE NET HIDES THE CHURN, WHICH IS THE PART A SINGLE FIGURE CANNOT CARRY.** Across the same
+range **108 distinct paths were added and 72 were deleted again**. A reader who checks only the net
+sees 36 arrivals; what actually happened is three times that many, with most withdrawn. Either
+figure alone is a true sentence about a different question, which is why both are written here.
+
+**The lesson this paragraph now carries is about itself.** It closes, four sentences below, by
+saying *"no count is restated in this paragraph or in the guard any more"* — while restating one
+three times. An amendment is not a measurement, and a paragraph that announces a discipline is the
+last place a reader checks for a breach of it.
+
+The frozen set is therefore now asserted in the **blocking Unit suite**, which does run on every
+push: `tests/Unit/Security/RootUploadsSetIsFrozenTest`, against the enumerated manifest at
+`tests/Support/Security/root-uploads-manifest.txt`, **in both directions** — an addition fails as a
+new unauthenticated disclosure path, and a deletion fails because the owner instruction is *"do not
+delete or rewrite historical user uploads in Git"*. Those two rules pull opposite ways and a frozen
+set is the only thing that holds both.
+
+**No count is restated in this paragraph or in the guard any more.** The figure in the guard's
+comment read 407 from the day it was written, when the real number was already 413; it is 443 now.
+A duplicated figure is only safe if something checks it, so the number lives in the manifest.
+
+
+## Addendum, 2026-12-01 — the tracked set has THREE path shapes, not one, and two of them defeat the policy's premise
+
+Measured while freezing the set, not looked for. `StoredPathPolicy` (P1-SEC-28) refuses any path whose
+first segment under `uploads/` is not the owning store's folder — and the dev fixture's first attempt at
+`uploads/p2dev/` was refused by it, the control working exactly as designed. But the **tracked** files do not
+all have that shape:
+
+| shape | tracked files | store ids present |
+|---|---|---|
+| `uploads/<storeId>/...` | 321 | 2, 3, 11, 15, 16, 18, 19 |
+| `uploads/uploads/<storeId>/...` | 123 | 2, 3, 11, 15, 16, 19 |
+| `uploads/<file>` and `uploads/{profile,receipt,stylique}/...` | the remainder | **no store segment at all** |
+
+**The second row is a doubled prefix carrying the SAME store ids as the first**, so one store's media has
+landed at two different depths — something prepended `uploads/` to a path that already began with it. These
+are tracked, i.e. they came from real use and not from a fixture, so whatever produces the doubling runs in
+production.
+
+**The third row is the one that matters for the policy.** A file directly under `uploads/` with no store
+segment cannot satisfy "the first segment is the owning store's folder". Those files either predate
+`StoredPathPolicy` or reach the disk by a path that does not consult it. Either way the policy's guarantee
+describes the paths it validates, not the paths that exist.
+
+**Nothing is changed here, deliberately.** The standing instruction is *do not change production upload
+behaviour*, and the owner's decision 11 keeps the historical files exactly where they are. The relevance to
+this document is narrower and worth stating: §3's containment and §6's `DocumentRoot` change are reasoned
+about a single `uploads/<storeId>/` shape, and **a containment rule written against that shape would miss the
+other two** — including the no-store-segment files, which are the ones an authorisation check keyed on store
+ownership can say least about.
+
+**Not raised as a decision**, because no engineering action is proposed and the exposure itself is already
+owner-accepted under D11. It is recorded so that whoever implements §3 or §6 measures the real path set first
+rather than the documented one.

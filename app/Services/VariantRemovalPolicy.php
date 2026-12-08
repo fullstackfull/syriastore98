@@ -149,9 +149,17 @@ final class VariantRemovalPolicy
          * regression invented by the guard, not a tightening. The web doors keep their own narrower
          * `current_store` checks, which is theirs to decide, not this policy's.
          */
+        // P1-SEC-66: the tenant root must be a MERCHANT. `creatorId()` alone is the operator's id for a user rooted at the platform (a demoted
+        // merchant, or staff the operator created), which made the operator's own products "theirs". A null root owns nothing.
+        $root = UserPolicy::merchantTenantRoot($user);
+
+        if ($root === null) {
+            return self::denied();
+        }
+
         $ownsTheStore = \App\Models\Store::withoutGlobalScopes()
             ->whereKey($product->store_id)
-            ->where('created_by', $user->creatorId())
+            ->where('created_by', $root)
             ->exists();
 
         return $ownsTheStore ? null : self::denied();
@@ -674,8 +682,13 @@ final class VariantRemovalPolicy
         return \Illuminate\Support\Facades\DB::transaction(function () use ($product, $variantIds, $delete) {
             /* The lock first, so a concurrent INSERT of a reference to one of these ids waits for
                this transaction rather than slipping between the check and the delete. */
-            \App\Models\Cart::withoutGlobalScopes()->whereIn('variant_id', $variantIds)->lockForUpdate()->get();
-            \App\Models\Wishlist::withoutGlobalScopes()->whereIn('variant_id', $variantIds)->lockForUpdate()->get();
+            /* `disableCache()` is what makes these locks real -- `GAP-448`, measured 2026-12-06:
+               the model-caching package's cache key does not include the lock clause, so on a warm
+               cache `lockForUpdate()` on a `Cachable` model emits NO SQL and the comment above
+               would describe a lock that was never taken. `Cart` and `Wishlist` are both
+               `Cachable`. */
+            \App\Models\Cart::disableCache()->withoutGlobalScopes()->whereIn('variant_id', $variantIds)->lockForUpdate()->get();
+            \App\Models\Wishlist::disableCache()->withoutGlobalScopes()->whereIn('variant_id', $variantIds)->lockForUpdate()->get();
 
             $removed = \App\Models\ProductVariant::withoutGlobalScopes()
                 ->whereIn('id', $variantIds)

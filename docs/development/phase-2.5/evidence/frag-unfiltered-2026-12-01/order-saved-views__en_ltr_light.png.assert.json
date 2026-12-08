@@ -1,0 +1,30 @@
+{
+  "capture": "order-saved-views__en_ltr_light.png",
+  "capturedAt": "2026-12-01T02:46:14.362Z",
+  "claimed": {
+    "surface": "order-saved-views",
+    "route": "/order",
+    "container": ".ss-filterbar__saved",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/order",
+    "search": "?ss_status=1&ss_apply=1",
+    "title": "Ecommercego saas - Orders",
+    "status": 200,
+    "landmarkSelector": ".ss-filterbar__saved",
+    "landmarkFound": true,
+    "contentTextLen": 74,
+    "contentInnerTextLen": 31,
+    "contentHead": "Save these filters as Save view",
+    "visibleControls": 2,
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "e3f2b2b1e60accd960c0fb33b206c8ee"
+  }
+}

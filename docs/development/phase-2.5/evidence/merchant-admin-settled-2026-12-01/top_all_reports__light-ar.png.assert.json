@@ -1,0 +1,29 @@
+{
+  "capture": "top_all_reports__light-ar.png",
+  "capturedAt": "2026-12-01T10:12:17.537Z",
+  "claimed": {
+    "surface": "/top-all-reports",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/top-all-reports",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - تقرير مبيعات الأعلى",
+    "h1": "تقرير مبيعات الأعلى",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1445,
+    "contentInnerTextLen": 1086,
+    "contentHead": "الفترة كل الفترات آخر 7 يوم آخر 30 يوم آخر 90 يوم آخر 365 يوم هذا الشهر (ديسمبر 2026) الشهر الماضي (نوفمبر 2026) هذه السنة (2026) فترة أختارها من إلى تطبيق يُست",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "bc4a87033ca08ff231f15e6397dca298"
+  }
+}

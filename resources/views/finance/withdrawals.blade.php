@@ -114,7 +114,8 @@
 
                             <td>
                                 @if($withdrawal->requested_at)
-                                    {{ $withdrawal->requested_at->format('Y-m-d H:i') }}
+                                    {{-- J183. Was `->format('Y-m-d H:i')`; see finance/index. --}}
+                                    {{ \App\Models\Utility::dateTimeFormat($withdrawal->requested_at) }}
                                 @else
                                     -
                                 @endif
@@ -290,8 +291,23 @@
                                                                 id="rejectAdminNote{{ $withdrawal->id }}"
                                                                 class="form-control"
                                                                 rows="3"
+                                                                required
+                                                                maxlength="500"
                                                                 placeholder="{{ __('Reason for rejection') }}"
                                                             ></textarea>
+                                                            {{-- P4-F128: the handler now REQUIRES this note. Rejecting a
+                                                                 withdrawal returns money to the merchant's wallet, and it
+                                                                 used to be possible to do that with nothing recorded about
+                                                                 why. Without this block a server-side refusal is a silent
+                                                                 302 back to the list: the browser's `required` catches the
+                                                                 ordinary case, the encoding rule does not.
+
+                                                                 The id interpolates $withdrawal->id because this sits in a
+                                                                 @forelse loop, and FinanceControlLabellingTest counts ids
+                                                                 across two seeded rows and asserts none repeats. --}}
+                                                            @error('admin_note')
+                                                                <div class="text-danger small mt-1" role="alert">{{ $message }}</div>
+                                                            @enderror
 
                                                         </div>
 
@@ -369,7 +385,13 @@
 
 
         <div class="mt-3">
-            {{ $withdrawals->links() }}
+            {{-- `->links()` WITH NO VIEW NAME RENDERS LARAVEL'S TAILWIND PAGINATOR, AND THIS ADMIN HAS NO
+                     TAILWIND. Measured 2026-12-01 on /warehouses/stock in dark mode: 1.21:1 and 3.07:1,
+                     because Bootstrap shares `bg-white` and `border` with Tailwind so the paginator paints
+                     a WHITE background in both themes while its text colour comes from the dark cascade.
+                     `layouts.global-pagination` is the paginator five other admin screens already name.
+                     `MerchantAdminPaginatorViewTest` is the census. --}}
+                {{ $withdrawals->links('layouts.global-pagination') }}
         </div>
 
     </div>

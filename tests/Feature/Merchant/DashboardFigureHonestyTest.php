@@ -184,6 +184,57 @@ class DashboardFigureHonestyTest extends SecurityTestCase
     }
 
     /**
+     * ANA-TOP — THE DISCLOSURE HALF OF THE FIX IS RENDERED, not merely computed.
+     *
+     * ADDED BECAUSE THE INDEPENDENT REVIEW SHOWED IT FAILED NO TEST. Deleting the caveat block
+     * from the partial kept all twenty engine cases green, and so did flipping the null check from
+     * `=== null` to something a null slips through -- at which point
+     * `currency_format_with_sym(null, ...)` reaches `number_format(null, ...)` and prints `0.00`,
+     * which is the precise under-report the whole slice exists to avoid. The engine side asserts
+     * the caveat TEXT; nothing asserted the merchant could see it.
+     *
+     * Both halves are pinned here, on rendered HTML, because the view is the surface a merchant
+     * reads.
+     */
+    public function test_a_withheld_total_renders_as_unavailable_with_its_caveat_visible(): void
+    {
+        $this->actingAs($this->merchant);
+
+        $html = View::make('order.brand_category_chart', [
+            'tab_name' => '#all-category-order',
+            'top_sales' => collect([
+                (object) [
+                    'sale_name' => 'Rugs',
+                    'sale_image_path' => null,
+                    /* Earned nothing in the store's own currency: there is no comparable total. */
+                    'total_sale' => null,
+                    'currency' => 'USD',
+                    'currency_is_configured' => true,
+                    'other_currencies' => ['EUR' => 912.34],
+                    'unrecorded_currency_amount' => 0.0,
+                    'caveat' => 'Also earned in another currency, which is not added in and not converted: 912.34 EUR.',
+                ],
+            ]),
+        ])->render();
+
+        $this->assertStringContainsString('Not available', $html,
+            'a withheld total must say so; printing 0.00 would state this category earned nothing');
+        /* 912.34 RATHER THAN 900.00 IN THE FIXTURE, because "900.00" CONTAINS "0.00" -- the first
+           draft of this negative assertion failed against correct output for that reason alone.
+           With an amount carrying no zero-decimal substring, "0.00" appearing can only mean the
+           null total reached `currency_format_with_sym()`, which hands `number_format(null)` back
+           a printed zero. That is the under-report this case exists to catch. */
+        $this->assertStringNotContainsString('0.00', $html,
+            'a null total reached the money formatter and was printed as zero');
+
+        $this->assertStringContainsString('912.34 EUR', $html,
+            'the foreign-currency amount must be VISIBLE on the card, not only in the row object -- '
+            . 'a disclosure a merchant cannot read is not a disclosure');
+        $this->assertStringContainsString('ss-stat__hint', $html,
+            'the caveat must use the design system class that is contrast-checked in both themes');
+    }
+
+    /**
      * The injected body must not claim to be a tab panel: it is replaced INTO
      * `#category-tab-data`, which is the panel the five tabs name.
      */
@@ -327,6 +378,39 @@ class DashboardFigureHonestyTest extends SecurityTestCase
     // ---------------------------------------------------------------------------------------
     //  5 — THE STORAGE CARD
     // ---------------------------------------------------------------------------------------
+
+    /**
+     * THE SENTENCE A SUB-KILOBYTE FILE PRODUCES, AND WHY THE THREE CASES BELOW CANNOT SEE IT.
+     *
+     * All three fixtures below store exactly 12 MB, and `(string) 12.0` is already `"12"` -- so
+     * every one of them passes whether the view formats the figure or concatenates the raw float.
+     * MEASURED: mutating the view back to raw concatenation left all three green. They pin the
+     * sentence SHAPE; they cannot pin the formatting, which is the half this slice broke.
+     *
+     * A one-byte upload stores 9.5367431640625E-7 MiB, and PHP stringifies that WITH AN EXPONENT.
+     * Raw concatenation renders "9.5367431640625E-7 MB used" to the merchant; the formatter renders
+     * "0.000001 MB used". That difference is what this case exists to hold, and it is the only
+     * assertion on this screen that distinguishes the two.
+     */
+    public function test_a_sub_kilobyte_usage_is_not_shown_to_the_merchant_as_an_exponent(): void
+    {
+        $oneByteInMebibytes = \App\Support\Storage\StorageUsage::mebibytes(1);
+
+        $this->assertStringContainsString('E-', (string) $oneByteInMebibytes,
+            'PREMISE: this figure no longer stringifies with an exponent, so a raw concatenation '
+            . 'would look identical to a formatted one and this test would prove nothing.');
+
+        $this->merchant->plan_id = null;
+        $this->merchant->storage_limit = \App\Support\Storage\StorageUsage::persist($oneByteInMebibytes);
+        $this->merchant->save();
+        (new User)->flushCache();
+
+        $body = $this->dashboardAs(User::find($this->merchant->id));
+
+        $this->assertStringNotContainsString('E-7', $body,
+            'the storage note still prints scientific notation to a merchant');
+        $this->assertStringContainsString('0.000001 MB used', $body);
+    }
 
     public function test_the_storage_card_does_not_claim_a_quota_of_zero(): void
     {

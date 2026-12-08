@@ -15,6 +15,21 @@
             data-tab="product_question_and_answer">
             {{ __('Question & Answer') }}
         </button>
+        {{-- CUST-005. `@isset` AND NOT A `?? collect()` DEFAULT, FOR A REASON WORTH STATING.
+             `packages/workdo/AuctionProduct/.../auction_product_detail.blade.php` includes this
+             same partial and is a vendored file this project does not edit. It has no `$reviews`,
+             so an unguarded read there is an undefined variable, which Laravel's handler promotes
+             to an ErrorException — HTTP 500 on an auction product page. A `?? collect()` default
+             would avoid the crash and then tell that page's shopper "No reviews yet." whether or
+             not the product has any, which is a false statement rather than a missing feature.
+             Guarded instead: the tab exists exactly where a controller supplied the reviews. --}}
+        @isset($reviews)
+            <button type="button"
+                class="tab-button md:border-b-2 border-transparent font-semibold md:px-6 md:py-4 p-3 text-gray-500 hover:text-gray-700 focus:outline-none transition-all duration-300 min-w-fit outline-none"
+                data-tab="product_review_tab">
+                {{ __('Reviews') }}
+            </button>
+        @endisset
         @if (!empty($product->custom_field))
             <button type="button"
                 class="tab-button md:border-b-2 border-transparent font-semibold md:px-6 md:py-4 p-3 text-gray-500 hover:text-gray-700 focus:outline-none transition-all duration-300 min-w-fit outline-none"
@@ -124,6 +139,14 @@
                 </div>
             </div>
         </div>
+        {{-- CUST-005 — the per-review list. See the guard on the tab button above for why this is
+             `@isset` rather than a defaulted read, and `front_end/common/product/reviews.blade.php`
+             for the markup. --}}
+        @isset($reviews)
+            <div id="product_review_tab" class="tab-content hidden">
+                @include('front_end.common.product.reviews')
+            </div>
+        @endisset
         @if (!empty($product->custom_field))
             <!-- Additional Information -->
             <div id="product_additional_information_tab" class="tab-content hidden">

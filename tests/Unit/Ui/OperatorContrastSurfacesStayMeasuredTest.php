@@ -1,0 +1,338 @@
+<?php
+
+namespace Tests\Unit\Ui;
+
+use Tests\TestCase;
+
+/**
+ * `ADM-002` / `SUPPORT-004` — THE OPERATOR SCREENS THIS LANE MEASURED STAY ON THE HARNESS'S LIST.
+ * =================================================================================================
+ *
+ * WHY THIS EXISTS, AND IT IS NOT A STYLE RULE. `ADM-002`'s only open verification residual was that
+ * the four-combination contrast harness **had never been run** against its two screens. It has now
+ * been run — `/platform/stores` and `/platform/stores/1`, light-en, dark-en, light-ar, dark-ar,
+ * 8 of 8 measured, 0 premise failures, 0 contrast findings, eight distinct captures, with
+ * `APP_DEBUG=false` and `DEBUGBAR_ENABLED=false` per CLAUDE.md.
+ *
+ * A LIVE HARNESS RUN IS EVIDENCE, NOT A RATCHET: it needs a dev server and a browser, so nothing in
+ * CI can re-run it. What CI *can* assert is that the evidence still describes the product — i.e.
+ * that the two paths are still on the harness's surface list and still point at the views that were
+ * measured. If either entry were dropped, a later run would pass while measuring neither screen,
+ * and this row's evidence would quietly become a statement about nothing. That is the vacuity shape
+ * this repository keeps paying for, and the cheapest guard against it is this file.
+ *
+ * THE RUN WAS FALSIFIED BEFORE IT WAS BELIEVED, which is why 0 findings is reported as a fact
+ * rather than a hope: a `#b9bcc2`-on-white span injected into `store_360.blade.php` was reported by
+ * the same harness, same surface, same combination, at **1.9:1** with an overall FAIL, and the probe
+ * was then reverted (`view:clear` either side, per CLAUDE.md's compiled-Blade mtime trap). So the
+ * harness really walks these screens' text; it is not answering 0 because it sees nothing.
+ *
+ * Comments are stripped before the search: CLAUDE.md records eight occasions on which a census was
+ * satisfied by prose *about* the thing it measures, and this file's own docblock names both paths.
+ * `StripsSourceComments` is deliberately NOT used — it is the PHP tokenizer, and the harness is a
+ * `.cjs` file, so the comment syntaxes are stripped the way `ProductActionOverlayTest` strips CSS.
+ */
+class OperatorContrastSurfacesStayMeasuredTest extends TestCase
+{
+    private const HARNESS = 'tests/Support/bin/measure-superadmin-premium-live.cjs';
+
+    /**
+     * OPERATOR-GATED GETs THAT ARE NOT PAGES TO LOOK AT, each with the reason it is not measured.
+     *
+     * The harness's list docblock says the export and action endpoints are excluded because *"there
+     * is nothing to look at"*. That was prose; here it is a map, so an exclusion carries a reason
+     * and a route that stops existing fails `test_every_declared_exclusion_still_exists`.
+     *
+     * @var array<string,string>
+     */
+    private const NOT_A_PAGE = [
+        '/order_approve/{id}' => 'An action GET that approves a bank transfer and redirects; no screen.',
+        '/order_reject/{id}' => 'An action GET that rejects a bank transfer and redirects; no screen.',
+        '/refund/{id}/{user_id}' => 'An action GET that refunds a plan order and redirects; no screen.',
+        '/platform/analytics/export' => 'A file download, not a rendered page.',
+        '/plan-coupon/create' => 'A create FORM; the list and the detail screen are measured and carry the same chrome.',
+        '/plan-coupon/{plan_coupon}/edit' => 'An edit FORM, as above.',
+        '/platform/site-content/{page}' => 'The same editor as the measured `/platform/site-content/home`, parameterised.',
+        '/super-admin/lynomia-integration/links/{link}/remote-health' => 'A JSON health probe, not a page.',
+        '/zid/{storeId}/orders' => 'A declared residual family (`OperatorAreas::RESIDUAL_PREFIXES`), vendored Zid channel.',
+        '/zid/{storeId}/webhooks' => 'A declared residual family, as above.',
+    ];
+
+    /**
+     * Every screen measured is still declared, each beside the view that was measured.
+     *
+     * `/platform/support-access` is `SUPPORT-004`/`SUPPORT-005`'s operator queue and was added on
+     * 2026-12-06 for a reason worth keeping: the 2026-12-01 control-views contrast run covered
+     * `/platform/feature-control` and `/platform/maintenance` only, and this screen shipped on
+     * 2026-12-05 — so it was the one operator control surface with no appearance measurement at
+     * all, and no row said so.
+     */
+    public function test_the_operator_contrast_harness_still_names_every_measured_screen(): void
+    {
+        $source = $this->harnessWithoutComments();
+
+        foreach ([
+            "['/platform/stores', 'resources/views/superadmin/store_360_index.blade.php']",
+            "['/platform/stores/1', 'resources/views/superadmin/store_360.blade.php']",
+            "['/platform/support-access', 'resources/views/superadmin/support_access_queue.blade.php']",
+            "['/platform/feature-control', 'resources/views/platform/feature_control.blade.php']",
+            "['/platform/maintenance', 'resources/views/platform/maintenance.blade.php']",
+        ] as $entry) {
+            $this->assertStringContainsString(
+                $entry,
+                $source,
+                'the operator contrast harness no longer measures this screen, so a clean run would '
+                . 'say nothing about it: ' . $entry
+            );
+        }
+    }
+
+    /** The views the harness names are the views that exist, so the pairing is not aspirational. */
+    public function test_the_named_views_exist(): void
+    {
+        foreach ([
+            'resources/views/superadmin/store_360_index.blade.php',
+            'resources/views/superadmin/store_360.blade.php',
+            'resources/views/superadmin/support_access_queue.blade.php',
+            'resources/views/platform/feature_control.blade.php',
+            'resources/views/platform/maintenance.blade.php',
+        ] as $view) {
+            $this->assertFileExists(base_path($view));
+        }
+    }
+
+    /**
+     * THE FOUR COMBINATIONS ARE THE HARNESS'S DEFAULT, so a run with no `--combos` measures all
+     * four. `ADM-002`'s residual named the four-combination capture specifically; if the default
+     * narrowed, a future reader following the row's own *Next action* would capture fewer.
+     */
+    public function test_the_four_combinations_are_still_the_default(): void
+    {
+        $source = $this->harnessWithoutComments();
+
+        $this->assertStringContainsString(
+            "arg('combos', 'light-en,dark-en,light-ar,dark-ar')",
+            $source,
+            'the harness no longer defaults to the four combinations these rows were verified in'
+        );
+    }
+
+    /**
+     * THE MISSING DIRECTION, AND IT CLOSES A HAZARD THE HARNESS'S OWN NOTE NAMED AND LEFT OPEN.
+     *
+     * That note records FIVE operator screens accumulating on the list unmeasured on 2026-12-01,
+     * FOUR before that, says the hand-typed list is the cause, and stops: *"it is a `.cjs` script
+     * that needs a browser and a dev server, so it cannot be a PHPUnit ratchet without inverting
+     * the dependency. Naming it is the honest stopping point."*
+     *
+     * **That is true of RUNNING the harness and false of CHECKING ITS LIST.** Comparing the list
+     * with the booted route table needs no browser and no server — only this file as text. So the
+     * direction that matters is ratcheted here: a new operator page route must be declared, or
+     * declared NOT a page with a reason. Nothing can be dropped silently either, because the
+     * exclusions are a map and a route that stops existing fails the backward case below.
+     *
+     * The first run named `platform/operator-access` — `IAM-001`'s own screen, from the slice that
+     * built it, which is the honest demonstration that this is not a hazard other people have.
+     */
+    public function test_every_operator_page_route_is_on_the_harnesss_surface_list(): void
+    {
+        $listed = [];
+
+        foreach ($this->harnessSurfaces() as $uri) {
+            $listed[$uri] = true;
+            // The list uses concrete ids (`/platform/stores/1`); the router uses placeholders.
+            $listed[preg_replace('#/\d+$#', '/{x}', $uri)] = true;
+        }
+
+        $undeclared = [];
+
+        foreach (app('router')->getRoutes()->getRoutes() as $route) {
+            if (! in_array(\App\Http\Middleware\PlatformOperatorOnly::class, (array) $route->getAction('middleware'), true)) {
+                continue;
+            }
+
+            if (! in_array('GET', $route->methods(), true)) {
+                continue;
+            }
+
+            $uri = '/'.$route->uri();
+
+            if (array_key_exists($uri, self::NOT_A_PAGE)) {
+                continue;
+            }
+
+            if (isset($listed[$uri]) || isset($listed[preg_replace('#\{[^}]+\}$#', '{x}', $uri)])) {
+                continue;
+            }
+
+            $undeclared[] = $uri;
+        }
+
+        sort($undeclared);
+
+        $this->assertSame([], $undeclared,
+            'these operator-gated GET routes are neither on the contrast harness\'s surface list nor '
+            . 'declared not-a-page, so a run can report PASS while never looking at them: '
+            . implode(', ', $undeclared));
+    }
+
+    /** BACKWARD: every declared exclusion still names a real route, so the map cannot rot. */
+    public function test_every_declared_exclusion_still_exists(): void
+    {
+        $operatorGets = [];
+
+        foreach (app('router')->getRoutes()->getRoutes() as $route) {
+            if (in_array(\App\Http\Middleware\PlatformOperatorOnly::class, (array) $route->getAction('middleware'), true)
+                && in_array('GET', $route->methods(), true)) {
+                $operatorGets['/'.$route->uri()] = true;
+            }
+        }
+
+        foreach (self::NOT_A_PAGE as $uri => $reason) {
+            $this->assertArrayHasKey($uri, $operatorGets,
+                $uri.' is declared not-a-page but is no longer an operator-gated GET route; remove the entry');
+            $this->assertNotSame('', trim($reason), $uri.' is excluded with no reason');
+        }
+    }
+
+    /**
+     * THE ONE DEFECT THE COMPARISON FOUND, PINNED SO IT CANNOT COME BACK QUIETLY.
+     *
+     * `/platform/decisions` had never been measured. Its action column — SIX `Open` links, one per
+     * queued decision — measured **3.03:1 in dark mode in both languages**, `rgb(108,117,125)` on
+     * `rgb(38,43,51)`, against a 4.5 floor: `6/6` controls failing, i.e. the entire column. The ink
+     * is Bootstrap's `btn-outline-secondary`, a FIXED grey that is legible on a light card and not
+     * on a dark one, which is why a light-only reading would have called the screen clean.
+     *
+     * `.ss-btn--secondary` takes `var(--ss-fg)` and flips with the theme; it is what
+     * `platform/feature_control.blade.php` uses on the equivalent control, and that surface measured
+     * clean. `btn` and `btn-sm` are kept — only the pure colour utility was replaced, the one
+     * exception this project's add-don't-substitute rule names.
+     *
+     * The same shape is already pinned for `btn-outline-primary` at 3.07:1 by
+     * `PlanCouponScreenLegibilityTest`, so this is the second member of a family rather than a
+     * one-off, and the utility should be treated as known-bad on any dark operator surface.
+     *
+     * COMMENTS ARE STRIPPED, and here that is not a formality: the fix's own Blade comment in that
+     * view names `btn-outline-secondary` while explaining why it was removed, so a naive census
+     * would read the defect it is recording as still present. CLAUDE.md records eight occasions of
+     * exactly this.
+     */
+    public function test_the_decisions_queue_action_does_not_use_the_fixed_outline_ink(): void
+    {
+        $view = base_path('resources/views/superadmin/decisions.blade.php');
+
+        $this->assertFileExists($view);
+
+        $source = (string) preg_replace('#\{\{--.*?--\}\}#s', '', (string) file_get_contents($view));
+
+        $this->assertStringNotContainsString('btn-outline-secondary', $source,
+            'the decisions queue action is back on Bootstrap\'s fixed outline ink, measured 3.03:1 '
+            . 'on rgb(38,43,51) in dark mode on all six rows and in both languages');
+
+        $this->assertStringContainsString('ss-btn--secondary', $source,
+            'the decisions queue action no longer declares the design system\'s secondary button, so '
+            . 'its ink does not flip with the theme');
+    }
+
+    /**
+     * THE SECOND DEFECT OF THE SAME FAMILY, AND THE MERCHANT ONE IS THE WORSE OF THE TWO.
+     *
+     * `subscription/index.blade.php`'s footer carries the two controls a merchant uses to act on
+     * their own billing — *Change plan* and *Ask for a custom plan*. Measured 2026-12-06, both
+     * labels, both languages, **8 of 8 below the floor**, and unlike the operator instance it fails
+     * in LIGHT mode too:
+     *
+     *     light  4.08:1  rgb(108,117,125) on rgb(238,239,241)
+     *     dark   3.36:1  rgb(108,117,125) on rgb(31,35,42)
+     *
+     * After conversion: 16.88:1 light, 11.81:1 dark, measured on the same chrome.
+     *
+     * WHY NO INSTRUMENT HAD SEEN IT, which is the part worth keeping: the screen needs the
+     * `Manage Plan` permission, the dev fixture merchant did not hold it, and
+     * `SubscriptionController::index()` answers a REDIRECT — so anything pointed at
+     * `/subscription` rendered `/dashboard` with HTTP 200 and reported it clean. The dashboard even
+     * carries four `.ss-btn--secondary` controls of its own at 11.81:1, so the substituted reading
+     * looked like a healthy measurement of a healthy screen. Only printing the FINAL URL exposed it,
+     * which is the same control the operator harness applies for `redirect()->back()`.
+     *
+     * `subscription/invoice.blade.php` is converted with it and is deliberately NOT claimed as
+     * measured: reaching it needs an issued `plan_invoices` row, and the operator read passes
+     * `$issueMissing = false` so no instrument creates a financial document by looking.
+     */
+    public function test_the_merchant_subscription_controls_do_not_use_the_fixed_outline_ink(): void
+    {
+        foreach ([
+            'resources/views/subscription/index.blade.php',
+            'resources/views/subscription/invoice.blade.php',
+        ] as $view) {
+            $path = base_path($view);
+
+            $this->assertFileExists($path);
+
+            $source = (string) preg_replace('#\{\{--.*?--\}\}#s', '', (string) file_get_contents($path));
+
+            $this->assertStringNotContainsString('btn-outline-secondary', $source,
+                $view.' is back on Bootstrap\'s fixed outline ink, measured 4.08:1 LIGHT and 3.36:1 '
+                . 'dark on the merchant billing screen');
+
+            $this->assertStringContainsString('ss-btn--secondary', $source,
+                $view.' no longer declares the design system\'s secondary button, so its ink does not '
+                . 'flip with the theme');
+        }
+    }
+
+    /**
+     * THE CLAIM I OVERSTATED THIS MORNING, PINNED AS THE NARROWER TRUTH IT TURNED OUT TO BE.
+     *
+     * I wrote that `btn-outline-*` is a known-bad family on any dark operator surface. It is not.
+     * `btn-outline-primary` has carried a dark-mode override since an earlier slice measured it
+     * failing — `html[data-ss-theme="dark"] body .btn-outline-primary` in `public/css/custom.css`,
+     * one of four selectors that arm names as *"the ones that measured failing, not a sweep"* — and
+     * `btn-outline-secondary` has no such arm. THAT asymmetry, not the prefix, is why
+     * `/platform/decisions` and the subscription footer failed while the three views still carrying
+     * `btn-outline-primary` (`platform/analytics`, `/stores`, `/modules/list`) measure clean with
+     * their controls really rendered: 1, 5 and 73 controls, 0 failing, four combinations each.
+     *
+     * And the right fix for `-secondary` is NOT to add it to that arm: the arm paints BRAND ink,
+     * which is correct for a primary control and wrong for a neutral one. Per-site conversion to
+     * `.ss-btn--secondary` is the fix, which is what both defects got.
+     *
+     * This test pins the override's existence, so if it is ever removed the three clean readings
+     * above stop being explained and somebody re-measures instead of trusting them.
+     */
+    public function test_premise_the_primary_outline_utility_has_a_dark_override_and_the_secondary_does_not(): void
+    {
+        $css = (string) preg_replace('#/\*.*?\*/#s', '', (string) file_get_contents(base_path('public/css/custom.css')));
+
+        $this->assertStringContainsString('html[data-ss-theme="dark"] body .btn-outline-primary', $css,
+            'the dark override for btn-outline-primary is gone, so the clean readings on '
+            . 'platform/analytics, /stores and /modules/list are no longer explained');
+
+        $this->assertStringNotContainsString('body .btn-outline-secondary', $css,
+            'btn-outline-secondary has gained a global arm; the per-site conversions may now be '
+            . 'redundant and the reasoning above needs re-reading');
+    }
+
+    /** @return list<string> */
+    private function harnessSurfaces(): array
+    {
+        preg_match_all("/\['(\/[^']+)',/", $this->harnessWithoutComments(), $m);
+
+        return $m[1];
+    }
+
+    private function harnessWithoutComments(): string
+    {
+        $path = base_path(self::HARNESS);
+
+        $this->assertFileExists($path, 'the operator contrast harness has moved or been removed');
+
+        // A `.cjs` file, so the PHP tokenizer is the wrong tool: strip `/* */` and `//` the way
+        // `ProductActionOverlayTest` strips CSS and Blade comments.
+        $source = (string) file_get_contents($path);
+        $source = (string) preg_replace('#/\*.*?\*/#s', '', $source);
+
+        return (string) preg_replace('#^\s*//.*$#m', '', $source);
+    }
+}

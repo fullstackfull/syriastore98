@@ -168,7 +168,11 @@ class CredentialBoundaryTest extends SecurityTestCase
         $email = 'injected-b1-' . uniqid() . '@example.test';
         $response = $this->createDriver((int) $store->id, $customer->createToken('t')->plainTextToken, $email);
 
-        $this->assertSame(401, $response->status(),
+        /* OWNER RULING [2026-12-06]: this refusal is 403, and it was 401 until then. The principal here passed `custom.auth` -- a `Customer` or `DeliveryBoy` token is authenticated and merely lands in another guard by tokenable class -- so the refusal is an AUTHORIZATION answer, and the shipped app force-clears its session on any 401. The security property this case exists for is unchanged and is the assertion below it: nothing was created, rewritten or disclosed. Both halves are asserted, so the direction cannot silently go back: never 401, and specifically 403. */
+        $this->assertNotSame(401, $response->status(),
+            "the driver-creation gate answered 401 to an AUTHENTICATED shopper token, which "
+            . 'force-clears the shipped app\'s session');
+        $this->assertSame(403, $response->status(),
             "A shopper's token was not refused by the driver-creation gate. Status: "
             . $response->status());
 
@@ -184,7 +188,9 @@ class CredentialBoundaryTest extends SecurityTestCase
         $email = 'injected-b2-' . uniqid() . '@example.test';
         $response = $this->createDriver((int) $storeA->id, $driver->createToken('t')->plainTextToken, $email);
 
-        $this->assertSame(401, $response->status(),
+        /* 403 since the 2026-12-06 ruling; see the note on the shopper case above. */
+        $this->assertNotSame(401, $response->status());
+        $this->assertSame(403, $response->status(),
             "A driver's token was not refused by the driver-creation gate. Status: "
             . $response->status());
 
@@ -346,7 +352,9 @@ class CredentialBoundaryTest extends SecurityTestCase
             ['email' => $taken]
         );
 
-        $this->assertSame(401, $response->status(),
+        /* 403 since the 2026-12-06 ruling; see the note on the driver-creation case above. */
+        $this->assertNotSame(401, $response->status());
+        $this->assertSame(403, $response->status(),
             "A shopper's token was not refused by the driver-update gate. Status: "
             . $response->status());
 
