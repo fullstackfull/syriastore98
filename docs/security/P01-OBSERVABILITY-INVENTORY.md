@@ -115,7 +115,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 450 lines
+### `warning` — 451 lines
 
 > **[2026-12-07, INTEGRATION, p-h-saas] 445 -> 447, TWO LINES, RE-DERIVED BY THE INSTRUMENT.**
 > Lane p-h-saas documented two new `warning` rows (SaaS/operator surfaces). The heading is the
@@ -584,7 +584,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/PaymentController.php` | checkout: refused, basket names a product from another store |
 | `app/Http/Controllers/PaymentController.php` | checkout: refused, basket holds a non-positive quantity |
 | `app/Http/Controllers/PaymentController.php` | Web checkout intake refused as a duplicate submission |
-| `app/Http/Controllers/PaymentController.php` | Checkout refused: the request named a customer the intake did not resolve |
+| `app/Http/Controllers/PaymentController.php` (1 of 2) | Checkout refused: the request named a customer the intake did not resolve |
+| `app/Http/Controllers/PaymentController.php` (2 of 2) | Checkout refused: the request named a customer the intake did not resolve |
 | `app/Http/Controllers/PaymentController.php` | Checkout refused: this payment method cannot settle an outstanding balance. |
 | `app/Http/Controllers/PaymentController.php` | Checkout refused: no recorded balance matches this pending payment. |
 | `app/Http/Controllers/PaymentController.php` | Checkout refused: the posted pending-payment amount disagrees with the record. |
