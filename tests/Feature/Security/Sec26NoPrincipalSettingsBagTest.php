@@ -298,14 +298,26 @@ final class Sec26NoPrincipalSettingsBagTest extends SecurityTestCase
         $phpOnly = array_filter($measured, fn (string $k): bool => ! str_ends_with($k, '.blade.php'),
             ARRAY_FILTER_USE_KEY);
 
-        arsort($phpOnly);
+        /*
+         * COMPARE IN A CANONICAL ORDER, NOT THE FILESYSTEM'S. `$measured` is built in
+         * `phpSources()` iteration order, which is the filesystem's and differs between machines;
+         * `arsort` is stable (PHP 8.0+) so it PRESERVES that order for the many equal-count ("1")
+         * entries, and an order-sensitive `assertSame` against a hand-ordered map then passes on
+         * the machine the map was written on and fails on another. Measured: green locally, red in
+         * CI's merge-base regression gate (2026-12-08). Sorting BOTH sides by key makes the
+         * comparison depend only on which files have how many calls -- the census's actual subject
+         * -- and not on directory-entry order. The per-file map's declared order no longer matters.
+         */
+        $expected = self::NO_ARGUMENT_CALLERS;
+        ksort($expected);
+        ksort($phpOnly);
 
         if (getenv('SEC26_DUMP')) {
             foreach ($phpOnly as $f => $n) { fwrite(STDERR, "        '$f' => $n,\n"); }
         }
 
         $this->assertSame(
-            self::NO_ARGUMENT_CALLERS,
+            $expected,
             $phpOnly,
             'the no-argument `getAdminAllSetting()` population in PHP has moved. Every one of these '
             . 'is a place where `getAdminAllSetting()` can reach its last branch and serve the '
