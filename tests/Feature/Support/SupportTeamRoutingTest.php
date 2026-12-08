@@ -805,7 +805,11 @@ final class SupportTeamRoutingTest extends SecurityTestCase
            restriction: narrowing the control would refuse a real merchant decision the door
            allows, and `Everyone else` is the group that says so. */
         $this->assertStringContainsString('<optgroup label="'.__('Everyone else').'"', $body);
-        $this->assertStringContainsString((string) $this->owner->name, $body);
+        // e(): the name is rendered inside an <option>, so Blade HTML-escapes it. A faker name with
+        // an apostrophe (e.g. "Manley O'Hara") appears as `O&#039;Hara` in the body, so the raw
+        // string is absent -- a latent flake on any special-char name, surfaced here. Assert the
+        // escaped form Blade actually emits; this still proves the owner is offered as an assignee.
+        $this->assertStringContainsString(e((string) $this->owner->name), $body);
     }
 
     /**

@@ -206,9 +206,12 @@ class DataTableRuntimeTest extends SecurityTestCase
 
         $this->assertSame(2, \DB::table('orders')->count(), 'premise: both orders exist');
 
+        // REAL order columns; index 0 is the sort column and must be a real DB column — yajra v12
+        // orders by the requested name and errors on a non-column (the product legs above pass the
+        // real `name`). product_order_id/final_price are the real orderable order columns.
         $response = $this->actingAs($merchantA)
             ->withHeaders(self::AJAX)
-            ->getJson('/order?' . http_build_query($this->dataTableQuery(['order_id', 'price'])));
+            ->getJson('/order?' . http_build_query($this->dataTableQuery(['product_order_id', 'final_price'])));
 
         $this->assertNotSame(404, $response->getStatusCode(), 'the order route must exist');
         $this->assertNotSame(500, $response->getStatusCode(), 'the order screen must not 500');

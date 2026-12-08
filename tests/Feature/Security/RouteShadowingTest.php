@@ -700,9 +700,28 @@ class RouteShadowingTest extends TestCase
              * undeclared Feature failures. That is this test working as designed.
              */
             'GET|HEAD myfatoorah' => [],
+            // myfatoorah/laravel-package 2.2.6 (Laravel-12 upgrade, up from 2.2.4) added this fifth
+            // sample route pointing at MyFatoorahController@process, which does not exist. Withdrawn
+            // as a 404 closure in routes/web.php exactly like its siblings. Registration order puts
+            // it between `myfatoorah` and `myfatoorah/callback` (the vendor provider's own order).
+            'GET|HEAD myfatoorah/process' => [],
             'GET|HEAD myfatoorah/callback' => [],
             'GET|HEAD myfatoorah/checkout' => [],
             'POST myfatoorah/webhook' => [],
+            /*
+             * LIVEWIRE v4 FRAMEWORK ASSET ROUTES. The Laravel-12 upgrade bumped livewire/livewire
+             * 3.8 -> 4.4 (it is a TRANSITIVE dependency of yajra/laravel-datatables-export, whose
+             * constraint `^2.12.8|^3.5.6|^4.0` resolves to Livewire 4 — the only line that supports
+             * Laravel 12). Livewire 4 registers these closure routes to serve its compiled component
+             * JS/CSS runtime. They are PUBLIC by design — a browser fetches the runtime before any
+             * session exists, the same category as any static asset — take NO tenant input and read
+             * NO tenant data (`{component}` selects a compiled asset, never a record). The live URL
+             * prefix carries a per-build hash (`livewire-<hex>/`) which the loop below canonicalises
+             * to `livewire/`, so a future Livewire release cannot silently break this census.
+             */
+            'GET|HEAD livewire/js/{component}.js' => [],
+            'GET|HEAD livewire/css/{component}.css' => [],
+            'GET|HEAD livewire/css/{component}.global.css' => [],
             'GET|HEAD up' => [],
             // Settings -> Cache "Clear Cache" button. Any authenticated user can run it
             // and Artisan::call('optimize') is process-global on a shared-database SaaS,
@@ -727,7 +746,12 @@ class RouteShadowingTest extends TestCase
                 continue;
             }
 
-            $key = implode('|', $route->methods()) . ' ' . $route->uri();
+            // Canonicalise Livewire v4's asset-route prefix: it carries a per-build hash
+            // (`livewire-<hex>/...`) that changes across Livewire releases. Pin the stable form so
+            // this census tracks the ROUTE, not the hash. See the Livewire note in $expected above.
+            $uri = preg_replace('#^livewire-[0-9a-f]+/#', 'livewire/', $route->uri());
+
+            $key = implode('|', $route->methods()) . ' ' . $uri;
             $actual[$key] = $route->gatherMiddleware();
         }
 

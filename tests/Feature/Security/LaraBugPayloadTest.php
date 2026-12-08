@@ -493,7 +493,17 @@ class LaraBugPayloadTest extends SecurityTestCase
         $route = $this->app['router']->getRoutes()->match(HttpRequest::create('/larabug-api/javascript-report', 'POST'));
 
         $this->assertSame('larabug-api/javascript-report', $route->uri());
-        $this->assertSame([], array_values(array_diff($route->gatherMiddleware(), ['web', 'api'])), 'no auth middleware is on the route');
+
+        // The claim is "NO AUTH middleware" — the route is deliberately unauthenticated. Laravel 12's
+        // default `api` middleware group applies a `throttle:*` rate limiter (here `throttle:60,1`),
+        // which is rate-limiting, NOT authentication — and rate-limiting a public route is hardening,
+        // not a weakening. Exclude it alongside web/api; anything else (auth, auth:api, verified, …)
+        // still remains and still fails this assertion.
+        $nonAuth = array_values(array_filter(
+            $route->gatherMiddleware(),
+            static fn ($m) => !in_array($m, ['web', 'api'], true) && !str_starts_with((string) $m, 'throttle:')
+        ));
+        $this->assertSame([], $nonAuth, 'no auth middleware is on the route');
     }
 
     /**
@@ -735,5 +745,27 @@ class LaraBugPayloadTest extends SecurityTestCase
 
         $this->assertSame('still works', $this->reported['exception']['exception']);
         $this->assertSame(\LogicException::class, $this->reported['exception']['class']);
+    }
+
+    /**
+     * P1-SEC-14 carried onto larabug's CVE scanner. larabug 3.8.x (pulled by the Laravel-12 upgrade,
+     * up from 3.1 which had no such feature) ships a CVE scanner that is ON by default in the PACKAGE
+     * config (`cve.enabled => true`, `cve.trigger => 'both'`), merged in via mergeConfigFrom(). Left
+     * at its default it sends this application's composer.lock to larabug's server DAILY (the
+     * `larabug:scan` scheduled command) AND after every request (the request-piggyback terminating
+     * callback) -- outbound egress of our dependency inventory, which the outbound gate keeps off for
+     * this package. `config/larabug.php` disables it; this asserts the gate so a future larabug bump
+     * that re-enables it fails here instead of silently phoning home.
+     */
+    public function test_the_larabug_cve_scanner_is_disabled_and_not_scheduled(): void
+    {
+        $this->assertFalse((bool) config('larabug.cve.enabled'),
+            'larabug CVE scanning is enabled: it sends composer.lock to larabug and breaks the P1-SEC-14 outbound gate.');
+
+        foreach (app(\Illuminate\Console\Scheduling\Schedule::class)->events() as $event) {
+            $summary = (string) ($event->command ?? $event->getSummaryForDisplay());
+            $this->assertStringNotContainsString('larabug:scan', $summary,
+                'larabug:scan is scheduled, so the CVE scanner phones home despite the P1-SEC-14 outbound gate.');
+        }
     }
 }

@@ -181,7 +181,10 @@ final class SubscriptionLifecycle
          * `payment.process`. A selling door must not 500 on a bad row. Found by self-review, not by
          * a failure.
          */
-        $elapsed = $expiredOn->diffInDays($now->startOfDay());
+        // (int): Carbon 3's diffInDays() returns a float. The grace comparison is whole days and
+        // every other diffInDays() in app/ casts, so cast here too — a float would compare the same
+        // for `<=` but could surprise a later `===` consumer; keep the type explicit on a money path.
+        $elapsed = (int) $expiredOn->diffInDays($now->startOfDay());
 
         return $elapsed <= $grace ? self::IN_GRACE : self::PAST_GRACE;
     }

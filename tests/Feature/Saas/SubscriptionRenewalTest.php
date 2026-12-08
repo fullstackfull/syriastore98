@@ -255,8 +255,12 @@ final class SubscriptionRenewalTest extends SecurityTestCase
                 User::withoutGlobalScopes()->find($merchant->id)->plan_expire_date
             )->startOfDay();
 
-            $wholePeriod = $oldExpiry->diffInDays($oldExpiry->addMonths(1));
-            $extension = $oldExpiry->diffInDays($newExpiry);
+            // (int) casts: Carbon 3's diffInDays() returns a float, and these expiry dates are all
+            // startOfDay()-aligned so every diff is a whole number of days. The domain here is whole
+            // days of service, so the comparison is integer — not a weakening: a wrong-period grant
+            // still produces a different whole number and still trips the assertion below.
+            $wholePeriod = (int) $oldExpiry->diffInDays($oldExpiry->addMonths(1));
+            $extension = (int) $oldExpiry->diffInDays($newExpiry);
 
             $this->assertSame(
                 0,
@@ -269,7 +273,7 @@ final class SubscriptionRenewalTest extends SecurityTestCase
 
             $this->assertSame(
                 20,
-                $this->now()->startOfDay()->diffInDays($oldExpiry),
+                (int) $this->now()->startOfDay()->diffInDays($oldExpiry),
                 'premise: the fixture is the 20-days-left case the owner ruled on, so the 0 above '
                 . 'is a statement about 20 real days of paid service and not about an empty window'
             );

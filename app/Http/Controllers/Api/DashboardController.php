@@ -13799,8 +13799,13 @@ public function updateStoreOwnerInfo(Request $request)
             'date_format' => 'nullable|string|max:50',
             'timezone' => 'nullable|string|max:50',
 
-            'invoice_logo' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg|max:2048',
-            'store_image' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg|max:2048',
+            // image:allow_svg -- Laravel 12 made the bare `image` rule EXCLUDE svg by default (SVG-XSS
+            // hardening). A merchant's own store logo/invoice logo has always accepted svg here (the
+            // `mimes:...,svg` beside it, and PlatformUploaderDoorsTest asserts it), unlike the
+            // untrusted-attachment doors that refuse svg. `:allow_svg` preserves that existing
+            // behaviour under Laravel 12 rather than silently dropping a supported logo format.
+            'invoice_logo' => 'nullable|image:allow_svg|mimes:jpeg,png,jpg,gif,svg|max:2048',
+            'store_image' => 'nullable|image:allow_svg|mimes:jpeg,png,jpg,gif,svg|max:2048',
 
             'social_media' => 'nullable|array',
             'social_media.*.platform' => 'required_with:social_media|string',

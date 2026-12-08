@@ -2627,10 +2627,32 @@ public function handlePaymeraTrigger00($orderId)
      * KNOWN LIMIT, recorded in `GAP-214`: a file part can replace ANY field the intake merges (`slug`, `store_id`,
      * `payment_type`, ...). Only `customer_id` is closed here, because it is the one that decides whose balance moves.
      *
+     * LARAVEL 12 moved where the file is seen, NOT whether it is refused. Under Laravel 11 a multipart file part named
+     * `customer_id` surfaced through `all()` (files win over input there), so the non-scalar branch below caught it.
+     * Laravel 12's `Request::merge()` -- `processBillingInfo()` merges the resolved principal id into the request
+     * BEFORE this guard runs -- now overrides the same-named *input* key, so the file no longer shows in `all()`. The
+     * FILE BAG is untouched by `merge()`, so the file is detected there instead (first branch below). This keeps the
+     * refusal firing under both frameworks; it is a hardening of the detection, not a relaxation of the rule.
+     *
      * @param  mixed  $principalId  the id the intake resolved
      */
     private function customerIdTheIntakeCannotTrust(Request $request, $principalId): bool
     {
+        // A multipart FILE part named customer_id -- single, an array (`customer_id[]`), or an errored/oversize upload
+        // -- is never a customer id. It is read from the FILE BAG, which `Request::merge()` does not touch, so this holds
+        // under Laravel 12 where the merged principal id now hides the file from `all()`. `allFiles()` includes an
+        // invalid/errored upload too (`hasFile()` would drop it), which is the errored-upload shape this must also refuse.
+        // No `(string)` cast is reached for any of these, so a file array cannot turn the guard itself into an HTTP 500.
+        if (array_key_exists('customer_id', $request->allFiles())) {
+            \Illuminate\Support\Facades\Log::warning('Checkout refused: the request named a customer the intake did not resolve', [
+                'path' => $request->path(),
+                'resolved_customer_id' => (string) $principalId,
+                'bag_type' => get_debug_type($request->file('customer_id')),
+            ]);
+
+            return true;
+        }
+
         $bag = $request->all()['customer_id'] ?? '';
 
         if (is_scalar($bag) && (string) $bag === (string) $principalId) {

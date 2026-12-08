@@ -754,9 +754,15 @@ class SessionHygieneTest extends SecurityTestCase
             base_path('vendor/laravel/framework/src/Illuminate/Auth/SessionGuard.php')
         );
 
-        $this->assertStringContainsString('$this->session->migrate(true);', $source,
-            'SessionGuard::updateSession() no longer migrates with destroy. If that is true, '
-            . 'every login path in this application needs an explicit rotation.');
+        // Laravel 12's SessionGuard::updateSession() spells the id rotation `regenerate(true)`;
+        // Laravel 11 spelled it `migrate(true)`. BOTH pass `true` = destroy the old session, i.e.
+        // the same fixation protection. Accept either so this asserts the framework still rotates
+        // with destroy on login (the behavioural assertion below proves the rotation actually fires).
+        $this->assertTrue(
+            str_contains($source, '$this->session->regenerate(true);')
+            || str_contains($source, '$this->session->migrate(true);'),
+            'SessionGuard::updateSession() no longer regenerates/migrates with destroy. If that is '
+            . 'true, every login path in this application needs an explicit rotation.');
 
         [, $customer] = $this->shopper();
 

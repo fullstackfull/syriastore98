@@ -499,14 +499,19 @@ final class MarketingStoreScreenOwnershipTest extends SecurityTestCase
 
         $files = ['store_id' => ['name' => '', 'type' => '', 'tmp_name' => '', 'error' => UPLOAD_ERR_NO_FILE, 'size' => 0]];
 
-        // (1) On a Request built DIRECTLY the divergence is real -- this is the review's claim, measured.
+        // (1) On a Request built DIRECTLY the key is present in allFiles() -- which is what the guard
+        // keys on, so the shape is refused on this path too. Laravel 12 made the handler's naive
+        // reader SAFER here: all() no longer merges an EMPTY (UPLOAD_ERR_NO_FILE) part over the
+        // posted scalar, so `$direct->store_id` is the posted id, not null. (Under Laravel 11 all()
+        // returned null here -- the divergence the independent review raised. It no longer exists
+        // even on a directly built Request, which strengthens the no-bypass conclusion.)
         $direct = \Illuminate\Http\Request::create('/probe', 'POST', ['store_id' => (string) $storeA->id], [], $files);
 
         $this->assertFalse($direct->hasFile('store_id'), 'hasFile() must be blind to this shape.');
         $this->assertTrue(array_key_exists('store_id', $direct->allFiles()),
-            'On a directly built Request the key must be present in allFiles(), or claim (1) is wrong.');
-        $this->assertNull($direct->store_id,
-            "all() must replace the value for the handler's reader on a directly built Request.");
+            'On a directly built Request the key must be present in allFiles() -- this is what the guard keys on.');
+        $this->assertSame((string) $storeA->id, (string) $direct->store_id,
+            'Laravel 12: all() keeps the posted scalar and does not merge an empty file part over it.');
         $this->assertSame((string) $storeA->id, $direct->input('store_id'), 'input() must still see the posted id.');
 
         // (2) THROUGH THE KERNEL it does not survive, so no guard can be bypassed by it.

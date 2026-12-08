@@ -85,7 +85,9 @@ class OrderStatusDateTest extends SecurityTestCase
     {
         $response = $this->actingAs($merchant)
             ->withHeaders(self::AJAX)
-            ->getJson('/order?' . http_build_query($this->dataTableQuery(['order_id', 'price'])));
+            // REAL order columns; index 0 must be a real DB column (yajra v12 orders by the
+            // requested name and errors on a non-column). product_order_id/final_price are real.
+            ->getJson('/order?' . http_build_query($this->dataTableQuery(['product_order_id', 'final_price'])));
 
         $this->assertNotSame(404, $response->getStatusCode(), 'the order route must exist');
         $this->assertNotSame(500, $response->getStatusCode(), 'the order list must not 500');
