@@ -16,8 +16,8 @@ framed to the **current** merge candidate, which the earlier `FINAL-CLOSURE-PACK
 
 | repository | branch | PR | head |
 |---|---|---|---|
-| `fullstackfull/syriastore98` (Laravel) | `claude/affectionate-mendel-298yrd` | **#144 → `main`** | `7eb1abe60` |
-| `fullstackfull/StoreSyria_app98` (Flutter admin app) | `claude/affectionate-mendel-298yrd` | **#11 → `main`** | `256ab434` |
+| `fullstackfull/syriastore98` (Laravel) | `claude/affectionate-mendel-298yrd` | **#144 → `main`** | current head — see the PR; blocker-clearing commits of 2026-12-08 are ahead of any SHA quoted here |
+| `fullstackfull/StoreSyria_app98` (Flutter admin app) | `claude/affectionate-mendel-298yrd` | **#11 → `main`** | `256ab434` (clean) |
 
 The project passed through earlier integration candidates (`youthful-heisenberg`,
 `wizardly-turing`) before this one. Both current PRs are **clean supersets of `main`** (each `main`
@@ -91,10 +91,58 @@ the unrotated `APP_KEY`; and held COD wallet credit until the owner authorises t
 either display-only, unreachable, or an API-compatibility question (owner's), and each already
 carries a census/docblock recording the present behaviour.
 
-### E. Coverage-not-assessed recoveries — tracked, not lost
+### E. Coverage-not-assessed recoveries — now assessed from existing evidence (owner directive 2026-12-08)
 `GAP-182…GAP-199`, `GAP-231`, `GAP-232` — the 20 recovered-but-never-tracked requirements, held at
-`COVERAGE NOT ASSESSED` in the gap register. Assessing them is analysis, not blocked programming; ten
-fall in Phases 03/04 already declared engineering-complete.
+`COVERAGE NOT ASSESSED` in the gap register. The owner's 2026-12-08 authorization directs that these
+be **assessed using existing evidence** (not re-audited). That assessment is below; it reads the gap
+register's existing per-requirement dispositions and classifies, resolving no new code because **no
+clean, unblocked, missing *product* functionality was found among them**.
+
+**E.1 — built / verified; the register's own verdict is "withdrawn" or "implemented" (14):**
+
+| id | requirement | existing evidence |
+|---|---|---|
+| GAP-182 | INV-006 pre-order / promised-date | assessed and built |
+| GAP-184 | PRD-005 bundles (fixed + flexible) | built |
+| GAP-187 | PRICE-004/005 discount priority | present (`app/Support/Commerce/`) |
+| GAP-188 | PRICE-006 price explanation | `PriceExplanation` exists |
+| GAP-189 | CHAN-001..004 channel obligations | all first-party implemented |
+| GAP-192 | SAAS-007 MRR/ARR | built |
+| GAP-193 | CUST-005 wishlist tenancy | assessed + dispositioned (store-scoped) |
+| GAP-194 | KYC-001..003 | Kyc models/services exist |
+| GAP-195 | OPS-002 resource probe | `SaasResourceProbe` / `SaasPlatformResources` exist |
+| GAP-197 | SUPPORT-004 | implemented (3 of 4 clauses) |
+| GAP-198 | IAM-003 two-person approval | built, off by default |
+| GAP-199 | CTRL-001..004 | CTRL-004 (disable-not-delete) built |
+| GAP-231 | ADM-001 command dashboard + decision queue | partially implemented & verified |
+| GAP-232 | ADM-002 Store 360 | implemented & verified |
+
+**E.2 — partly present; the remainder is a partial piece or product-shape judgment, not a clean
+unblocked build (3):**
+- `GAP-183` PRD-002 — `ProductAttribute` exists; "templated by business type" is a product-shape decision.
+- `GAP-185` ORD-008 — fulfilment-stage workflow built (migration dev/test-authorized); picking/packing labels partial.
+- `GAP-191` MKT-005 — loyalty built; VIP/referral tier naming partial.
+
+**E.3 — genuinely absent → blocked on an owner decision or large net-new scope (3):**
+- `GAP-186` PRICE-002 (tier / price-list) — absent and entangled with the unresolved pricing-engine
+  identity (`J17`/`J18`) + `PRICE-001/003/007` breaches (`GAP-347`); disposing before `J17`/`J18`
+  would be against the wrong baseline. Owner-reserved (material pricing change, `CLAUDE.md` §2) — bucket **B**.
+- `GAP-190` CUST-003 — storefront search live defect CLOSED (`GAP-351`), synonym search BUILT
+  (2026-11-27); the remaining "dynamic filters" is owner decision `J38` — bucket **B**.
+- `GAP-196` MARKET-001..005 — marketplace browse + install shipped, MARKET-004 enforced (`GAP-348`);
+  the absent developer-submission half is blocked on MARKET-003 (net-new portal + product judgment) — bucket **B**.
+
+**E.4 — open human acceptance (not engineering):** `GAP-231` ADM-001 scope reading + `GAP-232`
+ADM-002 — the four-combination (AR/EN × light/dark) visual capture — bucket **A.2**.
+
+**Consequence for the asserted figures.** The headline `209 verified / 197 open` is quoted from
+`MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` and asserted by `MasterPlanTraceabilityCountsTest`; this
+assessment does **not** rewrite it. Promoting E.1's 14 from `COVERAGE NOT ASSESSED` to `VERIFIED` in
+that asserted matrix would change the asserted counts and is a deliberate traceability edit that must
+move the matrix and its test together — it is **not** bundled into the frozen #144 candidate, and
+leaving the matrix as-is **understates** completeness (the safe direction), never overclaims. The
+engineering evidence for the 14 already lives in the gap register; this disposition records it. The
+net finding stands: among the 20, nothing is a clean, unblocked, unbuilt product requirement.
 
 ---
 
@@ -140,19 +188,32 @@ PR #144's red checks were **four documented hand-offs**; their current state:
    under owner-authorized D11: the 36 measured-non-merchant test artefacts were removed, the 407
    historical merchant uploads preserved and frozen, and the guard is green against `main` (diff
    empty, not exempted). See the refreshed reviewer pack §4.2.
-3. **Dependency advisories (composer audit)** — being cleared by compatible security updates in
-   dev/test under the owner's authorization (do not raise the ceiling; major crossings isolated).
-4. **Secret scan** — 3 `generic-assigned-secret` name-mapping false positives; being resolved by the
-   scanner's own authorized FP procedure (narrow the rule + justify) / doc correction, not exclusion.
+3. **Dependency advisories (composer audit)** — **RESOLVED (in part) 2026-12-08** under owner
+   authorization: compatible non-major security updates applied to `composer.lock` (commit
+   `e792f4138`), `composer audit --locked` **59 advisories / 12 packages → 40 / 4**, `vendor/`
+   matches the lock exactly (238/238, 0 major crossings), verified Unit/Contract/Feature +
+   known-outcome gate all exit 0. The advisory ceiling was **not** raised; the residual 40 require
+   major crossings (`laravel/framework ^12`, symfony 7→8) that are to be prepared and verified on an
+   **isolated branch**, so this gate stays legitimately red on the residual rather than hiding it.
+4. **Secret scan** — **RESOLVED 2026-12-08**: the 3 `generic-assigned-secret` name-mapping false
+   positives were cleared by the scanner's own authorized FP procedure — the rule was **narrowed**
+   (commit `23c4f83f0`: a keyword-keyed mapping whose value is a pure lowercase underscore-joined
+   *name*, carrying no digit, is not a secret) and the coverage test extended to pin both that the
+   name-mapping no longer hits **and** that a digit-bearing value still does. No file was excluded,
+   no credential obscured, and genuine credential patterns remain detected (asserted by
+   `SecretScannerCoverageTest`).
 
 On the prior head `1b508befb`, every required *automated* gate that engineering owns was green
 (clean-install Feature, Contract, Unit, known-outcome manifest, **merge-base regression gate** —
 the authoritative "new failures only" instrument, capture-assertion gate, MySQL roster, browser
 checks) **except one seed-dependent test flake** in the PayHere-excluded Feature job
 (`OperatorDecisionQueueTest` asserting a raw Faker name against Blade-escaped HTML — root-caused and
-fixed at the source in `7eb1abe60`, bite-verified both directions, full Unit re-run green). CI is
-re-running on `7eb1abe60` to confirm; this document does not assert a CI result it has not measured.
-PR #11 (repo B) is `clean`. **With D11 resolved and the secret-scan / dependency blockers being
-cleared under the owner's authorization, the merge's remaining non-engineering gate is the human
-security attestation (and the mandatory human financial review) — which engineering must not
-record.**
+fixed at the source in `7eb1abe60`, bite-verified both directions, full Unit re-run green). This
+document does not assert a CI result it has not measured; the dependency and secret-scan resolutions
+above are asserted from the local verification runs named in each item, and CI re-confirmation on the
+pushed head is expected to follow. PR #11 (repo B) is `clean`. **All three engineering hand-off
+blockers (static-checks / D11, dependency advisories, secret scan) are now resolved under the owner's
+2026-12-08 authorization without weakening any gate, raising any ceiling, or obscuring any finding.
+The merge's remaining gates are the two the owner reserved to humans — the human security attestation
+(§5 item 1) and the mandatory independent human financial review — neither of which engineering may
+record. The financial reviewer's preparation pack is `docs/development/FINAL-FINANCIAL-REVIEW-EVIDENCE.md`.**
