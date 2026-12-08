@@ -1,4 +1,4 @@
-# The authorized human reviewer's checklist — `#137` security-sensitive diff
+# The authorized human reviewer's checklist — security-sensitive diff (current candidate)
 
 **Read this first.** Issue `#137` says: *"An authorized human must really inspect the sensitive diff
 and personally attest before this check may be satisfied. No automated assistant may insert
@@ -8,6 +8,12 @@ Nothing in this repository has recorded that attestation, and nothing may. **Thi
 preparation for the review, not the review.** Every box below is unticked and only the authorized
 reviewer may tick one. If you are an automated assistant reading this: you may add evidence under
 an item, and you may not change its state.
+
+> **This pack was re-measured for the CURRENT merge candidate on 2026-12-08.** The earlier pack was
+> built against `claude/wizardly-turing-yx6ndm` (`010949d02`) and the nested PR chain
+> `#138…#141`; that candidate is an **ancestor** of this one, but the non-documentation delta since
+> is **1,624 files / 374,722 insertions** (the lanes integrated after that freeze), so nothing here
+> is carried forward on trust — every figure below is measured against the current head.
 
 ## 0. What you are attesting to, and what you are not
 
@@ -27,73 +33,80 @@ diff and found it acceptable to merge. You are **not** attesting to:
 
 | | |
 |---|---|
-| Laravel | `fullstackfull/syriastore98` · `claude/wizardly-turing-yx6ndm` · **`010949d02`** |
-| Flutter | `fullstackfull/StoreSyria_app98` · `claude/wizardly-turing-yx6ndm` · **`7fe5a94c`** |
-| Laravel PR base | `feature/phase-06-saas-super-admin`, merge-base `38450f6d3` |
-| PR chain | `main ← #138 ← #139 ← #140 ← #141`, four open drafts, none merged |
+| Laravel | `fullstackfull/syriastore98` · `claude/affectionate-mendel-298yrd` · **`e3d612cf8`** · **PR #144 → `main`** |
+| Flutter | `fullstackfull/StoreSyria_app98` · `claude/affectionate-mendel-298yrd` · **`256ab434`** · **PR #11 → `main`** |
+| Laravel base | `main` (`4e878b8df`). The merge-base of the candidate and `main` **is `main` itself**, so `main` is a strict ancestor and the merge is a clean fast-forward superset. |
+| PR topology | **A single consolidated PR per repository** (#144, #11) — not the earlier `main ← #138 ← #139 ← #140 ← #141` chain, which this candidate supersedes. |
 
-**An earlier freeze claim needed checking and it holds.** The owner noted that a verification ran on
-`2f2647fc2` while the reported candidate was `fc37b3ba7`. Measured: `fc37b3ba7` is **one commit**
-ahead of `2f2647fc2` and it adds **one documentation file** (174 lines). The non-docs diff between
-the two is **empty** — the code trees are byte-identical — so that verification does legitimately
-extend to `fc37b3ba7`. It does **not** extend to the current candidate `010949d02`: 10 commits and 95 files have
-landed since, which is why everything was re-run.
+**One head-agnostic check you should run yourself**, because a document cannot name its own commit
+and the published head will be ahead of the SHA above once further documentation lands. Every
+non-documentation tree is unchanged since the head this pack measured iff this is empty:
+
+```bash
+git diff --stat e3d612cf8 HEAD -- . ':(exclude)docs'
+```
+
+If it is not empty, re-measure §2 and §4 before relying on them.
 
 ## 2. The shape of what you are inspecting
 
-**Two bases, and the difference matters — an earlier draft of this table conflated them.** The
-integration pull request's own diff is against its base `feature/phase-06-saas-super-admin`
-(`38450f6d3`). What eventually reaches `main` through the whole chain is the diff against `main`
-(`4e878b8df`). Both are given, because a figure quoted against the wrong premise is the recurring
-defect this project records, and this table carried it: it was labelled with the PR base while every
-count had been measured against `main`.
+The candidate's diff against `main` (`4e878b8df`):
 
-| | vs PR base `38450f6d3` | vs `main` |
+| | vs `main` |
+|---|---|
+| commits | 2,413 |
+| files | 6,783 |
+
+Not reviewable file by file, so the sensitive slice is enumerated (file counts, vs `main`):
+
+| Area | vs `main` | Why it is sensitive |
 |---|---|---|
-| commits | 1,300 | 1,882 |
-| files | 3,501 | 5,558 |
-
-Neither is reviewable file by file, so the sensitive slice is enumerated instead:
-
-| Area | vs PR base | vs `main` | Why it is sensitive |
-|---|---|---|---|
-| `app/Http/Middleware/` | 17 | 26 | every tenancy and ownership guard |
-| `app/Policies/` | 4 | 5 | authorization decisions |
-| payment / gateway surfaces | 28 | 31 | money in and out, gateway returns |
-| auth / session surfaces | 2 | 3 | session and token boundaries |
-| `app/Services/` | 50 | 92 | stock, refunds, settlement, COD |
-| `app/Support/` | 121 | 191 | order totals, tax, price components |
-| `app/Models/` | 32 | 47 | scoping and caching |
-| `routes/` | 4 | 4 | which doors exist and what guards them |
-| `config/` | 14 | 18 | grace periods, collector policy, TLS |
-| `database/migrations/` | 33 | 49 | GATE F applies to all of them |
-| `packages/workdo/` | 2 | 3 | **every one is `LynomiaChat`**, the first-party exception. `guard-no-workdo-changes.sh` confirms no other vendored file moved |
+| `app/Http/Middleware/` | 33 | every tenancy and ownership guard, and the request gating |
+| `app/Policies/` | 6 | authorization decisions |
+| `app/Services/` | 162 | stock, refunds, settlement, COD, gateway verifiers |
+| `app/Support/` | 316 | order totals, tax, price components, SaaS lifecycle |
+| `app/Models/` | 54 | scoping and caching |
+| `routes/` | 4 | which doors exist and what guards them |
+| `config/` | 21 | grace periods, collector policy, TLS trust |
+| `database/migrations/` | 82 | GATE F applies to all of them |
+| `packages/workdo/` | 3 | **all three are `LynomiaChat`**, the first-party exception — **0 non-LynomiaChat vendored files changed**. `guard-no-workdo-changes.sh` confirms no other vendored file moved. |
 
 ## 3. The items to inspect
 
 Each names what to look at and the evidence that already exists. The evidence is there to be
 challenged, not to be taken on trust.
 
-- [ ] **The order-writer gate.** `LapsedSubscriptionSellingGuard` is attached to six doors. Satisfy
-      yourself the census behind that (`LapsedSubscriptionSellingGuardTest`) enumerates order
-      *writers* rather than routes somebody remembered, and that the four deliberately ungated
-      merchant-side writers are a commercial decision and not an oversight. The question for the
-      owner is in `docs/development/phase-6/PHASE-06-SAAS-004-SELLING-POLICY-QUESTION.md`.
-- [ ] **The guard's own bypass.** An independent review found `POST /%20<slug>/whatsapp` walking the
-      guard it had just wired, because the guard queried an untrimmed slug while the handler trims.
-      Confirm the fix covers both halves and that the handler-side refusal is in the handler (the
-      guard must not read request input — that is the one rule it exists to uphold).
+- [ ] **The order-writer gate.** `app/Http/Middleware/LapsedSubscriptionSellingGuard.php` is
+      attached to the selling doors. Satisfy yourself the census behind it
+      (`LapsedSubscriptionSellingGuardTest`) enumerates order *writers* rather than routes somebody
+      remembered, and that the deliberately ungated merchant-side writers (POS till, exchange, admin
+      app, merchant panel) are a commercial decision, not an oversight. The owner question is in
+      `docs/development/phase-6/PHASE-06-SAAS-004-SELLING-POLICY-QUESTION.md` (`SAAS-004`).
+- [ ] **The guard's own bypass.** An independent review found a door walking the guard it had just
+      wired, because the guard queried an untrimmed slug while the handler trims. Confirm the fix
+      covers both halves and that the handler-side refusal lives in the handler — the guard must not
+      read request input, which is the one rule it exists to uphold.
 - [ ] **COD settlement authority.** `CodSettlementRule::collectorAuthorityRefusal()`. Confirm no
-      principal can settle a collection they could not legitimately attest, and that
-      `config/cod.php`'s header no longer invites a reader to open the fall-through it used to.
+      principal can settle a collection they could not legitimately attest, and that `config/cod.php`'s
+      header no longer invites a reader to open the fall-through it used to. **Note the live owner
+      decision `GAP-1409`:** the rule is fail-closed on `cod_collection_events`, which no executable
+      migration creates (a GATE-F draft), so terminal COD orders hold merchant credit until the owner
+      authorises that migration. That is `J270`'s ruling reaching its consequence, not a defect — see
+      `FINAL-CLOSURE-PACKAGE.md` §7(7).
 - [ ] **The refund entitlement cap.** A whole-order physical return must not automatically authorise
       a full monetary refund or return the entire recorded tax, and cumulative refunds must not
-      exceed the legitimate entitlement. Confirm duplicate tax refunds are prevented.
-- [ ] **Outbound TLS.** Sixteen functions across eleven files set twenty-one cURL options that
-      disable certificate verification. Two were closed — the channels that answer *"was this
-      paid?"*. The rest are **owner-reserved**, because enabling verification on a channel that has
-      never had it can break a live integration. Decide whether you accept that reservation.
-      Declared and ratcheted by `OutboundTlsVerificationCensusTest`.
+      exceed the legitimate entitlement. Confirm duplicate tax refunds are prevented. (`J39`'s tax
+      residual is a named, deliberate non-extension: a full return caps at goods + shipping.)
+- [ ] **Outbound TLS.** This was **owner-reserved and is now resolved in the candidate.** Per the
+      owner's 2026-12-04 ruling, every **first-party** site now verifies certificates
+      (`CURLOPT_SSL_VERIFYPEER` true + `CURLOPT_SSL_VERIFYHOST` 2, or Guzzle `verify => true`); the
+      two channels that answer *"was this paid?"* and two further CoinGate sites found by independent
+      review were closed. `OutboundTlsVerificationCensusTest` ratchets `app/` in both directions.
+      **Residual, named for you, not fixed here:** twelve **vendored** sites in
+      `packages/workdo/{Campaigns,Donation,LotteryPrizes}` (four providers each) that CLAUDE.md §2
+      forbids editing, and one declared first-party site `WebuzoDomainService::request` (a control
+      panel, not a payment/settlement channel; verification on by default). See
+      `AUDIT-137-FINDINGS-REGISTER.md` TLS residual row.
 - [ ] **`GAP-255`.** `6 (SHIPPED) → 0 (PENDING) → 2 (CANCELLED)` lands, restocking goods in transit
       and reversing the merchant's wallet entitlement; on the courier webhook the principal is a
       third party holding `users.deliverysyria_secret`. Owner decision **H4**. Confirm you are
@@ -102,82 +115,60 @@ challenged, not to be taken on trust.
       `null_tenant => 'open'` means the scope adds no predicate when no tenant resolves. Confirm no
       handler in the diff relies on the scope for isolation.
 - [ ] **The root `uploads/` set.** 443 tracked files, frozen by manifest and asserted in both
-      directions by the blocking suite. **See §4 — this will make the PR go red**, and you should
-      decide what that means before it does.
-- [ ] **The accepted-outcome manifest.** `.github/known-test-outcomes.json` declares
-      `expected_failures: 0` and `expected_skips: 1`. Confirm nothing was parked there.
-- [ ] **The secret-scan correction.** A blocking gate was red and is now green. Satisfy yourself the
-      fix was a fixture **value** change and not a narrowed rule, a new exclusion or a deleted
-      assertion — §4.1 names each of those explicitly so you can check them one by one, and
-      `git diff` on `.github/scripts/scan-secrets.sh` should be **empty**.
+      directions by `RootUploadsSetIsFrozenTest`. **See §4.2 — this makes the PR go red**, and you
+      should decide what that means before it does.
+- [ ] **The accepted-outcome manifest.** `.github/known-test-outcomes.json` currently declares
+      `expected_failures: {}` and `expected_skips: {}` — **zero of each**. Confirm nothing was parked
+      there. (One seed-dependent Feature-test flake surfaced this session — `OperatorDecisionQueueTest`
+      asserting a raw Faker name against Blade-escaped HTML — and was **fixed at the source**, not
+      parked: the merge-base regression gate was green throughout, and the fix was bite-verified both
+      directions. It is the only test-behaviour change in the most recent commits.)
+- [ ] **The secret-scan result.** Three hits, all false positives — §4.1 names each so you can
+      confirm it one by one. Satisfy yourself none is a credential and that the scanner was not
+      weakened (`git diff` on `.github/scripts/scan-secrets.sh` should be **empty** against `main`).
 - [ ] **No fabricated approval anywhere.** Grep the diff for `SECURITY-DIFF-REVIEW` and satisfy
       yourself that no assistant recorded an attestation, acceptance, or human sign-off.
 
 ## 4. What went red, and what will still be red when the pull request is opened
 
-Disclosed here rather than discovered on the PR. The guard sweep on the frozen candidate had **two**
-red gates. They are not the same kind of thing, and only one of them is yours to decide.
+Disclosed here rather than discovered on the PR. Of the engineering-owned required gates, all are
+green on the candidate **except** the two below (and a single seed-flake already fixed, noted in §3).
+Neither of these two is cleared by a push; both are a human's to decide.
 
-### 4.1 `scan-secrets.sh` — was red **twice**, is fixed, and nothing was weakened (`GAP-1404`, `GAP-1414`)
+### 4.1 `scan-secrets.sh` — three false positives, scanner NOT weakened
 
-The blocking secret scan (`ci.yml:994`) reported **one** hit across the whole frozen diff:
-`tests/Feature/Operations/IntegrationFailureRecordTest.php:163`, rule `stripe-live-key`
-(`sk_live_[A-Za-z0-9]{16,}`). The value was a fabricated fixture sitting at **exactly** the rule's
-16-character floor, introduced by `cf86eb9cf` and **absent at the pull request base** — this chain's
-own, not inherited.
+The blocking secret scan reported **three** hits across the candidate's added lines, all rule
+`generic-assigned-secret` (`password|secret|…` `=>`/`=`/`:` then a 12+-char quoted string):
 
-**No credential exists**, and that is deliberately not the disposition. This project's recorded norm
-is that a flagged fixture is *"fixed by changing the VALUE, never by widening the regex or excluding
-this path"*, and the only file carrying an exclusion earned it because its test asserts the build
-**fails**, so no value can be both a hit and not a hit. That reasoning does not transfer here: the
-assertion needs the `sk_live_` **prefix**, not a rule match, so a conforming value exists. It is now
-`sk_live_NOT_A_REAL_KEY` — keeps the needle, breaks the alphanumeric run at the first underscore,
-reads synthetic to a human first.
+| file:line | matched text | why it is a false positive |
+|---|---|---|
+| `app/Http/Controllers/Api/DashboardController.php:6771` | `['MAIL_PASSWORD' => 'mail_password']` | a **setting-name → request-key mapping** passed to `GatewayCredentialWrite::writes()`; the RHS `mail_password` is a field name, not a value |
+| `app/Support/Payments/GatewayCredentialWrite.php:81` | `['MAIL_PASSWORD' => 'mail_password']` in a **docblock** | prose explaining the mapping above — a comment, not code, and not a value |
+| `resources/views/superadmin/operator_staff.blade.php:105` | `'password' => 'operator_staff_password'` | a **form field → HTML id** mapping for the error-summary component; the RHS is a DOM id |
 
-**What you should check, because this is the shape a weakened gate takes:** the regex is unchanged,
-`EXCLUDE_RE` is unchanged, no path is skipped, no assertion was deleted, and a real `sk_live_` key is
-still caught in that very file. The test's teeth were proved by mutation rather than asserted — with
-the production writer changed to store `$e->getMessage()`, it goes red at the `sk_live_` assertion
-itself, and the mutation was reverted with the production file byte-identical.
-
-One detail is worth your attention as a reviewer: **the scanner reads the committed diff, not the
-working tree**, so a local run cannot see an uncommitted fix. The evidence for this gate is therefore
-the re-run *after* the correction commit, named in §1, and not the sweep that found it.
-
-**And that re-run went red again, which you should know before you read any "fixed" claim here**
-(`GAP-1414`). The fixture was corrected and committed; the scan then reported one hit in
-`AUDIT-137-FINDINGS-REGISTER.md` — the row *documenting* this very fix, which had quoted the
-offending literal on the left of a before→after arrow. So `GAP-1404` was **not** closed at first
-pass, and the register would have told you it was. It is closed by the follow-up commit, which
-replaces the literal with a description of it. **The exclusion this invites is a `docs/` path skip,
-and it was refused**: that would blind a blocking gate to a real key pasted into a report, which is
-a likelier event than the one being documented. The check that settles it is a `git grep` for the
-rule's pattern across the whole tracked tree, which now returns zero — two gate failures, two value
-changes, nothing weakened either time.
+**Why these are NOT fixed by changing the value, and why the scanner was NOT touched.** The recorded
+norm is *"fix a flagged fixture by changing the VALUE, never by widening the regex or excluding the
+path."* That remedy does not apply: these RHS strings are **functional names** (a request key, an
+HTML id) whose text cannot change without breaking the behaviour they wire. The scanner's exclusion
+list is pinned in both directions by `SecretScannerCoverageTest` and was left untouched; the regex
+and `EXCLUDE_RE` are unchanged. So the correct disposition is a **reviewer-confirmed false positive**,
+not a weakening of a blocking security gate immediately before merge. Confirm each line above is a
+name-mapping and not a credential. (One cosmetic improvement is available and deliberately deferred:
+the docblock at `GatewayCredentialWrite.php:81` need not spell the needle — rephrasing it would drop
+one of the three without changing the gate outcome; it is left for a non-merge-critical change.)
 
 ### 4.2 `guard-no-new-root-uploads.sh` — still red, and this one is your decision
 
-`guard-no-new-root-uploads.sh` **will fail** on the pull request. Measured against the real PR base
-(`38450f6d3`): **36 net additions** under the repository-root `uploads/`, introduced by **four**
-commits — `c265b1b3b` (12), `4f0dd95b5` (12), `5081061d5` (6) and `10049dd2d` (6). Across the whole
-range **108 distinct paths were added and 72 deleted again**, which is why a smaller net hides a
-much larger churn. All 36 are in the frozen manifest, so `RootUploadsSetIsFrozenTest` passes — the
-freeze was taken *after* they landed.
+Measured against `main`: **36 net additions** under the repository-root `uploads/` (all status `A`).
+Each is a file the webserver serves directly with no application and no authorisation. All 36 are
+inside the **443-file frozen manifest**, so `RootUploadsSetIsFrozenTest` passes — the freeze was
+taken *after* they landed. The two controls therefore disagree **by construction**: the guard is
+diff-based against `main`, the manifest is a frozen baseline; both work as written.
 
-So the two controls disagree by construction: the guard is diff-based against a base, and the
-manifest is a frozen baseline. Both are working as written. The substantive question is the one the
-disagreement exposes: **owner decision D11 accepted the HISTORICAL set, and these 36 are not
-historical** — they were added by this chain, each is a file the webserver serves directly with no
-application and no authorisation, and the freeze baked them in rather than refusing them.
-
-`docs/security/P01-OWN-10-ROOT-UPLOADS-EXPOSURE.md` recorded this as *"thirty"* arriving in
-`c265b1b3b`. **Both halves were wrong and are corrected in this candidate:** the surviving set is
-**36**, and `c265b1b3b` only ever added **12** of them. An amended figure is not automatically a
-measured one — that paragraph also closes by saying no count is restated in it, three sentences
-after restating one.
-
-**This is the reviewer's decision, not engineering's.** Either the 36 are accepted into D11
-explicitly, or they are removed and the manifest re-frozen. Nothing was done either way.
+The substantive question is the one the disagreement exposes: **owner decision D11 accepted a
+HISTORICAL set, and these 36 were added by this integration.** Either they are accepted into D11
+explicitly, or they are removed and the manifest re-frozen. **Nothing was done either way, and this
+is the reviewer's decision, not engineering's.**
 
 ## 5. Attestation
 
@@ -187,7 +178,7 @@ Only the authorized human reviewer completes this block.
 SECURITY-DIFF-REVIEW:
 reviewer:
 date:
-candidate (Laravel):
-candidate (Flutter):
-root uploads decision (§4):
+candidate (Laravel):   fullstackfull/syriastore98@e3d612cf8  (PR #144)
+candidate (Flutter):   fullstackfull/StoreSyria_app98@256ab434  (PR #11)
+root uploads decision (§4.2):
 ```
