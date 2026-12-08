@@ -55,9 +55,38 @@ Resolution existing does **not** mean the code runs. 70 vendored `packages/workd
 this project may **not** edit as a shortcut, `CLAUDE.md` §2) plus first-party code must execute under
 Laravel 12 + Carbon 3. This section is filled from a real install + suite run on the probe worktree.
 
-> _Measurement in progress — install (`composer update -W`) then `php artisan test --testsuite=Unit`._
+### 2.1 Install — SUCCEEDED
+`composer update --with-all-dependencies` installed the full set on the probe worktree; `php artisan
+--version` reports **Laravel Framework 12.75.0**. (In this container GitHub *dist* zip downloads fail
+proxy auth and composer falls back to source clones — slower, but it completes with exit 0. The
+pre-existing psr-4 autoload warnings about two mislocated test-support/controller classes are present
+on Laravel 11 too and are unrelated.)
 
-<!-- RESULTS-PLACEHOLDER -->
+### 2.2 Unit suite under Laravel 12 / Carbon 3 — 10,160 pass, 2 fail, 1 skip (measured)
+`php artisan test --testsuite=Unit` → **10,160 passed (364,729 assertions), 2 failed, 1 skipped**,
+732s. Both failures are **inventory/census drift or a vendored-module issue — not a first-party
+framework-compatibility crash**, which is the result that matters: the 10,160 cover the real logic.
+
+- `Tests\Unit\Kyc\KycExpirySweepCadenceTest > premise the application declares a schedule at all` —
+  *"actual size 15 matches expected size 14"*: Laravel 12 registers **one additional built-in
+  scheduled entry**, so the pinned schedule count moves 14→15. Pure census drift; re-pin the count.
+- `Tests\Unit\Routing\EveryRouteActionExistsTest > every controller route points at a method that
+  exists` — surfaces `App\Http\Controllers\MyFatoorahController@process`, a route action whose
+  `process` method **does not exist** (confirmed by grep). This route is **WorkDo-injected** (see the
+  note in `routes/web.php` recording that WorkDo overwrote `MyFatoorahController`), so it is in
+  vendored territory this project may not edit (`CLAUDE.md` §2). Laravel 12's route enumeration makes
+  the latent route→method mismatch observable; it is a **vendored-module defect**, not a regression
+  this migration introduces, and must not be hidden in `KNOWN_BROKEN`.
+
+So at the Unit level Laravel 12 + Carbon 3 run essentially clean. **Carbon 2→3 produced zero Unit
+failures** — the date-handling code in `app/` tolerates the major.
+
+### 2.3 Feature suite under Laravel 12 — measurement in progress
+`php artisan test --testsuite=Feature` is running on the probe worktree (the Laravel-11 known-outcome
+manifest is NOT applied — it is calibrated for Laravel 11, so this is a raw pass/fail census). Result
+and any Carbon-3 / query-builder / HTTP-routing breakage will be recorded here.
+
+<!-- FEATURE-RESULTS-PLACEHOLDER -->
 
 ---
 
