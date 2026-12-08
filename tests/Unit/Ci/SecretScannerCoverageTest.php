@@ -37,7 +37,7 @@ class SecretScannerCoverageTest extends TestCase
     }
 
     /**
-     * Both copies of the name-then-operator pattern, extracted from the script itself rather than
+     * All copies of the name-then-operator pattern, extracted from the script itself rather than
      * restated here -- a test that carries its own copy of the regex passes while the script is
      * broken.
      */
@@ -62,16 +62,19 @@ class SecretScannerCoverageTest extends TestCase
     }
 
     /**
-     * There are exactly two copies and BOTH carry the tolerance. If this fails with 1 of 2, someone
-     * fixed the rule and left the gate -- which is the shape that fixes nothing.
+     * There are exactly three copies and ALL carry the tolerance. If this fails with (say) 2 of 3,
+     * someone fixed the rule and left a gate -- which is the shape that fixes nothing. The three are
+     * the rule itself, NARROWING 1's quoted-literal gate, and NARROWING 3's bare-name gate (added
+     * 2026-12-08 for the three field/DOM name-mapping false positives).
      */
     public function test_both_copies_of_the_pattern_tolerate_a_quote_before_the_operator(): void
     {
         $found = $this->patterns();
 
-        $this->assertCount(2, $found,
-            'Expected exactly two copies of the keyword-then-operator pattern in scan-secrets.sh '
-            . '(the rule, and NARROWING 1\'s quoted-literal gate). Found ' . count($found)
+        $this->assertCount(3, $found,
+            'Expected exactly three copies of the keyword-then-operator pattern in scan-secrets.sh '
+            . '(the rule, NARROWING 1\'s quoted-literal gate, and NARROWING 3\'s bare-name gate). '
+            . 'Found ' . count($found)
             . '. If a copy was added or removed, this test must be updated deliberately.');
 
         foreach ($found as $i => $set) {
@@ -134,6 +137,49 @@ class SecretScannerCoverageTest extends TestCase
         [$code, $out] = $this->runScanner($repo, $base);
 
         $this->assertSame(0, $code, "A call, a mention and a placeholder must not be flagged.\n" . $out);
+    }
+
+    /**
+     * NARROWING 3, BOTH DIRECTIONS: a keyword-keyed mapping to a bare lowercase snake_case NAME is a
+     * field/config/DOM identifier, not a credential -- but a single digit in the value is enough to
+     * make it credential-shaped again, so the narrowing cannot widen into a hole.
+     *
+     * The subjects are the three production false positives measured on the integration candidate
+     * (2026-12-08): `['MAIL_PASSWORD' => 'mail_password']` and `'password' => 'operator_staff_password'`.
+     * Their values are a request key and a DOM id -- the "functional request keys and DOM identifiers"
+     * the resolution had to preserve.
+     */
+    public function test_a_keyword_keyed_mapping_to_a_bare_name_is_not_a_secret_but_a_digit_bearing_value_still_is(): void
+    {
+        // Direction 1: the name-mappings must NOT fire.
+        [$repo, $base] = $this->throwawayRepo();
+        file_put_contents($repo . '/config/namemap.php', "<?php\nreturn [\n"
+            . "    'MAIL_PASSWORD' => 'mail_password',\n"
+            . "    'password' => 'operator_staff_password',\n"
+            . "    'client_secret' => 'stripe_secret',\n"
+            . "];\n");
+        $this->commitAll($repo);
+
+        [$code, $out] = $this->runScanner($repo, $base);
+
+        $this->assertSame(0, $code,
+            "A keyword-keyed mapping to a lowercase snake_case NAME is a field/config/DOM "
+            . "identifier, not a credential, and must not block the build.\n" . $out);
+
+        // Direction 2: the SAME key, but a value carrying a single digit is not a bare name and
+        // must still be screened -- so the narrowing is tight, not a blanket pass for the keyword.
+        [$repo2, $base2] = $this->throwawayRepo();
+        file_put_contents($repo2 . '/config/realkey.php', "<?php\nreturn [\n"
+            . "    'password' => 'operator_staff_passw0rd',\n"
+            . "];\n");
+        $this->commitAll($repo2);
+
+        [$code2, $out2] = $this->runScanner($repo2, $base2);
+
+        $this->assertSame(1, $code2,
+            "A value with a digit (operator_staff_passw0rd) is not a bare name and must still be "
+            . "screened; NARROWING 3 must not swallow it.\n" . $out2);
+        $this->assertStringContainsString('generic-assigned-secret', $out2);
     }
 
     /** The generic rule is narrowed away from tests/ -- planting there must NOT fire... */
