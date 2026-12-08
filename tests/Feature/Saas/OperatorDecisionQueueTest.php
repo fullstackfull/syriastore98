@@ -154,15 +154,33 @@ final class OperatorDecisionQueueTest extends SecurityTestCase
     public function test_a_submitted_verification_is_listed_against_the_store_it_concerns(): void
     {
         [$merchant, $store] = $this->makeTenant();
+
+        /* THE NAMES ARE PINNED TO VALUES CARRYING HTML METACHARACTERS, deliberately. The view prints
+           both through `{{ }}`, which is `e()` — so a merchant named `O'Kon` renders as `O&#039;Kon`
+           and a store named with `&` as `&amp;`. `makeTenant()` hands back Faker names, and Faker
+           lands on an apostrophe name (`Miss Velva O'Kon DVM`) often enough that asserting the RAW
+           string here failed only on the seeds that produced one — green in isolation, red under a
+           full-suite ordering that advanced the global sequence differently. The sibling
+           `test_a_plan_request...` already records this escape and dodged it by keying on an
+           apostrophe-free fragment; here the subject IS the name, so the needle is escaped instead
+           and the input is pinned so the escaping path runs on every seed, making this a permanent
+           positive control for it rather than a latent seed-dependent flake. */
+        $merchant->name = "Velva O'Kon DVM";
+        $merchant->save();
+        $store->name = "O'Kon & Daughters";
+        $store->save();
+        (new User)->flushCache();
+
         $this->pendingKycRecord($store, $merchant);
 
         $body = $this->screen();
 
         $this->assertStringContainsString('Verification of this merchant for store_syria', $body);
-        /* ON BEHALF OF WHICH STORE — named, and linked to the operator's own 360 screen for it. */
-        $this->assertStringContainsString($store->name, $body);
+        /* ON BEHALF OF WHICH STORE — named, and linked to the operator's own 360 screen for it.
+           The needle is `e()`'d because the view escapes it; a raw needle is the flake above. */
+        $this->assertStringContainsString(e($store->name), $body);
         $this->assertStringContainsString('platform/stores/' . $store->id, $body);
-        $this->assertStringContainsString($merchant->name, $body);
+        $this->assertStringContainsString(e($merchant->name), $body);
     }
 
     #[Test]
