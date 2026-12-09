@@ -251,6 +251,23 @@ final class SafeRemoteFetch
         return $addresses;
     }
 
+    /**
+     * A CURLOPT_MAXFILESIZE abort surfaces as "cURL error 63". Walk the whole exception chain for it:
+     * Laravel 11 left that text on the top-level message, Laravel 12 re-wraps the Guzzle exception and
+     * the text moves into a previous. Scanning the chain detects the size abort under both, so the
+     * "too large" message cannot silently decay to the generic "could not be fetched".
+     */
+    private static function isSizeAbort(\Throwable $e): bool
+    {
+        for ($x = $e; $x !== null; $x = $x->getPrevious()) {
+            if (str_contains($x->getMessage(), 'cURL error 63')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** @param bool $requireSuccess a GET must end on a 2xx; a HEAD answers whatever the server said, as Http::head() always did */
     private static function send(string $method, string $url, bool $requireSuccess): Response
     {
@@ -261,10 +278,17 @@ final class SafeRemoteFetch
             try {
                 $response = Http::withOptions(self::requestOptions($target, $method))->send($method, $url);
             } catch (ConnectionException $e) {
-                throw new RuntimeException('The remote file could not be fetched.', 0, $e);
+                // Laravel 12 wraps a Guzzle transfer failure in a Client ConnectionException whose
+                // top-level message no longer carries the "cURL error 63" text (it moved into the
+                // previous-exception chain), so a CURLOPT_MAXFILESIZE abort can surface HERE rather
+                // than in the GuzzleException block below. self::isSizeAbort() walks the whole chain,
+                // so the "too large" message survives the framework's re-wrapping either way.
+                throw new RuntimeException(self::isSizeAbort($e)
+                    ? 'The remote file is larger than ' . round(self::cap() / 1048576, 1) . ' MB.'
+                    : 'The remote file could not be fetched.', 0, $e);
             } catch (GuzzleException $e) {
                 // CURLOPT_MAXFILESIZE aborting a body that outgrew the cap surfaces here, as cURL error 63
-                throw new RuntimeException(str_contains($e->getMessage(), 'cURL error 63')
+                throw new RuntimeException(self::isSizeAbort($e)
                     ? 'The remote file is larger than ' . round(self::cap() / 1048576, 1) . ' MB.'
                     : 'The remote file could not be fetched.', 0, $e);
             }

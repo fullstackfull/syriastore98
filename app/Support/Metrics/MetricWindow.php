@@ -131,7 +131,9 @@ final class MetricWindow
         $firstDay = $this->from->copy()->startOfDay();
         $lastDay = $this->to->copy()->startOfDay();
 
-        $days = $firstDay->diffInDays($lastDay) + 1;
+        // (int): Carbon 3's diffInDays() returns a float; a window length is whole days. Casting
+        // keeps subDays() below on an integer and matches every other diffInDays() cast in app/.
+        $days = (int) $firstDay->diffInDays($lastDay) + 1;
 
         /*
          * THE BOUNDS COME BACK DAY-ALIGNED, and that is a fix rather than a flourish.

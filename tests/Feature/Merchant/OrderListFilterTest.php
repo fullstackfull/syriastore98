@@ -40,7 +40,13 @@ class OrderListFilterTest extends SecurityTestCase
     {
         $query = array_merge($filters, ['draw' => 1, 'start' => 0, 'length' => 100]);
 
-        foreach (['order_id', 'price'] as $i => $column) {
+        // REAL datatable columns, as the browser sends them from `OrderDataTable::getColumns()`.
+        // Column index 0 is the one `order[0][column]=0` sorts by, so it MUST be a real DB column:
+        // yajra-datatables v12 applies the requested ordering column by name against the table and
+        // errors on a name that is not a column (v11 silently ignored it). `product_order_id` and
+        // `final_price` are the real orderable columns; the fabricated `order_id`/`price` never
+        // were, and only SQLite+yajra-v11's laxness hid it.
+        foreach (['product_order_id', 'final_price'] as $i => $column) {
             $query["columns[{$i}][data]"] = $column;
             $query["columns[{$i}][name]"] = $column;
             $query["columns[{$i}][searchable]"] = 'true';

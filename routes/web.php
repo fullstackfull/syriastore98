@@ -4734,6 +4734,16 @@ Route::get('myfatoorah', $myFatoorahSampleFlowWithdrawn)
     ->withoutMiddleware('web')
     ->name('myfatoorah');
 
+// myfatoorah/laravel-package 2.2.6 (resolved by the `"*"` constraint on the Laravel-12 upgrade,
+// up from 2.2.4) added a FIFTH sample-flow route, `myfatoorah/process` -> MyFatoorahController@process.
+// WorkDo overwrote that controller and it has no `process` method, so the vendor route answers HTTP
+// 500 (BadMethodCallException) on every request. Withdrawn as a 404 closure exactly like its four
+// siblings below — the app's real MyFatoorah entrypoints are `plan.pay.with.myfatoorah` and
+// `myfatoorah.call_back`, declared above; packages/ is not editable here.
+Route::get('myfatoorah/process', $myFatoorahSampleFlowWithdrawn)
+    ->withoutMiddleware('web')
+    ->name('myfatoorah.process');
+
 Route::get('myfatoorah/callback', $myFatoorahSampleFlowWithdrawn)
     ->withoutMiddleware('web')
     ->name('myfatoorah.callback');
