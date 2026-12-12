@@ -80,8 +80,8 @@ final class CampaignOutcome
      * REASONS THAT MEAN "WE CHOSE NOT TO MESSAGE THIS PERSON", in the order a merchant meets them.
      *
      * Used by the per-campaign summary so the screen can group a hundred exclusions into the three
-     * sentences a merchant can act on, and asserted as the complete set by
-     * `CampaignOutcomeVocabularyTest` so a new reason cannot arrive without a sentence to explain it.
+     * sentences a merchant can act on, and treated as the complete set by that summary so a new
+     * reason cannot arrive without a sentence to explain it.
      */
     public const EXCLUSION_REASONS = [
         self::REASON_NO_CONSENT,

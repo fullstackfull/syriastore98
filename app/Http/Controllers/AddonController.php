@@ -324,8 +324,8 @@ class AddonController extends Controller
                  * the view that renders the toggle, because CLAUDE.md records what happens when a
                  * screen is relied on as a control -- and because the three SHIPPED themes
                  * (stylique, greentic, techzonix) have no review record, so `mayExecute()` returns
-                 * true for them and this limb never fires. Both directions are asserted by
-                 * `tests/Feature/Marketplace/UploadedThemeDoesNotGoLiveUntilReviewedTest`.
+                 * true for them and this limb never fires. Both directions are asserted by the
+                 * marketplace review-gate tests under `tests/Feature/Marketplace/`.
                  *
                  * TURNING A THEME OFF IS NEVER REFUSED. Only this branch -- the one that switches it
                  * ON -- consults the register. MARKET-005 is the reason: withdrawing an app must

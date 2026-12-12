@@ -385,7 +385,7 @@ class MerchantChannelController extends Controller
      * **THE TRANSPORT IS NOT INJECTABLE FROM THE REQUEST** and must never become so: the parameter
      * exists on the engine so a TEST can drive the governance without egress, and a request-supplied
      * transport would be an arbitrary-callable door. This handler passes none, so the real client is
-     * used — which is also why `ChannelSyncRunnerTest` drives the runner directly and
+     * used — which is also why `ChannelOutboundSyncTest` drives the runner directly and
      * `MerchantChannelSyncScreenTest` drives this handler only on inputs refused BEFORE anything is
      * sent. CLAUDE.md: this container HAS outbound egress.
      */

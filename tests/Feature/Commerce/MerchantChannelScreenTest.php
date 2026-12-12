@@ -33,7 +33,7 @@ use Tests\Feature\Security\SecurityTestCase;
  * -------------------------------------------------------------------------------------------------
  * WHAT THIS FILE IS MOSTLY ABOUT IS TENANCY, BECAUSE THAT IS WHERE THE RISK MOVED TO.
  *
- * The engines refuse a foreign channel and a foreign product already, and `ChannelCatalogueTest`
+ * The engines refuse a foreign channel and a foreign product already, and `ChannelCataloguePerChannelRulesTest`
  * and friends prove it. What a SCREEN adds is a route parameter: a channel id and a product id
  * arriving from the URL and the form. CLAUDE.md records the shape four defects came from — *"a
  * tenant predicate built from caller-supplied input is not a tenant check"* — so each hostile case

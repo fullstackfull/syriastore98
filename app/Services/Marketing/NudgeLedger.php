@@ -36,7 +36,7 @@ use Illuminate\Support\Facades\Schema;
  * exactly as it does today. Failing CLOSED would mean this unreleased table silently disables four
  * working merchant features the moment the code ships without the migration -- turning a cost
  * control into an outage. The posture is recorded here rather than left to be inferred, and
- * `NudgeLedgerTest` drives it.
+ * `NudgeLedgerReadsTest` drives it.
  *
  * THE STORE IS ALWAYS EXPLICIT. `marketing_nudge_sends` is not in `config/tenancy.php`'s
  * `scoped_models`, and `null_tenant => 'open'` means a global scope would add NO predicate when no

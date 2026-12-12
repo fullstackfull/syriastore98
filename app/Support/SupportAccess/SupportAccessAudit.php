@@ -32,7 +32,7 @@ use App\Models\User;
  * NOTHING HERE IS A `Log::` LINE, so `docs/security/P01-OBSERVABILITY-INVENTORY.md` and
  * `SecurityLogInventoryTest` are unaffected: that census reads `Log::warning`/`error` calls in
  * `app/`, and these are database rows. Checked rather than assumed — the file writes no `Log::` call
- * at all, which `SupportAccessAuditTest` asserts so a later author who adds one is told to document
+ * at all, which the support-access suite asserts so a later author who adds one is told to document
  * it.
  */
 final class SupportAccessAudit

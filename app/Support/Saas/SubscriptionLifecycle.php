@@ -56,7 +56,7 @@ use Carbon\CarbonImmutable;
  * WHAT THIS CLASS IS NOT. It does not decide what a restriction DOES, it does not write anything,
  * and it answers nothing about authorization or tenancy. `SAAS-003`, `SAAS-005` and `SAAS-006`
  * require that no lifecycle transition destroys merchant data; this class cannot destroy any,
- * and `SubscriptionDataPreservationTest` plus `SubscriptionExpiryDeletesNothingTest` are what
+ * and `SubscriptionDataPreservationTest` plus `SubscriptionLifecycleDestroysNothingTest` are what
  * hold the rest of the platform to it.
  */
 final class SubscriptionLifecycle

@@ -51,7 +51,7 @@
  *   php tests/Support/bin/census-host-utility-surfaces.php            # human-readable
  *   php tests/Support/bin/census-host-utility-surfaces.php --json     # machine-readable
  *
- * Exit 0 always: this is a measuring instrument, not a gate. `tests/Unit/Ui/HostUtilityCensusTest`
+ * Exit 0 always: this is a measuring instrument, not a gate. `tests/Feature/Ui/HostUtilityCensusPopulationTest`
  * is the gate and holds the declared baseline.
  */
 

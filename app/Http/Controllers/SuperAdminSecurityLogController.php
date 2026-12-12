@@ -27,7 +27,7 @@ use Illuminate\Http\Request;
  * reason `CLAUDE.md` records: `RouteCollection::addToCollections()` keys on method+domain+uri, so a
  * later declaration of the same verb and URI REPLACES the earlier one and silently drops its
  * middleware — and `GAP-268` found a real duplicate in `routes/web.php`. `CLAUDE.md` also records
- * the converse trap, which is why `SecurityLogDoorTest` drives this method DIRECTLY as well as over
+ * the converse trap, which is why `SecurityLogScreenDoorTest` drives this method DIRECTLY as well as over
  * HTTP: a handler-level check behind an `abort()`ing middleware is INVISIBLE to an HTTP test,
  * because the route answers 403 whether or not the handler checks anything.
  *

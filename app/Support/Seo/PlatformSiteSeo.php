@@ -130,7 +130,8 @@ final class PlatformSiteSeo
      *
      * MEASURED FIRST: exactly eleven views `@extends('platform.layout')`, and exactly ONE of them
      * — `platform/docs/search.blade.php` — is not on that list, so this directive changes one page
-     * and `PlatformSiteRobotsDirectiveTest` drives both halves of the split.
+     * and the platform-site SEO tests drive both halves of the split: a listed page indexable,
+     * the one off-list page private.
      */
     public static function robotsDirectiveForCurrentRequest(): string
     {

@@ -56,7 +56,7 @@ use Tests\Support\StripsSourceComments;
  * the UNFIXED handler, which would then really write `<base>/public/x.json` and copy six PHP files
  * into `<base>/public/x` -- in the working tree of a real repository. There is no run order in
  * which that is safe. So: the escape is proved by resolving the path arithmetic against a
- * DISPOSABLE root in `tests/Unit/Filesystem/LanguageCreationTargetEscapesTest`, the wiring is
+ * DISPOSABLE root in `tests/Unit/Filesystem/ConfinedDirectoryTest`, the wiring is
  * pinned structurally below, and the codes driven through the route here are ones whose pre-fix
  * writes land INSIDE `resources/lang` and are removed again by `tearDown()`.
  */

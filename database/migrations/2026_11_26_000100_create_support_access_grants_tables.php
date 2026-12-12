@@ -61,7 +61,7 @@ use Illuminate\Support\Facades\Schema;
  * one that ever matched. CLAUDE.md's rule is "never let the scope be your only tenant check"; here
  * the scope is not a tenant check at all, because a grant is a record ABOUT a tenant held BY someone
  * outside it. Every read in `App\Support\SupportAccess\SupportAccessGate` therefore carries an
- * explicit `store_id` predicate, and `SupportAccessGrantIsNotScopedTest` pins both halves.
+ * explicit `store_id` predicate, and the support-access grant tests pin both halves.
  *
  * -------------------------------------------------------------------------------------------------
  *  NO FOREIGN KEYS

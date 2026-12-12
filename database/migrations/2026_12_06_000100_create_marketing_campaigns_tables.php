@@ -105,7 +105,7 @@ return new class extends Migration
                 /*
                  * THE FOUR COUNTS ARE A RECORD, NOT A CACHE. They are written once, when the send
                  * finishes, from the recipient rows the same run wrote — so the list screen does not
-                 * run four aggregate queries per row. `CampaignCountsAgreeWithRecipientsTest`
+                 * run four aggregate queries per row. `CampaignSendTest`
                  * asserts they equal the rows, in both directions, because a figure stored twice is
                  * only safe when something checks it (CLAUDE.md §4.1).
                  */

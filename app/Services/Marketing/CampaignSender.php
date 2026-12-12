@@ -18,7 +18,7 @@ use Throwable;
  * WHAT IT GUARANTEES, and each clause is asserted by a test rather than asserted here:
  *
  *   1. **An excluded contact is never handed to the transport.** The audience decides; this class
- *      only records what the audience said and sends to the rest. `CampaignConsentExclusionTest`
+ *      only records what the audience said and sends to the rest. `CampaignSendTest`
  *      drives a withdrawn contact and asserts the transport was handed NOTHING for them — the
  *      exclusion is provable from the transport's own record, not only from a count on a screen.
  *   2. **Nobody is messaged twice, including across a re-run.** The recipient row is written BEFORE

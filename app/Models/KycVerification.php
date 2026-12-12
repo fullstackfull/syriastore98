@@ -50,7 +50,8 @@ class KycVerification extends Model
      * `store_id`, `authority` and `subject_type` are NOT fillable. They identify the record, the
      * unique key is built from the first two, and a mass assignment that could change them would
      * move a reviewed decision from one store or one authority to another — the single thing
-     * KYC-003 exists to make impossible. `KycVerificationFactoryGuardTest` asserts the absence.
+     * KYC-003 exists to make impossible. They are therefore simply absent from `$fillable` below —
+     * the omission is the guard, structural rather than a runtime check.
      */
     protected $fillable = [
         'status',

@@ -49,8 +49,8 @@ use RuntimeException;
  * rather than taste: it belongs to another workstream's slice, it is pinned by
  * `Ord008MigrationPromotionTest` and by a MySQL verification script on the roster, and rewriting it
  * from a parallel lane is how two branches collide on one file. Folding it in is a one-file change
- * for whoever owns it next; `RepositoryTableSchemaTest` drives this class against that table's own
- * measured DDL so the equivalence is asserted rather than asserted-in-prose.
+ * for whoever owns it next; the MySQL verification scripts on the roster drive this class against
+ * that table's own measured DDL so the equivalence is asserted rather than asserted-in-prose.
  *
  * -------------------------------------------------------------------------------------------------
  * CHARSET AND COLLATION ARE DEPLOYER CONFIGURATION, NOT STRUCTURE

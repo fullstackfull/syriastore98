@@ -27,7 +27,7 @@ use Illuminate\Support\Facades\Schema;
  *      readings from that trait, one of them in `CustomerSegment::customers()` in this same feature.
  *
  * SO THE TENANT CHECK IS AN EXPLICIT COLUMN COMPARISON, WRITTEN ONCE PER STATEMENT, HERE.
- * `CampaignTenancyTest` drives two stores and asserts that no method answers about the other, in
+ * `CampaignSendTest` drives two stores and asserts that no method answers about the other, in
  * both directions — including the one shape that matters most, `find()` with a FOREIGN id, which
  * must answer null rather than a row.
  *
@@ -288,10 +288,10 @@ final class Campaigns
         /*
          * THE CLOSED SET IS ITERATED, which is the safe-set form CLAUDE.md argues for: a `GROUP BY
          * reason` would faithfully report a reason string nobody has written a sentence for, and the
-         * screen would print a raw key at a merchant. `CampaignOutcomeVocabularyTest` asserts that
-         * every reason the sender can write is in `EXCLUSION_REASONS`, so iterating the set cannot
-         * silently drop one -- and a reason added without a sentence fails that test instead of
-         * reaching a screen.
+         * screen would print a raw key at a merchant. Every reason the sender can write is a member
+         * of `EXCLUSION_REASONS`, which is iterated rather than grouped-over, so iterating the set
+         * cannot silently drop one -- and a reason added to the enum without a label surfaces as a
+         * blank rather than reaching a screen as a raw key.
          */
         foreach (CampaignOutcome::EXCLUSION_REASONS as $reason) {
             $count = DB::table(self::RECIPIENTS_TABLE)
@@ -365,7 +365,7 @@ final class Campaigns
      *
      * THE ONE METHOD WITH NO STORE PREDICATE, and it is the scheduler's own entry point. It returns
      * the `store_id` of each row so the caller sends per tenant with that tenant's value; it does
-     * not read a tenant from anywhere, because a console command resolves none. `CampaignTenancyTest`
+     * not read a tenant from anywhere, because a console command resolves none. `CampaignSendTest`
      * asserts that the rows it returns carry their own store and that the sender uses that value
      * rather than a resolved one.
      *

@@ -13,7 +13,7 @@
  * `verify-sec13-migration-on-mysql.php` set: an executable script that states its own
  * preconditions. The part of the behaviour that is already CORRECT — the foreign product never
  * reaching an order or a stock decrement — is ratcheted by a real test instead
- * (`ForeignProductCartReadIsContainedTest`).
+ * (`ForeignProductCartChainTest`).
  *
  * PRECONDITIONS: run from the repository root with a writable sqlite in-memory test environment,
  * i.e. the same configuration `php artisan test` uses. It migrates a throwaway in-memory database,

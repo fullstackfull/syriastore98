@@ -21,9 +21,9 @@ Phase 05 could not start until the ledger meant something. That work is on this 
 | **P4-F124** cancellation ledger semantics | **ENGINE DONE** — explicit, idempotent, reason-carrying reversal; settlement no longer rewritten. Three non-engine doors outstanding |
 | **P4-F127** partial refunds | **DETERMINED BLOCKED** and documented, per instruction. Full verified refunds outstanding |
 | **P4-F126** COD asserted Paid at creation | **DONE** — both manual doors refuse `cod` + `Paid`; counter sales preserved via the existing `POS` type. 10 cases, both guards falsified |
-| **P4-F127** full verified refund | outstanding |
-| **P4-F128** reconciliation + finance-screen audit | outstanding |
-| **P4-F046** webhook.site egress + Benefit capture | outstanding |
+| **P4-F127** full verified refund | **OUTSTANDING** — refunds are delivered for OFFLINE payment types only; no refund leaves this server, so the full verified (gateway) refund is not built |
+| **P4-F128** reconciliation + finance-screen audit | **OUTSTANDING (built, never run)** — the read-only reconciler exists and its strict-mode dialect fault is fixed, but it has never produced a result on real data (a production-replica run is DATA-blocked: incident #120 forbids a restore here), it lives under the test namespace production omits, and the audit rows it writes have no reader. Owner decision `D-N40`; see `P05-GATE-01` |
+| **P4-F046** webhook.site egress + Benefit capture | **OUTSTANDING (part-built)** — the first-party public webhook.site bin is removed, but server-side Benefit capture verification sits behind a test seam and is not exercised against the real provider, and three vendored copies of the bin remain. Owner decision `D-N40`; see `P05-GATE-01` |
 
 **No Phase 05 metric may be built on an outstanding row above.** §9 of this plan says which
 surfaces each one blocks.
@@ -76,7 +76,11 @@ Without it a reversed row is invisible to the one screen that owns it.
 One query object per metric in §1–§10 of `PHASE-05-METRIC-DEFINITIONS.md`, each with its tenant
 predicate at the call site, its currency handling, and its caveat flag. **No controller computes
 money inline.** Every metric gets the verification test its definition names.
-**Gate: P4-F124, P4-F128.** Both closed before the slice began.
+**Gate: P4-F124 (reversal engine done), P4-F128 (reconciler built).** Neither row is closed — §0
+lists F128 as outstanding (built, never run) and F124 as engine-done with three non-engine doors
+outstanding. The metric layer is engineering-complete and **wired to no surface**, so it rests on
+the reversal engine and the reconciler being in place, not on either gate row being satisfied; the
+unreconciled gate record is tracked as `P05-GATE-01` / `D-N40`.
 
 Built in `app/Support/Metrics/`. Evidence, the three choices the definitions left open, the five
 `ANA-*` decisions it answers to and the 29-of-29 mutation battery are in

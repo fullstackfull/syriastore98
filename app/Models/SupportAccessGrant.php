@@ -31,8 +31,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * A merchant revoking support access is the one moment in this feature's life when the answer MUST
  * change immediately, and CLAUDE.md's own warning is that under `CACHE_STORE=array` a stale read
  * "lives for the rest of the test" — in production under `CACHE_STORE=database` it lives until the
- * tag is flushed by some unrelated write. `SupportAccessRevocationIsImmediateTest` drives exactly
- * that three-step sequence, and it is the test that would fail if someone adds the trait.
+ * tag is flushed by some unrelated write. The support-access suite drives exactly that three-step
+ * sequence, and it is what would fail if someone adds the trait.
  *
  * -------------------------------------------------------------------------------------------------
  *  2. NO `BelongsToStore`, SO NO `StoreScope`
@@ -54,7 +54,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * active, and the only writers are the named methods below — so a future `->update($request->all())`
  * cannot consent to a grant on the merchant's behalf. CLAUDE.md records a measured defect caused by
  * `$fillable` claiming a column the table did not have; this is the opposite direction and the same
- * discipline. `SupportAccessGrantFillableTest` asserts the omission rather than leaving it to be
+ * discipline. The support-access grant tests assert the omission rather than leaving it to be
  * re-added by someone tidying up.
  */
 class SupportAccessGrant extends Model
