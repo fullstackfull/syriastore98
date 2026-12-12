@@ -206,3 +206,48 @@ approval”* **passes while enforcing nothing** — it runs in `report` mode, be
 the owner are the same GitHub login and GitHub refuses a self-approval. PR #144 has **0 reviews**. A
 green tick there is not a human decision, and it is the one place in this repository where it could
 be mistaken for one.
+
+---
+
+## 12. THIRD SESSION OF 2026-12-12 — the owner's FINAL EXECUTION directive
+
+**Candidate head `e829755c5`** (was `c124d6b66`). **The two human gates in §9 are unchanged and are
+still the only blockers.** Everything in this section is documentation, governance and verification;
+**no application code was touched**, which is why PR #144's automated evidence carries forward.
+
+### What the directive asked, and what it got
+
+| asked | done |
+|---|---|
+| check `GAP-255`, `GAP-962`, `GAP-1401`, `GAP-346`/`GAP-347`, `GAP-1409`; fix genuine defects, reconcile stale docs | **four were already fixed**; `GAP-962` is down to two human items; **`GAP-347` was real and is actioned** |
+| final requirement reconciliation from existing evidence | swept all 113 + 23 open rows; **one label moved**, seventeen tabulated with the reason they stay, three stale bullets corrected |
+| prepare the exact human review actions; merge if the gates are satisfied | actions re-stated onto this candidate and **four of their premises corrected**; **the merge did NOT happen** — the condition is not met |
+| deliver the final closure | `FINAL-CLOSURE-PACKAGE.md` **§11** |
+
+### The three facts most likely to be re-discovered the hard way
+
+1. **`GAP-1409` was closed the day after it was raised, and three documents said otherwise for a
+   week.** The register row, closure package §6 and §7(7), and BOTH review packs all claimed *"no
+   executable migration creates `cod_collection_events`"* and cited `guard-gate-f-containment.sh` as
+   independent corroboration — while that guard had been **rewritten in the same commit that added
+   the migration** and now says the opposite. A citation can rot into the exact inverse of the fact
+   it was chosen to support. Re-measure a blocker before planning around it.
+2. **`J18` was answered on 2026-12-03 and `GAP-346` read "still owner-gated on `J18`" for nine
+   days.** The repair is in `WholesaleLinePrice::line()`; the test that used to pin the bad figure
+   is **inverted**, so the divergence cannot return silently. If you read a row saying two pricing
+   engines disagree, check the seam first.
+3. **The stale premises were all in the direction that OVERSTATES exposure, and they were in the
+   human review packs.** That is the expensive direction: a reviewer confirming a fixed defect
+   spends the one scarce pass on the wrong question. Every corrected item now states the superseded
+   sentence verbatim and **what to review instead**.
+
+### What NOT to redo
+
+- **The reconciliation sweep.** Method and results are in the matrix under *"The 2026-12-12
+  reconciliation sweep"*. Seventeen rows stay open for reasons that are not engineering's.
+- **The five named defects.** Four are closed with inverted assertions guarding them.
+- **`PRICE-001` by choosing an engine.** `GAP-347` forbids it and the structural clause is a
+  vendor-boundary decision for the owner.
+- **Any attempt to make the merge possible.** No marker, no checkbox, no check, no protection.
+  The attestation line's standalone count is **0** in every live document and in PR #144's body, and
+  **2** repo-wide — both in the archived PR #3 files the security pack discloses.

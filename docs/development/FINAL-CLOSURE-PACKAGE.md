@@ -44,7 +44,7 @@ comparing the two needs both.** Both rows confirmed against the remote rather th
 
 | repository | branch | commit | tree | remote confirmed |
 |---|---|---|---|---|
-| `fullstackfull/syriastore98` (Laravel) | `claude/affectionate-mendel-298yrd` (PR **#144** → `main`) | `cf6f3fdc025f6b8747023f917551885ef068fc61` | clean | yes |
+| `fullstackfull/syriastore98` (Laravel) | `claude/affectionate-mendel-298yrd` (PR **#144** → `main`) | `e829755c5f5c131723040b20ff06fad444c8525c` | clean | yes |
 | `fullstackfull/StoreSyria_app98` (Flutter admin app) | `main` | `611b44234db000df1774e42392a666484cbdf621` | clean | yes |
 
 **THE LARAVEL SHA IS THE COMMIT THE MEASUREMENTS AND THE §3 RE-RUN WERE TAKEN ON, NOT A CLAIM
@@ -675,6 +675,105 @@ its hosted MCP and semantic passes are authenticated remote services, so the own
 (*only if local-only operation can be verified*) was not met. **Account-level plugin state lives
 outside both repositories and does not transfer**, so the durable GitHub handoff remains the thing
 that carries over — which is why this package, not a plugin, is where the state is written down.
+
+---
+
+## 11. The 2026-12-12 final execution — the five named defects, the reconciliation, and why the merge did not happen
+
+**THIS SECTION IS THE ANSWER TO THE OWNER'S FINAL DIRECTIVE** (*"complete any real remaining product
+defects … final requirement reconciliation … final merge … deliver the final closure"*). It is
+appended rather than folded into §§6–9, because four of those sections previously said the opposite
+of what is true now and a reader needs to see which claim replaced which.
+
+### 11.1 The five named defects — four were already fixed and the documents said otherwise
+
+The directive named `GAP-255`, `GAP-962`, `GAP-1401`, `GAP-346`/`GAP-347` and `GAP-1409` as still
+unresolved *in the latest financial and closure documents*. That was accurate about the DOCUMENTS
+and wrong about the CODE. Each was measured against the merged tree rather than read off a row:
+
+| id | measured state | what was stale |
+|---|---|---|
+| `GAP-255` | **CLOSED** 2026-12-02 under owner decision `H4`. `FulfilmentStateMachine::UNWRITABLE_TARGETS = [PENDING]` with `refusalForTargetState()` composed at all **three** doors that assign `delivered_status` — the courier webhook included, which is the door whose principal is a third party — and both cancel URIs share one handler gated on `delivered_status == '0'`. `InTransitCancelWaypointTest` **13 passed / 294 assertions** | §6 listed it as an open owner decision; the security and financial packs each asked a human to *"confirm you are content for this to ship open"* |
+| `GAP-1409` | **CLOSED** 2026-12-05 by `9c452e71f` — **the day after it was raised.** A top-level, discoverable, executable migration creates `cod_collection_events`; it is **not** the parked GATE F draft but a definition derived from the current implementation with four disagreements against that draft resolved, carrying the owner's dev/test authorisation verbatim | §6, §7 item 7 and both review packs all said *"no executable migration creates that table"*, and cited a guard that had been rewritten in the same commit to say the opposite |
+| `GAP-1401` | **CLOSED** on both paths. `P4-F118` (2026-12-06) found `apply_coupon()`'s scope predicate INVERTED; a third ruling that day fixed the **preview** rather than the charge. Re-measured: 93.00 charged, 7.00 recorded, and the row reconciles | §6 put the representation question to the owner; it is moot |
+| `GAP-346` | **BOTH findings closed.** `J18` was **answered 2026-12-03** and the repair landed `167b72255` / `f8f1eb3f0`: module ON now charges **72.00**, the control's own figure, and the assertion that pinned 80.00 is **INVERTED** | the register row read *"still owner-gated on `J18`"* for nine days after `J18` was given |
+| `GAP-962` | **ENGINEERING DONE** (`18849b225`, 2026-12-05): the widening migration is discoverable, idempotent and partial-run-safe, measured on a real 10.11.14-MariaDB. **Two human items remain** — the independent financial review and the owner's production call | the row's lead word read *"OPEN"* while its own tail already recorded the completion |
+| `GAP-347` | **GENUINELY OPEN, AND ACTIONED** — see §11.2 | its census was narrower than the truth: five `PRICE-*` requirements had no matrix row, not two |
+
+**NO PRODUCTION ACTION WAS TAKEN.** Every migration named above is development and test schema
+preparation, which the directive authorises in terms; production execution stays unauthorised and
+is recorded as the owner's in each place it appears.
+
+**THE REVIEW PACKS MATTERED MORE THAN THE REGISTER HERE, AND THE DIRECTION OF THE ERROR IS THE
+POINT.** All four stale premises **overstated** the exposure — they asked the one scarce human pass
+to accept defects that are fixed, which would have spent it on the wrong questions and left the
+real ones unasked. Each item now carries the superseded sentence verbatim, the measurement that
+replaced it, and **what to review instead**: the COD release arithmetic and recording door rather
+than a hold that is not there; the exchange and restock arithmetic rather than a decision to block
+`GAP-255`; the declared layer priority rather than an engine divergence; per-line coupon semantics
+rather than a representation question; the widened decimal scales rather than an acceptance of
+integer rounding.
+
+### 11.2 `GAP-347` — six approved pricing requirements that no tracker had ever carried
+
+`PRICE-001`…`PRICE-007` are the seven decisions of §04-E التسعير. Until 2026-12-12 this
+matrix carried a section for **one** of them. Six were written, in the shape the four recovered
+Phase 04 requirements received on 2026-11-26, every status grounded in evidence that already
+existed:
+
+| id | requirement | status |
+|---|---|---|
+| `PRICE-001` | one central pricing engine | PARTIALLY IMPLEMENTED — the recorded breach is repaired; **two engine bodies** remain behind one seam, which is a vendored-code rewrite the WorkDo boundary reserves |
+| `PRICE-003` | prices for variants, customisations and bundles | PARTIALLY IMPLEMENTED — variants and bundles priced; **a customisation carries no price at all**, deliberately, and whether it may is the owner's |
+| `PRICE-004` | explicit discount-priority rules | **VERIFIED COMPLETE** — five declared layers, and `LAYERS` is checked against `PRIORITY` so a forgotten layer fails rather than sorting last |
+| `PRICE-005` | never auto-pick the lowest price, never auto-stack | **VERIFIED COMPLETE** — and the legacy `STACK_ALL` regime is the owner's **explicit compatibility policy** under Decision 4, not a gap |
+| `PRICE-006` | preview the final price and explain it | PARTIALLY IMPLEMENTED — built for the merchant and pinned to the charge; **the shopper gets totals, not an explanation**, which is Phase 03's tree |
+| `PRICE-007` | server calculation, stored original price detail | PARTIALLY IMPLEMENTED — both clauses built; **two recorded, non-charging columns** still read the request for a caller's own coupon, open under `P4-F120` |
+
+**THE OPEN POPULATION ROSE BY FOUR AND THAT IS THE CORRECT DIRECTION.** Two promotions against four
+requirements that were open the whole time and invisible. A reconciliation that only ever reduced
+the open count would be the silent scope reduction §4.1 forbids.
+
+### 11.3 The requirement reconciliation — one label moved, seventeen correctly held
+
+The directive's warning was *"zero NOT IMPLEMENTED rows does not prove that all PARTIALLY
+IMPLEMENTED requirements are complete."* Every `PARTIALLY IMPLEMENTED` and
+`IMPLEMENTED - VERIFICATION INCOMPLETE` section was swept for the one shape a label can be wrong in
+unnoticed. **18 matched, each was read, one moved:** `P01-LEDGER-MIG-04` → `VERIFIED COMPLETE`, both
+clauses satisfied and re-verified by execution (67 passed / 167 assertions, both declared outcome
+sets empty).
+
+**The seventeen that stayed are tabulated row by row in the matrix**, and the finding is the opposite
+of a backlog of mislabelled rows: the open population is open mostly for reasons **not engineering's
+to close** — owner decisions on material money, price, stock and public-API behaviour, human
+acceptance that `P06-08` rules a measurement cannot substitute for, two environment blockers, and
+named engineering with defined scope. Three further rows carried stale **bullets** rather than stale
+labels and were corrected in place.
+
+### 11.4 The merge — AUTHORISED, PREPARED, AND NOT PERFORMED
+
+**The owner's authorisation is conditional and the condition is not met.** The directive reads
+*"once mandatory checks and genuine reviews are satisfied, merge PR #144 into `main` using a merge
+commit"*, alongside *"do not fabricate approvals."* Measured on `e829755c5`:
+
+| gate | required | actual |
+|---|---|---|
+| human security review | the line `SECURITY-DIFF-REVIEW: completed`, on its own line, in PR #144's body | **0 occurrences** — checked with a CR-stripping, trimming scan, the same comparison the gate makes |
+| independent financial review | `FINAL-FINANCIAL-REVIEW-EVIDENCE.md` worked through | **12 items, 0 ticked** |
+| GitHub reviews on PR #144 | at least one genuine review | **0** |
+| required checks | all green | `mergeable_state` = **`unstable`** — *"Security-sensitive diff: human checklist"* is the failing one, correctly and by design |
+
+**SO THE MERGE DID NOT HAPPEN, AND NOTHING WAS DONE TO MAKE IT POSSIBLE.** No marker was written, no
+checkbox ticked, no check disabled, no branch protection bypassed, no review self-attested. The
+attestation marker's standalone count is **0** in every live document and in the pull request body,
+and remains **2** repo-wide — both in the archived PR #3 files the security pack already discloses.
+The two human actions are §9's items 1 and 2, unchanged except that the evidence behind them is now
+measured onto this candidate and four of their premises have been corrected.
+
+**WHAT IS DIFFERENT FROM THE 2026-12-12 FREEZE** is only that the blocking list is shorter and more
+accurate: four of the eight owner decisions §6 enumerated are struck as decided or discharged, and
+`GAP-962` is narrowed to its two human items. **Engineering has nothing left that it is authorised
+to do on this candidate.**
 
 ---
 

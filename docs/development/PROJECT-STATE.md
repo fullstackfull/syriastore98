@@ -7,6 +7,36 @@
 > - #144 CI on `12f65c659`: **every automated check GREEN** (both required Tests jobs, advisory, merge-base, MySQL, static, secret, browser, capture); the ONLY red is the human **"Security-sensitive diff: human checklist"**.
 > - **NEXT EXECUTABLE ACTION:** a human must (1) add the standalone PR-body line `SECURITY-DIFF-REVIEW: completed` on #144 and (2) perform the independent financial review (pricing engine, midtrans rail, loyalty spend); then execute the authorized **merge-commit of #144 → `main`** (CI green + both human gates). Fix-forward any required check that regresses — never force-push, never self-attest a human gate. After the main merge, apply the requirement-matrix promotions the merge supports (the matrix still records **209 of 406 verified**, test-asserted — do NOT bump without per-row evidence) and deliver the final closure. Production-only items (midtrans go-live J261, SUPPORT-004 enforcement flip, `price_lists` production migration, APP_KEY rotation / incident #120) stay owner/production.
 >
+> **UPDATED 2026-12-12 (THIRD session — the owner's FINAL EXECUTION directive). THE TWO HUMAN GATES
+> ARE STILL THE ONLY BLOCKERS, AND THE LIST BEHIND THEM IS NOW SHORTER AND MORE ACCURATE. Candidate
+> head `e829755c5`.**
+> - **THE MERGE IS AUTHORISED, PREPARED AND WAS NOT PERFORMED, because the condition on the
+>   authorisation is not met.** Measured on `e829755c5`: the PR body holds **0** occurrences of the
+>   attestation line (CR-stripped, trimmed — the same comparison the gate makes), the financial pack
+>   is **12 items, 0 ticked**, PR #144 has **0 reviews**, and `mergeable_state` is **`unstable`**.
+>   Nothing was written, ticked, disabled or bypassed to change that. The two actions are
+>   `FINAL-CLOSURE-PACKAGE.md` §9 items 1 and 2.
+> - **FOUR OF THE FIVE DEFECTS THE OWNER NAMED WERE ALREADY FIXED AND THE DOCUMENTS SAID OTHERWISE.**
+>   `GAP-255` closed 2026-12-02 (`H4`); `GAP-1409` closed 2026-12-05 by `9c452e71f` — **the day
+>   after it was raised**, a real top-level migration creates `cod_collection_events` and the guard
+>   that was cited as corroboration had been rewritten in the same commit to say the opposite;
+>   `GAP-1401` closed on both paths (`P4-F118`); `GAP-346` closed because **`J18` was answered
+>   2026-12-03** (module ON now charges 72.00, the control's figure, with the old 80.00 assertion
+>   INVERTED). `GAP-962`'s engineering is done and only its two human items remain. **All four stale
+>   premises overstated the exposure and sat in the HUMAN REVIEW PACKS**, where they would have spent
+>   the one scarce human pass confirming defects that are fixed; each now carries the superseded
+>   sentence and what to review instead.
+> - **`GAP-347` WAS REAL: six approved §04-E pricing requirements had never been carried by any
+>   tracker.** `PRICE-001`, `PRICE-003`, `PRICE-004`, `PRICE-005`, `PRICE-006`, `PRICE-007` now have
+>   matrix sections. **The open population ROSE by four** (157 → 161 → 160 over a denominator of
+>   387 → 393) because two were promoted and four were open all along and invisible. A
+>   reconciliation that only ever reduced the count would be the silent scope reduction §4.1 forbids.
+> - **THE RECONCILIATION SWEEP IS DONE — DO NOT RE-RUN IT.** All `PARTIALLY IMPLEMENTED` and
+>   `IMPLEMENTED - VERIFICATION INCOMPLETE` rows were swept; 18 matched the one shape a label can be
+>   wrong in unnoticed, each was read, **one moved** (`P01-LEDGER-MIG-04`). The seventeen that stayed
+>   are tabulated with their reasons in the matrix, and they are overwhelmingly **not engineering's
+>   to close**. Three rows carried stale bullets and were corrected in place.
+>
 > **UPDATED 2026-12-12 (second session). The two human gates above are UNCHANGED and still the only
 > blockers. Four things around them moved, and one of them removes an item from the list:**
 > - **Do `composer install` FIRST, sequentially**, or no local suite runs at all —
