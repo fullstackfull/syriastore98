@@ -73,6 +73,47 @@ Answer each in the pull request description. "N/A" is a valid answer; silence is
 8. **Does the merge-base regression gate report zero new failures?** A green feature suite is not
    the same claim.
 
+## How a human records that this checklist is done
+
+**This section is the operational step the file omitted until 2026-12-12.** The eight questions
+above said to answer them "in the pull request description" and never named the line the CI gate
+actually looks for, so a reviewer who had done the whole review had to find the string in
+`.github/scripts/flag-sensitive-diff.sh` to record it. The line is:
+
+```
+SECURITY-DIFF-REVIEW: completed
+```
+
+Add it to the pull request **description**, on a line of its own. Four properties, each of them a
+deliberate construction of `flag-sensitive-diff.sh` rather than an accident, and each the reason a
+near-miss does not count:
+
+- **The body is normalised and matched with `grep -qxF`**, so the WHOLE line must be the marker and
+  nothing else. Indentation is fine. Backticks around it are not, a `>` blockquote is not, prose
+  containing it is not — *including a sentence that denies it* — and words before or after it are
+  not. That is not pedantry: a substring match once let the gate's own red warning, which QUOTED
+  the marker while reporting the diff as unacknowledged, satisfy the gate (`P1-SEC-53`).
+- **A fenced block does not count either**, which is why the line is quoted inside one above. The
+  normaliser skips fenced regions precisely so that documenting the marker — as this section does —
+  cannot acknowledge anything. `tests/Unit/Ci/SensitiveDiffGateTest::test_the_marker_must_BE_a_line_not_appear_in_one`
+  drives that case by name, so the property is ratcheted and this paragraph cannot quietly become
+  untrue.
+- **It must be in the pull request body, not in a commit message and not in a review comment.** A
+  push has no body to acknowledge, and the acknowledgement source on a push used to be
+  `git log --format=%B base..HEAD` — i.e. the committer's own text, which is the author attesting to
+  their own diff. A push therefore cannot be acknowledged at all.
+- **Editing the description re-runs the gate.** `security-attestation.yml` takes
+  `types: [opened, synchronize, reopened, edited]` for exactly this reason: without `edited`, a
+  reviewer who added the line watched the check stay red, and the only ways past were a cosmetic
+  commit or merging through a red required check. Do not add a commit to make the gate notice.
+
+**Only the human reviewer may add this line, and only after working the eight questions above
+against the candidate pack.** No assistant may add it, on anyone's behalf or at anyone's
+instruction, and no assistant may tick a box in
+`docs/development/FINAL-SECURITY-REVIEW-EVIDENCE.md`. The marker is a statement that a person read
+the diff; written by anything else it is a statement about nothing, and the gate it satisfies is
+the one control standing between a sensitive diff and `main`.
+
 ## What this checklist is not
 
 It is not a substitute for the owner reconciling `.github/known-test-outcomes.json`, and ticking
