@@ -23,7 +23,7 @@ namespace App\Support\SupportAccess;
  * So `coversImpersonation()` is `=== 'full'`, and a merchant consenting to `orders` has consented
  * to support being SHOWN their orders, not to support becoming them. Narrower scopes are enforced
  * by whichever read surface consults the gate with that scope name; the only door wired today is
- * impersonation, and `SupportAccessScopeTest` asserts that the four narrow scopes are all refused
+ * impersonation, and the support-access suite asserts that the four narrow scopes are all refused
  * there. That is a deliberately small first door: the alternative — claiming four scopes are
  * enforced when only one surface consults them — is the kind of claim this project's gap register
  * exists to catch.

@@ -117,8 +117,8 @@ return new class extends Migration
             /*
              * THE DERIVED ANSWER, STORED, so the gate is one column read and cannot drift from a
              * verdict list a later reader forgets to extend. `ReturnInspection::record()` is the
-             * only writer and derives it from `VERDICTS`; `ReturnInspectionVocabularyTest` asserts
-             * the two cannot disagree.
+             * only writer and derives it from `VERDICTS`; `ReturnConditionInspectionTest` drives the
+             * vocabulary that every door's answer is derived from, so the two cannot disagree.
              *
              * Default 0 — an unrecognised or half-written row reads NOT resellable, which is the
              * direction that withholds goods from sale rather than putting a damaged item on it.

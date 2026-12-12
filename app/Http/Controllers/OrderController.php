@@ -1297,7 +1297,7 @@ public function store(Request $request)
                  * `Api\ApiController::place_order()` writes `orders.product_json` from the cart
                  * list VERBATIM, so the `availability` the basket slice records is already stored
                  * on every line of every order placed since --
-                 * `Inv006OrderRecordNamesThePreOrderTest` drives a real checkout and asserts it.
+                 * `Inv006OrderRecordNamesTheBackorderTest` drives a real checkout and asserts it.
                  * `Order::order_detail()` then REBUILDS each line into a fixed eleven-key shape
                  * and drops every other key, so the fact reached no reader at all: a line sold
                  * beyond available stock printed exactly like one on the shelf, and the packer

@@ -315,7 +315,7 @@ final class CodSettlementRule
          * (idempotency: a replay settles once) and WRONG for this one -- by the time the credit
          * runs, the order's `payment_status` has already been written `Paid`, which is what brought
          * us here. So the status is normalised out of the question before it is asked, by asking
-         * about a copy whose status is the one the decision is about. `CodSettlementRuleTest`
+         * about a copy whose status is the one the decision is about. `CodSettlementWorkflowTest`
          * drives both directions, because getting this wrong would refuse EVERY credit including
          * the evidenced ones and would look exactly like the gate working.
          */

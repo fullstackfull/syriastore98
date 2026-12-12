@@ -18,7 +18,7 @@ namespace App\Support\SupportAccess;
  * So the two kinds are satisfied by disjoint predicates (`SupportAccessGate::grantIsActive()`), and
  * neither can be reached by the other's route: a `support` grant with two approvals and no consent
  * is INACTIVE, and an `emergency` grant with the merchant's consent and no approvals is INACTIVE
- * too. That is stronger than a flag, and `SupportAccessKindSeparationTest` asserts both directions.
+ * too. That is stronger than a flag, and the support-access suite asserts both directions.
  */
 final class AccessKind
 {
