@@ -592,6 +592,24 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
          * than deleted: the interlock between the seven requirements is a property of §04-E and not
          * of any row's status.
          */
+        /*
+         * DIRECTION 2 AGAIN, ON 2026-12-12, AND THE MENTION IS A CITATION OF THIS MATRIX'S OWN
+         * CONVENTION RATHER THAN A CLAIM ABOUT ANOTHER ROW'S WORK.
+         *
+         * `P01-LEDGER-MIG-04` was promoted to VERIFIED COMPLETE on its own evidence that day, and
+         * its promotion note cites `PRD-002` for ONE thing: that a `VERIFIED COMPLETE` in this
+         * document has never claimed human acceptance, because §4.1's "four states, never one
+         * label" keeps acceptance separate. `PRD-002` is the precedent for exactly that — it is
+         * VERIFIED COMPLETE with human acceptance of its Arabic explicitly absent.
+         *
+         * So the citation cannot go stale in the way this census exists to catch: it is about what
+         * the LABEL means, not about whether `PRD-002`'s work is done, and `PRD-002` being VERIFIED
+         * COMPLETE is the premise of the citation rather than a fact it could outlive. If `PRD-002`
+         * were ever demoted, this citation would need a different precedent — which is a reason to
+         * re-argue it, not to delete it.
+         */
+        'P01-LEDGER-MIG-04' => ['PRD-002' => 'cites it as the PRECEDENT for what `VERIFIED COMPLETE` means in this matrix — that it claims no human acceptance, which §4.1 keeps as a separate state — and not as a claim about `PRD-002`\'s own work'],
+
         'PRICE-001' => ['PRICE-005' => 'routes the stacking regime to the row that owns it — "Owner Decision 4 … then settled the stacking regime (see `PRICE-005`)". A pointer, not a claim about `PRICE-005`\'s state; `PRICE-001`\'s own subject is the engine, not the stacking rule'],
         'PRICE-003' => ['PRICE-005' => 'a plain cross-reference routing how the three priced axes INTERACT to the two rows that carry the interaction rules — "`J18` and Owner Decision 4 bear on how these prices interact (see `PRICE-001`, `PRICE-005`)"'],
         'PRICE-005' => ['PRICE-004' => 'records the SHARED merchant screen, so one human acceptance covers both rows — "schedule human acceptance with `PRICE-004`\'s screen". Promotion of `PRICE-004` made this MORE accurate, not stale: the screen it names is the one that was verified'],
