@@ -67,7 +67,7 @@ use App\Models\AddOnManager;
  *      25.00-off rule over two 100.00 units = 150.00 is not the 200.00 the non-module arm charges.
  *      Each assertion names the non-module figure it is NOT, so a shut gate reddens the case.
  *
- * The module loads by the recipe `PricingModulePremiseTest::test_premise_5` names and
+ * The module loads by the recipe `PricingModulePremiseTest::test_premise_5_the_module_really_loads_and_that_is_the_recipe` names and
  * `Price002WholesaleTierLayerMeasurementTest` uses: the `add_on_managers` row controls REACHABILITY
  * and `PackageServiceProvider::loadAddons()` controls LOADING, and the module's own migration builds
  * its table because `RefreshDatabase` runs before the addon is loaded. No vendored file is edited by

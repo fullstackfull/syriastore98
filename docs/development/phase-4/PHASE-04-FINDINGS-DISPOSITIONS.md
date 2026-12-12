@@ -79,7 +79,7 @@ None. Every confirmed finding is named by a test, the traceability matrix or the
 | `P4-F061` | pricing-discounts | test | 1 file: `tests/Feature/Commerce/CouponListShowsItsStatusTest.php` |
 | `P4-F064` | pricing-discounts | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F065` | pricing-discounts | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
-| `P4-F069` | pricing-discounts | test | 1 file: `tests/Feature/Commerce/PricingModulePremiseTest.php` |
+| `P4-F069` | pricing-discounts | test | 2 files: `tests/Feature/Commerce/Price069ModuleLinePriceBothReadersTest.php`, `tests/Feature/Commerce/PricingModulePremiseTest.php` |
 | `P4-F074` | tax-shipping | test | 3 files: `tests/Feature/Commerce/TaxBandPriorityOrderingTest.php`, `tests/Support/Security/bin/run-mysql-verifications.sh`, `tests/Support/Security/bin/verify-tax-band-priority-ordering-on-mysql.php` |
 | `P4-F075` | tax-shipping | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F076` | tax-shipping | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
