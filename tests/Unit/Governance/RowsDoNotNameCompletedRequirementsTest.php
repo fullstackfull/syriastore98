@@ -561,6 +561,42 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
          * to be re-argued rather than deleted — the merchant-side refusal would still exist and
          * would still be invisible to the operator.
          */
+        /*
+         * THE §04-E PRICING FAMILY, CARRIED INTO THE MATRIX 2026-12-12 UNDER `GAP-347` — AND ALL
+         * FOUR MENTIONS FIRED IN THE SAME RUN AS THE SECTIONS THAT CARRY THEM, which is the
+         * cheapest possible instance of this census's own subject: six rows were written at once,
+         * two of them VERIFIED COMPLETE, and the four cross-references between them existed before
+         * either promotion was visible to the author of the other row.
+         *
+         * `PRICE-001`…`PRICE-007` had NO matrix section at all until that day — `GAP-347` measured
+         * 0 mentions of `PRICE-001` and `PRICE-007` in this matrix, in the gap register and in the
+         * source-verification document, independently twice. So none of these four mentions can be
+         * a stale claim about a row's state: each was written with the other row's status in front
+         * of the author, in the same edit.
+         *
+         * WHAT EACH ONE DOES, and none of them is a claim that could rot:
+         *
+         *   * Three ROUTE a subject to the row that owns it. §04-E's seven requirements interlock —
+         *     one engine (`001`), the layers it charges (`002`/`003`), the declared priority
+         *     (`004`), the two prohibitions on that priority (`005`), the preview of its result
+         *     (`006`) and where the result is computed and stored (`007`) — so a row that did not
+         *     point at its neighbours would have to restate them, which is the duplicated-figure
+         *     hazard `CLAUDE.md` §3 records and this document's own convention forbids.
+         *
+         *   * One records a SHARED SURFACE. `PRICE-004` and `PRICE-005` are configured on one
+         *     merchant screen (`resources/views/setting/discount_setting.blade.php`), so one human
+         *     acceptance covers both, and `PRICE-005`'s next action says so rather than asking for
+         *     a second acceptance of the same screen.
+         *
+         * IF EITHER PROMOTION IS EVER REVERSED, these citations are what has to be re-argued rather
+         * than deleted: the interlock between the seven requirements is a property of §04-E and not
+         * of any row's status.
+         */
+        'PRICE-001' => ['PRICE-005' => 'routes the stacking regime to the row that owns it — "Owner Decision 4 … then settled the stacking regime (see `PRICE-005`)". A pointer, not a claim about `PRICE-005`\'s state; `PRICE-001`\'s own subject is the engine, not the stacking rule'],
+        'PRICE-003' => ['PRICE-005' => 'a plain cross-reference routing how the three priced axes INTERACT to the two rows that carry the interaction rules — "`J18` and Owner Decision 4 bear on how these prices interact (see `PRICE-001`, `PRICE-005`)"'],
+        'PRICE-005' => ['PRICE-004' => 'records the SHARED merchant screen, so one human acceptance covers both rows — "schedule human acceptance with `PRICE-004`\'s screen". Promotion of `PRICE-004` made this MORE accurate, not stale: the screen it names is the one that was verified'],
+        'PRICE-006' => ['PRICE-004' => 'cites Owner Decision 4\'s "make the selected policy visible and understandable" clause at the row that carries it — "bears on it (see `PRICE-004`)" — because the preview and the policy screen are the same obligation seen from two requirements'],
+
         'ADM-002' => ['SAAS-004' => 'names it as the closure that made the operator-side gap a defect — the guard SAAS-004 delivered refuses the merchant where no operator screen could see it'],
 
     ];
