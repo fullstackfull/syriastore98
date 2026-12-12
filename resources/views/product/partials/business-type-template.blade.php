@@ -30,6 +30,15 @@
     `products.custom_field` / `product_attributes` remain the only things that store an attribute.
     A template that silently wrote attributes would be a commercial rule, and `J61` authorises an
     architecture, not a rule.
+
+    VERIFIED AND DELIBERATELY LEFT INERT (lane wave4-loyalty, 2026-12-12). A delegated slice
+    considered client-side seeding of these field names into the create/edit form's custom-field
+    rows. It was withdrawn to honour the 2026-12-12 wave-3 disposition
+    (`docs/development/MASTER-PLAN-WAVE-3-DISPOSITION-2026-12-12.md`): the owner business-type names
+    deliberately write nothing (the §2 boundary above), and `PRD-002`'s product-form PRE-FILL is
+    already delivered by the MERCHANT-authored template apply step
+    (`ProductController::create()` filling the form from `ProductTemplates::forKey()`). The
+    business-type half stays an architecture that offers names, not a rule that seeds them.
 --}}
 @php
     $ssBusinessType = \App\Support\Catalogue\BusinessTypeRegistry::forStore(getCurrentStore());

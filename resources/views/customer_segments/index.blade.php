@@ -143,6 +143,30 @@
                                                 {{ __($ruleSpec['label']) }}
                                             </label>
                                         </div>
+                                    @elseif ($ruleSpec['value'] === 'money')
+                                        {{-- MKT-005. A spend threshold is an amount AND the currency it is in: a
+                                             number alone cannot say "500 what", so the two sit together and the
+                                             help names the single-currency limitation. `rules[min_spend][amount]`
+                                             and `[currency]` post as one nested array, which `SegmentDefinition`
+                                             reads back as the `{amount, currency}` pair it sanitises. --}}
+                                        <label class="ss-field__label" for="rule_{{ $ruleKey }}_amount">
+                                            {{ __($ruleSpec['label']) }}
+                                        </label>
+                                        <div class="d-flex gap-2">
+                                            <input class="form-control ss-num" type="number" min="1" step="1"
+                                                   id="rule_{{ $ruleKey }}_amount" name="rules[{{ $ruleKey }}][amount]"
+                                                   placeholder="{{ __('Not used') }}"
+                                                   aria-describedby="rule_{{ $ruleKey }}_help">
+                                            <input class="form-control ss-cur-code" type="text" maxlength="3"
+                                                   pattern="[A-Za-z]{3}" style="max-width: 7rem;"
+                                                   id="rule_{{ $ruleKey }}_currency" name="rules[{{ $ruleKey }}][currency]"
+                                                   placeholder="{{ __('e.g. USD') }}"
+                                                   aria-label="{{ __('Currency code for the spend rule') }}"
+                                                   aria-describedby="rule_{{ $ruleKey }}_help">
+                                        </div>
+                                        <span id="rule_{{ $ruleKey }}_help" class="ss-stat__hint">
+                                            {{ __('Counts only spend in the one currency you name; spend in any other currency is not added in.') }}
+                                        </span>
                                     @else
                                         <label class="ss-field__label" for="rule_{{ $ruleKey }}">
                                             {{ __($ruleSpec['label']) }}
@@ -166,9 +190,6 @@
                         {{ __('Orders are counted in this store only, and baskets bought as a guest are not counted towards a customer.') }}
                     </p>
 
-                    <p class="ss-stat__hint">
-                        {{ __('There is no rule about how much a customer has spent. Spending is held in whichever currency each order was taken in, and there is no exchange rate here, so such a rule would quietly leave people out.') }}
-                    </p>
                 </form>
             </div>
         </div>
