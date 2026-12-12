@@ -1,5 +1,12 @@
 # Store Syria — canonical project state
 
+> ## ACCOUNT-TRANSFER HANDOFF — 2026-12-12 (READ FIRST)
+> Full handoff: **`docs/development/handover/CONTINUATION-POINT-2026-12-12.md`**.
+> - Laravel `main` `4e878b8df` (UNCHANGED). **PR #144** (`claude/affectionate-mendel-298yrd` @ `12f65c659`) carries the full **Laravel-12 consolidation** — waves 1–5 + PRICE-002 + PRD-002 + all consolidation fixes; #145–#152 and the L12 PR #146 are closed as merged into it.
+> - Flutter `main` `611b44234` (Flutter #11 + architecture-graph #12 merged).
+> - #144 CI on `12f65c659`: **every automated check GREEN** (both required Tests jobs, advisory, merge-base, MySQL, static, secret, browser, capture); the ONLY red is the human **"Security-sensitive diff: human checklist"**.
+> - **NEXT EXECUTABLE ACTION:** a human must (1) add the standalone PR-body line `SECURITY-DIFF-REVIEW: completed` on #144 and (2) perform the independent financial review (pricing engine, midtrans rail, loyalty spend); then execute the authorized **merge-commit of #144 → `main`** (CI green + both human gates). Fix-forward any required check that regresses — never force-push, never self-attest a human gate. After the main merge, apply the requirement-matrix promotions the merge supports (the matrix still records **209 of 406 verified**, test-asserted — do NOT bump without per-row evidence) and deliver the final closure. Production-only items (midtrans go-live J261, SUPPORT-004 enforcement flip, `price_lists` production migration, APP_KEY rotation / incident #120) stay owner/production.
+
 **This is the continuity document.** If a session ends, is transferred, or starts from nothing, this
 is the file to read first. It links the six phases, says what is done, what is not, and what the next
 executable action is. Everything in it is either a measured fact with its source, or an owner

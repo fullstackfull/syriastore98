@@ -2,7 +2,7 @@
 
 Multi-tenant Laravel e-commerce SaaS. Laravel 11.57 on PHP 8.3, built on the vendored **WorkDo
 eCommerceGo** addon platform (70 modules under `packages/workdo/`). A second repository,
-`StoreSyria_app98`, is the shipped **admin** Flutter app. **Resuming or new account? Read `docs/development/PROJECT-STATE.md` first** — its NEXT EXECUTABLE ACTION block is the canonical handoff; scope is the WHOLE project, not just the branch's phase.
+`StoreSyria_app98`, is the shipped **admin** Flutter app. **Resuming or new account? Read `docs/development/handover/CONTINUATION-POINT-2026-12-12.md` (the latest account-transfer handoff: the full Laravel-12 consolidation is staged on PR #144 / `claude/affectionate-mendel-298yrd` @ `12f65c659`; automated CI green; the merge to `main` is blocked ONLY on two genuine human gates), then `docs/development/PROJECT-STATE.md`** — its NEXT EXECUTABLE ACTION block is the canonical handoff; scope is the WHOLE project, not just the branch's phase.
 
 The full analysis lives in `docs/`. This file is the short version of what will bite you, and it
 records only things verified by reading or executing the code.
@@ -254,7 +254,7 @@ exception; `PHASE-02-COVERAGE-AUDIT-2026-10-25.md` traces which do and which do 
 | Phase 02 status, evidence, parity, handoff | `docs/development/phase-2/` |
 | the Phase 02 acceptance report | `docs/development/phase-2/PHASE-02-ACCEPTANCE-REPORT-AR.md` (Arabic, for the owner) |
 | the Phase 0 audit | `docs/discovery/` |
-| **architecture graph** (sanitized dev aid) | `docs/architecture/graphify-out/` — `graph.json` + offline `graph.html` + `GRAPH_REPORT.md` (first-party only; no secrets/vendor/uploads; source SHA in the report; regenerate with the scratchpad build scripts). A navigation aid, **not** proof a requirement is implemented — verify source. Flutter graph pending a repo-B attach. |
+| **architecture graph** (sanitized dev aid) | `docs/architecture/graphify-out/` — `graph.json` + offline `graph.html` + `GRAPH_REPORT.md` (first-party only; no secrets/vendor/uploads; source SHA in the report; regenerate with the scratchpad build scripts). A navigation aid, **not** proof a requirement is implemented — verify source. Flutter graph is on `StoreSyria_app98` main at `graphify-out/`. The Laravel graph's source SHA `423d4d165` predates the L12/PRICE-002 consolidation, so it is stale relative to #144; a refresh is optional (see the 2026-12-12 continuation point §7). |
 
 ---
 
