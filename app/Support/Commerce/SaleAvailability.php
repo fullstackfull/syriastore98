@@ -3,6 +3,7 @@
 namespace App\Support\Commerce;
 
 use App\Models\Setting;
+use App\Services\Commerce\BackorderPromises;
 
 /**
  * `INV-004` / `INV-006` / `INV-009` AT THE POINT OF SALE — WHAT THE SHOPPER MUST BE TOLD.
@@ -113,6 +114,18 @@ final class SaleAvailability
     public const HELD_FOR_OTHERS = 'held_for_others';
 
     /**
+     * `INV-006` CLAUSE (i), 2026-12-12: THE KEY A CART/ORDER LINE CARRIES THE PROMISED DATE UNDER.
+     *
+     * `Api\ApiController::place_order()` and the gateway return handlers write `orders.product_json`
+     * from the cart `product_list` verbatim, so a key written on the cart line by the two basket
+     * readers is already on every order line placed afterwards — the same end-to-end path
+     * `availability` / `availability_note` and the bundle key use. {@see lineBackorderPromise()} is
+     * the reader; the cart readers are the writers. ONE symbol so the writer, the preserver in
+     * {@see \App\Models\Order::order_detail()} and the reader cannot drift apart.
+     */
+    public const PROMISED_KEY = 'availability_promised';
+
+    /**
      * THE SHOPPER-FACING STATE FOR ONE ROW.
      *
      * @param  mixed  $row          a Product, a ProductVariant, or anything carrying the columns
@@ -123,13 +136,24 @@ final class SaleAvailability
      *                              or one entry of {@see \App\Services\StockHolds::bindingHeldAcross()}.
      *                              `null` means *do not ask*, which is what every call site did
      *                              before 2026-12-06 and what a per-row listing still does.
-     * @return array{state: string, available: int, sellable: bool, counted: bool}
+     * @param  ?string  $promisedDate  `INV-006` (i): the store's promised restock date for THIS
+     *                              product, from {@see BackorderPromises::promisedDateFor()} or one
+     *                              entry of {@see BackorderPromises::promises()}. Caller-resolved for
+     *                              the same reason `$bindingHeld` is — a `settings` lookup per row of
+     *                              a catalogue listing is not affordable, so a listing passes `null`
+     *                              and stays one query per page. **IT IS INFORMATION, NEVER A
+     *                              PERMISSION:** it is surfaced ONLY in the {@see BACKORDER} result
+     *                              (a sale the merchant has already permitted) and changes no `state`,
+     *                              no `sellable` flag and no figure. A null / malformed value is
+     *                              simply no date — `INV-006` clause (iii).
+     * @return array{state: string, available: int, sellable: bool, counted: bool, promised: ?string}
      */
     public static function forRow(
         mixed $row,
         bool $storeCounts,
         bool $isVariant = false,
-        ?int $bindingHeld = null
+        ?int $bindingHeld = null,
+        ?string $promisedDate = null
     ): array {
         /*
          * CLAUSE 1 — the store does not manage stock, so nothing refuses anything and the page must
@@ -193,7 +217,11 @@ final class SaleAvailability
          * returned for such a row, and a variant has no `track_stock` column to be 0.
          */
         if (BackorderPolicy::permitsOversell($row)) {
-            return self::result(self::BACKORDER, 0, true, true);
+            /* `INV-006` (i): the promised date rides ONLY on the backorder result, and it is
+               canonicalised here so a surface can never render a malformed stored value — clause
+               (iii). The date decides nothing; `sellable` is true because the merchant permitted the
+               sale, date or no date. */
+            return self::result(self::BACKORDER, 0, true, true, BackorderPromises::canonicalDate($promisedDate));
         }
 
         /*
@@ -234,17 +262,23 @@ final class SaleAvailability
      *
      * @param  mixed  $product  the line's product row
      * @param  mixed  $variant  the line's variant row, or null for a simple line
-     * @return array{state: string, available: int, sellable: bool, counted: bool}
+     * @param  ?string  $promisedDate  `INV-006` (i): the PARENT product's promised date. A promise
+     *                              is keyed on the product, not the variant — {@see BackorderPromises}
+     *                              stores `productId => date` — so a variant line carries its
+     *                              parent's promise. See {@see forRow()} for why it is caller-resolved
+     *                              and why it is information rather than a permission.
+     * @return array{state: string, available: int, sellable: bool, counted: bool, promised: ?string}
      */
     public static function forCartLine(
         mixed $product,
         mixed $variant,
         bool $storeCounts,
-        ?int $bindingHeld = null
+        ?int $bindingHeld = null,
+        ?string $promisedDate = null
     ): array {
         return $variant === null || $variant === false
-            ? self::forRow($product, $storeCounts, false, $bindingHeld)
-            : self::forRow($variant, $storeCounts, true, $bindingHeld);
+            ? self::forRow($product, $storeCounts, false, $bindingHeld, $promisedDate)
+            : self::forRow($variant, $storeCounts, true, $bindingHeld, $promisedDate);
     }
 
     /**
@@ -309,6 +343,26 @@ final class SaleAvailability
     }
 
     /**
+     * THE «متى» OF A BACKORDER, IN ONE PLACE — `INV-006` (i).
+     *
+     * `INV-006`'s «صريح» asks a permitted backorder to say not only THAT a shopper is waiting
+     * ({@see note()}) but WHEN. The wording lives here, with the states' own wording, so the
+     * shopper's product page, the basket, the checkout summary and the merchant's order screen print
+     * one sentence and the Arabic key sits with its siblings. The date rides into the string as a
+     * `:date` placeholder, exactly as the merchant inventory screen's own promise line does.
+     *
+     * EMPTY FOR NO DATE OR A MALFORMED ONE, so a caller can print it unconditionally and a backorder
+     * with no promise simply shows no second sentence — `INV-006` clause (iii). Canonicalised, so a
+     * stray value can never be rendered.
+     */
+    public static function promisedArrivalNote(?string $promisedDate): string
+    {
+        $date = BackorderPromises::canonicalDate($promisedDate);
+
+        return $date === null ? '' : __('Expected to arrive around :date.', ['date' => $date]);
+    }
+
+    /**
      * WAS THIS STORED ORDER LINE SOLD BEYOND AVAILABLE STOCK? — `INV-006`, the third place
      * «صريح» has to hold.
      *
@@ -349,6 +403,35 @@ final class SaleAvailability
         $recorded = $line['availability'] ?? null;
 
         return is_string($recorded) && $recorded === self::BACKORDER;
+    }
+
+    /**
+     * THE DATE A STORED BACKORDER LINE WAS PROMISED FOR — `INV-006` (i), the order-record side.
+     *
+     * The cart readers write {@see PROMISED_KEY} onto a backorder line, and `place_order()` copies
+     * `product_json` verbatim, so a line placed after this feature carries the date the store
+     * promised AT THE SALE. This answers it back for the merchant's order screen and the packing
+     * documents, so the packer and the customer-service agent read the date that was committed to,
+     * frozen at purchase, rather than today's — which may have moved.
+     *
+     * ONLY FOR A LINE THAT WAS A BACKORDER, and only a strict `Y-m-d`. A date recorded against a
+     * line that was in stock is not a promise; a legacy line has no key and answers null; a
+     * malformed value answers null — all three are "the record does not say", never an error.
+     * `INV-006` clause (iii).
+     *
+     * @param  mixed  $line  one entry of a decoded `orders.product_json`
+     */
+    public static function lineBackorderPromise(mixed $line): ?string
+    {
+        if ($line instanceof \stdClass) {
+            $line = (array) $line;
+        }
+
+        if (! is_array($line) || ! self::lineWasBackorder($line)) {
+            return null;
+        }
+
+        return BackorderPromises::canonicalDate($line[self::PROMISED_KEY] ?? null);
     }
 
     /**
@@ -404,9 +487,9 @@ final class SaleAvailability
     // ---------------------------------------------------------------------------------------------
 
     /**
-     * @return array{state: string, available: int, sellable: bool, counted: bool}
+     * @return array{state: string, available: int, sellable: bool, counted: bool, promised: ?string}
      */
-    private static function result(string $state, int $available, bool $sellable, bool $counted): array
+    private static function result(string $state, int $available, bool $sellable, bool $counted, ?string $promised = null): array
     {
         return [
             'state' => $state,
@@ -417,6 +500,9 @@ final class SaleAvailability
             /* False where the figure is simply not maintained, so a caller can say so instead of
                printing a zero that means nothing. */
             'counted' => $counted,
+            /* `INV-006` (i): the promised restock date, present ONLY on a BACKORDER result and null
+               everywhere else. A caller writes the {@see PROMISED_KEY} onto its line from this. */
+            'promised' => $promised,
         ];
     }
 

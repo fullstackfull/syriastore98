@@ -96,8 +96,8 @@
                              read it, and no handler ever assigned it, so the slider came back at
                              the catalogue ceiling on every reload and a shared filter URL lost its
                              price band silently. `HomeController::product_page()` supplies it,
-                             clamped into the catalogue's own range by
-                             `StorefrontProductQuery::boundedPrice()`. --}}
+                             clamped into the catalogue's own range by the no-JavaScript
+                             slider-restore block in that method (the `Item 11` slice). --}}
                         <input type="range" aria-labelledby="priceRangeLabel" min="{{ $min_price }}" max="{{ $max_price }}"
                             value="{{ $selected_max_price ?? $max_price }}" step="1" class="w-full accent-primary"
                             id="priceRangeSlider" />

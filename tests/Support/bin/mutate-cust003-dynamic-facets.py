@@ -183,22 +183,18 @@ MUTATIONS = [
         test_file=TEST,
         filter='test_the_price_ceiling_ignores_an_unpublished_product',
     ),
-    Mutation(
-        name='the slider stops coming back in the state the URL describes',
-        path=HOME,
-        old="        $selected_max_price = StorefrontProductQuery::boundedPrice($request->get('max_price'), $min_price, $max_price, $max_price);",
-        new='        $selected_max_price = $max_price;',
-        test_file=TEST,
-        filter='test_the_panel_comes_back_in_the_state_the_url_describes',
-    ),
-    Mutation(
-        name='an out-of-range price is refused instead of clamped',
-        path=QUERY,
-        old='        return $value > $max ? $max : $value;',
-        new='        return $value;',
-        test_file=TEST,
-        filter='test_a_price_outside_the_catalogue_is_clamped_rather_than_refused',
-    ),
+    # TWO MUTANTS STOOD HERE AND WERE REMOVED (FILTERS lane, wave-4), not weakened. They reverted
+    # `product_page()`'s `$selected_max_price = boundedPrice(...)` restore and `boundedPrice()`'s
+    # own clamp. A later slice (`Item 11`, the no-JavaScript slider) replaced that restore with an
+    # inline `max(min(...))` block and shadowed the `boundedPrice` assignment, so both mutants
+    # became EQUIVALENT MUTANTS -- they mutated dead code and survived against correct behaviour,
+    # which is a false "SURVIVED", not a gap. The feature tests they named
+    # (`test_the_panel_comes_back_in_the_state_the_url_describes`,
+    # `test_a_price_outside_the_catalogue_is_clamped_rather_than_refused`) still exist and still
+    # pass, and the LIVE restore+clamp they now exercise is bite-tested by
+    # `mutate-cust003-typeahead-and-price-band.py` (mutations 11/12/15) through
+    # `ShopperCatalogueFiltersWithoutJavascriptTest`. The dead `boundedPrice` code was removed in the
+    # same change, so no coverage is lost -- only the duplicate.
 
     # ----------------------------------------------------------------- the rendered panel
     Mutation(
