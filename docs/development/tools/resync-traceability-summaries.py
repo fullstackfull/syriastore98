@@ -114,6 +114,16 @@ def register(write: bool) -> list[str]:
     body = Counter()
     for line in doc.split('\n'):
         # Six cells is the status schema; the later "measured" rows have no status column.
+        #
+        # A ROW THAT LOSES A CELL SEPARATOR LEAVES THIS COUNT SILENTLY. Measured 2026-12-12:
+        # a rewrite of GAP-030 dropped one ` | `, leaving a five-cell row whose status cell
+        # still read VERIFIED COMPLETE -- and this loop skipped it, so the recount came back
+        # one lower than the edit implied and the document would have been repaired to a wrong
+        # number. Caught only because the expected delta was computed before the tool ran.
+        # It is GAP-160's failure mode (a row the counts cannot see) in a new disguise, and
+        # deliberately NOT worked around here: a malformed row should be repaired, not
+        # tolerated by the counter. `GapRegisterConsistencyTest` is what makes the skip
+        # visible, because the table and the rows then disagree.
         if re.match(r'^\| `GAP-\d+` \|', line) and len(line.split(' | ')) == 6:
             body[line.split(' | ')[3].strip()] += 1
 

@@ -181,10 +181,64 @@ class GapRegisterConsistencyTest extends TestCase
         }
     }
 
+    /**
+     * THE TABLE AND THE ROWS, COMPARED OVER THE WHOLE VOCABULARY RATHER THAN OVER WHICHEVER KEYS
+     * EACH SIDE HAPPENS TO HAVE.
+     *
+     * THIS USED TO COMPARE THE TWO KEY SETS DIRECTLY, AND ON 2026-12-12 THAT TURNED A CORRECT
+     * DOCUMENT RED. The register's `NOT IMPLEMENTED` bucket emptied for the first time -- eleven
+     * rows reconciled against the matrix, none of them needing new code -- so the row Counter
+     * simply had no such key, while the table (correctly, and more usefully for a reader) carried
+     * `NOT IMPLEMENTED | 0`. Two arrays that say the same thing, one of them spelling the zero.
+     *
+     * **AN EXPLICIT ZERO IS THE MORE INFORMATIVE OF THE TWO AND IS WHAT THE TOOL WRITES**, because
+     * a missing line cannot be told apart from a line somebody deleted -- and this document's own
+     * history is of a status going uncounted (`GAP-160`, counted as `NOT IMPLEMENTED` for two days
+     * after it closed, undetected because the TOTAL stayed right). So the fix is here rather than
+     * in the document: both sides are normalised over `VOCABULARY`, missing meaning zero.
+     *
+     * NORMALISING MAKES THIS STRICTLY STRONGER, WHICH IS WHY IT IS NOT A RELAXATION. Before, a
+     * table that had silently DROPPED a status line matched a row set that happened not to use it;
+     * now every term in the vocabulary is compared in both directions, so a dropped line fails the
+     * moment a row carries that status, and a table claiming a count for a status no row carries
+     * fails too. The one case it newly admits is the one that is true: zero on both sides.
+     *
+     * AND IT IS NOT AN INVENTION: the MATRIX's equivalent check has worked this way all along.
+     * `MasterPlanTraceabilityCountsTest::test_the_summary_table_agrees_with_the_rows_it_summarises`
+     * walks its own `VOCABULARY`, REQUIRES a table line for every status, and compares each
+     * against `$body[$status] ?? 0` -- which is why the matrix has carried
+     * `NOT IMPLEMENTED | **0**` without incident while this document could not. The two tables
+     * were checked by two different rules, and only the weaker one was ever going to be
+     * surprised by a bucket emptying. This brings the register's rule in line with the matrix's
+     * rather than relaxing it to fit a document.
+     *
+     * THE LINE-PRESENCE HALF IS LOAD-BEARING AND WAS NEARLY LEFT OUT, WHICH WOULD HAVE OPENED A
+     * HOLE WHERE THE OLD CHECK HAD NONE. Normalising both sides alone leaves a status at zero
+     * UNCONSTRAINED: with no row carrying it, deleting its table line leaves both normalised arrays
+     * identical, so the line could vanish and nothing would say so -- and the next row to take that
+     * status would then be counted by no line. Hence the unconditional presence assertion below,
+     * copied from the matrix's rule rather than reasoned out again: every term in the vocabulary
+     * must have a line, whatever its count.
+     */
     public function test_the_summary_table_agrees_with_the_rows_it_summarises(): void
     {
-        $body = $this->bodyCounts();
-        $declared = $this->declaredCounts();
+        $zeroes = array_fill_keys(self::VOCABULARY, 0);
+        $declaredKeys = array_keys($this->declaredCounts());
+
+        foreach (self::VOCABULARY as $status) {
+            $this->assertContains($status, $declaredKeys, sprintf(
+                'The summary table has no line for "%s". Every status in the controlled vocabulary '
+                . 'needs one, at zero if that is the count: a missing line cannot be told apart '
+                . 'from a deleted one, and the next row to carry that status would be counted by '
+                . 'nothing. ADD THE LINE BY HAND, at zero -- the resync tool cannot repair this '
+                . 'one: it rewrites the count cells of the lines it finds and never invents a '
+                . 'line, by design, because a new status is a decision.',
+                $status
+            ));
+        }
+
+        $body = array_merge($zeroes, $this->bodyCounts());
+        $declared = array_merge($zeroes, $this->declaredCounts());
 
         ksort($body);
         ksort($declared);
@@ -193,7 +247,56 @@ class GapRegisterConsistencyTest extends TestCase
             'The gap register\'s summary table disagrees with its own rows. That table is the '
             . 'figure a reader quotes for how much of the approved scope is still open, and '
             . 'CLAUDE.md §4.1 forbids a percentage or a sample precisely so the exact number '
-            . 'carries the weight.');
+            . 'carries the weight. Both sides are normalised over the controlled vocabulary, so a '
+            . 'status at zero must be spelled in the table and a status the table omits must be '
+            . 'carried by no row -- repair with '
+            . 'docs/development/tools/resync-traceability-summaries.py --write.');
+    }
+
+    /**
+     * THE PREMISE OF THE NORMALISATION ABOVE: it must still be able to fail. A zero that is
+     * accepted unconditionally is not a check, so each of the three ways the case above could stop
+     * discriminating is driven here against a synthetic table rather than against the document --
+     * the document is green by construction, and a premise proved only by the green run proves
+     * nothing. This is the project's stricter TDD rule applied to a comparison instead of a fix:
+     * do not just watch it pass, make it fail on purpose.
+     */
+    public function test_a_declared_zero_is_still_checked_against_the_rows(): void
+    {
+        $zeroes = array_fill_keys(self::VOCABULARY, 0);
+        $body = array_merge($zeroes, $this->bodyCounts());
+        ksort($body);
+
+        // (1) ZERO WHERE ROWS EXIST must not compare equal. `PARTIALLY IMPLEMENTED` is the largest
+        //     bucket, so this is the loudest possible disagreement -- and it is the shape the old
+        //     check caught and the normalised one must go on catching.
+        $saysZero = array_merge($zeroes, ['PARTIALLY IMPLEMENTED' => 0]);
+        ksort($saysZero);
+        $this->assertNotSame($saysZero, $body,
+            'The normalisation has stopped discriminating: a table declaring zero PARTIALLY '
+            . 'IMPLEMENTED rows compared equal to a document that has them.');
+
+        // (2) A WRONG NON-ZERO COUNT must not compare equal either. Off by one, because a sweep
+        //     that moves one row is the realistic drift, not a round number.
+        $offByOne = $body;
+        $offByOne['VERIFIED COMPLETE'] = $body['VERIFIED COMPLETE'] + 1;
+        $this->assertNotSame($offByOne, $body,
+            'A table one higher than the rows compared equal, so the comparison is not reading '
+            . 'the counts at all.');
+
+        // (3) A DROPPED LINE must be visible. The normalised arrays cannot see it when the count is
+        //     zero -- that is exactly why the case above asserts presence separately -- so the
+        //     premise is that `declaredCounts()` really does report the absence.
+        $this->assertArrayNotHasKey('THIS STATUS DOES NOT EXIST', $this->declaredCounts(),
+            'declaredCounts() invented a key, so the presence assertion above is not reading the '
+            . 'table it claims to read.');
+
+        $zeroed = array_keys(array_filter($this->declaredCounts(), static fn (int $n): bool => $n === 0));
+        $this->assertNotEmpty($zeroed,
+            'No status is declared at zero, so the presence assertion in the case above is '
+            . 'currently unexercised by the document and this premise cannot vouch for it. When '
+            . 'the register next has every bucket occupied, delete this assertion rather than '
+            . 'weakening the one above -- it exists to say that the zero case is live.');
     }
 
     /**
