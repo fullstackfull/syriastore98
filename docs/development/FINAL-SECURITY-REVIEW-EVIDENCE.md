@@ -326,9 +326,27 @@ without breaking the behaviour they wire.
 > rather than a path exclusion, and it is ratcheted **in both directions** by
 > `tests/Unit/Ci/SecretScannerCoverageTest.php`: the test asserts that
 > `['MAIL_PASSWORD' => 'mail_password']` and `'password' => 'operator_staff_password'` are skipped,
-> **and** that `'password' => 'operator_staff_passw0rd'` — one digit different — is still screened,
-> so the narrowing cannot widen into a hole. It also asserts the high-confidence rules still fire in
-> paths where the generic rule is narrowed away.
+> **and** that the same pair with one letter of that value replaced by a digit is **still screened**,
+> so the narrowing cannot widen into a hole. That third fixture is cited here and deliberately **not
+> reproduced**, for the reason in the next note. It also asserts the high-confidence rules still fire
+> in paths where the generic rule is narrowed away.
+>
+> **AND THIS NOTE BROKE THE BLOCKING GATE IT REPORTED GREEN — corrected 2026-12-12 (third
+> session).** The sentence above used to paste that digit-bearing fixture verbatim. A digit is
+> exactly what `NARROWING 3` does not exempt (`^[a-z]+(_[a-z]+)+$` is anchored and digitless), which
+> is the entire point of having that fixture — so quoting it made **this document** the one
+> credential-shaped literal the diff adds, and the **blocking** `Diff screen` step of the
+> `Secret scan` job failed on `docs/development/FINAL-SECURITY-REVIEW-EVIDENCE.md:329` from
+> `b74cff460` onwards. **The claim three paragraphs up that *"the scan is now green … exit 0"* was
+> true when it was measured and false by the time it was written**, which is why it is superseded
+> here rather than deleted. Re-measured on the candidate: `scan-secrets.sh <main-sha> .` exits **1**
+> with that single hit, and the `Secret scan` check run on `c124d6b66` is `failure` at step 3,
+> *"Diff screen (no dependencies)"* — the gitleaks step after it did not even run. The fixture now
+> lives only in `tests/Unit/Ci/SecretScannerCoverageTest.php`, which `EXCLUDE_RE` exempts precisely
+> because a coverage test must contain credential-shaped values. **A document explaining the
+> scanner is under no such exemption, and this is the hazard `CLAUDE.md` §3 records arriving in
+> the paragraph that was describing it:** prose about the thing being measured can break the
+> measurement. Cite the test; do not copy its needles.
 >
 > **The residual it accepts, stated plainly:** a committed credential that is itself a digitless,
 > all-lowercase, underscore-joined phrase would no longer be caught by the generic rule. That is a
