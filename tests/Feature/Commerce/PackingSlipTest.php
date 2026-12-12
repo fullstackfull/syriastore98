@@ -308,9 +308,14 @@ class PackingSlipTest extends TestCase
          * a packer who is not told searches for it and cannot tell that from a stock error. The
          * `price` loop above still runs over every key, so the no-money rule is enforced rather
          * than argued.
+         *
+         * `promised` JOINED ON 2026-12-12 (`INV-006` clause (i)), and the no-money argument was
+         * re-read again before it did. It is a DATE (`Y-m-d`) — WHEN the backordered unit is
+         * expected — not a figure, so the `price` loop above passes it and no pricing decision is
+         * made here. It is null for a line that was not a backorder or that recorded no date.
          */
         $this->assertSame(
-            ['product_id', 'variant_id', 'name', 'variant_name', 'code', 'quantity', 'returned', 'backorder'],
+            ['product_id', 'variant_id', 'name', 'variant_name', 'code', 'quantity', 'returned', 'backorder', 'promised'],
             array_keys($slip['lines'][0]),
             'the line shape changed; re-read the no-money argument before adding a key'
         );

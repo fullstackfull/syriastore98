@@ -372,11 +372,11 @@ class Cart extends Model
         $ssBindingHeld = $store === null
             ? []
             : \App\Services\StockHolds::bindingHeldAcross($store->id);
-        /* `INV-006`: THE STORE'S PROMISED DATES FOR THE WHOLE BASKET IN ONE READ, for the same
-           reason -- the per-store document is one `settings` row, so reading it once and indexing by
-           product id below is one query per basket rather than one per line. Keyed `productId =>
-           'Y-m-d'`, with past and malformed dates already dropped by `BackorderPromises::promises()`;
-           empty for a store that has promised nothing. */
+        /* `INV-006`: THE STORE'S PROMISED RESTOCK DATES FOR THE WHOLE BASKET IN ONE QUERY, read
+           here for the same reason the two reads above are -- one `settings` read per basket, never
+           one per row. Keyed by product id and future-only (`BackorderPromises::promises()` drops a
+           lapsed/malformed promise on read), so a line with no promise carries no date. The store is
+           the one already resolved for this basket, and feeds both keys set below. */
         $ssPromisedDates = $store === null
             ? []
             : \App\Services\Commerce\BackorderPromises::promises($store->id);
@@ -796,26 +796,35 @@ class Cart extends Model
                     (int) ($ssBindingHeld[\App\Services\StockHolds::lineKey(
                         (int) $cart_value->product_id,
                         $ssLineVariantId
-                    )] ?? \App\Support\Commerce\InventoryQuantities::NO_HOLDS)
+                    )] ?? \App\Support\Commerce\InventoryQuantities::NO_HOLDS),
+                    /* `INV-006` (i): the PARENT product's promised date — the promise is keyed on the
+                       product, so a variant line carries its parent's. `SaleAvailability` surfaces it
+                       only when the line is actually a backorder. */
+                    $ssPromisedDates[(int) $cart_value->product_id] ?? null
                 );
                 $cart_array['product_list'][$key]['availability'] = $ssLineAvailability['state'];
                 $cart_array['product_list'][$key]['availability_note'] =
                     \App\Support\Commerce\SaleAvailability::note($ssLineAvailability['state']);
                 /*
-                 * `INV-006` — THE PROMISED DATE, ONE MORE ADDITIVE KEY.
-                 *
-                 * Stored ONLY on a BACKORDER line, and keyed by PRODUCT id because that is how
-                 * `BackorderPromises` records a promise (there is no variant-level promise); a
-                 * variant backorder shows the product's restock date, which is the only one there is.
-                 * `''` for every other state, so an out-of-stock line carries no date into
-                 * `orders.product_json` and the partial has nothing to draw. The date VALUE never
-                 * grants a sale -- `SaleAvailability::promisedArrivalNote()` is the display gate and
-                 * the engine's permission stays `BackorderPolicy::permitsOversell()`.
+                 * `INV-006` DISPLAY KEY (wave-3) — the promised date, keyed by PRODUCT id because
+                 * `BackorderPromises` records no variant-level promise; a variant backorder shows the
+                 * product's restock date. `''` for every other state. The date VALUE never grants a
+                 * sale -- `SaleAvailability::promisedArrivalNote()` is the display gate and the
+                 * engine's permission stays `BackorderPolicy::permitsOversell()`. Read by the
+                 * storefront cart/checkout partials.
                  */
                 $cart_array['product_list'][$key]['availability_promised_date'] =
                     $ssLineAvailability['state'] === \App\Support\Commerce\SaleAvailability::BACKORDER
                         ? (string) ($ssPromisedDates[(int) $cart_value->product_id] ?? '')
                         : '';
+                /* `INV-006` (i) FREEZE KEY (wave-4 wiring): one more additive key, written ONLY when
+                   the line is a backorder with a promise. Set-only-when-present so an ordinary line
+                   and a pre-feature basket are byte-identical, and the key flows into
+                   `orders.product_json` verbatim for the order record to read back. */
+                if ($ssLineAvailability['promised'] !== null) {
+                    $cart_array['product_list'][$key][\App\Support\Commerce\SaleAvailability::PROMISED_KEY] =
+                        $ssLineAvailability['promised'];
+                }
 
                 /*
                  * `J62` / `PRD-005` CLAUSE (ii) — WHICH BUNDLE THIS LINE CAME FROM, AND WHAT WAS CHOSEN.

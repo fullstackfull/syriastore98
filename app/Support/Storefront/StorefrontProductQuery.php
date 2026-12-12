@@ -110,30 +110,14 @@ final class StorefrontProductQuery
         return in_array((int) $value, self::RATINGS, true) ? (int) $value : null;
     }
 
-    /**
-     * A price a request asked for, clamped into the catalogue's own band.
-     *
-     * CLAMPED RATHER THAN REFUSED, because the slider is the only producer and a value outside the
-     * catalogue's range can only come from an edited URL or a catalogue that changed under a
-     * bookmarked link. Clamping shows the shopper the nearest real listing; refusing would show
-     * them an empty page they cannot explain.
-     *
-     * @param  mixed  $raw
+    /*
+     * `boundedPrice()` STOOD HERE AND WAS REMOVED AS MERGE-DRIFT DEAD CODE (FILTERS lane, wave-4).
+     * It clamped the slider's selected maximum into the catalogue's band, but the no-JavaScript
+     * slider-restore block in `HomeController::product_page()` (the `Item 11` slice) later took over
+     * that job inline and shadowed this helper's only two callers. The slider-restore clamp is now
+     * bite-tested on the live code by `mutate-cust003-typeahead-and-price-band.py` (mutations 11/12).
+     * `HomeController::product_page()` records the removal; nothing else called this method.
      */
-    public static function boundedPrice($raw, float $min, float $max, float $fallback): float
-    {
-        if (! is_scalar($raw) || is_bool($raw) || ! is_numeric((string) $raw)) {
-            return $fallback;
-        }
-
-        $value = (float) $raw;
-
-        if ($value < $min) {
-            return $min;
-        }
-
-        return $value > $max ? $max : $value;
-    }
 
     /**
      * The lowest and highest price a shopper can actually pay in this store.

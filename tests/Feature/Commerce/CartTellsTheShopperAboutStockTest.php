@@ -6,6 +6,7 @@ use App\Models\Cart;
 use App\Models\Customer;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Services\Commerce\BackorderPromises;
 use App\Support\Commerce\SaleAvailability;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -301,6 +302,99 @@ class CartTellsTheShopperAboutStockTest extends SecurityTestCase
         $this->assertSame($expected, $signedIn, 'the signed-in arm disagrees with the engine');
         $this->assertSame($expected, $guest, 'the guest arm disagrees with the engine');
         $this->assertSame($guest, $signedIn, 'the two basket readers disagree with EACH OTHER');
+    }
+
+    // ═════════════════════════════════════════════════ INV-006 (i): THE PROMISED DATE ON THE LINE
+
+    /**
+     * `INV-006` (i): A BACKORDER LINE CARRIES THE STORE'S PROMISED DATE ON THE GUEST ARM, so it
+     * flows into `orders.product_json` verbatim when the guest checks out.
+     */
+    public function test_a_backorder_line_carries_the_promised_date_on_the_guest_arm(): void
+    {
+        [, $store] = $this->tenant();
+
+        $sid = 'inv006-' . uniqid();
+        $product = $this->productIn($store, 'INV006-GUEST-PROMISE', 0, 'allow');
+        $date = date('Y-m-d', strtotime('+21 days'));
+        $this->assertSame('', BackorderPromises::rememberPromise($store->id, $product->id, $date, $store->created_by),
+            'premise: the store promise was refused.');
+
+        $this->guestLine($store, $sid, $product);
+
+        $line = $this->onlyLine($this->guestPayload($store, $sid));
+
+        $this->assertSame(SaleAvailability::BACKORDER, $line['availability'] ?? null, 'premise: not a backorder');
+        $this->assertSame(
+            $date,
+            $line[SaleAvailability::PROMISED_KEY] ?? null,
+            'INV-006 (i): the guest basket line does not carry the promised date, so a guest order '
+            . 'records no date and the merchant cannot tell the packer when it was promised.'
+        );
+    }
+
+    /** `INV-006` (i): the same on the signed-in arm — both readers write the key or half carry it. */
+    public function test_a_backorder_line_carries_the_promised_date_on_the_signed_in_arm(): void
+    {
+        [, $store] = $this->tenant();
+        $shopper = $this->shopperOf($store);
+
+        $product = $this->productIn($store, 'INV006-SIGNED-PROMISE', 0, 'notify_customer');
+        $date = date('Y-m-d', strtotime('+45 days'));
+        $this->assertSame('', BackorderPromises::rememberPromise($store->id, $product->id, $date, $store->created_by),
+            'premise: the store promise was refused.');
+
+        $this->customerLine($shopper, $store, $product);
+
+        $line = $this->onlyLine($this->signedInPayload($store, $shopper));
+
+        $this->assertSame(SaleAvailability::BACKORDER, $line['availability'] ?? null, 'premise: not a backorder');
+        $this->assertSame($date, $line[SaleAvailability::PROMISED_KEY] ?? null,
+            'INV-006 (i): the signed-in arm does not carry the promised date.');
+    }
+
+    /**
+     * `INV-006` (iii): A BACKORDER WITH NO STORE PROMISE CARRIES NO KEY AT ALL — a backorder with no
+     * date, never an error and never an empty key on every line.
+     */
+    public function test_a_backorder_line_with_no_promise_carries_no_promised_key(): void
+    {
+        [, $store] = $this->tenant();
+
+        $sid = 'inv006-' . uniqid();
+        $this->guestLine($store, $sid, $this->productIn($store, 'INV006-NO-PROMISE', 0, 'allow'));
+
+        $line = $this->onlyLine($this->guestPayload($store, $sid));
+
+        $this->assertSame(SaleAvailability::BACKORDER, $line['availability'] ?? null, 'premise: not a backorder');
+        $this->assertArrayNotHasKey(
+            SaleAvailability::PROMISED_KEY,
+            $line,
+            'INV-006 (iii): a backorder with no promise added a key anyway, which an order would then '
+            . 'carry as a null promise on every line.'
+        );
+    }
+
+    /**
+     * A STORE PROMISE DOES NOT PUT A DATE ON A LINE THAT IS IN STOCK. The promise is keyed on the
+     * product, but the date is information about a BACKORDER, so a product that happens to be on the
+     * shelf carries none — the invariant that the date is never a claim about an on-shelf line.
+     */
+    public function test_an_in_stock_line_never_carries_a_promised_key_even_with_a_store_promise(): void
+    {
+        [, $store] = $this->tenant();
+
+        $sid = 'inv006-' . uniqid();
+        $product = $this->productIn($store, 'INV006-ON-SHELF-PROMISE', 9, 'allow');
+        $this->assertSame('', BackorderPromises::rememberPromise($store->id, $product->id, date('Y-m-d', strtotime('+10 days')), $store->created_by));
+
+        $this->guestLine($store, $sid, $product);
+
+        $line = $this->onlyLine($this->guestPayload($store, $sid));
+
+        $this->assertSame(SaleAvailability::IN_STOCK, $line['availability'] ?? null, 'premise: not in stock');
+        $this->assertArrayNotHasKey(SaleAvailability::PROMISED_KEY, $line,
+            'an in-stock line carried a promised date, telling the shopper to wait for something on the shelf.');
     }
 
     public function test_a_healthy_line_carries_an_empty_note_so_nothing_is_drawn(): void

@@ -52,7 +52,12 @@
                             @foreach ($active as $ruleKey => $ruleValue)
                                 <li>
                                     {{ __($rules[$ruleKey]['label'] ?? $ruleKey) }}@if ($ruleValue !== true):
-                                        <span class="ss-num">{{ $ruleValue }}</span>
+                                        {{-- MKT-005. The `min_spend` rule's value is a `{amount, currency}`
+                                             pair, not a scalar, so it is printed as "500 USD" rather than fed
+                                             to `{{ }}` as an array (which is an "Array to string" error on the
+                                             one screen a merchant opens to read their tier). Every other rule's
+                                             value is a scalar and prints unchanged. --}}
+                                        <span class="ss-num">@if (is_array($ruleValue)){{ $ruleValue['amount'] ?? '' }} {{ $ruleValue['currency'] ?? '' }}@else{{ $ruleValue }}@endif</span>
                                     @endif
                                 </li>
                             @endforeach

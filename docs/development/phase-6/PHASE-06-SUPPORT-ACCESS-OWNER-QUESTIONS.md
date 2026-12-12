@@ -1,5 +1,33 @@
 # `SUPPORT-004` / `SUPPORT-005` — the five numbers the mechanism refuses to invent
 
+> ## `J30` VALUES DECIDED 2026-12-12 — under the ops/admin lane's delegated authority.
+>
+> The owner's 2026-12-12 instruction delegated the routine business-rule numbers of this mechanism
+> to the ops/admin lane, "decide defensibly and record each". Three were still placeholders — the
+> grant DURATION, the SCOPE vocabulary and the APPROVER COUNT — and they are now **decided**, at the
+> values that already shipped, with the reasoning recorded beside each key in
+> `config/support_access.php` and restated in questions 2, 2b, 3 and 4 below:
+>
+> | key | decided value | why it is defensible |
+> |---|---|---|
+> | `max_duration_minutes` | **1440** (24h) | a ceiling, not a grant length; obviously temporary, spans one conversation across time zones, revocable at any instant |
+> | `emergency.max_duration_minutes` | **240** (4h) | a quarter of the ordinary ceiling — the shorter life is half of what makes emergency access "higher" than ordinary support (`SUPPORT-005`'s «أعلى») |
+> | `scopes` | **`['orders','catalogue','customers','settings','full']`** | a closed allowlist derived from existing permission families, not invented; a sixth slice is a new decision |
+> | `emergency.required_approvals` | **2** | the plural form forbids 1; 2 is the smallest "more than the one asking", fenced further by the three non-numeric properties |
+>
+> **ENFORCEMENT IS NOW ENABLED BY DEFAULT IN DEV AND STAYS INERT IN PRODUCTION.** The same instruction
+> asked that the built, measured, audited mechanism not be dormant outside production. `enforce`'s
+> default is now environment-aware (`SupportAccessEnforcement::enforcedByDefaultIn()`): **`true` in
+> the `local` environment**, **`false` in production and in the automated `testing` suite**, and
+> overridable anywhere by `SUPPORT_ACCESS_ENFORCE`. This does **not** reopen question 1 for
+> production — the 2026-11-30 "measure first, then enforce" is a production decision and is unchanged
+> (a production host with no env var still resolves `false`). No production migration is executed;
+> the two support-access tables' migrations run in dev/test only, as before.
+>
+> **Still the owner's, and NOT decided here:** question 5 (the approver ROLE — no such role exists to
+> name), questions 1b/1c/1d (the grace window, the store-switch door, the unreadable-window posture),
+> and whether `enforce` should be flipped to `true` IN PRODUCTION. Human acceptance is untouched.
+
 > ## QUESTION 1 DECIDED 2026-11-30 — "Measure first, then enforce."
 >
 > **`support_access.enforce` STAYS `false`.** The owner's answer authorises the measurement and the
@@ -76,8 +104,12 @@ grep -rl "support_access\|SupportAccess\|EmergencyAccess\|break.glass\|breakGlas
 
 ## The five questions
 
-Each maps to a key in `config/support_access.php`. Every value shipped is a **placeholder**, marked
-as one in the config file beside its question.
+Each maps to a key in `config/support_access.php`. Questions 2, 2b, 3 and 4 were **placeholders**
+until 2026-12-12 and are now **decided** under the ops/admin lane's delegated authority (see the
+banner at the top). The remaining numbers — question 5's approver role, and question 1b's grace
+window — are **still placeholders**, each marked as one in the config file beside its question. A
+decided value and a placeholder are told apart by whether its config comment carries a
+`DECIDED 2026-12-12` note.
 
 ### 1. Should the mechanism be ENFORCED at the impersonation door? — **ANSWERED 2026-11-30**
 
@@ -143,7 +175,7 @@ typo is caught before the flip rather than after it.
 > policy, like every other value in this document. 7 or 14 days spans the merchants who log in
 > weekly; a shorter one asks support to carry more refusals sooner.
 
-### 2. How long may a grant last?
+### 2. How long may a grant last? — **DECIDED 2026-12-12**
 
 `support_access.max_duration_minutes` — **ships `1440`** (24 hours).
 `support_access.emergency.max_duration_minutes` — **ships `240`** (4 hours).
@@ -155,7 +187,7 @@ refuses a longer duration, so the ceiling is enforced at the only door that crea
 The **existence** of a bound is the approved decision and is enforced in the schema (`expires_at` is
 NOT NULL; the table rejects NULL, which was measured). The **value** is the owner's.
 
-### 3. Which slices of a merchant's data should support be able to ask for separately?
+### 3. Which slices of a merchant's data should support be able to ask for separately? — **DECIDED 2026-12-12**
 
 `support_access.scopes` — **ships `['orders', 'catalogue', 'customers', 'settings', 'full']`.**
 
@@ -174,7 +206,7 @@ So today the narrow scopes are **expressible and consentable, and enforced at on
 refused there). Making them *useful* means building read surfaces that serve a scoped grant — which
 is engineering, listed under *What is not built*, and not a question for the owner.
 
-### 4. How many people must approve emergency access?
+### 4. How many people must approve emergency access? — **DECIDED 2026-12-12**
 
 `support_access.emergency.required_approvals` — **ships `2`**, meaning "more than the one person
 asking".

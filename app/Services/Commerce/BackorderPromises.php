@@ -185,6 +185,21 @@ final class BackorderPromises
         return $out;
     }
 
+    /**
+     * A stored date value as a canonical `Y-m-d` string, or null — SHAPE ONLY, no past/future
+     * judgement.
+     *
+     * The ONE strict parser, exposed so {@see \App\Support\Commerce\SaleAvailability} does not grow
+     * a second copy of it — a second brace-walk or a second date parser is the same hazard CLAUDE.md
+     * records for a second copy of a figure. {@see promises()} still drops a PASSED date because a
+     * forward-looking promise that has lapsed is no promise; this method keeps a past date, because
+     * the order record's reader shows what was promised AT THE SALE, which may since have arrived.
+     */
+    public static function canonicalDate(mixed $raw): ?string
+    {
+        return self::date($raw)?->format('Y-m-d');
+    }
+
     /** One product's promised date, or null. */
     public static function promisedDateFor(mixed $storeId, mixed $productId): ?string
     {

@@ -200,6 +200,16 @@ final class HistoricalOrderImportSalesExclusionTest extends SecurityTestCase
         'app/Support/Customers/CustomerOrderValue.php::forOrders()' => [
             'sites' => 1, 'feeds' => "the one aggregate behind Customer::Ordercount(), ::total_spend() and ::aov()",
         ],
+        /* ADDED 2026-12-12 [`MKT-005`, wave-4 loyalty]: the VIP spend-tier dynamic-segment rule.
+           `SegmentDefinition::applySpend()` sums `COALESCE(SUM(orders.final_price), 0)` over a
+           customer's own orders, scoped to ONE `orders.currency_code` (a bound WHERE applied
+           BEFORE the SUM, never a naive cross-currency total), store-scoped and non-guest. Axis 1
+           sees the `SUM(orders.final_price)` in the projection. Import-exclusion is VACUOUS today
+           (Fact 1: no order importer exists); when one lands, Fact 1 fails and forces the decision
+           here too -- whether a customer's imported historical orders count toward a VIP tier. */
+        'app/Support/Segments/SegmentDefinition.php::applySpend()' => [
+            'sites' => 1, 'feeds' => "the MKT-005 VIP spend-tier dynamic-segment rule -- a customer's own placed-order spend, per store and per currency",
+        ],
     ];
 
     /**

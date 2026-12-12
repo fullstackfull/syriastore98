@@ -71,8 +71,28 @@ return [
      |
      | Both modes are exercised: `SupportAccessEnforcementTest` drives the door with this key true
      | and false and asserts opposite outcomes.
+     |
+     |----------------------------------------------------------------------------------------------
+     | OWNER DELEGATED DECISION, 2026-12-12 — ENFORCE IN DEV, STAY INERT IN PRODUCTION
+     |----------------------------------------------------------------------------------------------
+     |
+     | The default is no longer the flat `false`; it is environment-aware, and the reasoning and the
+     | measured consequences for every environment are in
+     | `SupportAccessEnforcement::enforcedByDefaultIn()`. In short: the owner's 2026-11-30 "measure
+     | first, then enforce" is a PRODUCTION decision and is unchanged — a production host (and any
+     | host that does not set `SUPPORT_ACCESS_ENFORCE`) still resolves `false`. The 2026-12-12
+     | delegated instruction adds that a built, measured, audited mechanism must not be dormant in
+     | development, so enforcement is ON BY DEFAULT in the `local` environment (a developer or a
+     | dev/test deployment, where the two support-access tables' migrations run) and OFF everywhere
+     | else, the automated `testing` suite included — which keeps the two tests that pin the
+     | measure-first decision green and leaves the whole impersonation suite untouched, while
+     | `SupportAccessEnforcementTest` still drives the enforced door directly in both modes.
+     |
+     | An operator may still force either posture with `SUPPORT_ACCESS_ENFORCE` in the host's own
+     | environment file; the env var wins, and only its ABSENCE falls to the environment-aware
+     | default. The mirror of this idiom ships already in `config/kyc.php`'s `encryption.required`.
      */
-    'enforce' => env('SUPPORT_ACCESS_ENFORCE', false),
+    'enforce' => env('SUPPORT_ACCESS_ENFORCE', \App\Support\SupportAccess\SupportAccessEnforcement::enforcedByDefaultIn()),
 
     /*
      |----------------------------------------------------------------------------------------------
@@ -116,11 +136,23 @@ return [
      |----------------------------------------------------------------------------------------------
      |
      | OWNER QUESTION 2: what is the longest a support grant may run before the merchant must consent
-     | again? 1440 minutes (24 hours) is a placeholder chosen to be short enough to be obviously
-     | temporary and long enough to span one support conversation.
+     | again?
      |
-     | `SupportAccessGrants::request()` REFUSES a longer duration — the bound is enforced at the
-     | only place a grant can be CREATED, not advertised in a comment.
+     | DECIDED 2026-12-12 under the ops/admin lane's delegated authority for routine business-rule
+     | decisions: 1440 minutes — 24 hours. The reasoning, and why it is defensible rather than
+     | arbitrary: a CEILING, not a default grant length (a grant may be requested for any span from 1
+     | minute up to it, and `SupportAccessGrants::request()` refuses anything longer). 24 hours is
+     | short enough to read as obviously temporary — a merchant reviewing it on their consent screen
+     | sees "expires tomorrow", not "expires next week" — and long enough to span one support
+     | conversation across the time-zone gap between a merchant and an operator, so an agent who
+     | consents in the evening does not find the grant dead the next morning. It is bounded below the
+     | window after which a consent stops being meaningfully recent, and a merchant may revoke it at
+     | any instant, which is the real control over an over-long grant. The emergency ceiling (4b
+     | below) is deliberately a quarter of this, because that path skips the merchant entirely.
+     |
+     | `SupportAccessGrants::request()` REFUSES a longer duration, and `SupportAccessGate::
+     | withinKindCeiling()` re-derives this ceiling on EVERY use — the bound is enforced at the only
+     | place a grant can be CREATED and again on every door hit, not advertised in a comment.
      |
      | CHANGED 2026-12-05, AND THIS KEY IS NO LONGER CREATION-ONLY. `SupportAccessGate::
      | withinKindCeiling()` re-derives the ceiling on EVERY USE, for ordinary `support` grants as
@@ -137,9 +169,19 @@ return [
      |----------------------------------------------------------------------------------------------
      |
      | OWNER QUESTION 3: which slices of a merchant's data should support be able to ask for
-     | separately? The five below are derived from the panel's own existing permission groups, not
-     | invented: `Manage Order`, `Manage Product`, `Manage Customer` and the settings screens each
-     | exist as a permission family already.
+     | separately?
+     |
+     | DECIDED 2026-12-12 under the ops/admin lane's delegated authority: the closed five-value list
+     | below, `['orders', 'catalogue', 'customers', 'settings', 'full']`. It is defensible rather than
+     | invented because each narrow scope is DERIVED from a permission family the panel already has —
+     | `Manage Order`, `Manage Product` (catalogue), `Manage Customer`, and the settings screens — so
+     | a merchant consenting to a scope is consenting to a slice of their data that already has a name
+     | and a boundary in the product, not to a category made up for this feature. It is a CLOSED
+     | allowlist on purpose (`SupportAccessScope::isKnown()` refuses anything else, so a typo becomes
+     | a refusal rather than a scope that matches nothing and is never noticed), and it is kept
+     | deliberately small: a sixth slice is a new consent boundary and therefore a new decision, which
+     | is why this is a list and not an open string. Adding one is a change here plus a question in
+     | the owner-questions document, by the same rule as a sixth policy number.
      |
      | `full` is listed last and deliberately: it is the only scope that authorises IMPERSONATION,
      | because signing in as the merchant IS full access and pretending otherwise would make `scope`
@@ -158,8 +200,17 @@ return [
      |
      | OWNER QUESTION 4: how many people must approve emergency access, and WHO may be one of them?
      |
-     | `SUPPORT-005` says "موافقات أعلى" — higher approvals, plural. 2 is a placeholder meaning
-     | "more than the one person who is asking".
+     | `SUPPORT-005` says "موافقات أعلى" — higher approvals, plural.
+     |
+     | DECIDED 2026-12-12 under the ops/admin lane's delegated authority: 2. The plural form of the
+     | requirement forbids 1 (a single person is not "approvals"), and 2 is the smallest number that
+     | honours it: "more than the one person who is asking". Higher than 2 is not wrong, but it trades
+     | availability for little extra assurance on a break-glass path that is already fenced by the
+     | three NON-numeric properties below — distinct approvers, grantee excluded, one decline fatal —
+     | and a break-glass path that cannot assemble its approvers quickly stops being break-glass. 2 is
+     | the defensible floor; an operator may raise it with `SUPPORT_ACCESS_EMERGENCY_APPROVALS` where
+     | an organisation wants a higher bar. (Only the COUNT is delegated here; question 5 — the approver
+     | ROLE — is a different decision and stays the owner's, because no such role exists to name.)
      |
      | THE PART THAT IS NOT A NUMBER AND IS THEREFORE NOT THE OWNER'S TO DECIDE IS ALREADY ENFORCED:
      | the approvers must be DISTINCT people (a UNIQUE index, see the migration), none of them may be
@@ -189,7 +240,16 @@ return [
 
         /*
          | OWNER QUESTION 2b: emergency access is meant to be shorter than ordinary support access,
-         | because it skips the merchant entirely. 240 minutes (4 hours) is a placeholder.
+         | because it skips the merchant entirely.
+         |
+         | DECIDED 2026-12-12 under the ops/admin lane's delegated authority: 240 minutes — 4 hours,
+         | a quarter of the ordinary ceiling. Defensible because the two properties that make
+         | emergency access "higher" than ordinary support (`SUPPORT-005`'s «أعلى») are that it is
+         | authorised by other operators INSTEAD of the merchant, and that it runs out sooner — a
+         | shorter life is the price of skipping the consent the ordinary path requires. 4 hours spans
+         | one incident-response window and then forces a fresh request rather than lingering on a
+         | merchant's data unwatched. `SupportAccessGate::withinKindCeiling()` re-derives it on every
+         | use, so lowering it ends an over-long live emergency grant at its next door hit.
          |
          | WHAT ANSWERING IT NOW DOES, CHANGED 2026-12-05. Until then this ceiling was read ONCE,
          | by `SupportAccessGrants::request()`, when it stamped `expires_at` -- so lowering it bound

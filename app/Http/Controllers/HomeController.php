@@ -1519,8 +1519,18 @@ class HomeController extends Controller
          */
         [$min_price, $max_price] = StorefrontProductQuery::priceBounds($store_id);
 
-        $selected_min_price = StorefrontProductQuery::boundedPrice($request->get('min_price'), $min_price, $max_price, $min_price);
-        $selected_max_price = StorefrontProductQuery::boundedPrice($request->get('max_price'), $min_price, $max_price, $max_price);
+        /*
+         * `CUST-003` MERGE-DRIFT CLEANUP (FILTERS lane, wave-4). Two `boundedPrice()` assignments
+         * stood here and both had become dead code once a later slice landed. The storefront view
+         * never reads `$selected_min_price` -- the slider is single-ended, so its floor is printed
+         * straight from `$min_price` -- and `$selected_max_price` was reassigned a few lines below by
+         * the no-JavaScript slider-restore block the `Item 11` slice added. That block is now the
+         * live, documented source of the selected maximum, and it is bite-tested on the LIVE code by
+         * `mutate-cust003-typeahead-and-price-band.py` (mutations 11/12/15) through
+         * `ShopperCatalogueFiltersWithoutJavascriptTest`. Keeping a `boundedPrice()` assignment here
+         * raced that block and left two facet-harness mutants unkillable (they pointed at the dead
+         * line); the orphaned helper was removed with these, its only two callers.
+         */
 
         /*
          * `CUST-003` / ITEM 11 — THE CHECKED STATE AFTER A FORM SUBMISSION.
@@ -1642,7 +1652,7 @@ class HomeController extends Controller
         $category_ids = StorefrontProductQuery::ids($request->get('product_tag')) ?: $category_ids;
         $brand_select = StorefrontProductQuery::ids($request->get('product_brand')) ?: $brand_select;
 
-        $compact = ['slug', 'MainCategoryList', 'filter_tag', 'min_price', 'max_price', 'selected_max_price', 'selected_min_price', 'brands', 'brand_select', 'product_tag', 'product_brand', 'store', 'category_ids', 'filter_product', 'facets', 'facet_selections', 'in_stock_only', 'selected_rating', 'ssGridHtml', 'ssGridCount', 'ssSearchTerm', 'ssGridPages', 'ssGridPage'];
+        $compact = ['slug', 'MainCategoryList', 'filter_tag', 'min_price', 'max_price', 'selected_max_price', 'brands', 'brand_select', 'product_tag', 'product_brand', 'store', 'category_ids', 'filter_product', 'facets', 'facet_selections', 'in_stock_only', 'selected_rating', 'ssGridHtml', 'ssGridCount', 'ssSearchTerm', 'ssGridPages', 'ssGridPage'];
 
         return view('front_end.pages.product-list', compact($compact));
     }
