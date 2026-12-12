@@ -47,6 +47,12 @@ comparing the two needs both.** Both rows confirmed against the remote rather th
 | `fullstackfull/syriastore98` (Laravel) | `claude/affectionate-mendel-298yrd` (PR **#144** → `main`) | `cf6f3fdc025f6b8747023f917551885ef068fc61` | clean | yes |
 | `fullstackfull/StoreSyria_app98` (Flutter admin app) | `main` | `611b44234db000df1774e42392a666484cbdf621` | clean | yes |
 
+**THE LARAVEL SHA IS THE COMMIT THE MEASUREMENTS AND THE §3 RE-RUN WERE TAKEN ON, NOT A CLAIM
+THAT THE BRANCH STOPS THERE.** A document cannot name its own commit, so this package's own later
+commits advance the tip past it — the 2026-12-04 freeze had the same property. **Take the BRANCH as
+the candidate and the SHA as the evidence anchor**, and re-read the tip with `git ls-remote` rather
+than assuming either.
+
 **THE FLUTTER ROW IS NOT AWAITING A MERGE AND THIS PACKAGE USED TO IMPLY IT WAS.** The admin app's
 work is **already on `main`**: PRs #11 (`256ab434e`) and #12 (`e4ca3f145`) are both merged, the local
 and remote tips agree at `611b44234`, and the one pull request still open there (#8, a draft) holds

@@ -143,3 +143,66 @@ Do not fabricate/insert/self-attest any human approval; do not bypass any reposi
    SUPPORT-004 enforcement flip, `price_lists` production migration, APP_KEY rotation / incident #120
    — all owner/production, outside engineering.
 5. Optional: refresh the Laravel architecture graph to the L12 tree (§7).
+
+---
+
+## 11. SECOND SESSION OF 2026-12-12 — what moved, and the one thing to do FIRST
+
+The account transfer above was executed. This section is appended rather than folded into §§1–10,
+because those sections are the record of the transfer itself and a reader needs to see what they
+said. **§§9 and 10's two human gates are UNCHANGED and still the only blockers.**
+
+### FIRST, BEFORE ANYTHING ELSE: `composer install` IN THIS CONTAINER
+
+Two accounts in a row could not run a single local suite, and the cause was neither a credential nor
+a blocked registry. `composer install --prefer-dist` opens 12 downloads at once; the agent proxy
+answers 429 once too many connections are open, which reaches composer as *“Could not authenticate
+against github.com”* and then a curl 28 timeout — **two messages that both read as a permissions or
+firewall problem and are neither**. Composer then falls back to `--prefer-source`, which IS blocked:
+`yoomoney/yookassa-sdk-php`'s source host is denied by the egress policy, so the run dies with
+`vendor/autoload.php` still absent. Sequentially it completes:
+
+```bash
+COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_MAX_PARALLEL_HTTP=1 composer install --prefer-dist --no-scripts --no-interaction --no-progress
+```
+
+then `php artisan package:discover`. `--prefer-dist` is load-bearing a second time: that package's
+*dist* is on GitHub, so dist-only never touches the blocked host at all. Recorded in CLAUDE.md §3.
+
+### What moved
+
+| § | then | now |
+|---|---|---|
+| 1 | integration tip `12f65c659` | the branch is unchanged and its tip has advanced by this session's commits — all documentation, generators and tests, **no application code**. Re-read it with `git ls-remote`; do not trust a SHA written in a document |
+| 6 | extensions **A** (*You Should Know*) and **B** (*Handoff*) recorded as NOT installable through the interactive plugin CLI | **both installed**, through the NON-interactive `claude plugin` CLI: `claude plugin enable cc-plugin-you-should-know@builtin`, then `claude plugin marketplace add KHAEntertainment/kha-marketplace` and `claude plugin install handoff@kha-marketplace` (v0.2.1, configured `thresholdPercent=80`). Its hook module was read before enabling — one type-only import, no `fetch`, no `child_process`, writes only under `${HOME}/.claude/handoffs/` — and only that one plugin was taken from that marketplace. **Still account-level, so still does not transfer** |
+| 6 | **Graphify** extraction not run | **still not run, and the reason is unchanged and deliberate**: its documentation claims local extraction but does not establish zero egress, and its hosted MCP and semantic passes are authenticated remote services, so the owner's condition (*only if local-only operation can be verified*) is unmet |
+| 7 | Laravel graph STALE at `423d4d165`; *“regenerate with the recorded scripts”* | **refreshed onto the consolidation, and the generator is COMMITTED** at `docs/architecture/tools/`. The old instruction was **not executable**: those scripts lived in a scratchpad and were never committed. The report now also states what the graph does NOT cover — 8 of 1,129 first-party PHP files declare no class, one of them `app/Helper/helper.php`, where POS reads the price list, so a money path is outside the graph |
+| 8 | CI green on `12f65c659` except the human checklist | **unchanged, and re-read rather than re-run** (`git diff 12f65c659 ef39f95bb` is three Markdown files, so the product code was frozen). What was re-executed is only what this session could break: the Unit suite in full (**10,204 passed, 1 skipped, 0 failed**) and the three repository guards |
+| 10 item 3 | *“apply the row-by-row matrix promotions the merge supports”* | **the matrix needed none from this session, and the GAP REGISTER was the lagging document**: eleven of its rows read `NOT IMPLEMENTED` while the matrix row each one names had already moved on. All eleven reconciled, so the register's `NOT IMPLEMENTED` count is **0**. **No matrix figure moved and `MasterPlanTraceabilityCountsTest`'s asserted values are untouched** — so do not read this as progress against the plan |
+| 10 item 5 | *“optional: refresh the architecture graph”* | **done** |
+
+### One owner action came OFF the list, which is the only load-bearing change
+
+`GAP-030` / `P01-SEC-13` — *apply the `customers.password_otp` widening, after the `APP_KEY`
+rotation* — is **withdrawn, not pending**. The web reset no longer writes a bcrypt hash into the
+column. Re-verified in source rather than taken from a document: **every** assignment to
+`customers.password_otp` in `app/` and `packages/workdo/` is `null`, the send site's own docblock
+records what it replaced, and the one-time code now lives in the cache with `password_otp_datetime`
+as the active-code test. **Do not re-dispatch that migration and do not apply the parked
+`_sec13_pending` draft.** The `APP_KEY` rotation itself still stands — it gates the encryption
+property, which is the stronger reason and is independent of any schema change.
+
+### Where the state now lives
+
+`docs/development/FINAL-CLOSURE-PACKAGE.md` is the single closure document and was **re-frozen onto
+this candidate**; four of its nine sections were superseded rather than merely old, each corrected
+in place. Its §9 now carries **the exact remaining manual actions in order** and the measurement
+that makes them short: PR **#144**'s head contains `main`, all four phase branches, the previous
+candidate and #142's head **in full**, so #144 alone lands everything and six pull requests become
+superseded. Read that section rather than this one before doing anything about the merge.
+
+**AND ONE WARNING THAT BELONGS WITH THE MERGE:** the check named *“Security-sensitive diff: human
+approval”* **passes while enforcing nothing** — it runs in `report` mode, because the automation and
+the owner are the same GitHub login and GitHub refuses a self-approval. PR #144 has **0 reviews**. A
+green tick there is not a human decision, and it is the one place in this repository where it could
+be mistaken for one.
