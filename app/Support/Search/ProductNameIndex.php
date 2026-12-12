@@ -221,11 +221,29 @@ final class ProductNameIndex
         $stored = self::isStored();
 
         /*
-         * THE GROUP IS NOT OPTIONAL. Without the closure the `orWhere` escapes every predicate the
-         * caller already applied -- `store_id` and `status` included -- because AND binds tighter
-         * than OR. See the class docblock; `GAP-341` is the measured precedent in this very handler.
+         * «مرادفات» — THE CURATED SYNONYM DICTIONARY, owner decision `J38`.
+         *
+         * The shopper's whole term expands to the OTHER spellings of its synonym group(s) --
+         * `tv`/`television`, «جوال»/«هاتف» -- so a product named only by a synonym is reached. The
+         * fold cannot do this on its own: it unifies different SPELLINGS of ONE word, never two
+         * different WORDS for one thing, which is why `ArabicSearchText`'s docblock keeps synonyms
+         * out of the fold and `J38` sized them as a separate, curated, replaceable list.
+         * {@see SynonymRegistry} is the whole mechanism; the registry answers `[]` for an unlisted
+         * term and for an empty dictionary, so this ADDS matches and never removes one -- a search
+         * for a word with no synonyms is byte-for-byte today's search. Each synonym is bound as a
+         * `LIKE` VALUE exactly like the two limbs above, never interpolated.
          */
-        $query->where(function ($inner) use ($raw, $folded, $stored) {
+        $synonyms = SynonymRegistry::expand($term);
+
+        /*
+         * THE GROUP IS NOT OPTIONAL, AND IT NOW GUARDS THE SYNONYM LIMBS TOO. Without the closure an
+         * `orWhere` escapes every predicate the caller already applied -- `store_id` and `status`
+         * included -- because AND binds tighter than OR. See the class docblock; `GAP-341` is the
+         * measured precedent in this very handler. Every synonym limb is an `orWhere` INSIDE this one
+         * group, so the tenant and status predicates survive for the synonyms exactly as they do for
+         * the raw term.
+         */
+        $query->where(function ($inner) use ($raw, $folded, $stored, $synonyms) {
             $inner->where('name', 'LIKE', $raw);
 
             if ($stored) {
@@ -244,6 +262,21 @@ final class ProductNameIndex
                  * to do with whether the NEEDLE's spelling happened to change.
                  */
                 $inner->orWhere(self::COLUMN, 'LIKE', $folded);
+            }
+
+            /*
+             * A SYNONYM MATCHES THE HAYSTACK THE SAME TWO WAYS THE TYPED TERM DOES: the raw spelling
+             * against `products.name` -- today's authority, and the only limb where no fold is
+             * stored -- and the FOLDED spelling against the stored fold when it exists, so a synonym
+             * also crosses the orthography gap and still works on the NULL-fold degradation path.
+             * `SynonymRegistry` dedupes by fold and caps the list, so this loop is bounded.
+             */
+            foreach ($synonyms as $synonym) {
+                $inner->orWhere('name', 'LIKE', '%' . $synonym . '%');
+
+                if ($stored) {
+                    $inner->orWhere(self::COLUMN, 'LIKE', '%' . self::normalise($synonym) . '%');
+                }
             }
         });
 
