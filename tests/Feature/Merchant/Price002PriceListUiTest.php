@@ -195,9 +195,12 @@ final class Price002PriceListUiTest extends SecurityTestCase
         $stored = (float) DB::table('price_lists')
             ->where('store_id', $this->store->id)->where('product_id', $product->id)->value('unit_price');
 
-        $this->assertSame(60.13, round($stored, 2),
-            'the controller stored a sub-cent unit price unrounded; a 2-dp display and the stored '
-            . 'figure can then diverge and flip the price explanation to reconciled => false.');
+        // Assert the STORED value is already 2-dp — NOT round($stored, 2), which would pass
+        // vacuously whether or not the controller rounded (60.126 and 60.13 both round to 60.13).
+        // Rounded to 4 dp the stored figure must be the 2-dp 60.13, not the posted 60.126.
+        $this->assertSame(60.13, round($stored, 4),
+            'the controller stored a sub-cent unit price unrounded (60.126); a 2-dp display and the '
+            . 'stored figure then diverge and can flip the price explanation to reconciled => false.');
     }
 
     /**
