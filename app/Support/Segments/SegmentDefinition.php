@@ -2,6 +2,7 @@
 
 namespace App\Support\Segments;
 
+use App\Models\Order;
 use App\Support\Money\CurrencySymbol;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Schema;
@@ -505,13 +506,18 @@ final class SegmentDefinition
         $amount = $money['amount'];
         $currency = $money['currency'];
 
+        // DATA-007: a reissue (OrderReplacement) copies final_price onto a second row, so this
+        // customer-history figure must count it ONCE. Order::withoutReissues() adds
+        // whereNull('orders.replaced_order_id'); imported history is kept -- it is real spend.
         $spend = static function ($sub) use ($storeId, $currency): void {
-            $sub->selectRaw('COALESCE(SUM(orders.final_price), 0)')
-                ->from('orders')
-                ->whereColumn('orders.customer_id', 'customers.id')
-                ->where('orders.store_id', $storeId)
-                ->where('orders.is_guest', 0)
-                ->where('orders.currency_code', $currency);
+            Order::withoutReissues(
+                $sub->selectRaw('COALESCE(SUM(orders.final_price), 0)')
+                    ->from('orders')
+                    ->whereColumn('orders.customer_id', 'customers.id')
+                    ->where('orders.store_id', $storeId)
+                    ->where('orders.is_guest', 0)
+                    ->where('orders.currency_code', $currency)
+            );
         };
 
         $query->where($spend, '>=', $amount);
