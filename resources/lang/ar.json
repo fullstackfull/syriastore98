@@ -1,4 +1,6 @@
 {
+    "That price list was not found in this store.": "لم يتم العثور على قائمة الأسعار هذه في هذا المتجر.",
+    "That price list could not be saved.": "تعذر حفظ قائمة الأسعار هذه.",
     "Price Lists": "قوائم الأسعار",
     "Your price lists": "قوائم أسعارك",
     "A price list sets a product's price for this store, or for one customer group. It replaces the base price — the sale price and a flash sale do not apply on top of it.": "تحدد قائمة الأسعار سعر منتج لهذا المتجر، أو لمجموعة عملاء واحدة. وهي تحل محل السعر الأساسي — ولا يُطبَّق سعر التخفيض أو عرض الفلاش فوقها.",

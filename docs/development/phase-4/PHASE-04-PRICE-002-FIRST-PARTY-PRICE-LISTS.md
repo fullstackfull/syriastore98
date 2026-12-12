@@ -151,3 +151,53 @@ security review (no PR opened by this lane).
   (`CitedTestMethodsExistTest`, `Phase04FindingDispositionsAreGeneratedTest`,
   `GatewayClassificationInventoryTest`, `ClaudeMdCachableModelClaimTest`, `ServiceLayerRawQueryInventoryTest`)
   green.
+
+## 9. Independent review fixes (2026-12-12) — no critical defect; storefront journey correct
+
+The owner's independent financial + security reviews returned no critical defect and confirmed the
+storefront journey is server-authoritative. Five fixes applied:
+
+- **FIX 1 (money cross-path) — the POS till now honours the store-wide list.** `getProductActualPrice()`
+  (`app/Helper/helper.php`) called `ProductPrice(..., $product->price/$product->sale_price)` with a
+  NON-EMPTY 4th arg, bypassing the price-list gate, so POS (`ProductController`, `PosController`)
+  charged the base/sale price while the website charged the list price (a J18 cross-path violation).
+  A till is a walk-in with no `auth('customers')` shopper, so by owner decision it honours the
+  STORE-WIDE list (customer_group_id IS NULL) and NOT customer-segment pricing. `ProductPrice()`
+  gained an optional `$audience` (`Product::AUDIENCE_STORE_WIDE`) that forces store-wide resolution;
+  `getProductActualPrice()` consults `PriceListReader::storeWideApplies()` and, when a store-wide list
+  governs a non-variant line, prices it through the identical engine path (so till and site agree,
+  tax included). Byte-for-byte POS behaviour preserved with no list.
+- **FIX 2 (precision) — `unit_price` rounded to 2 dp at the controller** (`store()`/`update()`) before
+  storage, so a sub-cent unit × large wholesale quantity cannot diverge from the 2-dp display and flip
+  `PriceExplanation` to `reconciled => false`.
+- **FIX 3 (display) — the JSON-LD/meta offer honours the store-wide list.** `StorefrontSeo` passed
+  `basePriceFor()` as the 4th arg, advertising the base price. It now uses the same store-wide
+  `AUDIENCE_STORE_WIDE` path (a public/cacheable offer must carry the store-wide price, never a
+  shopper's segment), consistent with FIX 1. FIXED (not deferred): the `$audience` affordance made it
+  small and safe.
+- **FIX 4 (observability) — `PriceListController::update()`/`destroy()`/`store()` branch the flash on
+  the directory's returned bool**, so a no-op (nonexistent/foreign id, already cross-tenant-safe via
+  the `store_id` predicate) reports "not found" rather than falsely reporting success.
+- **FIX 5 (test robustness) — the merchant-token door assertion** now also asserts `assertNotSame(404)`
+  and a shopper positive-control is SERVED (status 1) on the same `/api/{slug}/cart-list` route, so the
+  refusal is load-bearing rather than vacuous on a 404.
+
+No FIX added a `DB::table` entry point, so the raw-query census figures in §8 are unchanged.
+
+### INFO finding (recorded, not changed)
+Under the **legacy default stacking regime `STACK_ALL`**, a coupon still stacks on a list-priced
+line — identical to the existing tier/sale-price behaviour and the owner-ratified legacy default.
+`DiscountStackPolicy::couponIsSuppressedFor()` suppresses the coupon only under
+`HIGHEST_PRIORITY_ONLY`. This is not changed here (changing the default is a material price change
+reserved to the owner).
+
+### Deferred items (recorded)
+- **Dynamic-segment pricing on the hot path.** `price_lists.customer_group_id` targets a
+  `customer_segments.id`; the money path resolves a shopper's STATIC segment memberships
+  (`customer_segment_members`). Pricing against a DYNAMIC segment (its rule evaluated per line) is
+  deferred — it is a per-line rule evaluation on the hot path, out of this slice.
+- **Shared-customer-id-across-tenants pricing-integrity edge.** `customer_segment_members` rows name a
+  `customer_id`; ids are reused across tenants in the shared database. The segment membership model
+  (MKT-004) resolves a customer within the store (`shopperGroupsFor` is store-scoped), so this is not a
+  cross-tenant leak introduced by PRICE-002 — it is an inherent property of the shared-id membership
+  model, recorded here because a group-priced line now depends on it.

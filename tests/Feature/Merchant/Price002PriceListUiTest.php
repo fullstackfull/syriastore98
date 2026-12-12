@@ -182,4 +182,50 @@ final class Price002PriceListUiTest extends SecurityTestCase
         $this->actingAs($staff)->post('price-lists', ['product_id' => $product->id, 'unit_price' => 1, 'is_active' => 1]);
         $this->assertDatabaseMissing('price_lists', ['product_id' => $product->id]);
     }
+
+    /** FIX 2: a sub-cent unit price is rounded to 2 dp before storage (money is 2-dp here). */
+    public function test_unit_price_is_rounded_to_two_decimals_on_create(): void
+    {
+        $product = $this->product();
+
+        $this->actingAs($this->owner)->post('price-lists', [
+            'product_id' => $product->id, 'unit_price' => 60.126, 'is_active' => 1,
+        ])->assertRedirect(route('price-lists.index'));
+
+        $stored = (float) DB::table('price_lists')
+            ->where('store_id', $this->store->id)->where('product_id', $product->id)->value('unit_price');
+
+        $this->assertSame(60.13, round($stored, 2),
+            'the controller stored a sub-cent unit price unrounded; a 2-dp display and the stored '
+            . 'figure can then diverge and flip the price explanation to reconciled => false.');
+    }
+
+    /**
+     * FIX 4: a no-op update/delete (a nonexistent or foreign id — already cross-tenant-safe via the
+     * directory's store_id predicate) flashes "not found" rather than falsely reporting success.
+     */
+    public function test_a_no_op_write_flashes_not_found_rather_than_success(): void
+    {
+        $missingId = 999999;
+
+        $update = $this->actingAs($this->owner)->put('price-lists/' . $missingId, ['unit_price' => 5, 'is_active' => 1]);
+        $update->assertRedirect(route('price-lists.index'));
+        $update->assertSessionHas('error', __('That price list was not found in this store.'));
+        $update->assertSessionMissing('success');
+
+        $delete = $this->actingAs($this->owner)->delete('price-lists/' . $missingId);
+        $delete->assertRedirect(route('price-lists.index'));
+        $delete->assertSessionHas('error', __('That price list was not found in this store.'));
+        $delete->assertSessionMissing('success');
+
+        // A real row of this store still flashes success — the control that keeps the above honest.
+        $product = $this->product();
+        $id = DB::table('price_lists')->insertGetId([
+            'store_id' => $this->store->id, 'product_id' => $product->id, 'variant_id' => 0,
+            'customer_group_id' => null, 'unit_price' => 60, 'is_active' => 1, 'priority' => 0,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $this->actingAs($this->owner)->put('price-lists/' . $id, ['unit_price' => 55, 'is_active' => 1])
+            ->assertSessionHas('success', __('Price list updated.'));
+    }
 }

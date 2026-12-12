@@ -2589,8 +2589,29 @@ if (!function_exists('getProductActualPrice')) {
     function getProductActualPrice($product, $variant = null)
     {
         $store = getStoreById(getCurrentStore());
-        $price = Product::ProductPrice($store->slug, $product->id, ($variant->id ?? ($product->variant_id ?? 0)), $product->price);
-        $salePrice =  Product::ProductPrice($store->slug, $product->id, ($variant->id ?? ($product->variant_id ?? 0)), $product->sale_price);
+        $variantId = $variant->id ?? ($product->variant_id ?? 0);
+
+        /*
+         * `PRICE-002` / `GAP-186` — THE POS TILL HONOURS THE STORE-WIDE PRICE LIST.
+         *
+         * The two calls below pass a NON-EMPTY 4th arg (`$product->price` / `$product->sale_price`),
+         * which bypasses `Product::ProductPrice()`'s price-list gate (`empty($price)`), so without
+         * this the till would charge the base/sale price while the website charges the list price —
+         * breaking `J18`'s rule that the same basket is the same money on every path. A till is a
+         * walk-in sale with NO `auth('customers')` shopper, so SEGMENT pricing does not apply here;
+         * it honours only the STORE-WIDE list (customer_group_id IS NULL). When one governs this
+         * non-variant line, price it through the IDENTICAL engine path the website uses — no 4th-arg
+         * override, `AUDIENCE_STORE_WIDE` to force store-wide and never a segment — so the till and
+         * the site cannot diverge. OFF BY DEFAULT: with no store-wide list the two calls below run
+         * exactly as before.
+         */
+        if ((int) $variantId === 0 && (int) ($product->variant_product ?? 0) === 0
+            && \App\Support\Commerce\PriceListReader::storeWideApplies((int) $store->id, (int) $product->id)) {
+            return Product::ProductPrice($store->slug, $product->id, 0, 0, Product::AUDIENCE_STORE_WIDE);
+        }
+
+        $price = Product::ProductPrice($store->slug, $product->id, $variantId, $product->price);
+        $salePrice =  Product::ProductPrice($store->slug, $product->id, $variantId, $product->sale_price);
 
         if ($price && $salePrice) {
             return ($price > $salePrice) ? $salePrice : $price;

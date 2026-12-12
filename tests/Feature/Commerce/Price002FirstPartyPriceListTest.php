@@ -396,25 +396,121 @@ final class Price002FirstPartyPriceListTest extends SecurityTestCase
         $shopper = $this->shopper($store);
         $segmentId = $this->segment($store, $shopper);                  // the SHOPPER is a member
 
-        // (a) the door refuses a merchant token.
+        // (a) the door refuses a merchant token. The route must EXIST (a 404 would satisfy a bare
+        // `status == 0` vacuously — `ApiResponser::error()` answers 200/{status:0}, and a missing
+        // route answers 404 whose json('status') is also null→0).
         $token = $merchant->createToken('plist')->plainTextToken;
         $response = $this->withHeaders(['Authorization' => 'Bearer ' . $token])
             ->postJson('/api/' . $store->slug . '/cart-list', ['customer_id' => $shopper->id]);
+        $this->assertNotSame(404, $response->status(),
+            'the route does not exist, so `status == 0` below would pass vacuously on a 404.');
         $this->assertSame(0, (int) $response->json('status'),
             'a merchant token was served the storefront cart reader; the guard-class door is open. '
             . 'Body: ' . $response->getContent());
 
-        // (b) the reader resolves no segments for a non-shopper principal.
+        // (b) the reader resolves no segments for a non-shopper principal (a merchant token leaves
+        // `auth('customers')` null), and DOES resolve the shopper's own segment on the customers
+        // guard. Done BEFORE the positive-control request below, whose shopper-token request would
+        // otherwise leave the shopper on the `customers` guard and pollute this check.
         $this->actingAs($merchant);               // web guard; auth('customers') stays null
         $this->assertSame([], PriceListReader::shopperGroupsFor((int) $store->id),
             'the reader resolved segments while a merchant was the active principal — it read a '
             . 'non-shopper as the audience.');
 
-        // ...and it DOES resolve the shopper's own segment when the shopper is on the customers guard.
         $this->app['auth']->forgetGuards();
         $this->actingAs($shopper, 'customers');
         $this->assertSame([$segmentId], PriceListReader::shopperGroupsFor((int) $store->id),
             'the reader did not resolve the signed-in shopper\'s own static segment.');
+
+        // (c) POSITIVE CONTROL on the same route, LAST so its guard state pollutes nothing above: the
+        // shopper's own token IS served (status 1), so the merchant refusal in (a) is the door
+        // discriminating by principal, not the route being dead.
+        $this->app['auth']->forgetGuards();
+        $this->basket($store, $shopper, $this->product($store));
+        $shopperToken = $shopper->createToken('plist')->plainTextToken;
+        $served = $this->withHeaders(['Authorization' => 'Bearer ' . $shopperToken])
+            ->postJson('/api/' . $store->slug . '/cart-list', ['customer_id' => $shopper->id]);
+        $this->assertSame(200, $served->status(), 'premise: the shopper is served on the same route.');
+        $this->assertSame(1, (int) $served->json('status'),
+            'the shopper is NOT served the cart reader, so the merchant refusal proves nothing about '
+            . 'the door. Body: ' . $served->getContent());
+    }
+
+    /* ------------------------------------------------------------------ FIX 1: the POS till honours the store-wide list */
+
+    /**
+     * The POS till (`getProductActualPrice()`) bypassed the list gate by passing a non-empty 4th arg
+     * to `ProductPrice()`. It now honours the STORE-WIDE list (walk-in sale, no shopper) so the till
+     * and the website charge the same figure for a store-wide list (J18 cross-path).
+     */
+    public function test_the_pos_till_honours_the_store_wide_list(): void
+    {
+        [$merchant, $store] = $this->tenant();
+        $this->actingAs($merchant);                     // web guard, as a POS request is; current_store set by makeTenant
+        $product = $this->product($store);
+
+        // Legacy POS figure with no list: min of the price-path and the sale-path = the 80.00 sale.
+        $this->assertSame(80.0, round((float) getProductActualPrice($product), 2),
+            'premise: the pre-list POS figure is the 80.00 sale price.');
+
+        $this->priceList($store, $product, self::CONFIGURED);   // store-wide 60.00
+
+        $this->assertSame(60.0, round((float) getProductActualPrice($product), 2),
+            'the POS till did not honour the store-wide price list — it still charges the sale price '
+            . 'while the website charges 60.00 (the J18 cross-path divergence the review found).');
+    }
+
+    /** A walk-in till gets the STORE-WIDE price, never a customer segment (there is no shopper there). */
+    public function test_the_pos_till_does_not_apply_a_customer_segment_price(): void
+    {
+        [$merchant, $store] = $this->tenant();
+        $this->actingAs($merchant);
+        $product = $this->product($store);
+
+        $this->priceList($store, $product, 60.00);                                    // store-wide
+        $segmentId = $this->segment($store, null);
+        $this->priceList($store, $product, 50.00, ['customer_group_id' => $segmentId]); // a segment price
+
+        $this->assertSame(60.0, round((float) getProductActualPrice($product), 2),
+            'the till applied a customer-segment price (50.00); a walk-in sale must get the '
+            . 'store-wide 60.00.');
+    }
+
+    /* ------------------------------------------------------------------ FIX 3: AUDIENCE_STORE_WIDE forces store-wide (SEO offer) */
+
+    /**
+     * The engine affordance FIX 1 (POS) and FIX 3 (SEO JSON-LD offer) both rest on: passing
+     * `Product::AUDIENCE_STORE_WIDE` resolves the STORE-WIDE list and NEVER a segment, even when a
+     * segment list exists AND a member of that segment is signed in on the customers guard — so a
+     * public/cacheable offer price cannot carry one customer's segment rate.
+     */
+    public function test_the_store_wide_audience_ignores_a_customer_segment_even_for_a_member(): void
+    {
+        [, $store] = $this->tenant();
+        $product = $this->product($store);
+
+        $this->priceList($store, $product, 60.00);                                    // store-wide
+        $shopper = $this->shopper($store);
+        $segmentId = $this->segment($store, $shopper);                                // shopper IS a member
+        $this->priceList($store, $product, 50.00, ['customer_group_id' => $segmentId]);
+
+        // Even with the segment member signed in, the store-wide audience resolves 60.00, not 50.00.
+        $this->actingAs($shopper, 'customers');
+
+        $this->assertSame(60.0, round((float) Product::ProductPrice($store->slug, $product->id, 0, 0, Product::AUDIENCE_STORE_WIDE), 2),
+            'AUDIENCE_STORE_WIDE resolved the segment member\'s 50.00; a public offer must be the '
+            . 'store-wide 60.00.');
+
+        // Control: the ordinary (shopper-aware) call DOES give the member their 50.00, so the
+        // affordance is really the discriminator and not a dead product.
+        $this->assertSame(50.0, round((float) Product::ProductPrice($store->slug, $product->id), 2),
+            'premise: the shopper-aware call gives the segment member their 50.00.');
+
+        // And StorefrontSeo's offer wiring uses the store-wide path, not the base-price 4th arg.
+        $seo = (string) file_get_contents(base_path('app/Support/Storefront/StorefrontSeo.php'));
+        $this->assertStringContainsString('AUDIENCE_STORE_WIDE', $seo,
+            'StorefrontSeo no longer forces the store-wide list for the JSON-LD offer, so the meta '
+            . 'price can advertise a segment or base price instead of the public list price.');
     }
 
     /* ------------------------------------------------------------------ PRICE-006 explanation (engine 1) */

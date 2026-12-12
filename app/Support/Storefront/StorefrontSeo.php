@@ -780,12 +780,32 @@ final class StorefrontSeo
             return $node;
         }
 
-        $price = Product::ProductPrice(
-            $this->store->slug,
-            $product->id,
-            $product->variant_id ?? 0,
-            self::basePriceFor($product)
-        );
+        /*
+         * `PRICE-002` / `GAP-186` — THE JSON-LD OFFER HONOURS THE STORE-WIDE PRICE LIST.
+         *
+         * The `basePriceFor()` call below passes a NON-EMPTY 4th arg, which bypasses
+         * `Product::ProductPrice()`'s price-list gate, so without this the meta/JSON-LD offer would
+         * advertise the base price while the cart charges the list price. A JSON-LD offer is a PUBLIC,
+         * potentially-cacheable price for crawlers, so it must carry the STORE-WIDE list and never one
+         * shopper's segment rate — `AUDIENCE_STORE_WIDE` forces that. When a store-wide list governs
+         * this (already non-variant) line, price it through the identical engine path with no base
+         * override, consistent with the POS till; otherwise the existing `basePriceFor()` call runs
+         * byte-for-byte.
+         */
+        $price = \App\Support\Commerce\PriceListReader::storeWideApplies((int) $this->store->id, (int) $product->id)
+            ? Product::ProductPrice(
+                $this->store->slug,
+                $product->id,
+                $product->variant_id ?? 0,
+                0,
+                Product::AUDIENCE_STORE_WIDE
+            )
+            : Product::ProductPrice(
+                $this->store->slug,
+                $product->id,
+                $product->variant_id ?? 0,
+                self::basePriceFor($product)
+            );
 
         if (! is_numeric($price)) {
             return $node;

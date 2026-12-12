@@ -1,4 +1,6 @@
 {
+    "That price list was not found in this store.": "That price list was not found in this store.",
+    "That price list could not be saved.": "That price list could not be saved.",
     "Price Lists": "Price Lists",
     "Your price lists": "Your price lists",
     "A price list sets a product's price for this store, or for one customer group. It replaces the base price — the sale price and a flash sale do not apply on top of it.": "A price list sets a product's price for this store, or for one customer group. It replaces the base price — the sale price and a flash sale do not apply on top of it.",

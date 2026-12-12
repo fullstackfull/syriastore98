@@ -132,16 +132,21 @@ class PriceListController extends Controller
             return redirect()->route('price-lists.index')->with('error', __('That customer group is not in this store.'));
         }
 
-        PriceListDirectory::create(
+        // ROUND TO 2 dp BEFORE STORING. The column is decimal(14,4), but money is 2-dp here; a
+        // sub-cent unit times a large wholesale quantity would diverge from the 2-dp display and can
+        // flip `PriceExplanation` to `reconciled => false`. The validator only checks `numeric|gt:0`.
+        $id = PriceListDirectory::create(
             $resolved,
             (int) $data['product_id'],
             $groupId,
-            (float) $data['unit_price'],
+            round((float) $data['unit_price'], 2),
             (int) ($data['priority'] ?? 0),
             (bool) ($data['is_active'] ?? true),
         );
 
-        return redirect()->route('price-lists.index')->with('success', __('Price list saved.'));
+        return $id > 0
+            ? redirect()->route('price-lists.index')->with('success', __('Price list saved.'))
+            : redirect()->route('price-lists.index')->with('error', __('That price list could not be saved.'));
     }
 
     public function update(Request $request, $id)
@@ -159,16 +164,20 @@ class PriceListController extends Controller
         ]);
 
         // The directory's own `where('store_id', $resolved)` is the control: a posted id that is not
-        // this store's updates nothing.
-        PriceListDirectory::update(
+        // this store's updates NOTHING and returns false. Branch the flash on that bool so a no-op
+        // (a nonexistent or foreign id — already cross-tenant-safe) is not reported as success.
+        // `unit_price` rounded to 2 dp, as in store().
+        $ok = PriceListDirectory::update(
             $resolved,
             (int) $id,
-            (float) $data['unit_price'],
+            round((float) $data['unit_price'], 2),
             (int) ($data['priority'] ?? 0),
             (bool) ($data['is_active'] ?? true),
         );
 
-        return redirect()->route('price-lists.index')->with('success', __('Price list updated.'));
+        return $ok
+            ? redirect()->route('price-lists.index')->with('success', __('Price list updated.'))
+            : redirect()->route('price-lists.index')->with('error', __('That price list was not found in this store.'));
     }
 
     public function destroy(Request $request, $id)
@@ -179,9 +188,13 @@ class PriceListController extends Controller
             return $resolved;
         }
 
-        PriceListDirectory::delete($resolved, (int) $id);
+        // Branch the flash on the directory's bool: a posted id that is not this store's deletes
+        // NOTHING (the `where('store_id', $resolved)` control) and must not report success.
+        $ok = PriceListDirectory::delete($resolved, (int) $id);
 
-        return redirect()->route('price-lists.index')->with('success', __('Price list removed.'));
+        return $ok
+            ? redirect()->route('price-lists.index')->with('success', __('Price list removed.'))
+            : redirect()->route('price-lists.index')->with('error', __('That price list was not found in this store.'));
     }
 
     /** Is `$productId` one of this store's products? `Product` is unscoped, so the predicate is explicit. */

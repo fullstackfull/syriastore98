@@ -138,6 +138,23 @@ final class PriceListReader
         return self::rateForShopper($storeId, $productId, $variantId)?->unitPrice();
     }
 
+    /**
+     * The STORE-WIDE (customer_group_id IS NULL) unit price for this line, or `null` — ignoring any
+     * customer segment. The non-shopper paths (POS till, SEO offer) use this: there is no
+     * `auth('customers')` shopper to resolve, and a public/cacheable price must not carry one
+     * customer's segment rate. Resolved with empty groups, so only the store-wide row can match.
+     */
+    public static function storeWideUnitPriceFor(int $storeId, int $productId, int $variantId = 0): ?float
+    {
+        return self::rateFor($storeId, $productId, $variantId, [])?->unitPrice();
+    }
+
+    /** Is a STORE-WIDE list configured for this line (ignoring segments)? */
+    public static function storeWideApplies(int $storeId, int $productId, int $variantId = 0): bool
+    {
+        return self::storeWideUnitPriceFor($storeId, $productId, $variantId) !== null;
+    }
+
     /** Is there any applicable list row for the current shopper's (store, product, variant)? */
     public static function appliesForShopper(int $storeId, int $productId, int $variantId = 0): bool
     {
