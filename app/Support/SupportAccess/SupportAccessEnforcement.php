@@ -144,6 +144,60 @@ final class SupportAccessEnforcement
     }
 
     /**
+     * THE SHIPPED DEFAULT FOR `support_access.enforce` WHEN `SUPPORT_ACCESS_ENFORCE` IS UNSET.
+     * =============================================================================================
+     *
+     * OWNER DELEGATED DECISION, 2026-12-12 (ops/admin lane, `J30`/`SUPPORT-004`). The owner's
+     * 2026-11-30 answer to question 1 was "measure first, then enforce": `enforce` stays off IN
+     * PRODUCTION until the consent gap has been measured and the merchant-facing consent screen is
+     * live. That decision is about PRODUCTION — its stated reason is that `true` with an empty grant
+     * table refuses every support login on the FIRST DEPLOY and leaves support staff unable to help
+     * a merchant who is on the phone — and it is unchanged here: a production host (and any host that
+     * does not set `SUPPORT_ACCESS_ENFORCE`) still resolves `false`.
+     *
+     * The 2026-12-12 delegated instruction adds the other half: a built, measured, audited mechanism
+     * must not be DORMANT in development. So enforcement is ON BY DEFAULT in the `local` environment
+     * — a developer or a dev/test deployment, where the two support-access tables' migrations run —
+     * so the real enforced behaviour is exercised end to end, and OFF everywhere else.
+     *
+     *   local       → true   (dev/test deployment: the mechanism is live and exercised)
+     *   production  → false  (inert, honouring "measure first, then enforce")
+     *   testing     → false  (the automated suite; see below)
+     *   anything    → false  (fail OPEN to the safe, non-breaking posture by default)
+     *
+     * WHY THE AUTOMATED `testing` SUITE STAYS `false`, AND IT IS NOT AN OVERSIGHT. Two things pin it,
+     * and both are correct to preserve: the owner's measure-first decision is asserted in the
+     * `testing` env by `SupportAccessConsentScreenTest::test_enforcement_is_still_off_and_nothing_here_reads_it`
+     * and `SupportAccessOwnerQuestionsTest::test_enforcement_ships_off_so_turning_it_on_is_a_deliberate_act`;
+     * and the whole impersonation suite (`ImpersonationIsAuditedTest`, `ImpersonationTest`,
+     * `AuditTrailAttributesAnImpersonatedWriteTest`, `OperatorStoreSwitchIsAuditedTest`,
+     * `StoreThreeSixtyFactsTest`, …) relies on the shipped-off default to admit an ungranted support
+     * login as it does today. A global `testing` default of `true` would break all of them. The
+     * ENFORCING path is not left untested by this choice: `SupportAccessEnforcementTest` sets
+     * `support_access.enforce` to `true` and `false` explicitly in every case and asserts opposite
+     * outcomes, so the enforced door is driven directly.
+     *
+     * THIS MIRRORS AN ESTABLISHED, SHIPPED IDIOM. `config/kyc.php`'s `encryption.required` is
+     * `env('KYC_DOCUMENT_ENCRYPTION_REQUIRED', env('APP_ENV') === 'production')` — a security control
+     * whose default is environment-aware and overridable by one env var. This is the same shape with
+     * the mirror polarity, because the safe-by-default posture is the opposite one here: KYC fails
+     * CLOSED in production (refuse an unencrypted upload), support access fails OPEN in production
+     * (admit and measure, do not lock support out on day one).
+     *
+     * PURE AND SIDE-EFFECT-FREE, so the config file may call it during `LoadConfiguration`: it reads
+     * `APP_ENV` through `env()` only (never `config()`), which is loaded before configuration, and
+     * takes an explicit `$environment` so the polarity is unit-testable without re-`require`ing the
+     * config file. `config:cache` evaluates it once and freezes the resulting boolean for the
+     * environment it was cached in, exactly as it does for the KYC idiom above.
+     */
+    public static function enforcedByDefaultIn(?string $environment = null): bool
+    {
+        $environment = $environment ?? (string) env('APP_ENV', '');
+
+        return strtolower(trim($environment)) === 'local';
+    }
+
+    /**
      * Is the mechanism able to authorise anything at all?
      *
      * SCHEMA PRESENCE AND A READABLE WINDOW. **Never table contents** — see the class docblock;
