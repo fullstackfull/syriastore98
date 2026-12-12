@@ -474,17 +474,54 @@ protected $appends = ["in_cart", "in_whishlist", "final_price", "category_name"]
                 || ($product->variant_product == 1));
     }
 
-    public static function ProductPrice($slug, $productId,$variantId = 0,$price=0)
+    /**
+     * `PRICE-002` — a NON-SHOPPER caller (the POS till, the SEO offer) passes this to force the
+     * STORE-WIDE price list and NEVER a customer segment. The website leaves it null, which resolves
+     * the signed-in shopper's segment. See {@see ProductPrice()}'s price-list block.
+     */
+    public const AUDIENCE_STORE_WIDE = 'store_wide';
+
+    public static function ProductPrice($slug, $productId,$variantId = 0,$price=0, $audience = null)
     {
         $store = getStore($slug);
         $storeId = getCurrenctStoreId($slug);
         $product = Product::find($productId);
-        if(empty($price))
-        {
+
+        /*
+         * `PRICE-002` / `GAP-186` — THE FIRST-PARTY PRICE LIST, A LAYER OF THIS ONE ENGINE
+         * (`App\Support\Commerce\DiscountStackPolicy::LAYER_PRICE_LIST`, priority 1).
+         *
+         * Consulted only where the engine would otherwise resolve the base itself (`empty($price)`)
+         * and only for a NON-VARIANT product — the variant arm below takes its base from
+         * `product_variants.price`, which this list, like `SalePriceBase::baseFor()`, does not reach.
+         * When a list is configured for this (store, product) it REPLACES the base, and being rank 1
+         * ("it replaces the engine, it does not discount its output") the product-level discounts
+         * below DO NOT apply to it — the same shape the vendored quantity tier has. OFF BY DEFAULT
+         * and charge-preserving: with no row the reader answers null and this method is byte-for-byte
+         * what it was (`Price002FirstPartyPriceListTest`).
+         *
+         * WHICH AUDIENCE: the website (`$audience` null) resolves the signed-in shopper's segment
+         * SERVER-SIDE from `auth('customers')` (never request input). A NON-SHOPPER caller — the POS
+         * till (`getProductActualPrice()`) and the SEO offer (`StorefrontSeo`) — passes
+         * {@see AUDIENCE_STORE_WIDE} to force the STORE-WIDE list and never a segment, because there
+         * is no shopper to resolve and a public/cacheable price must not carry one customer's segment
+         * rate. Both paths then run the IDENTICAL tax logic below, so the till and the site charge the
+         * same figure for a store-wide list (`J18` cross-path consistency).
+         */
+        $ssListUnit = (empty($price) && (int) $variantId === 0 && $product !== null
+            && (int) ($product->variant_product ?? 0) === 0)
+            ? ($audience === self::AUDIENCE_STORE_WIDE
+                ? \App\Support\Commerce\PriceListReader::storeWideUnitPriceFor((int) ($store->id ?? 0), (int) $product->id)
+                : \App\Support\Commerce\PriceListReader::unitPriceForShopper((int) ($store->id ?? 0), (int) $product->id))
+            : null;
+
+        if ($ssListUnit !== null) {
+            $price = $ssListUnit;
+        } elseif (empty($price)) {
             if (!empty($product->sale_price)) {
                 $price = $product->sale_price;
             } else {
-                $price = $product->price;                
+                $price = $product->price;
             }
         }
         // $price = $product->sale_price;
@@ -509,6 +546,10 @@ protected $appends = ["in_cart", "in_whishlist", "final_price", "category_name"]
          * the variant's own price. Changing the shape here would charge a variant line the
          * parent product's price.
          */
+        // `PRICE-002`: a configured first-party price list REPLACES the base (rank 1), so the
+        // sale-price / flash-sale block below is skipped entirely when one governs this line — no
+        // product-level discount compounds on a list price. See the base arm above.
+        if ($ssListUnit === null) {
         $latestSales = [];
         $ssActiveFlashSale = self::activeFlashSaleFor($store->id, $productId, $product);
 
@@ -567,6 +608,7 @@ protected $appends = ["in_cart", "in_whishlist", "final_price", "category_name"]
                 }
             }
         }
+        } // end `if ($ssListUnit === null)` — PRICE-002 price-list short-circuit
         $price = max($price, 0);
         if($tax && count($tax->tax_methods()) > 0)
         {

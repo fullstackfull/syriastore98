@@ -166,6 +166,56 @@ final class PriceExplanation
          */
         $slugStore = getStore($slug);
         $ssStoreId = empty($slugStore) ? null : (int) $slugStore->id;
+
+        /*
+         * `PRICE-002` / `GAP-186` — THE FIRST-PARTY PRICE LIST, EXPLAINED BEFORE THE OTHER LAYERS
+         * BECAUSE IT REPLACES THEM.
+         * =========================================================================================
+         *
+         * `DiscountStackPolicy::LAYER_PRICE_LIST` is rank 1 and "replaces the engine, it does not
+         * discount its output", so when a configured first-party list governs this non-variant line
+         * `Product::ProductPrice()` charges the list price with no sale price and no flash sale. If
+         * this method went on to account for a sale price or a campaign, the symptom would not be a
+         * wrong price — it would be `reconciled => false` on every list-priced line, the breakdown
+         * explaining a figure the shopper is not charged, which is the half of `PRICE-006` that
+         * fails silently. So the list branch returns here, naming the one layer that applied. It is
+         * resolved SHOPPER-AWARE through the same reader the charge uses, so the explanation and the
+         * charge cannot disagree about which price applied.
+         */
+        $ssListUnit = ($variantId === 0 && (int) ($product->variant_product ?? 0) === 0)
+            ? \App\Support\Commerce\PriceListReader::unitPriceForShopper((int) $ssStoreId, (int) $product->id)
+            : null;
+
+        if ($ssListUnit !== null) {
+            $listBaseline = round((float) $product->price, 2);
+
+            $components[] = self::component('base_list_price', __('List price'), $listBaseline,
+                __('The product\'s `price` column.'));
+
+            $components[] = self::component('price_list', __('Price list'), round($ssListUnit - $listBaseline, 2), sprintf(
+                /* translators: %s is the configured price-list unit price */
+                __('A configured price list sets this product\'s price to %s for this store. A price list REPLACES the base price — it is not stacked with the sale price or a flash sale.'),
+                number_format($ssListUnit, 2)
+            ));
+
+            $notes[] = 'price_list_applied';
+
+            $preTax = round($ssListUnit, 2);
+
+            if ($preTax < 0) {
+                $components[] = self::component('negative_price_clamp', __('Clamped at zero'), -$preTax,
+                    __('The price fell below zero and the engine clamps it to 0.00.'));
+                $preTax = 0.0;
+            }
+
+            $components = array_merge($components, self::taxComponents($product, $preTax, $slug));
+
+            $notes[] = 'coupon_not_included';
+
+            return self::reconcile(self::ENGINE_PRODUCT_PRICE, $product->id, $variantId, $qty,
+                $unitCharged, $components, $notes);
+        }
+
         $flash = self::matchedFlashSale($product, $ssStoreId);
         $ssStacks = \App\Support\Commerce\DiscountStackPolicy::stacks($ssStoreId);
 
@@ -346,9 +396,26 @@ final class PriceExplanation
         $notes[] = 'price_list_engine_replaces_product_price';
         $notes[] = 'coupon_not_included';
 
+        // `PRICE-002` (owner 2026-12-12): the first-party list WINS over the quantity tier
+        // (`WholesaleLinePrice::line()` re-lines at the list price), so it is accounted FIRST and the
+        // tier / base / campaign arms below do not run for a list-priced line. Shopper-aware, the
+        // same reader the charge uses, so the breakdown reconciles against the figure charged.
+        $ssListUnit = \App\Support\Commerce\PriceListReader::unitPriceForShopper(
+            (int) $store->id, (int) $product->id, 0
+        );
+
         $tier = self::matchedTier($product, $qty);
 
-        if ($tier !== null) {
+        if ($ssListUnit !== null) {
+            $components[] = self::component('price_list', __('Price list'),
+                round($ssListUnit * $qty, 2), sprintf(
+                    /* translators: 1: unit price, 2: qty */
+                    __('A configured price list sets this product\'s price to %1$s each for this store, charged for %2$d units. A price list REPLACES the base price and the quantity tier — the sale price and any flash sale do not apply.'),
+                    number_format($ssListUnit, 2), $qty
+                ));
+            $preTax = round($ssListUnit * $qty, 2);
+            $notes[] = 'price_list_applied';
+        } elseif ($tier !== null) {
             $components[] = self::component('price_list_tier', __('Quantity tier'),
                 round((float) $tier->per_product_price * $qty, 2), sprintf(
                     /* translators: 1: min qty, 2: max qty, 3: unit price, 4: qty */
@@ -675,6 +742,7 @@ final class PriceExplanation
             'discounts_compound_by_configuration' => __('More than one discount applies to this product, and this store is set to combine every discount that applies. Each one comes off the price the one before it left. The ranking is: a price list or quantity tier, then a flash sale, then a sale price, then a pricing rule, and a coupon last. Change this under Settings, Discount Rules.'),
             'discount_priority_rule_applied' => __('More than one discount applies to this product, and this store is set to apply only the highest-ranked one. The ranking is: a price list or quantity tier, then a flash sale, then a sale price, then a pricing rule, and a coupon last. The rank decides, never the largest or the smallest figure. Change this under Settings, Discount Rules.'),
             'coupon_not_included' => __('Coupons are not included. A coupon is applied to the whole basket at checkout, not to a single product, so the final amount a customer pays may be lower than this.'),
+            'price_list_applied' => __('A price list sets this product\'s price for this store, or for the customer group this shopper belongs to. A price list REPLACES the base price — the sale price and any flash sale are NOT applied on top of it. Change this under Price Lists.'),
             'price_list_engine_replaces_product_price' => __('A price-list module is active for this store, and it replaces the ordinary pricing engine for this product. The sale price and any flash sale are NOT applied while it governs.'),
             'price_list_fallback_uses_the_product_price' => __('No price-list tier matches this quantity, so the price list does not govern this line. The product\'s own price is used — its sale price when it has one, otherwise its list price — and a flash sale on the product then applies to it.'),
             'blank_sale_price_is_absent' => __('This product has no sale price, so it is charged at its list price. A sale price of 0.00 means "no sale price" and does not make the product free; to give a product away, set its price to 0.00 and leave the sale price blank.'),

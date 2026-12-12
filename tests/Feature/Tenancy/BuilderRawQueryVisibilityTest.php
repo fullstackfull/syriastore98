@@ -766,10 +766,16 @@ class BuilderRawQueryVisibilityTest extends TestCase
             // 562 -> 563 [2026-12-12, `P04-P6-05`, the SIXTH refund rail]: ONE `DB::table()` read in
             // MidtransRefundDriver::storeOfCapture(), the sixth rail's store resolution. It names
             // `order_gateway_references` by the `GatewayReference::TABLE` constant (not a quoted
-            // literal), so it is a visible entry point but moves no per-table unscoped half -- the
-            // same disposition the five rails before it carry. Agrees with RawTenancy's re-measured
-            // entry-point total (the premise), and the "can widen" safety assertion is unaffected.
-            ['app' => 563, 'packages' => 45],
+            // literal), so it is a visible entry point but moves no per-table unscoped half.
+            // 563 -> 569 [2026-12-12, `PRICE-002` / `GAP-186`, CONSOLIDATION]: SIX new `DB::table()`
+            // entry points for the first-party price list -- `PriceListReader` (2: `price_lists`,
+            // `customer_segment_members`) and `PriceListDirectory` (4: the merchant CRUD over
+            // `price_lists`), all bound-parameter reads/writes with NO builder-raw fragment, so only
+            // this `visible` total moves (the blind-spot `builder` figure below does not). The live
+            // `RawQueryTenancyInventoryTest` carries the per-table attribution (`price_lists` =>
+            // [5, 0], `customer_segment_members` => [1, 0]). RE-MEASURED on the consolidated L12 tree,
+            // not summed: 562 base + 1 midtrans + 6 price-list = 569.
+            ['app' => 569, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

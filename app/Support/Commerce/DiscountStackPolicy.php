@@ -563,6 +563,26 @@ final class DiscountStackPolicy
         }
 
         /*
+         * `PRICE-002` / `GAP-186` — THE FIRST-PARTY PRICE LIST FILLS THE SAME SLOT AND RETURNS ALONE.
+         * ==============================================================================
+         *
+         * Owner decision 2026-12-12: the first-party list is a LAYER of the one engine, rank 1 on
+         * EITHER engine, and it WINS over the quantity tier within `LAYER_PRICE_LIST`
+         * (`WholesaleLinePrice::line()` re-lines at the list price). So a list-priced line carries
+         * the price-list layer ALONE — not the tier, the sale price or the flash sale it replaced;
+         * reporting any layer beside it would name a discount the shopper never received, which is
+         * the error direction {@see flashSaleAppliesTo()} below exists to avoid. SHOPPER-AWARE and
+         * server-authoritative (`auth('customers')`, never request input). Checked FIRST because the
+         * list outranks the tier; non-variant only (the variant base is `product_variants.price`,
+         * which this list does not reach). OFF BY DEFAULT: with no row the reader answers false and
+         * the tier / sale / flash arms below run exactly as before.
+         */
+        if ((int) ($product->variant_product ?? 0) === 0
+            && \App\Support\Commerce\PriceListReader::appliesForShopper((int) $storeId, (int) $productId, 0)) {
+            return [self::LAYER_PRICE_LIST];
+        }
+
+        /*
          * `PRICE-002` / owner Decision 4 — THE QUANTITY TIER, AND IT RETURNS ALONE.
          * ========================================================================
          *
