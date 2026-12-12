@@ -777,6 +777,70 @@ to do on this candidate.**
 
 ---
 
+### 11.5 The last three measurements — including a defect in this package's own handover
+
+Three things were measured after §11.4 was written. Each changes what the next reader should do,
+and the first is a real defect in the handover this package depends on.
+
+**(a) THE MANDATORY CHECKLIST DID NOT SAY HOW TO RECORD THAT IT WAS DONE — fixed in `ef3ec2861`.**
+Measured: the acknowledgement line occurs **0** times in `.github/SECURITY-DIFF-REVIEW.md`, the
+file a human is *required* to work and the file the failing CI job names, and **0** times in the
+28 KB `docs/security/HUMAN-REVIEW-GATE.md` that documents the gate's design. **The claim is bounded,
+because the generous reading of it is wrong and worth refusing here:** the line IS named in
+`flag-sensitive-diff.sh`'s own error output and in §9 item 1 of this package, so it was not
+undocumented. What was missing is the one place a reviewer actually ends up — the checklist the CI
+error tells them to open. Working its eight questions start to finish left them with no statement
+of how to record completion, and sent them back to a CI log or a shell script for the last step of
+the one control standing between a sensitive diff and `main`. The checklist now carries a
+`## How a human records that this checklist is done` section: the line, quoted inside a fence, and
+the four properties that make a near-miss not count — the `grep -qxF` whole-line comparison (so
+backticks, a blockquote, surrounding words and *prose that denies it* are all rejected, which is
+`P1-SEC-53`, where the gate's own red warning satisfied the gate by quoting the marker); that a
+fenced block is rejected too, which is why it is safe to quote there and is driven by name in
+`SensitiveDiffGateTest::test_the_marker_must_BE_a_line_not_appear_in_one`; that it must be in the
+pull request **body**, because a push has no body and the old push-side source was the author's own
+commit text; and that editing the description re-runs the gate, so nobody needs a cosmetic commit.
+It also says in terms that only the human reviewer may add it, that no assistant may add it on
+anyone's behalf **or at anyone's instruction**, and that no assistant may tick a box in the
+evidence pack. **`ef3ec2861`'s own commit message overstates this by one step** — it says the
+string *"lived only in `.github/scripts/flag-sensitive-diff.sh`"*, which overlooks §9 item 1 of
+this package and the job's error output. The commit is pushed and history is not rewritten here, so
+the bounded statement above is the correction of record. Verified with the gate's own normaliser
+rather than by inspection: that file yields
+**0** standalone unfenced occurrences; the same awk over **every tracked markdown file** finds them
+only in the two pre-disclosed `PR3-ATTESTATION-S21.md` / `PR3-DESCRIPTION-ARCHIVE.md` archives; and
+`tests/Support/Security/bin/verify-attestation-gate-scenarios.sh` is **58 passed, 0 failed** after
+the edit.
+
+**(b) THE ARCHITECTURE GRAPH NEEDS NO REFRESH, AND THAT IS MEASURED RATHER THAN ASSUMED.**
+`git diff --name-only b74cff460..HEAD -- app routes config database bootstrap` returns **0 files**.
+Everything that has changed since the graph was built is under `docs/`, three files under
+`tests/Unit`, and `CLAUDE.md`. The committed Laravel graph (source commit `b74cff460`) therefore
+still represents the first-party source exactly, and the next session should **reuse it, not
+regenerate it**; its generator is committed at `docs/architecture/tools/`, and the Flutter graph is
+on that repository's `main`.
+
+**(c) BOTH BLOCKING SUITES ARE GREEN ON THIS TREE.** `--testsuite=Unit`: **10,204 passed, 1 skipped,
+0 failed, 367,191 assertions** in 571.90s. `--testsuite=Contract`: **138 passed, 0 failed, 1,135
+assertions** in 17.65s. One integrity note, because that Unit run spanned the edit in (a): the only
+file whose *content* changed while it ran was `.github/SECURITY-DIFF-REVIEW.md`, and the single
+reference to that path anywhere in `tests/Unit/` is line 12 of a docblock in
+`SecurityAttestationWiringTest` — prose, not a read — so the figure is a measurement of one tree,
+which is the condition `CLAUDE.md` §3 sets for believing a long run at all. Both of §3's
+indicative counts (8,934 and 74) are now low; nothing asserts them, and they are quoted here as
+measurements, not restated there as figures.
+
+**THE MERGE GATE, RE-MEASURED ON THE FINAL HEAD `ef3ec2861` AFTER ALL OF THE ABOVE:** PR #144 has
+**0** reviews; the live body holds **0** standalone unfenced marker lines under the gate's own
+normaliser; the security pack is **18 unticked / 0 ticked** and the financial pack **12 unticked /
+0 ticked**; `mergeable` is `true` and `mergeable_state` is **`unstable`**. **That last value is
+worth stating precisely, because it is the one that could be misread as permission: `unstable`
+means GitHub would let a merge through, not that the merge is authorised.** The owner's condition is
+*"once mandatory checks and genuine reviews are satisfied"*, and the reviews are not satisfied. The
+absence of a technical block is not the presence of a review, so the merge still did not happen.
+
+---
+
 ## What this package does not do
 
 It does not merge anything, retarget any pull request, deploy anything, touch production, rotate any
