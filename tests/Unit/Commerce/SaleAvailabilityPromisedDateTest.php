@@ -171,15 +171,15 @@ class SaleAvailabilityPromisedDateTest extends TestCase
 
     public function test_the_arrival_sentence_is_empty_for_no_date(): void
     {
-        $this->assertSame('', SaleAvailability::promisedArrivalNote(null));
-        $this->assertSame('', SaleAvailability::promisedArrivalNote('nonsense'));
+        $this->assertSame('', SaleAvailability::orderLinePromisedArrivalNote(null));
+        $this->assertSame('', SaleAvailability::orderLinePromisedArrivalNote('nonsense'));
     }
 
     public function test_the_arrival_sentence_names_the_date(): void
     {
         $date = date('Y-m-d', strtotime('+25 days'));
 
-        $this->assertStringContainsString($date, SaleAvailability::promisedArrivalNote($date));
+        $this->assertStringContainsString($date, SaleAvailability::orderLinePromisedArrivalNote($date));
     }
 
     // =============================================================================================

@@ -403,7 +403,7 @@ final class SaleAvailability
      * with no promise simply shows no second sentence — `INV-006` clause (iii). Canonicalised, so a
      * stray value can never be rendered.
      */
-    public static function promisedArrivalNote(?string $promisedDate): string
+    public static function orderLinePromisedArrivalNote(?string $promisedDate): string
     {
         $date = BackorderPromises::canonicalDate($promisedDate);
 

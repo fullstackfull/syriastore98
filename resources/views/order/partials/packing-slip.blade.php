@@ -94,7 +94,7 @@
                                                  class that owns the promise; printed as words, because this document is
                                                  printed in black and white. Nothing for a line with no recorded date. --}}
                                             @if (($ssLine['promised'] ?? null) !== null)
-                                                <br><span class="text-sm" data-ss-line-backorder-promise="1">{{ \App\Support\Commerce\SaleAvailability::promisedArrivalNote($ssLine['promised']) }}</span>
+                                                <br><span class="text-sm" data-ss-line-backorder-promise="1">{{ \App\Support\Commerce\SaleAvailability::orderLinePromisedArrivalNote($ssLine['promised']) }}</span>
                                             @endif
                                         @endif
                                     </th>

@@ -590,7 +590,7 @@
                                                              because this screen is printed in black and white. --}}
                                                         @php $ssLinePromise = \App\Support\Commerce\SaleAvailability::lineBackorderPromise($item); @endphp
                                                         @if ($ssLinePromise !== null)
-                                                            <br><span class="text-sm" data-ss-line-backorder-promise="1">{{ \App\Support\Commerce\SaleAvailability::promisedArrivalNote($ssLinePromise) }}</span>
+                                                            <br><span class="text-sm" data-ss-line-backorder-promise="1">{{ \App\Support\Commerce\SaleAvailability::orderLinePromisedArrivalNote($ssLinePromise) }}</span>
                                                         @endif
                                                     @endif
                                                     {{-- `J62` / `PRD-005` clause (ii). WHICH BUNDLE THIS LINE WAS BOUGHT AS.
