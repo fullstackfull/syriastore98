@@ -140,6 +140,25 @@ class AppServiceProvider extends ServiceProvider
         );
 
         /*
+         * THE SIXTH RAIL'S PROVIDER CONVERSATION. `bind` a sixth time, and here the process-global
+         * reason returns in its sharpest form: `Midtrans\Config::$serverKey` and
+         * `Config::$isProduction` are PLAIN STATICS the SDK's `Transaction` methods read directly,
+         * so there is no per-object configuration to build as Xendit's rail does -- the only control
+         * is to set the key immediately before each call from the credential passed in. A merchant's
+         * refund going out on another tenant's Midtrans account is the shape this prevents, and the
+         * environment is pinned to sandbox to match the charge, which `processMidtrans()` hardcodes.
+         *
+         * `App\Services\Payments\Refunds\MidtransSdkRefundApi` is the only class in that rail that
+         * names `\Midtrans`, asserted by a comment-stripped source census in `MidtransGatewayRefundTest` --
+         * and on this rail, as on the others, a provider call written into the driver would reach
+         * `api.sandbox.midtrans.com` from a test run.
+         */
+        $this->app->bind(
+            \App\Services\Payments\Refunds\MidtransRefundApi::class,
+            \App\Services\Payments\Refunds\MidtransSdkRefundApi::class
+        );
+
+        /*
          * `J28` / `GAP-1193`. `scoped` FOR THE SAME REASON AS THE TWO LINES ABOVE, and it is the
          * third money control in this shape.
          *

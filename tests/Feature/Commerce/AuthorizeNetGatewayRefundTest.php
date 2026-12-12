@@ -90,15 +90,16 @@ class AuthorizeNetGatewayRefundTest extends SecurityTestCase
         $registry = app(RefundDriverRegistry::class);
 
         $this->assertSame(
-            ['stripe', 'braintree', 'mollie', 'xendit', 'authorizenet'],
+            ['stripe', 'braintree', 'mollie', 'xendit', 'authorizenet', 'midtrans'],
             $registry->paymentTypes()
         );
         $this->assertInstanceOf(AuthorizeNetRefundDriver::class, $registry->for('authorizenet'));
         $this->assertInstanceOf(AuthorizeNetRefundDriver::class, $registry->for('AuthorizeNet'),
             'the column stores the capital spelling, so the registry must resolve it.');
-        $this->assertNull($registry->for('midtrans'),
-            'the negative half: the one gateway still carrying the reachable-but-unrecorded cause '
-            . 'must still resolve to no driver.');
+        $this->assertNull($registry->for('paypal'),
+            'the negative half: a gateway with no driver must still resolve to none. (This was '
+            . 'midtrans until P04-P6-05 2026-12-12 gave it the sixth rail; paypal is now the '
+            . 'contract-bearing gateway that still has none.)');
     }
 
     /**

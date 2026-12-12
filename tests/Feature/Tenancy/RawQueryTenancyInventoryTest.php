@@ -1745,8 +1745,17 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            unchanged `app/` tree -- this live census and `BuilderRawQueryVisibilityTest`'s premise,
            which strip comments by different methods and agree. The single phantom was a SCOPED
            `settings` read (the per-table `settings` note below carries the attribution); the
-           UNSCOPED half is unchanged, so no store-less access was ever added or removed. */
-        $this->assertSame(['app' => 562, 'packages' => 45], $perDir,
+           UNSCOPED half is unchanged, so no store-less access was ever added or removed.
+           562 -> 563 [2026-12-12, `P04-P6-05`, the SIXTH refund rail]: ONE `DB::table()` statement
+           in `App\Services\Payments\Refunds\MidtransRefundDriver::storeOfCapture()`. The sixth
+           instance of the one shape the five rails above hold, for the identical reason -- the
+           store is the ANSWER (resolved from the capture's own `order_gateway_references` row, to
+           find whose Midtrans server key the refund is drawn from), not the question, so it adds a
+           raw statement and ZERO cross-tenant reach. The per-table map does not move:
+           `GatewayReference::TABLE` is a constant, not a quoted literal, so `LITERAL_TABLE_PATTERN`
+           does not capture it. DRIVEN:
+           `MidtransGatewayRefundTest::test_the_credential_comes_from_the_captures_own_store`. */
+        $this->assertSame(['app' => 563, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -2073,7 +2082,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // 608 -> 607 [2026-12-07, integrator consolidated Feature run; CORRECTION, not code]: derived,
         // 607 = 562 + 45. Follows the app over-count correction above (563 -> 562, a scoped `settings`
         // read); packages unchanged at 45.
-        $this->assertSame(607, array_sum($perDir));
+        // 607 -> 608 [2026-12-12, `P04-P6-05`, the SIXTH refund rail]: derived, 608 = 563 + 45. The one
+        // MidtransRefundDriver::storeOfCapture() read moved the app total by the same 1; packages
+        // unchanged at 45.
+        $this->assertSame(608, array_sum($perDir));
     }
 
     /**
