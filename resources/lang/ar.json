@@ -294,6 +294,7 @@
     "Allow, But notify customer": "السماح، ولكن إخطار العميل",
     "Allowing backorders means customers can still order and pay for it.": "السماح بالطلبات الخلفية يعني أن العملاء يستطيعون الطلب والدفع مقابله.",
     "A template lists the attributes merchants in your line of business usually fill in. It changes nothing on its own.": "يسرد القالب الخصائص التي يملؤها عادةً التجار في مجال نشاطك. وهو لا يغيّر شيئاً بذاته.",
+    "A template lists the attributes merchants in your line of business usually fill in. Choosing one fills those in below for you to complete; nothing is saved until you save the product.": "يسرد القالب الخصائص التي يملؤها عادةً التجار في مجال نشاطك. واختيار أحدها يملؤها لك في الأسفل لتكملها؛ ولا يُحفظ شيء حتى تحفظ المنتج.",
     "No template": "بدون قالب",
     "Product template": "قالب المنتج",
     "Pre-orders are a separate setting. Turning them on does not allow backorders here.": "الطلب المسبق إعداد منفصل. تشغيله لا يسمح بالطلبات الخلفية هنا.",
