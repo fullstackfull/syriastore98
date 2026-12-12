@@ -57,27 +57,96 @@ financial reviews** (J41, J332, J49-A) — they are evidence to challenge, not t
       residual is a **named, deliberate non-extension** (a full return caps at goods + shipping).
 - [ ] **COD collection + settlement** (`J410` / `GAP-1402`, `GAP-1409`). Confirm no principal can
       settle a collection they could not legitimately attest (`collectorAuthorityRefusal()`), and note
-      the live owner decision `GAP-1409`: COD merchant wallet credit is **fail-closed and HELD** until
-      the owner authorises the GATE-F `cod_collection_events` migration — a deliberate `J270` staging,
-      not a defect. The collector-type binding (`J410` limb 2) is bounded by measurement to trail
+      **CORRECTED 2026-12-12 — THE HELD-CREDIT PREMISE IS NO LONGER TRUE AND WAS ALREADY UNTRUE WHEN
+      THIS PACK WAS WRITTEN.** The superseded sentence read: *"note the live owner decision
+      `GAP-1409`: COD merchant wallet credit is fail-closed and HELD until the owner authorises the
+      GATE-F `cod_collection_events` migration."* `9c452e71f` (2026-12-05) added a top-level,
+      discoverable, executable migration for `cod_collection_events` — not the GATE F draft, which
+      stays parked — under the owner's own authorisation of *development and test preparation of the
+      COD collection-evidence table and surface*. So the evidence mechanism EXISTS, `mechanismIsAvailable()`
+      answers true wherever the migration has run, and credit is released by the ordinary recording
+      flow. **What to review is therefore the RELEASE path, not a hold:** that `codMayBeSettled()`
+      compares the event amount against `orders.final_price` on the 0.005 tolerance,
+      that `cod_collection_events.amount` is `decimal(15,2)` matching the wallet tables, that the
+      `order_id` unique index refuses a duplicate collection, and that the event's `store_id` is the
+      ORDER's and never the caller's. `J270`'s fail-closed ruling is intact and unsoftened — it now
+      has a mechanism to be satisfied BY. The correction is written rather than the sentence deleted
+      because a reviewer who read the old wording would have confirmed a hold that is not there, and
+      would not have reviewed the release arithmetic at all. **Production execution of the migration
+      is still unauthorised and remains the owner's.** The collector-type binding (`J410` limb 2) is bounded by measurement to trail
       integrity, not a wallet hole.
-- [ ] **Exchange and restock** (`J40`/`J41`/`J332`/`GAP-255` H4). A `SHIPPED→PENDING→CANCELLED` path
-      restocks goods in transit and reverses the merchant's wallet entitlement with a third-party
-      principal — **owner decision H4, ships open unless you block it.**
+- [ ] **Exchange and restock** (`J40`/`J41`/`J332`/`GAP-255` H4). **CORRECTED 2026-12-12: `GAP-255`
+      IS CLOSED AND DOES NOT SHIP OPEN.** The superseded sentence read: *"A `SHIPPED→PENDING→CANCELLED`
+      path restocks goods in transit and reverses the merchant's wallet entitlement with a
+      third-party principal — owner decision H4, ships open unless you block it."* Owner decision
+      `H4` was taken and the fix landed 2026-12-02; re-verified in source 2026-12-12 rather than read
+      off a row. `FulfilmentStateMachine::UNWRITABLE_TARGETS = [PENDING]` and `refusalForTargetState()`
+      is composed at all THREE doors that assign `delivered_status` (the admin API, the courier
+      webhook, the web order controller), so the PENDING waypoint cannot be written from any
+      in-flight state; and both cancel URIs share one handler gated on `delivered_status == '0'`, so
+      no cancel route can act on an in-flight order at all. `InTransitCancelWaypointTest`: 13 passed
+      / 294 assertions. **What remains for you here is `J40`/`J41`/`J332` — the exchange and restock
+      arithmetic itself — and NOT a decision about whether to block this path.**
 - [ ] **Referral money in integer columns** (`GAP-962`). A real engine ROUNDS (`2.5%`→`3%`,
       `0.01`→`0`), so a merchant asking 2.5% is silently given 3% on every future order. The remedy is
-      a GATE-F column-type change the owner reserves; `strict => true` is refuted by measurement.
-      **Confirm you accept this ships as-is pending that owner decision.**
-- [ ] **Pricing-engine identity** (`J17`/`J18`, `GAP-346`/`GAP-347`). Two pricing engines
-      exist and which one charges is decided by an unrelated module's activation; `PRICE-001/003/007`
-      are recorded as breached — an owner decision, not an engineering gap.
+      a column-type change measured on a real 10.11.14-MariaDB; `strict => true` is refuted by
+      measurement. **CORRECTED 2026-12-12: THE MIGRATION EXISTS AND THE ENGINEERING IS DONE.** The
+      superseded sentence asked you to *"confirm you accept this ships as-is pending that owner
+      decision."* `18849b225` (2026-12-05) added
+      `database/migrations/2026_12_04_000100_widen_referral_money_columns_to_decimal.php`, a
+      top-level discoverable migration that widens the four columns through Laravel's own Blueprint
+      and `->change()`, skipping any target not present so it is idempotent and partial-run-safe.
+      Measured column types after it: `affiliate_settings.percentage` `decimal(5,2)`,
+      `minimum_threshold_amount` `decimal(15,2)`, `affiliate_transactions.commission` `decimal(5,2)`,
+      `customers.commission_amount` `decimal(15,2)` — **exact columns, so the
+      `$table->float()`-emits-`double` caveat does not apply**; 2.50, 0.01 and 12.35 each round-trip
+      exactly where the `integer` column gave 3, 0 and 12. **WHAT IS ASKED OF YOU IS THEREFORE THE
+      REVIEW ITSELF, NOT AN ACCEPTANCE OF THE DEFECT:** confirm the widened scales are the ones the
+      referral programme should use, and that a merchant who already stored `3` where they typed
+      `2.5%` has their row corrected deliberately rather than silently — the `(int)` cast is a
+      defect the widening ACTIVATES rather than evidence of money moving now, which is why both
+      halves land together. Production execution is unauthorised and remains the owner's.
+- [ ] **Pricing-engine identity** (`J17`/`J18`, `GAP-346`/`GAP-347`). **CORRECTED 2026-12-12 — BOTH
+      HALVES OF THIS ITEM WERE STALE AND IN THE DIRECTION THAT OVERSTATES THE EXPOSURE.** The
+      superseded sentence read: *"Two pricing engines exist and which one charges is decided by an
+      unrelated module's activation; `PRICE-001/003/007` are recorded as breached — an owner
+      decision, not an engineering gap."* (a) **`J18` was ANSWERED on 2026-12-03** and the repair
+      landed in `167b72255` (2026-12-05) and `f8f1eb3f0` (2026-12-12):
+      `WholesaleLinePrice::line()` returns the module's answer when a quantity tier matches and
+      otherwise re-lines on the host engine's own campaign function, so the module's activation no
+      longer decides the money. Re-measured on `POST /api/{slug}/cart-list`, one 100.00 product with
+      an 80.00 sale price and a 10% campaign: module OFF 72.00, module ON **72.00** — the same
+      figure — and the assertion that used to pin 80.00 is INVERTED, so it fails if the divergence
+      returns. The blank-sale-price `0.00` route is closed by `J17`. (b) **`PRICE-001`, `PRICE-003`
+      and `PRICE-007` now have matrix sections**, written 2026-12-12 under `GAP-347`, which had
+      recorded that no tracker carried them; `PRICE-001` is `PARTIALLY IMPLEMENTED` on its
+      STRUCTURAL clause (two engine bodies behind one seam — a vendor-boundary decision) and not on
+      a live money divergence. **WHAT IS ASKED OF YOU:** confirm the declared layer priority is the
+      commercial order you intend (`DiscountStackPolicy::PRIORITY`: price list above flash sale
+      above sale price above pricing rule above coupon), and that a matching quantity tier replacing
+      both product discounts outright is intended (5 × 60.00 = 300.00 against the campaign's
+      360.00). **That is a higher charge than the campaign, which is the measured proof nothing
+      auto-picks the lowest price (`PRICE-005`).**
       **CORRECTION, 2026-12-12: this item previously ended "Tier pricing (`PRICE-002`) is absent",
       and that is no longer true.** PRICE-002 was built and integrated in the L12 consolidation; it
       has its own item immediately below. The sentence is corrected rather than deleted because a
       financial reviewer who read the old wording would have concluded there was no price-list code
       to review, which is the opposite of the fact.
-- [ ] **`orders.coupon_price` representation** (`GAP-1401`). Records the coupon's configured number
-      even when the server subtracted nothing — a displayed-semantics / API-compat question (owner).
+- [ ] **`orders.coupon_price` representation** (`GAP-1401`). **CORRECTED 2026-12-12: CLOSED ON BOTH
+      PATHS, so the question this item put to you is moot.** The superseded sentence read: *"Records
+      the coupon's configured number even when the server subtracted nothing — a
+      displayed-semantics / API-compat question (owner)."* `P4-F118` (2026-12-06) answered the first
+      of the two candidate answers: `apply_coupon()`'s scope predicate was INVERTED, so the one
+      coupon type the finding used was discounting the products the coupon did NOT name. All three
+      copies of the rule now call `FixedProductDiscountScope::appliesTo()`, and a third ruling the
+      same day settled per-line over per-unit by **fixing the preview rather than the charge**.
+      Re-measured: a coupon naming the basket's product charges 93.00 and records 7.00, so the row
+      reconciles (100 + 0 + 0 − 7 = 93); a coupon naming something else charges 100.00 and records
+      **0.00**, because the money columns are written from the handler's own verdict. The recorded
+      and applied amounts agree at 7.00 where they previously stated 14.00, with `final_price`
+      238.00 unchanged. **WHAT IS ASKED OF YOU:** confirm per-line (not per-unit) is the intended
+      semantic for a fixed product discount, which is what the charge has always done and what the
+      preview now matches.
 - [ ] **SaaS revenue figures** (`ANA-008`, `J48`/F257). Popular Plan / Popular Coupon ranking rules
       and MRR/ARR definitions are documented (`docs/development/phase-5/PHASE-05-METRIC-DEFINITIONS.md`
       §17/§18); confirm the
@@ -133,8 +202,15 @@ none of them is a financial sign-off.
 ## 4. What the engineering reviews discharge, and what they do not
 `AUDIT-137-FINDINGS-REGISTER.md` §2.1 lists the money bugs fixed; §2.2/§2.3 the open ones and the
 owner-ruling ones. Those adversarial engineering reviews are **engineering evidence only**. The money
-owner-decisions remaining are enumerated in `FINAL-CLOSURE-PACKAGE.md` §6 (`SAAS-004`, `GAP-255`/H4,
-`GAP-962`, `J410`, `GAP-1401`, `J331`/`J74`, `GAP-1409`, `P01-SEC-13`). Production-only money blockers
+owner-decisions remaining are enumerated in `FINAL-CLOSURE-PACKAGE.md` §6. **CORRECTED 2026-12-12:
+that list read (`SAAS-004`, `GAP-255`/H4, `GAP-962`, `J410`, `GAP-1401`, `J331`/`J74`, `GAP-1409`,
+`P01-SEC-13`) and FOUR of those eight have since been struck in §6 itself** — `GAP-255` (decided
+`H4`, fixed 2026-12-02), `GAP-1401` (answered `P4-F118`, 2026-12-06), `GAP-1409` (the mechanism
+exists, `9c452e71f`, 2026-12-05) and `P01-SEC-13` (WITHDRAWN, not pending — the state it was
+about lives in the cache and every write of `customers.password_otp` is `null`). `GAP-962` is
+narrowed to the independent financial review and the production call. **So what you are being
+asked to decide is smaller than this paragraph used to say; read §6's struck rows rather than
+this list.** Production-only money blockers
 (a restored production copy for `P04-FIN-04`/`D-N40`) are §7 and cannot be closed here.
 
 ## 5. Attestation (authorized human financial reviewer only)

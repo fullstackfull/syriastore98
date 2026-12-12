@@ -120,11 +120,23 @@ challenged, not to be taken on trust.
       read request input, which is the one rule it exists to uphold.
 - [ ] **COD settlement authority.** `CodSettlementRule::collectorAuthorityRefusal()`. Confirm no
       principal can settle a collection they could not legitimately attest, and that `config/cod.php`'s
-      header no longer invites a reader to open the fall-through it used to. **Note the live owner
-      decision `GAP-1409`:** the rule is fail-closed on `cod_collection_events`, which no executable
+      header no longer invites a reader to open the fall-through it used to. **CORRECTED 2026-12-12 —
+      THE `GAP-1409` NOTE BELOW IS STALE AND IT CHANGES WHAT YOU ARE BEING ASKED TO REVIEW.** The
+      superseded note read: *"the rule is fail-closed on `cod_collection_events`, which no executable
       migration creates (a GATE-F draft), so terminal COD orders hold merchant credit until the owner
-      authorises that migration. That is `J270`'s ruling reaching its consequence, not a defect — see
-      `FINAL-CLOSURE-PACKAGE.md` §7(7).
+      authorises that migration."* `9c452e71f` (2026-12-05) added a top-level, discoverable,
+      executable migration for that table — not the GATE F draft, which stays parked — so the
+      mechanism exists and credit is released by the ordinary recording flow rather than held.
+      `J270`'s fail-closed ruling is intact and unsoftened; it now has something to be satisfied by.
+      **So the security question here is the RECORDING DOOR, which a held credit would have made
+      unreachable:** confirm on `Api\CodCollectionRecordingController` and `CodCollectionService`
+      that the event's `store_id` is the ORDER's and never the caller's, that
+      `collectorDoesNotBelongToThisStore()` refuses a collector from another store for the two
+      collector types that have a table, that the `order_id` unique index refuses replay and
+      duplicate collection, that the evidence byte limit is enforced at the door, and that the
+      platform operator records against the order's own store. Those are the four properties `J270`
+      names — replay, duplicate collection, cross-tenant attribution and collector-type
+      substitution. Production execution of the migration remains unauthorised and is the owner's.
 - [ ] **The refund entitlement cap.** A whole-order physical return must not automatically authorise
       a full monetary refund or return the entire recorded tax, and cumulative refunds must not
       exceed the legitimate entitlement. Confirm duplicate tax refunds are prevented. (`J39`'s tax
@@ -139,10 +151,22 @@ challenged, not to be taken on trust.
       forbids editing, and one declared first-party site `WebuzoDomainService::request` (a control
       panel, not a payment/settlement channel; verification on by default). See
       `AUDIT-137-FINDINGS-REGISTER.md` TLS residual row.
-- [ ] **`GAP-255`.** `6 (SHIPPED) → 0 (PENDING) → 2 (CANCELLED)` lands, restocking goods in transit
-      and reversing the merchant's wallet entitlement; on the courier webhook the principal is a
-      third party holding `users.deliverysyria_secret`. Owner decision **H4**. Confirm you are
-      content for this to ship open, or block on it.
+- [ ] **`GAP-255`. CORRECTED 2026-12-12: CLOSED — YOU ARE NOT BEING ASKED TO ACCEPT THIS OPEN.** The
+      superseded item read: *"`6 (SHIPPED) → 0 (PENDING) → 2 (CANCELLED)` lands, restocking goods in
+      transit and reversing the merchant's wallet entitlement; on the courier webhook the principal
+      is a third party holding `users.deliverysyria_secret`. Owner decision H4. Confirm you are
+      content for this to ship open, or block on it."* Owner decision `H4` was taken and the fix
+      landed 2026-12-02. Re-verified in source 2026-12-12:
+      `FulfilmentStateMachine::UNWRITABLE_TARGETS = [PENDING]`, with `refusalForTargetState()`
+      composed at all THREE doors that assign `delivered_status` — `Api\DashboardController`,
+      `Api\DeliverySyriaOrderController` (the courier webhook, the door whose principal is the
+      third party) and `OrderController` — so the waypoint cannot be written from any in-flight
+      state; and both cancel URIs share one handler gated on `delivered_status == '0'`, so no cancel
+      route can act on an in-flight order at all. `InTransitCancelWaypointTest`: 13 passed / 294
+      assertions, including the bypass case and the reachability premise. **WHAT TO CONFIRM INSTEAD:**
+      that the refusal is keyed on the TARGET state and not on a word, since the original defect was
+      that `refusalFor()` had no word for `pending` and `refusalForLeaving()` said every non-terminal
+      state may move — between them sat the waypoint, which is why a third predicate exists.
 - [ ] **Tenancy.** `Order`, `Product` and `Category` are **not** scoped by the global scope, and
       `null_tenant => 'open'` means the scope adds no predicate when no tenant resolves. Confirm no
       handler in the diff relies on the scope for isolation.
