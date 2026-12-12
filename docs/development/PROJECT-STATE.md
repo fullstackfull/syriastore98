@@ -6,6 +6,33 @@
 > - Flutter `main` `611b44234` (Flutter #11 + architecture-graph #12 merged).
 > - #144 CI on `12f65c659`: **every automated check GREEN** (both required Tests jobs, advisory, merge-base, MySQL, static, secret, browser, capture); the ONLY red is the human **"Security-sensitive diff: human checklist"**.
 > - **NEXT EXECUTABLE ACTION:** a human must (1) add the standalone PR-body line `SECURITY-DIFF-REVIEW: completed` on #144 and (2) perform the independent financial review (pricing engine, midtrans rail, loyalty spend); then execute the authorized **merge-commit of #144 → `main`** (CI green + both human gates). Fix-forward any required check that regresses — never force-push, never self-attest a human gate. After the main merge, apply the requirement-matrix promotions the merge supports (the matrix still records **209 of 406 verified**, test-asserted — do NOT bump without per-row evidence) and deliver the final closure. Production-only items (midtrans go-live J261, SUPPORT-004 enforcement flip, `price_lists` production migration, APP_KEY rotation / incident #120) stay owner/production.
+>
+> **UPDATED 2026-12-12 (second session). The two human gates above are UNCHANGED and still the only
+> blockers. Four things around them moved, and one of them removes an item from the list:**
+> - **Do `composer install` FIRST, sequentially**, or no local suite runs at all —
+>   `COMPOSER_MAX_PARALLEL_HTTP=1 composer install --prefer-dist --no-scripts`, then
+>   `php artisan package:discover`. Under its own defaults it fails here with two messages that both
+>   read as a credential or firewall problem and are neither. Two accounts lost local verification to
+>   this. CLAUDE.md §3 has the whole measurement.
+> - **`APP_KEY` rotation stays; the `customers.password_otp` migration does NOT.** `GAP-030` /
+>   `P01-SEC-13` is **withdrawn rather than pending** — the web reset writes `null`, verified in
+>   source over `app/` and `packages/workdo/`. Do not re-dispatch it and do not apply the parked
+>   `_sec13_pending` draft.
+> - **The matrix needed no promotion; the GAP REGISTER was the lagging document.** Eleven of its rows
+>   read `NOT IMPLEMENTED` against matrix rows that had already moved on; all eleven reconciled, so
+>   its `NOT IMPLEMENTED` count is **0**. **No asserted figure moved** — this is bookkeeping, not
+>   progress against the plan, and the 209 of 406 above is unchanged.
+> - **`docs/development/FINAL-CLOSURE-PACKAGE.md` is re-frozen onto this candidate and is where the
+>   merge instruction now lives.** Its §9 carries the exact remaining manual actions in order, plus
+>   the measurement that makes them short: #144's head contains `main`, all four phase branches, the
+>   previous candidate and #142's head **in full**, so #144 alone lands everything and #138–#143
+>   become superseded. Use a **merge commit** — squash would collapse 2,471 commits, and rebase is
+>   unavailable.
+>
+> **AND ONE TRAP AT THE MERGE:** the check *“Security-sensitive diff: human approval”* is GREEN and
+> enforces NOTHING — it runs in `report` mode, because the automation and the owner are the same
+> GitHub login and GitHub refuses a self-approval. PR #144 has **0 reviews**. Do not read that tick
+> as a human decision.
 
 **This is the continuity document.** If a session ends, is transferred, or starts from nothing, this
 is the file to read first. It links the six phases, says what is done, what is not, and what the next
