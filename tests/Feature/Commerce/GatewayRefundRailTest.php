@@ -445,7 +445,18 @@ class GatewayRefundRailTest extends TestCase
                 var_export($spelling, true) . ': mollie has a refund rail since P04-P6-05.');
         }
 
-        $this->assertSame(['stripe', 'braintree', 'mollie', 'xendit', 'authorizenet'], app(RefundDriverRegistry::class)->paymentTypes(),
+        /* AND MIDTRANS, the sixth rail (2026-12-12). Lower case like mollie -- `PaymentService`'s
+           `case` label is `midtrans` -- so `orders.payment_type` holds no capital here; asserted in
+           every spelling anyway, because the lookup's normalisation is what makes a rail unable to
+           hide behind a `case` label's casing. */
+        foreach (['midtrans', 'MIDTRANS', 'Midtrans', ' midtrans '] as $spelling) {
+            $this->assertTrue($service->hasGatewayRefundDriver($spelling),
+                var_export($spelling, true) . ': midtrans has a refund rail since P04-P6-05 '
+                . '(2026-12-12). It refunds by the order id this server mints, so a false negative '
+                . 'here is that rail silently taking the no-rail path.');
+        }
+
+        $this->assertSame(['stripe', 'braintree', 'mollie', 'xendit', 'authorizenet', 'midtrans'], app(RefundDriverRegistry::class)->paymentTypes(),
             'the registry holds exactly these drivers, in this order. When THIS stops being '
             . 'true, every case in this file that asserts "no rail" for a particular gateway is '
             . 'stating something else and must be re-read rather than resynced -- which is what '
@@ -652,20 +663,21 @@ class GatewayRefundRailTest extends TestCase
          *
          * `Xendit` LEFT THIS LOOP LATER THE SAME DAY, AND IT IS THE FIRST GATEWAY TO LEAVE A CAUSE
          * BECAUSE A RAIL WAS BUILT RATHER THAN BECAUSE THE CAUSE WAS WRONG. `AuthorizeNet` LEFT IT
-         * THE SAME WAY, next. Both are asserted as SUPPORTED below. The reading task this cause
-         * described was real and took one slice each; the ONE that remains is the same task on one
-         * other file, and the loop below is down to a single gateway — which is worth saying out
-         * loud, because a one-element foreach reads like a leftover rather than like a census with
-         * one member left.
+         * THE SAME WAY, next. `midtrans` LEFT IT LAST, ON 2026-12-12 (the sixth rail), which
+         * emptied the cause: it now names NO gateway. All three are asserted as SUPPORTED below. The
+         * reading task this cause described was real and took one slice each; there is no member
+         * left, so instead of a vacuous empty foreach this names the THREE gateways that ever
+         * carried this cause and asserts each is now SUPPORTED (null reason) rather than merely
+         * re-caused -- the positive statement that the cause was fully discharged by rails, not by a
+         * relabel.
          */
-        foreach (['midtrans'] as $type) {
-            $this->assertSame(
-                RefundDriverRegistry::REFERENCE_REACHABLE_BUT_UNRECORDED,
-                $registry->unsupportedReason($type),
-                $type . ': the refund contract is here AND the reference is reachable in this '
-                . 'server\'s hands without asking any provider anything. Saying "no capture '
-                . 'reference is recorded" for it sends a reader looking for a provider '
-                . 'dependency that does not exist.'
+        foreach (['AuthorizeNet', 'Xendit', 'midtrans'] as $onceReachableButUnrecorded) {
+            $this->assertNull(
+                $registry->unsupportedReason($onceReachableButUnrecorded),
+                $onceReachableButUnrecorded . ' carried REFERENCE_REACHABLE_BUT_UNRECORDED and left '
+                . 'it when its rail was built. It must now be SUPPORTED (no cause), not carrying a '
+                . 'different refusal -- a non-null answer means its rail regressed or the gateway was '
+                . 'moved to another unsupported cause instead of getting a driver.'
             );
         }
 
@@ -690,7 +702,7 @@ class GatewayRefundRailTest extends TestCase
            screen saying "unsupported" over a refund that worked -- which is why
            `unsupportedReason()` answers null for a supported type and why `unsupportedMatrix()`
            leaves it out. */
-        foreach (['stripe', 'Braintree', 'mollie', 'Xendit', 'AuthorizeNet'] as $supported) {
+        foreach (['stripe', 'Braintree', 'mollie', 'Xendit', 'AuthorizeNet', 'midtrans'] as $supported) {
             $this->assertNull($registry->unsupportedReason($supported),
                 $supported . ' is supported since P04-P6-05, so there is no cause to name.');
             $this->assertArrayNotHasKey($supported, $registry->unsupportedMatrix(),
