@@ -1075,7 +1075,15 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    `selectRaw`, which cannot add a row) and `conjunctive filter` +1 (ANDed under a
                    bound `store_id` predicate, which can only narrow). `can widen` stays 2 and
                    `app DB::raw` does not move. RE-MEASURED on the merged tree, not summed. */
-                'app builder-raw' => 104,
+                /* 104 -> 106 [2026-12-12, lane wave4-loyalty / `MKT-005`]: TWO builder-raw sites,
+                   both in `app/Support/Segments/SegmentDefinition.php`'s new `applySpend()` -- the
+                   spend-based VIP tier rule. One `whereRaw('1 = 0')` REFUSAL (the rule narrows to
+                   nothing when its currency capability is absent or its stored pair malformed) and
+                   one `selectRaw('COALESCE(SUM(orders.final_price), 0)')` PROJECTION inside a
+                   correlated spend subquery. Both are CONSTANT strings -- `$amount` and `$currency`
+                   are bound `where()` parameters, nothing is interpolated -- so neither is dynamic
+                   and NEITHER CAN WIDEN. `app DB::raw` does not move (no `DB::raw()` added). */
+                'app builder-raw' => 106,
                 'app DB::raw' => 30,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
@@ -1164,7 +1172,10 @@ class BuilderRawQueryVisibilityTest extends TestCase
             /* INTEGRATION 2026-12-06 (lane p-f-storefront): DERIVED, RE-MEASURED 155 =
                104 app builder-raw + 30 app DB::raw + 17 + 4 packages. The +4 is p-f's storefront
                product-grid builder-raw (all projection/conjunctive, none can widen). */
-            155,
+            /* 155 -> 157 [2026-12-12, lane wave4-loyalty / `MKT-005`]: DERIVED, = 106 app builder-raw
+               + 30 app DB::raw + 17 + 4 packages. The +2 is `SegmentDefinition::applySpend()`'s one
+               refusal and one projection, itemised on the per-directory figure above. */
+            157,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -1849,7 +1860,13 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    `can widen` did NOT move -- measured on the same run -- and `can widen` at 2 is
                    the only one of the four whose movement would be a finding. RE-MEASURED, not
                    summed. */
-                'projection' => 95,
+                /* 95 -> 96 [2026-12-12, lane wave4-loyalty / `MKT-005`]: the one
+                   `SegmentDefinition::applySpend()` `selectRaw('COALESCE(SUM(orders.final_price),
+                   0)')` named on the per-directory figure above. A `SUM()` in a select list cannot
+                   add a row to any result, so it is a projection by this bucket's definition.
+                   `can widen` is unmoved at 2 -- the only one of the four whose movement is a
+                   finding. */
+                'projection' => 96,
                 /* 83 -> 84 [2026-12-06, `INV-002`, the binding ruling]: the same single site as
                    the `app DB::raw` figure above, classified. `can widen` is UNCHANGED at 2, which
                    is the only one of these four whose movement would be a finding rather than
@@ -1862,7 +1879,13 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    which is this bucket's own definition. `projection`, `conjunctive filter` and
                    `can widen` did not move -- `can widen` being the only one of the four whose
                    movement would be a finding rather than bookkeeping. */
-                'refusal' => 23,
+                /* 23 -> 24 [2026-12-12, lane wave4-loyalty / `MKT-005`]: the one
+                   `SegmentDefinition::applySpend()` `whereRaw('1 = 0')` named on the per-directory
+                   figure above -- the spend rule narrowing to nothing when its currency capability
+                   is absent or its stored pair is malformed. `1 = 0` can only narrow, which is this
+                   bucket's definition and a tenancy control rather than a bypass; `can widen` is
+                   unmoved at 2. */
+                'refusal' => 24,
                 /* 84 -> 82, AND IT IS PRE-EXISTING DRIFT RATHER THAN THIS MERGE'S: two separate
                    lanes measured 82 against this declared 84 at the branch point `2c9cf7423`, one
                    of them re-running this census's own pattern over a pristine extract. I did NOT

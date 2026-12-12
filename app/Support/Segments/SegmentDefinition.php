@@ -2,7 +2,9 @@
 
 namespace App\Support\Segments;
 
+use App\Support\Money\CurrencySymbol;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * MKT-004 — A DYNAMIC SEGMENT'S RULE, AND THE ONLY PLACE THAT DECIDES WHAT A RULE MAY BE.
@@ -25,13 +27,35 @@ use Illuminate\Database\Eloquent\Builder;
  * `decrypt()` or `unserialize()` over stored bytes is a deserialization door — which is why the
  * column is plain JSON read through an allowlist instead.
  *
- * THE VOCABULARY IS COUNTS AND DATES, AND THAT IS A CORRECTNESS DECISION RATHER THAN A SMALL START.
- * A SPEND rule ("customers who spent more than X") is currency-sensitive: the metric layer refuses a
- * mixed-currency total rather than summing one, which is right for a figure, but a segment cannot
- * refuse — it would silently EXCLUDE every customer whose orders are in another currency and the
- * merchant would never see it. That needs its own decision about denomination. Counts and dates are
- * currency-free, so they are what is offered, and the omission is named in the migration and on the
- * requirement row rather than hidden.
+ * THE VOCABULARY IS COUNTS, DATES AND — SINCE MKT-005 — ONE PER-CURRENCY SPEND THRESHOLD.
+ *
+ * THE SPEND RULE'S HISTORY, KEPT BECAUSE IT IS THE WHOLE REASON THE RULE IS SHAPED AS IT IS.
+ * A SPEND rule ("customers who spent more than X") is currency-sensitive. `J37`/`J381` recorded it
+ * as "deliberately not offered" on the sound observation that the metric layer REFUSES a
+ * mixed-currency total rather than summing one, which is right for a figure — but a segment cannot
+ * refuse, so a naive `SUM(final_price) >= X` across a customer's orders would silently add USD to
+ * SYP and hand the merchant a VIP list computed from a number with no unit. Either direction of that
+ * bug is wrong: adding across currencies invents a figure, and excluding the second currency
+ * silently omits customers the merchant never sees omitted.
+ *
+ * THE DELEGATED DECISION (2026-12-12), recorded here beside the original reasoning it replaces:
+ * the rule IS now offered, as a SINGLE-SETTLEMENT-CURRENCY threshold. `min_spend` carries BOTH a
+ * currency code AND an amount, and {@see applySpend()} sums only the orders taken in THAT ONE
+ * currency — the currency is a bound `WHERE orders.currency_code = ?` applied BEFORE the `SUM`, so
+ * the aggregate is a per-currency sum by construction and a second currency can never leak into it.
+ * This is "evaluate spend via a per-currency sum, never a naive cross-currency SUM": the mixed total
+ * the metric layer refuses is never built, because the predicate is scoped to one denomination.
+ *
+ * THE LIMITATION IS STATED, NOT HIDDEN: spend in any OTHER currency is not counted toward this rule.
+ * A merchant who tiers on two currencies makes two segments. That is the honest shape of "spent at
+ * least X" — "X" only means something once its currency is named — and it is why the rule asks for
+ * the currency rather than guessing one. `orders.currency_code` (ISO-4217, stamped per order) is the
+ * denomination; it sits on the same row as `customer_id`, `is_guest`, `final_price` and `store_id`,
+ * so the predicate is the order-count subquery's shape with one more bound column.
+ *
+ * `min_spend` IS CAPABILITY-GATED on `orders.currency_code` existing: a currency-scoped sum is
+ * meaningless without the column, so where it is absent the rule is not offered and a stored one
+ * narrows to NOTHING — never ignored, which is the same doctrine `min_loyalty_points` follows.
  *
  * NO RULE SHIPS A THRESHOLD. Every value in a rule is one the merchant typed. "At least how many
  * orders" and "not since when" are marketing policy, and this project does not invent those — the
@@ -99,6 +123,22 @@ final class SegmentDefinition
             'label' => 'Has at least this many loyalty points',
             'needs_capability' => self::CAPABILITY_LOYALTY_BALANCE,
         ],
+        /*
+         * MKT-005 (delegated 2026-12-12) -- THE SPEND-BASED VIP TIER, the clause-mate of the loyalty
+         * rule above. See the class docblock for why this replaces `J37`/`J381`'s "deliberately not
+         * offered", and `applySpend()` for how the currency problem is answered rather than ducked.
+         *
+         * `value => 'money'` is a STRUCTURED value and the only one in the vocabulary: `fromArray()`
+         * reads `['amount' => int, 'currency' => CODE]` from the stored row, where every other rule
+         * reads a scalar. A single rule carrying both is right because a threshold without its
+         * currency is not a threshold -- "spent at least 500" is meaningless until "500 what" is
+         * named -- so the two travel together and are sanitised together.
+         */
+        'min_spend' => [
+            'value' => 'money',
+            'label' => 'Has spent at least this much (in one currency)',
+            'needs_capability' => self::CAPABILITY_ORDER_CURRENCY,
+        ],
     ];
 
     /**
@@ -139,6 +179,21 @@ final class SegmentDefinition
      */
     public const CAPABILITY_LOYALTY_BALANCE = 'loyalty_balance';
 
+    /**
+     * MKT-005 -- IS A PER-ORDER CURRENCY OBSERVABLE AT ALL?
+     *
+     * The spend rule sums `orders.final_price` scoped to ONE `orders.currency_code`. The column is
+     * declared by a first-party migration (ISO-4217, stamped per order), but it is still asked for
+     * rather than assumed: a currency-scoped sum is meaningless where the column is absent, and the
+     * safe answer there is to withhold the rule, not to sum across an unknown denomination.
+     *
+     * `Schema::hasColumn()` AND NOT a module check, for the same reason `CAPABILITY_LOYALTY_BALANCE`
+     * reads the schema: `module_is_active()` resolves its principal from `Auth::check()` and answers
+     * false from a console command or a test body with nobody signed in, while the column it needs
+     * outlives any activation.
+     */
+    public const CAPABILITY_ORDER_CURRENCY = 'order_currency';
+
     /** @param array<string, mixed> $spec */
     private static function capabilityMet(array $spec): bool
     {
@@ -161,11 +216,16 @@ final class SegmentDefinition
         return match ((string) $spec['needs_capability']) {
             self::CAPABILITY_LOYALTY_BALANCE => \App\Support\Loyalty\LoyaltyBalance::available()
                 || \App\Support\Loyalty\LoyaltyProgramme::substrateAvailable(),
+            self::CAPABILITY_ORDER_CURRENCY => Schema::hasColumn('orders', 'currency_code'),
             default => false,
         };
     }
 
-    /** @var array<string, int|string> rule key => the merchant's value (absent for a valueless rule) */
+    /**
+     * @var array<string, int|string|bool|array{amount:int,currency:string}> rule key => the
+     *      merchant's value. A count is an int, a date a string, a valueless rule `true`, and the
+     *      `money` rule the `{amount, currency}` pair `fromArray()` sanitised.
+     */
     private array $rules;
 
     private function __construct(array $rules)
@@ -228,6 +288,23 @@ final class SegmentDefinition
                 continue;
             }
 
+            if ($spec['value'] === 'money') {
+                /*
+                 * MKT-005. A MONEY RULE IS A THRESHOLD AND A CURRENCY, OR IT IS NOTHING. `money()`
+                 * returns null unless BOTH are usable, and a null is dropped on this read path the
+                 * same way a bad count or a bad date is: a half-stated spend rule (an amount with no
+                 * currency, or a currency with no positive amount) cannot be evaluated, so it must
+                 * not reach a query builder because it is in the row.
+                 */
+                $money = self::money($input[$key]);
+
+                if ($money !== null) {
+                    $rules[$key] = $money;
+                }
+
+                continue;
+            }
+
             $date = self::date($input[$key]);
 
             if ($date !== null) {
@@ -243,7 +320,7 @@ final class SegmentDefinition
         return $this->rules === [];
     }
 
-    /** @return array<string, int|string|bool> */
+    /** @return array<string, int|string|bool|array{amount:int,currency:string}> */
     public function rules(): array
     {
         return $this->rules;
@@ -289,6 +366,7 @@ final class SegmentDefinition
                 'not_ordered_since' => $this->applyOrderedSince($query, $storeId, (string) $value, false),
                 'has_abandoned_cart' => $this->applyAbandonedCart($query, $storeId),
                 'min_loyalty_points' => $this->applyLoyaltyPoints($query, $storeId, (int) $value),
+                'min_spend' => $this->applySpend($query, $storeId, (array) $value),
                 default => null,
             };
         }
@@ -383,6 +461,63 @@ final class SegmentDefinition
     }
 
     /**
+     * MKT-005 -- SPENT AT LEAST `$amount` IN ONE NAMED CURRENCY. Three things happen here and each
+     * is a decision the class docblock sets out.
+     *
+     * 1. **AN UNEVALUABLE RULE NARROWS TO NOTHING, NEVER IGNORED — one refusal, two routes to it.**
+     *    Either the capability is absent (no `orders.currency_code`, so the sum cannot be scoped to
+     *    a denomination) or the stored pair is malformed (`fromArray()` only ever stores a
+     *    well-formed `{amount, currency}`, but `applyTo()` is public and a future caller could hand
+     *    it a hand-built definition). Both converge on a single `1 = 0` — the same answer an empty
+     *    definition and the loyalty rule give, and for the same reason: skipping the rule would
+     *    leave the segment as whatever the OTHER rules allow and hand the merchant a VIP list on no
+     *    spend evidence at all. ONE `whereRaw` rather than two, so the refusal reads once and the
+     *    raw-SQL census counts one static refusal here.
+     *
+     * 2. **THE CURRENCY IS A BOUND PREDICATE APPLIED BEFORE THE SUM, which is the whole of the
+     *    currency answer.** The subquery sums `orders.final_price` only over rows whose
+     *    `currency_code` equals the merchant's chosen code, so it is a per-currency sum by
+     *    construction -- the mixed total the metric layer refuses is never built, and a customer's
+     *    spend in a SECOND currency cannot be added in. The only projection fragment is the constant
+     *    `COALESCE(SUM(orders.final_price), 0)`; `$amount` is bound by `where(..., '>=', $amount)`
+     *    and `$currency` by `where('orders.currency_code', $currency)`, so nothing from the stored
+     *    definition is interpolated and both raw fragments are static for the raw-SQL census.
+     *
+     * `is_guest = 0` AND `store_id`, exactly as {@see orderCount()}: a guest checkout carries a
+     * `customer_id` that is not a customer, and `orders` is absent from `scoped_models` so no global
+     * scope adds the store for any principal. `$amount >= 1` is guaranteed by {@see money()}, so a
+     * customer with no order in this currency (SUM coalesced to 0) falls below any threshold and is
+     * out -- which is correct for a spend tier and sidesteps the `NULL >= 0` trap the loyalty rule
+     * handles explicitly, because a spend threshold is never zero.
+     *
+     * @param  array<string, mixed>  $value  the `{amount, currency}` pair
+     */
+    private function applySpend(Builder $query, int $storeId, array $value): void
+    {
+        $money = self::capabilityMet(self::RULES['min_spend']) ? self::money($value) : null;
+
+        if ($money === null) {
+            $query->whereRaw('1 = 0');
+
+            return;
+        }
+
+        $amount = $money['amount'];
+        $currency = $money['currency'];
+
+        $spend = static function ($sub) use ($storeId, $currency): void {
+            $sub->selectRaw('COALESCE(SUM(orders.final_price), 0)')
+                ->from('orders')
+                ->whereColumn('orders.customer_id', 'customers.id')
+                ->where('orders.store_id', $storeId)
+                ->where('orders.is_guest', 0)
+                ->where('orders.currency_code', $currency);
+        };
+
+        $query->where($spend, '>=', $amount);
+    }
+
+    /**
      * Orders counted in THIS store only, and `is_guest = 0` on purpose.
      *
      * `orders.customer_id` is an `integer` with a DEFAULT OF 0 and a sibling `is_guest` flag, so a
@@ -465,8 +600,64 @@ final class SegmentDefinition
         });
     }
 
-    /** A count may be 0 — "has never ordered" is a real rule — but never negative. */
-    private static function nonNegativeInt($value): ?int
+    /**
+     * MKT-005 -- A SPEND THRESHOLD AND ITS CURRENCY, OR NULL.
+     *
+     * Null unless the input is an array carrying BOTH a positive whole-number amount AND a value
+     * `CurrencySymbol::code()` accepts as a currency code. Partial input (an amount with no currency,
+     * a currency with no amount, a zero or negative amount) is null, because a spend rule that cannot
+     * name its denomination or its bound is not a rule -- the sanitise-on-read discipline the whole
+     * class follows.
+     *
+     *   AMOUNT is a WHOLE NUMBER and not a decimal, matching every other numeric rule in the
+     *   vocabulary and keeping `SUM(final_price) >= amount` well-defined; "500" means "at least
+     *   500.00". The cap is a billion rather than `nonNegativeInt`'s 100,000, because a VIP spend
+     *   threshold in a low-denomination currency is legitimately large, while a figure past a billion
+     *   is a typo, not a tier.
+     *
+     *   AMOUNT MUST BE POSITIVE (>= 1). A zero spend threshold would mean "spent at least nothing",
+     *   i.e. every customer who ordered in the currency, which is not a tier -- and it would reopen
+     *   the `NULL >= 0` question the loyalty rule has to handle. A spend tier is a positive amount by
+     *   decision, so {@see applySpend()} never meets a zero.
+     *
+     *   CURRENCY goes through `CurrencySymbol::code()`, this application's one definition of "is a
+     *   currency code" (`Metric::currencyBucketKey()` uses the same), which cleans and upper-cases a
+     *   three-letter code and returns '' for anything else. The stored code is therefore always the
+     *   canonical upper-case form, so the bound `WHERE orders.currency_code = ?` compares like with
+     *   like.
+     *
+     * @return array{amount:int,currency:string}|null
+     */
+    private static function money($value): ?array
+    {
+        if (! is_array($value)) {
+            return null;
+        }
+
+        $amount = self::nonNegativeInt($value['amount'] ?? null, 1_000_000_000);
+
+        if ($amount === null || $amount < 1) {
+            return null;
+        }
+
+        $currency = CurrencySymbol::code($value['currency'] ?? null);
+
+        if ($currency === '') {
+            return null;
+        }
+
+        return ['amount' => $amount, 'currency' => $currency];
+    }
+
+    /**
+     * A count may be 0 — "has never ordered" is a real rule — but never negative.
+     *
+     * `$max` is a parameter so the spend threshold can share this coercion with a far higher ceiling
+     * ({@see money()}): the whole-number parsing, the `is_bool`/`''`/non-numeric guard and the
+     * lower bound are identical, and only the upper bound differs. The default is the count rules'
+     * 100,000 — a count in the millions is a typo, not a segment.
+     */
+    private static function nonNegativeInt($value, int $max = 100000): ?int
     {
         if (is_bool($value) || $value === null || $value === '' || ! is_numeric($value)) {
             return null;
@@ -474,8 +665,7 @@ final class SegmentDefinition
 
         $count = (int) $value;
 
-        // An upper bound as well: a count in the millions is a typo, not a segment.
-        return ($count >= 0 && $count <= 100000) ? $count : null;
+        return ($count >= 0 && $count <= $max) ? $count : null;
     }
 
     /**
