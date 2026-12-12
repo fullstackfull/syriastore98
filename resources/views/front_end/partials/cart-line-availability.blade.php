@@ -58,6 +58,23 @@
 @php
     $ssLineState = (string) ($product->availability ?? '');
     $ssLineNote = (string) ($product->availability_note ?? '');
+    /*
+        `INV-006` — THE PROMISED DATE, WHERE THE SHOPPER PAYS.
+
+        A THIRD ADDITIVE KEY, written by the same two cart readers beside `availability` and
+        `availability_note` and `?? ''` for the same reason: a payload built before this change, or
+        by a module composing its own line array, has no such key and must render as an absence.
+
+        `promisedArrivalNote()` is the one gate — it prints nothing unless the line's state is
+        BACKORDER — so the view adds no condition of its own and cannot show a date on an
+        out-of-stock line. The builders only store the raw date on a BACKORDER line, so the two
+        agree; the double gate is belt and braces, not a second decision.
+    */
+    $ssLinePromisedDate = (string) ($product->availability_promised_date ?? '');
+    $ssLinePromisedArrival = \App\Support\Commerce\SaleAvailability::promisedArrivalNote(
+        $ssLineState,
+        $ssLinePromisedDate
+    );
 @endphp
 
 @if ($ssLineNote !== '')
@@ -66,5 +83,11 @@
             {{ \App\Support\Commerce\SaleAvailability::label($ssLineState) }}
         </span>
         <span class="text-sm text-gray-600">{{ $ssLineNote }}</span>
+        @if ($ssLinePromisedArrival !== '')
+            {{-- `block` forces the date onto its own line (display utility, nothing for the dark
+                 layer to map); `mt-1` is block-axis spacing, RTL-safe; `text-gray-600` is the same
+                 mapped utility the note span uses. --}}
+            <span class="block text-sm text-gray-600 mt-1" data-ss-cart-promised-date="{{ $ssLinePromisedDate }}">{{ $ssLinePromisedArrival }}</span>
+        @endif
     </p>
 @endif
