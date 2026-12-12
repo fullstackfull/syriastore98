@@ -499,6 +499,12 @@ final class ContextualHelp
         'password' => self::WHY_SIGN_IN_PLUMBING,
         'verification' => self::WHY_SIGN_IN_PLUMBING,
         'verify-email' => self::WHY_SIGN_IN_PLUMBING,
+        /* new advanced-pricing surface, PRICE-002 — no corpus article to map to, so not mapped
+           rather than pointed at an unrelated surface */
+        'price-lists' => 'Price lists (PRICE-002 / GAP-186) is a new, off-by-default advanced '
+            . 'pricing surface added in this consolidation; the merchant documentation corpus has '
+            . 'no article covering it, so surfaceForRoute() resolves no help surface here and the '
+            . 'help panel is not pointed at one that fails to answer the screen.',
     ];
 
     /**

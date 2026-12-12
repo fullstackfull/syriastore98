@@ -67,8 +67,20 @@ use Illuminate\Support\Facades\DB;
  * quoted literal equal to the key is followed by `=>` — the WRITER position, comments excluded
  * because the tokenizer sees them as comments:
  *
- *     `product_id` = 213, `price` = 81, `final_price` = 64, `variant_id` = 98,
+ *     `product_id` = 215, `price` = 81, `final_price` = 64, `variant_id` = 99,
  *     **`quantity` = 75 and `qty` = 51**, in 39 and 23 distinct files respectively.
+ *
+ * (RE-MEASURED AT THE LARAVEL-12 CONSOLIDATION, 2026-12-12, integrating PRICE-002 and PRD-002:
+ * TWO keys moved and the other four did not -- `product_id` 213 -> 215 and `variant_id` 98 -> 99.
+ * MEASURED IN ONE PASS through the census's own token definition, NOT bumped off the single key the
+ * failing run named: the ratchet iterates the keys in order and stops at `product_id`, so a reader
+ * correcting only that figure would have left `variant_id` wrong and gone red on the next run --
+ * the "figures read off successive failing runs" mistake this docblock already records twice. Both
+ * new sites are PRICE-002's and both are new files: `App\Http\Controllers\PriceListController`
+ * writes `'product_id' => 'required|integer|min:1'` (a validation rule) and
+ * `App\Support\Commerce\PriceListDirectory` writes `'product_id' => $productId` and
+ * `'variant_id' => 0` in its row shape. So product_id gains two and variant_id one, which is the
+ * whole of the move; the three price keys and `qty` did not change.)
  *
  * (RE-MEASURED AT THE 2026-12-07 INTEGRATION, through the suite's own scanner in ONE pass as the
  * recovered lanes landed: all six moved. Bundles, multi-warehouse stock and the shipment reader

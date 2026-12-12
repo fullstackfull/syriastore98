@@ -426,8 +426,24 @@ class RequiredFieldMarkerTest extends TestCase
            unreachable coupon-form copies in order/, minus eight; P2.5-F-02 labelled two already-
            required POS till fields, plus two) are both present here, so the figure is the
            detector's own reading on the merged tree rather than either branch's base. */
-        $this->assertSame(206, $withMarker + count($without), sprintf(
+        /* 206 -> 208 [2026-12-12, Laravel-12 consolidation, PRICE-002 / GAP-186]: TWO, both on the
+           new merchant price-list screen `resources/views/price_lists/index.blade.php` -- the
+           PRODUCT select (`pl_product`) and the PRICE input (`pl_price`) on its "New price list"
+           form. MEASURED per view through this class's own `blocks()` and `isRequired()`, for the
+           reason the paragraphs above record several times: the detector judges per BLOCK, and the
+           two sit in separate `col-sm-*` columns, so they count as two. BOTH ARRIVED MARKED -- the
+           marker (`.ss-label__required`) was written beside each visible label in the same slice --
+           so this ratchet did not have to catch them, and `no_required_merchant_field_is_left_unmarked`
+           stays green. Every one is genuinely required: `PriceListController::store()` refuses a
+           missing product or a non-positive unit price by name. The screen's third required control,
+           the per-row inline-edit `unit_price` on the LIST table, is labelled only by a
+           visually-hidden label (its visible name is the "Price" column header), so it is excused a
+           marker and counted in the hidden-labelled set below rather than here. */
+        $this->assertSame(208, $withMarker + count($without), sprintf(
             'The detector now finds %d required merchant fields on the merged tree, RE-MEASURED at '
+            . 'the Laravel-12 consolidation (2026-12-12) where PRICE-002 added two on '
+            . 'price_lists/index.blade.php (the product select and price input of the "New price '
+            . 'list" form), on top of '
             . 'the p-k-premium integration (2026-12-06), not summed: the integration branch grew the '
             . 'count through INV-002, lanes G/M/L, ANA-003, IAM-001 and J31, and p-k DELETED two '
             . 'unreachable coupon-form copies in order/ (GAP-523, minus eight) and LABELLED two '
@@ -498,12 +514,22 @@ class RequiredFieldMarkerTest extends TestCase
     /**
      * THE VISUALLY-HIDDEN-LABEL EXCLUSION, ASSERTED BY NAME AND NOT BY COUNT.
      *
-     * One site, measured 2026-12-06: `channels/imports.blade.php`'s per-row product picker, where
-     * a merchant says which of their products an unmatched channel line is. Its visible name is
-     * the table's own column heading and its `<label class="visually-hidden" for=...>` exists so
-     * the control still has an accessible name; the `required` attribute conveys the constraint.
-     * A marker there would be an `aria-hidden` asterisk inside a hidden label -- drawn for nobody,
-     * announced to nobody, and worse than nothing because it reads as compliance.
+     * TWO sites, both the same shape: a required control inside a data-table edit row whose visible
+     * name is the table's OWN COLUMN HEADING, with a `<label class="...visually-hidden" for=...>`
+     * so the control still has an accessible name and the `required` attribute conveys the
+     * constraint. A marker on either would be an `aria-hidden` asterisk inside a hidden label --
+     * drawn for nobody, announced to nobody, and worse than nothing because it reads as compliance.
+     *
+     *   - `channels/imports.blade.php` (measured 2026-12-06): the per-row product picker, where a
+     *     merchant says which of their products an unmatched channel line is.
+     *   - `price_lists/index.blade.php` (added 2026-12-12 with PRICE-002 / GAP-186): the per-row
+     *     inline-edit `unit_price` input on the price-list table, whose visible name is the "Price"
+     *     column header (`<th scope="col">`). This is the same editable-data-grid pattern as the
+     *     channel picker above, and a per-row visible label would be redundant with the column
+     *     header and would break the compact inline-edit cell -- so the hidden label is correct
+     *     here rather than a label that ought to be visible. The SAME screen's "New price list"
+     *     FORM gives its product and price controls ordinary visible labels with markers; those are
+     *     counted above. Only the table's inline editor is excused.
      *
      * BY NAME, because a count is what let the exclusion's own first draft misfire: see the
      * reordering note in `census()`. A named set says WHICH field stopped being asked for a
@@ -513,7 +539,7 @@ class RequiredFieldMarkerTest extends TestCase
     {
         [, , , $hiddenLabelled] = $this->census();
 
-        $this->assertSame(['channels/imports.blade.php'], $hiddenLabelled,
+        $this->assertSame(['channels/imports.blade.php', 'price_lists/index.blade.php'], $hiddenLabelled,
             'The set of required fields excused a visible marker by a visually-hidden label has '
             . 'changed. A NEW entry means somebody hid a label that used to be visible, or added a '
             . 'control whose only label is hidden -- read the field before accepting it. An entry '

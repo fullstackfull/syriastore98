@@ -404,6 +404,15 @@ run_one verify-cost-price-migration-on-mysql \
   "COSTPRICE_MYSQL_SOCKET=${SOCK}" "COSTPRICE_MYSQL_HOST=${HOST}" "COSTPRICE_MYSQL_PORT=${PORT}" \
   "COSTPRICE_MYSQL_DATABASE=costprice_verify" "COSTPRICE_MYSQL_USERNAME=${USER_NAME}" "COSTPRICE_MYSQL_PASSWORD=${PASS}"
 
+# PRICE-002 / GAP-186. The `price_lists` migration and reader, on a real engine: SQLite's affinity
+# makes the `decimal(14,4)` unit-price column a suggestion (how P01-SEC-13 survived), so the real
+# type, scale and the tenant/customer-group row resolution can only be established here. The script
+# creates its own throwaway `price002_verify` database and drops it; it refuses a name that does not
+# say throwaway. Measured on this container's MariaDB: 9 checks, 0 failed.
+run_one verify-price002-migration-on-mysql \
+  "PRICE002_MYSQL_SOCKET=${SOCK}" "PRICE002_MYSQL_HOST=${HOST}" "PRICE002_MYSQL_PORT=${PORT}" \
+  "PRICE002_MYSQL_DATABASE=price002_verify" "PRICE002_MYSQL_USERNAME=${USER_NAME}" "PRICE002_MYSQL_PASSWORD=${PASS}"
+
 run_one verify-coupon-code-matching-on-mysql \
   "COUPON_MYSQL_SOCKET=${SOCK}" "COUPON_MYSQL_HOST=${HOST}" "COUPON_MYSQL_PORT=${PORT}" \
   "COUPON_MYSQL_DATABASE=coupon_verify" "COUPON_MYSQL_USERNAME=${USER_NAME}" "COUPON_MYSQL_PASSWORD=${PASS}"
