@@ -372,6 +372,14 @@ class Cart extends Model
         $ssBindingHeld = $store === null
             ? []
             : \App\Services\StockHolds::bindingHeldAcross($store->id);
+        /* `INV-006`: THE STORE'S PROMISED DATES FOR THE WHOLE BASKET IN ONE READ, for the same
+           reason -- the per-store document is one `settings` row, so reading it once and indexing by
+           product id below is one query per basket rather than one per line. Keyed `productId =>
+           'Y-m-d'`, with past and malformed dates already dropped by `BackorderPromises::promises()`;
+           empty for a store that has promised nothing. */
+        $ssPromisedDates = $store === null
+            ? []
+            : \App\Services\Commerce\BackorderPromises::promises($store->id);
         // GAP-292: `$store` can be null here, and 12 `$store->slug` sites below dereference it.
         if (!empty($Carts) && $store !== null) {
             foreach ($Carts as $key => $cart_value) {
@@ -793,6 +801,21 @@ class Cart extends Model
                 $cart_array['product_list'][$key]['availability'] = $ssLineAvailability['state'];
                 $cart_array['product_list'][$key]['availability_note'] =
                     \App\Support\Commerce\SaleAvailability::note($ssLineAvailability['state']);
+                /*
+                 * `INV-006` — THE PROMISED DATE, ONE MORE ADDITIVE KEY.
+                 *
+                 * Stored ONLY on a BACKORDER line, and keyed by PRODUCT id because that is how
+                 * `BackorderPromises` records a promise (there is no variant-level promise); a
+                 * variant backorder shows the product's restock date, which is the only one there is.
+                 * `''` for every other state, so an out-of-stock line carries no date into
+                 * `orders.product_json` and the partial has nothing to draw. The date VALUE never
+                 * grants a sale -- `SaleAvailability::promisedArrivalNote()` is the display gate and
+                 * the engine's permission stays `BackorderPolicy::permitsOversell()`.
+                 */
+                $cart_array['product_list'][$key]['availability_promised_date'] =
+                    $ssLineAvailability['state'] === \App\Support\Commerce\SaleAvailability::BACKORDER
+                        ? (string) ($ssPromisedDates[(int) $cart_value->product_id] ?? '')
+                        : '';
 
                 /*
                  * `J62` / `PRD-005` CLAUSE (ii) — WHICH BUNDLE THIS LINE CAME FROM, AND WHAT WAS CHOSEN.
