@@ -1,10 +1,21 @@
 # Store Syria — final closure package
 
-**Date:** 2026-12-04 · **Prepared by:** engineering (assistant) · **Status:** engineering package, awaiting
-owner authorisation. Nothing in this document is an approval, an acceptance or an attestation.
+**Date:** 2026-12-04, **re-frozen 2026-12-12** · **Prepared by:** engineering (assistant) · **Status:**
+engineering package. Nothing in this document is an approval, an acceptance or an attestation.
 
 This is the single project-wide closure package the owner's instruction of 2026-12-03 §8 asks for. It
 has the nine elements that instruction names, in its order, and nothing else.
+
+> **RE-FROZEN 2026-12-12 ONTO THE CURRENT CANDIDATE, AND FOUR OF ITS NINE SECTIONS WERE SUPERSEDED
+> RATHER THAN MERELY OLD.** The account-transfer session of 2026-12-12 re-measured this package
+> against the remote instead of re-reading it, and the differences are not cosmetic: the candidate
+> branch and both repositories' SHAs had moved (§1), the owner has since **authorised the final
+> merges into `main`** so §9's standing refusal no longer describes the authorisation state, §9's
+> five-merge nested procedure is **replaced by a single pull request** that measurably contains
+> every branch in that chain, and one of §6's owner decisions and one of §8's prepared migrations
+> are **withdrawn rather than pending**. Each is marked at the point it occurs with what was
+> measured. **WHAT DID NOT CHANGE IS §0:** human acceptance is still not reached, production
+> readiness is still not reached, and no assistant may record either.
 
 ---
 
@@ -18,6 +29,7 @@ prevent. **A green gate set is not scope coverage, and neither is a human decisi
 |---|---|---|
 | 1 | **Engineering completion** of approved actionable implementation | **Reached**, with the single exception named in §4 and §6 | engineering |
 | 2 | **Original requirement coverage** | **NOT reached** — 209 of 386 verified, 197 open (§2) | engineering, over time |
+| 3a | **Gap bookkeeping** | **Reached 2026-12-12** — the gap register's `NOT IMPLEMENTED` bucket is empty; see §2 | engineering |
 | 3 | **Verification** | **Reached for the frozen candidate** (§3), on the engines named there | engineering |
 | 4 | **Human acceptance** | **NOT reached, and no assistant may record it** (§5) | the owner / an authorised human reviewer |
 | 5 | **Production readiness** | **NOT reached** (§7) | the owner |
@@ -26,8 +38,23 @@ prevent. **A green gate set is not scope coverage, and neither is a human decisi
 
 ## 1. Final published Laravel and Flutter SHAs
 
-Both frozen, both clean, both independently confirmed against the remote with `git ls-remote` rather
-than from a local ref.
+**RE-FROZEN 2026-12-12. The table below is the current candidate; the 2026-12-04 freeze is kept
+underneath it, because the verification recorded in §3 was executed on that commit and a reader
+comparing the two needs both.** Both rows confirmed against the remote rather than from a local ref.
+
+| repository | branch | commit | tree | remote confirmed |
+|---|---|---|---|---|
+| `fullstackfull/syriastore98` (Laravel) | `claude/affectionate-mendel-298yrd` (PR **#144** → `main`) | `cf6f3fdc025f6b8747023f917551885ef068fc61` | clean | yes |
+| `fullstackfull/StoreSyria_app98` (Flutter admin app) | `main` | `611b44234db000df1774e42392a666484cbdf621` | clean | yes |
+
+**THE FLUTTER ROW IS NOT AWAITING A MERGE AND THIS PACKAGE USED TO IMPLY IT WAS.** The admin app's
+work is **already on `main`**: PRs #11 (`256ab434e`) and #12 (`e4ca3f145`) are both merged, the local
+and remote tips agree at `611b44234`, and the one pull request still open there (#8, a draft) holds
+**zero** commits outside `main` — measured with `git merge-base --is-ancestor`, so it is superseded
+rather than pending and nothing is lost by closing it. So of the two repositories the owner
+authorised merges for, **one is done**.
+
+The 2026-12-04 freeze, superseded:
 
 | repository | branch | frozen commit | tree | remote confirmed |
 |---|---|---|---|---|
@@ -107,8 +134,39 @@ ids and the **12 `EX-*`** exclusions. **Three texts (1 GOV, 2 ARCH) are still mi
 been invented**; 64 ids have family-level content only. Every figure here is alignment with the
 **recovered** plan and says so.
 
-**No phase after 02 is authorised to merge or release**, and 02 itself is authorised for isolated
-engineering only.
+**THE SENTENCE THAT USED TO CLOSE THIS SECTION IS SUPERSEDED FOR `main` AND STILL STANDS FOR
+RELEASE.** It read *“no phase after 02 is authorised to merge or release”*. The owner's instruction
+of 2026-12-12 **explicitly authorises the final merges into `main` for both repositories**, subject
+to the mandatory checks and the genuine required reviews, and says no additional routine merge
+authorisation is needed. **Merging `main` is not authorisation to release**: §5 and §7 are untouched
+by that instruction, which says so itself.
+
+### The gap register was the lagging document, and its `NOT IMPLEMENTED` bucket is now empty
+
+**Reconciled 2026-12-12. Read this as a correction to the bookkeeping, not as progress against the
+plan — the figures in the table above do not move and this changed no requirement's status.**
+`MASTER-PLAN-GAP-REGISTER.md` carried **eleven** rows at `NOT IMPLEMENTED`. Every one disagreed with
+the matrix row its own *requirement* column names, and in every case the matrix was current and the
+register stale, so each was brought up to the status the requirement already held. The register's
+`NOT IMPLEMENTED` count is **0**, which is what the matrix has read throughout: **nothing in the
+approved scope is un-started in either document.**
+
+Three things about that batch are worth carrying:
+
+1. **The method was a comparison, not an audit.** 185 register rows against their matrix rows,
+   mechanical. The natural alternative — re-auditing the code behind eleven rows that read as
+   unstarted — would have re-derived evidence already written down.
+2. **`GapRegisterAndTraceabilityAgreeTest` could not have caught any of them.** Its rule is
+   one-directional, and the matrix has carried **zero** `NOT IMPLEMENTED` rows throughout, so the
+   comparison it makes was vacuously satisfied eleven times over. A cross-document check that can
+   only fire in one direction is a check on one document.
+3. **One of the eleven was a real withdrawal.** `GAP-030` had been holding an owner action open —
+   *apply the `customers.password_otp` widening, after the `APP_KEY` rotation* — and that action is
+   **withdrawn, not pending**: the web reset no longer writes a bcrypt hash into the column.
+   Re-verified in source rather than taken from the matrix, because withdrawing an owner action on
+   a document's word is not good enough: **every** assignment to `customers.password_otp` in `app/`
+   and `packages/workdo/` is `null`, the send site's own docblock records what it replaced, and the
+   one-time code now lives in the cache with `password_otp_datetime` as the active-code test. §6 and §8 are corrected accordingly.
 
 ---
 
@@ -117,6 +175,19 @@ engineering only.
 Every row below was executed on the Laravel commit `010949d02` — the head of this audit's
 corrections — or on the Flutter commit `7fe5a94c3`, which this audit did not change. Nothing was
 weakened, skipped or re-declared to obtain a result.
+
+> **WHAT WAS RE-EXECUTED ON 2026-12-12, AND WHAT WAS DELIBERATELY NOT.** The owner's instruction
+> says not to re-run passing suites merely because the account changed, and to reuse the existing
+> evidence where no source has changed. Measured first: `git diff --name-only 12f65c659 ef39f95bb`
+> is **three files, all Markdown**, so the product code was unchanged between the verified
+> integration SHA and the handoff commit, and the 2026-12-04 and 2026-12-06 evidence carries
+> forward. **GitHub's own check runs on `12f65c659` were then read rather than re-run: 12 success,
+> 1 failure — and the one failure is the human checklist of §5, exactly as the handoff claimed.**
+> What WAS re-executed is only what this session's own changes could break: the **Unit** suite in
+> full on `cf6f3fdc0` (**10,204 passed, 1 skipped, 0 failed**, 634s) and the three repository guards
+> (`guard-no-workdo-changes.sh`, `guard-no-new-root-uploads.sh`, `scan-secrets.sh`). The figure is
+> given because it is a measurement, not a target: CLAUDE.md §3's indicative Unit count is far
+> lower and drifts by design, which is why nothing asserts it.
 
 **The Flutter rows were deliberately re-measured rather than carried forward, and the reason is this
 audit's own central finding:** a recorded green can fail to reproduce. The roster's *"0 failed, 0
@@ -269,9 +340,9 @@ blocked on missing analysis — the analysis is done and cited.
 | `GAP-1401` | Should `orders.coupon_price` keep recording the coupon's configured number when the server subtracted nothing? | A displayed-semantics and API-compatibility change |
 | `J331` / `J74` | Executing the legacy backorder backfill against production | Option B was approved **in principle**; production backfill execution was explicitly **not** authorised |
 | `GAP-1409` **(new, and the most time-critical of these)** | Authorise promoting the GATE F draft that creates `cod_collection_events` as part of the deploy — or accept that **cash-on-delivery wallet credit is held from the moment this ships**, with no in-product way to release it | `J270` rules *"no wallet credit or financial settlement without authoritative evidence"* and `J430` requires fail-closed, so the refusal is correct and must not be softened to ship green. But the same ruling says *"preserve legitimate merchant collection … workflows"*, and the evidence mechanism does not exist: `mechanismIsAvailable()` is a fail-closed `hasTable()` and **no executable migration creates the table**. Promoting a GATE F migration is reserved to the owner, and choosing to hold merchant money is commercial. Measured in §7 item 7 |
-| `P01-SEC-13` | Applying the prepared `customers.password_otp` widening | A persistent migration (see §8) |
+| ~~`P01-SEC-13`~~ | ~~Applying the prepared `customers.password_otp` widening~~ — **WITHDRAWN 2026-12-12, NOT PENDING. Do not put this decision to the owner.** | The migration is **unnecessary rather than outstanding**: the web reset no longer writes a bcrypt hash into the `INTEGER` column. Measured over `app/` and `packages/workdo/` — every assignment to `customers.password_otp` is `null`; the one-time code lives in the cache and the active-code test is `password_otp_datetime`. So the requirement's own words (*“the column holds the value the reset writes, on MySQL”*) are now literally true, with the column holding NULL. **A reader should not find a production migration here** |
 | `P05-03` / `GAP-151` | Whether CI should run a MySQL service | Cost and infrastructure |
-| `GAP-030` / `GAP-050` | `APP_KEY` rotation | Credential rotation, owner-authorised only |
+| `GAP-050` | `APP_KEY` rotation | Credential rotation, owner-authorised only. **STANDS, AND ITS REASON NARROWED ON 2026-12-12.** It no longer gates the `P01-SEC-13` migration, because that migration is withdrawn (row above) — `GAP-030` is closed and is why this row no longer cites it. What the rotation still gates is the **encryption property itself**: the `APP_KEY` is in git history, so `Crypt::encrypt()` is an encoding and not a control, and every `signed` URL and encrypted id in the product is forgeable until it is rotated. That is independent of any schema change and is the stronger of the two reasons |
 
 ---
 
@@ -358,13 +429,90 @@ reaches them. That is deliberate and is the only reason they can sit in the tree
 
 | directory | contents | state |
 |---|---|---|
-| `database/migrations/_sec13_pending/` | widen `customers.password_otp` from `INTEGER` to nullable `VARCHAR(255)` | **Prepared, not applied.** `P01-SEC-13`: the web reset writes a 60-char bcrypt hash into an `INTEGER` column. Verified on a real MariaDB (31 checks, 0 failures) |
+| `database/migrations/_sec13_pending/` | widen `customers.password_otp` from `INTEGER` to nullable `VARCHAR(255)` | **DEAD CODE AS OF 2026-12-12 — kept for the record, and it MUST NOT BE APPLIED on the belief that anything still needs it.** The premise is gone: the web reset no longer writes a 60-char bcrypt hash into the column, it writes `null` (measured over `app/` and `packages/workdo/`), so the widening is unnecessary rather than outstanding and `GAP-030` is closed. Its real-MariaDB verification (31 checks, 0 failures) stands as evidence of what was prepared, not as clearance. **Retiring the draft is a documentation decision; *dropping* the now-unused column would be a GATE F decision about a production column and is deliberately not proposed** |
 | `database/migrations/_j74_pending/` | make the legacy backorder choice explicit on `products` / `product_variants` | **Prepared, not applied.** `J331` option B approved in principle; production backfill explicitly not authorised |
 | `database/migrations/_gate_f_pending/` | 8 provisional drafts | **SUPERSEDED, kept as a record. Do not promote anything from here.** GATE F closed 2026-11-02 with real migrations generated from a measurement of production, not from these drafts — which held 22 money-scale contradictions against production |
 
 ---
 
 ## 9. Dependency-aware final merge procedure
+
+> **SUPERSEDED 2026-12-12, IN BOTH OF ITS PREMISES. The measured procedure is below; the
+> five-merge chain that used to be this section is kept after it, because it is the record of what
+> the topology was and a reader who finds those six pull requests still open needs to know why.**
+
+### What changed, measured rather than assumed
+
+**(1) The authorisation exists now.** This section opened *“do not execute any of this without
+separate owner authorisation”*. The owner's instruction of 2026-12-12 authorises the final merges
+into `main` for both repositories, subject to the mandatory checks and the genuine required
+reviews, and states that no additional routine merge authorisation is needed. **The merge is
+therefore blocked by the two human reviews in §5, not by the authorisation** — a different blocker
+with a different holder, which is the whole reason to correct this rather than leave it reading as
+though the owner had not spoken.
+
+**(2) ONE PULL REQUEST NOW CONTAINS THE WHOLE CHAIN, SO THE FIVE-MERGE PROCEDURE IS NOT NEEDED AND
+WOULD BE THE SLOWER AND RISKIER OF THE TWO.** Measured with `git merge-base --is-ancestor` against
+PR **#144**'s head (`claude/affectionate-mendel-298yrd`), each answering *contained in full*:
+
+```
+main                                        ⊂  #144's head
+feature/phase-03-storefront                 ⊂  #144's head
+feature/phase-04-commerce                   ⊂  #144's head
+feature/phase-05-marketing-analytics        ⊂  #144's head
+feature/phase-06-saas-super-admin           ⊂  #144's head
+claude/wizardly-turing-yx6ndm  (the 12-04 candidate)  ⊂  #144's head
+claude/zealous-faraday-lsli57  (PR #142's head)       ⊂  #144's head
+```
+
+`main` being on that list is the load-bearing entry: #144 is **merge-base clean and
+fast-forwardable**, which GitHub reports as `mergeable: true`. So **#144 alone lands everything**,
+and #138, #139, #140, #141, #142 and #143 become redundant the moment it merges — they can be
+closed as **superseded**, losing nothing, because their heads are contained. **§9's old item 0 is
+also discharged**: the fifth pull request it said did not exist is **#143**
+(`feature/phase-06-saas-super-admin` ← `claude/wizardly-turing-yx6ndm`), open as a draft.
+
+**(3) THE MERGE METHOD IS NOT FREE TO CHOOSE.** The owner's instruction says to prefer preserving
+complete Git history and branch ancestry and forbids force-pushes and history rewrites. #144
+carries **2,471 commits** across **6,804 files**, so **squash would collapse the entire project
+history into one commit** and must not be used. GitHub reports `rebaseable: false`, so rebase is not
+available either. **Use “Create a merge commit”** (or a local `--ff-only`, which is possible here
+because `main` is an ancestor) — both preserve every commit and the ancestry.
+
+### The exact remaining manual actions, in order
+
+Nothing in this list can be done by an assistant, and the first two are the only blockers.
+
+1. **The human security review.** Work `.github/SECURITY-DIFF-REVIEW.md` against the
+   candidate-specific evidence in `docs/development/FINAL-SECURITY-REVIEW-EVIDENCE.md` (re-measured
+   onto this candidate on 2026-12-12; **18 items, 0 ticked**). Then add the line
+   `SECURITY-DIFF-REVIEW: completed`, **as its own line**, to PR #144's body. That is what flips the
+   one failing required check, *“Security-sensitive diff: human checklist”* — the gate re-runs on an
+   `edited` event. **The marker is absent from PR #144 and from every pull request #144–#152, and no
+   assistant may write it.**
+2. **The independent human financial review.** `docs/development/FINAL-FINANCIAL-REVIEW-EVIDENCE.md`
+   (re-measured 2026-12-12; **12 items, 0 ticked**), covering the pricing engine and `PRICE-002`,
+   the Midtrans refund rail and the `MKT-005` loyalty spend arithmetic. The security marker does
+   **not** satisfy it and the document says so.
+3. **Merge PR #144 into `main` with a merge commit** (not squash, not rebase).
+4. **Close #138, #139, #140, #141, #142 and #143 as superseded.** Do not delete their branches until
+   somebody is content with the containment measurement above; nothing requires deleting them.
+5. **Close Flutter PR #8 as superseded** — zero commits outside `main` (§1). The Flutter repository
+   needs no merge.
+
+**A NOTE ON THE “HUMAN APPROVAL” CHECK, WHICH READS GREEN AND IS NOT EVIDENCE OF A REVIEW.**
+*“Security-sensitive diff: human approval”* passes because the `assert-human-approval.sh` call in
+`.github/workflows/security-attestation.yml` is invoked in **`report`** mode. Enforcing it today
+would produce a gate that **cannot be satisfied** rather than a strict one: the automation and the
+owner are the same GitHub login here, and GitHub refuses to let an author approve their own pull
+request. PR #144 has **0 reviews**. `docs/security/HUMAN-REVIEW-GATE.md` is the standing item for
+separating the two identities, and names the one argument to change afterwards. **So a green check
+there means “not enforced”, not “approved”** — and it is the one place in this repository where a
+passing check could be mistaken for a human decision.
+
+---
+
+### The superseded 2026-12-04 procedure, kept as the record
 
 **Do not execute any of this without separate owner authorisation.** The chain must be preserved as
 it stands: `main → #138 → #139 → #140 → #141`.
@@ -418,6 +566,98 @@ of 443 tracked uploads that owner decision D11 requires be preserved. So the gua
 genuinely disagree: the guard forbids new root uploads, the manifest requires these to exist. That is
 a **reviewer's decision under D11, not engineering's**, and the guard was not weakened, excluded or
 re-scoped to make it pass.
+
+---
+
+## 10. The 2026-12-12 account transfer — what was done, and the three checks worth keeping
+
+The owner's instruction of 2026-12-12 transferred the project to a new account and required that no
+work, skill or historical contribution be lost, with no repeated discovery and no general re-audit.
+
+### No lost code — answered mechanically, over all 225 remote branches
+
+Commit reachability is the wrong instrument (an integration by cherry-pick leaves commits
+unreachable while the content is present), so the question asked was about **content**: which file
+paths exist on some remote branch and **not** on the integration tip. The answer is four classes,
+and every one is accounted for:
+
+1. **Tracked test artefacts** under `uploads/` and regenerable storefront fixture media under
+   `docs/development/phase-3/fixtures/media/` — their absence is a deliberate cleanup, and
+   `NoTrackedTestArtefactsTest` exists to keep them out.
+2. **Junk from earlier sessions** — `composer.phar`, `error_log`, a tracked `public/storage`
+   symlink, `.pyc` caches, two filenames produced by shell accidents (`_active', 1)` and
+   `"100.00,\""`), and `public/assets/json/file-upload.php`. Three of these have guards of their own
+   (`PublicStorageLinkIsNotTrackedTest`, `NoStandalonePhpUnderPublicTest`).
+3. **Four files deleted by named commits that state why** — `public/robots.txt` (`60a3afab7`,
+   replaced by tenant-aware sitemap generation), `resources/views/order/create.blade.php` and
+   `edit.blade.php` (`903a07f83`, *“two dead views go”*), and
+   `tests/Unit/Database/CodCollectionEventsStillAbsentTest.php` (`9c452e71f`, a *still-absent* test
+   correctly retired when the table it asserted the absence of was created).
+4. **A retired feature, and this is the one that looked like lost work.** `origin/p1e/agent2-security`
+   carries a 14-file **Chatwoot** integration — six services, two models, a listener, two language
+   files, two views and two controllers — absent from the tip. It was **deliberately superseded by
+   the approved Store Syria × Lynomia architecture**, and the retirement is recorded at both removal
+   sites rather than only in a report: `routes/web.php` names the nine retired routes in place, and
+   `EventServiceProvider` explains why `OrderPaymentStatus` is kept with no listeners. The two
+   `chatwoot_*` migrations remain, because dropping production tables is GATE F territory.
+
+### Two known security artefacts, with their reach measured for the first time
+
+Neither was opened. Both are already registered findings; what is new is **how far they reach**,
+which is the span any history-rewrite remediation has to cover and which no document stated:
+
+| artefact | blob | in `main`'s tree | in #144's tree | remote branches whose tree carries it |
+|---|---|---|---|---|
+| `storesyria_ecommercego.sql` (incident `#120`) | `d3d42e68` | **no** | **no** | **10 of 225** |
+| `.env` (`APP_KEY`, three `DB_*`, one gateway password) | `aa5c75b8`, 1,047 bytes | **no** | **no** | **30 of 225** |
+
+**AND ONE OF THIS PROJECT'S OWN DOCUMENTS IS WRONG ABOUT THE FIRST ROW, IN THE DIRECTION THAT
+OVERSTATES THE EXPOSURE.** `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` says in one place that *“the
+production dump is still in main's tree”* and in another that *“the file is no longer in main's
+current tree (removed by commit 32f562c4)”*. The second is right: `git ls-tree origin/main
+storesyria_ecommercego.sql` is **empty**, and `32f562c43` is reachable from both `main` and #144.
+The stale claim also cites PR #122 as the thing that *would* remove it, which already happened by
+another route. **What is NOT fixed, and is the real finding, is that both blobs remain reachable in
+history** — `git cat-file -e 3935dee8:storesyria_ecommercego.sql` still succeeds — so the
+remediation is a history rewrite plus credential rotation, both owner actions, and `#120`'s
+confidentiality obligations stand. Key names were counted; **no value was read**, which is the
+discipline `docs/security/P1-SEC-40-INCIDENT.md` already uses.
+
+### What this session changed
+
+Four commits on `claude/affectionate-mendel-298yrd`, all documentation, generators or tests — **no
+application code was touched**, which is why §3's carried-forward evidence still applies:
+
+1. **Both human-review packs re-measured onto this candidate.** Each had been frozen at
+   `e3d612cf8` and each names its own staleness check; running the security pack's own check showed
+   **179 files / +12,932 / −2,299** of drift, so both were genuinely stale. Seven new unticked
+   security items and three new financial ones were added, and **a false claim in the security pack
+   was corrected**: it asserted the secret scanner had not been modified, where the diff is **+28
+   lines** — a narrowing that is *why* the scan is green, which a reviewer must know.
+2. **The Laravel architecture graph refreshed and its generator committed.** The previous report
+   told a reader to *“regenerate with the scratchpad build scripts”*, and those scripts were never
+   committed, so the instruction was not executable.
+3. **The gap register reconciled** — §2.
+4. **Two container facts recorded in CLAUDE.md**, both of the class it already warns about: a claim
+   about the machine that two accounts had read as a project blocker. `composer install` fails here
+   under its own defaults and succeeds with `COMPOSER_MAX_PARALLEL_HTTP=1`; without that, no local
+   suite can run at all, which is what made the second of the two sessions unable to verify
+   anything locally.
+
+### Tooling, for whoever reads this next
+
+All twelve committed project skills, the `tenant-authz-reviewer` agent, `/tenant-check` and the
+protected-paths hook were present and were self-tested in both directions. Two of the three
+requested extensions **installed cleanly through the non-interactive `claude plugin` CLI**, which
+the previous account had recorded as not installable through the interactive one: *You Should Know*
+(`builtin`) and *Handoff* (`v0.2.1`, configured at an 80% threshold). Handoff's hook module was read
+before being enabled — one type-only import, no `fetch`, no `child_process`, writes only under
+`${HOME}/.claude/handoffs/` — and only that one plugin was taken from its marketplace. **Graphify
+was NOT run**: its documentation claims local extraction but does not establish zero egress, and
+its hosted MCP and semantic passes are authenticated remote services, so the owner's condition
+(*only if local-only operation can be verified*) was not met. **Account-level plugin state lives
+outside both repositories and does not transfer**, so the durable GitHub handoff remains the thing
+that carries over — which is why this package, not a plugin, is where the state is written down.
 
 ---
 

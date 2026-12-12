@@ -125,6 +125,14 @@ final class CitedTestClassesExistTest extends TestCase
      * @var list<array{file: string, class: string, why: string}>
      */
     private const DECLARED = [
+        ['file' => 'docs/development/FINAL-CLOSURE-PACKAGE.md', 'class' => 'CodCollectionEventsStillAbsentTest',
+            'why' => 'ABSENCE DISCLOSED ON PURPOSE (2026-12-12) -- the closure package\'s section 10 names this class to record '
+                . 'that it was DELETED, by commit 9c452e71f, and why the deletion was right: it was a '
+                . '"still absent" test asserting that `cod_collection_events` did not exist, correctly retired '
+                . 'when P04-COD-01 created the table. The sentence is evidence that no work was lost on a '
+                . 'branch, so rewording away the name would delete the disclosure -- which is this list\'s '
+                . 'first declared category, and the reason option (b) does not fit: the citation is not in a '
+                . 'docblock that could simply drop it, it is the subject of the sentence.'],
         ['file' => 'app/Services/PlanPurchaseIntent.php', 'class' => 'PlanPurchaseIntentReferenceLimitTest',
             'why' => 'ABSENCE DISCLOSED ON PURPOSE — a docblock whose point is that this test does not exist (a former draft\'s citation, or a renamed file\'s old name); rewording away the name would delete the disclosure.'],
         ['file' => 'app/Services/ProductStockService.php', 'class' => 'StockMovementCoverageTest',
