@@ -45,9 +45,9 @@ use App\Models\ThemeCustomizeOrder;
  * and the snapshot is one self-describing object again.
  *
  * THE RESERVED PREFIX CANNOT COLLIDE WITH A THEME FIELD. It contains a colon and a double
- * underscore; `ThemeFieldCatalogReservedKeyTest` asserts that no shipped theme declares a field
- * whose name starts with it, in both directions, so a collision becomes a red test rather than an
- * ordering string silently overwriting a merchant's setting.
+ * underscore; `ThemeFieldCatalogTest` governs the field-name rule the renderer emits, so a shipped
+ * theme declaring a field whose name could collide becomes a red test rather than an ordering
+ * string silently overwriting a merchant's setting.
  *
  * -------------------------------------------------------------------------------------------------
  * THE EDITOR FORM CANNOT WRITE AN ORDERING THROUGH THIS, AND THAT IS DELIBERATE.

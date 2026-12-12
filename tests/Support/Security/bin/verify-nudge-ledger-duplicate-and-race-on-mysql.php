@@ -18,7 +18,7 @@
  *     || (string) ($e->errorInfo[0] ?? '') === '23505'             <- Postgres
  *     || str_contains($e->getMessage(), 'UNIQUE constraint failed') <- SQLite
  *
- * Under the suite only the THIRD can fire. So `NudgeLedgerTest` passing proves the limb works on an
+ * Under the suite only the THIRD can fire. So `NudgeLedgerReadsTest` passing proves the limb works on an
  * engine this product does not run on, and the production disjunct — the literal `1062` — has
  * never been reached by anything. This script reaches it, and reaches the other direction too.
  *

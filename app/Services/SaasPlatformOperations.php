@@ -615,7 +615,7 @@ final class SaasPlatformOperations
      * grouped and compared across time; what an operator reads is a sentence. The map is
      * exhaustive over `PlatformIntegrationFailureLog::DECLARED_REASONS` plus the reader's `other`
      * bucket, and anything outside it falls through to the identity rather than to a guess —
-     * `PlatformOperationsMessagesAreDeclaredTest` asserts every branch is declared in both
+     * `PlatformResourceMessagesAreDeclaredTest` asserts every branch is declared in both
      * languages, so a reason added without a sentence is caught rather than rendered as a key.
      */
     private static function reasonLabel(string $reason): string

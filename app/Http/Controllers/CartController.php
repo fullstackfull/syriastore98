@@ -449,7 +449,7 @@ class CartController extends Controller
          * every environment whose migration has not run: `judge()` answers `[]` when the tables
          * are absent and `[]` for a product that offers no fields, and the ordinary button posts
          * no `customisation` key at all — so for them this is `[] === []` and the behaviour is
-         * byte-for-byte what it was. `CustomisationsReachTheBasketTest` asserts that direction as
+         * byte-for-byte what it was. `CartCustomisationLineTest` asserts that direction as
          * well as the refusals.
          *
          * THE STORE IS `$store->id` FROM `getStore($slug)` ABOVE AND THE PRODUCT IS THIS METHOD'S

@@ -254,6 +254,7 @@ exception; `PHASE-02-COVERAGE-AUDIT-2026-10-25.md` traces which do and which do 
 | Phase 02 status, evidence, parity, handoff | `docs/development/phase-2/` |
 | the Phase 02 acceptance report | `docs/development/phase-2/PHASE-02-ACCEPTANCE-REPORT-AR.md` (Arabic, for the owner) |
 | the Phase 0 audit | `docs/discovery/` |
+| **architecture graph** (sanitized dev aid) | `docs/architecture/graphify-out/` — `graph.json` + offline `graph.html` + `GRAPH_REPORT.md` (first-party only; no secrets/vendor/uploads; source SHA in the report; regenerate with the scratchpad build scripts). A navigation aid, **not** proof a requirement is implemented — verify source. Flutter graph pending a repo-B attach. |
 
 ---
 

@@ -26,9 +26,9 @@ final class SubscriptionStateText
 {
     /**
      * Every state this class has words for. A state missing from here falls to the `default`
-     * branches below, which is why `SubscriptionStateTextCoverageTest` compares this list against
-     * `SubscriptionLifecycle`'s own constants in both directions -- a new state added to the
-     * lifecycle without a word here would otherwise render as "Not available" on both screens.
+     * branches below, which is why this list is kept exhaustive over `SubscriptionLifecycle`'s own
+     * constants in both directions -- a new state added to the lifecycle without a word here would
+     * otherwise render as "Not available" on both screens.
      *
      * @return list<string>
      */
