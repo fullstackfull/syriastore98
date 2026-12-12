@@ -2566,6 +2566,22 @@ Route::get(
         ->name('customer-segments.members.remove');
 
     /*
+     * `PRICE-002` / `GAP-186` — the merchant configuration surface for first-party price lists.
+     * Same `['auth','xss','setlocate','verified']` panel group as the segment routes above; the
+     * handler gates (operator -> tenant owner -> `Manage Product`) and resolves the store from
+     * `OperatorStoreSelection::reportStoreId()`, never request input. The rows written here are read
+     * on the money path by `PriceListReader` inside the one pricing engine.
+     */
+    Route::get('price-lists', [\App\Http\Controllers\PriceListController::class, 'index'])
+        ->name('price-lists.index');
+    Route::post('price-lists', [\App\Http\Controllers\PriceListController::class, 'store'])
+        ->name('price-lists.store');
+    Route::put('price-lists/{id}', [\App\Http\Controllers\PriceListController::class, 'update'])
+        ->name('price-lists.update');
+    Route::delete('price-lists/{id}', [\App\Http\Controllers\PriceListController::class, 'destroy'])
+        ->name('price-lists.destroy');
+
+    /*
      * `P05-09` / `MKT-001` — THE CAMPAIGN COMPOSER. Write, preview, schedule, send, read the result.
      *
      * `Manage Marketing` IS THE GATE, through `MarketingScreenAccess::refusal()` — the ONE predicate

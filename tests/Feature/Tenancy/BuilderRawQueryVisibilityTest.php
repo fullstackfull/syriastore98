@@ -763,7 +763,15 @@ class BuilderRawQueryVisibilityTest extends TestCase
             // static re-measurement before any full Feature run on this branch and was one high on the
             // SCOPED `settings` half; the live census carries the attribution. The unscoped half is
             // unchanged, so the "can widen" safety assertion is unaffected.
-            ['app' => 562, 'packages' => 45],
+            // 562 -> 568 [2026-12-12, `PRICE-002` / `GAP-186`, pricing lane]: SIX new `DB::table()`
+            // entry points for the first-party price list -- `PriceListReader` (2:
+            // `price_lists`, `customer_segment_members`) and `PriceListDirectory` (4: the merchant
+            // CRUD over `price_lists`). All plain `DB::table()` reads/writes with bound parameters and
+            // NO builder-raw fragment, so only this `visible` entry-point total moves; the blind-spot
+            // (`builder`) figure below does not. The live `RawQueryTenancyInventoryTest` carries the
+            // per-table attribution (`price_lists` => [5, 0], `customer_segment_members` => [1, 0];
+            // both unscoped halves 0). RE-MEASURED against this tree.
+            ['app' => 568, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

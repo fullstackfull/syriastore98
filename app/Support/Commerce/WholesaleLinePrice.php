@@ -106,6 +106,33 @@ final class WholesaleLinePrice
         }
 
         /*
+         * `PRICE-002` / `GAP-186` — THE FIRST-PARTY PRICE LIST WINS OVER THE QUANTITY TIER.
+         * ==============================================================================
+         *
+         * Owner decision 2026-12-12 (J18/GAP-346 reservation lifted): the price list is a LAYER of
+         * the one engine, not a second engine. BOTH the vendored quantity tier and the first-party
+         * list fill `DiscountStackPolicy::LAYER_PRICE_LIST` (rank 1). WITHIN that slot the precedence
+         * is DETERMINISTIC and documented: a merchant's deliberate per-product (and per-segment)
+         * CONFIGURED LIST outranks the quantity-driven volume tier, because it is the more specific,
+         * explicitly-chosen price — not a "lowest price" search (`PRICE-005`), a declared rank.
+         *
+         * So a configured list, when present for this (store, product) and SHOPPER, REPLACES the
+         * line outright: the tier, the sale price and the campaign below do not modify it, exactly as
+         * a matching tier replaces them. The shopper's segments are resolved SERVER-SIDE
+         * (`auth('customers')`, never request input). OFF BY DEFAULT: with no row the reader answers
+         * null and the vendored tier / `J17` / campaign behaviour below is byte-for-byte unchanged.
+         * `relinedAt()` taxes the list price through the engine's own `Tax::TaxCount()`, so a
+         * list-priced wholesale line matches a list-priced `Product::ProductPrice()` line to the cent.
+         */
+        $ssListUnit = \App\Support\Commerce\PriceListReader::unitPriceForShopper(
+            (int) $store->id, (int) $priced->id, 0
+        );
+
+        if ($ssListUnit !== null) {
+            return self::relinedAt($ssListUnit, $priced, $answer, $data, $store);
+        }
+
+        /*
          * `GAP-346` / `PRICE-001` — THE PRICE LIST GOVERNS ONLY WHERE IT ACTUALLY APPLIES.
          * ==============================================================================
          *

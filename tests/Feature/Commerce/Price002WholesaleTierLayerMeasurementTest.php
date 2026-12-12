@@ -375,24 +375,56 @@ final class Price002WholesaleTierLayerMeasurementTest extends SecurityTestCase
         }
 
         /*
-         * SEVEN, DOWN FROM EIGHT — AND THE CENSUS DID ITS JOB. `sales_channel` left this list on
-         * 2026-12-02 and is now asserted POSITIVELY below, because its own message said to re-read
-         * the census before disposing the row rather than to adjust the number:
+         * FIVE, DOWN FROM SEVEN — AND THE CENSUS DID ITS JOB TWICE MORE. `sales_channel` left on
+         * 2026-12-02 (asserted positively below). On 2026-12-12 `price_list` and `customer_group`
+         * left too, for the SAME reason the census's own message gives: re-read it before disposing
+         * the row rather than adjust the number.
          *
          *     "If one of these spellings now appears in a migration, a mechanism MAY HAVE ARRIVED
          *      and this census must be re-read before the row is disposed."
          *
-         * It had. `CHAN-001`..`CHAN-004` obligation 1 added `sales_channels` and
-         * `channel_product_rules`, and `channel_product_rules.price_override` is a price keyed on a
-         * channel — one of `PRICE-002`'s four axes. So the absence became a presence with two
-         * bounds, and both are asserted rather than described.
+         * They had. The owner lifted the J18/GAP-346 reservation on 2026-12-12 and `PRICE-002` /
+         * `GAP-186`'s genuinely-missing named-list / customer-group axis was BUILT: `price_lists`
+         * (`store_id`, `product_id`, `variant_id`, `customer_group_id`, `unit_price`) is a per-store,
+         * optionally per-segment BASE PRICE for a product, a LAYER of the one engine. UNLIKE the
+         * channel axis, whose price override no shopper path reads, this one IS wired into the charge
+         * — the positive assertions below state that opposite bound: `Product.php` DOES read the
+         * reader, and `PRICE-002`'s `customer_group_id` is a `customer_segments.id` (MKT-004).
          */
-        $this->assertCount(7, $absent, sprintf(
+        $this->assertCount(5, $absent, sprintf(
             'PRICE-002 asks for price lists for wholesale, TIERS, MARKETS and CHANNELS. If one of '
             . 'these spellings now appears in a migration, a mechanism may have arrived and this '
             . 'census must be re-read before the row is disposed. Still absent: %s',
             implode('; ', $absent)
         ));
+
+        /*
+         * THE NAMED-LIST / CUSTOMER-GROUP AXIS, ASSERTED AS A PRESENCE WITH ITS TWO BOUNDS.
+         *
+         * `PRICE-002` / `GAP-186`. Bound 1: the `price_lists` table and its `customer_group_id`
+         * dimension exist in the schema the census read. Bound 2 is the OPPOSITE of the channel
+         * axis's — this list REACHES the charge: `Product::ProductPrice()` reads the first-party
+         * reader, so a configured list prices a shopper's line. `Price002FirstPartyPriceListTest`
+         * drives it end to end. The migration is development-and-test only (Gate F pattern), like
+         * the channel one.
+         */
+        $this->assertTrue(str_contains($schema, 'price_lists'),
+            'the first-party price-list table has gone: PRICE-002\'s named-list / customer-group axis '
+            . 'is back to nothing and the paragraph at the top of this file must say so again.');
+        $this->assertTrue(str_contains($schema, 'customer_group_id'),
+            'price_lists exists with no customer-group dimension, so the per-segment axis is a '
+            . 'store-wide list only. Re-read the top of this file.');
+        $this->assertTrue(
+            class_exists(\App\Support\Commerce\PriceListReader::class),
+            'the price-list table exists with no reader, which is a schema nothing governs.'
+        );
+        $this->assertStringContainsString(
+            'PriceListReader',
+            (string) file_get_contents(base_path('app/Models/Product.php')),
+            'app/Models/Product.php no longer reads the price-list reader, so a configured list can no '
+            . 'longer reach a shopper — PRICE-002\'s named-list axis would then be a registry like the '
+            . 'channel one, and the layer measurement above has to be re-made.'
+        );
 
         /*
          * THE CHANNEL AXIS, ASSERTED AS A PRESENCE WITH ITS TWO BOUNDS.

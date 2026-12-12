@@ -1,97 +1,153 @@
-# PRICE-002 — first-party price lists: RESERVED design record (no code built)
+# PRICE-002 — first-party price lists (named list + customer-group pricing): IMPLEMENTED
 
-**Status:** OWNER-RESERVED. **No code was built or shipped for this.** This file records the design
-of the clean additive price-list slice so it is ready to build *when `J18` lands*, as the wave-3
-disposition requires.
+**Decision ID:** `PRICE-002`, closing the named-list / customer-group half of `GAP-186` / `GAP-187`,
+with the engine-identity half of `GAP-346` / `GAP-347` / `PRICE-001` resolved as a LAYER (see §3).
+**Authority:** owner decision 2026-12-12 — the J18 / GAP-346 / GAP-347 reservation was **lifted** and
+the full vertical authorised. Additive dev/test schema + migrations only; **production migration
+execution is NOT authorised and none was run**.
+**Lane:** `claude/mp-price002-1797080823`, off the wave-4/5 integration base `0c8035a9b`.
 
-**Authority / why reserved:**
-`docs/development/MASTER-PLAN-WAVE-3-DISPOSITION-2026-12-12.md` (committed `b6b7d794f`), PRICE-002:
-
-> additive tier/price-list work already present (`DiscountStackPolicy`, `WholesaleLinePrice`,
-> `PriceExplanation`). **A new first-party price-list structure is owner-reserved on `J18` (stacking
-> order) + engine-identity `GAP-346` — building it now would be a conflicting second engine plus
-> persistent schema.** The clean additive slice is documented for when `J18` lands.
-
-The hard boundaries (architecture/production, not stale reservations):
-- `ARCH-002` / `PRICE-001`: **one central pricing engine** — a new first-party price-list structure
-  that governs the base is a conflicting second engine; `GAP-347` is explicit that *"which engine
-  should charge is `J18`'s territory and a material money decision — do not close `PRICE-001` by
-  choosing an engine."*
-- **No new persistent production schema** — a `price_lists`-type table/migration is the production
-  boundary (`CLAUDE.md` §2 reserves persistent migrations to the owner; cf. the same disposition's
-  `MKT-005`: *"a `vip_tiers` table would violate `ARCH-002`"*).
-- **No stacking-order change** — which layer replaces/suppresses which is `J18`.
+This supersedes the earlier "RESERVED design record" on branch `claude/mp-wave4-pricing-1797076476`.
 
 ---
 
-## 1. Verify-first: what ALREADY exists (do not rebuild)
+## 1. What was missing, and what this builds
 
-- `app/Support/Commerce/DiscountStackPolicy.php` — declares `LAYER_PRICE_LIST = 'price_list_tier'`
-  at **priority 1** (*"it REPLACES the engine, it does not discount its output"*), the stacking
-  modes (`STACK_ALL` default / `HIGHEST_PRIORITY_ONLY`), the legacy-compatibility vs explicit
-  regimes, and `higherPriorityLayersFor()` / `couponIsSuppressedFor()`.
-- `app/Support/Commerce/WholesaleLinePrice.php` — the host-side seam over the vendored
-  `WholesaleProduct` quantity-tier engine (the **tier** axis of PRICE-002), with `J17` applied.
-- `app/Services/Commerce/PriceExplanation.php` — `PRICE-006`, renders the breakdown for either
-  engine.
-- The **channel** axis is a registry (`channel_product_rules.price_override`) that `ChannelCatalogue`
-  deliberately keeps off every shopper path.
+`PRICE-002` (*price lists for wholesale, tiers, markets and channels*) had its tier axis (the
+vendored `WholesaleProduct` quantity break) and a channel registry (`channel_product_rules`, no
+charge path), but the **named price list / customer-group** axis did not exist (`GAP-186`). This
+builds it, first-party, **as a LAYER of the one pricing engine** — not a second engine.
 
-What is genuinely absent (`GAP-186`): a first-party **named price list / per-customer-group** base
-price. The disposition's ruling is that building it now crosses the reserved boundaries, so it is
-recorded here rather than built.
+A `price_lists` row is a per-store, optionally per-customer-segment, **base price** for a product. It
+fills `DiscountStackPolicy::LAYER_PRICE_LIST` (priority 1 — *"replaces the engine, not discounts
+it"*) and is consulted inside `Product::ProductPrice()` and the `WholesaleLinePrice` seam, so cart,
+checkout, order totals (`orders.product_json` frozen verbatim from the same cart method, INV-006)
+and the price explanation all reflect it.
 
----
+### Files
 
-## 2. The clean additive slice to build WHEN `J18` LANDS (design, not built)
-
-This is the slice to implement once the owner has decided `J18` (stacking order) and the `GAP-346`
-engine-identity question. It must satisfy: off-by-default, charge-preserving with no configured
-list, tenant-safe, no model-cache hazard, and it must fit the existing `LAYER_PRICE_LIST` slot
-rather than standing up a parallel engine.
-
-1. **Storage** — a per-store, optionally per-customer-group base price for a product:
-   `(store_id, product_id, variant_id DEFAULT 0, customer_group_id NULLABLE, unit_price, is_active,
-   priority)`. NULL `customer_group_id` = every customer of the store. `decimal(14,4)` unit price
-   (merchant-typed, matching `channel_product_rules.price_override`, not `float`). No FKs
-   (match `channel_product_rules`/GATE F). **This table is the owner-reserved persistent schema and
-   must only be created with owner authorisation to run the migration** — it is NOT added here.
-2. **Reader** — a `DB::table()`-backed `App\Support\Commerce` reader (NOT an Eloquent model: avoids
-   the `Cachable` stale-read hazard and the model-caching census). One query, explicit `store_id`
-   predicate, the customer-group `OR` inside a `where(Closure)` so `store_id`/`product_id` are not
-   annihilated (the `GAP-341` shape). `try`/`catch` → null when the table is absent. A stored
-   `unit_price <= 0` or `is_active = 0` reads as "not configured" (the `J17` discipline). "Most
-   specific wins": a group row beats a store-wide row.
-3. **Value object** — a no-I/O `PriceListRate` (unit price + `customer_group_id` + `variant_id`),
-   so the charge path and the preview can name the applied price without a query behind them.
-4. **Slot wiring** — consulted as `LAYER_PRICE_LIST` on the host engine `Product::ProductPrice()`
-   base resolution, for a non-variant line where the engine resolves the base itself. **Whether a
-   configured list SUPPRESSES the sale price / flash sale (replace) or compounds, and in which
-   order relative to the wholesale tier, is exactly the `J18` stacking-order decision** — so this
-   wiring is only correct to land once `J18` fixes it. `higherPriorityLayersFor()` and
-   `PriceExplanation::explainProductPrice()` extend to report/reconcile the `price_list` layer the
-   same way they already do for the quantity tier.
-5. **Per-customer-group dimension** — the schema + reader carry it; the membership source is the
-   first-party `customer_segments` / `customer_segment_members` (MKT-004, Phase 05). The
-   shopper money-path should resolve store-wide lists until segment-membership → money is wired
-   (a separate follow-up). Reusing `customer_segments` avoids a new group entity (`ARCH-002`).
-
-A reference implementation of exactly this slice (migration + reader + VO + the three wiring edits
-+ a full bite/regression test) was prototyped in this lane and **reverted in full** on receiving the
-wave-3 guardrail, because it crossed the reserved boundaries (persistent schema + a base-replacing
-second source + a stacking decision). It is recoverable from this lane's history if the owner
-authorises the slice after `J18`.
+| File | Role |
+|---|---|
+| `app/Support/Database/PriceListSchema.php` | measured `price_lists` DDL + the Gate F compatibility guard (ORD-008 pattern) |
+| `database/migrations/2026_12_12_000100_create_price_lists_table.php` | the table (dev/test only, prod-inert; `assertCompatible` + `hasTable` guard + no-op `down()`) |
+| `app/Support/Commerce/PriceListRate.php` | the no-I/O value object |
+| `app/Support/Commerce/PriceListReader.php` | the `DB::table()` read seam the engine consults (+ server-authoritative shopper-segment resolution) |
+| `app/Support/Commerce/PriceListDirectory.php` | the `DB::table()` merchant-CRUD writer, tenant-predicated in one place |
+| `app/Http/Controllers/PriceListController.php` | the merchant surface (gated, store-resolved, no raw SQL) |
+| `resources/views/price_lists/index.blade.php` | Blade (Bootstrap 5 + store-syria-ds), bilingual, `@extends('layouts.app')` |
+| `resources/lang/en.json`, `resources/lang/ar.json` | +16 keys each (bilingual) |
+| `app/Models/Product.php` (`ProductPrice()`) | the charge-path seam: a configured list replaces the base |
+| `app/Support/Commerce/WholesaleLinePrice.php` (`line()`) | the list wins over the quantity tier |
+| `app/Support/Commerce/DiscountStackPolicy.php` (`higherPriorityLayersFor()`) | reports `LAYER_PRICE_LIST`; coupon suppression under `HIGHEST_PRIORITY_ONLY` |
+| `app/Services/Commerce/PriceExplanation.php` (both engine arms) | reconciles a list-priced line and names the `price_list` layer |
+| routes: `routes/web.php` | `price-lists` index/store/update/destroy in the `['auth','xss','setlocate','verified']` panel group |
 
 ---
 
-## 3. What this lane KEPT vs RECORDED-AS-RESERVED
+## 2. Engine-integration approach (ONE engine, the list is a layer)
 
-- **KEPT (code):** nothing. No pricing engine was added; no persistent `price_lists` schema or
-  migration was added; the discount/price stacking order was not changed; no existing file's
-  behaviour changed. `git status` for this lane is this document only.
-- **RECORDED-AS-RESERVED:** the first-party price-list structure (table + reader + base-replacing
-  slot wiring + customer-group dimension), reserved on `J18` (stacking order) and `GAP-346` /
-  `GAP-347` / `PRICE-001` (engine identity), per the committed wave-3 disposition. Section 2 is the
-  ready-to-build design.
+The list is resolved INSIDE the existing engine entry points, never as a parallel engine:
 
-Confirmed: **no new pricing engine, no persistent price-list schema, no stacking-order change.**
+- `Product::ProductPrice()` — when `empty($price)` and the line is non-variant, it asks
+  `PriceListReader::unitPriceForShopper()`; a configured list becomes the base and the sale-price /
+  flash-sale block is skipped (rank 1 replaces).
+- `WholesaleLinePrice::line()` — before the quantity-tier logic it asks the same reader; a configured
+  list re-lines through the engine's own `Tax::TaxCount()`, so a list-priced wholesale line matches a
+  list-priced `ProductPrice()` line to the cent.
+- `DiscountStackPolicy::higherPriorityLayersFor()` — reports `LAYER_PRICE_LIST` alone when a list
+  applies, so a coupon is suppressed on a list-priced line under `HIGHEST_PRIORITY_ONLY`.
+- `PriceExplanation` — both the `product_price` and `wholesale` arms account for the list first and
+  return, so the breakdown reconciles against the figure charged (PRICE-006).
+
+`ARCH-002` ("no duplicate pricing engines") is honoured: no figure is computed outside the engine;
+the reader answers only *which base replaces the base*.
+
+## 3. Deterministic engine-identity, priority, compatibility and stacking (J18 / GAP-347)
+
+Stated precisely, pinned by `Price002FirstPartyPriceListTest`:
+
+1. **Engine identity (GAP-346):** the list is a layer of the one engine; which engine *runs*
+   (`ProductPrice` vs the wholesale seam) is still `engineFor()`'s existing module selection, and the
+   list is wired into BOTH so the choice of engine does not change whether a configured list applies.
+2. **Priority:** `LAYER_PRICE_LIST` is rank 1 (unchanged). A configured list REPLACES the base and
+   both product-level discounts (sale price, flash sale) — it is not a discount among discounts.
+3. **List vs wholesale tier (within rank 1):** the **first-party configured list WINS over the
+   quantity tier**, because it is the more specific, explicitly-chosen per-product (and per-segment)
+   price. This is a declared rank, not a "lowest price" search (`PRICE-005`): a list set *above* the
+   tier is honoured.
+4. **Most specific wins:** a customer-group (segment) row beats a store-wide (NULL) row; among rows
+   of equal specificity, higher `priority` then newer `id` breaks the tie (resolved in PHP, no raw
+   ORDER BY, no cross-engine NULL-ordering dependency).
+5. **Legacy preserved byte-for-byte:** with NO configured list, every charge, every stacking mode and
+   every explanation is exactly as before — proven by `test_no_list_row_preserves_todays_charge` and
+   the reverted-reader bite check (11 bite tests red when the reader is neutralised).
+6. **Explicit stacking policies preserved:** `STACK_ALL` / `HIGHEST_PRIORITY_ONLY` are unchanged; the
+   list only adds the rank-1 "replaces" behaviour the slot already documented for the tier.
+
+## 4. Customer-group pricing (server-authoritative)
+
+`price_lists.customer_group_id` is a nullable `customer_segments.id` (MKT-004): NULL = every customer
+of the store, a value = that segment. The shopper's segments are resolved **server-side** from
+`auth('customers')->user()` (`PriceListReader::shopperGroupsFor()`), **never from request input** — by
+the guard-class rule a merchant's or driver's token leaves that guard null, so a non-shopper is priced
+store-wide and cannot be handed a customer's group price (`test_a_non_shopper_cannot_obtain_the_group_price`;
+the storefront cart reader also refuses a merchant token at `resolveStoreCustomer`). STATIC segment
+membership is resolved on the hot path; **dynamic-segment pricing is a recorded follow-up** (evaluating
+a dynamic rule per line is out of this slice, and a dynamic segment's membership is not read here).
+
+## 5. The customer journey (server-authoritative, frozen at the sale)
+
+The price is computed server-side and never trusted from the client. Both cart readers
+(`Api\ApiController::cart_list`, `Cart::cart_list_cookie`) price lines through `ProductPrice()` /
+`WholesaleLinePrice::line()`, so the list reaches the cart subtotal; `place_order()` prices through
+the same method and freezes `orders.product_json` verbatim (INV-006), so the resolved price is frozen
+at the sale; order totals flow through the same path; and `PriceExplanation` reconciles. Pinned
+end-to-end by `test_the_configured_list_reaches_the_cart_reader_end_to_end` and the segment-member
+cart-reader test.
+
+## 6. Schema (dev/test only, prod-inert)
+
+`price_lists` follows the GATE F / ORD-008 pattern: `PriceListSchema::assertCompatible()` +
+`Schema::hasTable()` guard in `up()`, a documented no-op `down()` (a reversible `down()` on a pricing
+table is the loaded gun two GATE F drafts fired). `decimal(14,4)` money, denormalised indexed
+`store_id`, no FKs. `PriceListSchema::MEASURED` is the verbatim `SHOW CREATE TABLE` from MariaDB
+10.11.14, and `verify-price002-migration-on-mysql.php` confirms `differences()` is empty against the
+real server (**9 checks / 0 failed, 2026-12-12**). No `app/Models/*.php` was added (the reader/writer
+are `DB::table()` services), so the model-caching census is untouched.
+
+## 7. Tenancy
+
+`price_lists` carries `store_id`; `Product`/`Category`/`price_lists` are outside `scoped_models`, so
+every `PriceListReader` / `PriceListDirectory` statement names `store_id` explicitly. The
+customer-group OR in `rateFor()` sits inside a `where(Closure)` so it cannot annihilate the store/
+product predicates (GAP-341). Write doors carry `where('store_id', $resolved)` so a posted `{id}` of
+another store is a no-op. Cross-tenant isolation pinned on SQLite and on real MySQL.
+
+**tenant-authz self-review (the 8-shape checklist; the agent could not be spawned from this lane — no
+Task tool):** clean. (1) no `auth('customers')` fallback to request input — the reader reads the
+guard with no fallback and cannot resolve a merchant/driver; (2) no tenant predicate from caller
+input — `store_id` is the resolved store; (3) no reliance on a global scope — explicit predicates;
+(4) permission check gates operator → owner → `Manage Product`; (5)/(6) no credential/order/payment
+ownership surface added; (7) new routes in the existing panel group, no duplicate declaration; (8)
+every bite test fails when the reader is reverted. The owner will run an independent financial +
+security review (no PR opened by this lane).
+
+## 8. Tests
+
+- `tests/Feature/Commerce/Price002FirstPartyPriceListTest.php` (16) — preserving, bite (direct +
+  cart-reader e2e), replaces-base-and-discounts, cross-store isolation, J17 zero/inactive, most-
+  specific-wins, priority tie-break, segment-member e2e, non-shopper cannot obtain the group price,
+  explanation reconciliation (engine 1), list-wins-over-tier (wholesale engine), wholesale explanation
+  reconciliation, slot + coupon suppression, inert-when-table-absent.
+- `tests/Feature/Merchant/Price002PriceListUiTest.php` (7) — open, create→charge e2e, update, delete,
+  cross-tenant no-op on a posted id, foreign-product refusal, permission guard.
+- `tests/Support/Security/bin/verify-price002-migration-on-mysql.php` — 9 checks / 0 failed on
+  MariaDB 10.11.14.
+- Bite discipline: neutralising `PriceListReader::rateFor()` reddens 11 of the vertical's tests.
+- Census upkeep (deterministic): `RawQueryTenancyInventoryTest` app 562→568, sum 607→613, attributable
+  364→370, `price_lists` [5,0] + `customer_segment_members` [1,0] (all scoped); `BuilderRawQueryVisibilityTest`
+  app visible 562→568; `Price002WholesaleTierLayerMeasurementTest` census inverted (`price_list` /
+  `customer_group` now asserted present with the charge-path bound). Governance gates
+  (`CitedTestMethodsExistTest`, `Phase04FindingDispositionsAreGeneratedTest`,
+  `GatewayClassificationInventoryTest`, `ClaudeMdCachableModelClaimTest`, `ServiceLayerRawQueryInventoryTest`)
+  green.
