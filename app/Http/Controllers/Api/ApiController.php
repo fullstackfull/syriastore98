@@ -540,6 +540,10 @@ public function saveStoreFcmToken(Request $request)
            matching read in `Cart::cart_list_cookie()`. Empty for a store with no holds, a store
            whose policy binds nothing, and an installation with no ledger table. */
         $ssBindingHeld = \App\Services\StockHolds::bindingHeldAcross($store->id ?? null);
+        /* `INV-006`: the store's promised dates for the whole basket in ONE read -- the signed-in
+           twin of the guest arm's own read. Keyed `productId => 'Y-m-d'`, past and malformed dates
+           already dropped; empty for a store that has promised nothing. */
+        $ssPromisedDates = \App\Services\Commerce\BackorderPromises::promises($store->id ?? null);
 
         foreach ( $Carts as $key => $value ) {
             $ssLineProduct = Product::find($value->product_id);
@@ -1112,6 +1116,13 @@ public function saveStoreFcmToken(Request $request)
             $cart_array[ 'product_list' ][ $key ][ 'availability' ] = $ssLineAvailability[ 'state' ];
             $cart_array[ 'product_list' ][ $key ][ 'availability_note' ] =
                 \App\Support\Commerce\SaleAvailability::note( $ssLineAvailability[ 'state' ] );
+            /* `INV-006` — THE PROMISED DATE, the signed-in twin of the guest arm's key. Stored only
+               on a BACKORDER line, keyed by PRODUCT id, `''` otherwise; a display date, never a
+               permission. */
+            $cart_array[ 'product_list' ][ $key ][ 'availability_promised_date' ] =
+                $ssLineAvailability[ 'state' ] === \App\Support\Commerce\SaleAvailability::BACKORDER
+                    ? (string) ( $ssPromisedDates[ (int) $value->product_id ] ?? '' )
+                    : '';
 
             /*
              * `J62` / `PRD-005` CLAUSE (ii) — WHICH BUNDLE THIS LINE CAME FROM, AND WHAT WAS CHOSEN.

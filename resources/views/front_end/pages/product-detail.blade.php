@@ -215,6 +215,33 @@
                                 <p class="text-gray-700 text-sm mt-1" role="status" aria-live="polite"
                                    data-ss-availability="{{ $ssAvailability['state'] }}">{{ $ssAvailabilityNote }}</p>
                             @endif
+
+                            {{-- `INV-006` — THE DATE A PERMITTED BACKORDER IS PROMISED FOR.
+                                 The merchant's store-level default and this per-product date were
+                                 built into `BackorderPromises`; this is the shopper half its docblock
+                                 reserved for the storefront. `promisedArrivalNote()` prints nothing
+                                 unless the state is BACKORDER, so a date can never appear on a line
+                                 the shop will refuse — the date is information about an
+                                 already-permitted sale, never a permission. The store is the ROUTE'S
+                                 own (`$store` = `getStore($slug)`), never a request value, and
+                                 `BackorderPromises` keys its per-store document on `store_id`
+                                 explicitly; a variant product's parent column is not its figure, so
+                                 it carries no promise here (the price endpoint's JS owns that line).
+                                 Same `text-gray-700 text-sm mt-1` as the note above, so the dark-mode
+                                 mapping and the measured contrast are the ones already verified. --}}
+                            @php
+                                $ssPromisedDate = $product->variant_product
+                                    ? null
+                                    : \App\Services\Commerce\BackorderPromises::promisedDateFor($store->id ?? null, $product->id);
+                                $ssPromisedArrival = \App\Support\Commerce\SaleAvailability::promisedArrivalNote(
+                                    $ssAvailability['state'] ?? '',
+                                    $ssPromisedDate
+                                );
+                            @endphp
+                            @if ($ssPromisedArrival !== '')
+                                <p class="text-gray-700 text-sm mt-1" role="status" aria-live="polite"
+                                   data-ss-promised-date="{{ $ssPromisedDate }}">{{ $ssPromisedArrival }}</p>
+                            @endif
                         </div>
 
                         <div class="border-t border-b md:py-6 py-4 md:mb-6 mb-4">

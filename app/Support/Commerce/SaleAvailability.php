@@ -276,6 +276,54 @@ final class SaleAvailability
     }
 
     /**
+     * `INV-006` — THE DATE A PERMITTED BACKORDER IS PROMISED FOR, AS A SHOPPER SENTENCE.
+     * ═══════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * This is the shopper-facing half of the promised date. `BackorderPromises` built the merchant
+     * half — a store default and a per-product promised date, stored in one `settings` document per
+     * store — and its own docblock reserved reaching the shopper for Phase 03's storefront tree,
+     * which is where this method is read. The product page, the basket and the checkout summary call
+     * it; a catalogue listing does not, so no extra query is paid per row of a long page.
+     *
+     * A DATE IS INFORMATION ABOUT AN ALREADY-PERMITTED SALE, NEVER A PERMISSION. The whole decision
+     * about whether a shop may sell beyond stock stays `BackorderPolicy::permitsOversell()`, read
+     * through {@see forRow()}; this method refuses to say anything unless the state it is handed is
+     * {@see BACKORDER}, so a promised date can NEVER appear on an {@see OUT_OF_STOCK},
+     * {@see IN_STOCK} or {@see HELD_FOR_OTHERS} line — not on a line the shop will refuse, and not on
+     * one that needs no promise. The gate is HERE, in one place, so no call site can accidentally
+     * print a date on a line that is not a permitted backorder.
+     *
+     * THE STALE AND PAST DATES ARE ALREADY GONE. `BackorderPromises::promisedDateFor()` and
+     * `promises()` drop a past or malformed date ON READ, so the value reaching here is a future day
+     * in `Y-m-d`; this method adds no second clamp and makes no second decision — it formats and
+     * words, nothing more.
+     *
+     * FORMATTED WITH AN EXPLICIT PATTERN, not `Utility::dateFormat()`, and the difference is
+     * load-bearing. `dateFormat()` honours the per-store `site_date_format` setting and answers `''`
+     * when a store has none — which is every store created before that setting existed — so using it
+     * would HIDE the date on a backordered line for those stores. A promised date a shopper is told
+     * about must always read, so the pattern is fixed (`j F Y`) and only the LOCALE varies.
+     * `Utility::formatMomentForLocale()` is the one locale-aware formatter (`P2.5-PKG-M`): Carbon's
+     * `translatedFormat()` gives the Levantine Arabic month and a byte-identical English one, with
+     * Latin digits in both — so the day and year read identically in either language and only the
+     * month name is translated, which is exactly what every other date in this bilingual panel does.
+     */
+    public static function promisedArrivalNote(string $state, ?string $date): string
+    {
+        if ($state !== self::BACKORDER || $date === null || $date === '') {
+            return '';
+        }
+
+        $formatted = \App\Models\Utility::formatMomentForLocale($date, 'j F Y');
+
+        if ($formatted === '') {
+            return '';
+        }
+
+        return __('Expected to arrive by :date.', ['date' => $formatted]);
+    }
+
+    /**
      * THE LABEL, translated, for a state.
      *
      * `__()` here rather than in the view so the three states have one wording wherever they are
