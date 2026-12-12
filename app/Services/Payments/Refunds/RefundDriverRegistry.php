@@ -44,13 +44,15 @@ namespace App\Services\Payments\Refunds;
  * `BraintreeController::storeGetBraintreeStatus()`, which held `$result->transaction->id` -- the
  * provider's own identifier for the capture -- and dropped it one line later. So the axis-B
  * measurement was not wrong about Braintree's initiation; it was asking the wrong leg.
- * {@see BraintreeCaptureHandoff} records that, and the practical lesson for the EIGHT that remain
- * is that each must be measured on BOTH legs before anyone concludes it has no identifier. That has
- * not been done for them, and this file does not claim it has.
+ * {@see BraintreeCaptureHandoff} records that, and the practical lesson for the gateways that
+ * remain is that each must be measured on BOTH legs before anyone concludes it has no identifier.
+ * That has not been done for all of them, and this file does not claim it has.
  *
- * **THE EIGHT THAT REMAIN ON AXIS A STILL HAVE NO RAIL**, `unsupportedReason()` still answers for
- * them gateway by gateway, and `J261` is where the owner question about contractually-live gateways
- * sits.
+ * **THE GATEWAYS ON AXIS A THAT STILL HAVE NO RAIL** are named by {@see DRIVERS} by their absence
+ * from it rather than by a count here (a count drifts every time a rail lands — six have now, and
+ * this sentence has carried "eight" through three of them); `unsupportedReason()` still answers for
+ * each of them gateway by gateway, and `J261` is where the owner question about contractually-live
+ * gateways sits.
  *
  * THE ORIGINAL MEASUREMENT, KEPT:
  * ═════════════════════════════════════════════════════════════════════════════════════════════════
@@ -179,6 +181,17 @@ class RefundDriverRegistry
      *     refund is `PENDING`. Its ceiling also takes TWO calls, because the invoice model carries
      *     no refunded or remaining figure. {@see XenditRefundDriver} states each of those, and
      *     measuring it is what found `GAP-449`.
+     *   - **midtrans** is a shape none of the other five share: the capture reference is a value
+     *     THIS SERVER MINTS (`$orderID`, accepted by `Midtrans\Transaction::refund()`), so nothing
+     *     is caught from or persisted by a provider — it is only REMEMBERED at initiation and bound
+     *     at the return. Its environment is not a credential: there is no `midtrans_mode` setting,
+     *     the charge is hardcoded sandbox, and the refund matches it rather than choosing. Its
+     *     `Config` is wholly static, so the key is set per call rather than carried on a fresh
+     *     client as Xendit's is. Like Xendit it can never report `SETTLED` — Midtrans gives no
+     *     async confirmation this platform can read and there is no refund webhook — so every
+     *     accepted refund is `PENDING`; its ceiling is ONE call, Midtrans reporting the cumulative
+     *     refunded total on the transaction. {@see MidtransRefundDriver} and
+     *     {@see MidtransCaptureHandoff} state each of those.
      *
      * Each driver's own class note is where its provider's capabilities are recorded, because that
      * is the file a reader is in when it matters.
@@ -189,6 +202,7 @@ class RefundDriverRegistry
         'mollie' => MollieRefundDriver::class,
         'xendit' => XenditRefundDriver::class,
         'authorizenet' => AuthorizeNetRefundDriver::class,
+        'midtrans' => MidtransRefundDriver::class,
     ];
 
     /**
@@ -251,12 +265,14 @@ class RefundDriverRegistry
      * THE SIXTH CAUSE, AND THE ONE THE FIRST THREE RAILS EARNED THE RIGHT TO STATE — `P04-P6-05`,
      * 2026-12-06.
      *
-     * **IT IS NOW ABOUT ONE GATEWAY, AND THE OTHER TWO MEASUREMENTS ARE KEPT BELOW ON PURPOSE.**
-     * `Xendit` and `AuthorizeNet` both left this cause on 2026-12-06 because a RAIL WAS BUILT, not
-     * because the cause was wrong about them — so their entries are the evidence that this cause
-     * was actionable, which is the claim the cause makes about `midtrans` today. Deleting them
-     * would leave the cause asserting a property of itself with one example; a cause with one
-     * member and no history is the thing nobody can check.
+     * **IT IS NOW ABOUT ZERO GATEWAYS, AND ALL THREE MEASUREMENTS ARE KEPT BELOW ON PURPOSE.**
+     * `Xendit` and `AuthorizeNet` left this cause on 2026-12-06, and `midtrans` on 2026-12-12 —
+     * each because a RAIL WAS BUILT, not because the cause was wrong about them. Their entries are
+     * the evidence that this cause was actionable, which is the whole claim the cause ever made.
+     * Deleting them now that the list it keyed ({@see REFERENCE_IS_REACHABLE}) is empty would leave
+     * a constant asserting a property with no example at all; a cause with no history is the thing
+     * nobody can check, so the three are kept as the record that each was a reading task with no
+     * provider dependency and each took exactly one slice.
      *
      * `NO_CAPTURE_REFERENCE` says *"the capture it would name is not recorded"*, which is a
      * statement about `order_gateway_references`. For these gateways that sentence is TRUE of the
@@ -287,12 +303,15 @@ class RefundDriverRegistry
      *    so Xendit's own invoice id is already persisted at initiation and merely unread; the
      *    installed refund contract takes `invoice_id` (`Xendit\Refund\CreateRefund`). Mollie's
      *    shape exactly.
-     *  - `midtrans` — **THE ONE GATEWAY THIS CAUSE STILL NAMES.** A FOURTH shape, and the only one
-     *    where nothing has to be caught from the
+     *  - `midtrans` — **LEFT THIS CAUSE ON 2026-12-12, SIXTH RAIL.** A FOURTH shape, and the only
+     *    one where nothing has to be caught from the
      *    provider at all: `Midtrans\Transaction::refund()` documents its `$id` as *"Order ID or
-     *    transaction ID"*, so the usable reference is the `$orderID` THIS SERVER MINTS
-     *    (`$request->customer_id . date('YmdHis')`). It is passed to Midtrans at initiation and
-     *    then dropped.
+     *    transaction ID"*, so the usable reference was the `$orderID` THIS SERVER MINTS
+     *    (`$request->customer_id . date('YmdHis')`), passed to Midtrans at initiation and then
+     *    dropped. The reading task was exactly to remember that value: {@see MidtransCaptureHandoff}
+     *    now keeps it at initiation and binds it at the storefront return, and
+     *    {@see MidtransRefundDriver} refunds against it — no provider asked anything, which is what
+     *    this cause always claimed.
      *
      * SO THIS CAUSE IS ACTIONABLE WITHOUT ASKING ANY PROVIDER ANYTHING, which is exactly what
      * distinguishes it from the cause it was taken out of, and it is why it is worth a sixth
@@ -382,7 +401,15 @@ class RefundDriverRegistry
            where it was being interpolated into a verification message string -- and
            {@see AuthorizeNetRefundDriver} refunds or voids against it. So this cause is now about
            ONE gateway, and it remains a reading task with no provider dependency. */
-        'midtrans',
+        /* `midtrans` LEFT THIS LIST ON 2026-12-12 (`P04-P6-05`), THE SAME WAY — a RAIL WAS BUILT.
+           The reading task this cause described was exactly what it took: the `$orderID` this
+           server mints is now remembered by {@see MidtransCaptureHandoff} at initiation and bound
+           at the storefront return, and {@see MidtransRefundDriver} refunds against it with no
+           provider dependency at all. It was the LAST member of this list, so the list is now
+           empty and {@see REFERENCE_REACHABLE_BUT_UNRECORDED} names zero gateways — kept, with its
+           three historical measurements, for the reason that constant's own docblock gives: a cause
+           deleted the moment its last example is retired leaves a reader unable to check that the
+           cause was ever actionable, and all three examples are the evidence that it was. */
     ];
 
     /**
@@ -408,7 +435,7 @@ class RefundDriverRegistry
      *
      * @var list<string>
      */
-    private const CONTRACT_AND_CAPTURE_REFERENCE = ['stripe', 'Braintree', 'mollie', 'Xendit', 'AuthorizeNet'];
+    private const CONTRACT_AND_CAPTURE_REFERENCE = ['stripe', 'Braintree', 'mollie', 'Xendit', 'AuthorizeNet', 'midtrans'];
 
     /**
      * MEMOISED PER INSTANCE, because `supports()` is asked up to three times in one

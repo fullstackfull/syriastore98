@@ -90,39 +90,62 @@ shape check that logs the provider's error payload and returns a real message.
 
 ---
 
-## 3. Capture verification — the clause that is NOT done, and precisely why
+## 3. Capture verification — now BUILT behind a test seam (GAP-138 / `P5-FIN-6`)
 
-**The finding is verified, with its stated consequence corrected.**
+**This clause was written up as NOT done, and it since was.** A later payments slice
+(GAP-138 / `P5-FIN-6`, lane `p-d-money`) implemented the server-side capture-verification branch
+behind the only seam this rail's raw `curl_init` client admits, and drives it in this container with
+**zero egress**. The original finding is kept below — it is the reasoning that decided the branch's
+shape — and corrected to the current state. Re-measured and re-verified by the payments lane on
+2026-12-12 under P05-GATE-01: `BenefitCaptureVerificationTest` and its two siblings are green
+(20 assertions), with no request to `api.tap.company`.
 
-`PaymentController::getProductStatus` has exactly three gateway-finality branches — PhonePe,
-toyyibpay and Tap — and **no `benefit` branch**. A case-insensitive search for "benefit" across the
-whole 5811-line controller returns **one** hit: an allowlist entry. Nothing anywhere calls
-`recordVerification('benefit', …)`.
-
-**The consequence is NOT a falsely-Paid order**, as the finding said. `benefit` is not COD and not in
+**The finding was verified, with its stated consequence corrected.** `benefit` is not COD and not in
 `OFFLINE_PAYMENT_TYPES`, so with no verification record `resolveOrderPaymentStatus()` returns
-**Pending**, and the observer credits no wallet for a Pending order.
-
-**The real exposure, stated accurately:** an unpaid shopper can mint a **Pending order with its stock
+**Pending** — the consequence was never a falsely-Paid order. **The real exposure, stated
+accurately:** before the branch existed an unpaid shopper could mint a **Pending order with its stock
 decrement, its emptied cart and a consumed 48-hour gateway-return claim** by abandoning the Tap page
-and then loading the return URL — which is `Route::any` with **no authentication**, reading state
-from their own session.
+and then loading the return URL — `Route::any` with **no authentication**, reading state from their
+own session. That exposure is now closed: an unverified return writes **nothing**.
 
-### 3.1 What is written and what is blocked
+### 3.1 What the branch does now
+
+`PaymentController::getProductStatus` now carries a `benefit` arm, beside the `Tap` arm and **above**
+`claimGatewayReturn()` so a payment that is not finished leaves the stored state intact. It is
+**default-deny** and **can only refuse** — it adds no `PaymentService` arm, enables no payment method
+and touches no amount, total or charge:
+
+- it reads `tap_id` with `is_string()` (an `?tap_id[]=x` array is refused without a lookup — a
+  TypeError on a money path would be a 500, not a refusal);
+- it verifies the charge through `benefitChargeStatus()`, gating on
+  `App\Support\Payments\TapChargeCapture::isCapturedStatus()` — Tap's own `CAPTURED` charge status,
+  the predicate the sibling `Tap` arm uses;
+- it then claims the charge single-use via `claimBenefitCharge()` (`Cache::add`, the atomic shape
+  `claimGatewayReturn()` already uses), so one captured `tap_id` pays for **at most one** order —
+  closing the replay that a constant charge reference and a fresh checkout nonce otherwise left open;
+- on **any** failure (no id, non-scalar id, a throw, a `false`, a status-less body, a non-`CAPTURED`
+  status, or an already-claimed charge) it writes no order, logs the reason at `warning`, and
+  returns a 302 to checkout.
+
+### 3.2 The seam, and why it is a method override and not an injected transport
+
+`App\Package\Payment::getCharge()` is a raw `curl_init()`, so `Http::fake()` sees nothing. The lookup
+is pulled into one overridable `protected` method, `benefitChargeStatus()` (and its Tap sibling
+`tapChargeStatus()`), with **no property, no setter and no production container binding** — so the
+only way to replace it is to subclass, which is what `BenefitCaptureVerificationTest` does and what
+nothing in production does. A mutable/injected transport on a payment path was deliberately **not**
+introduced: GAP-138's own `SendsBenefitCharge::sendBenefitCharge()` set that rule for the POST half,
+and it holds here. The test installs a recording subclass and asserts on what production would have
+asked — **no request ever reaches `api.tap.company`**.
+
+### 3.3 What is still deferred, and precisely why
 
 | | |
 |---|---|
-| **Writable here** | the `benefit` branch itself, copying the Tap branch's shape (same provider, same endpoint, same `App\Package\Payment` helper), then `recordVerification` in the Khalti/NMI shape |
-| **EXTERNALLY BLOCKED** | **exercising** it. No Tap credential exists in this container — measured three ways: no `tap`/`benefit` in `.env`, no entry in `config/services.php`, and `benefit_secret_key` is a per-store `settings` row in a database with **0 rows** |
-| **NOT the blocker** | the network. `api.tap.company` is reachable: a request returns **HTTP/2 401 with Tap's own body** `{"errors":[{"code":"2107","description":"Authorization Required"}]}`. Stated explicitly so it is never reported as a network restriction |
-| **No test seam** | `processBenefit` builds `new Client()` inline and `App\Package\Payment::getCharge` uses raw `curl_init` — neither is the `Http` facade, so `Http::fake()` intercepts nothing. Any test would be structural unless a seam is introduced |
-| **Owner decisions still open** | where the callback should point (**P1-SEC-55**), and whether the storefront return should gain a benefit capture check at all |
-
-**So the honest status of this clause is: design complete and verified, implementation deferred, the
-verification step EXTERNALLY BLOCKED for want of a provider credential the owner holds.** It is not
-claimed as done, and the ratchet
-`test_recorded_the_storefront_return_still_has_no_benefit_verification_branch` continues to assert
-the absence rather than hide it.
+| **DONE** | the `benefit` verification branch, its single-use charge claim, the refusal logging, and `BenefitCaptureVerificationTest` driving every leg with zero egress (re-verified 2026-12-12) |
+| **Deliberately NOT done — the amount comparison** | the branch verifies *that* a charge was CAPTURED, not that it was captured for *this basket's* amount. Benefit is the Bahraini network and **BHD has three decimal places**, while `serverPayableAmount()` rounds to two and `OrderTotalReconciler::amountsMatch()` refuses rather than rounds at scale 4 — so a naive comparison would refuse genuine 3-decimal payments. Settling it needs one fact (a stored `cartlist_final_price` for a BHD store) the repository does not hold. Until then the branch deliberately does **not** call `recordVerification('benefit', …)`: a verified order still lands **Pending** (no wallet credit), the conservative state. Adding that call without also adding `'benefit'` to `ENFORCED_PAYMENT_TYPES` would flip the order to Paid *without* an amount check — named in the branch's own docblock as the trap not to walk into |
+| **EXTERNALLY BLOCKED — exercising against the real provider** | no Tap/Benefit credential exists in this container (none in `.env`, none in `config/services.php`, and `benefit_secret_key` is a per-store `settings` row in an empty database). The *network* is not the blocker — `api.tap.company` answers **HTTP/2 401** — and the seam means no live call is needed to test the branch. The real-provider exercise, and the mandatory independent **human** financial review, remain the owner's |
+| **Owner decisions still open** | where the callback should point (**P1-SEC-55**), and the amount-comparison currency scale above |
 
 ---
 
@@ -133,4 +156,4 @@ the absence rather than hide it.
 | remove webhook.site | **DONE** for both first-party sites; three vendored copies reported and not editable |
 | narrow the catch | **DONE**, four arms, `\Throwable` kept last |
 | *(found while doing it)* the unwrap outside the try | **DONE** |
-| verify capture server-side | **NOT DONE — EXTERNALLY BLOCKED.** No Tap credential in this container; the host is reachable, so the network is not the blocker. Two owner decisions also open |
+| verify capture server-side | **BUILT (GAP-138 / `P5-FIN-6`)** behind a method-override test seam, driven with zero egress; the amount comparison is deliberately deferred on a BHD currency-scale blocker, and exercising against the real provider plus the mandatory human financial review remain externally blocked / the owner's |

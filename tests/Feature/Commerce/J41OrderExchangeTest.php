@@ -676,7 +676,7 @@ class J41OrderExchangeTest extends SecurityTestCase
         $f = $this->delivered();
 
         $this->assertSame(
-            ['stripe', 'braintree', 'mollie', 'xendit', 'authorizenet'],
+            ['stripe', 'braintree', 'mollie', 'xendit', 'authorizenet', 'midtrans'],
             app(RefundDriverRegistry::class)->paymentTypes(),
             'premise: the PRODUCTION registry has exactly these rails. If this grows, the '
             . 'gateway a new rail serves needs its own case here — and if it shrinks to [], the '

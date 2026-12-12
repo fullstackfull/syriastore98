@@ -2655,6 +2655,32 @@ private function processPaymera00000($request, $slug)
                 ),
             );
             $snapToken = \Midtrans\Snap::getSnapToken($params);
+
+            /*
+             * `P04-P6-05` -- KEEP THE ORDER ID MIDTRANS ACCEPTS AS A REFUND REFERENCE, so a refund
+             * of this order has something to name.
+             *
+             * `$orderID` is the value this server mints and sends Midtrans as
+             * `transaction_details.order_id`, and `Midtrans\Transaction::refund()` documents its id
+             * as "Order ID or transaction ID". It was used to build this checkout and then dropped;
+             * remembering it is the whole of what axis B needs for this rail -- nothing is caught
+             * from a provider. The bind happens at the storefront return (`getProductStatus`), where
+             * `App\Services\Payments\Refunds\CaptureHandoffRegistry` offers the order to every
+             * handoff; see `App\Services\Payments\Refunds\MidtransCaptureHandoff` for why the server
+             * session and not the return URL, and why its three agreements still matter for a
+             * reference that is partly caller-derived.
+             *
+             * IT CANNOT AFFECT THIS CHARGE: the call is total, writes one session key, and sits
+             * after the Snap token has been created, so nothing here can stop the shopper reaching
+             * the payment page this method returns.
+             */
+            app(\App\Services\Payments\Refunds\MidtransCaptureHandoff::class)->remember(
+                $orderID,
+                $store->id ?? null,
+                is_array($request)
+                    ? ($request[self::CHECKOUT_NONCE_KEY] ?? null)
+                    : $request->input(self::CHECKOUT_NONCE_KEY)
+            );
             if (is_array($request)) {
                 // Convert the array to an Illuminate\Http\Request object
                 $request = Request::create('/', 'POST', $request);

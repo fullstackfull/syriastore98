@@ -125,7 +125,7 @@ class RefundSettlementEvidenceGateTest extends SecurityTestCase
          * below binds its own `paypal` driver rather than relying on production. So a second rail
          * widens nothing here, which is what the warning was for.
          */
-        $this->assertSame(['stripe', 'braintree', 'mollie', 'xendit', 'authorizenet'], app(RefundDriverRegistry::class)->paymentTypes(),
+        $this->assertSame(['stripe', 'braintree', 'mollie', 'xendit', 'authorizenet', 'midtrans'], app(RefundDriverRegistry::class)->paymentTypes(),
             'these are the gateways with a refund rail (P04-P6-05; mollie added 2026-12-06 — and '
             . 'the reasoning quoted above held, so this was a one-line resync and not a re-read). '
             . 'If this set has '
