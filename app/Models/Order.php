@@ -660,6 +660,11 @@ public function getFormattedSubTotalAttribute()
                         \App\Support\Catalogue\CustomisationOrderLine::KEY,
                         'availability',
                         'availability_note',
+                        /* `INV-006` (i): the promised restock date the cart readers wrote onto a
+                           backorder line, read back on the order screen and packing documents by
+                           `SaleAvailability::lineBackorderPromise()`. Set only when the line has it,
+                           so an order placed before this feature comes out byte-identical. */
+                        \App\Support\Commerce\SaleAvailability::PROMISED_KEY,
                     ] as $ssCarriedLineKey) {
                         if (isset($product[$ssCarriedLineKey])) {
                             $products[$key][$ssCarriedLineKey] = $product[$ssCarriedLineKey];

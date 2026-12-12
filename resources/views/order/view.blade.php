@@ -583,6 +583,15 @@
                                                         <br><span class="ss-badge ss-badge--info"
                                                                   data-ss-line-backorder="1">{{ \App\Support\Commerce\SaleAvailability::backorderLineLabel() }}</span>
                                                         <br><span class="text-sm">{{ \App\Support\Commerce\SaleAvailability::backorderLineNote() }}</span>
+                                                        {{-- `INV-006` (i). THE DATE PROMISED AT THE SALE, if the record carries one.
+                                                             `lineBackorderPromise()` reads only a backorder line's own strict date and
+                                                             answers null for a legacy line, so this prints nothing for an order placed
+                                                             before the promise feature -- clause (iii) -- and no colour carries meaning
+                                                             because this screen is printed in black and white. --}}
+                                                        @php $ssLinePromise = \App\Support\Commerce\SaleAvailability::lineBackorderPromise($item); @endphp
+                                                        @if ($ssLinePromise !== null)
+                                                            <br><span class="text-sm" data-ss-line-backorder-promise="1">{{ \App\Support\Commerce\SaleAvailability::promisedArrivalNote($ssLinePromise) }}</span>
+                                                        @endif
                                                     @endif
                                                     {{-- `J62` / `PRD-005` clause (ii). WHICH BUNDLE THIS LINE WAS BOUGHT AS.
                                                          The same shape as the backorder badge above: a key the two cart

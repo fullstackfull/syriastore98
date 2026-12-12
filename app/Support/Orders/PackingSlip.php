@@ -80,7 +80,7 @@ final class PackingSlip
      * @param  iterable<array-key, array<string, mixed>>  $lines  `$order['product']`
      * @param  int  $storeId  the ORDER's store, for the catalogue lookups
      * @return array{
-     *     lines: list<array{product_id: ?int, variant_id: ?int, name: string, variant_name: ?string, code: ?string, quantity: int, returned: bool}>,
+     *     lines: list<array{product_id: ?int, variant_id: ?int, name: string, variant_name: ?string, code: ?string, quantity: int, returned: bool, backorder: bool, promised: ?string}>,
      *     units: int,
      *     distinct: int,
      *     returned: int
@@ -133,6 +133,16 @@ final class PackingSlip
                  * missing key stays "the record does not say" rather than becoming a claim.
                  */
                 'backorder' => SaleAvailability::lineWasBackorder($line),
+                /*
+                 * `INV-006` (i). THE DATE THIS BACKORDER WAS PROMISED FOR, if the order recorded one.
+                 *
+                 * Still not money, so the no-money argument above holds: it is a fact about WHEN the
+                 * unit the packer cannot find is expected, read through the one class that owns the
+                 * promise so the slip and the per-order detail cannot disagree. `null` for a line
+                 * that was not a backorder, for one placed before the promise feature, and for a
+                 * malformed stored value -- all of which the packing-slip view prints as nothing.
+                 */
+                'promised' => SaleAvailability::lineBackorderPromise($line),
             ];
 
             $units += $quantity;

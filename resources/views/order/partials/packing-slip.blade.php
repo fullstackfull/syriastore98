@@ -89,6 +89,13 @@
                                             <br><span class="ss-badge ss-badge--info"
                                                       data-ss-line-backorder="1">{{ \App\Support\Commerce\SaleAvailability::backorderLineLabel() }}</span>
                                             <br><span class="text-sm">{{ \App\Support\Commerce\SaleAvailability::backorderLineNote() }}</span>
+                                            {{-- INV-006 (i). WHEN THE UNIT THE PACKER CANNOT FIND IS EXPECTED, if the
+                                                 order recorded it. `PackingSlip` already resolved the date through the one
+                                                 class that owns the promise; printed as words, because this document is
+                                                 printed in black and white. Nothing for a line with no recorded date. --}}
+                                            @if (($ssLine['promised'] ?? null) !== null)
+                                                <br><span class="text-sm" data-ss-line-backorder-promise="1">{{ \App\Support\Commerce\SaleAvailability::promisedArrivalNote($ssLine['promised']) }}</span>
+                                            @endif
                                         @endif
                                     </th>
                                     <td class="ss-packing-slip__code">

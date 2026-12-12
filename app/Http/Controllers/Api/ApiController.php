@@ -540,6 +540,10 @@ public function saveStoreFcmToken(Request $request)
            matching read in `Cart::cart_list_cookie()`. Empty for a store with no holds, a store
            whose policy binds nothing, and an installation with no ledger table. */
         $ssBindingHeld = \App\Services\StockHolds::bindingHeldAcross($store->id ?? null);
+        /* `INV-006` (i): the store's promised restock dates for the whole basket in ONE query -- the
+           signed-in twin of the read in `Cart::cart_list_cookie()`. Keyed by product id, future-only,
+           from the store already resolved for this basket. */
+        $ssPromisedDates = \App\Services\Commerce\BackorderPromises::promises($store->id ?? null);
 
         foreach ( $Carts as $key => $value ) {
             $ssLineProduct = Product::find($value->product_id);
@@ -1107,11 +1111,19 @@ public function saveStoreFcmToken(Request $request)
                 (int) ($ssBindingHeld[\App\Services\StockHolds::lineKey(
                     (int) $value->product_id,
                     $ssLineVariantId
-                )] ?? \App\Support\Commerce\InventoryQuantities::NO_HOLDS)
+                )] ?? \App\Support\Commerce\InventoryQuantities::NO_HOLDS),
+                /* `INV-006` (i): the PARENT product's promised date; surfaced only on a backorder. */
+                $ssPromisedDates[(int) $value->product_id] ?? null
             );
             $cart_array[ 'product_list' ][ $key ][ 'availability' ] = $ssLineAvailability[ 'state' ];
             $cart_array[ 'product_list' ][ $key ][ 'availability_note' ] =
                 \App\Support\Commerce\SaleAvailability::note( $ssLineAvailability[ 'state' ] );
+            /* `INV-006` (i): additive, set ONLY on a backorder line with a promise, so it flows into
+               `orders.product_json` verbatim and an ordinary/pre-feature line is byte-identical. */
+            if ( $ssLineAvailability[ 'promised' ] !== null ) {
+                $cart_array[ 'product_list' ][ $key ][ \App\Support\Commerce\SaleAvailability::PROMISED_KEY ] =
+                    $ssLineAvailability[ 'promised' ];
+            }
 
             /*
              * `J62` / `PRD-005` CLAUSE (ii) — WHICH BUNDLE THIS LINE CAME FROM, AND WHAT WAS CHOSEN.
