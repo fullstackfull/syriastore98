@@ -281,6 +281,36 @@ class CompanyMenuListener
             'permission' => 'Manage Products'
         ]);
 
+        /*
+         * `PRICE-002` — THE PRICE LISTS FEATURE'S ONLY WAY IN.
+         *
+         * Added 2026-12-12 at the L12 consolidation because it was missing: `price-lists.index`
+         * (and its store/update/destroy siblings) were named ONLY by their own controller and
+         * view, so the first-party price-list management screen was a delivered feature a merchant
+         * could reach only by typing its uri. `DeliveredScreenReachabilityTest` called it the KYC
+         * shape and it was RED on the consolidated tree — the same failure `product-collection`
+         * had above, and the only thing that reports it (every isolated PRICE-002 test passes).
+         *
+         * `Manage Product` is the permission `PriceListController` gates `index()` on (operator →
+         * tenant-owner → this permission; the owner limb is what keeps it reachable for a merchant
+         * created before the name existed), the product/pricing permission `Utility` seeds. The
+         * same owner-reachable arrangement every other catalogue screen here has. `order => 13`
+         * appends it after the twelve existing product-submenu items (1-12 are taken), so no
+         * sibling moves. `__('Price Lists')` is already translated in en.json and ar.json.
+         */
+        $menu->add([
+            'title' => __('Price Lists'),
+            'icon' => 'home',
+            'name' => 'priceLists',
+            'parent' => 'products',
+            'order' => 13,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'price-lists.index',
+            'module' => $module,
+            'permission' => 'Manage Product'
+        ]);
+
         $menu->add([
             'title' => __('Product'),
             'icon' => 'home',
