@@ -6995,7 +6995,7 @@ $result = app(\App\Services\StoreNotificationService::class)
             $OrderCouponDetail->coupon_code = $Coupon->coupon_code ?? '-';
             $OrderCouponDetail->coupon_discount_type = $Coupon->coupon_type ?? 'percentage';
             $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
-            $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0;  // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.  LANE A'S TERRITORY: both `whatsapp()` writes of this column answer from `RecordedCouponFigure::discountAmount()` at integration, which DERIVES the figure instead of taking the caller's -- so no sign floor is wrapped here. Flooring a derived figure would be a second seam over a closed one. The 15 writers that still take the caller's figure raw are floored through `RecordedRedemptionAmount::forLegacyDiscountColumn()`; `RecordedCouponTotalCensusTest` states which answer governs each of the 17 sites.
+            $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0; // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
             /* `PRICE-007` residual, owner ruling 2026-12-13: the server's figure wherever this
                handler established one, and 0.00 -- the value the honest paths already store -- where
                it did not. The fallback this replaced read `coupon_info.coupon_final_amount`, which
@@ -7085,7 +7085,7 @@ $result = app(\App\Services\StoreNotificationService::class)
                 $OrderCouponDetail->coupon_code = $Coupon->coupon_code ?? '-';
                 $OrderCouponDetail->coupon_discount_type = $Coupon->coupon_type ?? 'percentage';
                 $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
-                $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0;  // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.  LANE A'S TERRITORY: both `whatsapp()` writes of this column answer from `RecordedCouponFigure::discountAmount()` at integration, which DERIVES the figure instead of taking the caller's -- so no sign floor is wrapped here. Flooring a derived figure would be a second seam over a closed one. The 15 writers that still take the caller's figure raw are floored through `RecordedRedemptionAmount::forLegacyDiscountColumn()`; `RecordedCouponTotalCensusTest` states which answer governs each of the 17 sites.
+                $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0; // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
                 /* `PRICE-007` residual, owner ruling 2026-12-13: the server's figure wherever this
                    handler established one, and 0.00 -- the value the honest paths already store -- where
                    it did not. The fallback this replaced read `coupon_info.coupon_final_amount`, which
