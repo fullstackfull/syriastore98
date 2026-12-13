@@ -175,7 +175,14 @@ separate and is the integrator's:** 19 of the 20 are now counted twice — once 
 population and again in the `Plus 20 recovered` adder — so the adder overstates the open population
 by 19 rows and must be re-derived FROM THIS MEASUREMENT once the IAM section lands. It is a double
 count being removed, **not** a reduction in scope, and it is written down here so that nobody reads
-the smaller project-wide figure as one. All twenty are
+the smaller project-wide figure as one. **DONE 2026-12-13, LATER THE SAME DAY.** Lane j-support's
+`IAM-001` … `IAM-004` family group landed, closing the residue, so the adder was re-derived to **0**
+and the project-wide figure from 414/196 to **394 / 218 verified / 176 not** — the matrix's *Totals*
+section carries the measurement verbatim and says in its own words that the smaller figure is the
+double count going away. Five documents moved with it (`CLAUDE.md`, `PROJECT-STATE.md`, the closure
+package, the owner brief and the matrix's own reconciliation table); `tests/Unit/Governance`
+202 passed / 2,349 assertions. The gap register keeps all twenty rows: *tracked in the matrix* and
+*`COVERAGE NOT ASSESSED` in the register* are different questions and only the first one moved. All twenty are
 dispatched above. They were assessed from existing evidence on 2026-12-08
 (`MASTER-PLAN-DISPOSITION-2026-12-08.md` §E) and that assessment is **not** repeated here — but its
 evidence standard was *"the class exists"*, which is below the owner's completion standard, and
