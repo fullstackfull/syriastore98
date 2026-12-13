@@ -16,7 +16,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from mutate import Mutation, run  # noqa: E402
+from mutate import Mutation, main  # noqa: E402
 
 MUTATIONS = [
     # -----------------------------------------------------------------------------------------
@@ -133,11 +133,30 @@ MUTATIONS = [
         test_file="tests/Feature/Support/SupportAccessConsentScreenTest.php",
         filter="test_the_operator_cannot_consent_on_the_merchants_behalf",
     ),
+    # THIS ANCHOR WAS DEAD FROM 2026-12-12 UNTIL 2026-12-13 AND THE ENTRY PROVED NOTHING.
+    #
+    # It quoted `'enforce' => env('SUPPORT_ACCESS_ENFORCE', false),` -- the flat default this key
+    # shipped with. On 2026-12-12 the ops/admin lane made that default environment-aware
+    # (`SupportAccessEnforcement::enforcedByDefaultIn()`: ON in `local`, OFF everywhere else), a
+    # correct change that left this entry quoting a line no file contains. `check()` then reported
+    # `anchor appears 0 times -- NOT APPLIED, proves nothing`, and because an unapplied mutation
+    # changes nothing, its test passes and the ROSTER STILL PRINTS `ALL CAUGHT`. So the single most
+    # safety-relevant guard here -- "nobody may switch enforcement on, because the owner's J30
+    # answer does not authorise it" -- measured nothing for a day, in the roster that exists to
+    # prove that answer is honoured.
+    #
+    # Two things changed in response, and the second is the durable one: the anchor is re-pointed at
+    # the key as it now stands, and `tests/Unit/Support/SupportAccessAndKycMutationRostersAreLiveTest`
+    # now calls `check()` on this roster in the Unit suite, so the next rot is reported by a test
+    # instead of by whoever happens to run the script by hand.
+    #
+    # The anchor deliberately quotes the whole `env(...)` expression and not the surrounding line:
+    # the key's NAME and its DEFAULT are the two things a change here can move, and both are in it.
     Mutation(
         name="J30: switch enforcement on, which the owner's answer does NOT authorise",
         path="config/support_access.php",
-        old="'enforce' => env('SUPPORT_ACCESS_ENFORCE', false),",
-        new="'enforce' => env('SUPPORT_ACCESS_ENFORCE', true),",
+        old=r"env('SUPPORT_ACCESS_ENFORCE', \App\Support\SupportAccess\SupportAccessEnforcement::enforcedByDefaultIn())",
+        new="env('SUPPORT_ACCESS_ENFORCE', true)",
         test_file="tests/Feature/Support/SupportAccessConsentScreenTest.php",
         filter="test_enforcement_is_still_off_and_nothing_here_reads_it",
     ),
@@ -180,4 +199,8 @@ MUTATIONS = [
 ]
 
 if __name__ == "__main__":
-    sys.exit(run(MUTATIONS))
+    # `main()` rather than `run()`: `--check` was accepted and IGNORED here, so a reader asking for
+    # the cheap static read got a full 13-mutation run that writes to the working tree -- which is
+    # how the dead anchor above went unnoticed for a day. `mutate.main()` gives `--check` the
+    # meaning its own docstring states.
+    sys.exit(main(MUTATIONS))
