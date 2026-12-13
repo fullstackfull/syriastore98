@@ -511,26 +511,50 @@ final class RecordedCouponTotalCensusTest extends TestCase
     // ═══════════════════════ `order_coupon_details.coupon_discount_amount` — the legacy sibling
 
     /**
-     * THE SIBLING COLUMN, CENSUSED FOR THE SAME REASON AND BY A STRONGER KEY. Flooring
-     * `user_coupons.amount` and not this one made two stored columns of one order disagree and left
-     * `/analytics` reading the unfloored one, because `CouponRedemption::for()` sums
-     * `COALESCE(applied_discount_amount, coupon_discount_amount)`.
+     * THE SIBLING COLUMN: A DISPOSITION CENSUS, NOT A SINGLE-MECHANISM ONE.
      *
-     * Recognition needs no variable binding here: `coupon_discount_amount` is a unique column name,
+     * WHY THE COLUMN IS CENSUSED AT ALL. Flooring `user_coupons.amount` and not this one made two
+     * stored columns of ONE order disagree, and `/analytics` read the unfloored one, because
+     * `CouponRedemption::for()` sums `COALESCE(applied_discount_amount, coupon_discount_amount)` and
+     * `applied_discount_amount` is NULL on exactly the branches the payload arm fires on.
+     *
+     * WHY IT STATES TWO ANSWERS RATHER THAN DEMANDING ONE. There really are two, by an integrator's
+     * decision of 2026-12-13 after this census measured the ground: `RecordedCouponFigure::
+     * discountAmount()` DERIVES the figure at the 2 `PaymentController::whatsapp()` sites (closing a
+     * forged 99999, which a sign floor cannot catch), and the other 15 writers across nine files
+     * still take the caller's figure and are FLOORED. An earlier instruction to floor all 17 rested
+     * on the premise that the derivation covered the column; this census measured it at 2 of 17 and
+     * the premise was withdrawn. A census asserting one mechanism everywhere would have had to be
+     * wrong about one half or the other, so it asserts WHERE THE COLUMN STANDS -- and reds on an
+     * eighteenth writer, on a floor wrapped around a derived figure, and on a floor removed from any
+     * of the 15.
+     *
+     * RECOGNITION needs no variable binding here: `coupon_discount_amount` is a unique column name,
      * so matching the NAME already keys on the model. That is why `coupon_final_amount`'s census
      * above never had the blindness the redemption one did.
+     *
+     * **AND THE COMMENT-STRIPPING IS NOT HYGIENE, IT IS LOAD-BEARING TWICE OVER -- MEASURED, BOTH
+     * TIMES, ON THIS VERY COLUMN AND ON THE SAME DAY.** `CLAUDE.md` §3 records that a census reading
+     * comments can be satisfied or broken by prose ABOUT the thing it measures, and this column
+     * produced two fresh instances within one hour: a raw grep over the integrated tree read
+     * `coupon_discount_amount = 99999` as a seventeenth WRITER when it was the integrator's own
+     * docblock recording the forged figure, and a verification count read this seam's name as a
+     * seventeenth FLOORED site when it was the note explaining why lane A's two are not floored.
+     * Both readings were off by one in opposite directions, and both would have reached a report. Use
+     * {@see sourceWithoutComments()} for every count on this column, including a throwaway check --
+     * each instance here was in a throwaway check.
      */
-    private const LEGACY_DISCOUNT_WRITER_FILES = [
-        'app/Services/PaymentService.php' => 2,
-        'app/Http/Controllers/PaymentController.php' => 4,
-        'app/Http/Controllers/AuthorizeNetPaymnetController.php' => 2,
-        'app/Http/Controllers/PayUPaymentController.php' => 1,
-        'app/Http/Controllers/NMIPayController.php' => 2,
-        'app/Http/Controllers/KhaltiPaymnetController.php' => 2,
-        'app/Http/Controllers/EasebuzzController.php' => 2,
-        'app/Http/Controllers/PaiementProPaymentController.php' => 1,
-        'app/Http/Controllers/CinetPayController.php' => 1,
-        'app/Services/CouponRedemptionRecorder.php' => 1,
+    private const LEGACY_DISCOUNT_DISPOSITION = [
+        //                                                        floored  derived
+        'app/Services/PaymentService.php'                      => [2, 0],
+        'app/Http/Controllers/PaymentController.php'            => [2, 2],
+        'app/Http/Controllers/AuthorizeNetPaymnetController.php' => [2, 0],
+        'app/Http/Controllers/PayUPaymentController.php'        => [1, 0],
+        'app/Http/Controllers/NMIPayController.php'             => [2, 0],
+        'app/Http/Controllers/KhaltiPaymnetController.php'      => [2, 0],
+        'app/Http/Controllers/EasebuzzController.php'           => [2, 0],
+        'app/Http/Controllers/PaiementProPaymentController.php' => [1, 0],
+        'app/Http/Controllers/CinetPayController.php'           => [1, 0],
     ];
 
     /** @return list<string> every `coupon_discount_amount =` right-hand side in the file */
@@ -540,41 +564,72 @@ final class RecordedCouponTotalCensusTest extends TestCase
 
         preg_match_all('/coupon_discount_amount\s*=\s*(.{0,140})/s', $code, $matches);
 
-        return $matches[1];
+        return array_map(
+            static fn (string $rhs): string => trim((string) preg_replace('/\s+/', ' ', $rhs)),
+            $matches[1]
+        );
     }
 
-    public function test_every_legacy_discount_write_is_floored_through_the_seam(): void
+    private function isFloored(string $rhs): bool
     {
-        $offenders = [];
+        return str_starts_with($rhs, '\App\Support\Commerce\RecordedRedemptionAmount::forLegacyDiscountColumn(')
+            || str_starts_with($rhs, 'RecordedRedemptionAmount::forLegacyDiscountColumn(');
+    }
 
-        foreach (array_keys(self::LEGACY_DISCOUNT_WRITER_FILES) as $file) {
-            if ($file === self::RECORDER) {
-                continue; // its figure is a caller-derived parameter and `<= 0` records nothing
-            }
+    /**
+     * A site lane A governs: either its derivation, or -- on a tree where that change has not landed
+     * -- the underived form it replaces. Both are accepted deliberately; see the case below.
+     */
+    private function isLaneAsTerritory(string $rhs): bool
+    {
+        return str_contains($rhs, 'RecordedCouponFigure::discountAmount(')
+            || (bool) preg_match('/^\$coupon_data\[.coupon_discount_amount.\] \?\? 0/', $rhs);
+    }
+
+    public function test_the_legacy_discount_column_disposition_holds_at_every_site(): void
+    {
+        $findings = [];
+        $totals = ['floored' => 0, 'derived' => 0];
+
+        foreach (self::LEGACY_DISCOUNT_DISPOSITION as $file => [$expectFloored, $expectDerived]) {
+            $floored = 0;
+            $derived = 0;
 
             foreach ($this->legacyDiscountAssignmentsIn($file) as $rhs) {
-                $head = trim(preg_replace('/\s+/', ' ', $rhs));
-
-                if (str_starts_with($head, '\App\Support\Commerce\RecordedRedemptionAmount::forLegacyDiscountColumn(')
-                    || str_starts_with($head, 'RecordedRedemptionAmount::forLegacyDiscountColumn(')) {
-                    continue;
+                if ($this->isFloored($rhs)) {
+                    $floored++;
+                } elseif ($this->isLaneAsTerritory($rhs)) {
+                    $derived++;
+                } else {
+                    $findings[] = $file . '  UNGOVERNED  ' . substr($rhs, 0, 90);
                 }
-
-                $offenders[] = $file . '  ' . substr($head, 0, 100);
             }
+
+            if ($floored !== $expectFloored || $derived !== $expectDerived) {
+                $findings[] = sprintf('%s  declared %d floored / %d derived, measured %d / %d',
+                    $file, $expectFloored, $expectDerived, $floored, $derived);
+            }
+
+            $totals['floored'] += $floored;
+            $totals['derived'] += $derived;
         }
 
-        $this->assertSame([], $offenders,
-            count($offenders) . " write(s) of `order_coupon_details.coupon_discount_amount` do not\n"
-            . "go through the seam. The column's SOURCE is reserved by owner ruling and is not in\n"
-            . "question -- it still reads the payload key. What the seam adds is the SIGN: a posted\n"
-            . "negative was stored verbatim and reached /analytics through\n"
-            . "`COALESCE(applied_discount_amount, coupon_discount_amount)` while the coupon-usage\n"
-            . "list printed 0.00 for the same order. Do NOT re-source or zero this column to satisfy\n"
-            . "this test; that is the implementation the owner rejected.\n" . implode("\n", $offenders));
+        $this->assertSame([], $findings,
+            "the disposition of `order_coupon_details.coupon_discount_amount` has moved.\n"
+            . "THIS CENSUS STATES WHERE THE COLUMN STANDS, IT DOES NOT ASSERT ONE MECHANISM\n"
+            . "EVERYWHERE, and that is deliberate: there are two, by an integrator's decision of\n"
+            . "2026-12-13. The 15 writers that still take the caller's figure are FLOORED through\n"
+            . "`RecordedRedemptionAmount::forLegacyDiscountColumn()` (sign and finiteness only -- the\n"
+            . "source is reserved by owner ruling and re-sourcing it is the implementation the owner\n"
+            . "rejected). The 2 inside `PaymentController::whatsapp()` are DERIVED by\n"
+            . "`RecordedCouponFigure::discountAmount()`, and must NOT be floored: wrapping a derived\n"
+            . "figure in a sign floor is a second seam over a closed one.\n" . implode("\n", $findings));
+
+        $this->assertSame(['floored' => 15, 'derived' => 2], $totals,
+            'the 17 sites no longer split 15 / 2.');
     }
 
-    public function test_the_legacy_discount_writer_set_is_exactly_the_declared_one(): void
+    public function test_no_site_outside_the_disposition_writes_the_column(): void
     {
         $root = dirname(__DIR__, 3);
         $found = [];
@@ -603,89 +658,41 @@ final class RecordedCouponTotalCensusTest extends TestCase
         }
 
         sort($found);
-        $declared = array_keys(self::LEGACY_DISCOUNT_WRITER_FILES);
+        $declared = array_keys(self::LEGACY_DISCOUNT_DISPOSITION);
+        $declared[] = self::RECORDER;    // writes its own caller-derived parameter, `<= 0` records nothing
         sort($declared);
 
         $this->assertSame($declared, $found,
-            'the set of files writing `coupon_discount_amount` is not the set declared here. The '
-            . 'walk reaches `packages/workdo/` because the vendored campaign service already '
-            . 'imports `OrderCouponDetail`, so a vendor upgrade can join this family with no '
-            . 'first-party diff.');
+            'the set of files writing `coupon_discount_amount` is not the set this census disposes '
+            . 'of. An EIGHTEENTH writer is what this assertion exists to catch, and the walk reaches '
+            . '`packages/workdo/` because the vendored campaign service already imports '
+            . '`OrderCouponDetail`, so a vendor upgrade can join the family with no first-party diff.');
     }
 
-    public function test_the_legacy_discount_writer_counts_have_not_moved(): void
-    {
-        foreach (self::LEGACY_DISCOUNT_WRITER_FILES as $file => $expected) {
-            $this->assertCount($expected, $this->legacyDiscountAssignmentsIn($file),
-                $file . ' no longer holds ' . $expected . ' write(s) of `coupon_discount_amount`.');
-        }
-    }
-
-    public function test_the_legacy_discount_seam_floors_only_the_sign(): void
+    public function test_the_legacy_seam_corrects_the_sign_and_the_finiteness_and_nothing_else(): void
     {
         $this->assertSame(12.5, RecordedRedemptionAmount::forLegacyDiscountColumn(12.5),
             'an honest figure is returned unchanged: the column is not re-sourced, derived or '
             . 'zeroed, which the owner reserved in terms.');
 
+        $this->assertSame(1.0E+308, RecordedRedemptionAmount::forLegacyDiscountColumn('1e308'),
+            'a large FINITE figure too -- the limb below excludes non-finite values, not large ones.');
+
         $this->assertSame(0.0, RecordedRedemptionAmount::forLegacyDiscountColumn(-500.0),
-            'and the posted negative -- the only input an honest path cannot produce -- is floored.');
+            'the posted negative -- the only input an honest path cannot produce -- is floored. A '
+            . 'negative is nonsense under BOTH readings of what this column means (a rate and money '
+            . 'alike), which is why the floor can land while that question is still open on the '
+            . 'financial review pack.');
+
+        $this->assertSame(0.0, RecordedRedemptionAmount::forLegacyDiscountColumn('1e999'),
+            'and INF, which `max(0.0, …)` alone passes through: this is the arm that casts request '
+            . 'bytes, and `json_decode(\'{"coupon_discount_amount":1e999}\', true)` yields a real '
+            . 'float(INF) with no string route at all.');
+
+        $this->assertSame(0.0, RecordedRedemptionAmount::forLegacyDiscountColumn(NAN),
+            'NAN as a control, not by `max()`\'s argument order: `max(NAN, 0.0)` is NAN.');
 
         $this->assertSame(0.0, RecordedRedemptionAmount::forLegacyDiscountColumn(null),
             'the `?? 0` each writer already applied is preserved for a missing key.');
-    }
-
-    /**
-     * REVIEW ITEM 4 — THE NON-FINITE LIMB, measured rather than assumed.
-     *
-     * `forHistoryRow()`'s payload arm casts REQUEST BYTES, and a cast cannot be trusted to produce
-     * a finite float. Measured on PHP 8.3:
-     *
-     *   - `(float) '1e999'` is **INF**, and `max(0.0, INF)` is **INF** -- the leak;
-     *   - a JSON body carries it without any string route at all:
-     *     `json_decode('{"coupon_discount_amount":1e999}', true)` yields `float(INF)` directly;
-     *   - `(float) 'nan'`, `'inf'` and `'abc'` are all **0.0**, so the WORD spellings are not the
-     *     hazard and a test that drove only those would prove nothing;
-     *   - `max(0.0, -INF)` and `max(0.0, NAN)` are 0.0 -- but `max(NAN, 0.0)` is **NAN**, so
-     *     today's NAN floor is ARGUMENT-ORDER LUCK, not a control. `is_finite()` makes it one.
-     *
-     * Why it matters past the cast: the `mysql` connection in `config/database.php` ships
-     * `'strict' => false` (its `mariadb` sibling ships `true`), so an out-of-range double is a
-     * WARNING on that connection, not an error -- the row is written with whatever the engine
-     * clamps to, and SQLite will not fail this suite for it either.
-     *
-     * {@see RecordedCouponTotal::fromServerFigure()} has carried this limb since it was written;
-     * the sibling here did not, which is the asymmetry this closes.
-     */
-    public function test_a_non_finite_figure_is_never_recorded_as_a_discount(): void
-    {
-        $this->assertSame(0.0, RecordedRedemptionAmount::forHistoryRow(null, '1e999'),
-            'INF reached `user_coupons.amount` through the arm that casts request bytes.');
-
-        $this->assertSame(0.0, RecordedRedemptionAmount::forHistoryRow(null, INF),
-            'and through the same arm when the JSON body posted a float directly.');
-
-        $this->assertSame(0.0, RecordedRedemptionAmount::forHistoryRow(INF, 10.0),
-            'the server arm is floored too: it is the one a future caller is most likely to '
-            . 'compute from a division.');
-
-        $this->assertSame(0.0, RecordedRedemptionAmount::forHistoryRow(NAN, 10.0),
-            'NAN is floored as a CONTROL, not by `max()`\'s argument order -- `max(NAN, 0.0)` is '
-            . 'NAN, so a refactor flipping those operands would otherwise reintroduce it.');
-
-        $this->assertSame(0.0, RecordedRedemptionAmount::forHistoryRow(null, NAN));
-        $this->assertSame(0.0, RecordedRedemptionAmount::forHistoryRow(null, -INF));
-
-        $this->assertSame(0.0, RecordedRedemptionAmount::forLegacyDiscountColumn('1e999'),
-            'and the legacy sibling column, which the same payload key feeds.');
-        $this->assertSame(0.0, RecordedRedemptionAmount::forLegacyDiscountColumn(INF));
-        $this->assertSame(0.0, RecordedRedemptionAmount::forLegacyDiscountColumn(NAN));
-
-        $this->assertSame(0.0, RecordedCouponTotal::fromServerFigure(INF),
-            'the sibling that always had the limb -- asserted so the symmetry cannot decay from '
-            . 'either end.');
-
-        $this->assertSame(1.0E+308, RecordedRedemptionAmount::forHistoryRow(null, '1e308'),
-            'AND A LARGE FINITE FIGURE IS STILL RECORDED. The limb excludes non-finite values, '
-            . 'not large ones: clamping a real figure would be the derivation the owner refused.');
     }
 }

@@ -379,39 +379,34 @@ final class RecordedCouponTotalProvenanceTest extends SecurityTestCase
             . 'arm of the very same expression floors at zero; only the payload arm does not.');
 
         /*
-         * AND THE SIBLING COLUMN TWO STATEMENTS EARLIER, FROM THE SAME PAYLOAD KEY. Flooring one
-         * and not the other made two stored columns of ONE order disagree: the coupon-usage list
-         * prints `user_coupons.amount`, and `App\Support\Metrics\CouponRedemption::for()` sums
-         * `COALESCE(applied_discount_amount, coupon_discount_amount)` -- the legacy column on
-         * exactly the branches where `applied_discount_amount` is NULL, which is this branch. So
-         * the money figure a merchant reads on `/analytics` came off the UNFLOORED column.
+         * THE SIBLING COLUMN IS DELIBERATELY NOT ASSERTED HERE, AND THE REASON IS THE WHOLE POINT OF
+         * WHERE THIS CASE POINTS.
          *
-         * The source is NOT changed and nothing is derived: the column still reads the payload key
-         * it has always read, by owner ruling, and only its SIGN is corrected.
-         * {@see \App\Support\Commerce\RecordedRedemptionAmount::forLegacyDiscountColumn()}
+         * This case drives `POST {slug}/whatsapp`, and BOTH of that handler's writes of
+         * `order_coupon_details.coupon_discount_amount` are governed by
+         * `App\Support\Commerce\RecordedCouponFigure::discountAmount()`, which DERIVES the figure
+         * from the resolved coupon row instead of taking the caller's. That mechanism closes a
+         * forged `99999` as well as a forged negative -- a sign floor closes only the second -- so
+         * the floor this case was written for is deliberately NOT applied at these two sites:
+         * wrapping a derived figure in a sign floor would be a second seam over a closed one.
+         *
+         * An earlier version of this case asserted the column here, on the premise that the floor
+         * covered all seventeen writers. It covers the FIFTEEN that still take the caller's figure,
+         * across nine payment files; `RecordedCouponTotalCensusTest`'s disposition census states
+         * which of the two answers governs each site and reds if either moves, and
+         * `test_the_legacy_seam_corrects_the_sign_and_the_finiteness_and_nothing_else` asserts the
+         * floor's own behaviour. Asserting the column HERE would measure the other lane's mechanism
+         * and would read as this seam's evidence, which is the "a test that passes for the wrong
+         * reason" shape this project's TDD rule exists to catch.
+         *
+         * `user_coupons.amount` above IS governed here, by `forHistoryRow()`, on either mechanism --
+         * which is why that assertion stays and is the one this case turns on. It is also the column
+         * every coupon cap COUNTS, so a falsified figure there is a falsified redemption.
          */
         $recorded = DB::table('order_coupon_details')->where('order_id', $order->id)->first();
 
         $this->assertNotNull($recorded,
-            'premise: no coupon detail row was written for this order.');
-
-        $this->assertGreaterThanOrEqual(0.0, (float) $recorded->coupon_discount_amount,
-            '`order_coupon_details.coupon_discount_amount` recorded '
-            . $recorded->coupon_discount_amount . ' for the same order. Flooring its sibling and '
-            . 'not this one does not remove the negative from the merchant\'s money figures -- it '
-            . 'only moves which surface shows it.');
-
-        $now = now();
-
-        $measured = (new \App\Support\Metrics\CouponRedemption())->for(
-            \App\Support\Metrics\MetricScope::store((int) $store->id),
-            \App\Support\Metrics\MetricWindow::between($now->copy()->subDays(30), $now),
-        );
-
-        $this->assertGreaterThanOrEqual(0.0, $measured->total(),
-            'AND THE SURFACE ITSELF, driven rather than reasoned: `/analytics` "Coupon discounts '
-            . 'given" for this store totalled ' . $measured->total() . '. A posted negative must '
-            . 'not reach a merchant money figure by ANY column, which is the claim my own commit '
-            . 'implied and did not establish.');
+            'premise: no coupon detail row was written for this order, so the redemption assertion '
+            . 'above may have been reached by a path that writes no coupon detail at all.');
     }
 }
