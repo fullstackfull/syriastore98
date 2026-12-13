@@ -58,7 +58,15 @@ MUTATIONS = [
     Mutation(
         name='P06-05 is marked VERIFIED COMPLETE, counting ADM-001/002 as delivered twice',
         path=DOC,
-        old='### `P06-05` — Phase 06 — scope (derived)\n\n**Status: OWNER DECISION REQUIRED**',
+        # RE-POINTED 2026-12-13, and the re-pointing is the thing to notice. The anchor was
+        # `**Status: OWNER DECISION REQUIRED**` spelled out in full, so when that row was re-termed
+        # to `PARTIALLY IMPLEMENTED` -- because its own measured fields said nothing was waiting on
+        # the owner -- the mutation stopped matching and PROVED NOTHING while still being counted on
+        # the roster. The dead-anchor check caught it, which is what that check is for. The anchor is
+        # now the heading plus the label ALONE, without the dated parenthetical that follows it, so a
+        # further re-term of the explanation does not kill it again; only a change to the label does,
+        # and a change to the label is exactly what this mutation is about.
+        old='### `P06-05` — Phase 06 — scope (derived)\n\n**Status: PARTIALLY IMPLEMENTED**',
         new='### `P06-05` — Phase 06 — scope (derived)\n\n**Status: VERIFIED COMPLETE**',
         test_file=TEST,
         filter='test_a_derived_aggregate_is_never_marked_verified_complete',
