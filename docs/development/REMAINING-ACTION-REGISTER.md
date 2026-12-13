@@ -417,6 +417,37 @@ Written 2026-12-13 by the integrator so that §3.4 is not read as five open item
   method survived two green confirmation runs. Both belong in the standard slice set for any Phase 06
   lane, and §4 below now says so.
 
+## 3.7 The independent authorization review of the three new `api/admin` doors
+
+Run on 2026-12-13 against `CustomerSegmentTierApiController` (list + tier detail) and
+`OrderPickListApiController`, because CLAUDE.md §6 requires it for *"any handler that reads an id
+from request input"*. **Verdict: no cross-tenant hole, no request-derived target, and no code change
+recommended.** The eight shapes were each checked against source rather than against the docblocks:
+no `if (! auth(<guard>)->user()) { $id = $request->... }` on any guard; every tenant comparison in
+SQL (`CustomerSegment::forStore()`, `PickList::forOrders()`, both `PackingSlip` lookups); `store_id`
+from the query string able only to SELECT among owned stores; the operator limb first and an operator
+who named no store refused rather than defaulted to store `1`, with a decoy tenant burning id 1 so
+the two numbers cannot collapse; a mixed-tenant `orders[]` wave refusing with a `refused` COUNT that
+is not an existence oracle, since a non-existent id and a foreign id each contribute exactly 1; no
+customer rows on either payload; both permission names seeded AND granted, so neither limb is a dead
+check; every refusal HTTP 200 + `status: 0`, so no new 401 reaches the Flutter app; and both paths
+read-only. It also checked a second-order question the lane had not claimed — `Customer` *is* scoped,
+so `customers_count` could have been silently ANDed to zero — and found the scope and the explicit
+predicate agree for every principal.
+
+Three findings, all comment-level. Two are taken, in `1049c493a`:
+
+| | Finding | Disposition |
+|---|---|---|
+| F1 | `routes/api.php` gave a FALSE mechanism: *"Laravel matches the static `customer-segments` ahead of any `{slug}` pattern regardless of order"*. `RouteCollection` matches in **registration order**. | **Corrected.** The conclusion holds for a measured reason instead: of the **82** routes the file registers before the admin group, **every one is a `Route::post`**, so no earlier declaration can match a GET at all. Written as a fact about the file's contents, not a property of the router — a single storefront `Route::get('{slug}/...')` above the group would shadow all three doors, and the door tests could not see it, because they filter `Route::getRoutes()` on the exact URI and so pin the declaration rather than the absence of a pattern outranking it. |
+| F3 | `AdminApiStore` claimed *"this class is never weaker"*. | **Qualified.** Too strong by one principal, now named in the docblock: a **staff member** with an empty `current_store` is refused by the web twin, whose fallback keys on `created_by = <their own id>` and so owns no store, and is SERVED by limb 3, which keys on the EMPLOYER. A widening within one tenant, of data they hold the ability for and can reach on the web by selecting a store — not a hole, but not "never weaker". Where it genuinely is narrower (the operator; `current_store` accepted only after the ownership query) the sentence now says which. |
+| F2 | `AdminApiLog::terminate()` writes the **entire JSON response body** to the `API_log` channel, and `RedactsApiLogFields::scrubbedResponseBody()` redacts by key name with no size cap — so up to 25 `customer_segments.name` values, and the wave's SKU names and order references, land in the log. | **Recorded, no change.** Inherited by carrying the family middleware pair; it is the behaviour of every `AdminApiLog` route and is not introduced here. No credential, password or customer PII is on either payload, so the known `storage/logs/api-*.log` problem is not widened. Worth a reader's attention for one reason the reviewer named: internal segment names are the examples `ProgrammeTier`'s own docblock gives of what must not be disclosed, and the owner's PRICE-006 disclosure ruling is about shopper-facing surfaces, which a log is not. **Left for the human security reviewer rather than decided here.** |
+
+The review's third citation — `OrderPickListApiController`'s *"narrower than the web twin's own
+guard"* — is **left as written**: read in context it is scoped to an operator who has chosen no
+merchant, and for that principal it is narrower. Applying a reviewer's list mechanically would have
+replaced a true sentence with a hedge.
+
 ## 4. Rules that cost a lane real time when forgotten
 
 Not advice — each is a measured defect, and the long form is in `CLAUDE.md` §1 and §3.
@@ -461,3 +492,20 @@ Not advice — each is a measured defect, and the long form is in `CLAUDE.md` §
   `(int)` on the carriage made it withdraw on every fractional-delivery store, i.e. the feature was
   absent rather than wrong, with no error anywhere. Drive a FRACTION through the HANDLER; a
   service-level case that chooses its own float never executes the cast.
+- **A TEST FIXTURE IS INVALIDATED BY A LATER TIGHTENING, AND THE FAILURE THEN NAMES THE WRONG THING.**
+  Measured 2026-12-13, as two red tests in the required Feature gate 22,030 cases in.
+  `PasswordChangeRevokesOtherSessionsTest` posted `mobile => '0000000'`, a placeholder chosen when
+  `customers.mobile` had no validation rule at all; `GAP-215` (i) gave it one, and
+  `UsablePhoneNumber` strips a leading international `00` **before** counting digits, so seven zeros
+  reduce to five and the rule refuses them. `store()` validates the whole submission before writing,
+  so an invalid telephone number refused the password and the e-mail too — and the cases failed with
+  *"the account form did not change the password"*, which names neither validation nor the number
+  and reads as a revocation regression on a security path. **Two things follow.** First, a shared
+  fixture helper is a premise of every case that uses it, so assert it against the rule the handler
+  actually runs, in its own case, rather than letting four cases discover it through a side effect.
+  Second, and worse: one control in that same file was **passing for the wrong reason** — it drives a
+  wrong old password, but the `mobile` refusal arrives first and both are a 302 with a flash, so it
+  was measuring "a submission the validator rejected revokes nothing". The premise assertion could
+  not tell them apart, because no password change happens on either path. Key the refusal on the
+  **message**. A tightening three commits away is enough to do this; nothing in the diff that
+  tightened the rule touched the test that it broke.

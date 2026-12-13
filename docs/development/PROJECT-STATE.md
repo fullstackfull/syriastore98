@@ -5,7 +5,64 @@
 > - Laravel `main` `4e878b8df` (UNCHANGED). **PR #144** (`claude/affectionate-mendel-298yrd` @ `12f65c659`) carries the full **Laravel-12 consolidation** — waves 1–5 + PRICE-002 + PRD-002 + all consolidation fixes; #145–#152 and the L12 PR #146 are closed as merged into it.
 > - Flutter `main` `611b44234` (Flutter #11 + architecture-graph #12 merged).
 > - #144 CI on `12f65c659`: **every automated check GREEN** (both required Tests jobs, advisory, merge-base, MySQL, static, secret, browser, capture); the ONLY red is the human **"Security-sensitive diff: human checklist"**. **— STALE AS A STANDING CLAIM, 2026-12-13: that is a measurement OF `12f65c659`, and it was still being quoted as current nine commits later. On `c124d6b66` the BLOCKING `Secret scan` step was `failure` on a line of prose that pasted the scanner’s own digit-bearing fixture (fixed in `d619cc709`; re-run exit 0). It was stale in the direction that matters, because it is the sentence a reader uses to conclude that only a human can move the board. `FINAL-CLOSURE-PACKAGE.md` §11.6 has it in full. READ THE CURRENT HEAD’S CHECK RUNS.**
-> - **NEXT EXECUTABLE ACTION:** a human must (1) add the standalone PR-body line `SECURITY-DIFF-REVIEW: completed` on #144 and (2) perform the independent financial review (pricing engine, midtrans rail, loyalty spend); then execute the authorized **merge-commit of #144 → `main`** (CI green + both human gates). Fix-forward any required check that regresses — never force-push, never self-attest a human gate. After the main merge, apply the requirement-matrix promotions the merge supports (the matrix records **218 of 394 verified** as of 2026-12-13, test-asserted — this line said **209 of 406** until then, stale in BOTH figures and in the first sentence a transferred session reads; do NOT bump without per-row evidence) and deliver the final closure. Production-only items (midtrans go-live J261, SUPPORT-004 enforcement flip, `price_lists` production migration, APP_KEY rotation / incident #120) stay owner/production.
+> - **NEXT EXECUTABLE ACTION:** a human must (1) add the standalone PR-body line `SECURITY-DIFF-REVIEW: completed` on #144 and (2) perform the independent financial review (pricing engine, midtrans rail, loyalty spend); then execute the authorized **merge-commit of #144 → `main`** (CI green + both human gates). Fix-forward any required check that regresses — never force-push, never self-attest a human gate. After the main merge, apply the requirement-matrix promotions the merge supports (the matrix records **218 of 394 verified** as of 2026-12-13, test-asserted — this line said **209 of 406** until then, stale in BOTH figures and in the first sentence a transferred session reads; do NOT bump without per-row evidence) and deliver the final closure. Production-only items (midtrans go-live J261, SUPPORT-004 enforcement flip, `price_lists` production migration, APP_KEY rotation / incident #120) stay owner/production. **The 2026-12-13 block immediately below supersedes this bullet's
+> description of WHAT IS MERGED: #144's head is not the delivered work.**
+>
+> ### NEXT EXECUTABLE ACTION (2026-12-13, TWELVE LANES INTEGRATED — read THIS block first)
+>
+> **Integration head: `claude/admiring-goldberg-74e7u4` @ `1049c493a`.** Flutter:
+> `claude/admiring-goldberg-74e7u4` @ `49024ae67`. Both pushed. Lanes A–M are merged; nothing is
+> waiting on a lane.
+>
+> **1. READ THIS BEFORE MERGING #144, BECAUSE THE PR IS NOT THE WORK.** Measured, not assumed:
+> `git merge-base --is-ancestor origin/claude/affectionate-mendel-298yrd HEAD` answers **YES** and
+> `git rev-list --count origin/claude/affectionate-mendel-298yrd..HEAD` answers **209**. The
+> integration branch therefore *contains* #144's head, and merging #144 alone lands a snapshot **209
+> commits short** of the delivered product — without the twelve lanes, the eleven-failure fix set,
+> the figure reconciliation, the three new `api/admin` doors or either Flutter round. #144's own head
+> has also moved to `16428c50a` while `FINAL-CLOSURE-PACKAGE.md` §9's table still names `e829755c5`.
+> Three options are written out in that package's *"READ THIS BEFORE MERGING"* section and **none was
+> taken**: re-pointing #144 means pushing to a branch this work does not own, and opening a second PR
+> is not what the owner authorised — the instruction names #144. **Whichever option is chosen, the two
+> human gates apply to what is actually merged, and both evidence packs are written against the
+> integration head**, so inspecting `e829755c5` is not inspecting what would land.
+>
+> **2. THE TWO HUMAN GATES ARE UNCHANGED AND ARE STILL THE ONLY BLOCKERS.** (a) A person works
+> `.github/SECURITY-DIFF-REVIEW.md` and adds the standalone PR-body line `SECURITY-DIFF-REVIEW:
+> completed`; `flag-sensitive-diff.sh origin/main` exits 1 **by design** until then. (b) An
+> independent person performs the financial review (pricing engine, midtrans rail, loyalty spend).
+> Neither may be self-attested, and no measurement in this file substitutes for either.
+>
+> **3. WHAT IS MEASURED ON THIS HEAD, each in one worktree with nothing merging into it.**
+> - **Unit — BLOCKING: 10,448 passed, 1 skipped, 0 failed, 394,219 assertions, 752s, exit 0**
+>   (`a69196f7f`, the twelve-lane head). The test count did not move from the `c7d0548d4` run and the
+>   assertion count moved by 615, which is why `CLAUDE.md` §3 now quotes both.
+> - **Contract — BLOCKING: 161 passed, 1,330 assertions, exit 0** (138 + lane M's 23).
+> - **`tests/Unit/{ApiContract,Routing,Governance,Ci}`: 537 passed, 13,666 assertions, exit 0** on
+>   `1049c493a`.
+> - **Seven repository guards: all exit 0**, including `scan-secrets.sh origin/main .` over 4,959
+>   changed files and `guard-no-env-files.sh` with its one known accepted finding.
+> - **Feature — the honest final gate — is RUNNING on `1049c493a`** in `/home/user/wt/f-payments`,
+>   with `assert-known-test-outcomes.php` chained after it. The manifest declares **0 accepted
+>   failures and 1 accepted skip** and asserts the outcome set in BOTH directions. The previous run,
+>   on the pre-lane-M head, found **two real failures** and they are fixed in `1049c493a` — see item 4.
+>
+> **4. THE ONE RED THE FEATURE GATE FOUND, AND WHY IT WAS NOT WHAT IT LOOKED LIKE.**
+> `PasswordChangeRevokesOtherSessionsTest` failed twice, reading as a shopper's sessions surviving a
+> credential change. It was not a revocation regression: `accountForm()` posted
+> `mobile => '0000000'`, and `GAP-215` (i)'s `UsablePhoneNumber` strips a leading international `00`
+> **before** counting digits, so seven zeros reduce to five and the rule refuses them — and `store()`
+> validates the whole submission before writing, so the password and the e-mail were refused with the
+> telephone number and the revocation code was never reached. Fixed by naming the fixture and adding a
+> premise case that asks the rule directly; proved by reverting. **A control in the same file was
+> passing for the wrong reason** and is now keyed on the flash message. Register §4 carries the rule.
+>
+> **5. WHAT IS LEFT, AND IT IS NOT ENGINEERING.** All 114 `PARTIALLY IMPLEMENTED` rows were screened
+> for a last `Next action` naming engineering nobody did: none does. Remaining items are owner or
+> production by the owner's own boundaries — midtrans go-live (J261), SUPPORT-004's enforcement flip,
+> the `price_lists` production migration, the APP_KEY rotation and incident #120 — plus the two gates
+> above. Do **not** bump a matrix figure without per-row evidence; the matrix records **218 of 394
+> verified** and the 394 is a double count removed, **not a reduction in scope**.
 >
 > **UPDATED 2026-12-12 (THIRD session — the owner's FINAL EXECUTION directive). THE TWO HUMAN GATES
 > ARE STILL THE ONLY BLOCKERS, AND THE LIST BEHIND THEM IS NOW SHORTER AND MORE ACCURATE. Candidate
