@@ -1139,9 +1139,11 @@ final class PlatformAnalyticsFigures
      * recorded in `FinanceLedgerFigures`: in an Arabic page an unisolated negative renders as
      * "USD 20.00-", with the sign after the number.
      *
-     * NO `realBuckets()` / `MoneyText::buckets(..., true)` HERE, deliberately, and this is the one
-     * place this figure differs from its merchant twin. That helper drops any bucket whose amount
-     * rounds to zero, which is right for a LEDGER tile -- a currency nothing was ever paid in
+     * NO `MoneyTile::normalise()` / `MoneyText::buckets(..., true)` HERE, deliberately, and this is
+     * the one place this figure differs from its merchant twin. (It read `realBuckets()` -- the
+     * private wrapper in `FinanceLedgerFigures` that went with the `MoneyTile` extraction; the
+     * dropping is `MetricResult::withoutEmptyCurrencies()`, which `normalise()` calls.) That
+     * normalisation drops any bucket whose amount rounds to zero, which is right for a LEDGER tile -- a currency nothing was ever paid in
      * should not make a figure look mixed. Across many stores a currency whose NET profit is
      * approximately zero is a MEANINGFUL statement rather than a rounding artefact: it says that
      * tenant group broke even. `payments()` also iterates `byCurrency()` raw -- CORRECTED: this

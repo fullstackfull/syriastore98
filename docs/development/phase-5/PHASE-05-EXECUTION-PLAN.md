@@ -705,8 +705,14 @@ asserted to render with its placeholders substituted (`FinanceLedgerFiguresTest`
 screenshots for this slice.
 
 **NOT done, and the proposal's §4 lists them:** the **sales report** still carries only *Order value*, because
-MOST of `ReportController` cannot run under the suite (37 `MONTH(` / 10 `YEAR(` calls; corrected 2026-11-21 — `order_category_reports` and `order_brand_reports` hold zero and ARE reachable) so the unreachable handlers' evidence has to be a
-MariaDB script; the **four JSON/CSV exports** do not yet carry the figures or their caveats; and "Total
+MOST of `ReportController` could not run under the suite when this was written (MySQL-only date
+constructs in `selectRaw`; partly corrected 2026-11-21 — `order_category_reports` and
+`order_brand_reports` held zero and WERE reachable) so the unreachable handlers' evidence had to be a
+MariaDB script. **That premise is now dead: the constructs were removed on 2026-12-01 and the file is
+suite-reachable** (`ChartReportsSuiteReachabilityTest`, and `CouponValueAppliedDivergenceRecordTest`
+reads a `_sales_stats` tile over HTTP), so the figures this sentence used to quote are historical and
+CLAUDE.md §1 owns them. The sales-report residual is unchanged as a REQUIREMENT and its remediation
+is now an ordinary Feature test rather than a script; the **four JSON/CSV exports** do not yet carry the figures or their caveats; and "Total
 Income" on the wallet row is untouched and unexamined. Nothing stored moved: every figure is derived on read.
 
 ### P5-15 — D8 first-party consent store — **BUILT LOCALLY, UNWIRED, GAP-200 STAYS OPEN**

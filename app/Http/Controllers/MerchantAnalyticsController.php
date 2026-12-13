@@ -20,11 +20,20 @@ use Illuminate\Http\Request;
  * chooses is only WHICH OF THEIR OWN DAYS to read. `AnalyticsPeriod::fromRequest()` is the only
  * reader of that input and resolves it through an allowlist and two clamps, never into SQL.
  *
- * WHY IT IS NOT A METHOD ON ReportController. That class is 3,660 lines and, more to the point,
- * **cannot run under the Feature suite for MOST of its handlers**: 37 `MONTH(` and 10 `YEAR(` in `selectRaw` are absent
- * from SQLite, so every handler that uses them answers HTTP 500 in a test and the suite is blind to
- * them. A surface whose whole purpose is to state figures honestly must be testable, so it is its
- * own controller and its figures come from `MerchantAnalyticsFigures`, which uses Eloquent only.
+ * WHY IT IS NOT A METHOD ON ReportController, AND THE REASON GIVEN HERE WAS TRUE WHEN WRITTEN AND
+ * IS NOW HISTORY -- which is the point, because the stale half was the half a reader would act on.
+ * This docblock said that class *"cannot run under the Feature suite for MOST of its handlers"* and
+ * quoted the dialect census as a standing fact. **Those constructs are GONE as of 2026-12-01**:
+ * CLAUDE.md records `MONTH(`, `YEAR(`, `DATE_FORMAT(` and `DAYNAME(` at ZERO in that file once
+ * comments are stripped, `ChartReportsSuiteReachabilityTest` drives all three chart handlers on
+ * SQLite, and `CouponValueAppliedDivergenceRecordTest` drives `order_reports_chart()` over HTTP to
+ * read one of its tiles. So do not quote the figures from here; CLAUDE.md s1 owns them and marks
+ * them historical.
+ *
+ * THE SEPARATION STANDS ON ITS OTHER GROUNDS, which is why nothing moves back. That class is 3,660
+ * lines, and a surface whose whole purpose is to state figures honestly keeps its figures in
+ * `MerchantAnalyticsFigures` -- Eloquent only, one definition per figure, every caveat carried --
+ * rather than beside forty inline `+= (float)` accumulations in five period arms.
  *
  * AUTHORIZATION IS `ReportPermission`, REUSED RATHER THAN RE-DERIVED. It already encodes the
  * ordering this codebase gets wrong by default -- platform operator first (Laratrust has no
