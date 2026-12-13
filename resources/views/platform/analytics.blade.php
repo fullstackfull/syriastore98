@@ -155,6 +155,35 @@
 </div>
 
 {{--
+    COUPON PERFORMANCE, ACROSS TENANTS -- `P05-10` / `P5-5`, 2026-12-13.
+
+    THE SAME ROWS AS THE MERCHANT'S PANEL WITH ONE ADDITION, and the addition is `D-N42`'s rule
+    rather than a new one: `coupons` is per store, so two tenants can each own a coupon spelled
+    `SPRING`, and a grouped row MERGES them. An operator reading one amount beside one code would
+    take it for one campaign, so a row covering more than one store says how many -- exactly as the
+    campaign-traffic table above does, from the count the metric itself computes.
+
+    IT SITS UNDER `Coupon discounts given` BECAUSE ITS ROWS ADD UP TO IT. `byCoupon()` is that
+    figure's own query with a second grouping, which is the whole reason it is a method on
+    `CouponRedemption` and not a class of its own: two answers to one money question is the defect
+    `P4-F120` named.
+
+    THE WITHHELD STATE IS THE COMMON ONE ACROSS MANY TENANTS AND IS NOT AN ERROR, and it is the SAME
+    withheld block the total shows -- down to the count of stores whose records cannot vouch for the
+    period. A panel that said "we cannot say" for a different reason than the figure it breaks down
+    would be two verdicts on one record.
+--}}
+<div class="row mb-4">
+    <div class="col-12">
+        <x-ss.breakdown :heading="__('Coupon performance')"
+                        :column="__('Coupon')"
+                        :detail="__('Orders')"
+                        :measure="__('Discounted')"
+                        :block="$figures['couponPerformance']" />
+    </div>
+</div>
+
+{{--
     THE FIVE FIGURES `D-N35` RELEASED, ACROSS TENANTS -- `P05-14`, 2026-12-13.
 
     WHY THEY ARE HERE AT ALL. `P05-14` is *"the SAME metrics across tenants"*, and its own Gap

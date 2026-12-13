@@ -80,6 +80,15 @@ class MerchantAndPlatformFigureParityTest extends SecurityTestCase
         'deviceChannels' => 'deviceChannels',
         'campaigns' => 'campaigns',
         'redemptions' => 'redemptions',
+        /*
+         * `P05-10` / `P5-5`, ADDED 2026-12-13 WITH BOTH HALVES IN ONE CHANGE. The per-coupon
+         * breakdown under the `redemptions` total, which was held on the owner's `P4-F134`/`P4-F135`
+         * review and released by the owner's 2026-12-13 ruling naming `applied_discount_amount` as
+         * the authoritative monetary value. Declared here in the SAME commit that builds it,
+         * because the omission this list exists to prevent has happened four times and every one of
+         * them was a figure that reached the merchant screen first.
+         */
+        'couponPerformance' => 'couponPerformance',
 
         /*
          * `D-N35`, 2026-12-13 — THE FIVE METRICS THAT REACHED NO SURFACE, DELIVERED ON BOTH SIDES

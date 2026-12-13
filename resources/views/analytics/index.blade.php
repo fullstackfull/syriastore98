@@ -783,6 +783,29 @@
             </div>
         </div>
 
+        {{-- `P05-10` / `P5-5` — COUPON AND PROMOTION ANALYTICS, UNDER THE TOTAL IT BREAKS DOWN.
+
+             THE ROW WAS HELD ON AN OWNER REVIEW and is released by the owner's own 2026-12-13
+             pricing ruling: its gap read "no coupon figure can be made authoritative", and the
+             ruling names `applied_discount_amount` — the money actually deducted — as the
+             authoritative monetary value. `CouponRedemption::byCoupon()` is the `Coupon discounts
+             given` tile's own query with a second grouping, so these rows ADD UP to that tile.
+             That identity is the reason the panel sits directly beneath it: a merchant checks it.
+
+             IT IS A PANEL AND NOT A TILE because a coupon report is a ranking, and it carries no
+             total of its own — the total is the tile above, and printing it twice invites a reader
+             to add the two.
+
+             UNDER THE BLOCKING COVERAGE CAVEAT THE PANEL HAS NO ROWS and `<x-ss.breakdown>` prints
+             `Not available` with the reason beneath. Never a zero: a 0 beside a coupon code is the
+             claim "this coupon discounted nothing", and in that state there is no period in which
+             that could be checked. --}}
+        <x-ss.breakdown :heading="__('Coupon performance')"
+                        :column="__('Coupon')"
+                        :detail="__('Orders')"
+                        :measure="__('Discounted')"
+                        :block="$figures['couponPerformance']" />
+
         {{-- ANA-001 — THE WAY TO THE SCREEN THESE TILES COME FROM.
 
              `ANA-001` asks for a centre covering sales, FINANCE, products, customers and

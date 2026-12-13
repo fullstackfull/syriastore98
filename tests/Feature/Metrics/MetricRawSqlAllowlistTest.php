@@ -85,7 +85,7 @@ class MetricRawSqlAllowlistTest extends TestCase
     private const HOSTILE = "orders.currency_code UNION SELECT password FROM users -- ";
 
     /**
-     * The one call site whose argument is not a literal, with what it resolves to.
+     * The call sites whose argument is not a literal, with what each resolves to.
      *
      * `ShippingAndTax::subMetric()` passes `self::COLUMNS[$subMetric]`. The source census below
      * cannot read that, so it is declared here WITH its resolved values and asserted admitted
@@ -93,12 +93,28 @@ class MetricRawSqlAllowlistTest extends TestCase
      * this manifest accounts for every call site, so a second unreadable argument fails rather
      * than disappearing.
      *
+     * AND A SECOND ONE ARRIVED EXACTLY THAT WAY (`P05-10`, 2026-12-13), WHICH IS THE CENSUS DOING
+     * ITS JOB RATHER THAN A NUISANCE. `CouponRedemption` gained `byCoupon()` -- the same figure
+     * grouped by coupon -- and the amount expression it shares with `for()` moved into a class
+     * constant precisely so the two cannot drift. That made BOTH of its call sites unreadable to a
+     * source census at once, and the census said so. Declaring them here is not a weakening: the
+     * constant's value is written out below and asserted admitted by the real guard, so if the
+     * owner ruling that chose the expression is ever revisited and the constant changes without
+     * this manifest changing, this test fails instead of a report silently summing a different
+     * column.
+     *
      * @var array<string, list<string>>
      */
     private const NON_LITERAL_CALL_SITES = [
         'ShippingAndTax::subMetric -- self::COLUMNS[$subMetric]' => [
             'store_order_financials.shipping_amount',
             'store_order_financials.tax_amount',
+        ],
+        'CouponRedemption::for -- self::AMOUNT_EXPRESSION' => [
+            'COALESCE(order_coupon_details.applied_discount_amount, order_coupon_details.coupon_discount_amount)',
+        ],
+        'CouponRedemption::byCoupon -- self::AMOUNT_EXPRESSION' => [
+            'COALESCE(order_coupon_details.applied_discount_amount, order_coupon_details.coupon_discount_amount)',
         ],
     ];
 

@@ -97,6 +97,7 @@ class PlatformAnalyticsController extends Controller
              * whose store count is not decoration either. A file that dropped the currency would
              * state an amount belonging to no denomination.
              */
+            'couponPerformance' => __('Coupon performance'),
             'unpaidOrders' => __('Orders still awaiting payment'),
             'shippingAndTax' => __('Shipping and tax collected'),
         ];

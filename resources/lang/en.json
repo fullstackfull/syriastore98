@@ -8270,5 +8270,9 @@
     "e.g. Gold members": "e.g. Gold members",
     "e.g. Free delivery on every order.": "e.g. Free delivery on every order.",
     "The switch itself is a deployment setting applied by whoever deploys this platform, and deliberately not a control on this screen: a button here would let one operator switch off a control that exists to require two.": "The switch itself is a deployment setting applied by whoever deploys this platform, and deliberately not a control on this screen: a button here would let one operator switch off a control that exists to require two.",
-    "Support tickets belong to a store. Open a merchant through support access to work theirs.": "Support tickets belong to a store. Open a merchant through support access to work theirs."
+    "Support tickets belong to a store. Open a merchant through support access to work theirs.": "Support tickets belong to a store. Open a merchant through support access to work theirs.",
+    "Coupon performance": "Coupon performance",
+    "Coupon code not recorded": "Coupon code not recorded",
+    "How much each coupon actually took off, read from the discount your store recorded against each order. The rows add up to the coupon total above. Coupons that were not used in this period are not listed.": "How much each coupon actually took off, read from the discount your store recorded against each order. The rows add up to the coupon total above. Coupons that were not used in this period are not listed.",
+    "How much each coupon actually took off across every store, read from the discount recorded against each order. The rows add up to the coupon total above. A coupon code used by more than one store says so on its own row, because two stores can use the same code for different campaigns.": "How much each coupon actually took off across every store, read from the discount recorded against each order. The rows add up to the coupon total above. A coupon code used by more than one store says so on its own row, because two stores can use the same code for different campaigns."
 }
