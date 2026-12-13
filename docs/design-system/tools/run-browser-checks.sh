@@ -46,8 +46,10 @@
 #
 # env:    SS_PREVIEW_PORT    loopback port to serve on (default 8099)
 #         SS_MIN_DS_CHECKS   non-vacuity floor for the design-system suite (default 60; 66 at handover)
-#         SS_MIN_P02_CHECKS  non-vacuity floor for the Phase 02 suite    (default 120; 159 at handover)
-#         SS_RUN_P02         set to 1 to ALSO run the Phase 02 suite (see below for why it is off)
+#         SS_MIN_P02_CHECKS  non-vacuity floor for the Phase 02 suite    (default 120; 160 measured
+#                            2026-12-13, 159 at handover -- a FLOOR, deliberately not the count)
+#         SS_RUN_P02         0 to SKIP the Phase 02 suite. It runs by DEFAULT from 2026-12-13; the
+#                            fixture it was waiting on is repaired (see below)
 #         SS_CHROMIUM        passed through to the suites
 #         SS_KNOWN_OUTCOMES  path to the declared-failure manifest
 #                            (default docs/design-system/tools/browser-check-known-outcomes.json)
@@ -74,22 +76,41 @@
 # *requires* a resolved entry to be deleted.
 #
 # ---------------------------------------------------------------------------------------------
-#  WHY THE PHASE 02 SUITE IS WIRED BUT NOT ON BY DEFAULT — the reason, not a shrug
+#  THE PHASE 02 SUITE NOW RUNS BY DEFAULT — 2026-12-13, and what had to be true first
 # ---------------------------------------------------------------------------------------------
 #
-# `browser-checks-p02.cjs` (159 checks at the handover) is wired here and runs with `SS_RUN_P02=1`,
-# but it is NOT in the default path and is NOT in CI, because its fixtures do not render:
-# `<x-ss.figure>` arrived after `fixtures/dashboard-after.php` was written, so that fixture supplies
-# no `$ssRevenueFigure` and `App\Support\Metrics\CaveatedFigure`'s own guard throws *"Received NULL
-# for Order value. Build the figure through CaveatedFigure::from(...)"*. Measured 2026-12-06. That
-# is a Phase 02 fixture to repair, by whoever owns `CaveatedFigure`'s shape — supplying a
-# plausible-looking figure from here would be inventing the caveats that class exists to keep
-# attached to a number.
+# THE SWITCH WAS THE ONLY THING LEFT TO FLIP, as the paragraph this replaces predicted. What it was
+# waiting for: `<x-ss.figure>` arrived after `fixtures/dashboard-after.php` was written, so the
+# fixture supplied no `$ssRevenueFigure` and `App\Support\Metrics\CaveatedFigure`'s own guard threw
+# *"Received NULL for Order value"* on every one of the twelve dashboard renders. That fixture now
+# builds a REAL `MetricResult` and folds it through the REAL `DashboardOrderValueFigure::make()`, so
+# the tile's caveats are the metric's and not a harness's; the duplicate caveat list it has to state
+# is ratcheted against the shipped metric by
+# `tests/Feature/Merchant/DashboardPreviewFigureCarriesTheRealCaveatsTest`, which RUNS
+# `GrossMerchandiseValue` rather than scanning source.
 #
-# **It is left wired behind that reason rather than forced green**: `SS_RUN_P02=1` runs it and says
-# exactly where it stops, and the day the fixture is repaired the switch is the only thing to flip.
-# Deleting the call would have hidden a second, deeper instance of the same rot that had the
-# design-system suite dead.
+# TWO FURTHER DEFECTS HAD TO BE FIXED BEFORE THE SUITE SAID ANYTHING TRUE, and both are the kind a
+# green run hides:
+#
+#   1. `render-preview.php`'s component expander could not see past a compiled echo inside an
+#      opening tag. `{{ $attributes }}` — which `figure.blade.php` writes inside its nested
+#      `<x-ss.stat ... />` — compiles to `<?php echo e_($attributes); ?>`, and the `>` of that `?>`
+#      ended the tag match early, so the stat tag was reported "unclosed", DROPPED, and its literal
+#      ` />` left in the page. The fixture rendered, exit 0, and the order-value tile was simply not
+#      there. Two further false "unclosed component" warnings came from `figure.blade.php` naming
+#      `<x-ss.figure>` inside its own exception strings, and stood beside the real one for as long
+#      as the suite was out of CI.
+#   2. The preview head omitted `assets/css/customizer.css`, which `layouts/app.blade.php` loads
+#      UNCONDITIONALLY and which is the only stylesheet in `public/` that sets
+#      `.dash-sidebar.light-sidebar { background: #fff }`. Without it the preview's drawer fell back
+#      to `style.css`'s `.dash-sidebar { background: #1c232f }` and this suite reported TEN contrast
+#      failures (label `#333333` on `#1c232f`, 1.25:1, at 360/390/768/1024px in both languages)
+#      against a surface no merchant sees. That is the shape `CLAUDE.md` warns about twice over: a
+#      harness measuring something the product does not render, and a contrast probe reporting a
+#      failure the real page does not have.
+#
+# MEASURED AFTER ALL THREE: 160 passed, 0 failed, and the `phase-02` manifest declares no failure,
+# so the both-directions assertion below holds it at zero. `SS_RUN_P02=0` still skips it.
 
 set -uo pipefail
 
@@ -120,7 +141,7 @@ fail() { echo "::error::$*"; exit 1; }
 echo "== rendering preview fixtures =="
 
 FIXTURE_SET="ds"
-[ "${SS_RUN_P02:-0}" = "1" ] && FIXTURE_SET="all"
+[ "${SS_RUN_P02:-1}" = "1" ] && FIXTURE_SET="all"
 
 if ! SS_FIXTURE_SET="$FIXTURE_SET" bash docs/development/phase-2/tools/render-all-fixtures.sh "$PREVIEW" > "$WORK/render.log" 2>&1; then
   tail -40 "$WORK/render.log"
@@ -239,17 +260,15 @@ run_suite() {
 run_suite "design-system suite (browser-checks.cjs)" \
           docs/design-system/tools/browser-checks.cjs "$MIN_DS" design-system
 
-if [ "${SS_RUN_P02:-0}" = "1" ]; then
+if [ "${SS_RUN_P02:-1}" = "1" ]; then
   run_suite "Phase 02 suite (browser-checks-p02.cjs)" \
             docs/development/phase-2/tools/browser-checks-p02.cjs "$MIN_P02" phase-02
 else
   echo
-  echo "== Phase 02 suite (browser-checks-p02.cjs): NOT RUN =="
-  echo "  Its dashboard-after fixture does not render: <x-ss.figure> arrived after"
-  echo "  fixtures/dashboard-after.php was written, so no \$ssRevenueFigure is supplied and"
-  echo "  CaveatedFigure's own guard throws (\"Received NULL for Order value\"). Measured"
-  echo "  2026-12-06. Repair is a Phase 02 fixture change; run it with SS_RUN_P02=1 to see"
-  echo "  exactly where it stops. Wired, stated, not forced green."
+  echo "== Phase 02 suite (browser-checks-p02.cjs): SKIPPED by SS_RUN_P02=0 =="
+  echo "  It runs by default since 2026-12-13, when its dashboard-after fixture was repaired to"
+  echo "  build a real CaveatedFigure through the real metric layer. Skipping it is an explicit"
+  echo "  choice by whoever set SS_RUN_P02=0, not a standing condition of the tree."
 fi
 
 echo

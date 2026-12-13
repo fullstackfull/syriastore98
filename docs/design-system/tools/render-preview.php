@@ -330,6 +330,57 @@ if (!class_exists('App\Support\DesignSystemAssets')) {
     require_once $__ssDsAssets;
 }
 
+/* AND THE FOURTH INSTANCE OF THE SAME DEFECT -- THE ONE THAT HAD THE PHASE 02 BROWSER SUITE OUT OF
+ * CI ALTOGETHER. 2026-12-13.
+ *
+ * `<x-ss.figure>` ACCEPTS ONLY AN `App\Support\Metrics\CaveatedFigure` and throws for anything
+ * else, which is the whole of GAP-152: a figure and the caveats that qualify it cannot be separated
+ * on the way to the screen. The component arrived AFTER `fixtures/dashboard-after.php` was written,
+ * so the fixture supplied no `$ssRevenueFigure` and every dashboard preview died with
+ * *"Received NULL for \"Order value\""* -- which is why `browser-checks-p02.cjs` sat
+ * behind `SS_RUN_P02=1` and out of CI. `P01-LEDGER-OWN-05`'s Next action records it in those terms.
+ *
+ * SO THE METRIC LAYER IS LOADED, NOT SHIMMED, AND FOR A STRONGER REASON THAN THE THREE ABOVE. A
+ * stand-in object exposing `value()` and `hint()` would satisfy the component and render a money
+ * figure carrying caveats somebody invented in a harness -- the exact defect `CaveatedFigure` exists
+ * to prevent, wearing the harness's clothes, on the one surface whose job is to catch it. The
+ * fixture therefore builds a REAL `MetricResult` and folds it through the REAL
+ * `DashboardOrderValueFigure::make()`, so the sentences printed under the tile are the ones the
+ * shipped controller composes from the same two inputs. What the fixture invents is the DATA and
+ * nothing else: one currency bucket, a row count and a store id, exactly as it invents every other
+ * number on the page.
+ *
+ * NONE OF THESE TOUCHES THE DATABASE. `MetricResult::make()`, `MetricScope::store()`,
+ * `MetricWindow::allTime()` and `CaveatedFigure::from()` are pure. `MetricResult` calls
+ * `App\Support\Money\CurrencySymbol::code()` on every `assumingUnknownCurrencyIs()` and
+ * `DashboardOrderValueFigure` calls `MoneyText::amount()` once a second currency is present, so
+ * both are loaded with them. `MetricWindow`'s Carbon and query-builder imports are type
+ * declarations only and `allTime()` resolves neither.
+ *
+ * If any of these requires is ever removed, every dashboard fixture dies with "class not found"
+ * rather than rendering something plausible -- which is how all four of these were found. */
+foreach ([
+    'App\\Support\\Money\\CurrencySymbol'              => 'app/Support/Money/CurrencySymbol.php',
+    'App\\Support\\Metrics\\MetricCaveat'              => 'app/Support/Metrics/MetricCaveat.php',
+    'App\\Support\\Metrics\\MetricScope'               => 'app/Support/Metrics/MetricScope.php',
+    'App\\Support\\Metrics\\MetricWindow'              => 'app/Support/Metrics/MetricWindow.php',
+    'App\\Support\\Metrics\\MetricResult'              => 'app/Support/Metrics/MetricResult.php',
+    'App\\Support\\Metrics\\MoneyText'                 => 'app/Support/Metrics/MoneyText.php',
+    'App\\Support\\Metrics\\CaveatedFigure'            => 'app/Support/Metrics/CaveatedFigure.php',
+    'App\\Support\\Metrics\\DashboardOrderValueFigure' => 'app/Support/Metrics/DashboardOrderValueFigure.php',
+] as $__ssMetricClass => $__ssMetricFile) {
+    if (class_exists($__ssMetricClass)) {
+        continue;
+    }
+    $__ssMetricPath = dirname(__DIR__, 3) . '/' . $__ssMetricFile;
+    if (!is_file($__ssMetricPath)) {
+        fwrite(STDERR, "HARNESS: {$__ssMetricFile} is missing -- no dashboard preview can build the "
+            . "order-value figure, and <x-ss.figure> refuses anything that is not a CaveatedFigure.\n");
+        exit(3);
+    }
+    require_once $__ssMetricPath;
+}
+
 if (!function_exists('getStoreById')) {
     function getStoreById($id)
     {
@@ -370,7 +421,32 @@ foreach ([__DIR__ . "/fixtures/{$ssFixtureName}.php",
 }
 
 // ---------------------------------------------------------------- stub helpers
-function route($name, $p = null) { return '#' . $name . ($p !== null ? '/' . (is_object($p) ? $p->id : $p) : ''); }
+/**
+ * `route()` stand-in. AN ARRAY OF NAMED PARAMETERS BECOMES A QUERY STRING, which it did not until
+ * 2026-12-13: `'/' . $p` on an array printed `#order.index/Array` and raised
+ * "Array to string conversion" -- ELEVEN times per dashboard render, because the overview builds
+ * every status chip's href as `route('order.index', ['ss_status' => $s])`. Eleven lines of noise
+ * standing in front of any real warning is how the component defect above went unread, so this is
+ * fixed rather than tolerated. No browser check asserts the stub's exact text; they assert that a
+ * link is present, or absent, or resolves to an id on the page.
+ */
+function route($name, $p = null)
+{
+    if ($p === null) { return '#' . $name; }
+
+    if (is_array($p)) {
+        $q = [];
+        foreach ($p as $k => $v) {
+            $v = is_object($v) ? ($v->id ?? '') : $v;
+            $q[] = is_int($k)
+                ? rawurlencode((string) $v)
+                : rawurlencode((string) $k) . '=' . rawurlencode((string) $v);
+        }
+        return '#' . $name . ($q === [] ? '' : '?' . implode('&', $q));
+    }
+
+    return '#' . $name . '/' . (is_object($p) ? $p->id : $p);
+}
 function asset($p) { return '/' . ltrim($p, '/'); }
 /**
  * Marks a string as already-HTML, so `{{ $x }}` prints it rather than escaping
@@ -525,6 +601,18 @@ function ss_component($path, array $props, $slot = '', array $namedSlots = [])
     $attrs = [];
     foreach ($props as $k => $v) {
         if (!array_key_exists($k, $declared)) { $attrs[$k] = $v; }
+    }
+
+    /* FORWARDED ATTRIBUTES, so that `<x-ss.figure id="x">` reaches the `<x-ss.stat>` root the way
+     * Blade delivers it. The expander passes the caller's bag under this one key; it is removed
+     * here rather than becoming an attribute of that name, and the component's OWN attributes win,
+     * which is Laravel's precedence. */
+    $forwarded = $attrs['__ssForwardedAttributes'] ?? null;
+    unset($attrs['__ssForwardedAttributes']);
+    if ($forwarded instanceof AttrBag) {
+        foreach ($forwarded->items as $__ssFk => $__ssFv) {
+            if (!array_key_exists($__ssFk, $attrs)) { $attrs[$__ssFk] = $__ssFv; }
+        }
     }
 
     $scope['attributes'] = new AttrBag($attrs);
@@ -690,7 +778,16 @@ function ss_expand_components($s)
 {
     $out = '';
     $offset = 0;
-    $re = '/<x-([A-Za-z0-9_.\-]+)((?:[^>"\x27]|"[^"]*"|\x27[^\x27]*\x27)*?)(\/?)>/';
+    /* THE `<?php ... ?>` BRANCH IS LOAD-BEARING AND WAS ABSENT UNTIL 2026-12-13, which cost the
+     * Phase 02 browser suite a whole component. `{{ $attributes }}` -- Blade's attribute-forwarding
+     * idiom, written inside the OPENING TAG of a nested component -- is compiled to
+     * `<?php echo e_($attributes); ?>` by the pass that runs before this one, and the `>` of that
+     * `?>` ended the tag match early. `<x-ss.figure>`'s body is exactly
+     * `<x-ss.stat ... {{ $attributes }} />`, so the stat tag was reported "unclosed", DROPPED, and
+     * its literal ` />` left in the page: the order-value tile rendered as two characters of text
+     * with HTTP-200-equivalent silence. Measured on `after-en-full-light.html`, which held a stray
+     * `/>` between the Orders and Customers tiles and no `.ss-stat__hint` anywhere. */
+    $re = '/<x-([A-Za-z0-9_.\-]+)((?:<\?php[\s\S]*?\?>|[^>"\x27]|"[^"]*"|\x27[^\x27]*\x27)*?)(\/?)>/';
 
     /* A SINGLE FORWARD PASS, and the offset is the whole point.
      *
@@ -710,7 +807,42 @@ function ss_expand_components($s)
         $rawAttrs = $m[2][0];
         $selfClose = $m[3][0] === '/';
 
+        /* A TAG INSIDE A COMPILED PHP REGION IS PROSE, NOT A COMPONENT. `figure.blade.php` names
+         * `<x-ss.figure>` twice inside the exception messages of its own `@php` block -- "renders a
+         * CaveatedFigure" and "is a disclosure for several figures" -- and both were matched here,
+         * reported as "unclosed component", and silently cut out of the string literal. The text
+         * carried no quote so nothing broke, and that is the hazard: TWO permanent false warnings
+         * stood beside the one real one for as long as the suite was out of CI, and the real one
+         * was read as more of the same. Same class as CLAUDE.md's census-reads-comments trap,
+         * arriving in a component expander rather than a grep. */
+        $lastOpen = strrpos(substr($s, 0, $at), '<?php');
+        $lastClose = strrpos(substr($s, 0, $at), '?>');
+        if ($lastOpen !== false && ($lastClose === false || $lastOpen > $lastClose)) {
+            $out .= substr($s, $offset, $at - $offset + strlen($whole));
+            $offset = $at + strlen($whole);
+            continue;
+        }
+
+        /* The compiled echoes the branch above admits into the tag are not attributes. They are
+         * stripped before parsing, because `ss_parse_attrs()` would otherwise read `echo` and `e_`
+         * out of `<?php echo e_($attributes); ?>` as two bare attributes and print them on the
+         * component's root element. A fragment naming `$attributes` means the caller is FORWARDING,
+         * which is reproduced below rather than dropped. */
+        $forwardsAttributes = false;
+        $rawAttrs = preg_replace_callback(
+            '/<\?php[\s\S]*?\?>/',
+            function ($pm) use (&$forwardsAttributes) {
+                if (strpos($pm[0], '$attributes') !== false) { $forwardsAttributes = true; }
+                return ' ';
+            },
+            $rawAttrs
+        );
+
         $propsSrc = ss_parse_attrs($rawAttrs);
+        if ($forwardsAttributes) {
+            $propsSrc = 'array_merge(' . $propsSrc . ", ['__ssForwardedAttributes' => "
+                      . '(isset($attributes) ? $attributes : null)])';
+        }
         $afterOpen = $at + strlen($whole);
 
         if ($selfClose) {
@@ -963,7 +1095,10 @@ unlink($tmp);
 // sits in: the same <html dir>, the same body theme class, the same stylesheet
 // branch, and the same four yields in the same order.
 $dir      = $isRtl ? 'rtl' : '';
-// The four stylesheet branches of layouts/app.blade.php:102-118.
+// The four stylesheet branches of `layouts/app.blade.php`'s `cust_darklayout`/`SITE_RTL` @if --
+// cited by the condition rather than by line, because the lines this comment used to name
+// (102-118) had drifted to 181-215 and sent a reader to the wrong block of a file they were being
+// asked to mirror.
 if ($theme === 'dark') {
     $mainCss = $isRtl ? 'assets/css/rtl-style-dark.css' : 'assets/css/style-dark.css';
 } else {
@@ -989,6 +1124,18 @@ $html = <<<HTML
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Store Syria - {$title}</title>
 <link rel="stylesheet" href="/assets/fonts/tabler-icons.min.css">
+<!-- `customizer.css` is loaded UNCONDITIONALLY by layouts/app.blade.php, before the branch below,
+     and omitting it was a measured false reading rather than a tidy simplification: it is the only
+     stylesheet in public/ that sets `.dash-sidebar.light-sidebar { background: #fff }`, so without
+     it the preview's drawer fell back to style.css's `.dash-sidebar { background: #1c232f }` and
+     browser-checks-p02 reported TEN contrast failures (label #333 on #1c232f, 1.25:1) against a
+     surface no merchant sees. The real app paints that drawer white below 1025px, which is what
+     P2.5-PKG-A-02 measured when it removed custom.css's light-on-dark repair. Loaded in the app's
+     own position, so custom.css still wins over it at equal specificity.
+     STILL NOT LOADED, deliberately: css/custom-color.css, whose rules are scoped to
+     `body.custom-color` and which this harness's body is not; and the four font sheets, whose
+     families are substituted here anyway. -->
+<link rel="stylesheet" href="/assets/css/customizer.css">
 <link rel="stylesheet" href="/{$mainCss}" id="main-style-link">
 <link rel="stylesheet" href="/{$customCss}" id="main-style-custom-link">
 {$pushedCss}

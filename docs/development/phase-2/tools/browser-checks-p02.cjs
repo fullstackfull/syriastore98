@@ -13,7 +13,15 @@
      node docs/development/phase-2/tools/browser-checks-p02.cjs
    ========================================================================== */
 const { chromium } = require('playwright');
-const BASE = process.env.SS_PREVIEW_BASE || 'http://127.0.0.1:8099';
+/* THE BASE IS AN ORIGIN IN THIS SUITE, AND THE RUNNER HANDS BOTH SUITES THE SAME VALUE -- which
+   crashed this one for as long as it was out of CI, with nothing to say so. `run-browser-checks.sh`
+   passes `http://127.0.0.1:<port>/preview/`, the form `browser-checks.cjs` wants because that suite
+   prepends nothing. This suite builds BOTH `/preview/<f>.html` AND `/frame/<f>.html?w=`, so it needs
+   the origin: handed the other form it requested `/preview//frame/...`, got a 404 page with no
+   iframe in it, and died at `page.frames()[1].evaluate` having reported ZERO checks. Normalised
+   here rather than in the runner, so the suite is right however it is invoked -- and the runner's
+   non-vacuity floor is what turned the crash into a named error rather than a green run. */
+const BASE = (process.env.SS_PREVIEW_BASE || 'http://127.0.0.1:8099').replace(/\/+(preview\/?)?$/, '');
 
 let pass = 0, fail = 0;
 const results = [];
@@ -493,11 +501,32 @@ const VARIANTS = [
   //  This section exists because a screenshot caught what the desktop
   //  measurement did not. `transprent-bg` -- the class the DEFAULT
   //  `cust_theme_bg = 'on'` puts on the nav -- only turns the sidebar
-  //  transparent inside `@media (min-width: 1025px)` (style.css). Below
-  //  that the nav falls back to `.dash-sidebar { background: #1c232f }`
-  //  while `.dash-sidebar .dash-link { color: #333333 }` (custom.css)
-  //  stays put: 1.25:1, on the default settings, at every width a phone
-  //  or tablet uses. Desktop measured 12.01:1 and said nothing about it.
+  //  transparent inside `@media (min-width: 1025px)` (style.css), so
+  //  below that width a different rule paints the drawer and the labels
+  //  are measured against it. Desktop measured 12.01:1 and said nothing
+  //  about any of it.
+  //
+  //  WHICH RULE THAT IS HAS BEEN WRONG HERE TWICE, SO READ THIS BEFORE
+  //  DEBUGGING A FAILURE IN THIS SECTION. The paragraph that stood here
+  //  said the nav "falls back to `.dash-sidebar { background: #1c232f }`
+  //  while `.dash-sidebar .dash-link { color: #333333 }` stays put:
+  //  1.25:1 ... at every width a phone or tablet uses". That was true of
+  //  THIS HARNESS and not of the product: `assets/css/customizer.css`,
+  //  which `layouts/app.blade.php` loads unconditionally, carries
+  //  `.dash-sidebar.light-sidebar { background: #fff }` at (0,2,0) and
+  //  beats `.dash-sidebar` at (0,1,0) -- and `partision/sidebar.blade.php`
+  //  writes both classes with no width, theme or setting that drops the
+  //  second. The real drawer is WHITE below 1025px. Measured 2026-12-13:
+  //  the preview head had omitted customizer.css, so these ten checks
+  //  reported 1.25:1 against a surface no merchant sees, and ledger F8's
+  //  light-on-dark repair -- removed by P2.5-PKG-A-02 on exactly that
+  //  measurement of the real app -- looked like a regression. The
+  //  stylesheet is now loaded in the app's own position and all ten pass
+  //  on the drawer's own light values.
+  //
+  //  WHAT THESE CHECKS ASSERT IS THE PROPERTY, NOT THE MECHANISM: the
+  //  labels reach 4.5:1 at each width, however the drawer is painted.
+  //  That is why they survived the mechanism changing underneath them.
   //
   //  So the widths are the whole point of this check, not decoration.
   //  A true viewport is needed (Chromium will not open a window under

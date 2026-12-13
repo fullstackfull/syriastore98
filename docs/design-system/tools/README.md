@@ -49,8 +49,12 @@ last run's green), serves them, drives the suite, reads the verdict out of its o
 the declared-failure set in `browser-check-known-outcomes.json` in both directions.
 
 `SS_PREVIEW_PORT` moves the loopback port; `SS_CHROMIUM` overrides the browser path (unset, the
-suite uses the container's Chromium if present, else Playwright's own); `SS_RUN_P02=1` also runs the
-Phase 02 suite, which currently stops on a fixture of its own — the runner says exactly where.
+suite uses the container's Chromium if present, else Playwright's own). **Both suites run by
+default from 2026-12-13**: the Phase 02 suite's `dashboard-after` fixture — which used to stop on
+`CaveatedFigure`'s "Received NULL for Order value" guard — now builds a real figure through the real
+metric layer, and the runner measured **160 passed, 0 failed** beside the design-system suite's 67
+and its one declared failure. `SS_RUN_P02=0` skips the Phase 02 suite; that is an explicit choice,
+not a standing condition of the tree.
 
 <details><summary>The old manual recipe, kept because it is what the wiring replaced — and note it named the WRONG baseline revision</summary>
 

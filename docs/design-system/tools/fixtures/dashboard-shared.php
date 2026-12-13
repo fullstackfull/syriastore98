@@ -74,6 +74,60 @@ if (!function_exists('currency_format_with_sym')) {
     }
 }
 
+// ---- the order value figure -------------------------------------------------
+/* P2-02 / GAP-152. `<x-ss.figure>` IS HANDED A CARRIER, NOT A NUMBER, and
+ * refuses anything else -- so this is built the way HomeController::index
+ * builds it, through the real metric classes, and not with a stand-in object
+ * that would satisfy the type check while carrying caveats invented here.
+ * render-preview.php loads those classes for exactly this and its note says why.
+ *
+ * WHAT THIS FIXTURE INVENTS IS THE DATA, as it invents every other figure on the
+ * page: one currency bucket holding $total_revenues, and the number of orders
+ * behind it. Everything a merchant then READS under the tile -- the precision
+ * limit, the cancellation exclusion, the returns clause and the currency
+ * wording -- is produced by App\Support\Metrics from that data.
+ *
+ * THE ROW COUNT EXCLUDES THE CANCELLED ORDERS, because the dashboard builds its
+ * result with `new GrossMerchandiseValue(false)` and that argument is what
+ * narrows the population. 1284 - 24 = 1260. It reaches no pixel -- a
+ * CaveatedFigure carries no row count -- and is written honestly anyway, so that
+ * a later state reading it finds the number the real metric would have put there.
+ *
+ * SYP, POST-POSITIONED IN ARABIC by the symbol stand-in above: Latin digits
+ * followed by an Arabic symbol inside an RTL line is the bidi case this preview
+ * exists to show.
+ *
+ * `empty` IS NOT A SPECIAL CASE AND MUST NOT BECOME ONE. A store with no orders
+ * produces an EMPTY bucket list and a zero row count -- which is what the real
+ * metric returns for one -- and the tile still renders with its definition.
+ * Writing ['SYP' => 0.0] instead would claim a currency the store has never
+ * traded in, and `MetricResult` would then report one currency where there are
+ * none. */
+$ssStoreCurrency = 'SYP';
+
+$ssRevenueResult = \App\Support\Metrics\MetricResult::make(
+    'gmv',
+    \App\Support\Metrics\MetricResult::RECORD_SETTLEMENT,
+    'orders.order_date',
+    $busy ? [$ssStoreCurrency => (float) $total_revenues] : [],
+    $busy ? $totle_order - $cancel_order : 0,
+    \App\Support\Metrics\MetricScope::store(getCurrentStore()),
+    \App\Support\Metrics\MetricWindow::allTime(),
+    [\App\Support\Metrics\MetricCaveat::FLOAT_PRECISION],
+    ['cancellations' => 'excluded', 'not_new_sales' => 'excluded'],
+)->assumingUnknownCurrencyIs($ssStoreCurrency);
+
+/* The headline is read BACK out of the result rather than formatted from
+ * $total_revenues directly, which is the controller's own order: it sets
+ * $total_revenues from totalIn() and formats that. So the bucket this fixture
+ * wrote has to round-trip before anything is printed. */
+$ssRevenueFigure = \App\Support\Metrics\DashboardOrderValueFigure::make(
+    $ssRevenueResult,
+    $ssStoreCurrency,
+    currency_format_with_sym($ssRevenueResult->totalIn($ssStoreCurrency), getCurrentStore()),
+    __('all time, gross, excluding cancelled'),
+);
+
 // ---- permissions ------------------------------------------------------------
 // `noperm` models the principal the tenant/authz review named: a staff member
 // of this tenant whose role grants something unrelated and NOTHING about
