@@ -366,10 +366,18 @@
                 <div class="container">
                     <ul class="social-links justify-content-end">
                         @for ($i = 0; $i < $section->footer->section->footer_link->loop_number ?? 1; $i++)
+                            {{-- P03-A-03: with no icon configured this rendered
+                                 `asset('themes/<theme>/assets/images/youtube.svg')`, and that file is
+                                 in NONE of the three themes -- a broken picture in the footer's
+                                 social strip, in both of this block's copies. A social icon is
+                                 theme-configured branding, so it gets no product placeholder; the
+                                 row is skipped instead, which is the guard the theme headers put on
+                                 their logo. --}}
+                            @continue(empty($section->footer->section->footer_link->social_icon->{$i}->image ?? null))
                             <li>
                                 <a href="{{ $section->footer->section->footer_link->social_link->{$i} ?? '#' }}"
                                     target="_blank" id="social_link_{{ $i }}">
-                                    <img loading="lazy" decoding="async" src="{{ asset($section->footer->section->footer_link->social_icon->{$i}->image ?? 'themes/' . $currentTheme . '/assets/images/youtube.svg') }}"
+                                    <img loading="lazy" decoding="async" src="{{ asset($section->footer->section->footer_link->social_icon->{$i}->image) }}"
                                         class="{{ 'social_icon_' . $i . '_preview' }}" alt="icon"
                                         id="social_icon_{{ $i }}">
                                 </a>
