@@ -203,7 +203,7 @@ none of them is a financial sign-off.
 
 **THESE ARE NOT ON THE FROZEN CANDIDATE, AND THAT IS THE FIRST THING TO KNOW ABOUT THEM.** §1 says
 every money figure above is a figure about `12f65c659`. The items below are on the **integration
-branch** `claude/admiring-goldberg-74e7u4`, whose head when this section was written is **`df3d6045f`**
+branch** `claude/admiring-goldberg-74e7u4`, whose head when this section was written was **`df3d6045f`** and is **`2f1a81438`** at the 2026-12-13 close of the lane round (**the id moves with every integration and the items below name their own commits for exactly that reason -- read those, not this**)
 — a later, separate decision from PR #144, and reading them against `12f65c659` would find nothing
 there. Each names the commit it arrived in so the diff can be read directly.
 
@@ -253,7 +253,26 @@ of it is a financial sign-off, and none of these was released on an assistant's 
       `coupon_final_amount` siblings, where `apply_coupon()` hard-wires 0.00), and deriving the
       figure would be a second pricing engine over a basket the writer cannot see — which is exactly
       why `applied_discount_amount` is NULL on those branches. The residual **positive**-inflation
-      case is recorded, not forced. Evidence: `tests/Unit/Commerce` + nine coupon-record Feature
+      case is recorded, not forced.
+      **AMENDED 2026-12-13 at the close of the round: the arm also refuses a NON-FINITE figure
+      now, which is a second residual and not the same one as the sign.** An independent review
+      found the limb present on the server arm and absent on the payload arm, so
+      `forHistoryRow(null, '1e999')` answered **INF** for every writer that passes `coupon_info`
+      as the fallback -- on the integrated tree, all but the two `whatsapp()` sites. `(float)
+      '1e999'` is INF on PHP 8.3, `max(0.0, INF)` is INF, and a JSON body needs no string route
+      at all, so the sign floor passed it straight through into the column every redemption cap
+      COUNTS. `'strict' => false` on the `mysql` connection stores a warned or clamped write
+      rather than failing, and SQLite -- the whole suite -- fails for neither, so **no instrument
+      in this repository would have reported the stored value.** The arm now calls the class's
+      existing private `floor()`, so the rule has one definition and one more caller; it answers
+      0.0 rather than falling through because the caller's own bytes are the last figure there
+      is. **What a reviewer should challenge:** that 0.0 is the right answer for an input no
+      honest path produces, and that it cannot blank a genuine give-away -- a finite recorded
+      figure is returned unchanged, which the new unit test drives in both directions. Evidence:
+      `tests/Unit/Commerce/RecordedRedemptionAmountTest.php` 16 cases / 30 assertions, and the
+      production line reverted to prove the limb load-bearing (2 failed / 14 passed -- only two,
+      because `-INF` and `NAN` are floored by `max()`'s first-operand rule, which the premise
+      case asserts rather than relies on). Evidence: `tests/Unit/Commerce` + nine coupon-record Feature
       suites, 830 passed / 33,824 assertions; the census is proved to bite (reverting one writer to
       the payload read fails `test_every_recorded_redemption_amount_goes_through_a_named_seam`) and
       the driven negative case was RED first on the pre-fix tree.
@@ -278,6 +297,38 @@ of it is a financial sign-off, and none of these was released on an assistant's 
       figure and no sentence was changed** — both are the owner's. A test now records **tile 10.00
       against figure 22.00, divergence 12.00** and reddens if either side moves: re-pointing the
       producer fails two cases, correcting the hint fails one.
+
+- [ ] **`GAP-485` — the relay order row states a coupon it does not subtract.** Measured 2026-12-13
+      on `POST {slug}/whatsapp` and `POST {slug}/telegram`: `orders.coupon_price` is 10.00, the
+      printed figure is 10.00 — so the requirement's own sentence holds and is now asserted — but
+      `orders.final_price` is **120.00, the full basket**. The handler never deducts the coupon from
+      `final_price`, so the order row records a discount it never gave. **The inconsistency favours
+      the merchant, so it is NOT a shopper overcharge**: nothing in these two legs charges a card,
+      and the row is the record of an order taken over a messaging app. What it does mean is that
+      every total derived from `final_price` on such an order is 10.00 too high while the coupon
+      column says otherwise, and **a reviewer should decide which of the two columns the business
+      means**, because correcting either changes a historical figure. Deliberately not fixed under
+      the owner's *"no invented historical financial values"* and *"preserve historical records"*
+      rulings. Filed as `GAP-485` against `PRICE-007`, `P01-C2` and `P4-F120`.
+
+- [ ] **`D-28` — what `order_coupon_details.coupon_discount_amount` MEANS, which two measurements
+      answer differently and which decides a live fallback.** This is the one item in this pack that
+      is a **question**, not a change, and it is here because an assistant must not settle it. Lane A
+      measured **seventeen display sites printing that column with a `%` sign**, i.e. as a *rate*,
+      which is why `RecordedCouponFigure`'s fallback writes the coupon's configured number into it.
+      Lane E found owner ruling `P4-F150` / **`D-28`** (2026-12-06) documenting the same column as
+      **money**, with the API payload key carrying the rate — *"add `coupon_applied_amount` carrying
+      the money. Do not change what `coupon_discount_amount` returns."* A third measurement may
+      explain why both have evidence: `PRICE-007`'s own *Gap* reads the column as the configured
+      rate on **two of seven** producers and as money on **five**, so it may not be consistently
+      either, and reading one writer cannot answer it. **Both readings are recorded verbatim in
+      `App\Support\Commerce\RecordedCouponFigure`'s docblock with their evidence quoted from
+      source, and the fallback is UNCHANGED pending this answer.** The consequence of each answer is
+      stated so the decision is not abstract: if the column is money, that fallback writes a rate
+      into a money column on the two `whatsapp()`/`telegram()` sites; if it is a rate, the fifteen
+      floored sites are flooring a rate and the floor is harmless but misnamed. Nothing was changed
+      on either reading, and the apply-coupon **response** is untouched either way — `D-28` governs
+      the response, and a floor on a database write is not a change to a response.
 
 ## 4. What the engineering reviews discharge, and what they do not
 `AUDIT-137-FINDINGS-REGISTER.md` §2.1 lists the money bugs fixed; §2.2/§2.3 the open ones and the

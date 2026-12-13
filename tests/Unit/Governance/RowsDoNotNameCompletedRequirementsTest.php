@@ -592,6 +592,21 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
         'P02-F6' => ['P02-D12' => '"same mechanism as" — a reference'],
         'P02-F8' => ['P02-D13' => '"as P02-D13" — a reference'],
         'P02-G4' => ['P02-B8' => '"see P02-B8" — names the implementation it shares'],
+        /*
+         * A PROMOTION FIRING IN A ROW THAT IS NOT THE PROMOTED ONE — direction 2 of this
+         * docblock, added 2026-12-13 when the integrator's single figure pass re-termed `P02-G5`.
+         * `P02-B3` is the collapsible sidebar and its `Gap` pointed at `P02-G5` for the
+         * persistence scope, so the moment `P02-G5` reached VERIFIED COMPLETE an undeclared pair
+         * existed in a row nobody had touched. THE ROW WAS CORRECTED FIRST, as `P03-ACC-01` and
+         * `P04-P8-01` were: its `Gap` now records the closure, names what closed it (`J53`, the
+         * table-backed `WorkspacePreferences`) and the measurement (22 passed / 78 assertions),
+         * and keeps the original sentence verbatim because it was true when written. Only then
+         * was this pair declared.
+         */
+        'P02-B3' => ['P02-G5' => 'records it as closed — "CLOSED, AND `P02-G5` IS NOW `VERIFIED '
+            . 'COMPLETE` (2026-12-13)", with what closed it and the measurement, and states that '
+            . 'the one residual there (the production migration) is an owner action and not this '
+            . "row's"],
         'P02-K9' => ['P02-D6' => 'descriptive — contrasts the app with the organised web editor'],
         'P05-11' => ['P05-24' => 'attribution — names the workstream whose report found this'],
         'P05-23' => ['P05-24' => 'names where a per-slice record may live, and says it does not replace the work'],
