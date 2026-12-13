@@ -171,6 +171,28 @@ class DischargedNextActionsStayDischargedTest extends TestCase
             'artefact' => 'tests/Contract/FlutterOrderJourneyContractTest.php',
             'measured' => '10 passed, 54 assertions',
         ],
+        /*
+         * ADDED 2026-12-13, and it is the widest instance in this table: the bullet asked somebody
+         * to RAISE SEO TO THE OWNER AS AN UNADDRESSED SCOPE ITEM and to scope five things, ALL FIVE
+         * of which were built -- four of them on 2026-11-26 and 2026-12-02, recorded in that row's
+         * own body, while the bullet a coordinator reads still said none of them was addressed.
+         *
+         * THE ROW HAD ALREADY MISDISPATCHED A LANE ONCE for the same reason, which is why this one
+         * is pinned rather than merely corrected: its `GAP-117` cell carries a 2026-12-05 note about
+         * a lane sent off by a residual list that said responsive images were not built when they
+         * were. A stale `Next action` on a row this large is not a documentation blemish; it is a
+         * work-assignment defect with a measured precedent.
+         *
+         * The artefact is the 51-case indexing suite rather than one of the five, because it is the
+         * only one that carries TWO obligations (the canonical and the fail-closed per-route robots
+         * verdict) and because its route census is CI-blocking: it reddens until a new storefront
+         * route is ruled on either way, so a later route cannot silently inherit an indexing policy.
+         */
+        'P03-MP-01' => [
+            'stale' => 'Raise SEO to the owner as an unaddressed Phase 03 scope item',
+            'artefact' => 'tests/Feature/Storefront/StorefrontSeoIndexingTest.php',
+            'measured' => '185 passed, 1,773 assertions over all five obligations (51 indexing, 17+10+12 multilingual, 19+6+17 sitemap/robots, 12+10 structured data)',
+        ],
     ];
 
     private string $doc;

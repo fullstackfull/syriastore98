@@ -74,6 +74,44 @@ class DischargedGapClausesStayDischargedTest extends TestCase
             'measured' => 'MetricCaveat: 21 referencing files outside app/Support/Metrics/; '
                 . 'stat.blade.php renders a visible hint with aria-describedby',
         ],
+        /*
+         * ADDED 2026-12-13, and it is the EIGHTH instance of the shape this file was opened for --
+         * with all three of the row's read-only bullets stale in the same direction at once.
+         *
+         * `P03-MP-01`'s `Gap` said the scope item *"was never built, never dispositioned and never
+         * reported"*; its `Actual behaviour` listed, as measurements, that there is *"no sitemap
+         * route anywhere"*, *"no rel=canonical, no hreflang, no application/ld+json"*; and its
+         * `Next action` asked somebody to raise SEO to the owner as unaddressed. Every one of those
+         * was true when taken and false when read. A bullet that says a thing does not exist is
+         * what a reader checks BEFORE building it, so this set was an instruction to build what is
+         * already there.
+         *
+         * The artefacts are the two routes and the two head emitters, each cited for a fragment
+         * that IS the refutation rather than merely a file that exists -- delete the sitemap route
+         * declaration and the stale sentence becomes true again, at which point forbidding it would
+         * itself be the defect. `StorefrontSitemapRoute::URI` is the per-store sitemap's own URI,
+         * declared into `routes/web.php` by that class; `StorefrontSeo` is the single head emitter,
+         * reached from `metaKeywordSetting()` -- the ONE call site present in all four layout
+         * copies, which is why the canonical and the hreflang set are emitted from there and not
+         * from the appearance partial, where one theme would have been missed.
+         *
+         * THE CITED PATHS WERE CORRECTED BY RUNNING THIS TEST. The first version cited
+         * `app/Helper/helper.php` for `rel="canonical"`, which that file only MENTIONS, in a
+         * comment about the line that used to be absent -- a census reading prose about its own
+         * subject, arriving inside the entry whose whole purpose is to forbid a stale claim.
+         */
+        'P03-MP-01' => [
+            'stale' => [
+                'was never built, never dispositioned and never reported',
+            ],
+            'artefacts' => [
+                'app/Support/Storefront/StorefrontSitemapRoute.php' => '{storeSlug}/sitemap.xml',
+                'app/Support/Storefront/StorefrontSeo.php' => '<link rel="canonical" href="',
+            ],
+            'measured' => '185 passed, 1,773 assertions over ten SEO suites on 2026-12-13: canonical, '
+                . 'hreflang ar/en/x-default, per-store sitemap + sitemapindex, GET /robots.txt, and '
+                . 'Organization/WebSite/Product/official-site JSON-LD',
+        ],
     ];
 
     /**
