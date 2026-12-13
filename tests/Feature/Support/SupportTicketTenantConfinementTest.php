@@ -331,6 +331,16 @@ class SupportTicketTenantConfinementTest extends SecurityTestCase
             . 'confinement is a lockout rather than a tenant check');
     }
 
+    /**
+     * THE OWNER NOW NEEDS THE DESK PERMISSION, BECAUSE `D-P6-14` WAS ANSWERED ON 2026-12-13.
+     *
+     * This case asserts that the CONFINEMENT does not refuse a principal acting on their own
+     * tenant. It never measured the gate, and after the gate landed a permission-less owner would
+     * satisfy it by being refused for a different reason -- CLAUDE.md's "key a refusal assertion on
+     * the REASON", in the direction where it empties a POSITIVE control instead of a negative one.
+     * `RefreshDatabase` runs no seeders, so the fixture holds nothing; in production the merchant's
+     * seeded `admin` role carries these names.
+     */
     public function test_the_tenant_owner_still_works_their_own_ticket(): void
     {
         $own = $this->ticketFor((int) $this->ownStore->id);
@@ -338,9 +348,13 @@ class SupportTicketTenantConfinementTest extends SecurityTestCase
         $owner = User::find($this->owner->id);
         $owner->current_store = $this->ownStore->id;
         $owner->save();
+        $this->grantPermission($owner, 'Replay Support Ticket');
         (new User)->flushCache();
 
-        $response = $this->actingAs(User::find($owner->id))
+        $owner = User::find($owner->id);
+        $this->assertTrue($owner->isAbleTo('Replay Support Ticket'), 'PREMISE: the grant did not take.');
+
+        $response = $this->actingAs($owner)
             ->post("/ticket-status-change/{$own}", ['status' => 'In Progress']);
 
         $response->assertOk();
@@ -348,33 +362,66 @@ class SupportTicketTenantConfinementTest extends SecurityTestCase
     }
 
     // ---------------------------------------------------------------------------------------
-    //  THE OPERATOR BYPASS IS DELIBERATE AND STAYS
+    //  THE OPERATOR BYPASS IS STILL IN THE SCOPE AND THE TRAIT; THIS DOOR NO LONGER REACHES IT
     // ---------------------------------------------------------------------------------------
 
     /**
-     * The platform operator keeps cross-store reach on this writer, and that is NOT an oversight.
+     * RE-POINTED 2026-12-13, WHICH IS WHAT THIS CASE'S OWN FAILURE MESSAGE ASKED FOR.
      *
-     * `StoreScope::resolveTenant()` returns `MODE_SUPER_ADMIN` and `apply()` deliberately adds no
-     * predicate, because narrowing the operator to one store "would hide the platform behind what
-     * looks like missing data" -- the scope's own words. Confining them here with
-     * `getCurrentStore()` would pin them to the hardcoded store `1`, which is the failure that
-     * bypass exists to prevent. Asserted so that a later change cannot remove the bypass by
-     * accident while believing it is tightening tenancy.
+     * It used to assert that the platform operator KEEPS cross-store reach on this writer, and said:
+     * *"Whether the operator SHOULD reach this ungated writer at all is part of `D-P6-14` ... if
+     * that is intended it is `D-P6-14`, and this test and the scope must be changed together."*
+     * `D-P6-14` is answered: the door is gated and refuses the operator with its own reason, so the
+     * one place the operator could write inside a merchant's tenant without a consent grant is
+     * closed. The operator's consented path is `SUPPORT-004`'s time-bounded grant, after which
+     * `auth('web')` IS the merchant and the gate admits them as that merchant.
      *
-     * Whether the operator SHOULD reach this ungated writer at all is part of `D-P6-14`, recorded
-     * on the handler. It is an audience question and not this file's to answer.
+     * AND THE SCOPE WAS NOT CHANGED, which is the other half of that sentence and is asserted here
+     * rather than claimed: `StoreScope` still adds no predicate for `MODE_SUPER_ADMIN` and
+     * `actingTenantStoreIds()` still answers `null` for the operator, because `edit()`, `destroy()`
+     * and the queue still rely on it. Only this door's own gate refuses them -- which is why the
+     * refusal is asserted on the OPERATOR's message and not on "nothing moved", a fact that a
+     * removed bypass would also produce.
      */
-    public function test_the_platform_operator_keeps_its_deliberate_cross_store_reach(): void
+    public function test_the_platform_operator_is_refused_at_this_door_while_the_bypass_itself_stands(): void
     {
         $operator = $this->makePlatformAdmin();
+        $this->grantPermission(User::find($operator->id), 'Replay Support Ticket');
         (new User)->flushCache();
+        $operator = User::find($operator->id);
 
-        $response = $this->actingAs(User::find($operator->id))
+        $this->assertTrue($operator->isAbleTo('Replay Support Ticket'),
+            'PREMISE: the operator holds no desk permission, so this case measures the permission '
+            . 'clause instead of the operator clause.');
+
+        $response = $this->actingAs($operator)
             ->post("/ticket-status-change/{$this->victimTicket}", ['status' => 'Solved']);
 
         $response->assertOk();
-        $this->assertSame('Solved', $this->storedStatus($this->victimTicket),
-            'the platform operator lost the cross-store reach StoreScope grants by design; if that '
-            . 'is intended it is D-P6-14, and this test and the scope must be changed together');
+        $response->assertJsonPath('status', 'error');
+        $response->assertJsonPath('message', __('Support tickets belong to a store. Open a merchant through support access to work theirs.'));
+
+        $this->assertSame('open', $this->storedStatus($this->victimTicket),
+            'the platform operator wrote a status inside a merchant tenant with no consent grant');
+
+        /* THE BYPASS ITSELF IS UNCHANGED: the trait still hands the operator "no predicate", which
+           the other doors on this controller depend on. Read directly, because the door above can
+           no longer show it. */
+        $probe = new class {
+            use \App\Http\Controllers\Concerns\ResolvesActingTenantRoot;
+            use \App\Http\Controllers\Concerns\ConfinesSupportTicketsToTenant;
+
+            public function storeIds(): ?array
+            {
+                return $this->actingTenantStoreIds();
+            }
+        };
+
+        $this->app['auth']->guard('web')->setUser($operator);
+        $this->assertNull($probe->storeIds(),
+            'actingTenantStoreIds() no longer answers null for the operator: the deliberate bypass '
+            . 'the other doors rely on has been removed, which is a different change from gating '
+            . 'this one door.');
+        $this->app['auth']->guard('web')->logout();
     }
 }

@@ -6,7 +6,9 @@ use App\Models\Conversion;
 use App\Models\Store;
 use App\Models\SupportConversion;
 use App\Models\SupportTicket;
+use App\Models\User;
 use App\Models\Utility;
+use App\Policies\UserPolicy;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use App\DataTables\SupportTicketDataTable;
@@ -389,32 +391,80 @@ class SupportTicketController extends Controller
     }
 
     /**
-     * THE FIFTH METHOD ON THIS CONTROLLER, AND THE ONLY ONE THAT ASKED NOTHING.
+     * THE FIFTH METHOD ON THIS CONTROLLER, AND IT IS NO LONGER THE ONE THAT ASKS NOTHING.
      *
-     * Two defects closed here. A THIRD -- the missing permission gate -- is DELIBERATELY NOT fixed,
-     * and that is the most important sentence in this docblock.
+     * Three defects closed here. The third is the permission gate, and the paragraph below records
+     * the decision that let it land rather than the deferral that kept it out.
      *
-     *  0. THE MISSING PERMISSION GATE IS `D-P6-14`, AN OWNER DECISION, AND IT STAYS OPEN.
+     *  0. `D-P6-14` IS ANSWERED, 2026-12-13, UNDER THE OWNER'S DELEGATION OF ROUTINE PRODUCT,
+     *     DESIGN, ARCHITECTURE AND ENGINEERING DECISIONS -- AND THE ANSWER IS THE SIBLINGS' ONE.
      *     `index()` asks `Manage Support Ticket`, `edit()` and `conversion_store()` ask
-     *     `Replay Support Ticket`, `destroy()` asks `Delete Support Ticket`, and this writer asks
-     *     for nothing. The consistency argument for adding the siblings' gate is obvious, and it
-     *     was WRITTEN AND THEN REMOVED, because `TicketStatusChangeAudienceTest` already settled
-     *     what kind of question this is: the route IS tenant-safe (`SupportTicket` is in
-     *     `scoped_models` and registers `StoreScope`, so a cross-tenant id answers "Ticket not
-     *     found." and nothing moves -- measured there), so the gap is a PRIVILEGE QUESTION INSIDE A
-     *     TENANT, not a cross-tenant write. That file pins today's audience as a measurement
-     *     rather than an approval, and its failure message says what to do if a gate is added
-     *     deliberately: record the decision and re-point the test. There is no such decision, so
-     *     adding the gate here would have been me answering `D-P6-14` myself and silently reducing
-     *     who can work a support queue.
+     *     `Replay Support Ticket`, `destroy()` asks `Delete Support Ticket`, and this writer asked
+     *     for nothing. It now admits a principal holding EITHER `Replay Support Ticket` -- the
+     *     permission that gates the only screen the status control exists on -- OR
+     *     `Manage Support Ticket`, the one that gates the list, `assign()`, the teams screen and
+     *     the queue. Either, not both, because narrowing to one of them would refuse a person the
+     *     product already lets act on this ticket from an adjacent control.
      *
-     *     ONE NEW MEASUREMENT FOR THAT DECISION, taken while the gate was briefly in place, because
-     *     it changes how much the answer costs: a principal holding none of the three support
+     *     WHY THAT IS A ROUTINE CHOICE AND NOT AN OWNER ONE. The cost of the answer was MEASURED
+     *     before it was taken, and it is zero: a principal holding none of the three support
      *     permissions -- INCLUDING A TENANT OWNER with no seeded role -- already gets 302 from
-     *     `GET support_ticket.index` and 302 from `GET support_ticket.edit`. So they cannot reach
-     *     the ticket list or the screen the status dropdown lives on, and the only way to this
-     *     writer is a hand-made POST. Whoever answers `D-P6-14` should know that gating it is
-     *     unlikely to take a working control away from anyone.
+     *     `GET support_ticket.index` and 302 from `GET support_ticket.edit`, so they can reach
+     *     neither the ticket list nor the screen the status dropdown lives on, and the only route
+     *     to this writer is a hand-made POST. The gate therefore takes no working control away
+     *     from anybody; it refuses exactly the principals who can open no support screen at all.
+     *     No new permission name was invented: a dedicated "Change Support Ticket Status" would
+     *     need seeding, a role-editor row and a decision about who holds it, and a permission no
+     *     row exists for can be held by no role, which is a permanent refusal rather than a gate.
+     *
+     *     THE GATE WAS WRITTEN AND REMOVED ONCE BEFORE (`PHASE-06-TICKET-STATUS-DOOR.md` SS1), because
+     *     `TicketStatusChangeAudienceTest` pinned today's audience as `D-P6-14`'s recorded starting
+     *     fact and its failure message said: *"If a gate was added deliberately, record the
+     *     decision and re-point this test at the new contract."* That is what this change does --
+     *     the decision is recorded here and in the commit message, and that test now pins the new
+     *     contract in both directions. The control worked exactly as designed: it stopped a gate
+     *     being added by ACCIDENT, and it never forbade one being added on purpose.
+     *
+     *  0b. THE PLATFORM OPERATOR IS REFUSED HERE, WITH ITS OWN REASON, AND THAT CLOSES THE ONE
+     *     CROSS-TENANT WRITE ON THIS CONTROLLER. `TicketStatusChangeAudienceTest` recorded the
+     *     fact that made this urgent: this writer *"is the ONLY method on this controller the
+     *     platform operator can reach"*, because the four siblings are bare `isAbleTo()` calls
+     *     that refuse the operator by name while `actingTenantStoreIds()` hands the operator
+     *     `null` -- no store predicate at all. So the one door with no gate was also the one door
+     *     with no tenant confinement, and an operator who held the desk permission could set the
+     *     status of ANY merchant's ticket with no consent grant and no audit record.
+     *
+     *     The refusal is EXPLICIT rather than left to `isAbleTo()` answering false by luck, and it
+     *     carries a DIFFERENT message from the permission clause, because CLAUDE.md's rule is that
+     *     a refusal assertion keys on the REASON and two refusals with one message are
+     *     indistinguishable in a test. It is the same arrangement `SupportTeamController::refuse()`
+     *     uses and the same decision its header states: the operator reaches a merchant's support
+     *     desk through `SUPPORT-004`'s consented, time-bounded grant, at which point `auth('web')`
+     *     IS the merchant -- so there is no "operator's support desk" for this door to serve, and
+     *     admitting them would mean inventing one. `index()`'s own `type != 'super admin'` test is
+     *     UNCHANGED by this decision: the shipped audience stays merchant-facing on every door.
+     *
+     *     CONSEQUENCE FOR THE TRAIT, SAID RATHER THAN SILENTLY CREATED: `actingTenantStoreIds()`'s
+     *     `null` branch is now unreachable FROM THIS METHOD. It is not removed, because `edit()`,
+     *     `destroy()` and the queue still call the same trait and the branch is their deliberate
+     *     operator bypass.
+     *
+     *     AND THE ASYMMETRY WITH `conversion_store()` IS DELIBERATE, NOT AN OVERSIGHT -- it was
+     *     considered and left standing. An operator who HOLDS `Replay Support Ticket` can still
+     *     reply across stores on the thread door, and `SupportTicketReplyConfinementTest` asserts
+     *     that as the shipped contract, filed under the TICKET's store. Two facts separate the two
+     *     doors. (1) The reply door has always required a permission `Utility::addNewData()` does
+     *     not grant the operator, so admitting them takes a deliberate role grant; this door
+     *     required NOTHING, which is the defect being closed, and a gate that merely says
+     *     "`isAbleTo()`" would leave the cross-tenant write one role grant away with no consent and
+     *     no audit record. (2) A reply is additive and attributable; a status is the merchant's own
+     *     workflow state, and `SUPPORT-001`'s SLA now reads `met`/`missed` off it. Widening or
+     *     narrowing the REPLY door is a separate decision with its own asserted contract, and
+     *     changing it here would answer it by a side effect -- the mistake this docblock's SS0
+     *     records being avoided for a month. If the owner rules the other way for this door, the
+     *     `UserPolicy::isOperator()` clause below is the one line to delete, and
+     *     `TicketStatusChangeDoorTest::test_the_platform_operator_is_refused_with_its_own_reason()`
+     *     plus the re-pointed case in `SupportTicketTenantConfinementTest` are the two to re-point.
      *
      *  1. THE TICKET CAME FROM THE REQUEST BODY. The route is
      *     `POST ticket-status-change/{id}` and this read `$request->id`, so a posted `id` beat the
@@ -441,6 +491,30 @@ class SupportTicketController extends Controller
      */
     public function ticket_status_change(Request $request, $id)
     {
+        /*
+         * AUTHORIZATION BEFORE ANYTHING THE REQUEST SAID. `Auth::guard('web')` is read explicitly
+         * rather than through `auth()`, because `CustomAuth` logs a token's owner into whichever
+         * guard matches its tokenable class and can leave the DEFAULT guard set to `customers`;
+         * and `instanceof User` comes first because `UserPolicy::isOperator()` reads a `type`
+         * attribute that a `Customer` row also has (`GAP-307`, measured at HTTP 200 on
+         * `plan.disable`).
+         */
+        $user = Auth::guard('web')->user();
+
+        if (! $user instanceof User || ! $this->mayChangeATicketStatus($user)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => __('Permission denied.'),
+            ]);
+        }
+
+        if (UserPolicy::isOperator($user)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => __('Support tickets belong to a store. Open a merchant through support access to work theirs.'),
+            ]);
+        }
+
         if (! in_array($request->status, SupportTicket::STATUSES, true)) {
             return response()->json([
                 'status' => 'error',
@@ -477,6 +551,28 @@ class SupportTicketController extends Controller
             $return['message'] = $responce['message'];
             return response()->json($return);
         }
+    }
+
+    /**
+     * MAY THIS PRINCIPAL CHANGE A TICKET'S STATUS? `D-P6-14`'s answer, in one place.
+     *
+     * EITHER of the desk's two working permissions, never a new third name. `Replay Support Ticket`
+     * gates `edit()` and `conversion_store()` -- the screen the status dropdown is rendered on and
+     * the reply that usually accompanies a status change -- and `Manage Support Ticket` gates
+     * `index()`, `assign()`, the teams screen and the queue. A merchant who may triage tickets from
+     * the list and a colleague who may answer one on the thread are both principals the product
+     * already lets act on this ticket, so refusing either here would be an inconsistency rather
+     * than a control. `isAbleTo()` and NEVER `can()`: `permissions_as_gates => false`, so
+     * `$user->can('Replay Support Ticket')` is always false in this application.
+     *
+     * The `||` is deliberate and is asserted in both directions, because an `&&` would read as
+     * "stricter" while in fact refusing a reply-only colleague from the one control on their own
+     * screen -- and the mutation that swaps the two operators is in this door's roster.
+     */
+    private function mayChangeATicketStatus(User $user): bool
+    {
+        return $user->isAbleTo('Replay Support Ticket')
+            || $user->isAbleTo('Manage Support Ticket');
     }
 
     /**

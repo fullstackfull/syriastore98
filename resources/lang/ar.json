@@ -8158,5 +8158,6 @@
     "Only an operator with full access can change what other operators may reach.": "لا يستطيع تغيير ما يصل إليه المشغّلون الآخرون إلا مشغّل يملك وصولًا كاملًا.",
     "You do not have access to this part of the platform.": "لا تملك وصولًا إلى هذا الجزء من المنصة.",
     "Plans and plan coupons": "الباقات وكوبونات الباقات",
-    "Subscription payments and refunds": "مدفوعات الاشتراك والمبالغ المستردة"
+    "Subscription payments and refunds": "مدفوعات الاشتراك والمبالغ المستردة",
+    "Support tickets belong to a store. Open a merchant through support access to work theirs.": "تذاكر الدعم تنتمي إلى متجر. افتح حساب تاجر عبر وصول الدعم للعمل على تذاكره."
 }

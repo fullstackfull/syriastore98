@@ -184,6 +184,23 @@ grants.
 
 ### `D-P6-14`
 
+**ANSWERED 2026-12-13 under the owner's delegation of routine engineering decisions — the gate half.
+The original question is kept verbatim below it.**
+
+THE ANSWER: `ticket_status_change()` admits a principal holding EITHER `Replay Support Ticket` (the
+permission gating the only screen the status dropdown is rendered on) OR `Manage Support Ticket` (the
+list, `assign()`, the teams screen, the queue), and refuses the platform operator with its own
+message. No new permission name was minted: a dedicated one would need seeding and a role-editor row,
+and a permission no row exists for can be held by no role. The behaviour-reduction worry in the
+question below was MEASURED and is zero — a principal holding none of the three support permissions
+already gets 302 from `support_ticket.index` AND from `support_ticket.edit`, so the gate refuses
+exactly the principals who can open no support screen at all. The *"no test on this route in either
+direction"* clause is also stale: `TicketStatusChangeAudienceTest` and `TicketStatusChangeDoorTest`
+now pin both directions, the operator on its own reason, and a positive control beside every refusal.
+`index()`'s operator exclusion is UNCHANGED.
+
+THE ORIGINAL QUESTION, VERBATIM:
+
 SHOULD ticket_status_change BE GATED, AND BY WHICH PERMISSION? It has none today, so any
 authenticated web principal with a verified e-mail can change a ticket's status — including staff
 who cannot open the list. Adding a gate is a BEHAVIOUR REDUCTION for whoever is relying on it, and
