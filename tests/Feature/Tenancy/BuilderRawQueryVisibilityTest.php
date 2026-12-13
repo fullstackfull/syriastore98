@@ -775,7 +775,18 @@ class BuilderRawQueryVisibilityTest extends TestCase
             // `RawQueryTenancyInventoryTest` carries the per-table attribution (`price_lists` =>
             // [5, 0], `customer_segment_members` => [1, 0]). RE-MEASURED on the consolidated L12 tree,
             // not summed: 562 base + 1 midtrans + 6 price-list = 569.
-            ['app' => 569, 'packages' => 45],
+            // 569 -> 572 [2026-12-13, `SUPPORT-004`'s fourth clause / `GAP-197`, lane j-support]:
+            // THREE new `DB::table()` entry points in `SupportAccessConsole`, the scoped support read
+            // console. The attribution and the tenant reasoning live against
+            // `RawQueryTenancyInventoryTest`'s own per-directory assertion rather than being restated
+            // here -- this file's premise exists to AGREE with that census, and a second copy of the
+            // reasoning is a second thing to go stale.
+            // RELEVANT TO THIS FILE'S OWN SUBJECT: not one of the three is builder-raw. They are
+            // `where`/`whereNull`/`orderByDesc`/`select`/`get` with bound parameters, and the file
+            // holds no `DB::raw`, `selectRaw`, `whereRaw`, `havingRaw` or `orderByRaw` anywhere -- the
+            // row ceiling is a `limit()` and the ordering a column name -- so the blind-spot `builder`
+            // figure below does not move and no new dynamic fragment needs declaring.
+            ['app' => 572, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

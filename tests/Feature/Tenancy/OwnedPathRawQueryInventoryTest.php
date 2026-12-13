@@ -127,10 +127,32 @@ class OwnedPathRawQueryInventoryTest extends TestCase
             foreach (file($file) ?: [] as $index => $line) {
                 $trimmed = ltrim($line);
 
-                // A docblock or a commented-out record of a deleted query is not a query. This
-                // matters here specifically: RoleController.php:373-392 keeps the SEC-F3
-                // primitive as a comment on purpose.
-                if (str_starts_with($trimmed, '*') || str_starts_with($trimmed, '//')) {
+                /*
+                 * A docblock or a commented-out record of a deleted query is not a query. This
+                 * matters here specifically: RoleController.php:373-392 keeps the SEC-F3
+                 * primitive as a comment on purpose.
+                 *
+                 * `|` WAS ADDED ON 2026-12-13, AND IT HAD ALREADY COST A FALSE SITE. This guard
+                 * knew two spellings of a comment continuation and `routes/web.php` and the
+                 * `config/` files use a third -- the `|`-prefixed block, where a `/*` opens and
+                 * every following line begins with `|` rather than `*`. A lane documenting its
+                 * two new support-console routes wrote the sentence *"Everything on this surface
+                 * is a GET over `DB::table()` reads"*, and this census counted that PROSE as a
+                 * 52nd raw query, in `routes/web.php`, at the comment's own line. CLAUDE.md
+                 * records the same failure eight times in the other direction (a census satisfied
+                 * by prose about the thing it measures); this is the shape one step further out,
+                 * a SAFE list short by the spelling nobody thought of. Adding `|` can only ever
+                 * REMOVE comment lines from the count -- no statement begins with it -- and the
+                 * count below did not move when it was added, which is the measurement that says
+                 * the false site was the only one of its kind.
+                 *
+                 * The sibling censuses are not affected: `RawQueryTenancyInventoryTest` and
+                 * `BuilderRawQueryVisibilityTest` strip comments by two different methods, and
+                 * both read that same lane's three REAL statements and none of its prose.
+                 */
+                if (str_starts_with($trimmed, '*')
+                    || str_starts_with($trimmed, '//')
+                    || str_starts_with($trimmed, '|')) {
                     continue;
                 }
 
