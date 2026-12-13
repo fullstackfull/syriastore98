@@ -5,6 +5,7 @@ namespace Tests\Feature\Ui;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Route;
 use PHPUnit\Framework\Attributes\Test;
+use Tests\Support\Ui\MatchesDeclaredOperatorSurfaces;
 use Tests\TestCase;
 
 /**
@@ -104,6 +105,15 @@ class OperatorContrastSurfaceCensusTest extends TestCase
      * censuses. Plain `Tests\TestCase` is enough: nothing here makes a request or signs anybody in.
      */
     use RefreshDatabase;
+
+    /*
+     * THE MATCHER, SHARED WITH `OperatorContrastSurfacesStayMeasuredTest` AS OF 2026-12-13 rather
+     * than written twice. It used to be a private method here and a cruder normalisation there,
+     * and the cruder one was wrong -- see the trait's own header for the two pairs it could not
+     * see. The mutation cases in `test_the_matcher_distinguishes_segment_values_and_parameters`
+     * now pin the trait, so the Unit census cannot drift away from the behaviour they protect.
+     */
+    use MatchesDeclaredOperatorSurfaces;
 
     private const HARNESS = 'tests/Support/bin/measure-superadmin-premium-live.cjs';
 
@@ -288,45 +298,6 @@ class OperatorContrastSurfaceCensusTest extends TestCase
         return $this->operatorGatedGetRoutes();
     }
 
-    /**
-     * Does any declared surface cover this route's uri pattern?
-     *
-     * Segment-wise, so a `{param}` in the route is satisfied by whatever the list filled it with.
-     */
-    private function isCovered(string $routeUri, array $declared): bool
-    {
-        $routeSegments = explode('/', trim($routeUri, '/'));
-
-        foreach ($declared as $surface) {
-            /* A Tier C entry is `/users#create` — a modal reached from `/users`. Its own parent is
-               separately on the list, so the fragment part is dropped for matching. */
-            $surface = explode('#', $surface)[0];
-            $surfaceSegments = explode('/', trim($surface, '/'));
-
-            if (count($surfaceSegments) !== count($routeSegments)) {
-                continue;
-            }
-
-            $matches = true;
-
-            foreach ($routeSegments as $i => $segment) {
-                if (str_starts_with($segment, '{')) {
-                    continue;       // the list filled it with a fixture id
-                }
-
-                if ($segment !== $surfaceSegments[$i]) {
-                    $matches = false;
-                    break;
-                }
-            }
-
-            if ($matches) {
-                return true;
-            }
-        }
-
-        return false;
-    }
 
     /**
      * PREMISE 1: the parse reads the real list, and reads all of it.
@@ -365,11 +336,23 @@ class OperatorContrastSurfaceCensusTest extends TestCase
            41 -> 43 on 2026-12-07 at the p-h-saas integration: `/platform/operator-access` (`IAM-001`,
            OperatorAccessController) and `/platform/decisions` (`J35`, the operator decision queue),
            each declared by the slice that added the screen. Both harness entries record that no
-           capture has been taken. Cross-checked: node's own `ALL.length` reads 43 and this parse
-           reads 43. */
-        $this->assertSame(43, count($declared),
+           capture has been taken.
+
+           43 -> 47 ON 2026-12-13, `SUPPORT-004`'s FOURTH CLAUSE: the scoped support console's index
+           plus one page per served slice (`/platform/support-console`, then `/1/orders`,
+           `/2/catalogue`, `/3/customers`). FOUR and not one, because the three slice pages are three
+           DIFFERENT tables -- orders, products and customers each carry their own columns and
+           badges -- and measuring the index alone is the index-is-a-table-of-links mistake this file
+           already records for `/platform/incidents`, one level down. The ids are the dev fixture's,
+           which was extended in the same change: it had NO support-access grant at all, which is why
+           `/platform/support-access` had been on the list since that queue shipped while measuring
+           only its three empty states.
+
+           Cross-checked: node's own `ALL.length` reads 47 and this parse reads 47, measured by
+           evaluating the three literal arrays in a `vm` context rather than by counting the diff. */
+        $this->assertSame(47, count($declared),
             'the parse of ' . self::HARNESS . " read " . count($declared) . ' surfaces where node '
-            . "reads 43 for its own `ALL`. Either the list grew (update this figure and say which\n"
+            . "reads 47 for its own `ALL`. Either the list grew (update this figure and say which\n"
             . "surface), or it is no longer three literal arrays and this census needs re-deriving\n"
             . 'rather than re-counting. Read: ' . implode(' ', $declared));
 
@@ -394,7 +377,7 @@ class OperatorContrastSurfaceCensusTest extends TestCase
     /**
      * THE MATCHER IS PINNED DIRECTLY, BECAUSE THE CENSUS CANNOT SEE ITS OWN LOOSENESS.
      *
-     * ADDED AFTER A MUTATION SURVIVED. Deleting the segment-VALUE comparison from `isCovered()` --
+     * ADDED AFTER A MUTATION SURVIVED. Deleting the segment-VALUE comparison from the matcher --
      * leaving it matching on segment COUNT alone -- left
      * `test_every_operator_screen_is_measured_or_declared_not_a_surface` GREEN. Every operator
      * route currently has SOME declared surface with the same number of segments, so a matcher
@@ -409,30 +392,30 @@ class OperatorContrastSurfaceCensusTest extends TestCase
     public function test_the_matcher_distinguishes_segment_values_and_parameters(): void
     {
         /* SAME SEGMENT COUNT, DIFFERENT SCREEN -- the case a count-only matcher gets wrong. */
-        $this->assertFalse($this->isCovered('platform/revenue', ['/platform/resources']),
+        $this->assertFalse($this->surfaceCoversRouteUri('platform/revenue', ['/platform/resources']),
             'the matcher treats any two-segment uri as covering any other, so a missing surface '
             . 'is hidden by an unrelated one of the same shape.');
 
         /* AND THE EXACT MATCH STILL WORKS, so the case above cannot pass by refusing everything. */
-        $this->assertTrue($this->isCovered('platform/revenue', ['/platform/revenue']));
+        $this->assertTrue($this->surfaceCoversRouteUri('platform/revenue', ['/platform/revenue']));
 
         /* A ROUTE PARAMETER IS SATISFIED BY WHATEVER THE LIST FILLED IT WITH -- the whole reason
            this census can cover a parameterised screen where the sidebar one cannot. */
-        $this->assertTrue($this->isCovered('platform/stores/{store}', ['/platform/stores/1']),
+        $this->assertTrue($this->surfaceCoversRouteUri('platform/stores/{store}', ['/platform/stores/1']),
             'a filled fixture id no longer satisfies a route parameter, so every parameterised '
             . 'operator screen would read as unmeasured.');
 
         /* BUT A PARAMETER DOES NOT MAKE THE REST OF THE PATH IRRELEVANT. */
-        $this->assertFalse($this->isCovered('platform/incidents/{incident}', ['/platform/stores/1']),
+        $this->assertFalse($this->surfaceCoversRouteUri('platform/incidents/{incident}', ['/platform/stores/1']),
             'a route parameter made the matcher ignore the segments around it.');
 
         /* NOR DOES A DIFFERENT DEPTH MATCH. */
-        $this->assertFalse($this->isCovered('platform/stores/{store}', ['/platform/stores']),
+        $this->assertFalse($this->surfaceCoversRouteUri('platform/stores/{store}', ['/platform/stores']),
             'an index surface is covering its own detail screen, which is the exact shape that '
             . 'left platform/incidents/{incident} unmeasured while platform/incidents was listed.');
 
         /* AND AN EMPTY LIST COVERS NOTHING, so a parse that reads nothing cannot read as clean. */
-        $this->assertFalse($this->isCovered('platform/revenue', []));
+        $this->assertFalse($this->surfaceCoversRouteUri('platform/revenue', []));
     }
 
     /**
@@ -457,7 +440,7 @@ class OperatorContrastSurfaceCensusTest extends TestCase
                 continue;
             }
 
-            if ($this->isCovered($uri, $covered)) {
+            if ($this->surfaceCoversRouteUri($uri, $covered)) {
                 continue;
             }
 

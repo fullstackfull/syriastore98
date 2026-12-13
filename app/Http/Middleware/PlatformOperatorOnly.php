@@ -138,12 +138,22 @@ class PlatformOperatorOnly
          *       verification/reviewers x2, operations, incidents x5,
          *       feature-control x4, maintenance x2, release-notes x2,
          *       documentation/delegate, support-access x5, host-claims x2,
-         *       security-log, staff x5, operator-access x3, decisions)            46
+         *       security-log, staff x5, operator-access x3, decisions,
+         *       support-console x2)                                               48
          *     plan-coupon                                                         7
          *     plan.order.refund, plan.disable, order.approve, order.reject        4
          *     zid/{storeId}/*                                                     2
          *                                                                       ---
-         *                                                                        74
+         *                                                                        76
+         *
+         * 2026-12-13 -- 74 -> 76, `SUPPORT-004`'s FOURTH CLAUSE. `platform/support-console` index
+         * and its one parameterised reader (`SupportAccessConsoleController`), the surface that
+         * finally SERVES a narrow scope instead of only refusing on it. BOTH ARE READERS, which is
+         * the first movement onto this gate that adds no writer: the pair carries the gate's
+         * operator refusal and then THREE more of its own -- the grant must be the signed-in
+         * operator's own (`grantee_id`, never a store id from the URL), the slice must be one the
+         * console serves, and `SupportAccessGate::grantIsActive()` must still say yes on every hit.
+         * Measured from the booted route table by the ratchet below, not summed.
          *
          * 2026-12-07 -- 70 -> 74 AT THE p-h-saas INTEGRATION. `IAM-001`'s
          * `platform/operator-access` (OperatorAccessController: index + restrict + lift, the last

@@ -111,7 +111,7 @@ clean, unblocked, missing *product* functionality was found among them**.
 | GAP-193 | CUST-005 wishlist tenancy | assessed + dispositioned (store-scoped) |
 | GAP-194 | KYC-001..003 | Kyc models/services exist |
 | GAP-195 | OPS-002 resource probe | `SaasResourceProbe` / `SaasPlatformResources` exist |
-| GAP-197 | SUPPORT-004 | implemented (3 of 4 clauses) |
+| GAP-197 | SUPPORT-004 | implemented (all four clauses as of 2026-12-13; read "3 of 4" here until the scoped read console shipped) |
 | GAP-198 | IAM-003 two-person approval | built, off by default |
 | GAP-199 | CTRL-001..004 | CTRL-004 (disable-not-delete) built |
 | GAP-231 | ADM-001 command dashboard + decision queue | partially implemented & verified |

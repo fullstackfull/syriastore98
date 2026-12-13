@@ -1203,3 +1203,70 @@ if (\App\Models\PlatformIncident::count() === 0) {
 
     echo "seeded: platform_incidents=1 (+history, so platform/incidents renders a row)\n";
 }
+
+/**
+ * `SUPPORT-004` — THREE LIVE, CONSENTED SUPPORT-ACCESS GRANTS, ONE PER SERVED SCOPE.
+ * =================================================================================================
+ *
+ * THE SCOPED SUPPORT CONSOLE CANNOT BE SEEN WITHOUT ONE, AND NEITHER CAN THE QUEUE'S CARDS. This is
+ * the `platform/approvals` finding again, which this file already records two blocks above: a
+ * screen whose primary content renders only for a row that the fixture does not have is
+ * UNMEASURABLE rather than clean. `/platform/support-access` has been on the contrast harness's
+ * TIER_A since `SUPPORT-004` (b) shipped and the fixture had no grant at all, so every run measured
+ * its three empty states and none of its cards, badges or controls.
+ *
+ * NARROW SCOPES AND NOT `full`, which is the point of the surface they exist to render:
+ * `SupportAccessScope::covers()` makes `full` satisfy every request, so ONE `full` grant would open
+ * all three slices with one row — and it would also be the one scope that authorises impersonation,
+ * which is not what this fixture is for. Three narrow grants render the feature as the requirement
+ * describes it, and a `full` grant would render a shortcut.
+ *
+ * SEEDED THROUGH THE REAL WRITERS, never `forceFill`. `SupportAccessGrants::request()` derives
+ * `merchant_id` from the store's own owner and refuses a grantee who is not a platform operator;
+ * `::consent()` refuses anybody but that merchant and writes the two columns the model deliberately
+ * omits from `$fillable`. A fixture assembled by hand could produce a row the product cannot, which
+ * is worse than a thin fixture — the note on the second operator above says so in those words.
+ *
+ * THE IDS ARE 1, 2 AND 3 ON A FRESH FIXTURE and the contrast harness's TIER_A names them, the same
+ * assumption `/plan-coupon/1` and `/platform/incidents/1` already make. They are echoed below so a
+ * run against a dirty database can see they are not what the list says.
+ *
+ * THE WINDOW IS RELATIVE (`now + ceiling`), so the grants are live whenever the fixture is seeded
+ * and dead some time after. That is the mechanism working: `SupportAccessGate::grantIsActive()`
+ * re-asks expiry on every hit, so a stale fixture renders the console's empty state rather than a
+ * page the product would refuse. Re-seed before measuring.
+ */
+if (\App\Models\SupportAccessGrant::count() === 0) {
+    $grantIds = [];
+
+    foreach ([
+        [\App\Support\SupportAccess\SupportAccessScope::ORDERS,
+            'Dev fixture only. Invented request so the orders slice of the support console renders.'],
+        [\App\Support\SupportAccess\SupportAccessScope::CATALOGUE,
+            'Dev fixture only. Invented request so the products slice of the support console renders.'],
+        [\App\Support\SupportAccess\SupportAccessScope::CUSTOMERS,
+            'Dev fixture only. Invented request so the customers slice of the support console renders.'],
+    ] as [$scope, $reason]) {
+        $grant = \App\Support\SupportAccess\SupportAccessGrants::request(
+            $op,
+            (int) $store->id,
+            \App\Support\SupportAccess\AccessKind::SUPPORT,
+            $scope,
+            $reason,
+            \App\Support\SupportAccess\AccessKind::maxDurationMinutes(
+                \App\Support\SupportAccess\AccessKind::SUPPORT
+            ),
+            $op,
+        );
+
+        \App\Support\SupportAccess\SupportAccessGrants::consent($grant, $merchant);
+
+        $grantIds[$scope] = (int) $grant->id;
+    }
+
+    echo "seeded: support_access_grants=3, consented and live (orders="
+        . $grantIds[\App\Support\SupportAccess\SupportAccessScope::ORDERS]
+        . " catalogue=" . $grantIds[\App\Support\SupportAccess\SupportAccessScope::CATALOGUE]
+        . " customers=" . $grantIds[\App\Support\SupportAccess\SupportAccessScope::CUSTOMERS]
+        . "), so platform/support-console and the queue's cards render\n";
+}

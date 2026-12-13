@@ -381,8 +381,15 @@ Named so no one reads the list above as complete.
    had shipped** — and the same stale sentence is still quoted by `SUPPORT-004` (b) and
    `SUPPORT-005` in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` as the one thing keeping those rows
    partial. Corrected in all three places in the same change.
-4. **Read surfaces that honour a narrow scope.** See question 3: the narrow scopes are expressible,
-   consentable and refused at the impersonation door, but no surface yet *serves* a scoped grant.
+4. ~~**Read surfaces that honour a narrow scope.**~~ **BUILT 2026-12-13** — the scoped support
+   console. `App\Http\Controllers\SupportAccessConsoleController`,
+   `App\Support\SupportAccess\SupportAccessConsole`, two views under
+   `resources/views/superadmin/`, and `tests/Feature/Saas/SupportAccessScopedConsoleTest.php`. An
+   operator holding a live `orders`, `catalogue` or `customers` grant can now read exactly that part
+   of the consenting merchant's store and nothing else, and the read is written to the same trail the
+   impersonation door writes to. **`settings` is deliberately not served** and the reason is recorded
+   in *The scoped read console* below. This was the last entry on this list that was engineering
+   rather than a decision; the remaining two are a tidy-up (5) and a separate requirement (6).
 5. **An expiry sweep.** Grants expire by `expires_at` being in the past, which the gate checks on
    every read, so an expired grant authorises nothing — correct without a sweep. A scheduled job
    would only tidy the table and notify. Note that `docs/` records production may have no
@@ -413,3 +420,95 @@ Named so no one reads the list above as complete.
 - **`SUPPORT-001`'s knowledge base and videos** overlap Phase 03's separately scoped bilingual
   Documentation Center (`app/Support/Docs/DocumentationLibrary.php` exists). **Which phase owns them
   is an owner question** and building either before it is answered risks two documentation systems.
+
+---
+
+## The scoped read console — `SUPPORT-004`'s fourth clause, built 2026-12-13
+
+This is the write-up for residual 4 above, and it is a section of this document rather than a 36th
+file in `docs/development/phase-6/` because CLAUDE.md asserts the count of documents in that
+directory (`MasterPlanTraceabilityCountsTest`), and prose answering a question belongs beside the
+question.
+
+### What was missing
+
+`SUPPORT-004` reads *"scoped, time-limited, audited, consented"*. Three of those four were
+implemented and the fourth was not, in a way that is easy to misread as built: `SupportAccessScope`
+could express `orders`, `catalogue`, `customers`, `settings` and `full`; the consent screen could
+consent to any of them; and the impersonation door refused every scope but `full`. So a narrow scope
+was **expressible, consentable and enforceable — and useless.** An operator granted `orders` could do
+nothing with it. The only scope that opened anything was `full`, which is the one that admits signing
+in as the merchant, so every real support interaction was pushed to the widest grant on the list.
+A requirement that offers four narrow scopes and serves none of them has not delivered "scoped"; it
+has delivered a refusal.
+
+### What was built
+
+| | |
+|---|---|
+| the reader | `app/Support/SupportAccess/SupportAccessConsole.php` — which slices exist, which are served, and the three bounded reads |
+| the surface | `app/Http/Controllers/SupportAccessConsoleController.php` — `index()` lists the operator's own openable grants, `show()` opens one slice of one grant |
+| the views | `resources/views/superadmin/support_access_console{,_slice}.blade.php` |
+| the routes | `platform.support_access_console.{index,show}` in `routes/web.php`, inside the existing `PlatformOperatorOnly` block |
+| navigation | `SuperAdminMenuListener` — *Support console*, under Platform command, after *Support access* |
+| the trail | `SupportAccessTrail::detailValue()` gained one sentence per slice, so a merchant reading their own trail sees *"Read your orders"* rather than a raw key |
+
+**Authorisation, in order, and every clause has its own refusal sentence:** the platform operator
+(`SupportAccessQueue::permits()`, `abort(403)` for anybody else); the grant must exist; **it must have
+been issued to the signed-in operator**; the slice must be one the console serves; and
+`SupportAccessGate::grantIsActive($grant, $slice)` must hold — consented, not revoked, not expired,
+and covering that slice. `grantIsActive()` is asked about **the grant in the URL** rather than
+`activeGrant()` being asked for the newest covering grant, because the audit line has to name the
+consent actually being exercised; with `activeGrant()` a use could be recorded against a different
+grant from the one the operator opened.
+
+**The read is confined by the grant, not by the request.** `SupportAccessConsole::slice()` takes the
+store id from `$grant->store_id` and nothing else — the string `store_id` occurs exactly once in the
+controller, which a test asserts, because CLAUDE.md records four separate defects from a tenant
+predicate built out of caller-supplied input. `orders` and `products` are in no tenancy scope at all,
+so each read carries its own explicit `where('store_id', …)`; `customers` additionally excludes
+soft-deleted shoppers, which the raw builder would otherwise return. Every slice is capped at 50 rows
+and says so when it truncates.
+
+**The use is recorded before the rows are read**, not after, so an error in the read cannot lose the
+record of the access.
+
+### Routine decisions taken under the owner's delegation
+
+1. **`settings` is a known scope and is deliberately NOT served.** The `settings` table is an open
+   key/value store — `SettingController` writes `$request->all()` at five sites and `app/` reads 315
+   distinct names out of it — and it holds payment-gateway credentials. No safe subset can be
+   enumerated today and stay true after the next module adds a key, so a "settings" reader would be
+   a credential viewer with a scope name on it. The console says so on the screen instead of
+   pretending the grant opens something: `isKnownButUnserved()` is true for exactly that one value,
+   and the index renders the sentence rather than a dead link. Serving it would need a positive
+   allowlist of setting keys, which is a separate piece of work with its own blast radius.
+2. **One audit `door` value per slice** (`console_orders`, `console_catalogue`, `console_customers`)
+   rather than one shared `console` value, so the trail distinguishes "read your customers" from
+   "read your orders". `SupportAccessTrail::SHOWN_DETAILS` drops any key it has no sentence for, so
+   each value needed its own entry; the vocabulary case in `SupportAccessTrailTest` now reads the
+   values **from the writer** instead of the single hard-coded `impersonation` it was asserting while
+   its own comment claimed otherwise, so the next value cannot slip through silently.
+3. **A 50-row ceiling with an explicit sentence**, rather than pagination. Support reads the recent
+   state of a store; an operator who needs the whole table needs a consented `full` grant and the
+   merchant's own screens, not a paginated mirror of the merchant panel built behind a support gate.
+4. **Read-only, with no writing route at all** — asserted by a census over the two route
+   declarations, so a later `POST` cannot be added to this controller without the test saying so.
+
+### Evidence
+
+- `tests/Feature/Saas/SupportAccessScopedConsoleTest.php` — 26 cases, 202 assertions. Positive
+  controls per slice with a cross-store absence beside each, the soft-deleted shopper, `full` opening
+  all three, and every refusal keyed on **its own sentence** rather than on a status code (CLAUDE.md:
+  a 302 from a missing row and a 302 from a gate are the same status and opposite facts). Both
+  handlers are also driven **directly**, bypassing `PlatformOperatorOnly`, against a merchant and
+  against a `Customer` row typed `super admin` — the `GAP-307` shape, which an HTTP test cannot see.
+- `tests/Support/bin/mutate-support004-scoped-console.py` — 10 mutations, **all caught**: each
+  authorisation clause, both tenant predicates, the soft-delete predicate, the audit write, the
+  per-slice door value, the row ceiling and the index's grantee filter.
+- `tests/Unit/Saas/ScopedSupportConsoleMutationRosterIsLiveTest.php` — keeps those ten anchors live,
+  because a roster entry stops measuring anything the moment an unrelated edit moves the line it
+  quotes, and nothing else says so.
+- `database/seed-p2dev.php` now seeds three live consented grants through the real writers. The dev
+  fixture previously had **no support-access grant at all**, which is why `/platform/support-access`
+  had only ever been measured on its empty state.

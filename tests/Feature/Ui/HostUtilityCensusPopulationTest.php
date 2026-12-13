@@ -159,6 +159,8 @@ class HostUtilityCensusPopulationTest extends TestCase
         'platform.host-claims.index' => 'P01-LEDGER-SEC-32 the operator reads the DNS-proved domain claims and releases one (b7c726edb); its release writer is the first route in this population behind two-person approval, wired as the host_claim.release action',
         'platform.security-log.index' => 'P01-F7 the operator reads the enumerated security log (5262daba7); the only route in this population whose subject is the record of refusals on the others',
         'platform.decisions.index' => 'J35 the operator decision queue (2026-12-06): everything awaiting an operator decision, drawn from six existing records, read-and-route with no writer of its own -- declared here, in the operator sidebar and in the contrast harness by the slice that added it rather than by three censuses afterwards',
+        'platform.support_access_console.index' => "SUPPORT-004's FOURTH CLAUSE (2026-12-13): the scoped support console, where a NARROW grant finally opens something. The scopes were expressible, consentable and refused at the impersonation door, and served by nothing -- so every real support interaction had to be requested as `full`, the one scope that admits impersonation. Lists only the signed-in operator's own live grants, because a grant is personal",
+        'platform.support_access_console.show' => "SUPPORT-004's FOURTH CLAUSE: one slice of one store, parameterised on the grant AND the slice. The slice is part of the page's identity rather than a query parameter because the merchant's audit trail records WHICH part was read; it is matched against SupportAccessConsole::DOORS and never used to build a query, and the store id comes off the grant row, never off the url",
     ];
 
     /**

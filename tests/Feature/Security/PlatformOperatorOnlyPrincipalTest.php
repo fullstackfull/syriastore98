@@ -209,7 +209,14 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
         // (OperatorAccessController) added one GET index and two writers (restrict/lift, whose
         // subject is another OPERATOR), and the decisions queue added one more platform route;
         // measured by running this test on the merged tree, not summed. Only this group moved.
-        'platform/' => 46,
+        //
+        // 2026-12-13, `SUPPORT-004` fourth clause: 46 -> 48. `platform/support-console` index and
+        // its one parameterised reader (`SupportAccessConsoleController`) -- the surface that SERVES
+        // a narrow scope, which until now could only be refused on. THE FIRST MOVEMENT ONTO THIS
+        // GATE THAT ADDS NO WRITER: both are GETs over read-only queries, and the only write behind
+        // them is `recordUse()`, which writes the merchant's own audit trail rather than their data.
+        // Measured by running this test, not summed. Only this group moved.
+        'platform/' => 48,
         'plan-coupon' => 7,
         'plan/order actions' => 4,
         'zid/' => 2,
@@ -360,10 +367,17 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
         // 2026-12-07, p-h-saas integration: 70 -> 74. The `platform/` group moved 42 -> 46
         // (operator-access index/restrict/lift + the J35 decisions queue); no other group moved.
         // Measured by running this test on the merged tree, not summed.
+        //
+        // 2026-12-13, `SUPPORT-004`'s fourth clause: 74 -> 76. The `platform/` group moved 46 -> 48
+        // (`platform/support-console` index and its one parameterised reader), and no other group
+        // moved. BOTH ARE READERS -- the first movement onto this gate that adds no writer, which
+        // is worth noting here because this total is what a reader uses to judge how much rests on
+        // one `instanceof` clause, and two more GETs is a smaller addition to that than two more
+        // writers would be. Measured by running this test, not summed.
         $this->assertSame(
-            74,
+            76,
             array_sum($measured),
-            'the group counts no longer sum to the 74 this file documents.'
+            'the group counts no longer sum to the 76 this file documents.'
         );
     }
 

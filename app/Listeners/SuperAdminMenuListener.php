@@ -251,6 +251,43 @@ class SuperAdminMenuListener
             'permission' => ''
         ]);
 
+        /*
+         * `SUPPORT-004`'s FOURTH CLAUSE — THE SCOPED SUPPORT CONSOLE, BESIDE THE QUEUE THAT GRANTS
+         * IT. The queue is where access is asked for and answered; this is where a granted access is
+         * USED, and until 2026-12-13 there was nowhere to use a narrow one. A merchant could consent
+         * to support seeing their orders and support could do nothing with it, so every real
+         * interaction was requested as `full` — the one scope that admits impersonation. Adjacent
+         * and in this order on purpose: an operator reading the queue is one click from the thing
+         * the queue exists to produce.
+         *
+         * `37` AND NOT A RENUMBERING, for the reason the note above gives: the comparator is
+         * `$a['order'] - $b['order']` returned to `usort`, so an INTEGER between 35 and 40 sorts
+         * correctly where a fractional order would be cast to int and read as a tie.
+         *
+         * `list-search` AND THE NAME WAS CHECKED AGAINST THE STYLESHEET, not against Tabler's
+         * documentation: the layout loads one pinned build of the webfont and it is missing rules
+         * Tabler's own site lists, so two of this group's names once rendered with NO GLYPH.
+         * Grepped in `public/assets/fonts/tabler-icons.min.css` first -- `.ti-list-search` present;
+         * `.ti-zoom-scan`, `.ti-binoculars` and `.ti-report-search`, all plausible, are absent.
+         *
+         * NO PERMISSION NAME, like every sibling, and that IS the correct gate rather than a
+         * shortcut: the screen is gated by IDENTITY (`PlatformOperatorOnly`), and `isAbleTo()`
+         * refuses the platform operator for any name they have not been granted, so an entry
+         * carrying one could HIDE a screen the operator may certainly open.
+         */
+        $menu->add([
+            'title' => __('Support console'),
+            'icon' => 'list-search',
+            'name' => 'platform-support-console',
+            'parent' => 'platform-command',
+            'order' => 37,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'platform.support_access_console.index',
+            'module' => $module,
+            'permission' => ''
+        ]);
+
         /* Revenue and analytics are adjacent ON PURPOSE and in this order: SAAS-007 is the
            separation of platform revenue (what merchants pay Store Syria) from merchant sales
            (what shoppers pay merchants). Naming them one after the other is where an operator
