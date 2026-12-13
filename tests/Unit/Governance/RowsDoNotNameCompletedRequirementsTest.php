@@ -212,6 +212,26 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
            the other needed a correction, and a reflex in either direction would have got one wrong.
 
            If the historical shape is ever rewritten out of `PRD-005`'s prose, delete this entry. */
+        /* ADDED 2026-12-13 BY LANE K (Laravel-Flutter parity), AND IT IS THE SAME SHAPE AS
+           `P2.5-G-03` ABOVE: a completed row cited as the authority for WHO OWNS A PROMOTION.
+
+           `P02-K8`'s two remaining limbs -- `order_source` on `/vieworder` and a resolved
+           `author_name` per `notes` row -- have both landed, and all four surfaces are now driven
+           by `ShippedClientResponseKeysContractTest` against the Flutter repository's own published
+           key block. The obvious move is to promote the row. The row instead records the closure
+           and cites `P04-P1-05` for why it does not: that row carries this document's own ruling
+           that *"re-terming the row and re-deriving the counts belongs to the integrator in one
+           place"*, which exists because `MasterPlanTraceabilityCountsTest` asserts the derived
+           totals and two lanes moving them in parallel is how two branches come to disagree about
+           one figure.
+
+           Read before touching: nothing is owed from `P04-P1-05`, and this is not a residual routed
+           to it. It is a citation of REASONING about promotion ownership, and `P04-P1-05` being
+           VERIFIED COMPLETE is what makes it a precedent rather than a plan. If `P02-K8` is itself
+           promoted, the sentence explaining why it stays stops being true and this entry is deleted
+           with it -- not kept. */
+        'P02-K8' => ['P04-P1-05' => 'cites it as the PRECEDENT for who owns a re-terming, quoting this document\'s own ruling — "re-terming the row and re-deriving the counts belongs to the integrator in one place". Nothing is owed from `P04-P1-05`; `P02-K8`\'s engineering is closed and the row says so'],
+
         'PRD-005' => ['PRD-002' => 'a plain reference to the HISTORICAL shape `PRD-005` avoided — "it is not the `PRD-002` shape of a delivered feature with no way in". Nothing is owed from `PRD-002`; its other mention in the same row was stale and was corrected in the document instead'],
         /* ADDED 2026-12-06 WITH THE `support/edit` COMPOSITION REDESIGN, and the sentence was
            read before the entry was written rather than after. F-02's new paragraph names

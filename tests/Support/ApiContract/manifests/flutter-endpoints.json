@@ -54,6 +54,16 @@
             "commented": false
         },
         {
+            "field": "productBrandListUrl",
+            "path": "/productbrandlist",
+            "commented": false
+        },
+        {
+            "field": "productLabelListUrl",
+            "path": "/productlabellist",
+            "commented": false
+        },
+        {
             "field": "orderListUrl",
             "path": "/orderlist",
             "commented": false
@@ -181,7 +191,7 @@
         {
             "field": "reviewStatusUrl",
             "path": "/reviewstatus",
-            "commented": true
+            "commented": false
         },
         {
             "field": "deleteReviewUrl",
@@ -224,36 +234,6 @@
             "commented": false
         },
         {
-            "field": "getCodPaymentUrl",
-            "path": "/get-cod-payment",
-            "commented": true
-        },
-        {
-            "field": "codPaymentUrl",
-            "path": "/cod-payment",
-            "commented": true
-        },
-        {
-            "field": "getBankPaymentUrl",
-            "path": "/get-bank-payment",
-            "commented": true
-        },
-        {
-            "field": "bankPaymentUrl",
-            "path": "/bank-payment",
-            "commented": true
-        },
-        {
-            "field": "getStripePaymentUrl",
-            "path": "/get-stripe-payment",
-            "commented": true
-        },
-        {
-            "field": "stripePaymentUrl",
-            "path": "/stripe-payment",
-            "commented": true
-        },
-        {
             "field": "testMailUrl",
             "path": "/testmail",
             "commented": false
@@ -286,6 +266,16 @@
         {
             "field": "notificationUrl",
             "path": "/notification",
+            "commented": false
+        },
+        {
+            "field": "notificationMarkReadUrl",
+            "path": "/notification/mark-as-read",
+            "commented": false
+        },
+        {
+            "field": "notificationMarkAllReadUrl",
+            "path": "/notification/mark-all-as-read",
             "commented": false
         },
         {
@@ -461,6 +451,21 @@
         {
             "field": "updateFulfilmentStageUrl",
             "path": "/orders/fulfilment-stage",
+            "commented": false
+        },
+        {
+            "field": "recordCodCollectionUrl",
+            "path": "/orders/cod-collection",
+            "commented": false
+        },
+        {
+            "field": "recordOrderShipmentUrl",
+            "path": "/orders/shipment",
+            "commented": false
+        },
+        {
+            "field": "updateOrderShipmentStateUrl",
+            "path": "/orders/shipment-state",
             "commented": false
         },
         {

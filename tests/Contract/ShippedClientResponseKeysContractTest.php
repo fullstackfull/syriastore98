@@ -4,7 +4,12 @@ namespace Tests\Contract;
 
 use App\Models\Customer;
 use App\Models\Order;
+use App\Models\OrderNote;
+use App\Models\Plan;
 use App\Models\Product;
+use App\Models\ProductBrand;
+use App\Models\ProductLabel;
+use App\Models\StoreNotification;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -155,6 +160,61 @@ class ShippedClientResponseKeysContractTest extends SecurityTestCase
         return (array) $response->json();
     }
 
+    /**
+     * THE SLICE OF A RESPONSE THE CLIENT ACTUALLY READS — and the reason this exists is a bite
+     * test that SURVIVED.
+     *
+     * {@see keyNamesIn()} searches by NAME at any depth, which is right for `order_source` and
+     * `ledger` and is documented as deliberate: the app reads them on rows inside envelopes whose
+     * shape is not the contract. **But a generic key name is then satisfied by the ENVELOPE.**
+     * Measured 2026-12-13: dropping `status` from `ProductBrandList`'s explicit
+     * `get(['id','name','slug','logo','status','is_popular'])` — the precise edit this whole file
+     * exists to catch, on a key the app publishes a dependency on — left this gate GREEN, because
+     * `ApiResponser::success()` wraps every payload in `{status, message, data}` and the search
+     * found the envelope's own `status`. Three of the ten endpoints publish keys in that class
+     * (`id`, `name`, `status` on the two taxonomy lists), so the gate was reporting protection it
+     * did not have.
+     *
+     * So each driver now returns the slice the client reads rather than the whole response. That
+     * is ENDPOINT knowledge, which this file is allowed to hold and already does — it builds a
+     * fixture and knows a route path per surface. It is not KEY knowledge, which stays in the
+     * Flutter repository's published block where it belongs.
+     *
+     * Every segment is asserted to exist, so a path that goes stale fails loudly here instead of
+     * widening the search back out to the envelope and passing.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<array-key, mixed>
+     */
+    private function sliceOf(string $endpoint, array $payload, string ...$path): array
+    {
+        $slice = $payload;
+
+        foreach ($path as $depth => $segment) {
+            $this->assertIsArray($slice, sprintf(
+                '`%s`: the payload is not an array at `%s`, so the client-read slice cannot be '
+                . 'taken. The whole response would be searched instead, which is how the envelope '
+                . 'came to satisfy a row key.',
+                $endpoint,
+                implode('.', array_slice($path, 0, $depth)) ?: '(root)'
+            ));
+
+            $this->assertArrayHasKey($segment, $slice, sprintf(
+                '`%s`: the response carries no `%s`, so this file does not know where the rows the '
+                . 'shipped client reads now live. Re-measure the payload shape and fix the path; do '
+                . 'NOT widen it back to the whole response.',
+                $endpoint,
+                implode('.', array_slice($path, 0, $depth + 1))
+            ));
+
+            $slice = $slice[$segment];
+        }
+
+        $this->assertIsArray($slice, $endpoint . ': the client-read slice is not an array');
+
+        return $slice;
+    }
+
     /*
     |--------------------------------------------------------------------------
     | Fixtures — one merchant, one store, one order, one customer
@@ -186,7 +246,7 @@ class ShippedClientResponseKeysContractTest extends SecurityTestCase
         return Customer::withoutGlobalScopes()->findOrFail($id);
     }
 
-    private function orderIn($store, int $customerId = 0): Order
+    private function orderIn($store, int $customerId = 0, array $lineExtras = []): Order
     {
         $product = $this->productIn($store);
 
@@ -195,10 +255,10 @@ class ShippedClientResponseKeysContractTest extends SecurityTestCase
             'order_date' => now(),
             'customer_id' => $customerId,
             'is_guest' => $customerId === 0 ? 1 : 0,
-            'product_json' => json_encode([[
+            'product_json' => json_encode([array_merge([
                 'product_id' => $product->id, 'name' => $product->name,
                 'quantity' => 1, 'price' => 100, 'variant_id' => 0,
-            ]]),
+            ], $lineExtras)]),
             'product_id' => (string) $product->id,
             'product_price' => 100, 'coupon_price' => 0, 'delivery_price' => 0,
             'tax_price' => 0, 'final_price' => 100,
@@ -208,11 +268,144 @@ class ShippedClientResponseKeysContractTest extends SecurityTestCase
     }
 
     /**
+     * A note on an order, so `vieworder` serialises a `notes` row at all.
+     *
+     * `author_name` IS A KEY OF THE MAPPED NOTE ROW, so an order with no notes carries no such key
+     * and the gate would report it missing against a handler that is perfectly correct. The fixture
+     * therefore has to put a note there — and it sets a real `created_by`, so the key arrives
+     * holding a NAME rather than the null an authorless note gets. Both are the same key to
+     * {@see keyNamesIn()}; the name is the stronger premise and costs nothing.
+     *
+     * `created_by` IS DELIBERATELY UNFILLABLE on `OrderNote` (its own docblock: a system writer or a
+     * future caller handed request data must not be able to set an author nobody authenticated), so
+     * a raw insert is how a fixture records one — the same reason the sibling contract test inserts
+     * raw. `customer_id` is NULL and not 0: the column is a foreign key with `ON DELETE CASCADE`,
+     * so a 0 is a constraint violation rather than "no customer".
+     */
+    private function noteOn(Order $order, $store, User $author): void
+    {
+        DB::table('order_notes')->insert([
+            'order_id' => $order->id,
+            'customer_id' => null,
+            'notes' => 'keys-' . $this->uniqueFixtureRef(),
+            'note_type' => 'private_note',
+            'status' => '',
+            'store_id' => $store->id,
+            'created_by' => $author->id,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        /* `OrderNote` IS `Cachable`, and this write did not go through the model. */
+        (new OrderNote)->flushCache();
+    }
+
+    /**
+     * A bundle document on one order line, shaped the way the server's own reader admits one.
+     *
+     * `CartBundleSelection::decode()` requires a positive `parent`, a `selection` of positive id to
+     * positive quantity, a `kind` of `fixed` or `flexible`, and a `group` of exactly 16 hexadecimal
+     * characters — and `OrderBundleLine` in the Flutter app refuses the same shapes, deliberately,
+     * so that a document shown on one surface is shown on the other. A fixture carrying an INVALID
+     * document would still put the key on the wire (`Order::order_detail()` copies the line's value
+     * when `isset()`), so this gate would pass over one — but a premise nobody can read back is
+     * worth less than one that round-trips, and the group length is the part a hand-written
+     * fixture gets wrong.
+     *
+     * @return array{bundle: array<string, mixed>}
+     */
+    private function bundleLineFor(int $parentProductId): array
+    {
+        return [
+            'bundle' => [
+                'parent' => $parentProductId,
+                'group' => substr(hash('sha256', (string) $parentProductId), 0, 16),
+                'kind' => 'fixed',
+                'selection' => [(string) $parentProductId => 1],
+            ],
+        ];
+    }
+
+    private function notificationIn($store, string $type = 'order_created'): StoreNotification
+    {
+        return StoreNotification::forceCreate([
+            'store_id' => $store->id,
+            'type' => $type,
+            'title' => 'keys-' . $this->uniqueFixtureRef(),
+            'message' => 'keys fixture',
+            'is_read' => false,
+        ]);
+    }
+
+    private function brandIn($store): ProductBrand
+    {
+        return ProductBrand::forceCreate([
+            'name' => 'keys-brand-' . $this->uniqueFixtureRef(),
+            'slug' => 'keys-brand-' . $this->uniqueFixtureRef(),
+            'logo' => 'uploads/' . $store->id . '/brand.png',
+            'status' => 1, 'is_popular' => 0,
+            'store_id' => $store->id, 'created_by' => $store->created_by,
+        ]);
+    }
+
+    private function labelIn($store): ProductLabel
+    {
+        return ProductLabel::forceCreate([
+            'name' => 'keys-label-' . $this->uniqueFixtureRef(),
+            'slug' => 'keys-label-' . $this->uniqueFixtureRef(),
+            'status' => 1,
+            'store_id' => $store->id, 'created_by' => $store->created_by,
+        ]);
+    }
+
+    /**
+     * Put the merchant on a real plan, because `indexAllPlan` answers `current_plan: null` without
+     * one and the four keys the app reads live INSIDE that object.
+     *
+     * So the fixture is the premise, not decoration: a merchant with `plan_id` pointing at nothing
+     * gets a payload whose shape is correct and whose `plan_status` and `user_subscription` blocks
+     * do not exist, and the gate would read that as the server having dropped four keys.
+     *
+     * Written through Eloquent so the `User` cache is flushed — `getJsonAs()` re-reads the merchant
+     * by id to mint its token, and a raw `DB::table('users')->update()` here would leave that read
+     * serving the pre-write row for the rest of the test (CLAUDE.md's model-caching trap, measured
+     * three times).
+     */
+    private function planOn(User $merchant): Plan
+    {
+        $plan = Plan::create([
+            'name' => 'Keys ' . $this->uniqueFixtureRef(),
+            'price' => 25,
+            'duration' => 'Month',
+            'max_users' => '3',
+            'max_stores' => 2,
+            'max_products' => 10,
+            'storage_limit' => 100,
+            'themes' => 'stylique',
+            'trial' => 0,
+            'trial_days' => 0,
+        ]);
+
+        $merchant->plan_id = $plan->id;
+        $merchant->plan_is_active = 1;
+        $merchant->save();
+
+        return $plan;
+    }
+
+    /**
      * How each published endpoint is driven.
      *
      * NAMING THE ENDPOINTS IS NOT RESTATING THE KEYS. Somebody has to know how to build a usable
-     * fixture per surface, and these four names are the server's own route paths. The KEYS —
-     * which is what would drift — are never written here.
+     * fixture per surface, and these names are the server's own route paths. The KEYS — which is
+     * what would drift — are never written here.
+     *
+     * **THIS LIST WAS FOUR AND THE PUBLISHED BLOCK WAS TEN, which is the exact failure the sibling
+     * coverage case was written to catch and the one it caught.** Six endpoints had been published
+     * by the Flutter lane and the artifact in this repository was three weeks stale, so nothing
+     * here protected `unread_count`, `brand_id`, `label_id`, the brand and label list rows, or the
+     * four subscription keys. The staleness is undetectable from this side by design — the
+     * authority is in the other repository — so the regeneration and these six drivers land
+     * together.
      *
      * @return array<string, callable(User, mixed): array<string, mixed>>
      */
@@ -222,20 +415,43 @@ class ShippedClientResponseKeysContractTest extends SecurityTestCase
             'orderlist' => function (User $merchant, $store): array {
                 $this->orderIn($store);
 
-                return $this->getJsonAs($merchant, '/api/admin/orderlist?store_id=' . $store->id);
+                return $this->sliceOf('orderlist', $this->getJsonAs(
+                    $merchant, '/api/admin/orderlist?store_id=' . $store->id
+                ), 'data', 'data');
             },
             'vieworder' => function (User $merchant, $store): array {
-                $order = $this->orderIn($store);
+                /* TWO OF THIS SURFACE'S KEYS ARE PER-ROW AND CONDITIONAL, so a bare order carries
+                   neither and the gate would blame the handler. `author_name` is a key of a mapped
+                   `notes` row; `bundle` is a key of an order LINE, set only when the line has one
+                   (`Order::order_detail()` is explicit that an unconditional `=> null` would widen
+                   every line of every order, including the storefront's). Both fixtures below are
+                   therefore part of the premise rather than extra colour. */
+                $product = $this->productIn($store);
+                $order = $this->orderIn($store, 0, $this->bundleLineFor((int) $product->id));
+                $this->noteOn($order, $store, $merchant);
 
-                return $this->getJsonAs(
+                return $this->sliceOf('vieworder', $this->getJsonAs(
                     $merchant,
                     '/api/admin/vieworder?store_id=' . $store->id . '&order_id=' . $order->id
-                );
+                ), 'data');
+            },
+            'Top_orders' => function (User $merchant, $store): array {
+                /* The handler's `select()` omits nothing the app reads today, but it IS the
+                   explicit projection this whole file was written about: the edit that would blank
+                   the order-source chip is one line in that `select()`. An order has to exist for
+                   the list to hold a row to read a key off. */
+                $this->orderIn($store);
+
+                return $this->sliceOf('Top_orders', $this->getJsonAs(
+                    $merchant, '/api/admin/Top_orders?store_id=' . $store->id
+                ), 'data', 'top_orders');
             },
             'customerlist' => function (User $merchant, $store): array {
                 $this->customerIn($store);
 
-                return $this->getJsonAs($merchant, '/api/admin/customerlist?store_id=' . $store->id);
+                return $this->sliceOf('customerlist', $this->getJsonAs(
+                    $merchant, '/api/admin/customerlist?store_id=' . $store->id
+                ), 'data', 'customers');
             },
             'customer/orders' => function (User $merchant, $store): array {
                 $customer = $this->customerIn($store);
@@ -245,10 +461,65 @@ class ShippedClientResponseKeysContractTest extends SecurityTestCase
                    (`$request->query('id')`, validated `exists:customers,id,store_id,<store>`),
                    not guessed from the key the payload carries. A wrong param name would make
                    this 422 and the CONTROL assertion would be measuring a validation failure. */
-                return $this->getJsonAs(
+                return $this->sliceOf('customer/orders', $this->getJsonAs(
                     $merchant,
                     '/api/admin/customer/orders?store_id=' . $store->id . '&id=' . $customer->id
-                );
+                ), 'data');
+            },
+            'notification' => function (User $merchant, $store): array {
+                /* NO `store_id` PARAMETER, and that is the handler's design rather than an
+                   omission: `noti()` reads `$user->current_store` and scopes every one of its three
+                   figures to it, so a caller cannot name someone else's store. `makeTenant()` sets
+                   `current_store`, which is why the fixture store is the one answered about.
+                   A row is created because `unread_count` is only worth reading when the scope can
+                   resolve something; the key itself is unconditional and top-level. */
+                $this->notificationIn($store);
+
+                /* NO PATH: `unread_count` is a TOP-LEVEL key of this response, beside `count`
+                   and `status`, so the slice IS the whole payload. Narrowing to `data` here would
+                   search the paginator and report the key missing against a correct handler. */
+                return $this->sliceOf('notification', $this->getJsonAs($merchant, '/api/admin/notification'));
+            },
+            'viewproduct' => function (User $merchant, $store): array {
+                /* `brand_id` and `label_id` reach the wire through `$Products->toArray()`, so they
+                   are present for any product row — which is exactly the shape that makes this
+                   worth a gate: a `select()` or an API resource introduced here later would drop
+                   them with nothing else failing. */
+                $product = $this->productIn($store);
+
+                return $this->sliceOf('viewproduct', $this->getJsonAs(
+                    $merchant,
+                    '/api/admin/viewproduct?store_id=' . $store->id . '&product_id=' . $product->id
+                ), 'data');
+            },
+            'productbrandlist' => function (User $merchant, $store): array {
+                /* The handler's `get(['id','name','slug','logo','status','is_popular'])` is an
+                   explicit column list, and the app reads three of those six. An empty table
+                   answers `[]`, which carries no keys at all, so the row is the premise. */
+                $this->brandIn($store);
+
+                return $this->sliceOf('productbrandlist', $this->getJsonAs(
+                    $merchant, '/api/admin/productbrandlist?store_id=' . $store->id
+                ), 'data');
+            },
+            'productlabellist' => function (User $merchant, $store): array {
+                $this->labelIn($store);
+
+                return $this->sliceOf('productlabellist', $this->getJsonAs(
+                    $merchant, '/api/admin/productlabellist?store_id=' . $store->id
+                ), 'data');
+            },
+            'indexAllPlan' => function (User $merchant, $store): array {
+                $this->planOn($merchant);
+
+                /* The merchant is re-read because `planOn()` wrote to the row and this closure's
+                   own `$merchant` is the pre-write instance; `getJsonAs()` mints its token from
+                   `User::findOrFail()` anyway, but the handler reads `Auth::user()`, which is the
+                   token's owner. */
+                return $this->sliceOf('indexAllPlan', $this->getJsonAs(
+                    User::findOrFail($merchant->id),
+                    '/api/admin/indexAllPlan?store_id=' . $store->id
+                ), 'data');
             },
         ];
     }
@@ -373,11 +644,15 @@ class ShippedClientResponseKeysContractTest extends SecurityTestCase
             [$merchant, $store] = $this->makeTenant();
 
             /*
-             * THE PERMISSIONS THE FOUR SURFACES GATE ON, read from the handlers rather than
-             * guessed: `orderlist` and `vieworder` take `Manage Order` or `Show Order`
-             * (`refuseWithoutPermission` / `MerchantPermissions::allowsAny`), and `customerlist`
-             * and `customer/orders` take `Manage Customer` (plus `Show Customer` on the latter).
-             * Granting the two managing names covers all four.
+             * THE PERMISSIONS THE SURFACES GATE ON, read from the handlers rather than
+             * guessed: `orderlist`, `vieworder` and `Top_orders` take `Manage Order` or
+             * `Show Order` (`refuseWithoutPermission` / `MerchantPermissions::allowsAny`);
+             * `customerlist` and `customer/orders` take `Manage Customer` (plus `Show Customer` on
+             * the latter); `productbrandlist` and `productlabellist` take `Manage Product Brand`
+             * and `Manage Product Label` through `callerMayActInStore()`. `notification` gates each
+             * TYPE on its own name and the fixture's row is an order type, so `Manage Order` covers
+             * it. `viewproduct` and `indexAllPlan` gate on store ownership alone — `Manage Products`
+             * is asked there only for `cost_price`, which this app publishes no dependency on.
              *
              * Without them every request is a **403 with the session intact**, and the CONTROL
              * assertion below would be measuring a refusal rather than a missing field. Measured:
@@ -386,7 +661,12 @@ class ShippedClientResponseKeysContractTest extends SecurityTestCase
              * row, a role that holds it and the assignment, because `permissions_as_gates` is
              * false and a Gate grant is invisible to `isAbleTo()`.
              */
-            foreach (['Manage Order', 'Manage Customer'] as $permission) {
+            foreach ([
+                'Manage Order',          // orderlist, vieworder, Top_orders, and the notification types
+                'Manage Customer',       // customerlist, customer/orders
+                'Manage Product Brand',  // productbrandlist
+                'Manage Product Label',  // productlabellist
+            ] as $permission) {
                 $this->grantPermission(User::findOrFail($merchant->id), $permission);
             }
 
