@@ -74,6 +74,16 @@
             "commented": false
         },
         {
+            "field": "stockHoldsUrl",
+            "path": "/stock-holds",
+            "commented": false
+        },
+        {
+            "field": "stockHoldReleaseUrl",
+            "path": "/stock-holds/{hold}/release",
+            "commented": false
+        },
+        {
             "field": "orderListUrl",
             "path": "/orderlist",
             "commented": false

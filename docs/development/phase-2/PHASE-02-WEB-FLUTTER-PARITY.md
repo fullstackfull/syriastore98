@@ -38,7 +38,7 @@ it is better than the web panel.
 
 ## 2. The shared API surface
 
-**97 endpoint fields** are declared in `lib/utils/base_api.dart` — **96 the app calls and 1
+**99 endpoint fields** are declared in `lib/utils/base_api.dart` — **98 the app calls and 1
 commented out** — all under `routes/api.php`'s single `Route::prefix('admin')->as('admin.')->group(...)`
 declaration. The storefront API (`api/{slug}/...`)
 is called by **no client in either repository**.
@@ -56,6 +56,15 @@ section a reader opens to learn what the contract IS.
 (`addProductBrandUrl`, `addProductLabelUrl`). No server route was added for them — the nine
 brand/label doors were already declared inside the admin group and only the two list ones were
 reachable from the app — so `server-api-routes.json` does not move with that change.
+
+**97 -> 99 on the same day**, by the two reserved-stock constants (`stockHoldsUrl`,
+`stockHoldReleaseUrl`), which between them cover THREE doors: `GET api/admin/stock-holds` lists,
+`POST` to the same URI places, and `POST api/admin/stock-holds/{hold}/release` ends one. Again no
+server route was added — `INV-002` declared all three with the note that *"no installed copy of the
+app calls it yet"* — so `server-api-routes.json` holds at **221** across both changes, which is the
+evidence that each is a client reaching an existing door rather than a new surface. The release
+constant is written with the server's own `{hold}` placeholder so `ContractChecker` resolves it
+exactly; it is the app's only parameterised endpoint constant.
 
 **The authority for the figure is the generated manifest, not this sentence.**
 `tests/Support/ApiContract/manifests/flutter-endpoints.json` is produced by
@@ -96,6 +105,7 @@ Legend — **Web**: the merchant panel. **Flutter**: the app. *parity* = both ca
 | Products CRUD | yes | `/productlist`, `/addproduct`, `/updateproduct`, `/deleteproduct`, `/viewproduct` | **parity** | |
 | Product brands / labels | yes, full CRUD | `/productbrandlist`, `/productlabellist` (read) + `/addproductbrand`, `/addproductlable` (create, 2026-12-13) | **parity for the form, web-only beyond it** | The server declares NINE brand/label routes inside the admin group; the app reaches the two list ones and the two create ones. **Rename, delete and the status/popular toggles stay web-only ON PURPOSE** — the app surface is the product form's picker, not a taxonomy manager, and a half-built manager is worse than an honest absence. Creating is the one act a merchant cannot defer: before this a store with no brands showed an empty picker and sent them to the web admin mid-task. The create doors gate on `Create Product Brand` / `Create Product Label`, which are NOT the list permissions, so the dialog renders the server's own refusal rather than a retry. |
 | Product search | yes | `/searchproduct`, `/searchProductsByName` | **parity** | |
+| Reserved stock (holds) | yes, `stock-hold` index / store / release | `/stock-holds` (read + place), `/stock-holds/{hold}/release` (2026-12-13) | **parity** | The three admin doors shipped with NO client at all — their own route comments in `routes/api.php` said so, and a set difference of the two manifests found them among the admin routes nothing in the app read. The app now shows the nine figures, releases a hold and places one. **All four parameters are query-string, on the POSTs too** (`StockHoldApiController` reads `$request->query(...)`), so a body `store_id` selects nothing and the client appends them to the path; `variant_id` is OMITTED at 0, because the service reads 0 as a variant that does not exist. The read door's `Manage Products` and the write doors' `Edit Products` are carried to the screen rather than flattened: a merchant holding only the read half is offered no Release and no reserve action, and a refusal keeps the server's own sentence. |
 | Categories | yes | `/categorylist`, `/addcategory`, `/updatecategory`, `/deletecategory` | **parity** | |
 | Customers | yes | `/customerlist`, `/AddCustomer`, `/update-customer`, `/destroyCustomer` | **parity** | |
 | Delivery boys | yes | `/deliveryboysIndex` + 4 more | **parity** | |
