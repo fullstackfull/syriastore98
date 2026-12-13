@@ -2,10 +2,13 @@
 
 namespace Tests\Feature\Support;
 
+use App\Models\Customer;
 use App\Models\Store;
 use App\Models\SupportTicket;
 use App\Models\User;
+use App\Policies\UserPolicy;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Tests\Feature\Security\SecurityTestCase;
 
 /**
@@ -20,20 +23,24 @@ use Tests\Feature\Security\SecurityTestCase;
  *     destroy()           isAbleTo('Delete Support Ticket')
  *     ticket_status_change()   -- NOTHING --
  *
- * `POST ticket-status-change/{id}` writes `support_tickets.status` with no permission check of any
- * kind. The gate chosen here is the one its two siblings already use, `Replay Support Ticket`,
- * because the control that calls this route lives on the screen `edit()` serves -- the status
- * dropdown in `resources/views/support/edit.blade.php` -- so the actor who can open that screen and
- * reply on it is the actor the product already lets act there. A DEDICATED permission
- * ("Change Support Ticket Status") would need seeding, a role-screen row and an owner decision
- * about who holds it; reusing the screen's own permission invents nothing and widens nothing.
+ * `POST ticket-status-change/{id}` wrote `support_tickets.status` with no permission check of any
+ * kind until 2026-12-13, when `D-P6-14` was answered under the owner's delegation of routine
+ * engineering decisions. The gate admits EITHER of the two permissions its siblings already use --
+ * `Replay Support Ticket`, which gates the screen the status dropdown is rendered on
+ * (`resources/views/support/edit.blade.php`), OR `Manage Support Ticket`, which gates the list,
+ * `assign()`, the teams screen and the queue. A DEDICATED permission
+ * ("Change Support Ticket Status") would need seeding, a role-screen row and a decision about who
+ * holds it, and a permission no row exists for can be held by no role; reusing the desk's own two
+ * names invents nothing and widens nothing.
  *
- * THE OPERATOR IS REFUSED, AND THAT IS DELIBERATE RATHER THAN AN OVERSIGHT. CLAUDE.md's standing
- * rule is that `isAbleTo()` alone refuses the platform operator and that an authorization check
- * must usually test operator status first. It is NOT applied here: all four siblings are bare
- * `isAbleTo()` calls, so the operator cannot already use this controller, and adding an operator
- * branch to the one method being repaired would GRANT access that the other four refuse. Matching
- * the siblings keeps the surface consistent; widening it is a separate, deliberate decision.
+ * THE OPERATOR IS REFUSED, EXPLICITLY AND WITH ITS OWN REASON. `TicketStatusChangeAudienceTest`
+ * recorded why that matters: this writer was *"the ONLY method on this controller the platform
+ * operator can reach"*, because the four siblings are bare `isAbleTo()` calls that refuse the
+ * operator by name while `actingTenantStoreIds()` hands the operator `null` -- no store predicate
+ * at all. So the one door with no gate was also the one door with no tenant confinement. Leaving
+ * the refusal to `isAbleTo()` answering false by luck would have been untestable: the case below
+ * GRANTS the operator the desk permission so that the stronger principal reaches the clause under
+ * test, which is the instrument repair the support-teams roster already had to make.
  *
  * THE SAME GOES FOR THE STORE OWNER, AND IT WAS MEASURED RATHER THAN ASSUMED -- because the first
  * version of this file got it wrong in the other direction. Two cases below originally acted as the
@@ -57,7 +64,8 @@ use Tests\Feature\Security\SecurityTestCase;
  *
  * THREE DEFECTS, ONE DOOR. Each has its own case below.
  *
- *  1. NO AUTHORIZATION. Any authenticated panel user could set any status.
+ *  1. NO AUTHORIZATION. Any authenticated panel user who resolved a tenant could set any status in
+ *     it, and the platform operator could set one in ANY tenant.
  *
  *  2. THE ID CAME FROM THE BODY. The route declares `{id}` and the handler read `$request->id`, so
  *     a posted `id` beat the URL. `HelpdeskTicketOwnershipTest` already encodes the opposite rule
@@ -95,6 +103,22 @@ class TicketStatusChangeDoorTest extends SecurityTestCase
         $this->owner->save();
         (new User)->flushCache();
 
+        /*
+         * THE OWNER NOW HOLDS THE DESK PERMISSION, AND THE FIXTURE SAYS WHY.
+         *
+         * `RefreshDatabase` runs migrations and not seeders, so `roles` starts empty and a bare
+         * merchant holds nothing -- in production the seeded `admin` role carries these names. Every
+         * case below exists to measure something OTHER than the gate (which identifier the handler
+         * trusts, what an unknown status does, that the three shipped statuses still write), and
+         * with no permission each of them would be satisfied by the gate's own refusal: "the row
+         * did not change" is true whether or not the handler reads the route parameter. That is
+         * CLAUDE.md's first way a test passes for the wrong reason, so the premise is granted here
+         * and asserted in `test_the_gate_admits_a_principal_holding_only_manage()` and its sibling.
+         */
+        $this->grantPermission(User::find($this->owner->id), 'Replay Support Ticket');
+        (new User)->flushCache();
+        $this->owner = User::find($this->owner->id);
+
         $this->ticket = $this->makeTicket('open', 'Damascus delivery');
     }
 
@@ -119,22 +143,172 @@ class TicketStatusChangeDoorTest extends SecurityTestCase
     }
 
     // ---------------------------------------------------------------------------------------
-    //  THE PERMISSION GATE IS NOT HERE, AND THAT IS THE POINT
+    //  1 — THE PERMISSION GATE, `D-P6-14`'s ANSWER, IN BOTH DIRECTIONS
     // ---------------------------------------------------------------------------------------
     //
-    //  Three cases asserting a `Replay Support Ticket` gate were written, passed, and then DELETED
-    //  along with the gate itself. `TicketStatusChangeAudienceTest` had already settled that the
-    //  missing gate is a privilege question inside a tenant rather than a cross-tenant write -- the
-    //  route is tenant-safe, measured there -- and pins today's audience as `D-P6-14`'s recorded
-    //  starting fact. Adding the gate turned that test red, which is the control working: it exists
-    //  so a gate cannot be added by accident, and its failure message says to record the decision
-    //  and re-point it. There is no decision, so the gate came out. Who may change a ticket status
-    //  stays the owner's answer; everything below is a defect with no audience question in it.
+    //  The gate was written, passed and then DELETED once before, in 2026-12-04's slice: at that
+    //  time `D-P6-14` was unanswered, `TicketStatusChangeAudienceTest` pinned today's audience as
+    //  its recorded starting fact, and adding a gate turned that test red -- which is the control
+    //  working, not a prohibition. Its failure message said what to do if the gate were ever added
+    //  deliberately ("record the decision and re-point this test at the new contract"), and that is
+    //  what the 2026-12-13 slice did. The cases below are the re-instated ones plus the operator.
     //
-    //  The measurement taken while the gate was in place is on the handler's docblock, because it
-    //  is input to that decision: a principal with none of the three support permissions cannot
-    //  reach `support_ticket.index` or `support_ticket.edit` either (302 from both), so they never
-    //  see the dropdown that calls this route.
+    //  EVERY REFUSAL IS KEYED ON ITS REASON. The handler answers HTTP 200 with a JSON body on every
+    //  path (the dropdown's `success:` handler reads `data.status`), so a status code cannot tell a
+    //  refusal from a write at all, and `{"status":"error"}` alone cannot tell the permission
+    //  clause from the operator clause or from "Ticket not found". Each case reads the message.
+
+    /** A principal inside the tenant holding NONE of the desk's permissions is refused. */
+    public function test_a_principal_without_either_desk_permission_is_refused(): void
+    {
+        $staff = $this->makeStaff($this->owner, ['current_store' => $this->store->id]);
+
+        foreach (['Manage Support Ticket', 'Replay Support Ticket', 'Delete Support Ticket'] as $permission) {
+            $this->assertFalse($staff->isAbleTo($permission),
+                "PREMISE: the staff fixture holds '{$permission}', so this case no longer measures "
+                . 'a principal without the desk permissions.');
+        }
+
+        $response = $this->actingAs($staff)->post(
+            route('support_ticket.status.change', $this->ticket->id),
+            ['status' => 'Solved'],
+        );
+
+        $response->assertOk();
+        $response->assertJsonPath('status', 'error');
+        $response->assertJsonPath('message', __('Permission denied.'));
+
+        $this->assertSame('open', $this->storedStatus($this->ticket->id),
+            'A principal holding none of the desk permissions changed a ticket status.');
+    }
+
+    /**
+     * `Manage Support Ticket` ALONE admits. The `||` is the decision; an `&&` would refuse here.
+     */
+    public function test_the_gate_admits_a_principal_holding_only_manage(): void
+    {
+        $staff = $this->makeStaff($this->owner, ['current_store' => $this->store->id]);
+        $this->grantPermission(User::find($staff->id), 'Manage Support Ticket');
+        (new User)->flushCache();
+        $staff = User::find($staff->id);
+
+        $this->assertTrue($staff->isAbleTo('Manage Support Ticket'), 'PREMISE: the grant did not take.');
+        $this->assertFalse($staff->isAbleTo('Replay Support Ticket'),
+            'PREMISE: this principal also holds the reply permission, so the case cannot tell an '
+            . '|| from an && any more.');
+
+        $response = $this->actingAs($staff)->post(
+            route('support_ticket.status.change', $this->ticket->id),
+            ['status' => 'Solved'],
+        );
+
+        $response->assertJsonPath('status', 'success');
+        $this->assertSame('Solved', $this->storedStatus($this->ticket->id),
+            'A desk manager holding `Manage Support Ticket` was refused the status control.');
+    }
+
+    /**
+     * `Replay Support Ticket` ALONE admits -- the reply-only colleague on their own screen.
+     */
+    public function test_the_gate_admits_a_principal_holding_only_replay(): void
+    {
+        $staff = $this->makeStaff($this->owner, ['current_store' => $this->store->id]);
+        $this->grantPermission(User::find($staff->id), 'Replay Support Ticket');
+        (new User)->flushCache();
+        $staff = User::find($staff->id);
+
+        $this->assertTrue($staff->isAbleTo('Replay Support Ticket'), 'PREMISE: the grant did not take.');
+        $this->assertFalse($staff->isAbleTo('Manage Support Ticket'),
+            'PREMISE: this principal also holds the manage permission, so the case cannot tell an '
+            . '|| from an && any more.');
+
+        $response = $this->actingAs($staff)->post(
+            route('support_ticket.status.change', $this->ticket->id),
+            ['status' => 'In Progress'],
+        );
+
+        $response->assertJsonPath('status', 'success');
+        $this->assertSame('In Progress', $this->storedStatus($this->ticket->id),
+            'A colleague who may reply on the ticket thread was refused the control on that screen.');
+    }
+
+    /**
+     * THE PLATFORM OPERATOR IS REFUSED, AND THE PERMISSION IS GRANTED SO THEY REACH THE CLAUSE.
+     *
+     * Without the grant this case would read `Permission denied.` and measure the permission clause
+     * instead of the one it exists for -- the instrument weakness the support-teams roster already
+     * had to repair. `Utility::addNewData()` does not grant the operator `Replay Support Ticket`,
+     * so the stronger principal has to be built deliberately.
+     *
+     * This is the cross-tenant half: the ticket belongs to a merchant's store and the operator is
+     * outside every tenant, so `actingTenantStoreIds()` would hand them `null` -- no predicate at
+     * all -- if the clause above it were not there.
+     */
+    public function test_the_platform_operator_is_refused_with_its_own_reason(): void
+    {
+        $operator = $this->makePlatformAdmin();
+        $this->grantPermission(User::find($operator->id), 'Replay Support Ticket');
+        (new User)->flushCache();
+        $operator = User::find($operator->id);
+
+        $this->assertTrue($operator->isAbleTo('Replay Support Ticket'),
+            'PREMISE: the operator does not hold the desk permission, so this case measures the '
+            . 'permission clause and not the operator clause.');
+
+        $response = $this->actingAs($operator)->post(
+            route('support_ticket.status.change', $this->ticket->id),
+            ['status' => 'Solved'],
+        );
+
+        $response->assertOk();
+        $response->assertJsonPath('status', 'error');
+        $response->assertJsonPath('message', __('Support tickets belong to a store. Open a merchant through support access to work theirs.'));
+
+        $this->assertSame('open', $this->storedStatus($this->ticket->id),
+            'The platform operator changed a merchant\'s ticket status across the tenant boundary.');
+    }
+
+    /**
+     * A `Customer` ROW TYPED `super admin` IS NOT A PANEL PRINCIPAL AT ALL (`GAP-307`).
+     *
+     * DRIVEN DIRECTLY, and over HTTP it could not be driven at all: the route carries `auth` on the
+     * `web` guard, so a request with no panel session is redirected before the handler runs and the
+     * case would pass against a handler that had no check in it. The measured `GAP-307` shape is a
+     * `Customer` object sitting IN the web guard -- `'type'` is in `Customer::$fillable`, so such a
+     * row satisfies `UserPolicy::isOperator()` on its own and reached HTTP 200 on `plan.disable`.
+     * This is why the handler's first clause is `instanceof User` and not the operator test.
+     */
+    public function test_a_customer_typed_super_admin_is_refused(): void
+    {
+        $customer = Customer::create([
+            'name' => 'Imposter',
+            'email' => 'status-door-imposter-' . $this->uniqueFixtureRef() . '@example.test',
+            'password' => bcrypt('fixture-only-' . $this->uniqueFixtureRef()),
+            'store_id' => (int) $this->store->id,
+            'type' => UserPolicy::PLATFORM_ADMIN,
+        ]);
+
+        $this->assertTrue(UserPolicy::isOperator($customer),
+            'PREMISE: this Customer row no longer satisfies isOperator(), so the case does not '
+            . 'measure GAP-307 any more.');
+
+        $this->app['auth']->guard('web')->setUser($customer);
+
+        $answer = app(\App\Http\Controllers\SupportTicketController::class)
+            ->ticket_status_change(Request::create('/', 'POST', ['status' => 'Solved']), $this->ticket->id);
+
+        $this->app['auth']->guard('web')->logout();
+
+        $payload = json_decode((string) $answer->getContent(), true);
+
+        $this->assertSame('error', $payload['status'] ?? null);
+        $this->assertSame(__('Permission denied.'), $payload['message'] ?? null,
+            'The Customer was refused for some reason other than "not a panel user": the first '
+            . 'clause of the gate is what this case measures.');
+
+        $this->assertSame('open', $this->storedStatus($this->ticket->id),
+            'A Customer row typed `super admin` changed a ticket status -- GAP-307 again.');
+    }
 
     // ---------------------------------------------------------------------------------------
     //  2 — WHICH IDENTIFIER THE HANDLER TRUSTS

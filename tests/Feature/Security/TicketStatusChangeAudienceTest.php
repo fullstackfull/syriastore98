@@ -7,7 +7,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 
 /**
- * `POST /ticket-status-change/{id}` IS TENANT-SAFE AND HAS NO PERMISSION GATE. Both measured.
+ * `POST /ticket-status-change/{id}` IS TENANT-SAFE, AND SINCE 2026-12-13 IT IS GATED. Both measured.
  * =================================================================================================
  *
  * WHY THIS FILE EXISTS. A Phase 06 support inventory listed "ticket_status_change has no permission
@@ -39,24 +39,27 @@ use Illuminate\Support\Facades\DB;
  * unresolved principal. This file keeps its original job, which is the AUDIENCE question, and the
  * two concerns are deliberately in separate files: one is a tenancy defect, the other is `D-P6-14`.
  *
- * SO THE OPEN QUESTION IS NARROW, and the test says what it is: within one tenant, a principal who
- * holds none of the three support permissions can still change a ticket's status.
+ * `D-P6-14` IS ANSWERED AS OF 2026-12-13, AND THIS FILE IS RE-POINTED AT THE NEW CONTRACT -- which
+ * is exactly what the old failure message asked for: *"If a gate was added deliberately, record the
+ * decision and re-point this test at the new contract."* The decision is recorded on
+ * `SupportTicketController::ticket_status_change()`'s docblock SS0 and in the commit that made it,
+ * taken under the owner's delegation of routine engineering decisions. The door now admits a
+ * principal holding EITHER `Replay Support Ticket` or `Manage Support Ticket` and refuses the
+ * platform operator with its own reason.
  *
- * ONE FACT TO CARRY INTO `D-P6-14`, surfaced by the review of the confinement work: this writer is
- * the ONLY method on this controller the platform operator can reach. `index()`, `edit()`,
- * `conversion_store()` and `destroy()` are all bare `isAbleTo()` calls, which refuse the operator by
- * name, while this one has no gate -- and `StoreScope` grants the operator cross-store reach by
- * design. So today's audience is "every web principal in the tenant, PLUS the platform operator
- * across every tenant". That reframes the question from "should staff be able to do this" to
- * "should the one unguarded writer on this controller also be the one place the operator reaches",
- * and whoever answers `D-P6-14` should have it in front of them. Whether that is
- * the intended audience is the owner's call -- adding a gate is a behaviour REDUCTION for whoever
- * relies on it, and this project has already had one such "fix" refused because the gate turned
- * away the store owner that two tests encoded as the shipped contract.
+ * THE FACT THAT MADE IT URGENT, surfaced by the review of the confinement work and kept here
+ * because it is the reason the answer went this way: this writer WAS the ONLY method on this
+ * controller the platform operator could reach. `index()`, `edit()`, `conversion_store()` and
+ * `destroy()` are all bare `isAbleTo()` calls, which refuse the operator by name, while this one
+ * had no gate -- and `actingTenantStoreIds()` hands the operator `null`, i.e. no store predicate at
+ * all. So yesterday's audience was "every web principal in the tenant, PLUS the platform operator
+ * across every tenant", and the one door with no gate was also the one door with no confinement.
  *
- * THIS TEST TAKES NO SIDE ON THAT. It pins the tenant boundary, which is not in question, and it
- * pins today's audience as a MEASUREMENT rather than as an approval, so that an answer either way
- * starts from a recorded fact.
+ * WHAT THIS FILE NOW PINS: the tenant boundary (unchanged, and still measured against a principal
+ * that DOES hold the permission, so the refusal cannot come from the gate instead), and the gate's
+ * refusal of a principal who holds none of the three support permissions. The admitting direction
+ * and the operator are pinned by `tests/Feature/Support/TicketStatusChangeDoorTest`, beside the
+ * other three defects on this door.
  */
 class TicketStatusChangeAudienceTest extends SecurityTestCase
 {
@@ -81,6 +84,22 @@ class TicketStatusChangeAudienceTest extends SecurityTestCase
         [$attacker] = $this->makeTenant();
         [$victim, $victimStore] = $this->makeTenant();
 
+        /*
+         * THE ATTACKER HOLDS THE DESK PERMISSION ON PURPOSE. Since `D-P6-14` was answered this door
+         * has a gate, and a merchant built by `makeTenant()` holds nothing (`RefreshDatabase` runs
+         * no seeders) -- so without this grant the refusal below would come from the PERMISSION
+         * clause and the case would pass with the tenant predicate deleted. CLAUDE.md's rule, and
+         * the exact instrument weakness the support-assignment roster had to repair: "key a refusal
+         * assertion on the REASON".
+         */
+        $this->grantPermission(\App\Models\User::find($attacker->id), 'Manage Support Ticket');
+        (new \App\Models\User)->flushCache();
+        $attacker = \App\Models\User::find($attacker->id);
+
+        $this->assertTrue($attacker->isAbleTo('Manage Support Ticket'),
+            'PREMISE: the attacker does not hold the desk permission, so the refusal below measures '
+            . 'the gate rather than the tenant boundary.');
+
         $ticketId = $this->ticketFor($victimStore->id, 'open');
 
         $this->assertSame('open', (string) DB::table('support_tickets')->where('id', $ticketId)->value('status'),
@@ -93,9 +112,10 @@ class TicketStatusChangeAudienceTest extends SecurityTestCase
 
         $this->assertSame('open', $after,
             'CROSS-TENANT WRITE: a merchant changed another tenant\'s support-ticket status. The '
-            . 'route has no permission gate, so StoreScope on SupportTicket is the only thing '
-            . 'standing here -- if this fails, the model left config/tenancy.php\'s scoped_models '
-            . 'or stopped registering the scope.');
+            . 'attacker holds the desk permission, so the only thing standing here is '
+            . 'actingTenantStoreIds() plus StoreScope on SupportTicket -- if this fails, the '
+            . 'explicit predicate has gone and the model has left config/tenancy.php\'s '
+            . 'scoped_models or stopped registering the scope.');
 
         $this->assertStringContainsString('Ticket not found', (string) $response->getContent(),
             'The refusal no longer comes from the scoped lookup, so this test may be passing for a '
@@ -103,9 +123,13 @@ class TicketStatusChangeAudienceTest extends SecurityTestCase
     }
 
     /**
-     * TODAY'S AUDIENCE, RECORDED AND NOT ENDORSED. `D-P6-14` is the owner question this measures.
+     * `D-P6-14`'s ANSWER: A SAME-TENANT PRINCIPAL WITH NONE OF THE DESK PERMISSIONS IS REFUSED.
+     *
+     * This case used to assert the opposite and said so in its own message -- it recorded the state
+     * the question was asked about. The question is answered and the case is re-pointed, with the
+     * same fixture, so the inversion is visible in the diff rather than hidden by a deletion.
      */
-    public function test_a_same_tenant_principal_without_any_support_permission_can_still_change_a_status(): void
+    public function test_a_same_tenant_principal_without_any_support_permission_is_refused(): void
     {
         [$owner, $store] = $this->makeTenant();
 
@@ -119,15 +143,41 @@ class TicketStatusChangeAudienceTest extends SecurityTestCase
 
         $ticketId = $this->ticketFor($store->id, 'open');
 
+        $response = $this->actingAs($staff)
+            ->post("/ticket-status-change/{$ticketId}", ['status' => 'In Progress']);
+
+        $this->assertSame(
+            'open',
+            (string) DB::table('support_tickets')->where('id', $ticketId)->value('status'),
+            'A principal holding none of the three support permissions changed a ticket status.'
+        );
+
+        /* THE REASON, NOT JUST THE OUTCOME: this principal resolves a tenant that owns the ticket,
+           so "Ticket not found" here would mean the gate had been replaced by a tenancy accident. */
+        $this->assertStringContainsString(__('Permission denied.'), (string) $response->getContent(),
+            'The refusal did not come from the permission gate.');
+    }
+
+    /** THE CONTROL: the same fixture WITH the permission writes, so the refusal above is not vacuous. */
+    public function test_the_same_principal_holding_the_permission_does_change_the_status(): void
+    {
+        [$owner, $store] = $this->makeTenant();
+
+        $staff = $this->makeStaff($owner, ['current_store' => $store->id]);
+        $this->grantPermission(\App\Models\User::find($staff->id), 'Replay Support Ticket');
+        (new \App\Models\User)->flushCache();
+        $staff = \App\Models\User::find($staff->id);
+
+        $ticketId = $this->ticketFor($store->id, 'open');
+
         $this->actingAs($staff)->post("/ticket-status-change/{$ticketId}", ['status' => 'In Progress']);
 
         $this->assertSame(
             'In Progress',
             (string) DB::table('support_tickets')->where('id', $ticketId)->value('status'),
-            'A principal holding none of the three support permissions can no longer change a '
-            . "ticket's status. That may be the RIGHT behaviour -- but it is `D-P6-14`'s answer, and "
-            . 'this test records the state the question was asked about. If a gate was added '
-            . 'deliberately, record the decision and re-point this test at the new contract.'
+            'THE GATE IS NOW A LOCKOUT: a tenant colleague holding `Replay Support Ticket` cannot '
+            . 'change a status on their own tenant\'s ticket, so every refusal in this file is '
+            . 'satisfied by a door nobody can open.'
         );
     }
 }

@@ -51,6 +51,17 @@ class SupportDeskRefusalsAreBilingualTest extends TestCase
          */
         'Support access to that merchant needs their consent. Request access first.'
             => 'يتطلب وصول الدعم إلى بيانات هذا التاجر موافقته. اطلب الوصول أولاً.',
+
+        /*
+         * `D-P6-14`'s OPERATOR REFUSAL, added 2026-12-13 at
+         * `SupportTicketController::ticket_status_change()`. A new sentence for the same reason the
+         * one above it is: "Permission denied." would be a reuse AND indistinguishable from the
+         * permission clause one line earlier, and CLAUDE.md's rule is that a refusal assertion keys
+         * on the REASON -- two refusals sharing a message cannot be told apart by any test. It also
+         * has to say what to DO, which is `SUPPORT-004`'s consented support-access grant.
+         */
+        'Support tickets belong to a store. Open a merchant through support access to work theirs.'
+            => 'تذاكر الدعم تنتمي إلى متجر. افتح حساب تاجر عبر وصول الدعم للعمل على تذاكره.',
     ];
 
     public function test_every_sentence_the_changed_support_doors_say_renders_in_arabic(): void

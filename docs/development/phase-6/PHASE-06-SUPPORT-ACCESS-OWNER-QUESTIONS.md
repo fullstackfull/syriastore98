@@ -396,10 +396,16 @@ Named so no one reads the list above as complete.
 ## Related, and deliberately not answered here
 
 - **`D-P6-14`** — whether `SupportTicketController::ticket_status_change()` should have a permission
-  gate, and whether `index()` should keep excluding the platform operator. Still the owner's;
-  `TicketStatusChangeAudienceTest` pins today's audience as a *measurement* rather than an approval.
-  A previous session wrote the gate and then removed it for this reason, and this work did not
-  re-add it.
+  gate, and whether `index()` should keep excluding the platform operator. **THE GATE HALF IS
+  ANSWERED, 2026-12-13**, under the owner's delegation of routine engineering decisions: the door
+  admits EITHER `Replay Support Ticket` or `Manage Support Ticket` and refuses the platform operator
+  with its own reason, which closed the one place an operator could write inside a merchant's tenant
+  without a `SUPPORT-004` consent grant. The cost was measured first and is zero — a principal with
+  none of the three support permissions already gets 302 from both `support_ticket.index` and
+  `support_ticket.edit`. `TicketStatusChangeAudienceTest` is re-pointed at the new contract in both
+  directions, which is what its own failure message asked for. **`index()`'s operator exclusion is
+  UNCHANGED** and stays the shipped audience; so does `conversion_store()`'s deliberate operator
+  bypass. Full account: `PHASE-06-TICKET-STATUS-DOOR.md` and the handler's docblock §0/§0b.
 - **`GAP-176` (b)** — `support_tickets.ticket_id` still has **no unique index**. The generator
   carries 24 bits of entropy per second, which makes a collision improbable rather than impossible;
   the index is the structural fix over a column that already holds colliding values, which is a

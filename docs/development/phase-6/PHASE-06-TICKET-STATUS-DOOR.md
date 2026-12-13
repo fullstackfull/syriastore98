@@ -1,6 +1,30 @@
-# Phase 06 — the merchant ticket-status control, and the gate I wrote and then removed
+# Phase 06 — the merchant ticket-status control, and the gate that came out and then went back in
 
-**Three defects fixed. A fourth deliberately NOT fixed, and that is the part worth reading.**
+**Three defects fixed in 2026-12-04's slice. The fourth — the permission gate — was written, removed,
+and then LANDED on 2026-12-13 when `D-P6-14` was answered under the owner's delegation of routine
+engineering decisions. The removal and the landing are both kept below, because the pair is the
+lesson: a control that stops a gate being added by ACCIDENT never forbade one being added on
+purpose, and §1 is what the first half looked like from inside.**
+
+> **2026-12-13 — WHAT THE DOOR DOES NOW.** It admits a principal holding EITHER
+> `Replay Support Ticket` (the permission that gates the only screen the status dropdown is rendered
+> on) OR `Manage Support Ticket` (the list, `assign()`, the teams screen, the queue), and it refuses
+> the platform operator with its own message — `Support tickets belong to a store. Open a merchant
+> through support access to work theirs.` — because this writer was, in the words of
+> `TicketStatusChangeAudienceTest`, *"the ONLY method on this controller the platform operator can
+> reach"*, and `actingTenantStoreIds()` hands the operator `null`, i.e. no store predicate at all.
+> So the one door with no gate was also the one door with no tenant confinement, and an operator who
+> held the desk permission could set the status of ANY merchant's ticket with no consent grant and
+> no audit record. `index()`'s own `type != 'super admin'` test is UNCHANGED; so is
+> `conversion_store()`'s deliberate operator bypass, which has its own asserted contract and whose
+> asymmetry with this door is argued on the handler's docblock §0b rather than removed by a side
+> effect. Evidence: `TicketStatusChangeDoorTest` (12 cases incl. both admitting directions, the
+> operator keyed on its own reason and the `GAP-307` `Customer` shape driven directly),
+> `TicketStatusChangeAudienceTest` re-pointed in both directions with a positive control,
+> `SupportTicketTenantConfinementTest` re-pointed (its own failure message asked for exactly that)
+> with the trait's `null` bypass asserted to still stand, four mutations each applied separately and
+> each caught (gate always admits · operator clause deleted · `||`→`&&` · `instanceof User`
+> dropped), and `tests/Feature/Support` + `tests/Unit/Support` run whole (4,237 passed / 21,642 assertions, 0 failed).
 
 `POST ticket-status-change/{id}` and the screen that calls it. Written after the change, because this
 repository is public.
@@ -17,10 +41,12 @@ repository is public.
 | `edit` | `Replay Support Ticket` *(the misspelling is the shipped permission name)* |
 | `conversion_store` | `Replay Support Ticket` |
 | `destroy` | `Delete Support Ticket` |
-| `ticket_status_change` | **none** |
+| `ticket_status_change` | **none** *(2026-12-13: `Replay Support Ticket` OR `Manage Support Ticket`, plus an explicit operator refusal — see the note at the top)* |
 
-The consistency argument is obvious, I acted on it, and **I was wrong to**. The gate was written, it
-passed, and it was removed before commit.
+The consistency argument is obvious, I acted on it, and **I was wrong to — on 2026-12-04, when there
+was no decision to act under.** The gate was written, it passed, and it was removed before commit.
+It went back in on 2026-12-13 under a delegation that did not exist then; the rest of this section is
+the record of the first half and is left unedited.
 
 **Why.** `tests/Feature/Security/TicketStatusChangeAudienceTest.php` already exists for this exact
 route, and it had already settled what KIND of gap this is. The route is tenant-safe — `SupportTicket`
