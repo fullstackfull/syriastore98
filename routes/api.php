@@ -823,8 +823,22 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
      *
      * `GET admin/customer-segments` IS DECLARED NOWHERE ELSE IN THIS FILE -- checked, for the reason
      * the tier route's own note gives. The two are different URIs (`customer-segments` is one
-     * segment deep, the tier is three), so neither shadows the other, and Laravel matches the static
-     * `customer-segments` ahead of any `{slug}` pattern regardless of order.
+     * segment deep, the tier is three), so neither shadows the other.
+     *
+     * AND THE REASON NOTHING ELSE SHADOWS IT IS NOT THE ONE THIS NOTE GAVE UNTIL 2026-12-13, when an
+     * independent authorization review refused it. It said *"Laravel matches the static
+     * `customer-segments` ahead of any `{slug}` pattern regardless of order"*. **It does not.**
+     * `RouteCollection` matches in REGISTRATION ORDER, so a `{slug}`-shaped GET declared above this
+     * group would win and answer this URI with a storefront handler -- and the three door tests
+     * could not see it, because they filter `Route::getRoutes()` on this exact URI and so pin the
+     * DECLARATION rather than the absence of an earlier pattern that outranks it.
+     *
+     * The conclusion is nonetheless true, for a reason that is measured rather than assumed: of the
+     * **82** routes this file registers before `Route::prefix('admin')` below, **every one is a
+     * `Route::post`** -- not one `get`, `any` or `match` -- so no earlier declaration can match a GET
+     * at all. The first `Route::get` in the file is already inside the admin group. That is a fact
+     * about this file's present contents and not a property of the router: a single storefront
+     * `Route::get('{slug}/...')` added above the group would shadow all three of these doors.
      *
      * SAME GATE, SAME STORE RESOLVER, SAME THREE REFUSAL SENTENCES as the tier door -- one handler
      * class holds both, so a list and a detail screen cannot come to disagree about who may look.

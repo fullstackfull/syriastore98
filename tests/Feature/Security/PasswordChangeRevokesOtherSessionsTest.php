@@ -5,6 +5,7 @@ namespace Tests\Feature\Security;
 use App\Models\Customer;
 use App\Models\Store;
 use App\Models\User;
+use App\Rules\UsablePhoneNumber;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -76,6 +77,28 @@ final class PasswordChangeRevokesOtherSessionsTest extends SecurityTestCase
 
     private const OLD_PW = 'old-secret-123';
     private const NEW_PW = 'new-secret-456';
+
+    /**
+     * THE POSTED TELEPHONE NUMBER, WHICH IS A PREMISE OF EVERY CASE BELOW THAT DRIVES THE ACCOUNT
+     * FORM — and which rotted silently on 2026-12-13, four commits after this file was written.
+     *
+     * It read `'0000000'`, chosen as an obviously-fake placeholder when `customers.mobile` had no
+     * validation rule of any kind. `GAP-215` (i) then gave it one (`App\Rules\UsablePhoneNumber`),
+     * and that rule delegates to `ContactAddress::normalise()`, which **strips a leading
+     * international `00` before counting digits** — so seven zeros reduce to five, below the floor
+     * below which no number is dialable, and the rule refuses them. Measured, both directions:
+     * `0000000` normalises to null; `9123456`, the same seven digits without the `00`, does not.
+     *
+     * THE SHAPE OF WHAT THAT COST, because it is the more useful half. `store()` validates the
+     * whole submission before it writes anything, so an invalid `mobile` refused the password and
+     * the e-mail as well, and the two credential cases failed with *"the account form did not
+     * change the password"* — a message that names neither validation nor the telephone number.
+     * It reached the integrator as two red tests in the required Feature gate, 22,030 test cases
+     * in, and read as a revocation regression on a security path. It was neither: the revocation
+     * code was never reached. `test_premise_the_posted_number_is_one_the_product_accepts()` now
+     * asks the rule directly, so the next tightening of it says so in its own words.
+     */
+    private const MOBILE = '0912345678';
 
     /** @return array{0: Store, 1: Customer} */
     private function world(): array
@@ -198,6 +221,35 @@ final class PasswordChangeRevokesOtherSessionsTest extends SecurityTestCase
     }
 
     /**
+     * EVERY CASE BELOW THAT DRIVES THE ACCOUNT FORM RESTS ON THIS, so it is asked once, out loud,
+     * against the rule the handler actually runs rather than against a regex copied from it.
+     *
+     * `store()` validates the whole submission before writing anything, so a `mobile` the product
+     * refuses refuses the password and the e-mail with it — and the failure then surfaces as
+     * *"the account form did not change the password"*, which sends the reader to the revocation
+     * code that was never reached. That is what happened on 2026-12-13; see `self::MOBILE`. A
+     * future tightening of the telephone rule now fails HERE, naming the number and the rule.
+     */
+    #[Test]
+    public function test_premise_the_posted_number_is_one_the_product_accepts(): void
+    {
+        $refusal = null;
+        (new UsablePhoneNumber)->validate(
+            'mobile',
+            self::MOBILE,
+            function (string $message) use (&$refusal): void { $refusal = $message; }
+        );
+
+        $this->assertNull($refusal,
+            'PREMISE: `App\Rules\UsablePhoneNumber` now refuses this file\'s posted telephone '
+            . 'number (' . self::MOBILE . '), so `AccountProfileController::store()` refuses every '
+            . 'submission below at validation and writes neither credential. The revocation cases '
+            . 'would then fail on their own premises and name the password, not the number. '
+            . 'Choose a number the rule accepts rather than relaxing the rule: refused with '
+            . '"' . (string) $refusal . '".');
+    }
+
+    /**
      * The real shopper-facing account form's payload. `resources/views/front_end/pages/account.blade.php`
      * posts first_name, last_name, email, mobile, a hidden `customer_id` and the three password
      * boxes; `store()` ignores the posted id and takes the principal from the session.
@@ -209,7 +261,7 @@ final class PasswordChangeRevokesOtherSessionsTest extends SecurityTestCase
             'first_name' => $customer->first_name,
             'last_name' => $customer->last_name,
             'email' => $customer->email,
-            'mobile' => '0000000',
+            'mobile' => self::MOBILE,
         ], $overrides);
     }
 
@@ -319,7 +371,7 @@ final class PasswordChangeRevokesOtherSessionsTest extends SecurityTestCase
         $this->threeTokens($customer);
         $before = $this->rememberToken($customer->id);
 
-        $this->asAShopper($customer)->post("/{$store->slug}/my-account", $this->accountForm($customer, [
+        $response = $this->asAShopper($customer)->post("/{$store->slug}/my-account", $this->accountForm($customer, [
             'old_password' => 'not-the-old-password',
             'new_password' => self::NEW_PW,
             'new_password_confirmation' => self::NEW_PW,
@@ -327,6 +379,16 @@ final class PasswordChangeRevokesOtherSessionsTest extends SecurityTestCase
 
         $this->assertFalse(Hash::check(self::NEW_PW, $this->storedPassword($customer->id)),
             'premise: the wrong old password was accepted, which is a worse finding than this case.');
+
+        /*
+         * KEYED ON WHICH REFUSAL, because this case passed for the wrong reason until 2026-12-13.
+         * `store()` refuses a bad `mobile` BEFORE it compares the old password, and both refusals
+         * are a 302 back with a flash — so while `self::MOBILE` was invalid this case was really
+         * measuring "a submission the validator rejected revokes nothing", which is true and is
+         * not the control the docblock promises. The assertion above cannot tell them apart: no
+         * password change happens on either path. The flash message can.
+         */
+        $response->assertSessionHas('error', __('Old Password Does not match!'));
         $this->assertCount(3, $this->tokenIds($customer),
             'a REFUSED change on the account form revoked the sessions anyway, so anyone who can '
             . 'reach the page signs a shopper out of every device by guessing.');

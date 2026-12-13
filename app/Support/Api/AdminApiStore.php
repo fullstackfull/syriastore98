@@ -26,9 +26,20 @@ use Illuminate\Support\Facades\DB;
  * `getCurrentStore()` ends in a HARD-CODED LITERAL `1` for a user whose `type` is `'super admin'`
  * and whose `current_store` is empty — and store 1 is an ordinary merchant's tenant, not a platform
  * scope. {@see \App\Support\Tenancy\OperatorStoreSelection} is the web's guard against exactly that
- * and the two web handlers this slice mirrors both ask it. This class is never weaker: the operator
- * resolves NOTHING unless they name a store, and the merchant's own `users.current_store` — which is
- * caller-writable through the product — is accepted only after the OWNERSHIP query confirms it.
+ * and the two web handlers this slice mirrors both ask it. This class is **narrower on both of the
+ * paths that carry risk**: the operator resolves NOTHING unless they name a store, and the
+ * merchant's own `users.current_store` — which is caller-writable through the product — is accepted
+ * only after the OWNERSHIP query confirms it, where `getCurrentStore()` accepts it on trust.
+ *
+ * IT SAID *"NEVER WEAKER"* UNTIL 2026-12-13, AND THAT WAS TOO STRONG BY ONE PRINCIPAL — named here
+ * because an unqualified claim is what a later reader checks a change against. A **staff member**
+ * of a merchant, holding the permission, whose `current_store` is empty: on the web
+ * `getCurrentStore()` falls back to `Store::where('created_by', $user->id)` — the staff member's
+ * OWN id, which owns no store — so the web twin refuses them for want of a store. Limb 3 below
+ * keys its ownership query on `UserPolicy::merchantTenantRoot()`, the EMPLOYER, so it resolves the
+ * employer's single store and serves them. That is a widening WITHIN ONE TENANT, of data they hold
+ * the ability for and can reach on the web by selecting a store, and it is limb 3 working as
+ * described rather than a hole — but it is not "never weaker", so do not reason from that phrase.
  *
  * -------------------------------------------------------------------------------------------------
  * THE THREE LIMBS, IN THE ORDER THEY HAVE TO BE IN
@@ -46,7 +57,9 @@ use Illuminate\Support\Facades\DB;
  *
  * The operator falls through limbs 2 and 3 on purpose: they own no store and must say which tenant
  * they are looking at. That is the API shape of the web twins' *"an operator who has selected no
- * merchant is refused"*, and it is narrower, because it does not read `current_store` for them at all.
+ * merchant is refused"*, and FOR THE OPERATOR it is narrower, because it does not read
+ * `current_store` for them at all and so never reaches the hard-coded `1`. Scoped to the operator
+ * deliberately: see the staff-member exception above for the one principal it is wider for.
  *
  * READ-ONLY. Nothing here writes, and nothing here decides a PERMISSION: each door asks its own
  * seeded ability, operator-first, because `isAbleTo()` alone REFUSES the platform operator.
