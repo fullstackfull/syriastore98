@@ -16,7 +16,23 @@
                 </picture>
             </a>
         
-            <div class="absolute top-4 right-4">
+            {{-- MKT-010(c) / GAP-220 RTL, 2026-12-13: `end-4`, the LOGICAL inset.
+
+                 THE THREE THEMES WERE FIXED AND THIS COPY WAS NOT. `GAP-220` moved the rail to
+                 `end-4` in greentic, techzonix and stylique on the stated ground that "one theme
+                 mirroring alone is a different layout rather than a fix" -- and left the FOURTH
+                 copy, this one, on the physical `right-4`. `CLAUDE.md` records that a storefront
+                 view exists in four copies and that the theme's own wins through `Theme::set()`
+                 -> `prependLocation()`, so this is the copy a store resolves when no theme view
+                 matches, and it held the wishlist control AND the conversion-action hook at
+                 `right: 16px` in both directions.
+
+                 NOT RE-MEASURED IN A BROWSER HERE, and saying so matters: whether `end-4` emits a
+                 rule at all is a property of the theme's BUNDLED Tailwind runtime JIT, which the
+                 three themes' own comments record measuring in Chromium (`end-*` ->
+                 `inset-inline-end`). This change makes the fourth copy agree with them.
+                 `ConversionRailLogicalInsetTest` is the ratchet, over all four copies. --}}
+            <div class="absolute top-4 end-4">
                 <button aria-label="{{ $product->in_whishlist ? __('Remove from Wishlist') : __('Add to Wishlist') }}" class="wishlist-btn wishbtn-globaly {{ $product->in_whishlist ? 'active' : ''}} relative flex bg-white rounded p-2 border" 
                         product_id="{{ $product->id }}"
                         in_wishlist="{{ $product->in_whishlist ? 'remove' : 'add' }}">
