@@ -169,12 +169,43 @@ $is_checkout_login_required = \App\Models\Utility::GetValueByName('is_checkout_l
                     </div>
                     @endif
                     @php
-                        $final = $response->data->sub_total+$response->data->tax_price;
+                        /*
+                         * `GAP-143` (a) / `PRICE-006` -- THE BAND WAS ADDED TWICE AND THE CART
+                         * OVERSTATED THE TOTAL.
+                         *
+                         * This line was `$response->data->sub_total + $response->data->tax_price`.
+                         * Under the owner's ruling of 2026-12-03 §1 Q1 the tax band is ALREADY
+                         * inside the cart's merchandise figure -- `Product::ProductPrice()` makes
+                         * each line tax-inclusive and `cart_list()` stopped adding it a second
+                         * time -- and `tax_price` beside it is the DISCLOSED applicable tax, not
+                         * an addend. `sub_total`'s last assignment in both basket readers is the
+                         * pre-coupon subtotal, so the sum double-counted the band.
+                         *
+                         * MEASURED through the real `/api/{slug}/cart-list` reader on a basket of
+                         * two 80.00 units with a 10% exclusive band: this line printed **192.00**
+                         * where the checkout summary printed 176.00 and
+                         * `ApiController::place_order()` charged 176.00. The shopper was shown a
+                         * total 16.00 above the card charge on the page before checkout. It
+                         * overstates, so no money was lost -- it is a price MISSTATEMENT, and the
+                         * ruling's *"must reconcile with the actual checkout charge"* is exactly
+                         * the clause it breaks.
+                         *
+                         * `total_sub_price` IS the server's payable: the checkout summary already
+                         * prints it, `place_order` prices from it, and both basket readers publish
+                         * it. `CartTotalMatchesTheCheckoutChargeTest` asserts the three agree.
+                         */
+                        $final = $response->data->total_sub_price ?? 0;
                     @endphp
                     <div class="pt-3 border-t border-gray-200 flex justify-between font-bold text-lg">
                         <span>{{ $themeSettings['cart_total'] ?? __('Total') }}</span>
                         <span class="text-primary-dark">{{ currency_format_with_sym(($final ?? 0) , $store->id) ?? SetNumberFormat($final) }}</span>
                     </div>
+
+                    {{-- `PRICE-006`: how that total is made up. One partial, shared with the
+                         checkout summary and the product page; every figure and the whole
+                         redaction come from `ShopperPriceExplanation`, and it renders nothing
+                         when the rows do not add up to the figure above. --}}
+                    @include('front_end.partials.price-breakdown')
                 </div>
 
                 <!-- Coupon Code -->

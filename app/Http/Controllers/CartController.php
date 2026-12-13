@@ -109,12 +109,48 @@ class CartController extends Controller
             ->pluck('value', 'name')->toArray();
         if ($response->status == 1) {
             $default_checkout_btn = 'off';
-            
+
+            /*
+             * `PRICE-006` (owner ruling 2026-12-13) -- THE SHOPPER'S PRICE BREAKDOWN, COMPUTED ONCE
+             * FOR ALL THREE CART SURFACES.
+             *
+             * This method is the ONLY render site of `cart-list`, `cart-list-sidebar` and
+             * `checkout-cart-list` (grepped: three `view(...)` calls, all below, and no `@include`
+             * of any of them anywhere), and the cart and checkout PAGES are both filled from here
+             * by `get_cartlist()` in `front-theme.js`. So one call here is the whole cart journey,
+             * and the three summaries cannot drift apart.
+             *
+             * THE SHIPPING FIGURE IS THE ONE THAT WENT INTO THE PAYABLE, not a second reading of
+             * it. `ApiController::cart_list()` and `Cart::cart_list_cookie()` both take
+             * `$shipping_price = (int) $request['shipping_final_price']`, so the `(int)` is
+             * mirrored here rather than corrected: a row carrying 15.75 against a payable built
+             * from 15 would make the breakdown fail to reconcile and withdraw itself, which is the
+             * right behaviour for a real disagreement and the wrong behaviour for one this line
+             * introduced. `$request['shipping_final_price']` is the SERVER's own resolution --
+             * the block above replaces any posted value with the cost of a store-scoped
+             * `ShippingMethod` row, or 0.
+             *
+             * NULL WHERE THE PLAN HAS NO SHIPPING, which makes the service state that delivery is
+             * calculated at checkout instead of printing a 0.00 shipping row on a store that will
+             * never charge one.
+             *
+             * THE PAYABLE IS LEFT TO THE SERVICE, which takes the basket's own `total_sub_price` --
+             * the figure `ApiController::place_order()` prices the order from and the figure the
+             * checkout summary prints. Passing a figure assembled here would be a second payable.
+             */
+            $ssPriceBreakdown = \App\Services\Commerce\ShopperPriceExplanation::forBasket(
+                $response->data,
+                $store,
+                (isset($plan) && $plan->shipping_method == 'on')
+                    ? (float) (int) ($request['shipping_final_price'] ?? 0)
+                    : null
+            );
+
             $return['cart_total_product'] = $response->data->cart_total_product;
-            $return['html'] = view('front_end.pages.cart-list-sidebar', compact('slug', 'response', 'tax_option', 'store'))->render();
-            
-            $return['checkout_html'] = view('front_end.pages.cart-list', compact('slug', 'response', 'tax_option', 'store'))->render();
-            $return['checkout_html_2'] = view('front_end.pages.checkout-cart-list', compact('slug', 'response', 'tax_option', 'store', 'default_checkout_btn', 'plan'))->render();
+            $return['html'] = view('front_end.pages.cart-list-sidebar', compact('slug', 'response', 'tax_option', 'store', 'ssPriceBreakdown'))->render();
+
+            $return['checkout_html'] = view('front_end.pages.cart-list', compact('slug', 'response', 'tax_option', 'store', 'ssPriceBreakdown'))->render();
+            $return['checkout_html_2'] = view('front_end.pages.checkout-cart-list', compact('slug', 'response', 'tax_option', 'store', 'default_checkout_btn', 'plan', 'ssPriceBreakdown'))->render();
             //$return['checkout_html_products'] = view('front_end.pages.checkout-product-list', compact('response', 'currency', 'currency_name', 'store'))->render();
             //$return['checkout_amounts'] = view('front_end.pages.checkout-amount', compact('response', 'currency', 'currency_name', 'store'))->render();
             if (module_is_active('SkipCart')) {
@@ -1141,6 +1177,35 @@ foreach ($response->data->product_list as $item) {
             $return['shipping_final_price'] = currency_format_with_sym(($total_shipping_price ?? 0), $store->id);
             $return['final_tax_price_with_currency'] = currency_format_with_sym(($response->data->total_tax_price ?? 0), $store->id);
             $return['sub_total'] = currency_format_with_sym(($response->data->total_final_price ?? 0), $store->id);
+            /*
+             * `PRICE-006` (owner ruling 2026-12-13) -- THE BREAKDOWN IS RE-RENDERED BY THE SERVER
+             * ON EVERY SHIPPING CHANGE, AND THAT IS NOT OPTIONAL.
+             *
+             * `getshippingdata()` in `public/assets/js/front-theme.js` does NOT re-render
+             * `checkout_html_2`: it rewrites `.subtotal`, `.shipping_final_price`,
+             * `.shipping_total_price`, `.final_tax_price`, `.discount_amount_currency` and
+             * `.final_amount_currency` in place. So a breakdown rendered once when the checkout
+             * column was built would keep stating the OLD delivery charge and the OLD total beside
+             * a total the shopper has just watched change -- the precise divergence the ruling's
+             * *"must reconcile with the actual checkout charge"* forbids, and one that looks like
+             * a pricing mistake rather than a stale panel.
+             *
+             * So this arm hands back the panel built from the figures it is about to publish, and
+             * the script swaps the slot. `ShopperPriceExplanation` reconciles the rows against
+             * that payable itself: where this method's branches publish a pair the rows cannot
+             * account for, the service returns no rows and the slot goes EMPTY -- the shopper
+             * keeps the server's total with no breakdown, rather than a breakdown of a different
+             * basket. That is why no branch of this method needs to be audited for which of its
+             * several `shipping_total_price` expressions applies.
+             */
+            $return['price_breakdown_html'] = view('front_end.partials.price-breakdown', [
+                'ssPriceBreakdown' => \App\Services\Commerce\ShopperPriceExplanation::forBasket(
+                    $response->data,
+                    $store,
+                    (float) ($return['total_final_price'] ?? 0),
+                    (float) ($return['total_sub_price'] ?? 0)
+                ),
+            ])->render();
             $return['message'] = 'Add Shipping success';
             return response()->json($return);
         } else {
@@ -1186,6 +1251,35 @@ foreach ($response->data->product_list as $item) {
             $return['shipping_final_price'] = currency_format_with_sym(($total_shipping_price ?? 0), $store->id);
             $return['final_tax_price_with_currency'] = currency_format_with_sym(($response->data->total_tax_price ?? 0), $store->id);
             $return['sub_total'] = currency_format_with_sym(($response->data->total_final_price ?? 0), $store->id);
+            /*
+             * `PRICE-006` (owner ruling 2026-12-13) -- THE BREAKDOWN IS RE-RENDERED BY THE SERVER
+             * ON EVERY SHIPPING CHANGE, AND THAT IS NOT OPTIONAL.
+             *
+             * `getshippingdata()` in `public/assets/js/front-theme.js` does NOT re-render
+             * `checkout_html_2`: it rewrites `.subtotal`, `.shipping_final_price`,
+             * `.shipping_total_price`, `.final_tax_price`, `.discount_amount_currency` and
+             * `.final_amount_currency` in place. So a breakdown rendered once when the checkout
+             * column was built would keep stating the OLD delivery charge and the OLD total beside
+             * a total the shopper has just watched change -- the precise divergence the ruling's
+             * *"must reconcile with the actual checkout charge"* forbids, and one that looks like
+             * a pricing mistake rather than a stale panel.
+             *
+             * So this arm hands back the panel built from the figures it is about to publish, and
+             * the script swaps the slot. `ShopperPriceExplanation` reconciles the rows against
+             * that payable itself: where this method's branches publish a pair the rows cannot
+             * account for, the service returns no rows and the slot goes EMPTY -- the shopper
+             * keeps the server's total with no breakdown, rather than a breakdown of a different
+             * basket. That is why no branch of this method needs to be audited for which of its
+             * several `shipping_total_price` expressions applies.
+             */
+            $return['price_breakdown_html'] = view('front_end.partials.price-breakdown', [
+                'ssPriceBreakdown' => \App\Services\Commerce\ShopperPriceExplanation::forBasket(
+                    $response->data,
+                    $store,
+                    (float) ($return['total_final_price'] ?? 0),
+                    (float) ($return['total_sub_price'] ?? 0)
+                ),
+            ])->render();
             $return['message'] = __('Add Shipping success');
             return response()->json($return);
         }

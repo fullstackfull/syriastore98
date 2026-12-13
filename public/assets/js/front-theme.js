@@ -643,6 +643,14 @@ function getshippingdata(toastr_status = true) {
             $('.method_id').attr('value', method_id);
             $('#tax_id_value').val(response.tax_id_value);
             $('.final_amount_currency').attr('final_total', response.total_sub_price);
+            // PRICE-006: the shopper's price breakdown comes back from the server with the
+            // figures this response is publishing, so the panel can never state an older
+            // delivery charge than the total two lines above. An empty string is a valid
+            // answer -- ShopperPriceExplanation withdraws the breakdown when its rows do not
+            // add up to the payable, and an empty slot is correct where a stale panel is not.
+            if (typeof response.price_breakdown_html !== 'undefined') {
+                $('.ss-pricebreak-slot').html(response.price_breakdown_html);
+            }
             if (typeof getClubPointData === 'function' && $('.club_point_is_active').val() === 'on') {
                 getClubPointData(response.total_sub_price);
             }

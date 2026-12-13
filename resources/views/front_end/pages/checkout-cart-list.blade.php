@@ -145,6 +145,41 @@
             <span>{{ __('Total') }}</span>
             <span class="text-primary-dark final_amount_currency shipping_total_price" final_total="{{ $response->data->total_sub_price  }}">{{ currency_format_with_sym(($response->data->total_sub_price ?? 0), $store->id) ?? SetNumberFormat($response->data->total_sub_price) }}</span>
         </div>
+
+        {{--
+            `PRICE-006` (owner ruling 2026-12-13) -- HOW THAT TOTAL IS MADE UP, on the last screen
+            before payment. The same partial and the same service call as the cart page and the
+            cart sidebar, so the three can never show different breakdowns of the same basket.
+
+            BELOW the total and not above it, deliberately: the total is what the shopper came to
+            this column for, and a breakdown that pushes it down the page makes the important
+            figure harder to find. It is a collapsed `<details>` for the same reason.
+
+            IT DOES NOT MOVE THE TOTAL, AND IT CANNOT GO STALE BEHIND ONE. Two separate
+            properties, and the second needed work rather than a claim.
+
+            Nothing in the partial carries `.subtotal`, `.final_tax_price`,
+            `.discount_amount_currency`, `.shipping_total_price` or `.final_amount_currency`, so
+            `getshippingdata()` cannot rewrite a figure inside it -- that is the first property,
+            and it is why this panel cannot corrupt the column it sits in.
+
+            But `getshippingdata()` does not re-render this view either: it rewrites those spans
+            IN PLACE. Measured by reading `public/assets/js/front-theme.js` -- `checkout_html_2`
+            is swapped only by `get_cartlist()`, not by the shipping handler. A panel rendered
+            once would therefore have kept stating the old delivery charge beside a total the
+            shopper had just watched change. So `CartController::get_shipping_method()` returns
+            `price_breakdown_html` built from the figures that response publishes, and the script
+            replaces `.ss-pricebreak-slot` with it. Where those figures and the rows disagree the
+            service returns no rows and the slot empties, which is the honest answer.
+        --}}
+        {{-- THE SLOT. `getshippingdata()` replaces the contents of this element with the panel
+             the server re-renders for the new delivery charge, so the breakdown and the total
+             above it are always the same server computation. An empty slot is a valid state:
+             it means the service could not reconcile the rows against the new payable and
+             declined to show a breakdown at all. --}}
+        <div class="ss-pricebreak-slot">
+            @include('front_end.partials.price-breakdown')
+        </div>
     </div>
 
     @include('front_end.hooks.checkout_list')

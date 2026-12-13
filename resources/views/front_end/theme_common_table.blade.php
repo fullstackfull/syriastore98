@@ -158,7 +158,16 @@
         @endif
 
         @if ($product->product_attribute !== '[]')
-        @if (!is_null($product->product_attribute))
+        {{-- `GAP-247`'s SECOND STOREFRONT SITE. `!is_null()` admits the EMPTY STRING, which is the
+             other spelling of "no attributes" this column really holds (the API twin's own data
+             provider calls them "the two empty spellings"): `'' !== '[]'` is true, `!is_null('')`
+             is true, and `json_decode('')` is null -- so the loop below raised
+             *"foreach() argument must be of type array|object, null given"* and the shopper got
+             HTTP 500 on the product page. MEASURED 2026-12-13, and found only because the fix to
+             `common/product/variant.blade.php` uncovered it: the same request crashes TWICE and the
+             first exception hides the second. `!empty()` rejects null and '' alike, which is what
+             the guard was plainly written to do. --}}
+        @if (!empty($product->product_attribute))
         
         
             <div id="product_variant_information_tab" class="tab-content hidden">

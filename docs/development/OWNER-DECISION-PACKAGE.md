@@ -1861,9 +1861,33 @@ NORMALISE".** The build took the floor that needs no decision — removing chara
 every Arabic combining mark, tatweel, and the invisible bidi and zero-width controls. That changes which
 SPELLINGS match, never which WORDS do. Three things above it are decisions, not engineering:
 
-  1. **«فلاتر ديناميكية» — unanswered, and the two readings are still different projects.** Untouched.
-  2. **A curated synonym dictionary** — «مرادفات»'s other reading. A list of which words mean the same thing
-     is a merchandising artefact, and who maintains it (you, each merchant, or nobody) is part of the question.
+  1. ~~**«فلاتر ديناميكية» — unanswered, and the two readings are still different projects.** Untouched.~~
+     **BUILT 2026-12-06 UNDER THE DELEGATION, ON THE ATTRIBUTE-DRIVEN READING, AND THIS ENTRY DID NOT
+     MOVE WITH IT — struck through rather than deleted, because it is what the entry said for a week
+     after the code landed and it sent a later lane to re-scope work that exists.**
+     `App\Support\Storefront\ProductFacets` derives the panel from the store's own published
+     catalogue: an attribute is offered only where the catalogue DISTINGUISHES by it, terms carry
+     counts, and every selection is validated against this store's own panel before it reaches a
+     query (a foreign attribute id or an unknown term resolves away rather than being queried —
+     `Product` is outside `scoped_models`, so that validation is the isolation). Applied at both web
+     doors — `HomeController::product_page()` builds it, `product_page_filter()` applies it — with an
+     availability toggle, and rendered in `front_end/pages/product-list.blade.php`, which no theme
+     overrides, so one copy serves all three. Evidence: `StorefrontDynamicFacetsTest` (27 cases,
+     including both text directions, label-for-control accessibility, and three tenancy cases) and
+     `ShopperCatalogueFiltersWithoutJavascriptTest`; 52 passed / 253 assertions, re-run 2026-12-13.
+     **THE MERCHANT-DRIVEN READING IS STILL YOURS and is untouched** — which filters a merchant may
+     turn on or order is a configuration project with its own schema, merchant screens and Flutter
+     parity, and the attribute-driven build does not pre-empt it.
+  2. ~~**A curated synonym dictionary** — «مرادفات»'s other reading. A list of which words mean the same thing
+     is a merchandising artefact, and who maintains it (you, each merchant, or nobody) is part of the question.~~
+     **BUILT UNDER THE DELEGATION as a REPLACEABLE WORKING DEFAULT, in the posture this package already
+     uses for business types (`J61`) and KYC document kinds (`J31`), and this entry did not move with
+     that either.** `config/search_synonyms.php` holds the groups and records its own provenance;
+     `App\Support\Search\SynonymRegistry` is the single validated reader (a group of one, a term
+     expanding to itself, and a malformed group are all refused there rather than at each caller);
+     `App\Support\Search\ProductNameIndex` expands a query term through it. **WHO MAINTAINS IT IS
+     STILL YOURS** — the default is explicitly replaceable and the config file says so; what was
+     delegated was shipping a default, not ruling on custody.
   3. **Persian/Urdu LETTER variants — the one concrete case where "how far" really bites, and it is cheap to
      answer.** `ک` (`U+06A9`) and `ی` (`U+06CC`) are visually indistinguishable from the Arabic `ك` and `ي` in
      most fonts, and a supplier's sheet typed on a Persian or Urdu keyboard carries them. Folding them is two
@@ -1872,9 +1896,24 @@ SPELLINGS match, never which WORDS do. Three things above it are decisions, not 
      the documentation centre, so it would change what that matches too. The same question covers the extended
      Arabic-Indic digits `۰-۹`.
 
-`Blocks: IMPLEMENTATION` — `CUST-003`'s filter half entirely, in either reading; the synonym-dictionary
-reading; and the Persian-variant ruling. **No longer the orthographic search half**, which is built and whose
-only remaining dependency on you is the migration run and the backfill.
+`Blocks: IMPLEMENTATION` — **the Persian/Urdu LETTER-variant ruling (item 3) and nothing else.** It is the
+only clause of `CUST-003` that is still a decision rather than engineering: folding `ک`/`ی` into `ك`/`ي`
+rules that one letter of one language IS another's, which can be wrong in a way a shopper cannot see, and the
+fold is shared with the documentation centre so it would change what that matches too. **No longer the
+orthographic search half** (built, and depending on you only for the migration run and the backfill),
+**no longer «فلاتر ديناميكية» in the attribute-driven reading** (built 2026-12-06, item 1), and **no longer
+the «مرادفات» synonym-dictionary reading** (built as a replaceable default, item 2). The MERCHANT-DRIVEN filter reading
+and CUSTODY of the synonym list remain yours and are stated on their items.
+
+**THIS LINE HAS NOW BEEN STALE THREE TIMES ON THE SAME DECISION, EACH TIME FOR THE SAME REASON: the build
+commit touched no governance file.** `dfad8c525` (orthographic fold) left it stale for eight days,
+`2a2765503` (synonyms) and `55d4901f3` (facets) each landed with no edit to this package, to
+`MASTER-PLAN-GAP-REGISTER.md` or to the traceability row — verified with `git show --stat`. The third
+instance cost a lane a re-scope: it was briefed to build the dynamic filters and found them built. It is now
+ratcheted in both directions by
+`tests/Unit/Governance/OpenOwnerDecisionsDoNotNameBuiltCodeTest`, which pairs each clause of `CUST-003`
+with the CLASS that implements it and fails if this line claims a clause is blocked while its implementation
+is on disk — or if the class is gone while the line says it is built.
 
 ---
 

@@ -1992,7 +1992,31 @@ class HomeController extends Controller
          */
         $ssPersonalisation = \App\Support\Catalogue\PersonalisationOffer::forProduct($store, $product);
 
-        return view('front_end.pages.product-detail', compact('slug', 'product', 'question', 'mi_price', 'ma_price', 'flashsales', 'latestSales', 'pre_order_available', 'products', 'reviews', 'review_count', 'ssComplementaryProducts', 'ssComplementaryAvailability', 'ssBundleOffer', 'ssPersonalisation'));
+        /*
+         * `PRICE-006` (owner ruling 2026-12-13) -- HOW THIS PRICE IS MADE UP, for the shopper.
+         *
+         * THE PRODUCT ROW IS THE ONE THIS PAGE ALREADY AUTHORISED. It was resolved at the top of
+         * this method as `Product::where('slug', $product_slug)->where('store_id', $store_id)`,
+         * so the model handed over is this store's own and no identifier is taken from request
+         * input here. `ShopperPriceExplanation` re-checks that anyway and refuses a foreign row --
+         * `Product` is absent from `config/tenancy.php`'s `scoped_models`, so nothing in the
+         * framework would.
+         *
+         * `$store` and NOT `getCurrentStore()`, for the reason the reads above give: the default
+         * `web` guard is null for a shopper and answers for the WRONG store for a shopper who also
+         * holds a merchant login.
+         *
+         * A VARIANT PRODUCT GETS NO PANEL, and that is correct rather than missing. Its price is
+         * on the chosen variant's row and `front-theme.js` rewrites `.product-price-amount` from
+         * the price endpoint when an option is picked, so a panel built from the PARENT would
+         * explain a figure the page is not showing. The breakdown for a variant line is shown at
+         * the cart and checkout, where the variant is known.
+         */
+        $ssPriceBreakdown = (int) ($product->variant_product ?? 0) === 0
+            ? \App\Services\Commerce\ShopperPriceExplanation::forProductLine($store, $product)
+            : [];
+
+        return view('front_end.pages.product-detail', compact('slug', 'product', 'question', 'mi_price', 'ma_price', 'flashsales', 'latestSales', 'pre_order_available', 'products', 'reviews', 'review_count', 'ssComplementaryProducts', 'ssComplementaryAvailability', 'ssBundleOffer', 'ssPersonalisation', 'ssPriceBreakdown'));
 
     }
 

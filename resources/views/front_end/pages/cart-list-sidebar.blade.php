@@ -89,12 +89,22 @@
             <span class=" font-bold">{{ currency_format_with_sym(($response->data->tax_price ?? 0), $store->id) ?? SetNumberFormat($response->data->tax_price) }}</span>
         </div>
         @php
-            $final = ($response->data->sub_total + $response->data->tax_price) ?? 0;
+            /* `GAP-143` (a) / `PRICE-006` -- the twin of the correction in `cart-list.blade.php`,
+               where the measurement is written out. The band is already inside the cart's
+               merchandise figure, so `sub_total + tax_price` printed a total ABOVE the amount the
+               checkout charges (measured: 192.00 against a 176.00 charge). `total_sub_price` is
+               the server's own payable. Both this sidebar and the cart page are rendered from
+               `CartController::cart_list_sidebar()`, so leaving one of them on the old expression
+               would have put two different totals in front of the same shopper. */
+            $final = $response->data->total_sub_price ?? 0;
         @endphp
         <div class="flex justify-between pb-3 text-lg font-bold">
             <span class="">{{ __('Total') }}</span>
             <span class=" text-primary-dark">{{ currency_format_with_sym($final, $store->id) ?? SetNumberFormat($final) }}</span>
         </div>
+
+        {{-- `PRICE-006`: the same breakdown partial as the cart page and the checkout summary. --}}
+        @include('front_end.partials.price-breakdown')
         <a href="{{ route('page.cart',$slug) }}" class="btn-primary w-full mb-3">
             {{ __('Proceed to Checkout') }}
         </a>

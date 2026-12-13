@@ -114,6 +114,61 @@ class StorefrontProductDetailVariantCrashTest extends SecurityTestCase
             . 'initialises `$data[\'variant\'] = []` at :6000 and is immune.');
     }
 
+    /**
+     * THE WEB PAGE HAD THE SAME DEFECT AND WAS NOT FIXED WITH THE API — MEASURED 2026-12-13.
+     *
+     * This file closed `ApiController::product_detail`. The route a SHOPPER WITH A BROWSER uses is
+     * `HomeController::product_detail`, which renders
+     * `resources/views/front_end/common/product/variant.blade.php`, and that view opened with
+     * `json_decode($product->product_attribute)` straight into a `@foreach`. Same row, same shape,
+     * different surface, still HTTP 500:
+     *
+     *     ViewException: foreach() argument must be of type array|object, null given
+     *     (View: resources/views/front_end/common/product/variant.blade.php)
+     *
+     * It survived because the API fix is what the finding named, and because no fixture drove the
+     * WEB page with such a row — the same reason the API half survived 12,040 tests. Found by
+     * `PRICE-006` when a variant fixture on the product page 500'd for a reason that had nothing to
+     * do with prices.
+     *
+     * The repair is `?? []`, which is not an invention: `pos/product_variant.blade.php` already
+     * writes `if (empty($variant)) { $variant = []; }` at the same point and
+     * `front_end/theme_common_table.blade.php` guards its loop with `!is_null(...)`. This was the
+     * only unguarded copy of the three.
+     *
+     * THE ASSERTION IS 200, NOT `assertNotSame(500)`. A 302 here would be a store that did not
+     * resolve, and a test satisfied by a redirect would pass on a page the shopper never reached.
+     *
+     * @param ?string $attribute
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('emptyAttributes')]
+    public function test_the_web_product_page_does_not_crash_on_the_same_row(?string $attribute): void
+    {
+        $merchant = $this->makeMerchant();
+        $store = $this->makeStore($merchant);
+        $merchant->current_store = $store->id;
+        $merchant->save();
+        $product = $this->variantProductWithNoAttribute($store, $attribute);
+
+        $this->assertEmpty(
+            Product::withoutGlobalScopes()->where('id', $product->id)->value('product_attribute'),
+            'premise: the fixture carries attribute JSON, so this is not the state under test');
+
+        $response = $this->get('/' . $store->slug . '/product/' . $product->slug);
+
+        $this->assertSame(200, $response->status(), sprintf(
+            'the storefront product page answered HTTP %d for a variant product whose '
+            . 'product_attribute is empty. `variant.blade.php` decoded the column straight into a '
+            . '@foreach, so a null decodes to null and the shopper gets a 500 on an ordinary '
+            . 'product page. GAP-247 fixed the API twin only.', $response->status()
+        ));
+
+        /* And the page really rendered the product rather than an error chrome that happens to be
+           200 — a status assertion alone photographs a landed error page as a pass. */
+        $this->assertStringContainsString($product->name, (string) $response->getContent(),
+            'the page answered 200 without the product on it, so it is not the product page.');
+    }
+
     /** AND THE GUEST TWIN STAYS IMMUNE — the control that proves the two are now consistent rather
      *  than the authenticated one having merely been made to match a broken sibling. */
     public function test_the_guest_twin_is_also_fine_with_the_same_row(): void

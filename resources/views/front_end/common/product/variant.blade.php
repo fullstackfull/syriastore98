@@ -2,7 +2,31 @@
             @if ($product->variant_product == 1)
             <div class="flex flex-wrap items-center gap-5 mb-5">
                     @php
-                        $variant = json_decode($product->product_attribute);
+                        /*
+                         * `GAP-247`'s STOREFRONT TWIN -- `P3-F118` fixed the API handler and this
+                         * view has the same shape. MEASURED 2026-12-13: a product with
+                         * `variant_product = 1` and a null `product_attribute` makes
+                         * `json_decode()` return null and the `@foreach` below raise
+                         * *"foreach() argument must be of type array|object, null given"* --
+                         * HTTP 500 on an ordinary product page, for a shopper, on the storefront.
+                         * `StorefrontProductDetailVariantCrashTest` closed exactly this for
+                         * `ApiController::product_detail`; the web page was never driven with such
+                         * a row, so the twin survived.
+                         *
+                         * THE EMPTY ARRAY IS THE PATTERN THIS REPOSITORY ALREADY USES TWICE, not an
+                         * invention: `pos/product_variant.blade.php` writes
+                         * `if (empty($variant)) { $variant = []; }` at the same point, and
+                         * `front_end/theme_common_table.blade.php` guards its loop with
+                         * `@if (!is_null($product->product_attribute))`. An empty variant list
+                         * renders the page with no selector, which is what a variant product with
+                         * no attributes configured actually is.
+                         *
+                         * Reachability is the same as the API twin's and is why this is a defect
+                         * rather than an emergency: the merchant panel always writes
+                         * `product_attribute` beside `variant_product = 1`, so the row arrives from
+                         * the importer, the API, or a partial write.
+                         */
+                        $variant = json_decode($product->product_attribute) ?? [];
                         $varint_name_array = [];
                         if (!empty($product->DefaultVariantData->variant)) {
                             $varint_name_array = explode('-', $product->DefaultVariantData->variant);
