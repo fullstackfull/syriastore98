@@ -328,6 +328,39 @@ stopped there.
   refusals exactly, a Contract test per endpoint (that suite IS the Flutter contract and blocks CI),
   a Feature test per endpoint driving authorization in both directions keyed on the REASON, and the
   Flutter screens with navigation, AR-RTL/EN-LTR, light/dark and error handling.
+  **DELIVERED AND MERGED 2026-12-13** (`5ada83016`, `9b95da8f0`, Flutter `49024ae67`). **THE LANE
+  BUILT THREE ENDPOINTS, NOT TWO, AND THE INTEGRATOR ACCEPTS THE THIRD.** It added
+  `GET api/admin/customer-segments` on its own judgement, having measured first that the string
+  `segment` occurs in three files of the app's `lib/` and **in none of them as an identifier**, and
+  that no `api/admin` segment route of any kind existed — so the authorised tier endpoint alone
+  would have been *a screen whose only caller is a merchant typing a primary key*, which is exactly
+  the "hidden or unreachable screen" the owner's completion standard names as not complete. The list
+  door mirrors `CustomerSegmentController::index()` (shipped on the web since `MKT-004`), shares the
+  same gate, store resolver and refusal sentences, reuses `Api\DashboardController::CustomerList()`'s
+  pagination keys, and changes no existing contract, so it falls inside the same delegated authority
+  that authorised the other two. Recorded as a decision rather than absorbed silently.
+  **The tier WRITE door (POST) was deliberately NOT built, and that reasoning is kept:** the web
+  handler records why a blank field means *"clear this"* there — the form is rendered with current
+  values in it — so a phone omitting a key would reproduce the very defect `updateTier()` exists to
+  correct, a merchant re-saving one field and silently taking a storefront label down. **That is a
+  separate decision with its own refusal set and is the one residual this lane leaves.**
+  **Two mutation findings worth carrying, because 31 green cases did not see either.** Nine mutants
+  on the new `index()`; seven caught at once, **two survived the whole file**, both in that gate:
+  dropping the OPERATOR limb left 31 green, because the only operator the list cases drove is
+  spelled `super admin` and `User::creatorId()` compares `type` with a **case-sensitive `==`**, so
+  for that spelling it answers the row's own id and the TENANT-OWNER limb admitted the operator
+  instead — the reason-keyed refusal assertion reads identically either way; and dropping the
+  tenant-owner limb left 31 green because every merchant those cases admit happened to hold
+  `Manage Customer`, so the PERMISSION limb admitted them. A case that drives the principal **only
+  each limb admits** now catches both. *A three-limb gate needs a principal per limb, or two of the
+  three are unasserted while the suite is green.*
+  **And the Flutter suite caught a real accessibility defect rather than the lane shipping it:** the
+  new wave control measured `Size(320.0, 44.0)` against the `Size(48, 48)` guideline in all four
+  locale/theme combinations, because `44.h` resolves to exactly 44.0 on the harness surface — *a
+  `ScreenUtil` height passes on one device and fails the guideline on another*. Fixed to
+  `kMinInteractiveDimension`, not suppressed. A second refusal (`fixed_header_above_list_shape_test`,
+  80.1dp of list left at text scale 2.0 with a 300dp keyboard) was answered by **fully reverting**
+  the file and moving the entry to a screen with no flexible child.
 
 ## 3.5 The five handed-back residuals, each with its disposition
 
