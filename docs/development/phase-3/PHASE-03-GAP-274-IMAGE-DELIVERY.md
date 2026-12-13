@@ -402,6 +402,48 @@ view finder's memo cleared between them, asserting 3 / 2 / 1 WebP sources. `Stor
 
 ---
 
+### 6.1 Seven line-keyed citations of `order_list_filter.blade.php`, and FIVE OF THEM WERE ALREADY STALE BEFORE THIS SLICE TOUCHED THE FILE
+
+The `<picture>` wrap inserts four lines at `:77`, so everything below it moved by four (the file is
+298 lines before and 302 after). **Nothing said so** — none of the seven citations is in any census,
+which is the half CLAUDE.md §3 names as the one nobody expects, and which it records a `Log::warning`
+moving `2014 -> 2096` for.
+
+**THE FIRST VERSION OF THIS TABLE WAS WRONG, AND IT WAS WRONG IN THE INSTRUCTIVE DIRECTION.** It
+computed each "now" figure as `cited + 4`, which assumes the citation was RIGHT before. Measured
+against the commit's own parent (`git show HEAD~1:<file>`, then compared line for line), five of the
+seven were already stale — by **8 lines**, by **18 lines**, and in one case by a range that did
+not contain its subject at all — every one of their CLAIMS still true — the
+12-of-13 case CLAUDE.md describes, where a stale citation is worse than a wrong one because it sends
+a reader to the wrong place to verify a correct statement.
+
+| where | cited as | what it is about | really at, before | really at, now |
+|---|---|---|---|---|
+| `app/Http/Controllers/AccountProfileController.php` (the D3 eligibility docblock) | `:173-198` | the `@if ($order->delivered_status == 1)` eligibility block | `:181-205` (**stale by 8**) | **CONVERTED** — keyed on the markup, carries no number |
+| `docs/development/phase-4/findings/order-lifecycle.md` | `:161` | the *Contact Support* control | `:179` (**stale by 18**) | `:183` |
+| `docs/development/phase-4/findings/order-lifecycle.md` | `:155-200` | "list actions" | a wide range that does contain them | `:159-204` |
+| `docs/development/phase-4/findings/refunds-returns.md` (×2) | `:175-183` | the four `__('Refund request …')` messages | `:184-190` (**stale: the range does not contain them at all**) | `:188-194` |
+| `docs/development/phase-4/findings/refunds-returns.md` | `:175/177/179` | the three `refund_status` comparisons | `:183/185/187` (**stale by 8**) | `:187/189/191` |
+| `docs/development/phase-1/phase-01-tasks.json` | `:173-196` | the same eligibility block | `:181-205` (**stale by 8**) | `:185-209` |
+| `docs/development/phase-1/12-PHASE-01-TASK-LEDGER.md` (×2) | `:173-196`, `:173-198` | the same eligibility block | `:181-205` (**stale by 8**) | `:185-209` |
+
+**The six in `docs/` are DISCLOSED AND NOT REWRITTEN, deliberately**, and the measurement above is
+the reason rather than an excuse. Each sits inside an *"evidence as first read"* block or a dated
+ledger entry — a record of a particular tree on a particular day, which this repository preserves
+rather than re-points — and re-pointing would keep the key anyway, which CLAUDE.md calls the wrong
+answer: *"A re-pointing tool is the wrong answer anyway: it keeps the key. Convert instead."* Four of
+them were not describing this slice's tree even before this slice existed, so "correcting" them to
+`cited + 4` would have published a figure that was never true. Only the LIVE citation, in `app/`,
+describes current behaviour, so only that one is converted — to the markup the sentence is about.
+
+**And the controller edit that converted it is itself safe, measured rather than assumed:** of the
+**115** `AccountProfileController(.php):<n>` citations across `app/`, `docs/`, `tests/` and
+`resources/`, **none points below 2365** — the highest is that docblock itself. Which makes the
+previous slice's third false claim: it left this view alone partly because an insertion there
+*"moves every `AccountProfileController.php:<n>` citation below it"*, and there are none to move.
+
+---
+
 ## 7. Found here, not fixed here
 
 * **`Api\DashboardController` sets `$product->store_id = $request->store_id` on the product update

@@ -2362,8 +2362,29 @@ public function city_list(Request $request, $slug)
          *
          * D3: "Prevent duplicated refunds and stock restoration." Until this block the POST
          * enforced NONE of what the storefront enforces when it decides whether to OFFER a refund.
-         * `resources/views/front_end/pages/order_list_filter.blade.php:173-198` shows the *Order
-         * Refund* button only when `delivered_status == 1` AND the order has no refund at all;
+         * `resources/views/front_end/pages/order_list_filter.blade.php` -- the block opening
+         * `@if ($order->delivered_status == 1)` and closing on its `data-title="{{ __('Order
+         * Refund') }}"` button -- shows the *Order Refund* button only when
+         * `delivered_status == 1` AND the order has no refund at all;
+         * (THE LINE RANGE THAT USED TO BE HERE, `:173-198`, WAS ALREADY STALE BY EIGHT -- the block
+         * was at `:181-205` on 2026-12-13 before this change and is at `:185-209` after it, GAP-274
+         * having inserted four lines above it to wrap that view's thumbnail in `<picture>`. Both
+         * halves were measured against the commit's own parent; the first attempt at this note said
+         * `:177-202`, computed as "cited + 4", which assumes the citation was right to begin with
+         * and is exactly the arithmetic that makes a stale citation worse than a wrong one.
+         * Nothing said so -- this citation is in no census -- which is why it is keyed
+         * on the markup the sentence is ABOUT, as CLAUDE.md §3 requires: cite the symbol, not the
+         * line. SIX MORE citations of `order_list_filter.blade.php:<n>` in `docs/` are stale by the
+         * same four and are disclosed, not rewritten, in
+         * `docs/development/phase-3/PHASE-03-GAP-274-IMAGE-DELIVERY.md`: each is a dated reading of
+         * the tree of its own day, which this repository preserves rather than re-points.
+         *
+         * AND THESE SIX LINES ARE SAFE TO INSERT, MEASURED RATHER THAN ASSUMED: of the 115
+         * `AccountProfileController(.php):<n>` citations in `app/`, `docs/`, `tests/` and
+         * `resources/`, NONE points below 2365 -- the highest is this block itself. So the earlier
+         * slice's reason for leaving the order list alone, that an insertion here "moves every
+         * `AccountProfileController.php:<n>` citation below it", was the third of its claims to
+         * measure false.)
          * where one exists it renders that refund's status and no button, `Cancel` included. So the
          * product's workflow is ONE REFUND PER DELIVERED ORDER, ever -- and the POST accepted a
          * request on a Pending, a Cancelled and a Confirmed order, and wrote a SECOND
