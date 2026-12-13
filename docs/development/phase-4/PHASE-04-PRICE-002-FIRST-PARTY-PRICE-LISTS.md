@@ -49,12 +49,24 @@ country, or a separate storefront?** Each answer is a different build and only t
 this table. Recorded in `GAP-186`'s register row; **not forced**, on the coordinator's instruction
 to stop and report rather than alter what an existing configuration charges.
 
-**The absence is pinned in both directions** by
-`tests/Feature/Commerce/Price002MarketAxisResidualTest` (4 cases), which enumerates the SAFE set —
-the columns and parameter names that exist today — instead of grepping for spellings of "market",
-carries a control proving the predicate would see one, and instructs the next lane to INVERT it
-rather than amend it. Proved to bite by adding a real `market_id` column to the migration (1 failed,
-3 passed), then restored.
+**The absence is pinned in the file that already owns this claim**, not in a second one:
+`Price002WholesaleTierLayerMeasurementTest::test_PRICE_002_has_no_market_dimension_on_the_price_list_itself`.
+It enumerates the SAFE set — the ten columns and the parameter names that exist today — instead of
+grepping for spellings of "market", carries a control proving the predicate would see one, and
+instructs the next lane to INVERT it rather than amend it. Proved to bite by adding a real
+`market_id` column to the migration (1 failed), then restored.
+
+**WHY THAT FILE AND NOT A NEW ONE, because the first attempt made the other choice.** This started
+as a standalone `Price002MarketAxisResidualTest` and was folded in on the same day it was written:
+that file's neighbour
+`test_PRICE_002_has_no_market_channel_or_customer_group_price_mechanism_at_all` already asserts the
+market absence over the whole comment-stripped schema, so two files would have asserted one claim —
+the duplication hazard this project records for a duplicated figure. **The fold also fixed the
+older case rather than merely sitting beside it:** that census's docblock says it *"enumerates the
+SAFE set rather than hunting for dangerous spellings"* and its implementation is seven `str_contains`
+needles, so a dimension arriving as `market_id`, `country_id`, `region` or `zone_id` passed it
+untouched. Both now live in one file, the broad-but-needle-keyed one and the narrow-but-exhaustive
+one, each doing what the other cannot.
 
 A `price_lists` row is a per-store, optionally per-customer-segment, **base price** for a product. It
 fills `DiscountStackPolicy::LAYER_PRICE_LIST` (priority 1 — *"replaces the engine, not discounts
