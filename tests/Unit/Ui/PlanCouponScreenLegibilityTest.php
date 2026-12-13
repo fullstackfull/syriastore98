@@ -80,23 +80,73 @@ final class PlanCouponScreenLegibilityTest extends TestCase
     private const FRAGMENTS = [self::CREATE, self::EDIT];
 
     /**
+     * THE TOKEN A CALLER OF THE EXEMPT ROUTE WOULD HAVE TO WRITE, and the sites that are NOT one.
+     *
+     * The token is deliberately loose — it also catches `country-table`, an unrelated DataTable
+     * element id that merely shares the prefix, and `pills-country-tab`, a Bootstrap tab-pane id
+     * used as a hidden input value and a session value. Those are declared below rather than
+     * excluded by a narrower pattern, because a narrower pattern is a guess about how a caller
+     * will be spelled and these are facts about the tree as it stands.
+     *
+     * A match is accepted only if one of the declared non-callers appears in the 70 characters
+     * around it. `route('country.tab')`, `$.post('/country-tab')`, `url('country-tab')` and
+     * anything else a caller could be written as match none of them and fail, naming the file.
+     */
+    private const EXEMPT_ROUTE_TOKEN = '/country[-.]tab/i';
+
+    private const DECLARED_NON_CALLERS = [
+        'pills-country-tab' => 'a Bootstrap tab-pane id, a hidden input value and a session value',
+        'country-table' => 'a DataTable element id that shares the prefix and is not this route',
+        "Route::post('/country-tab'" => 'the declaration itself',
+        "->name('country.tab')" => 'the declaration itself',
+        "view('country.tab'" => "the handler's own render of the view",
+    ];
+
+    /**
+     * Where a caller would live. `tests/` is excluded with a reason rather than by oversight: a
+     * caller in a test does not make the product reachable, and this file writes the token itself.
+     * The Flutter repository is the other half of the docblock's claim and cannot be read from
+     * here, which is why the case says THIS repository in its name.
+     */
+    private const CALLER_SEARCH_ROOTS = ['app', 'config', 'database', 'public', 'resources', 'routes', 'packages'];
+
+    /**
      * The ONE view that may call `$dataTable->table(` outside the component, with its reason.
      *
-     * `country/tab.blade.php` is reachable only through `POST /country-tab`
-     * (`routes/web.php:531` -> `CountryController::getAllCountry`), and **nothing in either
-     * repository calls that route** — searched over every `.php`, `.js` and `.blade.php` outside
-     * `vendor/`, the only two hits are the declaration and the controller's own `view()` call. So
-     * it paints on no screen an operator can reach, its findings are not in the product, and
-     * repairing it would change a count by zero. It is declared here rather than fixed, because a
-     * change with no measurable effect cannot be verified and reads as a finished repair.
-     * See §11 of `docs/development/phase-6/PHASE-06-SUPER-ADMIN-UX.md`.
+     * `country/tab.blade.php` is rendered only by the route named `country.tab`
+     * (`CountryController::getAllCountry`, which renders the view into a JSON payload), and
+     * **nothing in either repository calls that route** — searched over every `.php`, `.js` and
+     * `.blade.php` outside `vendor/`, the only hits are the declaration and the controller's own
+     * `view()` call. So it paints on no screen an operator can reach, its findings are not in the
+     * product, and repairing it would change a count by zero. It is declared here rather than
+     * fixed, because a change with no measurable effect cannot be verified and reads as a finished
+     * repair. See §11 of `docs/development/phase-6/PHASE-06-SUPER-ADMIN-UX.md`.
+     *
+     * TWO CORRECTIONS TO THIS PARAGRAPH, 2026-12-13, and both are the classes `CLAUDE.md` names.
+     * It cited `routes/web.php:531`; the declaration is at **584** and the citation was stale, so
+     * it now names the ROUTE and the HANDLER, neither of which can drift. And the reason string
+     * below says *"unrouted"*, which is not true and sends a reader to the wrong conclusion: the
+     * route is DECLARED, it simply has no caller. The word is kept because
+     * `test_no_view_hand_rolls_a_datatable_except_the_ones_declared_with_a_reason` keys the
+     * reachable/exempt pairing on it, and changing a key to improve its wording is how a ratchet
+     * silently empties; the reason text now says what it means beside it.
+     *
+     * AND THE PREMISE ITSELF WAS ASSERTED BY NOTHING UNTIL NOW. The exemption rests entirely on
+     * "no caller exists", which was a prose claim: the day a caller is wired the view becomes a
+     * live 12-finding operator regression and this file stays green, because the only thing
+     * checked was that the word *unrouted* appears in the reason.
+     * `test_premise_nothing_in_this_repository_calls_the_route_the_exemption_rests_on` is that
+     * assertion, and it is written as a SAFE-SET census for the reason `CLAUDE.md` gives: a list of
+     * the spellings a caller might use is always short by the one nobody thought of, so every
+     * occurrence of the token in first-party source must match a declared NON-caller instead.
      */
     private const DECLARED_HAND_ROLLED = [
         'resources/views/plan-coupon/show.blade.php'
             => 'kept hand-rolled on purpose: the component would switch on bulkDelete() -- and it '
              . 'carries ss-dt-card-body, so it is repaired',
         'resources/views/country/tab.blade.php'
-            => 'unrouted: POST /country-tab has no caller, so its findings are not in the product',
+            => 'unrouted in the sense that matters: the route country.tab is declared but has no '
+             . 'caller, so its findings are not in the product',
     ];
 
     /**
@@ -244,6 +294,89 @@ final class PlanCouponScreenLegibilityTest extends TestCase
 
         /* And the view still builds its own grid, which is the thing being kept. */
         $this->assertStringContainsString('$dataTable->table(', $show);
+    }
+
+    /**
+     * THE EXEMPTION'S OWN PREMISE, MEASURED. Every occurrence of the token in first-party source
+     * must be a declared NON-caller; anything else is a caller and the exemption has expired.
+     *
+     * WHAT A FAILURE HERE MEANS: not that this file is wrong, but that `country/tab.blade.php` has
+     * become reachable and must now be repaired — move it into `HAND_ROLLED_AND_REACHABLE`, give
+     * it `ss-dt-card-body`, and re-measure the screen. Do not delete this case to make it pass.
+     */
+    public function test_premise_nothing_in_this_repository_calls_the_route_the_exemption_rests_on(): void
+    {
+        $root = dirname(__DIR__, 3);
+        $callers = [];
+        $accepted = 0;
+
+        foreach (self::CALLER_SEARCH_ROOTS as $dir) {
+            $base = $root . '/' . $dir;
+
+            if (! is_dir($base)) {
+                continue;
+            }
+
+            $it = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator($base, \FilesystemIterator::SKIP_DOTS)
+            );
+
+            foreach ($it as $file) {
+                if (! $file->isFile()) {
+                    continue;
+                }
+
+                $name = $file->getFilename();
+
+                if (! str_ends_with($name, '.php') && ! str_ends_with($name, '.js')) {
+                    continue;
+                }
+
+                $source = (string) file_get_contents($file->getPathname());
+
+                if (preg_match_all(self::EXEMPT_ROUTE_TOKEN, $source, $m, PREG_OFFSET_CAPTURE) === 0) {
+                    continue;
+                }
+
+                foreach ($m[0] as $hit) {
+                    $window = substr($source, max(0, $hit[1] - 30), 70);
+                    $declared = false;
+
+                    foreach (array_keys(self::DECLARED_NON_CALLERS) as $nonCaller) {
+                        if (str_contains($window, $nonCaller)) {
+                            $declared = true;
+                            $accepted++;
+
+                            break;
+                        }
+                    }
+
+                    if (! $declared) {
+                        $callers[] = str_replace($root . '/', '', $file->getPathname())
+                            . ': ' . trim(preg_replace('/\s+/', ' ', $window));
+                    }
+                }
+            }
+        }
+
+        /*
+         * THE CENSUS IS SELF-TESTED FIRST, for the reason the one below it is: a token that matches
+         * nothing reports "no caller" and reads exactly like a tree that has none.
+         */
+        $this->assertGreaterThan(
+            10,
+            $accepted,
+            'the token now matches almost nothing in the tree, so this case would report "no '
+            . 'caller" whatever the tree held. Re-point it before trusting the result.'
+        );
+
+        $this->assertSame(
+            [],
+            $callers,
+            "`POST /country-tab` now has a caller in this repository, so "
+            . '`resources/views/country/tab.blade.php` is REACHABLE and its exemption from the '
+            . "grid repair has expired: " . json_encode($callers)
+        );
     }
 
     public function test_no_view_hand_rolls_a_datatable_except_the_ones_declared_with_a_reason(): void

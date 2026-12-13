@@ -48,6 +48,19 @@ final class UiMutationRostersAreLiveTest extends TestCase
         'tests/Support/bin/mutate-p25-g03-evidence-tree-coverage.py' => 10,
         'tests/Support/bin/mutate-p25-f02-staff-roster.py' => 12,
         'tests/Support/bin/mutate-p06-06-brand-ink-space.py' => 18,
+
+        /*
+         * REGISTERED 2026-12-13, AND IT WAS ALREADY BROKEN WHEN IT ARRIVED -- which is the whole
+         * argument for this file. `mutate-gap179-slice3.py` had been written for slice 3 and
+         * registered NOWHERE, so nothing asked whether its anchors were still live. One was not:
+         * mutation 4 quoted the exemption reason string in `PlanCouponScreenLegibilityTest`, and
+         * correcting the word `unrouted` in that string left the anchor matching ZERO times. A
+         * mutation that changes no bytes prints "survived", which reads as a weak assertion in the
+         * test rather than as a broken roster -- found only by running the roster by hand. It also
+         * had to gain `--check` support (it called `run()` directly), which is why it could not
+         * have been registered here before.
+         */
+        'tests/Support/bin/mutate-gap179-slice3.py' => 14,
     ];
 
     /** @return array{0: int, 1: string} exit status and combined output */
