@@ -581,6 +581,59 @@
         @if ($figures['visitCoverage']->recordedFromStatement() !== '')
             <p class="ss-stat__hint mt-2">{{ $figures['visitCoverage']->recordedFromStatement() }}</p>
         @endif
+
+        {{-- ANA-008(d) — WHERE THESE FIGURES COME FROM, ON A MERCHANT'S OWN SCREEN.
+
+             The requirement asks for metric definitions AND THEIR SOURCES. Until now the only
+             rendered source statement in this product was the operator's platform-revenue screen,
+             behind `PlatformOperatorOnly`, so a merchant could read one nowhere — which is what
+             `ANA-008`(d) records as the requirement's unmet half.
+
+             NOT ONE SENTENCE WRITTEN IN THIS FILE. Every string comes from
+             `MerchantAnalyticsFigures::forStore()`'s `sources` map, authored beside the queries it
+             describes, for the reason the operator screen states about its own: a source statement
+             written in a view is a second claim about a query and is free to drift from it.
+
+             A DEFINITION LIST, because that is what this is: each figure, then where it came from.
+             The `<dt>` strings are the SAME `__()` keys as the tile labels above, so the two read as
+             one statement rather than as two labels for one thing — and `__()` is called once per
+             string here and once there, which is how `ArabicUiCoverageTest` sees both.
+
+             COLLAPSED BY DEFAULT, PER `MKT-002`. This is eight sentences of provenance under five
+             figures a merchant reads at a glance; `x-ss.advanced-fields`'s own line is that a field
+             is advanced when the object is complete and correct without the merchant touching it,
+             and a figure is correct whether or not its source is on screen. `<details>` carries no
+             `required` control here, so the Chrome submit hazard that rule exists for cannot arise,
+             and the summary states what is inside rather than inviting a click. --}}
+        <details class="mt-3">
+            <summary class="ss-stat__hint">{{ __('Where these figures come from') }}</summary>
+
+            <dl class="ss-stat__hint mt-2 mb-0">
+                <dt>{{ __('Orders') }}</dt>
+                <dd class="mb-2">{{ $figures['figureSources']['orders'] }}</dd>
+
+                <dt>{{ __('Page views') }}</dt>
+                <dd class="mb-2">{{ $figures['figureSources']['visits'] }}</dd>
+
+                <dt>{{ __('Conversion') }}</dt>
+                <dd class="mb-2">{{ $figures['figureSources']['conversion'] }}</dd>
+
+                <dt>{{ __('Buyers') }}</dt>
+                <dd class="mb-2">{{ $figures['figureSources']['customers'] }}</dd>
+
+                <dt>{{ __('Repeat purchase') }}</dt>
+                <dd class="mb-2">{{ $figures['figureSources']['retention'] }}</dd>
+
+                <dt>{{ __('Devices') }}</dt>
+                <dd class="mb-2">{{ $figures['figureSources']['devices'] }}</dd>
+
+                <dt>{{ __('Referring pages') }}</dt>
+                <dd class="mb-2">{{ $figures['figureSources']['channels'] }}</dd>
+
+                <dt>{{ __('Orders by channel') }}</dt>
+                <dd class="mb-0">{{ $figures['figureSources']['sources'] }}</dd>
+            </dl>
+        </details>
     </div>
 </div>
 

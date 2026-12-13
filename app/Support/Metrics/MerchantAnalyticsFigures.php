@@ -273,6 +273,54 @@ final class MerchantAnalyticsFigures
         $baselineCovered = ! $visitCoverage->straddles($baseline->from(), $baseline->to());
 
         return [
+            /*
+             * ANA-008(d) — WHERE EACH COUNT ON THIS SCREEN CAME FROM, IN THE MERCHANT'S OWN PANEL.
+             *
+             * The requirement is «توثيق تعريفات المؤشرات ومصادرها» — document metric definitions AND
+             * THEIR SOURCES — and its clause (d) recorded that the only rendered source statement in
+             * this product was the OPERATOR'S platform-revenue screen, behind `PlatformOperatorOnly`,
+             * so no merchant could read one anywhere. These sentences are that clause's merchant half.
+             *
+             * THEY ARE AUTHORED HERE, BESIDE THE QUERIES, AND NOT IN THE BLADE. A source statement
+             * written in a view is a second claim about a query, free to drift from it — which is the
+             * one way a source line is worse than none, and is `SaasRevenueFigures`'s stated reason
+             * for carrying its own. The words name the same records as
+             * `PHASE-05-METRIC-DEFINITIONS.md` §13 and §22–§27, and
+             * `AnalyticsFiguresStateTheirSourceTest` asserts that agreement by reading the document's
+             * own `**Source.**` paragraphs rather than by holding a second copy of them.
+             *
+             * THEY TRAVEL BESIDE THE FIGURES AND NOT INSIDE THEM, which is forced rather than chosen.
+             * A `CaveatedFigure`'s wire form is `value/period/hint/caveats/authoritative` and
+             * `offsetSet()` THROWS, deliberately, so a surface that could add a key to a figure would
+             * be back to a per-view caveat with extra steps. `comparisons` is returned beside the
+             * figures for exactly that reason and this follows it.
+             *
+             * A SOURCE IS NOT A CAVEAT AND DOES NOT REPLACE ONE. The caveat vocabulary says what a
+             * figure CANNOT vouch for; these say which records it was read from. The two are printed
+             * in different places on the screen and `MerchantAndPlatformFigureParityTest` is told
+             * this is not a figure group.
+             *
+             * THE KEYS ARE THE SCREEN'S OWN FIGURE KEYS, so the block cannot describe a tile that is
+             * not there: the test walks the rendered labels and requires one sentence per count.
+             *
+             * THE OUTER KEY IS `figureSources` AND NOT `sources`, AND THE FIRST VERSION OF IT WAS
+             * SWALLOWED WHOLE. This literal already carries a top-level `sources` key -- the
+             * order-by-channel breakdown, 80 lines below -- and a PHP array literal with a repeated
+             * key silently keeps the LAST one. So the whole map evaluated away with no error, no
+             * warning and no log line: the only thing that said so was a test asserting the map had
+             * a key, and even that reported the symptom (`orders` is missing) rather than the cause.
+             * `visitCoverage` is the naming this follows.
+             */
+            'figureSources' => [
+                'orders' => __('Source: your `orders` records, dated by `order_date`, for this store only. Every order is counted whatever its payment status and whoever created it — storefront, point of sale, or typed in by hand — so this is not a sales figure and must not be divided into one.'),
+                'visits' => __('Source: the storefront visit log (`shetabit_visits`), dated by `created_at`, for this store only. One row is written per themed storefront request, so repeat views by one visitor and automated traffic are both included: this counts requests, not people and not sessions.'),
+                'conversion' => __('Source: the two records above, which nothing joins — your `orders` count divided by your storefront visit count (`shetabit_visits`). No order carries the visit it came from, so this is a ratio of two separate totals and not a measured journey.'),
+                'customers' => __('Source: your `orders` records, dated by `order_date`, for this store only. Returning is decided by a second read of the same records for the same customers before the window, so the whole of your history is consulted and not just the period before this one.'),
+                'retention' => __('Source: your `orders` records for this store, counting customers rather than orders — two orders from one person is one repeat buyer. Its window is longer than the one above, because a repeat purchase needs two orders.'),
+                'devices' => __('Source: the `device` recorded on each row of the storefront visit log (`shetabit_visits`), for this store and this period, grouped and then folded into families.'),
+                'channels' => __('Source: the `referer` recorded on each row of the storefront visit log (`shetabit_visits`), for this store and this period, folded to the referring site. Query-string values that could carry a private token are stripped before anything is stored or shown.'),
+                'sources' => __('Source: the `order_source` recorded on each of your `orders` when it was created — storefront, point of sale or manual — dated by `order_date`, for this store only. It is recorded by whatever created the order and never guessed afterwards.'),
+            ],
             'coverage' => $money['coverage'],
             /*
              * `ANA-004`(f) / `GAP-227`(a)(3) — THE VISIT LOG'S OWN COVERAGE, beside the ledger's.

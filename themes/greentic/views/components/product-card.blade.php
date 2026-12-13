@@ -39,7 +39,19 @@
                     class="w-full h-full object-contain group-hover:scale-105 transition duration-500">
                 </picture>
                 @if(isset($product->label) && !empty($product->label))
-                    <div class="absolute top-4 left-4 flex flex-col gap-2">
+                    {{-- MKT-010(c), 2026-12-13: `start-4`, not `left-4`.
+
+                         THE SAME CARD'S RAIL WAS MIRRORED AND THIS BADGE WAS MISSED, which is the
+                         half a clause written about "the conversion rail" does not cover. The
+                         product label sits opposite the rail: in English top-left against the
+                         rail's top-right, and in Arabic both must swap. `left-4` keeps it
+                         physically left in both directions, so in Arabic the label and the
+                         mirrored rail end up on the SAME side of the card.
+
+                         A ratchet that forbids one physical inset on a card while permitting the
+                         other is incoherent, so `ConversionRailLogicalInsetTest` refuses both and
+                         this is changed with the fallback copy's rail in one commit. --}}
+                    <div class="absolute top-4 start-4 flex flex-col gap-2">
                         <span class="bg-accent text-white text-xs font-bold px-2 py-1 rounded-md shadow-sm">{{ optional($product->label)->name ?? '' }}</span>
                     </div>
                 @endif

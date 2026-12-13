@@ -229,9 +229,22 @@ final class MerchantAnalyticsScreenTest extends SecurityTestCase
         $response->assertSee(__('Sales channel'));
 
         $html = (string) $response->getContent();
-        $heading = strpos($html, __('Orders by channel'));
 
-        $this->assertNotFalse($heading, 'The orders-by-channel heading is not on the page at all.');
+        /*
+         * THE CARD'S OWN HEADING ELEMENT, NOT THE BARE STRING. A plain `strpos` for the label found
+         * the FIRST occurrence anywhere on the page, and `ANA-008`(d) added a second one: the
+         * source block's definition list reuses the card headings verbatim, deliberately, so that
+         * a figure and its provenance read as one statement. The window then started inside that
+         * list and this case failed against a screen whose table was correct — the same shape
+         * `AnalyticsLinksToFinanceTest` records, where an oracle keyed on a bare href was satisfied
+         * by the sidebar and reported work as done before any of it existed.
+         *
+         * The card renders `<h2 class="h5 mb-1">`, which the definition list does not, so matching
+         * the element pins the window to the card. A `<dt>` can never satisfy it.
+         */
+        $heading = strpos($html, '<h2 class="h5 mb-1">' . __('Orders by channel') . '</h2>');
+
+        $this->assertNotFalse($heading, 'The orders-by-channel card heading is not on the page at all.');
 
         // The table that follows that heading, up to the next card.
         $table = substr($html, $heading, 1800);

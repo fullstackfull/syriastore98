@@ -163,7 +163,24 @@ class MerchantAndPlatformFigureParityTest extends SecurityTestCase
      * tile is an array carrying `value` and a breakdown is an array carrying `rows`, which is how
      * `FigureCsv` tells them apart, and nothing on this list may be either.
      */
-    private const NOT_A_FIGURE_GROUP = ['coverage', 'visitCoverage', 'period', 'comparisons'];
+    private const NOT_A_FIGURE_GROUP = [
+        'coverage',
+        'visitCoverage',
+        'period',
+        'comparisons',
+        /*
+         * ANA-008(d). A MAP OF PROVENANCE SENTENCES, ONE PER COUNT ON THE SCREEN — a statement
+         * about WHERE each figure was read from, not a figure. It carries neither `value` nor
+         * `rows`, which is how `FigureCsv` tells a tile from a breakdown, so it is neither.
+         *
+         * IT IS NOT `BLOCKED` AND IT IS NOT A MISSING COUNTERPART. The operator's own source
+         * statements already exist on `/platform/revenue` (`SaasRevenueFigures::forPlatform()`,
+         * §20/§21, `PlatformRevenueFiguresStateTheirSourceTest`), which is where `ANA-008`(d)'s
+         * operator half was already discharged; `PlatformAnalyticsFigures` is a different screen
+         * and declaring a twin here would assert a parity obligation `P05-14` does not make.
+         */
+        'figureSources',
+    ];
 
     /** OPERATOR FIGURES WITH NO MERCHANT TWIN, by design: a merchant is one store. */
     private const PLATFORM_ONLY = ['stores', 'coverage'];
