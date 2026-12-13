@@ -38,11 +38,18 @@ use Tests\TestCase;
  * running is how the hand-written README survived. If `node` is unavailable the premise case says so
  * as a FAILURE.
  *
- * WHAT THIS DOES NOT CLAIM. It does not claim the two committed runs ARE comparable — measured, they
- * are not, for three independent reasons, one of which (`node` v22.23.4 against v22.23.5) appears in
- * no prose anywhere in this repository and was found by the tool enumerating rather than by anyone
- * remembering. Closing that is one more harness run on a machine that is not oversubscribed, which
- * is `P02-XC-01`'s remaining condition and not something a comparator can supply.
+ * WHAT THIS CLAIMED UNTIL 2026-12-13, AND WHY THE CLAIM IS NOW THE OPPOSITE ONE. It used to say it
+ * did *not* claim the two committed runs are comparable — measured then, they were not, for three
+ * independent reasons, one of which (`node` v22.23.4 against v22.23.5) appeared in no prose anywhere
+ * in this repository and was found by the tool enumerating rather than by anyone remembering. The
+ * remaining condition was one more harness run on a machine that is not oversubscribed, and that run
+ * was taken: 12 screens, 0 skipped, `loadPerCpu` **0.13** — the quietest reading this row has ever
+ * recorded. The recorded pair is now **2026-12-01 against 2026-12-13**, every gating field matched,
+ * and §6's comparison exists as a measurement rather than as a recorded refusal.
+ *
+ * WHAT IS STILL NOT CLAIMED. The comparison is not a verdict. Phase 02 set no LCP, CLS or TTFB
+ * target, so nothing in the recorded file calls any difference a regression or an improvement, and
+ * neither does this file.
  */
 final class PerformanceBaselineComparisonTest extends TestCase
 {
@@ -338,6 +345,27 @@ final class PerformanceBaselineComparisonTest extends TestCase
      * ---------------------------------------------------------------------------------------------
      */
 
+    /**
+     * THE EARLIER RUN OF THE RECORDED PAIR, read from git history rather than from the working tree.
+     *
+     * RE-POINTED 2026-12-13, when the second real run was taken and the pair that produces a
+     * comparison changed. It was `4852b380d` (the 2026-11-01 run), against which every regeneration
+     * answered NOT COMPARABLE for ever — `node` v22.23.4 against v22.23.5 and no `debugbarInPage`
+     * recorded at all, neither of which any later run can repair. `P02-XC-01` named this move in
+     * advance: *"the pair that produces a real comparison is 2026-12-01 against the new run, and the
+     * gate's two hard-pinned references then have to be re-pointed at the new pair in the same
+     * change."*
+     *
+     * A COMMIT IS THE KEY, AND THAT IS DELIBERATE WHERE THIS PROJECT OTHERWISE PREFERS A SYMBOL.
+     * `CLAUDE.md` §3's rule is to cite a method rather than a line because a line drifts under any
+     * insertion above it. A commit id drifts under nothing: the tree at `5808dcb7a` holds the
+     * 2026-12-01 run whatever later commits do, and history is not rewritten here. What it cannot
+     * be is a path in the working tree — the harness writes `baseline.json` IN PLACE, so the
+     * earlier run of any pair only exists in history, and a copy somebody dropped beside it could
+     * be hand-edited to agree with a hand-edited comparison.
+     */
+    private const EARLIER_RUN_COMMIT = '5808dcb7a';
+
     /** The committed `COMPARISON.md` is what the tool produces from the two runs it names. */
     public function test_the_recorded_comparison_is_generated_and_not_hand_edited(): void
     {
@@ -353,12 +381,13 @@ final class PerformanceBaselineComparisonTest extends TestCase
         $status = 0;
         exec(
             'cd ' . escapeshellarg(base_path()) . ' && git show '
-            . escapeshellarg('4852b380d:' . self::DIR . '/baseline.json') . ' 2>&1',
+            . escapeshellarg(self::EARLIER_RUN_COMMIT . ':' . self::DIR . '/baseline.json') . ' 2>&1',
             $output,
             $status
         );
 
-        $this->assertSame(0, $status, 'the 2026-11-01 baseline could not be read from git history: ' . implode("\n", $output));
+        $this->assertSame(0, $status, 'the 2026-12-01 baseline could not be read from git history at '
+            . self::EARLIER_RUN_COMMIT . ': ' . implode("\n", $output));
 
         file_put_contents($earlier, implode("\n", $output));
 
@@ -375,32 +404,66 @@ final class PerformanceBaselineComparisonTest extends TestCase
             "COMPARISON.md is not what the comparator produces from the two baselines it names. Do not "
             . "hand-edit it; regenerate it:\n"
             . "  node docs/development/phase-2/tools/compare-performance-baselines.cjs \\\n"
-            . "      <(git show 4852b380d:" . self::DIR . "/baseline.json) " . self::DIR . "/baseline.json\n"
+            . "      <(git show " . self::EARLIER_RUN_COMMIT . ':' . self::DIR . "/baseline.json) " . self::DIR . "/baseline.json\n"
             . $checkOutput);
     }
 
     /**
-     * THE RECORDED COMPARISON STILL SAYS "NOT COMPARABLE", and that is asserted rather than assumed.
+     * THE RECORDED COMPARISON IS COMPARABLE, AND §6 IS THEREFORE ANSWERED BY A MEASUREMENT.
      *
-     * If a later run makes the two comparable, this case fails — which is the right moment for
-     * somebody to read `P02-XC-01` and move its status, rather than the comparison quietly becoming
-     * a real one that nobody noticed.
+     * SUPERSEDES `test_the_two_committed_runs_are_not_yet_comparable_and_say_why`, which asserted
+     * the opposite verdict and went red on 2026-12-13 exactly as `P02-XC-01` said it would: *"fails
+     * at that moment by design, which is the point at which somebody reads this row and moves its
+     * status deliberately rather than the comparison quietly becoming a real one nobody noticed."*
+     * It was not deleted to make a red test green — the comparability it was waiting for arrived,
+     * and it is replaced by the stronger claim rather than by nothing.
+     *
+     * IT STILL FIRES IN BOTH DIRECTIONS, which is why replacing it is not weakening it. A later run
+     * on a different Node, with the debugbar in the page, or with a changed method makes the
+     * recorded verdict NOT COMPARABLE again and this case goes red — the same deliberate stop, in
+     * the other direction. The comparator's refusal behaviour itself is driven on synthetic runs by
+     * `test_one_differing_field_refuses_the_comparison_and_is_named` and by
+     * `PerformanceComparabilityIsReachableTest::test_each_gating_field_still_refuses_on_its_own`,
+     * so nothing that this case stops asserting is left unasserted.
+     *
+     * AND IT ASSERTS THE DELTA TABLE REALLY HAS ROWS. "Comparable" with no arithmetic beneath it
+     * would satisfy a verdict-only assertion while printing nothing a reader could use, which is
+     * this file's own "the test cannot tell the two readings apart".
      */
-    public function test_the_two_committed_runs_are_not_yet_comparable_and_say_why(): void
+    public function test_the_recorded_comparison_is_comparable_and_differences_are_printed(): void
     {
         $written = (string) file_get_contents(base_path(self::DIR . '/COMPARISON.md'));
 
-        $this->assertStringContainsString('NOT COMPARABLE', $written);
+        $this->assertStringNotContainsString('NOT COMPARABLE', $written,
+            'the recorded comparison has gone back to refusing. A run was taken that is not '
+            . 'comparable with the earlier one at ' . self::EARLIER_RUN_COMMIT . '; read `P02-XC-01` '
+            . 'and move its status deliberately rather than regenerating past this.');
 
-        foreach ([
-            '`node` **differs**' => 'the Node version difference between the two runs',
-            'records no `debugbarInPage`' => 'the 2026-11-01 run recording no debugbar field',
-            '`loadPerCpu`' => 'the load field neither run records',
-        ] as $needle => $what) {
-            $this->assertStringContainsString($needle, $written,
-                "the recorded comparison no longer names {$what}. If a new run closed it, regenerate "
-                . 'this file and move `P02-XC-01` deliberately.');
+        $this->assertStringContainsString('**COMPARABLE.**', $written);
+
+        /* Every GATING field is present in both runs and equal — named one at a time, so a reader
+           of a failure learns which field stopped being matched rather than only that one did. */
+        foreach (['node', 'php', 'cpus', 'method', 'debugbarInPage'] as $field) {
+            $this->assertMatchesRegularExpression(
+                '/^\| `' . preg_quote($field, '/') . '` \|.*\| same \|$/m',
+                $written,
+                "the recorded comparison no longer reports `{$field}` as matched between the two runs"
+            );
         }
+
+        /* The disclosed-but-not-gating field is still shown with its value, so the demotion cannot
+           silently become a deletion (the sibling file pins the same property on synthetic runs). */
+        $this->assertStringContainsString('`loadPerCpu`', $written);
+
+        /* THE ARITHMETIC IS REALLY THERE. Rows of the per-screen table, matched on the shape the
+           comparator writes them in, not merely the heading above them. */
+        $this->assertSame(1, preg_match_all('/^## Differences, per screen$/m', $written));
+
+        $deltaRows = preg_match_all('/^\| \/[a-z]+ \[(?:ltr|rtl)\] \| `[a-zA-Z]+` \|/m', $written);
+
+        $this->assertGreaterThan(50, $deltaRows,
+            'the recorded comparison says COMPARABLE and prints almost no per-screen differences, '
+            . 'so the verdict is not resting on any arithmetic');
     }
 
     /**

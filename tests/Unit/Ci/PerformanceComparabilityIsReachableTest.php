@@ -60,10 +60,20 @@ use Tests\TestCase;
  * real runs could ever pass refusing comparisons for a reason that is noise.
  *
  * **AND IT IS NOT A GATE WIDENED TO OBTAIN A FIGURE, which is the thing this row has twice refused
- * to do. MEASURED, before and after:** the two committed runs are STILL not comparable, on `node`
- * (`v22.23.4` against `v22.23.5`) and on the earlier run's absent `debugbarInPage` —
- * `PerformanceBaselineComparisonTest::test_the_two_committed_runs_are_not_yet_comparable_and_say_why`
- * passes unchanged through this change. Nothing became comparable that was not.
+ * to do. MEASURED ON 2026-12-02, before and after:** the two runs committed THEN were still not
+ * comparable, on `node` (`v22.23.4` against `v22.23.5`) and on the earlier run's absent
+ * `debugbarInPage` — the sibling case asserting that verdict passed unchanged through the change.
+ * Nothing became comparable that was not.
+ *
+ * THAT SIBLING CASE NO LONGER EXISTS, AND THE SENTENCE ABOVE IS KEPT AS THE DATED MEASUREMENT IT
+ * WAS. It was a method of `PerformanceBaselineComparisonTest` called
+ * `test_the_two_committed_runs_are_not_yet_comparable_and_say_why` — named here outside the
+ * citation shape because the method is gone, which is what `CitedMethodsExistTest` prescribes for
+ * exactly this case. On 2026-12-13 the second harness run was taken, the recorded pair
+ * (2026-12-01 → 2026-12-13) became COMPARABLE, and the case was replaced by its inverse,
+ * `PerformanceBaselineComparisonTest::test_the_recorded_comparison_is_comparable_and_differences_are_printed`.
+ * Nothing in THIS file changed with it: every case below is driven on synthetic runs, so the
+ * reachability argument it holds is independent of which pair happens to be recorded.
  *
  * WHAT THE CASES BELOW NOW HOLD: that `loadPerCpu` cannot gate, that it is still disclosed for both
  * runs including when a run never recorded it, that the five remaining fields each still refuse on

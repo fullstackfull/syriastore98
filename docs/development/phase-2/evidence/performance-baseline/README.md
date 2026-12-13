@@ -17,13 +17,13 @@ node docs/development/phase-2/tools/render-performance-baseline-readme.cjs
 
 ## This run
 
-- **measured at** 2026-12-01T02:27:45.891Z
-- **commit** `73c450cc61343663f0b266b4903a832c19318393` on `wk/comm`
+- **measured at** 2026-12-13T10:13:37.878Z
+- **commit** `5808dcb7ae85fbe72feeba108d7282690a1ce77d` on `lane/b-merchant-1797156202`
 - **screens** 12 (6 URLs × 2 directions)
 - **node** v22.23.5 · **php** 8.3.6 · **cpus** 4
 - **method** median of 3 runs after discarding 1 warm-up navigation; CLS is the worst of the 3
 - **debugbar in the rendered page** no
-- **machine load while measuring** **unrecorded** — several lanes work this repository at once in separate worktrees, so a run taken under another lane's test suite is not comparable with a quiet one, and this run cannot say which it was
+- **machine load while measuring** **0.13× the core count** (1/5/15-minute averages 0.50 / 0.52 / 0.32)
 
 > cloud sandbox, php artisan serve, SQLite fixture, no opcache warm, no gzip, no HTTP/2, no CDN. Absolute values are NOT production figures; they are a same-hardware starting point for comparison.
 
@@ -60,39 +60,39 @@ repeatable, and the comparison is owed to the next run.
 
 | screen | dir | TTFB | cold TTFB | FCP | LCP | DCL | load | long tasks |
 |---|---|---|---|---|---|---|---|---|
-| `dashboard` | ltr | 193 | 577 | 360 | 360 | 572 | 619 | 0 (0 ms) |
-| `dashboard` | rtl | 189 | 223 | 312 | 312 | 524 | 574 | 0 (0 ms) |
-| `order-list` | ltr | 134 | 169 | 308 | 308 | 364 | 384 | 0 (0 ms) |
-| `order-list` | rtl | 179 | 133 | 416 | 416 | 481 | 483 | 0 (0 ms) |
-| `product-list` | ltr | 175 | 205 | 332 | 332 | 389 | 391 | 0 (0 ms) |
-| `product-list` | rtl | 346 | 176 | 516 | 516 | 685 | 687 | 0 (0 ms) |
-| `customer-list` | ltr | 155 | 194 | 336 | 336 | 370 | 508 | 0 (0 ms) |
-| `customer-list` | rtl | 187 | 122 | 356 | 356 | 449 | 451 | 0 (0 ms) |
-| `coupon-list` | ltr | 176 | 136 | 416 | 708 | 476 | 477 | 0 (0 ms) |
-| `coupon-list` | rtl | 197 | 309 | 400 | 400 | 509 | 510 | 0 (0 ms) |
-| `settings` | ltr | 131 | 157 | 304 | 600 | 335 | 338 | 0 (0 ms) |
-| `settings` | rtl | 197 | 199 | 440 | 916 | 502 | 503 | 0 (0 ms) |
+| `dashboard` | ltr | 283 | 884 | 404 | 404 | 745 | 998 | 0 (0 ms) |
+| `dashboard` | rtl | 235 | 488 | 336 | 356 | 700 | 978 | 0 (0 ms) |
+| `order-list` | ltr | 198 | 324 | 324 | 324 | 399 | 401 | 0 (0 ms) |
+| `order-list` | rtl | 225 | 253 | 336 | 336 | 466 | 470 | 0 (0 ms) |
+| `product-list` | ltr | 207 | 234 | 360 | 360 | 429 | 435 | 0 (0 ms) |
+| `product-list` | rtl | 201 | 205 | 308 | 308 | 382 | 385 | 0 (0 ms) |
+| `customer-list` | ltr | 219 | 219 | 356 | 356 | 436 | 438 | 0 (0 ms) |
+| `customer-list` | rtl | 185 | 199 | 372 | 372 | 441 | 443 | 0 (0 ms) |
+| `coupon-list` | ltr | 215 | 1,340 | 360 | 360 | 448 | 452 | 0 (0 ms) |
+| `coupon-list` | rtl | 184 | 192 | 304 | 304 | 368 | 370 | 0 (0 ms) |
+| `settings` | ltr | 233 | 193 | 348 | 668 | 401 | 402 | 0 (0 ms) |
+| `settings` | rtl | 220 | 171 | 344 | 680 | 401 | 403 | 0 (0 ms) |
 
 ## Weight and layout stability
 
 | screen | dir | requests | decoded | transfer | DOM nodes | CLS |
 |---|---|---|---|---|---|---|
-| `dashboard` | ltr | 65 | 4,820 KiB | 4,757 KiB | 866 | 0.0095 |
-| `dashboard` | rtl | 69 | 5,069 KiB | 5,008 KiB | 866 | 0.0042 |
-| `order-list` | ltr | 68 | 4,883 KiB | 4,821 KiB | 823 | 0.0291 |
-| `order-list` | rtl | 72 | 5,065 KiB | 5,005 KiB | 823 | 0.028 |
-| `product-list` | ltr | 68 | 4,879 KiB | 4,818 KiB | 877 | 0.0594 |
-| `product-list` | rtl | 72 | 5,062 KiB | 5,002 KiB | 877 | 0.0555 |
-| `customer-list` | ltr | 69 | 4,875 KiB | 4,814 KiB | 683 | 0.0269 |
-| `customer-list` | rtl | 73 | 5,053 KiB | 4,993 KiB | 683 | 0.0314 |
-| `coupon-list` | ltr | 68 | 4,851 KiB | 4,790 KiB | 603 | 0.0296 |
-| `coupon-list` | rtl | 72 | 5,026 KiB | 4,966 KiB | 603 | 0.0297 |
-| `settings` | ltr | 60 | 4,728 KiB | 4,664 KiB | 583 | 0.0049 |
-| `settings` | rtl | 63 | 4,883 KiB | 4,820 KiB | 583 | 0.0057 |
+| `dashboard` | ltr | 67 | 4,870 KiB | 4,808 KiB | 888 | 0.0076 |
+| `dashboard` | rtl | 71 | 5,045 KiB | 4,984 KiB | 888 | 0.0049 |
+| `order-list` | ltr | 68 | 4,916 KiB | 4,855 KiB | 874 | 0.0227 |
+| `order-list` | rtl | 72 | 5,099 KiB | 5,038 KiB | 874 | 0.0509 |
+| `product-list` | ltr | 68 | 4,919 KiB | 4,857 KiB | 969 | 0.1007 |
+| `product-list` | rtl | 72 | 5,105 KiB | 5,044 KiB | 969 | 0.1052 |
+| `customer-list` | ltr | 69 | 4,909 KiB | 4,848 KiB | 735 | 0.0701 |
+| `customer-list` | rtl | 73 | 5,087 KiB | 5,027 KiB | 735 | 0.1943 |
+| `coupon-list` | ltr | 68 | 4,884 KiB | 4,823 KiB | 651 | 0.1047 |
+| `coupon-list` | rtl | 72 | 5,060 KiB | 4,999 KiB | 651 | 0.1057 |
+| `settings` | ltr | 60 | 4,763 KiB | 4,699 KiB | 605 | 0.015 |
+| `settings` | rtl | 63 | 4,918 KiB | 4,855 KiB | 605 | 0.0061 |
 
 ### CLS against the 0.1 "good" threshold
 
-Every screen in this run is at or under 0.1. The worst is 0.0594.
+**5 of 12 screen/direction pairs are OVER 0.1:** `product-list` ltr (0.1007), `coupon-list` ltr (0.1047), `product-list` rtl (0.1052), `customer-list` rtl (0.1943), `coupon-list` rtl (0.1057).
 
 This paragraph is computed from `baseline.json` at render time. The hand-written version of
 this file claimed a screen was inside the threshold while the data file recorded `0.1182`

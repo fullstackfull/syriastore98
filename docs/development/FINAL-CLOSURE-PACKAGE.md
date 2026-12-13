@@ -28,7 +28,7 @@ prevent. **A green gate set is not scope coverage, and neither is a human decisi
 | | state | who can close it |
 |---|---|---|
 | 1 | **Engineering completion** of approved actionable implementation | **Reached**, with the single exception named in §4 and §6 | engineering |
-| 2 | **Original requirement coverage** | **NOT reached** — 214 of 392 verified, 198 open (§2) | engineering, over time |
+| 2 | **Original requirement coverage** | **NOT reached** — 215 of 392 verified, 197 open (§2) | engineering, over time |
 | 3a | **Gap bookkeeping** | **Reached 2026-12-12** — the gap register's `NOT IMPLEMENTED` bucket is empty; see §2 | engineering |
 | 3 | **Verification** | **Reached for the frozen candidate** (§3), on the engines named there | engineering |
 | 4 | **Human acceptance** | **NOT reached, and no assistant may record it** (§5) | the owner / an authorised human reviewer |
@@ -124,15 +124,15 @@ states as *a duplicated figure is only safe if something checks it*.
 | phase | recovered requirements | verified complete | not complete |
 |---|---|---|---|
 | 01 Foundation | 70 | 25 | **45** |
-| 02 Merchant Experience | 114 | 100 | **14** |
+| 02 Merchant Experience | 114 | 101 | **13** |
 | 2.5 Premium Merchant Experience | 52 | 34 | **18** |
 | 03 Storefront, Themes, Official Website and Documentation | 38 | 22 | **16** |
 | 04 Commerce | 54 | 26 | **28** |
 | 05 Marketing & Analytics **and** 06 SaaS & Premium Super Admin | 64 | 7 | **57** |
 
-**Totals: 392 recovered · 214 verified complete · 178 not complete.** A further **20 recovered
+**Totals: 392 recovered · 215 verified complete · 177 not complete.** A further **20 recovered
 requirements were never tracked at all** (`GAP-182`…`GAP-199`, `GAP-231`, `GAP-232`), so the open
-population is **198**.
+population is **197**.
 
 **The plan itself:** recovered verbatim under `docs/development/master-plan/` — the base plan, the
 same text with three approved amendments, and `DECISION-ID-REGISTER.md` carrying all **181** decision
