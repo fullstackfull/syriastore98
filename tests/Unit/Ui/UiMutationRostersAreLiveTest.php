@@ -6,7 +6,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
- * `P2.5-F-02` / `P06-06` — THIS LANE'S MUTATION ROSTERS STILL MEASURE SOMETHING.
+ * `P2.5-F-02` / `P06-06` / `P2.5-G-03` — THIS LANE'S MUTATION ROSTERS STILL MEASURE SOMETHING.
  * =================================================================================================
  *
  * `tests/Support/bin/mutate-p25-f02-menu-editor.py` inverts every claim the two menu-editor
@@ -26,8 +26,10 @@ use PHPUnit\Framework\TestCase;
  * WHY NOT THE FULL `run()`. It applies every mutation and runs a test case for each — minutes, and
  * it writes to the working tree. `check()` reads files and runs nothing.
  *
- * WHAT A FAILURE HERE MEANS. Not that the product is broken: that one of these ten inversions has
- * stopped proving anything. Re-point it at the code as it stands and re-run the roster. Do not
+ * WHAT A FAILURE HERE MEANS. Not that the product is broken: that one of the registered rosters'
+ * inversions has stopped proving anything. (The count is deliberately not quoted here: each roster
+ * carries its own floor below, and a figure restated in prose is the drift this file exists to
+ * catch.) Re-point it at the code as it stands and re-run the roster. Do not
  * delete the entry — that is how a guard disappears quietly.
  */
 final class UiMutationRostersAreLiveTest extends TestCase
@@ -43,6 +45,7 @@ final class UiMutationRostersAreLiveTest extends TestCase
     private const ROSTERS = [
         'tests/Support/bin/mutate-p25-f02-menu-editor.py' => 12,
         'tests/Support/bin/mutate-p06-06-coupon-pdf.py' => 7,
+        'tests/Support/bin/mutate-p25-g03-evidence-tree-coverage.py' => 10,
     ];
 
     /** @return array{0: int, 1: string} exit status and combined output */

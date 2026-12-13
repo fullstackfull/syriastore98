@@ -264,3 +264,46 @@ Phase 2.5 — the dispatch for this item says the ratchet already exists and is 
 The cheapest honest closure is one assertion over the other five roots with its own declared list,
 which is engineering and needs no owner decision; it is recorded here so that it is a named residual
 instead of a silent one.
+
+---
+
+**2026-12-13 — THIS RESIDUAL IS CLOSED, AND CLOSING IT FOUND A TREE §5 NEVER LOOKED AT.** The
+paragraph above stands as written on 2026-12-03; this note records what has happened since, rather
+than editing a dated measurement. The "cheapest honest closure" it proposes — one assertion over the
+other five roots with its own declared list — was built on 2026-12-09 as
+`tests/Unit/Ui/EvidenceRecordsAcrossPhasesTest`, which declares the record-less set of the
+`phase-2`…`phase-6` trees and asserts it in both directions, so the 30th cannot join quietly.
+
+**But the root set those two ratchets cover is itself hand-maintained, and nothing was guarding it.**
+Asked of every evidence tree the repository tracks (`git ls-files`, so the question cannot go stale
+as directories are added) there are **ten** trees, the two ratchets covered **six**, and of the other
+four `docs/design-system/evidence` holds **14** capture-bearing directories with **no**
+`measurements.json` — a population this document's §5 did not enumerate, because §5's subject was
+the phase trees, and which no test declared. The remaining three hold **zero** capture-bearing
+directories (`docs/development/evidence`, `docs/development/phase-1/evidence`, and the
+repository-root `evidence/`: Markdown write-ups, MySQL roster reports and logs, harness HTML/JSON),
+so they satisfy the requirement vacuously.
+
+`tests/Unit/Ui/EveryEvidenceTreeIsRatchetedTest` closes the class rather than the instance: the root
+set is **discovered** instead of listed, so a new evidence tree is a red test naming itself; the 14
+are grandfathered **by name** in both directions; the three capture-free trees are **declared** so a
+vacuous pass cannot stop being vacuous in silence; and the sentence "the Phase-2.5 tree is ratcheted"
+is pinned where it actually rests — the census's **default root**, one assignment in a shell script
+that nothing checked, proved by comparing the default run against an explicit one.
+
+**The disposition of the 14 is this document's, by the same reasoning and with nothing new added to
+it:** their renders are gone, so their records cannot be produced after the fact, and they join the
+**enumerated historical exemption** rather than being "fixed" by a re-run that would describe
+different pages. One of them, `typography-2026-11-04`, carries `before-matrix.json` and
+`after-matrix.json` — a machine-readable record under a different NAME, the same distinction §5 drew
+for the ten phase directories holding some other `.json`, and the same conclusion: a fact for the
+reader, not a reason to change what the requirement asks for.
+
+**Executed 2026-12-13:** `EveryEvidenceTreeIsRatchetedTest` 6 passed / 28 assertions; both sibling
+ratchets re-run at the same head, 8 passed / 68 assertions;
+`tests/Support/bin/mutate-p25-g03-evidence-tree-coverage.py` 10 mutants, **all caught**, exit 0 —
+the first mutation roster `EvidenceRecordsAcrossPhasesTest` has ever had, so three of its claims had
+never been inverted. Registered in `UiMutationRostersAreLiveTest` so the roster cannot go dead.
+**Nothing was weakened:** no historical `measurements.json` was written or overwritten, no evidence
+was deleted, neither sibling ratchet's declared subject was widened, and the requirement is still not
+recorded as waived.
