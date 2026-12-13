@@ -404,3 +404,32 @@ actually been done to it since. They are different questions and the matrix keep
 | x-ss.progress | ``partial/component`` | needs-polish | **REDESIGNED AND VERIFIED** | P2.5-DS-GALLERY; four captures under evidence/ds-gallery-2026-11-09/ |
 | Super Admin dashboard | ``GET /dashboard (type='super admin' branch)`` | unknown | **OUT OF SCOPE** | Phase 06 (SaaS & Super Admin), not Phase 2.5 Merchant Experience |
 
+## Inherited from Phase 02 — the un-deferred partials, carried forward BY NAME (`P02-XC-07`, `P02-B4`)
+
+`P02-XC-07`'s `Next action` asked for exactly this and it had never been done: *"Carry the
+un-deferred partials (D9/I2, I4/I5, G5, K8-G8/G9, K13-G4, K17 stages 2–3) into the Phase 2.5
+register explicitly, so closure is not claimed on them."* Written 2026-12-13 by the integrator.
+Before this section, four of those six spellings appeared **nowhere** under
+`docs/development/phase-2.5/` — so an item whose whole purpose was to stop a false closure claim was
+invisible to the register that would have made the claim.
+
+**This section records them; it does NOT re-assess them.** Each row's verdict column is the
+2026-10-25 coverage audit's own wording, quoted, and the last column is only what the matrix says
+TODAY — which for two of them is *closed*, so the carry-forward is **four items, not six**:
+
+| audit id | requirement, as the audit worded it | audit verdict (2026-10-25) | where it went | state today |
+|---|---|---|---|---|
+| `B4` | Improved header | **MISSING** — *"has no row at all"* | `P02-B4` | **OPEN.** The header restyle is the inherited item; the row says in terms that WS B4 must not be reported as fully delivered in Phase 02 terms. |
+| `D9` / `I2` | Contextual help / contextual field help | **MISSING** — *"no row (same gap as I2)"* | ledger row `P2-06-10`, acceptance *"help attached to the field it is about via `aria-describedby`, in both languages"* | **OPEN as a register item.** `tests/Feature/Merchant/ContextualFieldHelpTest` exists and was touched again on 2026-12-13; this section does not read a test's existence as closure, which is the standard `P02-XC-07` was written to protect. |
+| `I4` / `I5` | Short task-oriented instructions / accessible UI guidance | **MISSING** — *"no row"*, twice | ledger row `P2-06-12` | **OPEN as a register item.** |
+| `G5` | Workspace UI preferences | PARTIAL — *"workspace chip/rail exist; no row for UI preferences as a set"* | ledger row `P2-01-11` → `P02-G5` | **CLOSED 2026-12-13.** Re-termed `VERIFIED COMPLETE` in the requirement matrix by the integrator's figure pass — delivered under owner ruling `J53`, measured at 22 passed / 78 assertions. Not new engineering: the row had been engineering-closed with stale descriptive fields keeping a `PARTIALLY IMPLEMENTED` label alive. |
+| `K8` (gaps G8/G9) | Orders and order details | PARTIAL — *"status naming fixed; orders/order-detail UX not tracked"* | ledger row `P2-07-6` → `P02-K8` | **CLOSED 2026-12-13.** Re-termed `VERIFIED COMPLETE`; all four Flutter surfaces closed by execution that day. |
+| `K13` (gap G4) | Employee permissions in the app | **MISSING** — *"employee permissions in the app: no row"* | ledger row `P2-07-13`, acceptance *"the app hides and refuses what the employee may not do"* | **OPEN as a register item.** |
+| `K17` stages 2–3 | Secure authentication behaviour in the app | **MISSING** — *"no row"* | ledger row `P2-07-15`, acceptance *"token handling, logout and refusal behaviour are correct and do not log"* | **OPEN as a register item.** `K17` is the one spelling of the six that was already discoverable here (10 documents mention it), which is why its stages are named rather than the id alone. |
+
+**Why the two closures are stated here rather than left to the matrix:** `P02-XC-07`'s list was
+written on 2026-10-25 and nothing re-read it after the matrix moved, so a reader carrying the six
+forward today would have re-opened two requirements that are closed — the same direction of error as
+every other stale list in this repository, costing work rather than hiding it. The four that remain
+open are open **as register items**: none is asserted to be unbuilt, and none may be reported as
+delivered without the evidence its ledger row asks for.

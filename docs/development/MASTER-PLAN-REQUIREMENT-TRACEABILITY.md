@@ -1785,7 +1785,7 @@ narrowed; no new permission was invented.
 - **Evidence:** tests/Unit/Ui/HeaderAccessibleNamesTest.php, HeaderContrastTokensTest.php, HeaderDropdownTriggerNamesTest.php, SharedHeaderDesignSystemScopeTest.php, MerchantHeaderStaysOnScreenTest.php
 - **Gap:** The header's styling has NOT moved onto design-system tokens; it is an additive scope only. The ledger cell itself says so: 'THE STATUS CELL THEREFORE STAYS PARTIAL.'
 - **Responsible:** Phase 2.5 — Premium Merchant Experience (owner decision)
-- **Next action:** Carry the header restyle into Phase 2.5 as an explicit inherited item; do not report WS B4 as fully delivered in Phase 02 terms.
+- **Next action:** Carry the header restyle into Phase 2.5 as an explicit inherited item; do not report WS B4 as fully delivered in Phase 02 terms. **DONE 2026-12-13:** the header restyle is row 1 of *Inherited from Phase 02* in `docs/development/phase-2.5/PHASE-2.5-COVERAGE-MATRIX.md`, carrying this bullet's own instruction with it, so the prohibition travels with the item rather than living only here.
 
 ### `P02-B5` — B — Merchant Workspace and Navigation
 
@@ -3213,7 +3213,7 @@ narrowed; no new permission was invented.
 - **Evidence:** PHASE-02-CLOSURE-RECORD.md §5–§8; this matrix's per-requirement rows
 - **Gap:** The eight/nine partial requirements above are not all covered by an owner decision: D9/I2, I4/I5, G5 and K8's G8/G9 have no decision deferring them. Phase 02 was closed for development with those open.
 - **Responsible:** Owner / Phase 2.5
-- **Next action:** Carry the un-deferred partials (D9/I2, I4/I5, G5, K8-G8/G9, K13-G4, K17 stages 2–3) into the Phase 2.5 register explicitly, so closing Phase 02 does not retire them.
+- **Next action:** Carry the un-deferred partials (D9/I2, I4/I5, G5, K8-G8/G9, K13-G4, K17 stages 2–3) into the Phase 2.5 register explicitly, so closing Phase 02 does not retire them. **DONE 2026-12-13 — APPENDED AT THE END OF THIS CELL, not by re-heading the field marker.** The six are carried into `docs/development/phase-2.5/PHASE-2.5-COVERAGE-MATRIX.md` under *Inherited from Phase 02*, each with the 2026-10-25 audit's own wording quoted, the ledger row it became, and what the matrix says today. **Four of the six spellings appeared NOWHERE under `docs/development/phase-2.5/` before that**, so the one item whose purpose was to stop a false closure claim was invisible to the register that would have made it. **And this list was stale in the favourable direction: TWO of the six are closed** — `G5` and `K8` were re-termed `VERIFIED COMPLETE` on 2026-12-13, so a reader carrying all six forward would have re-opened two closed requirements. The carry-forward is `B4`, `D9`/`I2`, `I4`/`I5`, `K13` and `K17` stages 2-3. Nothing here re-assesses any of them.
 
 ### `P02-XC-08` — Cross-cutting — §9 Git and §4 Execution Principles
 
