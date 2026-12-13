@@ -167,8 +167,10 @@ final class OperatorCapabilityMap
            unable to read under it, which is precisely the dormancy this clause was built to
            end (every real interaction pushed to `full`, the one scope that admits
            impersonation). The narrowing that matters here is not a second capability: it is
-           `SupportAccessConsole::permits()`, which requires a live, consented, unexpired grant
-           whose GRANTEE is the caller, re-asked on every hit. */
+           the grant itself: `SupportAccessConsole::openableGrants()` serves only grants whose
+           `grantee_id` IS the caller and that `SupportAccessGate::grantIsActive()` still admits,
+           and `SupportAccessConsoleController::show()` re-asks `grantIsActive()` per hit, so a
+           consent withdrawn or an expiry passed between two clicks refuses the second. */
         'App\Http\Controllers\SupportAccessConsoleController@index' => OperatorCapabilities::PLATFORM_SUPPORT_ACCESS,
         'App\Http\Controllers\SupportAccessConsoleController@show' => OperatorCapabilities::PLATFORM_SUPPORT_ACCESS,
 
