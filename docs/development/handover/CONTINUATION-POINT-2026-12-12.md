@@ -109,7 +109,7 @@ files) is transferred.
   pointer present. CLAUDE.md §5 in this repo references the Laravel graph.
 
 ## 8. Verification (linked to head SHA `12f65c659`)
-**Independently reconfirmed on `12f65c659` via PR #144 CI — every automated check GREEN:** both
+**Independently reconfirmed on `12f65c659` via PR #144 CI — every automated check GREEN** (**and that is anchored to that head: the BLOCKING `Secret scan` was `failure` on `c124d6b66`, fixed in `d619cc709` — `FINAL-CLOSURE-PACKAGE.md` §11.6**)**:** both
 required Tests jobs (real suites, PayHere-excluded and clean-install), Dependency advisories,
 Merge-base regression gate, MySQL verifications, Static checks, Secret scan, Browser checks,
 Capture-assertion gate, security push-report, security human-approval. The ONLY red is **"Security-

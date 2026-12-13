@@ -2,7 +2,7 @@
 
 Multi-tenant Laravel e-commerce SaaS. Laravel 11.57 on PHP 8.3, built on the vendored **WorkDo
 eCommerceGo** addon platform (70 modules under `packages/workdo/`). A second repository,
-`StoreSyria_app98`, is the shipped **admin** Flutter app. **Resuming or new account? Read `docs/development/handover/CONTINUATION-POINT-2026-12-12.md` (the latest account-transfer handoff: the full Laravel-12 consolidation is staged on PR #144 / `claude/affectionate-mendel-298yrd` @ `12f65c659`; automated CI green; the merge to `main` is blocked ONLY on two genuine human gates), then `docs/development/PROJECT-STATE.md`** — its NEXT EXECUTABLE ACTION block is the canonical handoff; scope is the WHOLE project, not just the branch's phase.
+`StoreSyria_app98`, is the shipped **admin** Flutter app. **Resuming or new account? Read `docs/development/handover/CONTINUATION-POINT-2026-12-12.md` (the latest account-transfer handoff: the full Laravel-12 consolidation is staged on PR #144 / `claude/affectionate-mendel-298yrd` @ `12f65c659`; **that head’s "automated CI green" is an ANCHORED measurement, not a standing fact — on `c124d6b66` the BLOCKING `Secret scan` was red, fixed in `d619cc709`, so read the current head’s check runs instead of this sentence**; the merge to `main` is blocked on two genuine human gates), then `docs/development/PROJECT-STATE.md`** — its NEXT EXECUTABLE ACTION block is the canonical handoff; scope is the WHOLE project, not just the branch's phase.
 
 The full analysis lives in `docs/`. This file is the short version of what will bite you, and it
 records only things verified by reading or executing the code.

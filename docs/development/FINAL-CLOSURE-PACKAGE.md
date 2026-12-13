@@ -841,6 +841,53 @@ absence of a technical block is not the presence of a review, so the merge still
 
 ---
 
+### 11.6 A BLOCKING CI GATE WAS RED AND EVERY DOCUMENT SAID IT WAS GREEN
+
+**This is the one finding in §11 that was not already known, and it contradicts a sentence this
+package, `PROJECT-STATE.md` and `CLAUDE.md` all carried: that the only red check is the human
+checklist.** It was found by a safety-net check-in reading the check runs, not by any local suite.
+
+**Measured on `c124d6b66`:** the `Secret scan` check run is **`failure`**, at step 3,
+*"Diff screen (no dependencies)"* — which the job's own comment identifies as the **BLOCKING**
+layer of the two (*"it only sees changed lines, so it fails exactly when a NEW secret is
+introduced"*). The `Gitleaks (full history)` step after it is `skipped`, so the reporting layer
+never ran either. Reproduced locally with the job's own invocation,
+`.github/scripts/scan-secrets.sh <pull-request-base-sha> .`: **exit 1, one hit**, at
+`docs/development/FINAL-SECURITY-REVIEW-EVIDENCE.md:329`.
+
+**The cause, and it is the hazard this repository documents at length.** That line was prose *about
+the scanner* which pasted the scanner's own digit-bearing fixture verbatim, in order to show that
+`NARROWING 3` had not widened into a hole. A digit is precisely what `NARROWING 3` does not exempt
+(`^[a-z]+(_[a-z]+)+$`, anchored and digitless) — that is the entire reason the fixture exists — so
+**the sentence demonstrating the narrowing's limit became the one credential-shaped literal the diff
+adds.** The sibling line directly above it, which quotes two digitless name-mappings, is correctly
+exempt; verified by applying `NARROWING 3`'s own regex to it rather than by reading it. Fixed in
+`d619cc709` by citing `tests/Unit/Ci/SecretScannerCoverageTest.php` — which `EXCLUDE_RE` exempts
+*because* a coverage test must contain credential-shaped values — and describing the difference in
+words. No rule was narrowed, no path excluded, no value invented, and the pack is still **18
+unticked / 0 ticked**. Re-run on the committed tree: **exit 0**, *"no credential-shaped literals
+added in 4837 changed file(s)"*.
+
+**Two things about this are worth more than the fix.**
+
+**(a) IT WAS INTRODUCED BY `b74cff460`, THE SAME COMMIT WHOSE TEXT REPORTED THE SCAN GREEN.** Three
+paragraphs above the offending line, that commit wrote *"The scan is now green (re-run on this
+head: … exit 0)"*. **That claim was true when it was measured and false by the time it was
+written** — the note broke the gate it was reporting on. It is superseded in place in the pack
+rather than deleted. The general rule, which is already in `CLAUDE.md` §3 and earned another
+instance here: a measurement taken before an edit is not a measurement of the edit.
+
+**(b) “EVERY AUTOMATED CHECK GREEN” WAS A CLAIM ABOUT `12f65c659`, AND IT WAS STILL BEING QUOTED AS
+CURRENT NINE COMMITS LATER.** The claim was never false; it was **stale**, and it was stale in the
+direction that matters, because it was the sentence a reader used to conclude that only a human
+could move the board. **Local suites could not have caught this**: the Unit, Contract, governance
+and Ci suites are all green on this tree, and this gate does not run in any of them — it runs over
+`BASE...HEAD`, a thing only CI computes. One practical note for the next person, because it wastes
+a cycle otherwise: `scan-secrets.sh` diffs `BASE...HEAD`, so an **uncommitted** fix is invisible to
+it and a local re-run fails identically until you commit.
+
+---
+
 ## What this package does not do
 
 It does not merge anything, retarget any pull request, deploy anything, touch production, rotate any
