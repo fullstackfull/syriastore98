@@ -53,9 +53,11 @@ use Tests\TestCase;
  * shape. 385 are named here, out of 1,456 Blade files of which 508 hold a raw print at all."* Lane
  * D wrapped the three themes' home-page icons, logos and avatars in `<picture>` (GAP-274), adding
  * SIX `storefront_webp_source()` sites, all `E`; `sites` and `unsafe` moved by six, safe-by-shape,
- * `scannableFiles` and `bladeFiles` did not move at all.
+ * `scannableFiles` and `bladeFiles` did not move at all. A SEVENTH followed the same day -- the
+ * customer's own order list, the sixth `h-20 w-20` thumbnail -- so the pre-order-list reading was
+ * *"1,996 of the 2,387 ... 391 are named here"* and only `sites` and `unsafe` moved again.
  *
- * **1,996 of the 2,387 raw-print sites are safe by shape. 391 are named here**, out of 1,456 Blade
+ * **1,996 of the 2,388 raw-print sites are safe by shape. 392 are named here**, out of 1,456 Blade
  * files of which 508 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
  * 1,429, then 1,430, then 1,433, then 1,434, then 1,437, then 1,439 when lane `p-c-fulfil` added the
  * RET-002 and INV-008 queue views during the 2026-12-06 integration, which took TEN merges to settle,
@@ -429,6 +431,12 @@ final class UnescapedOutputCensusTest extends TestCase
         'resources/views/front_end/pages/order-complete.blade.php :: $themeSettings[\'order_cmp_description\'] ?? __("Your order has been successfully processed! We\'ve sent you an email confirmation. Our team will reach out if we need any additional information.")' => 'T',
         'resources/views/front_end/pages/order-detail.blade.php :: \\App\\Models\\ProductVariant::variantlist($item[\'variant_id\'])' => 'E',
         'resources/views/front_end/pages/order_list_filter.blade.php :: \\App\\Models\\ProductVariant::variantlist($product[\'variant_id\'])' => 'E',
+        /* P03-A-03 / GAP-274, 2026-12-13 -- the sixth fixed-width line thumbnail. Same `E` and same
+           reason as the other eighteen `storefront_webp_source()` wraps. The path here comes out of
+           the ORDER's `product_json` rather than off a product row, which changes nothing about the
+           escaping: the helper percent-encodes each segment and passes the finished URL through
+           `e()` whatever the source of the string. */
+        'resources/views/front_end/pages/order_list_filter.blade.php :: storefront_webp_source($product[\'image\'] ?? null, \\App\\Support\\Storefront\\StorefrontImageSizes::LINE_THUMBNAIL, $store->id ?? null)' => 'E',
         'resources/views/front_end/pages/page.blade.php :: $page->page_content' => 'R',
         'resources/views/front_end/pages/privacy-policy.blade.php :: $section->summernote ?? \'\'' => 'R',
         'resources/views/front_end/pages/privacy-policy.blade.php :: $themeSettings[\'privacy_policy_note\'] ?? __(\'This Privacy Policy explains how we collect, use, and protect your personal information.\')' => 'T',
@@ -1721,9 +1729,14 @@ final class UnescapedOutputCensusTest extends TestCase
            avatar, stylique's reviewer avatar. All six take `E` for the same reason as the thirteen
            before them, so safe-by-shape HOLDS AT 1,996 again and `scannableFiles` does not move at
            all: each of those three files already held a raw print. RE-MEASURED, not summed. */
-        $this->assertSame(2387, count($sites),
+        /* 2,387 -> 2,388 and NAMED 391 -> 392 [2026-12-13, lane D, same day]: ONE more
+           `storefront_webp_source()` wrap, the customer's own order list -- the sixth `h-20 w-20`
+           thumbnail, which the cart slice had named as NOT DONE for a reason that measured false.
+           `E` again, safe-by-shape HELD at 1,996 once more, `scannableFiles` unmoved (that file
+           already held a `ProductVariant::variantlist()` raw print). RE-MEASURED, not summed. */
+        $this->assertSame(2388, count($sites),
             'the number of raw-print sites changed. Update the docblock figure and read the new ones');
-        $this->assertSame(391, count($unsafe),
+        $this->assertSame(392, count($unsafe),
             'the number of sites needing a disposition changed. Update the docblock figure');
         // 2,005 safe by shape on the merged tree: `p-c-fulfil`'s two new sites were both safe (377
         // unmoved then), and lane `p-a-bundles` moved `unsafe` 377 -> 380 (three `V` sites, in the
@@ -1809,7 +1822,7 @@ final class UnescapedOutputCensusTest extends TestCase
         ksort($byCode);
 
         $this->assertSame(
-            ['C' => 59, 'E' => 57, 'F' => 10, 'J' => 30, 'L' => 30, 'M' => 63, 'R' => 19, 'S' => 15, 'T' => 71, 'V' => 37],
+            ['C' => 59, 'E' => 58, 'F' => 10, 'J' => 30, 'L' => 30, 'M' => 63, 'R' => 19, 'S' => 15, 'T' => 71, 'V' => 37],
             $byCode,
             'the disposition distribution changed. If a site was re-dispositioned, say why in the '
             . 'entry or in NOTES and update the J43 report, which quotes these figures'

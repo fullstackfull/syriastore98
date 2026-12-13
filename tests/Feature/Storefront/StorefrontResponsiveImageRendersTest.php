@@ -568,6 +568,91 @@ class StorefrontResponsiveImageRendersTest extends TestCase
      * plan to decide whether a shipping figure exists, and the breakdown service it calls takes a
      * different branch with none.
      */
+    /**
+     * THE CUSTOMER'S OWN ORDER LIST, WHICH THE PREVIOUS SLICE NAMED AS "NOT DONE" FOR A REASON THAT
+     * TURNED OUT TO BE WRONG IN TWO INDEPENDENT WAYS.
+     *
+     * That slice recorded `order_list_filter.blade.php` as the sixth fixed-width thumbnail and left
+     * it out, writing that *"its view is handed no `$store`, and adding one means inserting a line
+     * in `AccountProfileController`, which moves every `AccountProfileController.php:<n>`
+     * citation below it."* MEASURED, and both halves are false:
+     *
+     *   1. `ViewServiceProvider`'s storefront composer is keyed on `front_end.pages.*`, under which
+     *      this view resolves, and it shares BOTH `store` and `slug` -- which is why the view's
+     *      existing `route('page.product', [$slug, ...])` works at all. The `$store` was there the
+     *      whole time.
+     *   2. `order_page_filter()` ALREADY holds `$store` in a local variable on its own second line
+     *      (`Store::where('slug', $storeSlug)->firstOrFail()`), and `compact()` takes another name
+     *      on the SAME line, so the explicit pass costs zero line delta and moves no citation at
+     *      all. `git diff --stat` reads `1 insertion(+), 1 deletion(-)`.
+     *
+     * It is passed explicitly anyway, so the fragment does not depend on the composer resolving a
+     * route parameter on an AJAX endpoint -- and this case is what says the chain really closes,
+     * because the fragment is JSON-wrapped HTML from a POST-less AJAX route that no rendered test
+     * in this file otherwise reaches.
+     *
+     * @return string the fragment's HTML, decoded out of the JSON envelope
+     */
+    private function orderListFragment(string $language, ?string $image = null): string
+    {
+        $this->store->default_language = $language;
+        $this->store->save();
+
+        $customer = \App\Models\Customer::forceCreate([
+            'first_name' => 'Ord', 'last_name' => 'Erlist',
+            'email' => 'responsive-image-orders-' . $language . '-' . substr(md5((string) $image), 0, 6) . '@example.test',
+            'mobile' => '5550102', 'password' => bcrypt('x'),
+            'store_id' => $this->store->id, 'status' => 1, 'register_type' => 'email',
+        ]);
+
+        /* The thumbnail's path comes from the ORDER's `product_json`, not from the product row --
+         * which is why the wrap takes `$product['image']` and why this fixture must spell it out. */
+        \App\Models\Order::forceCreate([
+            'store_id' => $this->store->id,
+            'customer_id' => $customer->id,
+            'product_order_id' => 'RESP-' . strtoupper($language) . '-' . strtoupper(substr(md5((string) $image), 0, 4)),
+            'order_date' => now(),
+            'delivered_status' => 1,
+            'product_price' => 120,
+            'final_price' => 120,
+            /* EVERY KEY THE VIEW READS, derived by grepping the Blade for `$product[...]` rather
+             * than guessed -- a missing `orignal_price` (the shipped spelling) answers HTTP 500 in
+             * `order_currency_format_with_sym()`, and a 500 would have made this case's premise
+             * assertion the only thing it ever measured. */
+            'product_json' => json_encode([[
+                'product_id' => $this->product->id,
+                'variant_id' => 0,
+                'qty' => 1,
+                'quantity' => 1,
+                'price' => 120,
+                'orignal_price' => 120,
+                'final_price' => 120,
+                'name' => $this->product->name,
+                'image' => $image ?? $this->product->cover_image_path,
+            ]]),
+        ]);
+
+        $this->actingAs($customer, 'customers');
+
+        /* `withoutExceptionHandling()` IS KEPT, not a debugging leftover: without it this route's
+         * first run answered a bare 500 and the premise assertion below could say only "500 rather
+         * than 200". With it the real cause is named -- here a `product_json` key the view reads and
+         * the fixture did not supply -- which is the difference between a diagnosis and a retry. */
+        $response = $this->withoutExceptionHandling()
+            ->get('/' . $this->store->slug . '/order-filter?filter_order=all&page=1');
+
+        $this->assertSame(200, $response->status(),
+            'premise: the order-list fragment answered ' . $response->status() . ' rather than 200.');
+
+        $html = (string) (((array) $response->json())['html'] ?? '');
+
+        $this->assertStringContainsString('RESP-' . strtoupper($language) . '-' . strtoupper(substr(md5((string) $image), 0, 4)), $html,
+            'premise: the fragment does not contain the order it was asked for, so it is not this '
+            . 'customer\'s order list and nothing below is about the thumbnail.');
+
+        return $html;
+    }
+
     private function basketShopper(): \App\Models\Customer
     {
         $planId = \Illuminate\Support\Facades\DB::table('plans')->insertGetId([
@@ -718,6 +803,105 @@ class StorefrontResponsiveImageRendersTest extends TestCase
                 'premise: %s still renders the wrap.', $surface));
             $this->assertStringNotContainsString('<source', $html, sprintf(
                 '%s offered a WebP source for an image that has no variants.', $surface));
+        }
+    }
+
+    /**
+     * BOTH DIRECTIONS, because the order list is a responsive grid (`grid-cols-1 md:grid-cols-2
+     * lg:grid-cols-3`) around a thumbnail that is NOT responsive -- `h-20 w-20`, the same fixed
+     * 5rem box as the cart page, the checkout panel and the wishlist line, which is exactly why one
+     * figure serves all four and why a grid that mirrors under RTL cannot change it.
+     */
+    #[Test]
+    #[DataProvider('languages')]
+    public function test_the_customers_own_order_list_offers_webp_for_its_line_thumbnail(string $language): void
+    {
+        $pictures = $this->pictures($this->orderListFragment($language));
+
+        $this->assertCount(1, $pictures,
+            'premise: the fragment renders exactly one <picture> for its single ordered line.');
+
+        $this->assertStringContainsString('<source type="image/webp"', $pictures[0],
+            'the order list offers no WebP source, so a shopper reviewing their own orders still '
+            . 'downloads the merchant\'s full-size original for every line of every order.');
+
+        $this->assertStringContainsString(
+            'sizes="' . StorefrontImageSizes::LINE_THUMBNAIL . '"',
+            $pictures[0],
+            'the order list does not declare the same 5rem box as the other three `h-20 w-20` '
+            . 'surfaces, so one of the four is wrong.'
+        );
+    }
+
+    /**
+     * THE STORE ID ON THAT WRAP IS A TENANCY CONTROL, AND THIS CASE EXISTS BECAUSE A MUTATION
+     * SURVIVED WITHOUT IT.
+     *
+     * Replacing `$store->id ?? null` with a null in the order-list wrap left the case above GREEN,
+     * with all 12 assertions passing: `ImageVariants::existing($path, null)` still FINDS the
+     * variants, because with no store id `candidates()` asks only *"is this A store folder"* rather
+     * than *"is it THIS store's"* -- `StoredPathPolicy::isSafe()` short-circuits on a null for the
+     * same reason. So for an honest path the two behave identically and no rendered assertion about
+     * this store's own thumbnail can tell them apart.
+     *
+     * WHAT THEY DO NOT SHARE is what happens to a path naming ANOTHER tenant's uploads folder, and
+     * `product_json` is exactly the kind of column where that matters: it is a stored JSON blob
+     * written at checkout, not a validated column, and `order_refund_request` once REWROTE it from
+     * request input (`CustomerAccountBoundaryTest` carries that defect's record). With the store id
+     * passed, `candidates()` refuses the foreign folder and the helper's first guard returns an
+     * empty string -- no `<source>` at all, and the `<img>` renders as before. With a null it would
+     * publish a `srcset` of another merchant's files.
+     *
+     * The premise is asserted in both directions: the foreign variants really exist on disk (or the
+     * absence below would be about a missing file), and this store's own path really does produce a
+     * source (or the case would pass on "this fragment never offers anything").
+     */
+    #[Test]
+    public function test_an_order_line_naming_another_tenants_upload_is_offered_no_source(): void
+    {
+        $foreignFolder = base_path('uploads/' . (self::STORE_ID + 1));
+
+        $this->assertDirectoryDoesNotExist($foreignFolder,
+            'premise: the other tenant\'s folder must not already exist');
+
+        mkdir($foreignFolder, 0o755, true);
+
+        try {
+            $image = imagecreatetruecolor(900, 900);
+            imagefilledrectangle($image, 0, 0, 899, 899, imagecolorallocate($image, 20, 60, 140));
+            $foreign = 'uploads/' . (self::STORE_ID + 1) . '/other-tenant.png';
+            imagepng($image, base_path($foreign));
+            imagedestroy($image);
+
+            ImageVariants::generate($foreign, self::STORE_ID + 1);
+
+            $this->assertNotSame([], ImageVariants::existing($foreign, self::STORE_ID + 1),
+                'premise: the other tenant\'s variants must really be on disk, or the absence below '
+                . 'would be about a missing file rather than about the confinement');
+
+            $this->assertNotSame([], ImageVariants::existing($foreign, null),
+                'premise: with NO store id the same files ARE found -- which is the whole reason the '
+                . 'store id has to be passed, and the reason the mutation that dropped it survived');
+
+            $html = $this->orderListFragment('en', $foreign);
+
+            $this->assertStringNotContainsString('<source', $html, sprintf(
+                "an order line whose stored image path names store %d's uploads folder was offered a "
+                . "WebP <source> from that folder, on store %d's own order list. The <img> has always "
+                . 'rendered such a path; the <source> must not add a srcset of another tenant\'s files.',
+                self::STORE_ID + 1, self::STORE_ID));
+        } finally {
+            foreach (['variants', ''] as $sub) {
+                $dir = rtrim($foreignFolder . '/' . $sub, '/');
+
+                foreach ((array) glob($dir . '/*') as $entry) {
+                    if (is_file($entry)) {
+                        unlink($entry);
+                    }
+                }
+
+                @rmdir($dir);
+            }
         }
     }
 }

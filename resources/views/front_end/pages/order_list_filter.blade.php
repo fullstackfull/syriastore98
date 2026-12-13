@@ -74,7 +74,11 @@
                 <div class="flex items-start gap-3">
                 <div class="h-20 w-20 flex-shrink-0 border bg-gray-100 rounded-lg">
                     <a href="{{ route('page.product', [$slug, getProductSlug($product['product_id'])]) }}">
+                        <picture>
+                        {{-- GAP-274: the img is UNCHANGED; the source offers narrower WebP copies when they exist, and is an empty string when they do not. --}}
+                        {!! storefront_webp_source($product['image'] ?? null, \App\Support\Storefront\StorefrontImageSizes::LINE_THUMBNAIL, $store->id ?? null) !!}
                         <img loading="lazy" decoding="async" src="{{ storefront_image($product['image'] ?? null) }}" alt="cart-image" class="h-full w-full object-contain rounded-lg">
+                        </picture>
                     </a>
                 </div>
                 <div>

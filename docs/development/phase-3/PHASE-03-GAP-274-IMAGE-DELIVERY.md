@@ -305,13 +305,35 @@ instruments**: the rendered case built its expectation by reading the constant u
 mutation was genuinely equivalent, because the helper has a SECOND early return after the loop
 — it is kept as a declared survivor and a non-equivalent mutation was added beside it.
 
-**Still not done, and named rather than counted**: `order_list_filter.blade.php` renders the
+~~**Still not done, and named rather than counted**: `order_list_filter.blade.php` renders the
 same `h-20 w-20` line thumbnail on the customer's own order list and is deliberately left out —
 its view is handed only `storeSlug` and `orders`, and adding `$store` to that `compact()` means
 inserting a line in `AccountProfileController`, which moves every `AccountProfileController.php:<n>`
-citation below it. CLAUDE.md records a `Log::warning` that moved 2014 -> 2096 and was reported as
-undocumented for exactly that reason. It is a one-line change for whoever is already editing
-that controller.
+citation below it.~~ **DONE THE SAME DAY, AND BOTH HALVES OF THAT REASON WERE MEASURED FALSE.**
+(1) `ViewServiceProvider`'s storefront composer is keyed on `front_end.pages.*`, under which this
+view resolves, and it already shares BOTH `store` and `slug` — which is why the view's existing
+`route('page.product', [$slug, …])` works at all. The `$store` was there the whole time. (2)
+`order_page_filter()` already holds `$store` in a local on its own second line
+(`Store::where('slug', $storeSlug)->firstOrFail()`), and `compact()` takes another name on an
+EXISTING line, so the explicit pass is `1 insertion(+), 1 deletion(-)` — zero line delta, no
+citation moved. It is passed explicitly anyway, so the fragment does not depend on the composer
+resolving a route parameter on an AJAX endpoint.
+
+**AND THE STORE ID ON THAT WRAP TURNED OUT TO BE A TENANCY CONTROL RATHER THAN A LOOKUP DETAIL,
+WHICH A MUTATION FOUND AND THE FIRST COMMENT GOT WRONG.** Dropping `$store->id` left the ordinary
+rendered case green with 12 assertions: `ImageVariants::existing($path, null)` still finds this
+store's own variants, because with no store id `candidates()` asks only *"is this A store folder"*
+rather than *"is it THIS store's"* (`StoredPathPolicy::isSafe()` short-circuits on a null for the
+same reason). For an honest path the two are indistinguishable. What they do not share is a path
+naming ANOTHER tenant's uploads folder — and `product_json` is precisely where that matters: a
+stored JSON blob written at checkout, not a validated column, and `order_refund_request` once
+rewrote it from request input (`CustomerAccountBoundaryTest` carries that record). With the id
+passed, `candidates()` refuses the foreign folder and the helper returns an empty string — no
+`<source>`, the `<img>` rendering a foreign path exactly as it always has. With a null it would
+publish a `srcset` of another merchant's files.
+`StorefrontResponsiveImageRendersTest::test_an_order_line_naming_another_tenants_upload_is_offered_no_source`
+asserts that, with both premises driven first: the foreign variants really are on disk, and the
+same files really ARE found when no store id is given.
 
 **2026-12-13, SAME DAY, SAME LANE (`P03-A-03` third slice) — SIX MORE, AND THIS TIME THE MARKUP
 WAS THE EASY HALF.** The three themes' home pages each paint a fixed box from a column

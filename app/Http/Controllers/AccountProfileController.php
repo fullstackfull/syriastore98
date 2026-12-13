@@ -1014,7 +1014,7 @@ public function city_list(Request $request, $slug)
 
         $data['html'] = view('front_end.pages.order_list_filter', compact(
             'storeSlug',
-            'orders',
+            'orders', 'store', // GAP-274: `store` for the thumbnail's variant lookup. ON THIS LINE, so the file's line numbers do not move -- four documents cite `AccountProfileController.php:<n>`.
         ))->render();
         return $data;
     }
