@@ -10546,3 +10546,55 @@ control's passing condition is an *empty result*, the empty result has to be pro
 measurement and not an error. The `.env` guard keyed success on an **absence**; these two keyed
 success on an **unchecked emptiness**; the translation baseline keyed success on a **declaration**
 nobody re-checked. Same family, three different disguises.
+
+---
+
+## 2026-12-13 — the Phase 02 browser suite, run for the first time since the handover
+
+`P01-LEDGER-OWN-05` left `browser-checks-p02.cjs` wired behind `SS_RUN_P02=1` and out of CI behind
+one named cause: `fixtures/dashboard-after.php` supplied no `$ssRevenueFigure`, so
+`CaveatedFigure`'s guard threw *"Received NULL for Order value"* on all twelve dashboard renders.
+Repairing that uncovered three more, and the order they were found in is the evidence:
+
+| # | what it was | how it presented | measured before → after |
+|---|---|---|---|
+| 1 | the fixture builds no `CaveatedFigure` | `render-all-fixtures.sh` **exit 255** | 0 of 12 dashboard fixtures → 12 of 12 |
+| 2 | the expander cannot see past `<?php echo e_($attributes); ?>` inside an opening tag, so `figure.blade.php`'s nested `<x-ss.stat ... />` was "unclosed" and DROPPED | **exit 0**, a literal ` />` in the page, no tile | `.ss-stat__hint` 0 → 1; `SYP 1,284,500.00` absent → present |
+| 3 | the preview head omits `assets/css/customizer.css`, which the real layout loads unconditionally | ten contrast FAILs on a surface the product does not render | 150 passed / **10 failed** → 160 / 0 |
+| 4 | the suite takes an ORIGIN but the runner hands both suites `…/preview/` | `page.frames()[1]` undefined; **zero checks**, caught by the non-vacuity floor as a crash rather than a verdict | runner exit 1 → `browser checks: all suites passed` |
+
+Two of the four are the shapes this document keeps returning to. #2 is **exit 0 with less
+measured** — the render succeeded and the thing under test was simply not on the page. #3 is a
+**harness measuring something the product does not paint**: `customizer.css` carries
+`.dash-sidebar.light-sidebar { background: #fff }` at (0,2,0), which beats `.dash-sidebar` at
+(0,1,0), and `partision/sidebar.blade.php` writes both classes unconditionally — so the real drawer
+is white below 1025px and the preview's was `#1c232f`. That also explains why ledger F8's
+light-on-dark repair was removed by P2.5-PKG-A-02 and why its removal looked like a regression here.
+
+Two further false signals were standing in front of all of this and are now gone: **two permanent
+"unclosed component: x-ss.figure" warnings**, emitted because `figure.blade.php` names
+`<x-ss.figure>` inside its own exception strings (the census-reads-comments trap, in a component
+expander), and **eleven "Array to string conversion" warnings per render** from the `route()`
+stand-in concatenating an array of named parameters.
+
+### What was run
+
+```
+php artisan test tests/Feature/Merchant/DashboardPreviewFigureCarriesTheRealCaveatsTest.php
+                                                           4 passed, 15 assertions
+php artisan test tests/Unit/Ui/DashboardPreviewMutationRosterIsLiveTest.php
+                                                           2 passed, 4 assertions
+python3 tests/Support/bin/mutate-p01-own-05-dashboard-preview-figure.py
+                                                           5 of 5 CAUGHT
+php artisan test tests/Unit/Governance                     172 passed, 2,163 assertions
+bash docs/design-system/tools/run-browser-checks.sh        design-system 67 passed, 1 declared
+                                                           Phase 02    160 passed, 0 failed
+                                                           browser checks: all suites passed
+```
+
+The fixture's caveat list is a DUPLICATE of `GrossMerchandiseValue::for()`'s inline
+`[MetricCaveat::FLOAT_PRECISION]` — the metric exposes no accessor and the preview harness has no
+database or autoloader — so per `CLAUDE.md` it is only safe because something checks it. The check
+RUNS the shipped metric against a seeded store and compares the two lists as sets in both
+directions, and carries a control (a store whose `currency_code` is unrecorded produces a LONGER
+list) so that the agreement cannot be two empty arrays agreeing.
