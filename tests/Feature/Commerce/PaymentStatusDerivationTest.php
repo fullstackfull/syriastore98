@@ -4,6 +4,8 @@ namespace Tests\Feature\Commerce;
 
 use App\Services\PaymentVerificationResult;
 use App\Services\PaymentVerificationService;
+use Tests\Support\Commerce\OrderWriteCensus;
+use Tests\Support\ScansPhpMethods;
 use Tests\TestCase;
 
 /**
@@ -20,6 +22,32 @@ use Tests\TestCase;
  */
 class PaymentStatusDerivationTest extends TestCase
 {
+    use ScansPhpMethods;
+
+    /**
+     * THE LITERALS THIS POPULATION IS ALLOWED TO ASSIGN, each with the reason it is not a defect.
+     *
+     * A SAFE SET, not a list of dangerous spellings — `CLAUDE.md` §3's rule, and the reason the
+     * census below enumerates what is PERMITTED and treats everything else as a finding by default.
+     * The map is keyed `File.php::method`, the key `OrderWriteCensus::key()` builds, so it cannot
+     * drift the way a line citation does.
+     *
+     * @var array<string, array{0: string, 1: string}>  method => [literal, why it is legitimate]
+     */
+    private const DECLARED_LITERAL_ASSIGNMENTS = [
+        'Api/ApiController.php::place_order' => ['Unpaid',
+            'the storefront checkout records the order BEFORE any gateway arrival, so Unpaid is '
+            . 'the only honest value and it is the safe direction: no wallet is credited and '
+            . 'OrderFinancialService leaves the whole total outstanding until a return derives Paid.'],
+
+        'PosController.php::store' => ['Paid',
+            'an over-the-counter till sale is settled off-gateway in cash before the row exists. '
+            . 'This literal is NOT taken on trust: '
+            . 'test_the_pos_and_lottery_literals_are_equivalent_to_the_derivation_today asserts '
+            . 'that the service derives Paid for the POS type too, and goes red the day POS joins '
+            . 'ENFORCED_PAYMENT_TYPES and the two stop agreeing.'],
+    ];
+
     private PaymentVerificationService $verifier;
 
     protected function setUp(): void
@@ -338,44 +366,170 @@ class PaymentStatusDerivationTest extends TestCase
     }
 
     /**
-     * No literal `payment_status = 'Paid'` survives in either file this agent
-     * owns that writes an order.
+     * EVERY customer-order writer assigns `payment_status` through a derivation seam, or assigns a
+     * literal this file has declared with a reason. The POPULATION IS MEASURED, not listed.
      *
-     * Structural, and labelled so. It is the regression this round existed to
-     * catch: the first round's claim was made on the strength of having fixed
-     * three of four sites, and nothing asserted the fourth.
+     * ---------------------------------------------------------------------------------------------
+     *  WHY THIS REPLACED A TWO-FILE CENSUS (2026-12-13, `P01-G4`)
+     * ---------------------------------------------------------------------------------------------
+     *
+     * This method used to be `test_no_order_writer_in_these_files_asserts_paid_as_a_literal`, and
+     * the clause "in these files" was the whole problem: the population was two hand-written paths,
+     * `Api/ApiController.php` and `PaymentController.php`, described in its own docblock as "either
+     * file this agent owns". `P01-G4`'s criterion is payment-status consistency across the order
+     * writers, and `OrderWriteCensus` measures that population at **16 write sites in 16 distinct
+     * methods across 11 files** — so fourteen writers were outside the assertion, including
+     * `PosController::store`, which really does assign the literal this test was named after.
+     * A census keyed on the files somebody remembered is the same defect as a census keyed on the
+     * spellings somebody thought of (`CLAUDE.md` §3), and it reads green either way.
+     *
+     * It is ALSO the direction that matters for this criterion. Derivation is the control, and a
+     * writer outside the census is a writer nothing says anything about: `PayUPaymentController`
+     * was counted as replay-guarded for a whole round because a file-scoped `str_contains()`
+     * credited an import, and this is the same shortcut one axis over.
+     *
+     * BOTH DIRECTIONS, because a one-way census rots silently. A writer that assigns an undeclared
+     * literal fails; a declaration naming a method that is no longer a writer fails too, so a
+     * handler that is deleted or stops writing takes its exemption with it rather than leaving a
+     * standing licence behind.
+     *
+     * COMMENT-STRIPPED, via `ScansPhpMethods::methodsIn()`, for the reason this project has now
+     * recorded eight times: the prose explaining that a literal was REMOVED contains the literal.
+     * The replaced version stripped comments by hand with its own `token_get_all()` walk; the
+     * shared scanner is used instead because a second copy of a brace walk is the hazard
+     * `CLAUDE.md` §3 names, and the second copy was the one that was wrong.
      */
-    public function test_no_order_writer_in_these_files_asserts_paid_as_a_literal(): void
+    public function test_every_order_writer_derives_payment_status_or_declares_its_literal(): void
     {
-        foreach ([
-            'app/Http/Controllers/Api/ApiController.php',
-            'app/Http/Controllers/PaymentController.php',
-        ] as $file) {
-            $source = file_get_contents(base_path($file));
+        $assignments = $this->paymentStatusAssignments();
 
-            // Strip comments, so the explanatory notes that QUOTE the old line
-            // are not mistaken for the line itself.
-            $stripped = '';
+        $this->assertNotSame([], $assignments, 'the scanner found no payment_status assignment at '
+            . 'all, which means the census is measuring nothing rather than measuring compliance');
 
-            foreach (token_get_all($source) as $token) {
-                if (!is_array($token)) {
-                    // A single-character token, e.g. ';' or '='.
-                    $stripped .= $token;
+        $undeclared = [];
+
+        foreach ($assignments as $key => $expressions) {
+            foreach ($expressions as $rhs) {
+                if ($this->isADerivationCall($rhs)) {
                     continue;
                 }
 
-                if (in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true)) {
+                $declared = self::DECLARED_LITERAL_ASSIGNMENTS[$key] ?? null;
+
+                if ($declared !== null && str_contains($rhs, "'" . $declared[0] . "'")) {
                     continue;
                 }
 
-                $stripped .= $token[1];
+                $undeclared[$key . '  (' . $rhs . ')'] = $rhs;
             }
+        }
 
-            $this->assertDoesNotMatchRegularExpression(
-                '/payment_status\s*=\s*[\'"]Paid[\'"]/',
-                $stripped,
-                $file . ' must derive payment_status, never assert it'
+        $this->assertSame([], $undeclared, "an order writer assigns payment_status neither through "
+            . "a derivation seam nor as a literal this file declares:\n  "
+            . implode("\n  ", array_map(
+                static fn ($k, $v) => $k . '  =>  ' . $v,
+                array_keys($undeclared),
+                $undeclared
+            ))
+            . "\n\nIf the literal is legitimate -- settled off-gateway before the row exists, as a "
+            . "till sale is -- add it to DECLARED_LITERAL_ASSIGNMENTS with the reason AND with "
+            . "something that asserts the derivation agrees, the way the POS entry does. Do not "
+            . "declare it on the strength of the handler looking safe.");
+    }
+
+    /** The declarations describe real writers: an exemption cannot outlive the handler it names. */
+    public function test_no_literal_is_declared_for_a_method_that_no_longer_writes_an_order(): void
+    {
+        $assignments = $this->paymentStatusAssignments();
+
+        foreach (array_keys(self::DECLARED_LITERAL_ASSIGNMENTS) as $key) {
+            $this->assertArrayHasKey(
+                $key,
+                $assignments,
+                $key . ' is declared as a legitimate payment_status literal, but it is no longer a '
+                . 'customer-order writer that assigns the column. Delete the declaration rather '
+                . 'than leaving a standing exemption for a handler that is gone or changed.'
             );
         }
+    }
+
+    /**
+     * The control that stops the census above being satisfiable by a population of literals.
+     *
+     * Without this, a tree in which EVERY writer assigned a declared literal would pass the main
+     * case — so the thing it is really meant to measure (that derivation is the normal control and
+     * the literals are the exception) has to be asserted separately.
+     */
+    public function test_control_most_of_the_population_derives_rather_than_asserts(): void
+    {
+        $assignments = $this->paymentStatusAssignments();
+
+        $derived = array_filter(
+            $assignments,
+            fn (array $expressions) => array_filter($expressions, fn ($rhs) => $this->isADerivationCall($rhs)) !== []
+        );
+
+        $this->assertGreaterThan(
+            count(self::DECLARED_LITERAL_ASSIGNMENTS),
+            count($derived),
+            'more writers assign a declared literal than derive the status, which would make the '
+            . 'census a record of exemptions rather than of a control'
+        );
+    }
+
+    /**
+     * Every `payment_status` ASSIGNMENT in the measured customer-order writer methods.
+     *
+     * THE ARRAY FORM IS DELIBERATELY NOT MATCHED, and the reason is a measurement rather than a
+     * simplification: in this population `'payment_status' => ...` is a VALIDATION RULE, not a
+     * persisted value. `Api\DashboardController::createOrderViaApi` carries
+     * `'payment_status' => 'required|in:Paid,Unpaid'` and an error message naming `Paid`, and
+     * `OrderController::store` carries a rules array — so a census matching the array form would
+     * report three findings where there are none, and the two it flagged would be the allowlist
+     * that makes those two writers safe. Both of those handlers refuse cash-on-delivery marked
+     * Paid, which is the per-writer control for a caller-supplied value.
+     *
+     * EVERY assignment in the method, not the first. `preg_match` was wrong here and the direction
+     * it was wrong in is the one that matters: a method that derived the status and then asserted a
+     * literal three statements later would have been read off its FIRST assignment and reported as
+     * compliant. Mutation 1 of the roster happens to insert its literal ahead of the derivation and
+     * so would have been caught either way, which is exactly how a one-match scanner survives its
+     * own falsification. `preg_match_all`, and every expression is classified.
+     *
+     * @return array<string, list<string>>  `File.php::method` => every assigned expression
+     */
+    private function paymentStatusAssignments(): array
+    {
+        $found = [];
+
+        foreach (OrderWriteCensus::customerOrderSites() as $site) {
+            $key = OrderWriteCensus::key($site);
+
+            if (isset($found[$key])) {
+                continue;
+            }
+
+            foreach ($this->methodsIn('app/Http/Controllers/' . $site['file']) as $method) {
+                if ($method['name'] !== $site['method']) {
+                    continue;
+                }
+
+                if (preg_match_all('/payment_status\s*=\s*([^;]+);/', $method['body'], $m) > 0) {
+                    $found[$key] = array_map(
+                        static fn ($rhs) => trim(preg_replace('/\s+/', ' ', $rhs)),
+                        $m[1]
+                    );
+                }
+            }
+        }
+
+        return $found;
+    }
+
+    /** Is this assigned expression a call into a verification seam rather than a literal? */
+    private function isADerivationCall(string $rhs): bool
+    {
+        return str_contains($rhs, 'resolveOrderPaymentStatus(')
+            || str_contains($rhs, 'gatewayReturnPaymentStatus(');
     }
 }

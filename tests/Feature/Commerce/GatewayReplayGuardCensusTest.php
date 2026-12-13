@@ -37,18 +37,27 @@ use Tests\TestCase;
  * The error ran in the direction that INVENTS a finding, and it hid two that are real:
  *
  *   1. THE GLOB WAS NON-RECURSIVE, so `app/Http/Controllers/Api/` was structurally invisible.
- *      Three live customer-order writers were never censused at all: `Api\ApiController::place_order`
- *      (:3821), `Api\ApiController::ordersave` (:9043) and
- *      `Api\DashboardController::createOrderViaApi` (:6595). The last is the route the shipped
- *      merchant Flutter app posts orders to.
+ *      Three live customer-order writers were never censused at all: `Api\ApiController::place_order`,
+ *      `Api\ApiController::ordersave` and `Api\DashboardController::createOrderViaApi`. The last is
+ *      the route the shipped merchant Flutter app posts orders to.
  *
  *   2. THE GUARD TEST WAS FILE-SCOPED — `str_contains($source, 'GuardsGatewayReturn')` — so it
  *      credited an import rather than a call. `PayUPaymentController` imports the trait at :23 and
  *      uses it at :28, and never calls `claimGatewayReturn()`; it was counted among the eight
  *      guarded. `PaymentController` holds TWO order writers and only `getProductStatus` claims:
- *      `whatsapp` (:4956) is a second, live, UNAUTHENTICATED storefront order writer at
+ *      `whatsapp` is a second, live, UNAUTHENTICATED storefront order writer at
  *      `POST {storeSlug?}/whatsapp` and `POST {storeSlug?}/telegram`, and the file-level test
  *      reported it as protected.
+ *
+ *   EVERY LINE CITATION IN THIS DOCBLOCK WAS STALE AND IS NOW A SYMBOL (2026-12-13), FOUND BY THE
+ *   `P01-D2` RE-ASSESSMENT RATHER THAN BY ANY CHANGE THAT BROKE THEM — which is the half that makes
+ *   this worth recording in the instrument itself. Measured: `place_order` cited `:3821` against a
+ *   real 4050, `ordersave` `:9043` against 11010, `createOrderViaApi` `:6595` against 10493,
+ *   `whatsapp` `:4956` against 5926, and the two routes `routes/customer.php:184-185` against 417
+ *   and 420 — which are no longer even adjacent, `get-massage` having been declared between them.
+ *   Every CLAIM each one supports is still true, so this is `CLAUDE.md` §3's worst shape exactly:
+ *   a reader sent 3,898 lines away to verify a correct statement concludes the statement is wrong.
+ *   Nothing detected it, because a citation inside a test file is guarded by nobody.
  *
  * So this file now derives everything from `OrderWriteCensus`, which parses the tree: recursive,
  * comments stripped, class names resolved through each file's own `use` map (including the grouped
@@ -164,7 +173,9 @@ class GatewayReplayGuardCensusTest extends TestCase
             . 'one of the two changes, the failure says which.'],
 
         'PaymentController.php::whatsapp' => [self::PUBLIC_NON_GATEWAY,
-            'POST {storeSlug?}/whatsapp and POST {storeSlug?}/telegram (routes/customer.php:184-185), '
+            'POST {storeSlug?}/whatsapp and POST {storeSlug?}/telegram (routes/customer.php, the '
+            . 'user.whatsapp and user.telegram declarations — named rather than cited by line, which '
+            . 'drifted from 184-185 to 417 and 420), '
             . 'middleware web + ActiveTheme + ThemeLanguage — NO auth. The order is written and '
             . 'the shopper then messages the merchant, so there is no gateway arrival to replay '
             . 'and a gateway-return claim is the wrong control. The previous census reported this '

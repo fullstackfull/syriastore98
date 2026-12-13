@@ -108,6 +108,37 @@ class HostClaimControlProofTest extends SecurityTestCase
         ]);
     }
 
+    /**
+     * A GRANDFATHERED live claim: switched on WITHOUT passing through the control.
+     *
+     * It has to be written raw, and that is not a shortcut — it is the only honest fixture. The
+     * grandfathered population is defined by having been switched on BEFORE `HostControlProof`
+     * existed, and `switchOn()` goes through `Setting::create()`, so the `saving` hook refuses it
+     * with *"Add the DNS verification record for this domain and verify it before switching it
+     * on."* That refusal is the control working (`test_a_custom_domain_cannot_be_switched_on_until
+     * _dns_control_is_proven` is the same assertion from the other side), so a fixture that could
+     * use the model would not be describing a grandfathered row at all.
+     *
+     * THE CACHE FLUSH IS NOT OPTIONAL. `CLAUDE.md`'s model-caching section: a raw `DB::table()`
+     * write leaves every Eloquent read — route-model binding included — serving the pre-write row,
+     * and under `CACHE_STORE=array` it lives for the rest of the test. Three measured false
+     * readings in this repository came from exactly this. `HostControlProof` and `HostClaims` read
+     * through both layers, so the flush is what keeps the two halves of the fixture agreeing.
+     */
+    private function grandfatherSwitchOn(Store $store): void
+    {
+        DB::table('settings')->insert([
+            'name' => 'enable_domain',
+            'value' => 'on',
+            'store_id' => $store->id,
+            'created_by' => (string) $store->created_by,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        (new Setting)->flushCache();
+    }
+
     // =============================================================================================
     //  (c) THE CHALLENGE
     // =============================================================================================
@@ -547,6 +578,143 @@ class HostClaimControlProofTest extends SecurityTestCase
         $merchant = $this->makeMerchant();
         $refused = $this->actingAs($merchant, 'web')->get(route('platform.host-claims.index'));
         $this->assertSame(403, $refused->getStatusCode(), 'A merchant can read every store\'s host claims.');
+    }
+
+    /**
+     * A GRANDFATHERED LIVE CLAIM IS LISTED TO THE OPERATOR AS "NEVER PROVEN" — `P01-LEDGER-SEC-32`
+     * residual (1), WHICH NOTHING ASSERTED UNTIL 2026-12-13.
+     *
+     * That residual is the whole of what is left on the row, and it reads: *"grandfathered live
+     * claims are not retroactively proven, by design — the operator's screen lists them as 'never
+     * proven' and the only way to act on one is the release path, so an operator sweep of those rows
+     * is a product decision, not engineering."* **Whether the sweep happens is indeed a product
+     * decision. Whether the screen LISTS them is a property of this code, and the row rested its
+     * whole disposition on it while no test drove it.** The 27 cases beside this one covered the
+     * screen's REACHABILITY (`test_the_operator_screen_is_reachable_by_the_operator_and_refused_to_a
+     * _merchant`) and said nothing about what the operator reads once they are there — so an
+     * operator asked to decide on a sweep could have been shown a screen that marked every claim
+     * "Not applicable", and every test would still have passed.
+     *
+     * THE GRANDFATHERED STATE IS THE ONE `HostClaims::assertFree()` LETS THROUGH: a host saved and
+     * switched on before the challenge existed, which `proven()` answers false for forever unless
+     * the merchant publishes the record. `liveClaim()` cannot stand in for it — it publishes and
+     * verifies first, which is the opposite state — so the fixture here deliberately skips both.
+     *
+     * SCOPED TO THE ROW, NOT TO THE PAGE, which is `CLAUDE.md` §3's rule and is load-bearing with
+     * two claims on one screen: "Never proven" and "Proven" are both present in that case, and a
+     * whole-body `assertSee` would answer "does this string exist anywhere" and pass against a
+     * screen that had the two badges the wrong way round. The `<tr>` carrying each host is cut out
+     * and the marker asserted inside it, with the other host's marker asserted ABSENT from it.
+     */
+    public function test_a_grandfathered_live_claim_is_listed_to_the_operator_as_never_proven(): void
+    {
+        /* The grandfathered one: saved, switched on, never proven. */
+        [, $legacy] = $this->storeWithSavedDomain('legacy.test');
+        $this->grandfatherSwitchOn($legacy);
+
+        /* The CONTROL on the same screen, so the marker is a measurement and not a constant. */
+        [, $proven] = $this->liveClaim('acme.test');
+
+        $this->assertFalse(HostControlProof::proven((int) $legacy->id, 'legacy.test'), 'premise');
+        $this->assertTrue(HostControlProof::proven((int) $proven->id, 'acme.test'), 'premise');
+
+        $operator = $this->makePlatformAdmin();
+        $this->satisfyUpdaterGate();
+
+        $screen = $this->actingAs($operator, 'web')->get(route('platform.host-claims.index'));
+        $this->assertNotSame(401, $screen->getStatusCode(), 'A 401 force-logs-out the Flutter app.');
+        $screen->assertOk();
+
+        $legacyRow = $this->claimRowFor($screen->getContent(), 'legacy.test');
+        $provenRow = $this->claimRowFor($screen->getContent(), 'acme.test');
+
+        $this->assertStringContainsString('Never proven', $legacyRow,
+            'a live host that was never challenged is not marked as such, so an operator deciding '
+            . 'whether to sweep those rows cannot see which ones they are');
+        $this->assertStringNotContainsString('Not applicable', $legacyRow,
+            'a custom domain reads as needing no proof of control, which would hide the whole '
+            . 'grandfathered population rather than list it');
+
+        $this->assertStringContainsString('Proven', $provenRow);
+        $this->assertStringNotContainsString('Never proven', $provenRow,
+            'the control reads the same as the grandfathered claim, so the marker measures nothing');
+
+        /* Both are LIVE, which is what makes the distinction worth drawing: the screen must not be
+           read as "unproven means switched off". */
+        $this->assertStringContainsString('Live', $legacyRow);
+        $this->assertStringContainsString('Live', $provenRow);
+    }
+
+    /**
+     * AND THE MERCHANT HOLDING ONE IS OFFERED THE RECORD, so the release path is not the only
+     * mechanism in the product — which is the clause of residual (1) that decides how big the
+     * product decision is.
+     *
+     * The residual says *"the only way to act on one is the release path"*. That is true of the
+     * OPERATOR's options and it is not true of the system: the holder's own `/domain-verification`
+     * screen lists a grandfathered host with the record to publish, so the population can shrink by
+     * merchants proving control rather than only by an operator taking domains away. Releasing a
+     * live host from a store that may well be its rightful owner is a destructive act; publishing a
+     * TXT record is not. Asserted here because the difference is what a sweep decision turns on, and
+     * because `test_the_merchant_verification_screen_shows_the_record_and_verifies_it` drives a host
+     * that is merely SAVED — never one that is already live, which is the whole grandfathered case.
+     */
+    public function test_the_merchant_of_a_grandfathered_claim_is_offered_the_record_not_only_a_release(): void
+    {
+        [$owner, $store] = $this->storeWithSavedDomain('legacy.test');
+        $this->grandfatherSwitchOn($store);
+        $this->grantMerchantGlobalRole($owner, ['Manage Store Setting']);
+        $this->satisfyUpdaterGate();
+
+        $screen = $this->actingAs($owner, 'web')->get(route('domain.verification.index'));
+        $this->assertNotSame(401, $screen->getStatusCode(), 'A 401 force-logs-out the Flutter app.');
+        $screen->assertOk();
+
+        $screen->assertSee(HostControlProof::recordName('legacy.test'), false);
+        $screen->assertSee(HostControlProof::expectedValue((int) $store->id, 'legacy.test'), false);
+        $screen->assertSee('Not verified yet', false);
+
+        /* And the remedy WORKS on a live claim, not merely on a saved one: publishing the record
+           proves it, with no operator involved and nothing taken away from anybody. */
+        $this->publish(
+            HostControlProof::recordName('legacy.test'),
+            HostControlProof::expectedValue((int) $store->id, 'legacy.test')
+        );
+
+        $this->actingAs($owner, 'web')->post(route('domain.verification.verify'), ['host' => 'legacy.test'])
+            ->assertRedirect(route('domain.verification.index'));
+
+        $this->assertTrue(
+            HostControlProof::proven((int) $store->id, 'legacy.test'),
+            'a grandfathered holder cannot clear their own claim, which would leave an operator '
+            . 'sweep as the only mechanism and make the product decision a much larger one'
+        );
+
+        /* The claim itself is untouched: proving control never moves a host. */
+        $this->assertSame(
+            (int) $store->id,
+            (int) HostClaims::row('domains', 'legacy.test')->store_id
+        );
+    }
+
+    /**
+     * The `<tr>` of the operator table that names `$host`, so an assertion is scoped to one claim.
+     *
+     * Fails loudly rather than returning the whole page: a helper that silently widened its scope
+     * would turn both cases above back into "does this string exist anywhere".
+     */
+    private function claimRowFor(string $html, string $host): string
+    {
+        $rows = preg_split('/<tr\b/i', $html) ?: [];
+
+        foreach ($rows as $row) {
+            if (str_contains($row, $host)) {
+                return $row;
+            }
+        }
+
+        $this->fail('the operator screen lists no row naming ' . $host
+            . ', so there is nothing to assert a proof marker inside');
     }
 
     public function test_a_merchant_cannot_post_the_release_form(): void
