@@ -376,7 +376,20 @@ final class DowngradeActorCensusTest extends TestCase
         $observed = array_values(array_unique($matches[1]));
         sort($observed);
 
-        $this->assertSame(['Customer', 'Order', 'OrderRefund', 'Product', 'ProductImage'], $observed,
+        /* FOUR JOINED ON 2026-12-13 AND EACH WAS READ BEFORE THIS LIST MOVED, which is the whole
+           point of asserting the set rather than one absent spelling. `Blog`, `Category`,
+           `ProductBrand` and `Testimonial` are all registered to the SAME observer,
+           `App\Observers\StorefrontImageVariantObserver`, which generates responsive image variants
+           on `saved` for the five storefront image columns that previously had no generation point
+           at all. NONE IS AN ACTOR ON A PLAN CHANGE, which is the property this case protects:
+           `assignPlan()` writes `users` and `stores` rows and touches no `blogs`, `categories`,
+           `product_brands` or `testimonials` row, so none of the four can run as a consequence of
+           one. `Product` still appears twice -- now three times -- because several observers are
+           registered on it. */
+        $this->assertSame(
+            ['Blog', 'Category', 'Customer', 'Order', 'OrderRefund', 'Product', 'ProductBrand',
+                'ProductImage', 'Testimonial'],
+            $observed,
             'the set of observed models changed. None of these is `User`, which is what this case '
             . 'is about -- but a new one is worth a look, because an observer on a model '
             . "assignPlan() writes would run on every plan change. Measured: "

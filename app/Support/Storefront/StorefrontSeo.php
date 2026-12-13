@@ -142,6 +142,13 @@ final class StorefrontSeo
         'wishlist',
         'delete.wishlist',
         'reward.list',
+        // `marketing.membership.show` is per-CUSTOMER rather than per-visitor, which is a stronger
+        // reason for the same verdict: `MembershipController@show` resolves the signed-in shopper
+        // first and renders that one customer's tier and point balance, so there is no page here
+        // for a crawler to have. Withheld on the same ground as `reward.list` beside it, and the
+        // route is classified rather than left out -- an unclassified storefront GET is what
+        // `StorefrontSeoRouteCensusTest` refuses, and it refused this one on 2026-12-13.
+        'marketing.membership.show',
         // credentials
         'customer.login',
         'customer.register',

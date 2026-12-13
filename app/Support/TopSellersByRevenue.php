@@ -68,7 +68,22 @@ use Illuminate\Support\Facades\DB;
  * because the tokenizer sees them as comments:
  *
  *     `product_id` = 215, `price` = 81, `final_price` = 64, `variant_id` = 99,
- *     **`quantity` = 75 and `qty` = 51**, in 39 and 23 distinct files respectively.
+ *     **`quantity` = 75 and `qty` = 53**, in 39 and 24 distinct files respectively.
+ *
+ * (`qty` 51 -> 53 and its file count 23 -> 24, RE-MEASURED 2026-12-13 AT THE FULL-COMPLETION
+ * INTEGRATION -- and in ONE PASS over all six keys, which is this docblock's own standing
+ * instruction and the third time it has mattered: the ratchet iterates the keys in order and
+ * stops at the first mismatch, so a reader correcting only the key the failing run named would
+ * go red again on the next run. The other five did NOT move: `product_id` 215, `price` 81,
+ * `final_price` 64, `variant_id` 99, `quantity` 75, each in 81, 52, 37, 41 and 39 files.
+ *
+ * WHAT THE PROVENANCE OF THE TWO NEW SITES IS, AND WHAT IT IS NOT. They are NOT this round's:
+ * every file carrying a `qty` writer was counted by the census's own token definition at this
+ * head AND at `995855ab8`, the branch point of the whole lane round, and not one file's count
+ * differs -- nor is any of them a file that round added. So the figure was already stale at
+ * that commit and this integration is where it surfaced, not where it moved. A grep-level
+ * comparison would have said the opposite, because the tokenizer excludes comments and grep
+ * does not, which is the trap recorded three paragraphs below arriving in the check for it.)
  *
  * (RE-MEASURED AT THE LARAVEL-12 CONSOLIDATION, 2026-12-12, integrating PRICE-002 and PRD-002:
  * TWO keys moved and the other four did not -- `product_id` 213 -> 215 and `variant_id` 98 -> 99.

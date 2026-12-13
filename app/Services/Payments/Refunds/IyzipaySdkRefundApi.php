@@ -207,7 +207,14 @@ class IyzipaySdkRefundApi implements IyzipayRefundApi
      */
     private function callerAddress(): ?string
     {
-        $address = $_SERVER['SERVER_ADDR'] ?? null;
+        /* `request()->server()` RATHER THAN `$_SERVER` DIRECTLY, and the `?? null` this
+           replaces was not the reason: `ServerAddressGuardTest` forbids the raw spelling
+           outright, because the safe accessor reads the same bag and the project has already
+           paid for the difference once -- /app-setting answered HTTP 500 with `Undefined
+           array key "SERVER_ADDR"` at four sites that each looked locally harmless. This
+           rail is reached from a queued job as well as a request, where the key is absent
+           under the CLI SAPI, so the accessor is also the correct read here on its merits. */
+        $address = request()->server('SERVER_ADDR');
 
         if (! is_string($address) || filter_var($address, FILTER_VALIDATE_IP) === false) {
             return null;

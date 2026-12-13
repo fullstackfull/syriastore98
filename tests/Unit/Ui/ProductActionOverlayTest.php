@@ -346,7 +346,41 @@ final class ProductActionOverlayTest extends TestCase
         $this->assertNotFalse($start, 'The `.ss-product-actions` rule is gone, which is the '
             . 'GAP-220 state: the buttons render as bare unspaced icons wherever the hook is called.');
 
-        return substr($css, $start);
+        /*
+         * IT ENDS AT THE COMPONENT'S LAST RULE, NOT AT THE END OF THE FILE -- and the docblock of
+         * `childRules()` below predicted this one in as many words: running to EOF "is exact only
+         * while this component happens to be the last thing in the stylesheet". On 2026-12-13 it
+         * stopped being that. Two later components were appended under it, and
+         * `.ss-pricebreak__toggle::-webkit-details-marker { display: none; }` put a FINDING in a
+         * block that is supposed to be this component's, so the suite reported that the product-card
+         * wrapper hides itself when nothing about it had changed. A test whose scope grows with the
+         * file reports other people's CSS as its own defect; the fix is the scope, not the finding.
+         *
+         * The terminator is the first TOP-LEVEL selector that does not name this component. A
+         * nested line (indented, inside a rule or an at-rule) cannot end it, so a `@media` or
+         * `:has()` wrapper around the component's own rules stays inside.
+         */
+        $body = substr($css, $start);
+        $lines = explode("\n", $body);
+        $kept = [];
+
+        foreach ($lines as $index => $line) {
+            if ($index > 0
+                && preg_match('/^[.:\[#a-zA-Z@][^\n]*[,{]\s*$/', $line) === 1
+                && ! str_contains($line, 'ss-product-actions')) {
+                break;
+            }
+
+            $kept[] = $line;
+        }
+
+        $block = implode("\n", $kept);
+
+        $this->assertStringContainsString('.ss-product-actions > a', $block,
+            'The component-scoped slice no longer reaches the child rules, so every assertion '
+            . 'against this block is about a fragment rather than the component.');
+
+        return $block;
     }
 
     /**

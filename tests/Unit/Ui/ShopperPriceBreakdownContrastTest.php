@@ -160,7 +160,13 @@ final class ShopperPriceBreakdownContrastTest extends TestCase
     public function test_the_focus_ring_clears_the_non_text_floor_in_both_appearances(): void
     {
         foreach (['light', 'dark'] as $appearance) {
-            $ring = $this->designSystemToken('--ss-border-brand', $appearance);
+            /* `--ss-focus-ring` SINCE 2026-12-13, because that is now the token the rule paints.
+               This case used to measure `--ss-border-brand`, and when the integration moved the rule
+               onto the shared indicator token the two assertions below would still have passed --
+               they ask only that the block contain `focus-visible` and `outline` -- while this
+               ratio described a colour no keyboard user sees. That is the exact failure its own
+               message warns about, arriving from the direction the message did not anticipate. */
+            $ring = $this->designSystemToken('--ss-focus-ring', $appearance);
             $surface = $this->designSystemToken('--ss-surface', $appearance);
 
             $ratio = $this->contrast($ring, $surface);
@@ -177,7 +183,7 @@ final class ShopperPriceBreakdownContrastTest extends TestCase
             'the disclosure has no focus-visible rule at all, so the ratio above is being measured '
             . 'on an indicator that is never painted.');
         $this->assertStringContainsString('outline', $block,
-            'the focus indicator is not an outline, so `--ss-border-brand` is not what a keyboard '
+            'the focus indicator is not an outline, so `--ss-focus-ring` is not what a keyboard '
             . 'user sees and this case is measuring the wrong colour.');
 
         /* And the control: the toggle really does carry text and a chevron, which is the reason the

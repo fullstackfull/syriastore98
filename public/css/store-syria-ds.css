@@ -8563,8 +8563,19 @@ td.dataTables-empty:has(.ss-empty) {
 .ss-pricebreak__toggle::-webkit-details-marker { display: none; }
 
 .ss-pricebreak__toggle:focus-visible {
-    outline: 2px solid var(--ss-border-brand);
-    outline-offset: -2px;
+    /* `--ss-focus-ring`, NOT `--ss-border-brand`, and the offset is 0 rather than -2px. Both were
+       found by MerchantFocusIndicatorContrastTest at the 2026-12-13 integration, and each half is a
+       separate rule this component was outside. (1) The admin's whole argument for a single-tone
+       indicator is that ONE token carries it and that token clears 3:1 on every surface it is drawn
+       on; a rule with its own colour sits outside that measurement. In light the two tokens are the
+       same `--ss-blue-500`, so nothing moves, and in dark `--ss-focus-ring` is `--ss-cyan-400`
+       against `--ss-border-brand`'s `--ss-cyan-500`, which is LIGHTER on `#262b33` -- so this is
+       equal or better contrast, never worse. (2) A NEGATIVE offset paints the ring on the element's
+       own background instead of its parent's, which is the one geometry that argument does not
+       cover. 0 keeps it on the parent's surface, and `.ss-pricebreak` sets no `overflow`, so nothing
+       clips it. */
+    outline: 2px solid var(--ss-focus-ring);
+    outline-offset: 0;
     border-radius: var(--ss-radius-md);
 }
 

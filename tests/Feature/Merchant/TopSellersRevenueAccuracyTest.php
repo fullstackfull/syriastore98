@@ -1153,7 +1153,12 @@ class TopSellersRevenueAccuracyTest extends SecurityTestCase
      * `ReportCurrencyNarrowing::accepts()` takes -- a customer's denominated spend for one
      * currency, not a product line. Per-file attribution is in `TopSellersByRevenue`'s docblock,
      * which this one deliberately does not duplicate.)
-     * `variant_id` = 99, `quantity` = 75, `qty` = 51. (RE-MEASURED 2026-12-12 at the Laravel-12
+     * `variant_id` = 99, `quantity` = 75, `qty` = 53. (`qty` 51 -> 53 re-measured 2026-12-13 at the
+     * full-completion integration, in one pass over all six keys; the other five did not move,
+     * and the two added sites are NOT that round's -- every `qty` writer file counts the same
+     * at this head and at `995855ab8`, the round's branch point, so the figure was already
+     * stale there. The sibling docblock in `App\Support\TopSellersByRevenue` carries the
+     * whole measurement. RE-MEASURED 2026-12-12 at the Laravel-12
      * consolidation integrating PRICE-002/PRD-002: `product_id` 213 -> 215 and `variant_id` 98 -> 99,
      * the other four unchanged, measured in one pass; the two new sites are PRICE-002's
      * `PriceListController` validation rule and `PriceListDirectory` row shape -- per-key attribution

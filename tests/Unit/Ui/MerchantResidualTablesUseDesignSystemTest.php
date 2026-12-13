@@ -45,7 +45,8 @@ use PHPUnit\Framework\TestCase;
  *
  *   `.ss-table ss-table--stack` on the table, for markup no library touches, because
  *   `table.dataTable` would never match it and the class would be inert:
- *       delivery-syria/index ×2, theme_analytic, kyc/access-log, analytics/index ×3.
+ *       delivery-syria/index ×2, theme_analytic, kyc/access-log, analytics/index ×2
+ *       (×3 until `D-N35` turned the third into `<x-ss.breakdown>`).
  *
  * AND THE STACKED FAMILY IS WHY THIS IS A PHONE FIX AND NOT ONLY A COLOUR ONE.
  * `public/js/store-syria-ds.js`'s `observeStackedTables()` selects
@@ -80,7 +81,14 @@ class MerchantResidualTablesUseDesignSystemTest extends TestCase
         'resources/views/delivery-syria/index.blade.php' => 2,
         'resources/views/theme_analytic.blade.php' => 1,
         'resources/views/kyc/access-log.blade.php' => 1,
-        'resources/views/analytics/index.blade.php' => 3,
+        /* 3 -> 2 on 2026-12-13, RE-READ RATHER THAN MOVED, and the direction is this census's
+           own goal reached from the other side: `c5455e88d` (`D-N35` / `P05-02`) replaced one of
+           the three hand-written tables with `<x-ss.breakdown>`, so the markup this file exists
+           to chase stopped being residual markup. The remaining two still carry the vehicle and
+           are still asserted per table below. The component's own table is the component's to
+           pin, not this view's. The expectation was stale from that commit, not from a lane this
+           week: the view has had two tables since `995855ab8`. */
+        'resources/views/analytics/index.blade.php' => 2,
     ];
 
     private function read(string $relative): string
