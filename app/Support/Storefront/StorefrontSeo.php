@@ -674,7 +674,7 @@ final class StorefrontSeo
      * HTML-escaped `</script>` would reach the JSON parser as the literal text `&lt;/script&gt;`
      * (invalid data), while a RAW `</script>` in a store's name would close the element and spill
      * the remainder into the document as markup. `stores.name` is merchant-supplied through three
-     * writers (`User::slugs()`, `AppSettingController::store()` and the Flutter store-settings
+     * writers (`User::slugs()`, `AppSettingController::ThemeSettings()` and the Flutter store-settings
      * update), so this is reachable input and not a hypothetical.
      *
      * `JSON_HEX_TAG` is the load-bearing flag: it encodes `<` and `>` as `<` / `>`,

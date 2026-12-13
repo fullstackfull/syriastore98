@@ -9299,7 +9299,7 @@ handler.
 
 ---
 
-## P1-SEC-99 — `stores.slug` has no character rule, and it becomes a filesystem path — **the consent sink is CLOSED; the COLUMN is OPEN; nothing is deployed**
+## P1-SEC-99 — `stores.slug` has no character rule, and it becomes a filesystem path — **the consent sink is CLOSED; the FOURTH WRITER is CLOSED (2026-12-13); the character GRAMMAR is OPEN; nothing is deployed**
 
 **Severity: S3 MEDIUM, within the caller's own tenant.** It needs the Marketing entitlement and the
 `Update Store Data` permission on a store the caller owns. No cross-tenant reach: `P1-SEC-97`'s rule
@@ -9307,9 +9307,15 @@ already confines the consent write to the caller's own store, which is exactly w
 **separate** finding — an ownership rule cannot close it, because the caller owns the store whose
 slug traverses.
 
-**MEASURED, and it is the lead the P1-SEC-97 review marked speculative.** There is no character
-rule on `stores.slug` anywhere in the application — no rule in `app/Http/Requests/`, and the column
-is a plain `$table->string('slug')` — while the column is settable from a merchant-facing screen.
+**MEASURED, and it is the lead the P1-SEC-97 review marked speculative.** ~~There is no character
+rule on `stores.slug` anywhere in the application~~ — **THIS SENTENCE WAS WRONG AND THE WRITER CENSUS
+BELOW (2026-12-13) IS WHY IT MATTERED: there IS a character rule, `regex:/^[a-z0-9-]+$/`, at
+`AppSettingController::ThemeSettings()`, the host's own merchant rename screen, and two more writers pass the
+value through `Str::slug()`. What is true is that the column itself is a plain
+`$table->string('slug')` with no rule in `app/Http/Requests/`, and that the FOUR writers do not agree
+— one of them constrained nothing at all. "No rule anywhere" sent a reader looking for a change to
+every writer, when the actionable half was the ONE door out of step with the other three.** The
+column is settable from more than one merchant-facing screen.
 The reachability mechanics are with the integrator and deliberately not written here, because this
 half is **not** fixed in this change (the project's rule is to publish a finding with its fix).
 
@@ -9343,6 +9349,56 @@ extension rather than a call.
 would perform is itself behind `P1-SEC-97`'s undefined-function wall
 (`GetDeviceType()`), so today it is latent on the same premise. The premise is pinned by a test, so
 if that call is ever defined both findings move together.
+
+### THE WRITER CENSUS WAS MADE, AND IT FOUND A FOURTH WRITER THAT CONSULTED NOTHING — 2026-12-13
+
+The entry above says the column limb "needs a rule over every writer of `stores.slug` … and no census
+of those writers was made, which is the kind of list this project requires to be enumerated rather
+than guessed." The census is now made, and it moved the finding in a direction the entry did not
+anticipate: the actionable half was never "a rule over every writer", it was **one door out of step
+with the other three**, and that door was also bypassing a *shipped* control.
+
+| | |
+|---|---|
+| **severity as found** | **S3 MEDIUM, within the caller's own tenant** — and a **bypass of a live control**, not a latent hazard. Needs the Marketing entitlement and `Update Store Data` on a store the caller owns. No cross-tenant reach: `P1-SEC-95` closed that half of this same route. |
+| **the writer set** | **FOUR**, and the count had been wrong twice before, both times low, both times found by somebody else (`User::slugs()` once called itself the single mint; the M5 review made it three). The set is now stated in ONE place — `Store::RESERVED_SLUGS`' docblock, the model that owns the column — and `User::slugs()`, `ReservedStoreSlugTest` and this entry point at it rather than restating a number that has already rotted twice. |
+| **what each constrained** | `User::slugs()` — suffixes a reserved slug, value from `Str::slug()`. `AppSettingController::ThemeSettings()` — refuses a reserved slug, **and is the only writer with a character rule, `regex:/^[a-z0-9-]+$/`**. `Api\DashboardController` store-settings update — refuses a reserved slug, value through `Str::slug()`. `Workdo\Marketing\…\StoreController::updatedata()` — **nothing**: `$store->slug = $request->slug` after a uniqueness count. `Store::slugIsReserved()` had exactly three callers and this was not one. |
+| **measured, on the real door** | a merchant with the entitlement and the permission, on their OWN store: `slug=platform` **landed** (PUT, the verb the screen's own `Form::open` posts, and POST and a GET query parameter too, because the route is `Route::any`), and `slug=../../etc/passwd` **landed**. |
+| **what `platform` costs** | `Store::RESERVED_SLUGS` exists because `routes/web.php` declares `/platform/...` before `routes/customer.php`'s `{storeSlug?}/...`: a store slugged `platform` is shadowed on the paths the platform owns and **still answers** on the ones it does not, so `{storeSlug?}/login` and `{storeSlug?}/register` serve that merchant's CUSTOMER sign-in and registration at `/platform/login` and `/platform/register`. Brand impersonation by an ordinary merchant — refused at the other three writers. |
+| **a third limb nobody was looking for** | the handler assigns `$request->slug` **unconditionally** once its uniqueness count passes, and no row holds the empty slug, so a request carrying **no `slug` key** reached the write. On SQLite that is an **HTTP 500** (NOT NULL); the `mysql` connection in `config/database.php` sets **`'strict' => false`**, under which the same UPDATE coerces NULL to `''` — **the storefront identity, blanked by a crafted request, on the engine the suite cannot reach**. The screen's own form always sends the key (`Form::text('slug', $store->slug, …)`), so nothing legitimate is refused. |
+| **the fix** | host-side, because the controller is vendored and `ModuleRouteManifest` already records it as "vendored, not edited" (P1-SEC-95 closed the ownership half the same way): a second manifest table, `ModuleRouteManifest::STORE_SLUG_WRITERS` (`METHOD uri` => request key, **all six verbs**, because `Route::any` sends every one to the same handler and `input()` reads the query string), judged by `ModuleAdministrativeRouteGuard::mayWriteStoreSlug()` **before the operator bypass** — a shape question must be settled before a whose question, the same ordering the ticket-segment and consent-slug limbs use. It refuses a reserved slug, a value that is not a single path segment, and an absent or empty one. |
+| **what is STILL OPEN, and why it was not taken** | **the character grammar.** `[a-z0-9-]+` at one door, `Str::slug()` at two, the single-path-segment rule at the fourth. Adopting the narrowest at the Marketing door would refuse values the mint and the Flutter path would have produced, i.e. it would decide the storefront's public identity space and what an existing store may be renamed to — a behaviour change on a shipped surface and an owner-facing question. `ModuleAdministrativeRouteGuard::slugsAreSinglePathSegments()`' docblock declines it for the same reason: this guard is not the place to decide what a slug may spell. |
+| **lockout, stated rather than left to be found** | the three refusals can only bite a store whose slug is ALREADY reserved or already holds `/`, `\` or a control byte — which only this door could have written. Such a store's card is already unreachable (`cards/{slug}` cannot match a segment containing `/`) and its consent door already refuses (`slugsAreSinglePathSegments()` judges the STORED value of every matched row). No exemption for "the value is unchanged" is given: an exemption would let a legacy holder of `platform` keep editing their card while impersonating the platform, and the guard cannot rewrite the column anyway. The remedy for such a row is a data fix. |
+| **evidence** | `tests/Feature/Security/MarketingStoreSlugWriteRuleTest` (4 cases, 50 assertions), driving the real door through the module harness with the entitlement and permission premises asserted: reserved refused, reserved refused on PUT/POST/GET, four non-segment values refused, absent and empty refused — each case ending with the POSITIVE CONTROL that a good slug still saves, because the guard's flash and `PlanModuleCheck`'s are byte-identical after translation and no flash assertion can name the middleware. Reverted: **4 failed**, the three write cases on the value landing and the absent-slug case on `500 is not identical to 500`. |
+| **the absent-slug case passed on the broken tree first** | recorded because it is this project's trap 3 in a money-adjacent place: "the row is unchanged" was already true before the fix — the write fataled on the NOT NULL column — so the first form of that assertion passed on the unfixed tree. It is keyed on the REASON now (not a 500), which is also the only form that speaks about the production engine, where the same UPDATE blanks the column instead of fataling. |
+| **what this does NOT close** | `GOV-120`/`P1-SEC-40` is untouched. Nothing is deployed. The character grammar above stays open, and so does the standing risk the entry already names: the NEXT sink written against a column whose grammar nothing settles. |
+
+**TWO DOCUMENTARY CONSEQUENCES, BOTH MEASURED RATHER THAN TIDIED.**
+
+1. **A downstream premise was false, and the correction makes a check STRONGER.** Three texts — the
+   `verify-storefront-canonical-case-folding-on-mysql.php` harness (twice), `PHASE-03-MP-01-MULTILINGUAL-SEO.md`
+   and the traceability row that quotes it — reason that *"the canonical is the STORED slug"* and
+   *"the canonical is `strtolower()` of the requested slug"* are indistinguishable **on every row the
+   product can write**, because all three writers emit lower case, and therefore insert an
+   upper-case slug directly *"as a probe and not as a claim that a merchant can create one"*. With a
+   fourth writer that constrains no characters, a merchant CAN create one: the divergence is
+   reachable in production, so that mechanism check (D3) measures a real difference rather than a
+   synthetic one. All three texts now say so. Note that the fix deliberately does **not** refuse
+   upper case — see the open limb above.
+2. **`AppSettingController::store()` was the wrong method in SIX citations** across `app/`,
+   `tests/` and this queue — the writer is `ThemeSettings()`. That method `store()` EXISTS (a
+   different handler on the same controller), so `CitedMethodsExistTest` read all six as sound: **a
+   citation that resolves is not a citation that is right**, and this is the first measured instance
+   in this repository of a symbol citation that is stale rather than merely line-keyed. All six are
+   corrected, and `StoreSlugWriterCensusTest`'s key now asserts the right one.
+
+**The harness correction that came with it, because it reads like a regression and is not.**
+`ModuleAdministrativeRouteGuardTest::test_the_platform_operator_reaches_every_administrative_route`
+went red on all six `marketing/Store/update/{id}` keys the moment the limb landed: its probe sends no
+`slug`, and the limb refuses an absent one **for everybody, the operator included, by design**. The
+fix is to send a usable value — `slugNobodyOwns()`, already there for `tenant-store-slug:` and right
+here too (a single path segment, not reserved, naming no row) — **not to exempt the rule**, which is
+the same reasoning that file's own comment records for the `store-row:stores:` segment.
 
 ---
 

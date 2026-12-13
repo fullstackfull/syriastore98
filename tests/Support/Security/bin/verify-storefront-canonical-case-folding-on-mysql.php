@@ -24,12 +24,22 @@
  *
  * THE MECHANISM CONTROL IS THE CHECK THAT EARNS THIS SCRIPT (D3 below). "The canonical is the
  * STORED slug" and "the canonical is `strtolower()` of the requested slug" are indistinguishable
- * on real data, because all three writers of `stores.slug` emit lower case: `User::slugs()`
+ * on real data, because the THREE HOST writers of `stores.slug` emit lower case: `User::slugs()`
  * lower-cases on the mint path, `Api\DashboardController`'s store-settings endpoint runs
- * `Str::slug()`, and `AppSettingController::store()` validates `regex:/^[a-z0-9-]+$/`. A row whose
- * slug carries upper case is therefore inserted DIRECTLY here, at the row level, as a probe -- not
- * as a claim that a merchant can create one -- and it is the only way to tell the two
- * implementations apart.
+ * `Str::slug()`, and `AppSettingController::ThemeSettings()` validates `regex:/^[a-z0-9-]+$/`. (The
+ * FOURTH writer, measured 2026-12-13, constrains no characters at all -- see the note below.) A row
+ * whose slug carries upper case is therefore inserted DIRECTLY here, at the row level, as a probe,
+ * and it is the only way to tell the two implementations apart on host-written data.
+ *
+ * **AND THE PREMISE OF THAT PROBE CHANGED ON 2026-12-13: A MERCHANT CAN NOW BE SHOWN TO MAKE SUCH A
+ * ROW.** The `P1-SEC-99` writer census measured a FOURTH writer of `stores.slug` -- the vendored
+ * Marketing business-card save -- which assigns `$request->slug` with no character rule at all, so an
+ * upper-case slug is reachable through a merchant screen and not only by a direct insert. The
+ * host-side rule added for that finding refuses a reserved slug, a non-single-path-segment and an
+ * absent one, and DELIBERATELY NOT a character grammar (that decides the storefront's public identity
+ * space and is P1-SEC-99's open, owner-facing limb). So D3 is stronger than this docblock claimed: the
+ * two implementations diverge on data the product CAN write. The writer set is listed on
+ * `Store::RESERVED_SLUGS`' docblock.
  *
  * MUTATION-PROVED, BOTH WAYS, ON THIS SERVER. Removing
  * `$parameters['storeSlug'] = $this->store->slug;` fails **10 of the 21** checks -- B2, B3, B4, B5,
@@ -368,8 +378,10 @@ try {
     /*
      * D3 IS THE CHECK THAT EARNS THIS SCRIPT. It tells "the canonical is the STORED slug" apart
      * from "the canonical is `strtolower()` of the requested slug" -- two implementations that
-     * agree on every row the product can write, because all three writers of `stores.slug` emit
-     * lower case. Store C's slug was inserted directly at the row level as a probe.
+     * agree on every row the HOST writers of `stores.slug` can write, because those three emit lower
+     * case. Store C's slug was inserted directly at the row level as a probe -- and since 2026-12-13
+     * the divergence is known to be reachable through a merchant screen as well, because the fourth
+     * writer (vendored Marketing card save) constrains no characters: P1-SEC-99.
      */
     $storedUpper = seoFor('http://localhost/seo-store-c/home');
 

@@ -1439,8 +1439,48 @@ final class ModuleRouteManifest
         'GET {storeslug}/csvExport/{id}' => 'storefront',
     ];
 
+    /**
+     * ROUTES WHOSE HANDLER WRITES `stores.slug` -- THE STOREFRONT'S PUBLIC IDENTITY -- FROM A REQUEST KEY.
+     * `METHOD uri` => the request key the handler reads.
+     *
+     * P1-SEC-99 (writer limb). `Store::slugIsReserved()` has three callers in the application --
+     * `User::slugs()` (mint, suffixes), `AppSettingController::ThemeSettings()` and the Flutter store-settings
+     * update in `Api\DashboardController` (both refuse) -- and a FOURTH writer consults none of them:
+     * `Workdo\Marketing\app\Http\Controllers\StoreController::updatedata()` assigns `$request->slug`
+     * after a uniqueness count and nothing else. Measured, not inferred: a merchant with the Marketing
+     * entitlement and `Update Store Data` took `platform` on their own store through that screen, which
+     * `Store::RESERVED_SLUGS` exists to prevent (`routes/customer.php` would then serve THEIR customer
+     * login and registration at `/platform/login` and `/platform/register`), and wrote `../../etc/passwd`
+     * into the same column. The controller is vendored and not edited, so the rule is host-side, the way
+     * P1-SEC-95 closed the OWNERSHIP half of this same route.
+     *
+     * EVERY METHOD IS LISTED BECAUSE THE ROUTE IS `Route::any`. The screen's own form posts PUT; POST and
+     * GET reach the same handler, and `$request->input()` reads the query string, so a rule keyed on one
+     * verb is not a rule. Asserted in tests/Feature/Security/MarketingStoreSlugWriteRuleTest.
+     *
+     * WHAT IT REFUSES is in ModuleAdministrativeRouteGuard::mayWriteStoreSlug(): a reserved slug, a value
+     * that is not a single path segment, and an absent or empty one (the handler assigns unconditionally
+     * once its uniqueness count passes, and no row holds the empty slug -- on SQLite that is a 500, and on
+     * this application's MySQL connection, which sets `strict => false`, a NULL into a NOT NULL varchar is
+     * coerced to `''`, i.e. the storefront identity is blanked). It does NOT impose a character grammar:
+     * that would decide the public identity space and is P1-SEC-99's open, owner-facing limb.
+     *
+     * @var array<string,string>
+     */
+    public const STORE_SLUG_WRITERS = [
+        'DELETE marketing/Store/update/{id}' => 'slug',
+        'GET marketing/Store/update/{id}' => 'slug',
+        'OPTIONS marketing/Store/update/{id}' => 'slug',
+        'PATCH marketing/Store/update/{id}' => 'slug',
+        'POST marketing/Store/update/{id}' => 'slug',
+        'PUT marketing/Store/update/{id}' => 'slug',
+    ];
+
     /** @var array<string,array<string,string>>|null uri => [METHOD => rule], built once per process */
     private static ?array $byUri = null;
+
+    /** @var array<string,array<string,string>>|null uri => [METHOD => request key], built once per process */
+    private static ?array $slugWritersByUri = null;
 
     public static function administrativeRule(string $method, string $uri): ?string
     {
@@ -1456,5 +1496,22 @@ final class ModuleRouteManifest
         $method = strtoupper($method);
 
         return self::$byUri[$uri][$method === 'HEAD' ? 'GET' : $method] ?? null;
+    }
+
+    /** The request key that becomes `stores.slug` on this route, or null when the route writes no slug. */
+    public static function storeSlugWriterKey(string $method, string $uri): ?string
+    {
+        if (self::$slugWritersByUri === null) {
+            self::$slugWritersByUri = [];
+
+            foreach (self::STORE_SLUG_WRITERS as $key => $requestKey) {
+                [$verb, $path] = explode(' ', $key, 2);
+                self::$slugWritersByUri[$path][$verb] = $requestKey;
+            }
+        }
+
+        $method = strtoupper($method);
+
+        return self::$slugWritersByUri[$uri][$method === 'HEAD' ? 'GET' : $method] ?? null;
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Http\Middleware\Concerns\ComparesRowOwnership;
+use App\Models\Store;
 use App\Models\User;
 use App\Policies\UserPolicy;
 use App\Services\StoreSettingsAccess;
@@ -79,8 +80,13 @@ use Symfony\Component\HttpFoundation\Response;
  *                        `slug` is a varchar under a case- and accent-insensitive collation: the row the engine hands the handler is not necessarily the
  *                        one a single-row read hands the guard, and `ComparesRowOwnership::noMatchedRowOutsideStore()` records the measured MySQL bypass
  *                        that shape produced once already. THE SLUG MUST ALSO BE A SINGLE PATH SEGMENT, refused FOR EVERYBODY INCLUDING THE OPERATOR
- *                        before ownership is asked, because the slug is interpolated into a filesystem path and nothing in the application
- *                        constrains that column's characters (`P1-SEC-99`, not fixed here) -- see slugsAreSinglePathSegments().
+ *                        before ownership is asked, because the slug is interpolated into a filesystem path and the column's characters are
+ *                        constrained at only one of its four writers (`P1-SEC-99`; `Store::RESERVED_SLUGS`' docblock holds the writer set) -- see
+ *                        slugsAreSinglePathSegments().
+ * A SECOND TABLE, orthogonal to the rules here and judged before them: `ModuleRouteManifest::STORE_SLUG_WRITERS` names the routes whose handler
+ * WRITES `stores.slug` from a request key, and mayWriteStoreSlug() refuses a reserved slug, one that is not a single path segment, and an absent
+ * or empty one -- for everybody, the operator included, because the caller OWNS the store whose public identity they are writing (`P1-SEC-99`).
+ *
  *   owner:duo-setting    the operator, or the TENANT OWNER (not staff) -- and, while Duo is enforced for the store, only in a session that has
  *                        passed Duo. `duo2fa-setting` switches Duo off and re-keys it; reachable by a password-only session it made the second
  *                        factor optional (found by the P1-SEC-35 review).
@@ -100,6 +106,17 @@ class ModuleAdministrativeRouteGuard
 
         if ($route === null) {
             return $next($request);
+        }
+
+        // A VALUE THAT BECOMES THE STOREFRONT'S PUBLIC IDENTITY IS JUDGED BEFORE ANY OWNERSHIP RULE AND FOR EVERYBODY, THE OPERATOR INCLUDED
+        // (P1-SEC-99, writer limb): the caller OWNS the store whose slug they are writing, so no ownership rule can close this, and the
+        // reserved list the host's own rename screens enforce is bypassed entirely by the vendored card screen. See mayWriteStoreSlug() and
+        // ModuleRouteManifest::STORE_SLUG_WRITERS. Ahead of the administrative rule, so a slug writer that is not also an administrative route
+        // cannot arrive unjudged.
+        $slugKey = ModuleRouteManifest::storeSlugWriterKey($request->method(), $route->uri());
+
+        if ($slugKey !== null && ! $this->mayWriteStoreSlug($slugKey, $request)) {
+            return $this->deny($request, auth('web')->user() === null);
         }
 
         $rule = ModuleRouteManifest::administrativeRule($request->method(), $route->uri());
@@ -325,7 +342,16 @@ class ModuleAdministrativeRouteGuard
     {
         [, $key] = array_pad(explode(':', $rule, 2), 2, null);
 
-        if (! is_string($key) || $key === '' || array_key_exists($key, $request->allFiles())) {
+        return is_string($key) ? $this->slugFromKey($key, $request) : null;
+    }
+
+    /**
+     * The usable slug a request carries under `$key`, read the way the handlers read it -- the body of namedSlug(), keyed on the KEY rather than
+     * on a rule string, because the P1-SEC-99 writer limb asks the same question about a request key that is not behind a `tenant-store-slug:` rule.
+     */
+    private function slugFromKey(string $key, Request $request): ?string
+    {
+        if ($key === '' || array_key_exists($key, $request->allFiles())) {
             return null;
         }
 
@@ -340,13 +366,51 @@ class ModuleAdministrativeRouteGuard
     }
 
     /**
+     * May this request write the value it carries under `$key` into `stores.slug`?
+     *
+     * P1-SEC-99, THE WRITER LIMB, AND IT IS A BYPASS OF A SHIPPED CONTROL RATHER THAN A LATENT HAZARD. `Store::RESERVED_SLUGS` is enforced by the
+     * mint (`User::slugs()`, which suffixes) and by both host rename paths (`AppSettingController::ThemeSettings()` and the Flutter store-settings update,
+     * which refuse). Marketing's vendored business-card save is a FOURTH writer, and it consults none of them: measured, a merchant took `platform`
+     * on their own store through it, which is the brand-impersonation surface Store::RESERVED_SLUGS' own docblock describes -- `routes/customer.php`
+     * declares `{storeSlug?}/login` and `{storeSlug?}/register`, so that merchant's CUSTOMER forms would answer at `/platform/login` and
+     * `/platform/register`.
+     *
+     * THREE REFUSALS, EACH WITH ITS OWN MANDATE, and deliberately not a fourth:
+     *
+     *   reserved             the control above, at the one door that was missing it.
+     *   single path segment  the same shape rule slugsAreSinglePathSegments() applies where the slug is READ into a path, applied here where it is
+     *                        WRITTEN. A slug holding `/` cannot be matched by `cards/{slug}` or `api/{slug}/...` either, so such a store's own card
+     *                        is unreachable; and the P1-SEC-97 consent door judges the STORED value of every matched row, so a traversing slug
+     *                        written here does not escape that directory -- it refuses the owner's own consent door.
+     *   absent or empty      `updatedata()` assigns `$request->slug` unconditionally once its uniqueness count passes, and no row holds the empty
+     *                        slug, so a request with no `slug` key reaches the write. On SQLite that is a 500 (NOT NULL); the `mysql` connection in
+     *                        config/database.php sets `strict => false`, under which a NULL into a NOT NULL varchar is coerced to `''` -- the
+     *                        storefront identity, blanked by a crafted request. The screen's own form always sends the key
+     *                        (`Form::text('slug', $store->slug, ...)`), so nothing legitimate is refused.
+     *
+     * NOT A CHARACTER GRAMMAR. `AppSettingController` validates `regex:/^[a-z0-9-]+$/`, the narrowest of the four doors; imposing it here would
+     * refuse values the mint and the Flutter path would have produced, i.e. it would decide the storefront's public identity space and what an
+     * existing store may be renamed to. That is P1-SEC-99's open limb and an owner-facing question, for the same reason slugsAreSinglePathSegments()
+     * declines it: this guard is not the place to decide what a slug may spell.
+     */
+    private function mayWriteStoreSlug(string $key, Request $request): bool
+    {
+        $slug = $this->slugFromKey($key, $request);
+
+        return $slug !== null
+            && $this->isSinglePathSegment($slug)
+            && ! Store::slugIsReserved($slug);
+    }
+
+    /**
      * Is the slug -- the one asked for, and the one every row it matches actually STORES -- a single path segment?
      *
      * P1-SEC-97 lead (b), AND THE MEASUREMENT IS WHAT MAKES THIS A RULE RATHER THAN HARDENING. The handler interpolates the STORED slug into a
-     * path under `uploads/sample/`, and `stores.slug` carries no character rule anywhere in the application while being settable from a
-     * merchant-facing screen. So a merchant who may only reach their OWN store's consent file could still point that file outside the directory:
-     * an ownership rule does not close this, which is why it is a separate question asked in a separate place. The column half is `P1-SEC-99` and
-     * is NOT fixed here, so the mechanics are in that queue entry's hands and not written out -- this project publishes a finding with its fix.
+     * path under `uploads/sample/`, and `stores.slug` carried a character rule at only ONE of its four writers while being settable from several
+     * merchant-facing screens. So a merchant who may only reach their OWN store's consent file could still point that file outside the directory:
+     * an ownership rule does not close this, which is why it is a separate question asked in a separate place. The WRITE half is now judged too,
+     * at the one door that constrained nothing (mayWriteStoreSlug(), P1-SEC-99's writer limb); what remains open is the character grammar, which
+     * differs at each of the four writers (`Store::RESERVED_SLUGS`' docblock holds the set) and decides the storefront's public identity space.
      *
      * BOTH SIDES ARE JUDGED. The REQUEST value, so the guard never runs a lookup on a value it would refuse anyway; and the STORED value of every row
      * the lookup matches, because that is the string the handler interpolates and the collation can make the two differ (`shóp` asked, `shop` stored).
