@@ -91,6 +91,31 @@ class SubscriptionController extends Controller
         $expiry = SubscriptionLifecycle::readableExpiryDate($owner->plan_expire_date);
 
         /*
+         * `SAAS-001`. THE TRIAL'S OWN END DATE, WHICH IS A DIFFERENT FACT FROM THE PLAN PERIOD'S.
+         *
+         * `PlanController::planTrial()` writes `users.trial_expire_date` from the plan's
+         * `trial_days`; `User::assignPlan()` then writes `plan_expire_date` from the plan's
+         * `duration`. The two are therefore different facts and can be a year apart, and this
+         * screen was printing the period's date under the Trial badge -- the one date that does NOT
+         * govern. The per-duration measurement is NOT restated here: it is in
+         * `Tests\Feature\Saas\MerchantTrialEndDateIsTheTrialsTest`, whose fixture asserts the two
+         * dates differ before it asserts anything about the screen, so the figures stay in the one
+         * place something checks them.
+         *
+         * IT GOVERNS BECAUSE FOUR SITES ENFORCE IT, not because the column is named after it:
+         * `SetLocate::handle()` runs on the whole `web` group and calls `assignPlan(1)` once the
+         * trial date has passed, as do both registration paths and
+         * `AuthenticatedSessionController::store()`. So the account really is moved to the free
+         * plan the day after this date, whatever the plan period says.
+         *
+         * READ THROUGH THE AUTHORITY AND NOT PARSED HERE. `SubscriptionLifecycle` is the only place
+         * that turns a stored value into a date and counts days against it -- this class's own
+         * docblock records that a second implementation of the day count had the merchant's phone
+         * and browser disagreeing by one, so a second date parse here would be the same shape.
+         */
+        $trialExpiry = SubscriptionLifecycle::readableExpiryDate($owner->trial_expire_date);
+
+        /*
          * THE FREE PLAN'S OWN FIGURES, so that "what happens when this ends" is a measurement and
          * not prose. `AuthenticatedSessionController::store()` assigns plan 1 to a lapsed account,
          * so plan 1 IS the answer — and when there is no plan 1 row the screen says it cannot tell
@@ -106,8 +131,10 @@ class SubscriptionController extends Controller
             'features' => $entitlements->moduleNames(),
             'state' => $state,
             'expiry' => $expiry,
+            'trialExpiry' => $trialExpiry,
             'graceDays' => SubscriptionLifecycle::graceDays(),
             'daysRemaining' => $this->daysRemaining($expiry),
+            'trialDaysRemaining' => $this->daysRemaining($trialExpiry),
             'cancellation' => SubscriptionCancellations::current($owner->getKey()),
             'cancellationHistory' => SubscriptionCancellations::historyFor($owner->getKey()),
             'effectiveAt' => SubscriptionCancellations::effectiveAt($owner),

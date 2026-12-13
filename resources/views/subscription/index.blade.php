@@ -61,6 +61,20 @@
        operator looking at the same row reads something else. */
     $stateTone = SubscriptionStateText::tone($state);
     $stateLabel = SubscriptionStateText::label($state);
+
+    /* WHICH OF THE TWO SUPPLIED DATES GOVERNS. A merchant inside a trial holds two end dates:
+       `trial_expire_date`, written from the plan's `trial_days`, and `plan_expire_date`, written by
+       `assignPlan()` from the plan's `duration`. The trial's is the one that governs -- four
+       first-party sites, `SetLocate::handle()` among them, call `assignPlan(1)` once it has passed
+       -- so a fourteen-day trial of a Year plan was reading "Paid up to 2027-12-13, 365 days left"
+       on a year the merchant does not have.
+
+       THIS CHOOSES BETWEEN TWO VALUES AND COMPUTES NEITHER. Both arrive from the controller through
+       `SubscriptionLifecycle`, which is this screen's standing rule: `GAP-353` records six surfaces
+       each doing their own expiry arithmetic, three of them cutting a merchant off on a day they had
+       paid for. */
+    $onTrial = $state === SubscriptionLifecycle::TRIALLING && $trialExpiry !== null;
+    $activeUntil = $onTrial ? $trialExpiry->format('Y-m-d') : $effectiveAt;
 @endphp
 
 @section('content')
@@ -104,19 +118,39 @@
                             @endswitch
                         </dd>
 
-                        <dt class="ss-deflist__key">{{ __('Paid up to') }}</dt>
-                        <dd class="ss-deflist__val">
-                            @if ($expiry === null)
-                                {{ __('No end date') }}
-                            @else
-                                <span class="ss-num">{{ $expiry->format('Y-m-d') }}</span>
-                                @if ($daysRemaining !== null)
+                        @if ($onTrial)
+                            {{-- "PAID UP TO" IS FALSE ON A TRIAL IN BOTH HALVES: nothing has been
+                                 paid, and the date it named was the plan period's rather than the
+                                 trial's. The consequence is spelled out because it cannot be
+                                 inferred from a date -- the account is moved to the free plan, not
+                                 merely left unpaid, and nothing is deleted. --}}
+                            <dt class="ss-deflist__key">{{ __('Trial ends') }}</dt>
+                            <dd class="ss-deflist__val">
+                                <span class="ss-num">{{ $trialExpiry->format('Y-m-d') }}</span>
+                                @if ($trialDaysRemaining !== null)
                                     <span class="ss-page-header__subtitle d-block">
-                                        {{ trans_choice('{0}today is the last day|{1}:count day left, today included|[2,*]:count days left, today included', $daysRemaining, ['count' => $daysRemaining]) }}
+                                        {{ trans_choice('{0}today is the last day of the trial|{1}:count day of the trial left, today included|[2,*]:count days of the trial left, today included', $trialDaysRemaining, ['count' => $trialDaysRemaining]) }}
                                     </span>
                                 @endif
-                            @endif
-                        </dd>
+                                <span class="ss-page-header__subtitle d-block">
+                                    {{ __('On that day this account moves to the free plan. Nothing is deleted, and you can choose a paid plan before or after it.') }}
+                                </span>
+                            </dd>
+                        @else
+                            <dt class="ss-deflist__key">{{ __('Paid up to') }}</dt>
+                            <dd class="ss-deflist__val">
+                                @if ($expiry === null)
+                                    {{ __('No end date') }}
+                                @else
+                                    <span class="ss-num">{{ $expiry->format('Y-m-d') }}</span>
+                                    @if ($daysRemaining !== null)
+                                        <span class="ss-page-header__subtitle d-block">
+                                            {{ trans_choice('{0}today is the last day|{1}:count day left, today included|[2,*]:count days left, today included', $daysRemaining, ['count' => $daysRemaining]) }}
+                                        </span>
+                                    @endif
+                                @endif
+                            </dd>
+                        @endif
 
                         @if ($graceDays !== null)
                             <dt class="ss-deflist__key">{{ __('Grace period') }}</dt>
@@ -272,10 +306,17 @@
                         {{ __('There is no automatic charge on this platform, so stopping is a statement that you will not renew.') }}
                     </p>
                     <p class="mb-3">
-                        @if ($effectiveAt === null)
+                        {{-- THE SAME DATE, AND THE SECOND PLACE THE SCREEN NAMED THE WRONG ONE. A
+                             merchant inside a trial read "would stay active until" the plan
+                             period's end here while the trial row above said the trial ends first,
+                             so the screen contradicted itself. `SubscriptionCancellations::
+                             effectiveAt()` is deliberately NOT changed: its value is PERSISTED on a
+                             cancellation record, and what a stored `effective_at` means for a
+                             trialling merchant is the owner's to settle, not a rendering choice. --}}
+                        @if ($activeUntil === null)
                             {{ __('Your plan has no end date, so nothing would change until you choose a different plan.') }}
                         @else
-                            {{ __('Your subscription would stay active until :date and nothing would be deleted.', ['date' => $effectiveAt]) }}
+                            {{ __('Your subscription would stay active until :date and nothing would be deleted.', ['date' => $activeUntil]) }}
                         @endif
                     </p>
 

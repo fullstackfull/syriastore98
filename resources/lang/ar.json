@@ -8159,5 +8159,8 @@
     "You do not have access to this part of the platform.": "لا تملك وصولًا إلى هذا الجزء من المنصة.",
     "Plans and plan coupons": "الباقات وكوبونات الباقات",
     "Subscription payments and refunds": "مدفوعات الاشتراك والمبالغ المستردة",
-    "The switch itself is a deployment setting applied by whoever deploys this platform, and deliberately not a control on this screen: a button here would let one operator switch off a control that exists to require two.": "المفتاح نفسه إعداد نشر يطبّقه من ينشر هذه المنصة، وهو عن قصد ليس عنصر تحكم في هذه الشاشة: زرٌّ هنا يتيح لمشغّل واحد إيقاف ضابطٍ وُجد ليشترط اثنين."
+    "The switch itself is a deployment setting applied by whoever deploys this platform, and deliberately not a control on this screen: a button here would let one operator switch off a control that exists to require two.": "المفتاح نفسه إعداد نشر يطبّقه من ينشر هذه المنصة، وهو عن قصد ليس عنصر تحكم في هذه الشاشة: زرٌّ هنا يتيح لمشغّل واحد إيقاف ضابطٍ وُجد ليشترط اثنين.",
+    "Trial ends": "تنتهي التجربة",
+    "{0}today is the last day of the trial|{1}:count day of the trial left, today included|[2,*]:count days of the trial left, today included": "{0}اليوم هو آخر يوم في التجربة|{1}بقي :count يوم من التجربة، واليوم محسوب|{2}بقي يومان من التجربة، واليوم محسوب|[3,10]بقي :count أيام من التجربة، واليوم محسوب|[11,99]بقي :count يوماً من التجربة، واليوم محسوب|[100,*]بقي :count يوم من التجربة، واليوم محسوب",
+    "On that day this account moves to the free plan. Nothing is deleted, and you can choose a paid plan before or after it.": "في ذلك اليوم ينتقل هذا الحساب إلى الخطة المجانية. لا يُحذف أي شيء، ويمكنك اختيار خطة مدفوعة قبل ذلك اليوم أو بعده."
 }
