@@ -198,6 +198,34 @@ and this is the queue. It runs ONCE, after the last lane merge, not in the middl
 7. Then `resync-traceability-summaries.py`, then `MasterPlanTraceabilityCountsTest` until green, then
    the four-suite ratchet set.
 
+## 3.3 The seven repository guards, measured on the integration head
+
+Run on `468e7786e` (2026-12-13), so the final gate does not have to re-run them blind. The scripts
+live in **`.github/scripts/`**, not `tests/Support/bin/`, and two of them take the REPOSITORY PATH
+where the others take a base ref — `guard-no-env-files.sh .` and
+`guard-composer-lock-integrity.sh .` against `origin/main` answer *"cd: origin/main: No such file or
+directory"* and *"composer.lock not found at origin/main/composer.lock"*, which read like findings
+and are an argument error. `guard-gate-f-containment.sh origin/main` is worse: it reports
+*"Found only 0 migration files. Expected 200+. The scan is wrong, so this guard would pass without
+checking anything. Refusing to pass."* — the guard catching its own blindness, which is the
+behaviour to copy, not a defect in the tree.
+
+| Guard | Argument | Result on `468e7786e` |
+|---|---|---|
+| `scan-secrets.sh` | `origin/main .` | **OK — no credential-shaped literals added in 4,911 changed files.** This is the run that was *killed at its background time limit* in an earlier session and left unmeasured; it does complete, it just takes far longer than a foreground limit allows, so background it and read the file. |
+| `guard-gate-f-containment.sh` | `.` | exit 0 — 336 discoverable migrations across both trees, nothing dropped on rollback, `cod_collection_events` created by exactly one migration that verifies its own measured structure, 8 superseded drafts parked and non-runnable. |
+| `guard-no-workdo-changes.sh` | `origin/main` | OK — no changes under `packages/workdo/` outside first-party modules. |
+| `guard-composer-lock-integrity.sh` | `.` | `vendor/` matches `composer.lock` exactly; nothing crossing a major version. |
+| `guard-test-isolation.sh` | `.` | OK — `phpunit.xml` pins the suite to sqlite `:memory:` and the bootstrap is wired. |
+| `guard-no-new-root-uploads.sh` | `origin/main` | OK — no file added under `uploads/`. |
+| `guard-no-env-files.sh` | `.` | exit 0 **with a warning**: the live `.env` remains reachable at `3c39c160:.env`. Accepted and deferred by the owner, OPEN and not fixed; the guard exits 0 deliberately so an accepted finding does not block development. |
+
+**`flag-sensitive-diff.sh origin/main` exits 1, and that is the gate working rather than a defect.**
+It answers *"This diff touches security-sensitive paths. Work through `.github/SECURITY-DIFF-REVIEW.md`
+and add the line `SECURITY-DIFF-REVIEW: completed` to the pull request description"* — i.e. the exit
+code IS §1's human item. Nobody should "fix" it, and a future reader should not record the branch as
+failing a guard on account of it: it will exit 1 until a person works the checklist, by design.
+
 ## 4. Rules that cost a lane real time when forgotten
 
 Not advice — each is a measured defect, and the long form is in `CLAUDE.md` §1 and §3.
