@@ -461,6 +461,36 @@ reaches them. That is deliberate and is the only reason they can sit in the tree
 > five-merge chain that used to be this section is kept after it, because it is the record of what
 > the topology was and a reader who finds those six pull requests still open needs to know why.**
 
+### READ THIS BEFORE MERGING #144 — the pull request is 209 commits behind the work (measured 2026-12-13)
+
+**`git merge-base --is-ancestor origin/claude/affectionate-mendel-298yrd HEAD` answers YES, and
+`git rev-list --count origin/claude/affectionate-mendel-298yrd..HEAD` answers **209**.** So:
+
+* the integration branch `claude/admiring-goldberg-74e7u4` **contains** PR #144's head, and
+* **merging #144 alone brings in a snapshot that is 209 commits short of the delivered work** —
+  twelve implementation lanes (A–M), the eleven-failure fix set, the figure reconciliation, the
+  recovered-requirement adder, the three new `api/admin` doors and both Flutter rounds.
+
+The PR branch's own head has also moved, to `16428c50a`; this section's table still names
+`e829755c5`, which is where it was when the table was written. **Take both ids from `git log` and
+not from any document.**
+
+**Nothing was done about this and that is deliberate.** Re-pointing #144 would mean pushing to a
+branch this work does not own, and opening a second pull request is not what the owner authorised —
+the instruction names #144. So the fact is recorded here for the human who performs the merge, with
+the three options stated and none taken:
+
+1. merge #144 as it stands and then merge `claude/admiring-goldberg-74e7u4` into `main` after it,
+   which is the smallest deviation and keeps #144's review history;
+2. update #144's branch to the integration head, which needs whoever owns that branch;
+3. open a pull request from `claude/admiring-goldberg-74e7u4` → `main` and close #144 as superseded.
+
+**Whichever is chosen, the two human gates in §5 apply to what is actually merged**, and the
+security and financial evidence packs are written against the INTEGRATION head, not against
+`e829755c5` — §3.19–§3.22 of the security pack and the `a69196f7f` anchor in the financial pack are
+the current scope. A reviewer who inspects `e829755c5` has not inspected what would land under
+options 2 or 3.
+
 ### What changed, measured rather than assumed
 
 **(1) The authorisation exists now.** This section opened *“do not execute any of this without
