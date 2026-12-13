@@ -14,6 +14,20 @@
 > `claude/admiring-goldberg-74e7u4` @ `49024ae67`. Both pushed. Lanes A–M are merged; nothing is
 > waiting on a lane.
 >
+> **0. THE DELIVERED WORK NOW HAS A PULL REQUEST OF ITS OWN: #153**, opened 2026-12-13 from
+> `claude/admiring-goldberg-74e7u4` @ `4205de40d` into `main`
+> (https://github.com/fullstackfull/syriastore98/pull/153). **This supersedes the paragraph below
+> that says opening a second PR "is not what the owner authorised"** -- that reading weighed the
+> instruction naming #144 and missed the owner's later directive to deliver the residuals
+> (PRICE-006, PRICE-007, GAP-481/482) *"through focused subsequent PRs"*, which is this branch's
+> work exactly. The decisive argument is mechanical rather than interpretive: **both human gates are
+> performed ON a pull request** -- the attestation goes in a PR body and the financial review is a
+> PR review -- so until a PR existed against this head, the two reviews the owner keeps asking for
+> could not be performed against the code that would actually land. #144 is left untouched and
+> un-re-pointed; nothing was force-pushed. **The two gates below apply to #153 now, and both
+> evidence packs were already written against this head.** #153's body deliberately does NOT carry
+> the attestation line, verified against the gate's own regex before it was posted.
+>
 > **1. READ THIS BEFORE MERGING #144, BECAUSE THE PR IS NOT THE WORK.** Measured, not assumed:
 > `git merge-base --is-ancestor origin/claude/affectionate-mendel-298yrd HEAD` answers **YES** and
 > `git rev-list --count origin/claude/affectionate-mendel-298yrd..HEAD` answers **215** -- re-measured
@@ -44,7 +58,7 @@
 >   `1049c493a`.
 > - **Seven repository guards: all exit 0**, including `scan-secrets.sh origin/main .` over 4,959
 >   changed files and `guard-no-env-files.sh` with its one known accepted finding.
-> - **Feature — the honest final gate — PASSED on `ea16511b5`: 22,086 passed / 0 failed / 0 errors /
+> - **Feature — the honest final gate — PASSED on `ea16511b5` (the parent of #153's head, which adds documentation only): 22,086 passed / 0 failed / 0 errors /
 >   0 skipped / 304,126 assertions in 5,317s, exit 0**, in `/home/user/wt/f-payments`, one worktree,
 >   nothing merging into it, with `assert-known-test-outcomes.php` chained after it — **MANIFEST EXIT
 >   0**, the observed outcome set matching `.github/known-test-outcomes.json` exactly, which is the
