@@ -384,27 +384,24 @@ final class FigureExportTest extends SecurityTestCase
          * money blocks stay hard-coded because they do not go through `FigureCsv::rows()`'s map at
          * all -- `export()` calls `currencyRows()` for each -- so there is no source map to read.
          */
-        $labelFor = \App\Http\Controllers\PlatformAnalyticsController::figureLabels() + [
-            'payments' => __('Payments collected'),
-            // A per-currency money block, so its cells read "<label> — <CURRENCY>".
-            'profit' => __('Estimated gross profit'),
-            /*
-             * THE THIRD PER-CURRENCY BLOCK, 2026-12-06 (`P05-14`). It is hard-coded here for the
-             * same reason the two above are -- `export()` calls `currencyRows()` for it rather
-             * than putting it in a map this test could read -- and it is the figure whose
-             * declared blocker (`order_coupon_details` carries no `store_id`) was measured to be
-             * the wrong fact: the metric joins from `orders` and always has.
-             *
-             * ITS CELL IS USUALLY THE BARE LABEL AND THAT IS THE CORRECT STATE, not a fallback
-             * this premise should close: across tenants the figure is authoritative only if EVERY
-             * store's coupon records cover the window, so `currencyRows()` writes its
-             * `Not available` row and the reason travels in the disclosure column. The two money
-             * blocks above have a premise forcing them onto their populated branch; forcing this
-             * one would mean manufacturing complete redemption coverage for both fixtures, which
-             * would test the fixture rather than the export.
-             */
-            'redemptions' => __('Coupon discounts given'),
-        ];
+        /*
+         * BOTH MAPS ARE NOW SOURCE-DERIVED — `D-N35`, 2026-12-13.
+         *
+         * This list used to hard-code `payments`, `profit` and `redemptions`, and said why: they do
+         * not go through `FigureCsv::rows()`'s map, *"so there is no source map to read"*. That was
+         * true and it made this guard a fourth copy of three labels; `D-N35` adding three more
+         * money blocks would have made it seven. `PlatformAnalyticsController::currencyBlockLabels()`
+         * is now that source map and `export()` loops it, so this test reads the same map the
+         * handler writes from and a renamed label cannot drift between the two.
+         *
+         * THE PREMISE ABOVE STILL MATTERS AND IS UNCHANGED: `payments` and `profit` are forced onto
+         * their populated branch so their cells read "<label> — <CURRENCY>" rather than the bare
+         * label. The other blocks' bare-label state is correct rather than a fallback — coupon
+         * discounts are usually WITHHELD across tenants for a reason that is in the disclosure
+         * column, and forcing them would test the fixture rather than the export.
+         */
+        $labelFor = \App\Http\Controllers\PlatformAnalyticsController::figureLabels()
+            + \App\Http\Controllers\PlatformAnalyticsController::currencyBlockLabels();
 
         /*
          * THE BREAKDOWN SET IS SOURCE-DERIVED, NOT A THIRD HARD-CODED LIST. A breakdown is a

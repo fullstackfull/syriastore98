@@ -69,13 +69,29 @@ class AnalyticsMessagesAreDeclaredTest extends TestCase
      * `CustomReportAccumulator`, so leaving them out would mean a merchant reading an Arabic page
      * of English explanations of English figures — the exact failure this file was written for,
      * on the surface that depends on prose most.
+     *
+     * `D-N35` ADDED THREE MORE AND TWO OF THEM ARE A NEW KIND OF HOLE. The five released figures
+     * moved the two screens' table markup into shared components, so the words `Period`,
+     * `Currency` and `Not available` are now printed by `resources/views/components/ss/`, not by
+     * the screens this census lists — the sentences were covered, and then they moved OUT of
+     * cover by a refactor that touched no sentence. A census keyed on a file list is blind to
+     * exactly that, and nothing else in the suite would have said so: all three keys happen to be
+     * declared, so the census goes on passing and only the NEXT edit to a component would print
+     * English on the Arabic page. The third is `AnalyticsExportRows`, which names every figure in
+     * the download: a merchant whose screen is Arabic gets a file of English column labels
+     * otherwise, which is the same defect one surface sideways. Not a glob: `components/ss/` holds
+     * the whole design system and `app/Support/Analytics/` holds collectors that print nothing, so
+     * a glob over either would make this census judge files it has no claim on.
      */
     private const SURFACES = [
         'resources/views/analytics/index.blade.php',
         'resources/views/analytics/custom-reports.blade.php',
         'resources/views/platform/analytics.blade.php',
+        'resources/views/components/ss/breakdown.blade.php',
+        'resources/views/components/ss/currency-block.blade.php',
         'app/Http/Controllers/MerchantAnalyticsController.php',
         'app/Http/Controllers/PlatformAnalyticsController.php',
+        'app/Support/Analytics/AnalyticsExportRows.php',
         'app/Support/Reports/CustomReportDefinition.php',
         'app/Support/Reports/CustomReportRun.php',
         'app/Support/Reports/CustomReportAccumulator.php',

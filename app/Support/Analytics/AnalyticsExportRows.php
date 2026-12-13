@@ -40,6 +40,18 @@ final class AnalyticsExportRows
             'payments' => __('Payments received'),
             'profit' => __('Estimated gross profit'),
             'redemptions' => __('Coupon discounts given'),
+            /*
+             * `D-N35`, 2026-12-13 — THE THREE SINGLE-FIGURE TILES THAT `D-N35` RELEASED.
+             *
+             * Added in the SAME change as the screen's tiles, because this file's own three notes
+             * below record a figure reaching the screen and not the file three separate times, and
+             * the test that can see it drives `build()`. The labels are byte-identical to the
+             * blade's, which is what `FigureExportTest::test_the_file_carries_every_figure_the_screen_shows`
+             * compares.
+             */
+            'cancellations' => __('Value of cancelled orders'),
+            'refundsPaid' => __('Refunds paid to customers'),
+            'netReceipts' => __('Net money received'),
         ];
     }
 
@@ -77,6 +89,15 @@ final class AnalyticsExportRows
              * `breakdownRows()`. `LoyaltyPanelTest` drives this list through `build()`.
              */
             'loyalty' => __('Loyalty points'),
+            /*
+             * `D-N35`, 2026-12-13 — THE TWO PANELS, for the reason their metrics give: §3's three
+             * reasons and §10's two charges must not be collapsed into one number, so each is a set
+             * of rows rather than a tile. `breakdownRows()` repeats the period and the whole
+             * disclosure on every row, which is what a spreadsheet needs: sorting, filtering or
+             * copying a range all separate a number from its footnote.
+             */
+            'unpaidOrders' => __('Orders still awaiting payment'),
+            'shippingAndTax' => __('Shipping and tax collected'),
         ];
     }
 
