@@ -45,6 +45,27 @@ backlog and must not be re-dispatched to a lane.
 | `P05-08` repoint | would change a live saved segment's membership **and** a public API key the shipped Flutter app reads. Resolved **additively** instead — `collected` and `retained` ship beside the order-value figure on five surfaces and the Flutter model parses all eight ledger keys. Do not repoint. |
 | `J24` | the `FLOAT_PRECISION` caveat withdrawal. Its stated basis is measured-refuted (`$table->float()` emits a MySQL `double`; `2500000.49` round-trips exactly), and a caveat that overstates is its own trustworthiness defect — but it changes what a financial report claims about itself, so it belongs in the financial review pack (H2), not in a lane commit. |
 
+### 2.1 The nine that are still `OWNER DECISION REQUIRED`, and what each needs
+
+Fourteen on 2026-12-13 morning, **nine** by the evening. Five were resolved under the owner's
+delegation and their rows say how: `P05-01` (`D-N43` answered and built), `P2.5-C-03` (the brand-hue
+disposition ratified), `P06-04` and `P06-05` (re-termed, because their own measured fields already
+said nothing waited on the owner) and `P04-P9-01` (re-cast by the fallback its own Next action
+prescribed). The nine below are not backlog either — each needs something this container does not
+hold, so **do not dispatch one to a lane**:
+
+| id | what it needs, and from whom |
+|---|---|
+| `P01-F7` | **where an alert goes** — an address, a distribution list, a webhook or a paging account, with thresholds stated against it. Engineering's five parts are closed. A fabricated destination is worse than none, because it reads as alerting while delivering nowhere. |
+| `P01-LEDGER-OWN-02` | the owner re-rates `D7`/`D-10` against the anonymous-HTTP retrieval finding and decides rotation order relative to deploying the deny rules |
+| `P01-LEDGER-OWN-05` | **(b) the `pint` adoption decision only.** (c) is discharged, and the Phase 02 browser suite's fixture is ordinary engineering and is dispatched to Lane B. |
+| `P01-LEDGER-OWN-08` | the owner states scrub vs purge and the notification decision; rehearsal needs a restored copy |
+| `P01-LEDGER-OWN-09` | merchant rotation guidance, plus a read-only production access-log check |
+| `P01-RP-0` | the whole #120 production sequence, in order, authorised |
+| `P01-RP-5` | the true wallet balances, the COD collection record and the historical product costs. **No invented historical financial values** — the owner said so, and three live financial-integrity defects rest on real numbers nobody here has. |
+| `P01-RP-6` | the owner's explicit acceptance of a revenue-affecting behaviour change. Human acceptance; the closeout says it "is not waived". |
+| `P05-10` | **the decision half only, and it is now largely overtaken.** The owner's 2026-12-13 pricing ruling names `applied_discount_amount` as the authoritative monetary value, which is exactly the "no coupon figure can be made authoritative" blocker — so the report IS buildable and is dispatched to Lane H. What stays the owner's is the recorded `F134`/`F135` review itself. |
+
 **Standing, and not negotiable by any lane:** no production deployment, no production migration, no
 production credential rotation, no destructive production backfill, no second pricing engine, no
 invented historical financial values, no weakening or quarantining of a test or a security control,
@@ -73,6 +94,14 @@ authorized to push.
 | I SaaS / Super Admin / platform ops | `wt/i-saas` | **`ADM-001`** command dashboard and decision queue, `GAP-232`, `GAP-195`, `GAP-198`, `GAP-199` |
 | J Support / marketplace / IAM / compliance | `wt/j-support` | `P06-03` against `SUPPORT-001`…`005`, `GAP-197` fourth clause, `GAP-196` `MARKET-003` submission portal, `GAP-194` |
 | K Laravel–Flutter parity | `wt/k-parity`, `StoreSyria_app98` | admin API parity, additively only; the Contract suite is blocking |
+
+Added to the lanes after the first dispatch, each because nothing else would have found it: Lane B
+the Phase 02 browser-suite fixture (`P01-LEDGER-OWN-05`); Lane H `P05-10`'s coupon-redemption
+report, now unblocked by the owner's pricing ruling, and `D-N35`'s five surface-less metrics; Lane D
+`GAP-190`'s dynamic filters; Lane E `GAP-186`'s tier and price lists; Lane J `MARKET-003`'s
+submission portal; Lane G `MKT-005`'s tiers; Lane I `ADM-001`'s unreachable half. `J24` — the
+`FLOAT_PRECISION` withdrawal — is reserved to the integrator for the financial review pack, because
+it changes what a financial report claims about itself.
 
 ### 3.1 The twenty recovered requirements
 
