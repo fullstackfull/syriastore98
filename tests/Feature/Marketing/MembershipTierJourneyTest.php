@@ -603,6 +603,54 @@ final class MembershipTierJourneyTest extends SecurityTestCase
      * directly. The ruling is a property of this function, whoever calls it and whatever the caller
      * filtered, because the next caller may not filter at all.
      */
+    /**
+     * EVERY `ss-` CLASS THE PAGE USES IS DECLARED IN THE STYLESHEET IT LOADS.
+     *
+     * A class name that exists nowhere renders UNSTYLED at HTTP 200 with no log line, which on this
+     * page means a shopper reads their tier as unformatted body text in whichever theme happened to
+     * resolve — and no status assertion and no `assertSee` can tell the two apart. Two real misses
+     * in this slice's own drafting: `ss-badge--ok` and `ss-row` were taken from the storefront
+     * partial while the merchant screens use `ss-badge--success` and `.ss-row` as a flex container.
+     *
+     * Both sides are comment-stripped before matching, per CLAUDE.md: a census that reads comments
+     * can be SATISFIED by prose about the thing it measures — a Blade comment naming a class while
+     * explaining that it was removed would make this pass, and a C-style block comment in the
+     * stylesheet would do it from the other end. (Writing that second delimiter out in full here
+     * CLOSED THIS DOCBLOCK EARLY and the file would not parse, which is the same family of trap one
+     * syntax along: prose about a comment delimiter is still a comment delimiter.)
+     */
+    public function test_every_style_class_the_membership_page_uses_is_declared(): void
+    {
+        $view = (string) preg_replace('/\{\{--.*?--\}\}/s', '',
+            file_get_contents(resource_path('views/marketing/membership.blade.php')));
+        $css = (string) preg_replace('#/\*.*?\*/#s', '',
+            file_get_contents(resource_path('views/marketing/partials/page-styles.blade.php')));
+
+        preg_match_all('/class="([^"]+)"/', $view, $matches);
+
+        $used = [];
+
+        foreach ($matches[1] as $attribute) {
+            foreach (preg_split('/\s+/', trim($attribute)) as $class) {
+                if (str_starts_with($class, 'ss-')) {
+                    $used[$class] = true;
+                }
+            }
+        }
+
+        $this->assertNotEmpty($used, 'premise: the view really carries ss- classes, so an empty '
+            .'result below would be a broken scan rather than a clean page');
+
+        $undeclared = array_values(array_filter(
+            array_keys($used),
+            static fn (string $class): bool => ! str_contains($css, '.'.$class)
+        ));
+
+        $this->assertSame([], $undeclared,
+            'the membership page uses style class(es) the stylesheet it includes does not declare, '
+            .'so they render unstyled at HTTP 200: '.implode(', ', $undeclared));
+    }
+
     public function test_the_public_payload_never_falls_back_to_the_internal_name(): void
     {
         [$merchant, $store] = $this->merchantWithStore();
