@@ -8161,5 +8161,10 @@
     "Subscription payments and refunds": "مدفوعات الاشتراك والمبالغ المستردة",
     "Recorded by the payment gateway. It cannot be changed here.": "تُسجّله بوابة الدفع، ولا يمكن تغييره من هنا.",
     "Recorded when a refund is issued. Change it from the refund request.": "يُسجَّل عند تنفيذ استرداد. غيّره من طلب الاسترداد.",
-    "Recorded when the order is cancelled. Change it from the order.": "يُسجَّل عند إلغاء الطلب. غيّره من صفحة الطلب."
+    "Recorded when the order is cancelled. Change it from the order.": "يُسجَّل عند إلغاء الطلب. غيّره من صفحة الطلب.",
+    "No team members yet": "لا أعضاء في الفريق بعد",
+    "Colleagues you add appear here with their role and whether they can sign in.": "يظهر الزملاء الذين تضيفهم هنا مع دورهم وما إذا كان بإمكانهم تسجيل الدخول.",
+    "Sign-in enabled": "الدخول مُفعَّل",
+    "No role assigned": "لا دور مُسنَد",
+    "Account type": "نوع الحساب"
 }

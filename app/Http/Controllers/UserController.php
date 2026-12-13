@@ -36,7 +36,20 @@ class UserController extends Controller
     {
         if(auth()->user() && auth()->user()->isAbleTo('Manage User'))
         {
-            $users = User::where('created_by','=',\Auth::user()->creatorId())->where('current_store', getCurrentStore())->paginate(11);
+            /*
+             * `P2.5-F-02`. `with('roles')` IS THE REASON THE ROSTER CAN SHOW A ROLE AT ALL, AND IT
+             * IS HERE RATHER THAN IN THE VIEW BECAUSE OF WHAT IT COSTS. The staff roster showed
+             * `type`, which is `staff` for every colleague a merchant invites, so a ten-person
+             * roster rendered ten identical badges and a merchant could not tell their accountant
+             * from their warehouse manager without opening each record. The role is what decides
+             * what a colleague may do, so the card now shows it.
+             *
+             * Read from the view instead, `$user->roles` would lazy-load once PER CARD -- eleven
+             * extra queries on a full page. Eager-loaded here it is one, whatever the page size.
+             * Nothing else about the query moves: the same tenant predicate
+             * (`created_by = creatorId()`), the same store predicate, the same page size.
+             */
+            $users = User::with('roles')->where('created_by','=',\Auth::user()->creatorId())->where('current_store', getCurrentStore())->paginate(11);
 
             return view('users.index',compact('users'));
 
