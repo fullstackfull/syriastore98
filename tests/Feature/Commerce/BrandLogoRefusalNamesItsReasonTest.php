@@ -215,6 +215,23 @@ class BrandLogoRefusalNamesItsReasonTest extends SecurityTestCase
         $this->assertNotSame(self::QUOTA_SENTENCE, $data['message'] ?? null,
             'CONTROL: a merchant with room left is told their plan is full, so the cases above are '
             . 'measuring the door rather than the quota.');
+
+        /*
+         * AND WHAT THIS CONTROL DOES *NOT* CLAIM, said rather than left to a reader. Past the quota
+         * check the handler runs `Utility::upload_file()` for real, whose outcome depends on the
+         * configured storage disk rather than on anything this case sets up -- so the assertion
+         * above is deliberately the ABSENCE of the quota sentence and not the presence of a
+         * success. It is still the control the others need: it proves the sentence is conditional
+         * on the quota and not on the door. Measured after a run of this file: no upload is left
+         * under `storage/app` or `public/uploads`, so it writes nothing into the tree either way.
+         */
+        $this->assertNotSame(1, $this->asUser($merchant)->postJson(self::ADD, [
+            'store_id' => $store->id,
+            'name' => 'Within Quota Brand',
+            'status' => 1,
+        ])->json('status'),
+            'premise: the door admitted a brand with NO logo at all, so `logo` is no longer '
+            . 'required and the whole multipart half of this file is testing a rule that is gone.');
     }
 
     /*
