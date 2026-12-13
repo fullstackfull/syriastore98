@@ -301,6 +301,15 @@ run_one verify-p0523-residual-metrics-on-mysql \
   "P0523_MYSQL_SOCKET=${SOCK}" "P0523_MYSQL_HOST=${HOST}" "P0523_MYSQL_PORT=${PORT}" \
   "P0523_MYSQL_DATABASE=p0523_residual_verify" \
   "P0523_MYSQL_USERNAME=${USER_NAME}" "P0523_MYSQL_PASSWORD=${PASS}"
+# `D-N35` / `P05-10`, 2026-12-13. The settlement FACADE (five metrics in one request, one shared
+# `LedgerCoverage` read) and `CouponRedemption::byCoupon()` -- the second GROUPING of the coupon
+# figure. The five CLASSES and `CouponRedemption::for()` are already covered above; a facade's
+# composition and a grouped read are different statements, and `P05-GATE-01` is the measured case of
+# a grouped leg that is legal on SQLite and illegal on MariaDB.
+run_one verify-dn35-settlement-and-coupon-rows-on-mysql \
+  "DN35_MYSQL_SOCKET=${SOCK}" "DN35_MYSQL_HOST=${HOST}" "DN35_MYSQL_PORT=${PORT}" \
+  "DN35_MYSQL_DATABASE=dn35_settlement_verify" \
+  "DN35_MYSQL_USERNAME=${USER_NAME}" "DN35_MYSQL_PASSWORD=${PASS}"
 run_one verify-referral-integer-balance-on-mysql \
   "REFERRAL_MYSQL_SOCKET=${SOCK}" "REFERRAL_MYSQL_HOST=${HOST}" "REFERRAL_MYSQL_PORT=${PORT}" \
   "REFERRAL_MYSQL_DATABASE=referral_verify" \
