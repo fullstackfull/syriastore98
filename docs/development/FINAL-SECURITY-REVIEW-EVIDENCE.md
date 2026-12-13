@@ -269,6 +269,58 @@ to be **challenged**. §3.12, §3.13 and §3.14 are also the subject of the sepa
       operator-first (`isAbleTo()` alone **refuses** the platform operator in this codebase, so the
       order of the check is the control).
 
+### The four items added on 2026-12-13, after the eleven implementation lanes merged (§3.19–§3.22)
+
+Integration head when these were written: `193b60c72` on
+`claude/admiring-goldberg-74e7u4`. **The id moves with every integration** — take it from
+`git log -1` rather than from this sentence, and diff against the base the §1 freeze names.
+
+- [ ] **§3.19 — The scoped support console reads three tables raw, and an area-restricted operator
+      reached it.** `App\Support\SupportAccess\SupportAccessConsole` serves a `catalogue`, `orders`
+      or `customers` grant **without impersonation**: three new `DB::table()` entry points, each
+      naming `store_id` as a predicate taken **from the grant row the operator was just authorised
+      against**, never from request input, and the slice name matched against
+      `SupportAccessConsole::DOORS` rather than interpolated. Raw rather than Eloquent on purpose:
+      `Product` and `Order` are absent from `scoped_models` and `Customer`'s scope answers for
+      whichever tenant is RESOLVED, which for an operator reading a merchant's store is not that
+      store. **What to challenge:** that the grant is resolved BEFORE the store, in the handler you
+      read rather than in the docblock; that deleting any one of the three `store_id` predicates
+      turns a test red (`tests/Support/bin/mutate-support004-scoped-console.py`, two of ten entries
+      do exactly that); and that `whereNull('deleted_at')` is present on the customers slice, because
+      `DB::table()` does not reach `Customer`'s `SoftDeletingScope`.
+- [ ] **§3.20 — A route can reach `PlatformOperatorOnly` governed on NEITHER axis, and NULL ADMITS.**
+      Two handlers arrived behind that middleware with no entry in
+      `OperatorCapabilityMap::OPERATOR_SURFACE` and none in `OperatorAreas::AREAS`;
+      `OperatorAreas::forPath()` answers `null` for an undeclared path segment **and null admits**,
+      so an operator restricted to named areas reached the scoped support console silently. Both
+      maps now carry it (`PLATFORM_SUPPORT_ACCESS`, and `support-console` as an area of its own).
+      **This is the second instance in eight days.** **What to challenge:** do not check the fix —
+      enumerate **every** route behind `PlatformOperatorOnly` and confirm each appears in **both**
+      maps. The two behavioural cases to look for are 403 for an operator restricted to
+      `['support-access']` and 200 for one restricted to `['support-console']`, each proved red by
+      removing the area word. `PLATFORM_STORES` was deliberately refused as the capability; the
+      reasoning is in the commit and is a judgement you may disagree with.
+- [ ] **§3.21 — Three of the twenty-one grantable operator areas printed their raw path segment as
+      the label.** `host-claims`, `security-log` and `staff` had no entry, and the render site is
+      `$areaLabels[$area] ?? $area` — so the screen on which one operator grants another operator
+      reach named the thing being granted by its URL segment, identically in Arabic and English.
+      Security-relevant because of WHERE it is: a consent screen that cannot name what it is
+      granting. **What to challenge:** the fallback **bypasses the translator rather than failing
+      it**, which is why the declaration census, the gate, the status code and the
+      translation-integrity gate were all blind. Ask what else in this codebase renders
+      `$map[$key] ?? $key` on a security-bearing screen.
+- [ ] **§3.22 — Two changes in this round that are NOT security findings, listed so they do not read
+      as noise in the diff.** (a) `tests/Support/bin/` shows **21 changed mutation rosters**: each
+      drove its run from module level, so *importing* one rewrote product source and ran a full
+      mutation pass against the working tree; each now drives it under
+      `if __name__ == '__main__':`, verified both ways (import leaves `git status` byte-identical;
+      the same roster run for real is 7 mutations / 7 caught / exit 0). (b)
+      `IyzipaySdkRefundApi` read `$_SERVER['SERVER_ADDR']` directly, which `ServerAddressGuardTest`
+      forbids outright; it now reads `request()->server('SERVER_ADDR')`, which is also the correct
+      spelling for the queued-job rail. **The money item of this round is in the FINANCIAL pack, not
+      here:** `RecordedRedemptionAmount`'s payload arm could write a non-finite value into
+      `user_coupons.amount`.
+
 ## 4. What went red, and what will still be red when the pull request is opened
 
 Disclosed here rather than discovered on the PR.
