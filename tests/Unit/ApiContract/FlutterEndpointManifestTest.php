@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            97,
+            99,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -196,6 +196,34 @@ class FlutterEndpointManifestTest extends TestCase
              *
              * Repo B's own contract moved in the same pass (`endpoint_contract_test.dart`
              * 94 -> 96, and `client-endpoints.json` with it), so neither side can drift alone.
+             *
+             * 97 -> 99 on 2026-12-13 [INV-002 / lane K], the same regeneration command against the
+             * same repo on `lane/k-flutter-1797156202`.
+             *
+             * THE DELTA, two additions covering THREE doors:
+             *     stockHoldsUrl         /stock-holds                 (GET lists, POST places --
+             *                                                         one URI, two verbs, which
+             *                                                         the server's route comment
+             *                                                         records as not colliding
+             *                                                         because the replacement rule
+             *                                                         is per method+URI)
+             *     stockHoldReleaseUrl   /stock-holds/{hold}/release   (POST)
+             *
+             * RESERVED STOCK. The server published all three doors with the note that *"no
+             * installed copy of the app calls it yet"*, so a merchant holding only a phone could
+             * not see which units were promised, could not free units a stale reservation was
+             * freezing, and could not promise any -- the whole screen existed in the browser
+             * alone. Again NO route was added here, so `server-api-routes.json` does not move:
+             * it reads 221 before and after, which is itself the evidence that this is a client
+             * closing a gap rather than a new surface.
+             *
+             * THE RELEASE FIELD CARRIES THE SERVER'S `{hold}` PLACEHOLDER VERBATIM, and that is
+             * load-bearing: `ContractChecker::resolve()` matches a route-parameter segment
+             * against anything, so the constant resolves EXACTLY against the registered URI and a
+             * rename on the server reddens `check-contract.php`. A path assembled in Dart from a
+             * bare id would have been invisible to that gate. It is repo B's only parameterised
+             * endpoint constant, which is why the convention is written down here as well as
+             * there.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -216,7 +244,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            'bbffd4c26fda5438f188cd66fde1f4ee7854735cded985a4f6a5768f3d399440',
+            '1f4b047005368c7c33d43040657b8d0ffdc4a861fefe3ab3d7a001e42882986f',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"
