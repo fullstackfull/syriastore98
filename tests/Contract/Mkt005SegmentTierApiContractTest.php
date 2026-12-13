@@ -284,4 +284,186 @@ class Mkt005SegmentTierApiContractTest extends SecurityTestCase
 
         $this->getJson($this->path($segment))->assertStatus(401);
     }
+
+    // =============================================================================================
+    //  `GET api/admin/customer-segments` — THE LIST THE TIER DOOR NEEDS IN ORDER TO BE REACHED
+    // =============================================================================================
+    //
+    // Nothing in the shipped app carries a segment id, so this is the door that turns the tier
+    // endpoint from a primary key a merchant would have to type into a screen they can open. Its
+    // contract is pinned for the same reason the tier's is: the app reads keys through helpers that
+    // do not throw, so a rename yields an empty list rather than an error.
+    //
+    // ITS `tier` BLOCK IS A STRICT SUBSET OF THE DETAIL DOOR'S AND THAT IS ASSERTED AS A SUBSET
+    // RELATION, not as two independent key lists -- a field renamed on one door and not the other is
+    // exactly the drift two separate literals would hide.
+
+    /** The list envelope's keys, exactly. */
+    private const LIST_ENVELOPE = ['store_id', 'segments', 'pagination'];
+
+    /** One row's keys, exactly. */
+    private const LIST_ROW = [
+        'id',
+        'name',
+        'kind',
+        'kind_label',
+        'is_dynamic',
+        'rule_missing',
+        'customers_count',
+        'tier',
+    ];
+
+    /** A row's tier summary. `benefit` is deliberately absent -- see the handler's note. */
+    private const LIST_ROW_TIER = ['published', 'public_name', 'rank', 'shown_to_shoppers'];
+
+    /**
+     * The pagination block, key for key — the shape `Api\DashboardController::CustomerList()`
+     * already publishes and the app already reads.
+     */
+    private const LIST_PAGINATION = ['total', 'per_page', 'current_page', 'last_page', 'has_more'];
+
+    public function test_the_list_envelope_carries_exactly_these_keys(): void
+    {
+        [$merchant, $store, $segment] = $this->scenario();
+
+        $response = $this->bearer($merchant)->getJson('api/admin/customer-segments');
+
+        $response->assertStatus(200);
+        $this->assertSame(1, $response->json('status'));
+
+        /* `ApiResponser::success()`'s meaningless top-level `max_price` is on this envelope too, for
+           the reason the detail door's case records. Asserted so the document is right about what is
+           on the wire rather than about what the handler returned. */
+        $this->assertEqualsCanonicalizing(
+            ['max_price', 'status', 'message', 'data'],
+            array_keys($response->json())
+        );
+
+        $payload = $response->json('data');
+
+        $this->assertSame(self::LIST_ENVELOPE, array_keys($payload));
+        $this->assertSame(self::LIST_PAGINATION, array_keys($payload['pagination']));
+
+        $this->assertNotEmpty($payload['segments'], 'the fixture segment is not in its own list');
+        $this->assertSame(self::LIST_ROW, array_keys($payload['segments'][0]));
+        $this->assertSame(self::LIST_ROW_TIER, array_keys($payload['segments'][0]['tier']));
+    }
+
+    /**
+     * THE LIST'S TIER SUMMARY IS A SUBSET OF THE DETAIL DOOR'S TIER BLOCK, ASSERTED AS A RELATION.
+     *
+     * Two independent key literals would drift the first time a field is renamed on one door only,
+     * and the app would then hold two models for one concept. This says the relation instead, so
+     * such a rename fails here and names which key left.
+     */
+    public function test_the_list_tier_summary_is_a_subset_of_the_detail_tier_block(): void
+    {
+        $this->assertSame(
+            [],
+            array_diff(self::LIST_ROW_TIER, self::TIER),
+            'the list publishes a tier key the detail door does not, so the app would need two models'
+        );
+
+        $this->assertSame(
+            ['benefit'],
+            array_values(array_diff(self::TIER, self::LIST_ROW_TIER)),
+            'the only field the list omits is the benefit paragraph, by decision'
+        );
+    }
+
+    public function test_every_list_field_carries_the_type_the_client_will_parse(): void
+    {
+        [$merchant, $store, $segment] = $this->scenario();
+
+        $payload = $this->bearer($merchant)->getJson('api/admin/customer-segments')->json('data');
+
+        $this->assertIsInt($payload['store_id']);
+
+        $row = $payload['segments'][0];
+
+        $this->assertIsInt($row['id']);
+        $this->assertIsString($row['name']);
+        $this->assertIsString($row['kind']);
+        $this->assertIsString($row['kind_label']);
+        $this->assertIsBool($row['is_dynamic']);
+        $this->assertIsBool($row['rule_missing']);
+        $this->assertIsInt($row['customers_count']);
+
+        $this->assertIsBool($row['tier']['published']);
+        $this->assertIsString($row['tier']['public_name']);
+        $this->assertIsInt($row['tier']['rank']);
+        $this->assertIsBool($row['tier']['shown_to_shoppers']);
+
+        foreach (self::LIST_PAGINATION as $key) {
+            $this->assertTrue(
+                is_int($payload['pagination'][$key]) || is_bool($payload['pagination'][$key]),
+                $key . ' is neither an integer nor a boolean'
+            );
+        }
+
+        $this->assertIsBool($payload['pagination']['has_more']);
+    }
+
+    /**
+     * AN UNCONFIGURED TIER CARRIES `null` ON A LIST ROW TOO, RATHER THAN A MISSING KEY.
+     *
+     * The app's `_text()` reads a missing key and a null as the same thing, so this is about the
+     * DOCUMENT as much as the parse: a key that is sometimes absent cannot be described.
+     */
+    public function test_a_list_row_with_no_tier_carries_null_rather_than_a_missing_key(): void
+    {
+        [$merchant, $store, $segment] = $this->scenario([
+            'tier_published' => false,
+            'tier_public_name' => null,
+            'tier_benefit' => null,
+            'tier_rank' => 0,
+        ]);
+
+        $row = $this->bearer($merchant)
+            ->getJson('api/admin/customer-segments')
+            ->json('data.segments.0');
+
+        $this->assertSame(self::LIST_ROW_TIER, array_keys($row['tier']));
+        $this->assertFalse($row['tier']['published']);
+        $this->assertNull($row['tier']['public_name']);
+        $this->assertSame(0, $row['tier']['rank']);
+        $this->assertFalse($row['tier']['shown_to_shoppers']);
+    }
+
+    /**
+     * A LIST REFUSAL IS A 200 CARRYING `status: 0` AND AN EMPTY `data`, AND CARRIES NO SEGMENT NAME.
+     *
+     * Driven with a DRIVER's token, which passes `custom.auth` because the middleware matches the
+     * TOKENABLE CLASS. The name assertion is the one that matters on a LIST door: a refusal that
+     * leaked the set would be worse than the detail door's, where an attacker must guess an id.
+     */
+    public function test_a_list_refusal_is_a_200_with_status_zero_and_leaks_no_name(): void
+    {
+        [$merchant, $store, $segment] = $this->scenario(['name' => 'Whales']);
+
+        $driver = DeliveryBoy::forceCreate([
+            'name' => 'Driver ' . $this->uniqueFixtureRef(),
+            'email' => 'listcontractdriver' . $this->uniqueFixtureRef() . '@example.test',
+            'password' => bcrypt('not-a-real-credential'),
+            'contact' => '0100000000',
+            'created_by' => $store->created_by,
+            'store_id' => $store->id,
+        ]);
+
+        $response = $this->bearer($driver)
+            ->getJson('api/admin/customer-segments?store_id=' . $store->id);
+
+        $response->assertStatus(200);
+        $this->assertSame(0, $response->json('status'));
+        $this->assertSame([], $response->json('data'));
+        $this->assertStringNotContainsString('Whales', (string) $response->getContent());
+    }
+
+    /** A MISSING TOKEN ON THE LIST IS THE FAMILY'S OWN 401, exactly as on the detail door. */
+    public function test_a_missing_token_on_the_list_is_the_familys_own_401(): void
+    {
+        $this->scenario();
+
+        $this->getJson('api/admin/customer-segments')->assertStatus(401);
+    }
 }

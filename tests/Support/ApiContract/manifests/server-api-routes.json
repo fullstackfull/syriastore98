@@ -1,7 +1,7 @@
 {
     "_comment": "GENERATED. API route paths parsed from routes/api.php. Module route files are resolved at check time, not snapshotted here.",
     "_source": "routes/api.php",
-    "count": 221,
+    "count": 224,
     "unsupported": [],
     "routes": [
         "/api/admin/AddCustomer",
@@ -35,6 +35,8 @@
         "/api/admin/createproduct",
         "/api/admin/createreview",
         "/api/admin/currency",
+        "/api/admin/customer-segments",
+        "/api/admin/customer-segments/{id}/tier",
         "/api/admin/customer/orders",
         "/api/admin/customerlist",
         "/api/admin/dashboard",
@@ -92,6 +94,7 @@
         "/api/admin/orders/fulfilment-stage",
         "/api/admin/orders/notes/create",
         "/api/admin/orders/notes/delete",
+        "/api/admin/orders/pick-list",
         "/api/admin/orders/shipment",
         "/api/admin/orders/shipment-state",
         "/api/admin/orders/update-status",

@@ -791,4 +791,540 @@ class Mkt005SegmentTierApiDoorTest extends SecurityTestCase
         $this->assertStringNotContainsString('tier_published\', true', $source);
         $this->assertStringNotContainsString('whereNotNull', $source);
     }
+
+    // ═══════════════════════════════════════════════════════ THE LIST DOOR THE TIER DOOR NEEDS
+    //
+    // `GET api/admin/customer-segments`. It exists because `show()` above answers for ONE segment
+    // and NOTHING IN THE SHIPPED CLIENT CARRIES A SEGMENT ID -- measured before it was written: the
+    // string `segment` occurs in three files of the app's `lib/` and in none of them as an
+    // identifier. A tier endpoint with no list is a screen a merchant cannot reach.
+    //
+    // THE GATE, THE STORE RESOLVER AND THE THREE REFUSAL SENTENCES ARE THE SAME OBJECT'S, which is
+    // the reason both live in one controller -- so these cases drive the LIST'S OWN behaviour (what
+    // it selects, what it computes per row, what it refuses to enumerate) and do not re-prove the
+    // gate. The shared limbs are driven once each below all the same, because a mutation that drops
+    // a limb from `index()` alone would otherwise survive every case in this file.
+
+    /**
+     * THE PREMISE, for the same reason the tier route has one: every case below drives a URL.
+     *
+     * AND IT ASSERTS THE TWO ROUTES ARE DISTINCT. `customer-segments` is one segment deep and
+     * `customer-segments/{id}/tier` is three, so neither can shadow the other -- but a later
+     * declaration of the SAME method+URI replaces the earlier one and silently drops its middleware,
+     * which is what makes `getActionName()` the thing worth asserting rather than a count.
+     */
+    public function test_the_list_route_is_declared_once_inside_the_admin_group_with_the_family_middleware(): void
+    {
+        $seen = [];
+
+        foreach (Route::getRoutes() as $route) {
+            if ($route->uri() !== 'api/admin/customer-segments') {
+                continue;
+            }
+
+            foreach ($route->methods() as $method) {
+                if ($method === 'HEAD') {
+                    continue;
+                }
+
+                $seen[$method] = [
+                    'action' => $route->getActionName(),
+                    'middleware' => $route->gatherMiddleware(),
+                ];
+            }
+        }
+
+        $this->assertSame(['GET'], array_keys($seen), 'the segment list door is not a single GET');
+
+        $this->assertSame(
+            CustomerSegmentTierApiController::class . '@index',
+            $seen['GET']['action']
+        );
+
+        foreach (['custom.auth', 'AdminApiLog'] as $expected) {
+            $this->assertContains(
+                $expected,
+                $seen['GET']['middleware'],
+                'the segment list door lost the middleware pair every sibling in this group carries'
+            );
+        }
+    }
+
+    /**
+     * THE OWNING MERCHANT IS SERVED THEIR OWN SEGMENTS, WITH THE TIER SUMMARY ON EACH ROW.
+     *
+     * AND THE FOREIGN ROW IS THE POINT. `customer_segments` is in no `scoped_models` list, so
+     * `forStore()` is the whole of the isolation and a list handler that lost it would enumerate
+     * every tenant's segment names -- which is worse than the detail door losing it, because an
+     * attacker there has to guess an id and here they are handed the set.
+     */
+    public function test_the_list_is_this_stores_segments_and_carries_each_tier_summary(): void
+    {
+        $f = $this->tenant();
+
+        $published = $this->segment($f['store'], [
+            'name' => 'Whales',
+            'tier_published' => true,
+            'tier_public_name' => 'Gold members',
+            'tier_benefit' => 'Free delivery on every order.',
+            'tier_rank' => 30,
+        ]);
+
+        $unpublished = $this->segment($f['store'], ['name' => 'Aardvarks']);
+
+        [$other, $otherStore] = $this->makeTenant();
+        $foreign = $this->segment($otherStore, ['name' => 'Their whales']);
+
+        $payload = $this->bearer($f['merchant'])
+            ->getJson('api/admin/customer-segments')
+            ->json('data');
+
+        $this->assertSame((int) $f['store']->id, $payload['store_id']);
+
+        $ids = array_map(static fn (array $row): int => $row['id'], $payload['segments']);
+
+        $this->assertContains((int) $published->id, $ids);
+        $this->assertContains((int) $unpublished->id, $ids);
+        $this->assertNotContains(
+            (int) $foreign->id,
+            $ids,
+            'the list enumerated another tenant\'s segments'
+        );
+
+        $names = array_map(static fn (array $row): string => $row['name'], $payload['segments']);
+        $this->assertNotContains('Their whales', $names);
+
+        /* ORDERED BY NAME, which is the web screen's own ordering -- so the two surfaces list one
+           store's segments in one order rather than nearly. */
+        $this->assertSame(['Aardvarks', 'Whales'], $names);
+
+        $row = null;
+
+        foreach ($payload['segments'] as $candidate) {
+            if ((int) $candidate['id'] === (int) $published->id) {
+                $row = $candidate;
+            }
+        }
+
+        $this->assertNotNull($row);
+        $this->assertSame('Whales', $row['name']);
+        $this->assertSame(CustomerSegment::KIND_STATIC, $row['kind']);
+        $this->assertFalse($row['is_dynamic']);
+        $this->assertFalse($row['rule_missing']);
+        $this->assertSame(0, $row['customers_count']);
+        $this->assertTrue($row['tier']['published']);
+        $this->assertSame('Gold members', $row['tier']['public_name']);
+        $this->assertSame(30, $row['tier']['rank']);
+        $this->assertTrue($row['tier']['shown_to_shoppers']);
+
+        /* THE BENEFIT PARAGRAPH IS NOT IN THE LIST, BY DECISION. It belongs on the detail screen;
+           sending it per row would make the list payload the largest thing the app downloads for the
+           smallest thing it shows. Asserted so the decision cannot be reversed silently. */
+        $this->assertArrayNotHasKey('benefit', $row['tier']);
+    }
+
+    /**
+     * `shown_to_shoppers` AND `published` DISAGREE ON THE LIST TOO, AND THAT IS THE WHOLE REASON THE
+     * LIST CARRIES BOTH.
+     *
+     * A row can be `tier_published` with a BLANK public name -- the create form made that reachable
+     * before `updateTier()` existed -- and `ProgrammeTier` treats it as unpublished, because falling
+     * back to the internal segment name on a shopper surface is the one thing the owner's disclosure
+     * ruling forbids. A list that showed `published` alone would badge such a row "live" and a
+     * merchant would believe a label is on their storefront that no shopper can see.
+     */
+    public function test_a_published_row_with_a_blank_public_name_is_not_shown_to_shoppers(): void
+    {
+        $f = $this->tenant();
+
+        $blank = $this->segment($f['store'], [
+            'name' => 'Blank tier',
+            'tier_published' => true,
+            'tier_public_name' => '',
+        ]);
+
+        $payload = $this->bearer($f['merchant'])
+            ->getJson('api/admin/customer-segments')
+            ->json('data');
+
+        $row = null;
+
+        foreach ($payload['segments'] as $candidate) {
+            if ((int) $candidate['id'] === (int) $blank->id) {
+                $row = $candidate;
+            }
+        }
+
+        $this->assertNotNull($row);
+        $this->assertTrue($row['tier']['published'], 'the stored column really is true');
+        $this->assertFalse(
+            $row['tier']['shown_to_shoppers'],
+            'a published row with no shopper-facing name is not a tier, and the list must not badge '
+            . 'it as live'
+        );
+    }
+
+    /**
+     * A DYNAMIC SEGMENT WHOSE STORED RULE NO LONGER PARSES SAYS SO, RATHER THAN READING AS "0".
+     *
+     * `SegmentDefinition` DROPS a rule it does not recognise, because the row outlives the code. So
+     * an empty definition on a dynamic segment means either "never configured" or "configured with
+     * something this version dropped" -- and in both cases the membership count is honestly zero,
+     * which a client cannot tell apart from a segment that simply matches nobody today. The web
+     * screen prints the distinction; `rule_missing` is how the app can.
+     */
+    public function test_a_dynamic_segment_with_no_parsable_rule_is_flagged_rather_than_counted_as_empty(): void
+    {
+        $f = $this->tenant();
+
+        $stale = $this->segment($f['store'], [
+            'name' => 'Stale rule',
+            'kind' => CustomerSegment::KIND_DYNAMIC,
+            'definition' => json_encode(['a_rule_this_version_does_not_know' => 3]),
+        ]);
+
+        $payload = $this->bearer($f['merchant'])
+            ->getJson('api/admin/customer-segments')
+            ->json('data');
+
+        $row = null;
+
+        foreach ($payload['segments'] as $candidate) {
+            if ((int) $candidate['id'] === (int) $stale->id) {
+                $row = $candidate;
+            }
+        }
+
+        $this->assertNotNull($row);
+        $this->assertTrue($row['is_dynamic']);
+        $this->assertTrue(
+            $row['rule_missing'],
+            'a dynamic segment with nothing left in its definition reads as "no rule", not as '
+            . '"0 customers"'
+        );
+        $this->assertSame(0, $row['customers_count']);
+    }
+
+    /**
+     * THE COUNT IS COMPUTED, and a static segment's members are really counted.
+     *
+     * The web's own docblock records why it is not stored: a dynamic segment's membership IS its
+     * rule evaluated now, and a cached `member_count` column would be the thing that drifts.
+     */
+    public function test_the_member_count_on_a_list_row_is_the_real_one(): void
+    {
+        $f = $this->tenant();
+
+        $segment = $this->segment($f['store'], ['name' => 'Counted']);
+        $this->member($segment, $this->customerIn($f['store']));
+        $this->member($segment, $this->customerIn($f['store']));
+
+        $payload = $this->bearer($f['merchant'])
+            ->getJson('api/admin/customer-segments')
+            ->json('data');
+
+        $row = null;
+
+        foreach ($payload['segments'] as $candidate) {
+            if ((int) $candidate['id'] === (int) $segment->id) {
+                $row = $candidate;
+            }
+        }
+
+        $this->assertNotNull($row);
+        $this->assertSame(2, $row['customers_count']);
+    }
+
+    /**
+     * THE PAGINATION KEYS ARE `Api\DashboardController::CustomerList()`'s, KEY FOR KEY.
+     *
+     * A third pagination spelling inside one API is a client branch nobody asked for, and the app
+     * already reads this one (`API.pageUrl`, `customer_repository.dart`). The page SIZE is the web
+     * screen's 25, which the web chose because the per-row count subquery is uncached.
+     */
+    public function test_the_pagination_block_is_the_shape_this_api_already_publishes(): void
+    {
+        $f = $this->tenant();
+        $this->segment($f['store'], ['name' => 'Only one']);
+
+        $payload = $this->bearer($f['merchant'])
+            ->getJson('api/admin/customer-segments')
+            ->json('data');
+
+        $this->assertSame(
+            ['total', 'per_page', 'current_page', 'last_page', 'has_more'],
+            array_keys($payload['pagination'])
+        );
+
+        $this->assertSame(1, $payload['pagination']['total']);
+        $this->assertSame(CustomerSegmentTierApiController::PER_PAGE, $payload['pagination']['per_page']);
+        $this->assertSame(1, $payload['pagination']['current_page']);
+        $this->assertSame(1, $payload['pagination']['last_page']);
+        $this->assertFalse($payload['pagination']['has_more']);
+    }
+
+    /**
+     * A PAGE PAST THE END IS AN EMPTY LIST, NOT A FAULT, AND A HOSTILE PAGE SHAPE IS NEITHER A CRASH
+     * NOR ANOTHER TENANT'S DATA.
+     *
+     * `?page[]=1` makes `query('page')` an ARRAY and `(int)` on an array is a TypeError -- an HTTP
+     * 500 on a merchant's list screen. The shared coercion answers null for every shape that is not
+     * a positive integer, and the handler then reads page 1.
+     */
+    public function test_hostile_and_out_of_range_page_values_never_crash_the_list(): void
+    {
+        $f = $this->tenant();
+        $this->segment($f['store'], ['name' => 'Only one']);
+
+        [$other, $otherStore] = $this->makeTenant();
+        $this->segment($otherStore, ['name' => 'Their only one']);
+
+        $shapes = [
+            '?page[]=1' => 'an array',
+            '?page=0' => 'zero',
+            '?page=-3' => 'negative',
+            '?page=abc' => 'not a number',
+            '?page=9.9' => 'a decimal',
+            '?page=99999' => 'past the end',
+            '?page=' => 'empty',
+        ];
+
+        foreach ($shapes as $query => $what) {
+            $response = $this->bearer($f['merchant'])->getJson('api/admin/customer-segments' . $query);
+
+            $this->assertSame(200, $response->getStatusCode(), $what . ' crashed the list');
+
+            $payload = $response->json('data');
+
+            $this->assertSame(
+                (int) $f['store']->id,
+                $payload['store_id'],
+                $what . ' moved the list off the principal\'s own store'
+            );
+
+            $names = array_map(static fn (array $row): string => $row['name'], $payload['segments']);
+
+            $this->assertNotContains(
+                'Their only one',
+                $names,
+                $what . ' reached another tenant\'s segments'
+            );
+        }
+    }
+
+    /**
+     * THE THREE SHARED LIMBS, DRIVEN AGAINST `index()` ITSELF.
+     *
+     * WITHOUT THIS CASE A MUTATION THAT DELETES A LIMB FROM `index()` ALONE SURVIVES EVERY OTHER TEST
+     * IN THIS FILE, because every other case drives `show()`. The limbs are identical by design and
+     * the test has to say so by exercising both methods, not by reading that they look alike.
+     */
+    public function test_the_list_refuses_the_same_three_principals_as_the_detail_door(): void
+    {
+        // (a) A MERCHANT WITHOUT THE PERMISSION. The tenant OWNER is admitted by limb 2, so the
+        //     principal here has to be staff: `creatorId()` resolves to their employer.
+        $f = $this->tenant();
+        $this->segment($f['store'], ['name' => 'Hidden']);
+
+        $staff = $this->staffOf($f['merchant'], $f['store'], permitted: false);
+
+        $response = $this->bearer($staff)->getJson('api/admin/customer-segments');
+
+        $this->assertSame(0, $response->json('status'));
+        $this->assertSame(
+            CustomerSegmentTierApiController::REFUSED_NOT_AUTHORISED,
+            $response->json('message')
+        );
+
+        // (b) AN OPERATOR WHO NAMES NO STORE. `getCurrentStore()` answers the literal 1 for such a
+        //     principal and store 1 is the decoy tenant's, so a silent default would be a door.
+        $operator = $this->makeMerchant(['type' => 'super admin', 'current_store' => 1]);
+
+        $response = $this->bearer(User::find($operator->id))->getJson('api/admin/customer-segments');
+
+        $this->assertSame(0, $response->json('status'));
+        $this->assertSame(
+            CustomerSegmentTierApiController::REFUSED_NO_STORE,
+            $response->json('message')
+        );
+
+        // (c) A `store_id` NAMING ANOTHER TENANT RESOLVES NOTHING -- it can only SELECT among the
+        //     principal's own stores, never widen the set.
+        [$them, $theirStore] = $this->makeTenant();
+        $this->segment($theirStore, ['name' => 'Theirs']);
+
+        $response = $this->bearer($f['merchant'])
+            ->getJson('api/admin/customer-segments?store_id=' . $theirStore->id);
+
+        $payload = $response->json('data');
+
+        if ((int) $response->json('status') === 1) {
+            $this->assertSame(
+                (int) $f['store']->id,
+                $payload['store_id'],
+                'a foreign store_id selected a store the principal does not own'
+            );
+        }
+
+        $names = $payload === [] || ! isset($payload['segments'])
+            ? []
+            : array_map(static fn (array $row): string => $row['name'], $payload['segments']);
+
+        $this->assertNotContains('Theirs', $names);
+    }
+
+    /**
+     * AND IT ADMITS THE SAME TWO PRINCIPALS — A SEPARATE CASE, BECAUSE TWO LIMBS MASK EACH OTHER.
+     *
+     * **MEASURED, NOT ASSUMED.** The refusal case above drives the list's gate in one direction
+     * only, and that is not enough: two mutants that narrowed `index()`'s gate ALONE — leaving
+     * `show()`'s untouched — both SURVIVED every one of the 31 cases in this file.
+     *
+     *   - Dropping **limb 1** (operator) left it green, because the only operator the refusal case
+     *     drives is spelled `super admin`, and `User::creatorId()` answers that row's OWN id for
+     *     that spelling, so **limb 2 admits the operator instead** and the reason-keyed
+     *     `REFUSED_NO_STORE` assertion reads identically either way.
+     *   - Dropping **limb 2** (tenant owner) left it green, because every merchant the list cases
+     *     admit happens to hold `Manage Customer`, so **limb 3 admits them instead**.
+     *
+     * So each limb is pinned here by the principal that ONLY that limb admits: a `'Super Admin'`-
+     * spelled operator, whose `creatorId()` is NOT its own id (`creatorId()` compares `type` with a
+     * case-SENSITIVE `==` while `isOperator()` folds case — the split the detail door's docblock
+     * sets out), and a tenant owner holding no permission at all. Both premises are asserted rather
+     * than assumed, because a fixture that quietly satisfies a second limb is exactly what let those
+     * two mutants live.
+     */
+    public function test_the_list_admits_each_principal_by_the_limb_that_alone_admits_them(): void
+    {
+        // LIMB 2 ALONE — the tenant owner, holding no permission.
+        $f = $this->tenant(permitted: false);
+        $this->segment($f['store'], ['name' => 'Owner can see this']);
+
+        $this->assertFalse(
+            (bool) $f['merchant']->isAbleTo(CustomerSegmentTierApiController::PERMISSION),
+            'the owner fixture holds the permission, so limb 3 would admit it and limb 2 would '
+            . 'again be untested'
+        );
+
+        $payload = $this->bearer($f['merchant'])->getJson('api/admin/customer-segments')->json('data');
+
+        $this->assertSame((int) $f['store']->id, $payload['store_id']);
+        $this->assertSame(
+            ['Owner can see this'],
+            array_map(static fn (array $row): string => $row['name'], $payload['segments'])
+        );
+
+        // LIMB 1 ALONE — the `'Super Admin'` spelling: the operator to `isOperator()`, not its own
+        // tenant root, and holding no role at all, so neither limb 2 nor limb 3 can admit it.
+        $operator = $this->makeMerchant(['type' => 'Super Admin']);
+        $fresh = User::find($operator->id);
+        Cache::forget('admin_details');
+
+        $this->assertTrue(\App\Policies\UserPolicy::isOperator($fresh));
+        $this->assertNotSame(
+            (int) $fresh->id,
+            (int) $fresh->creatorId(),
+            'this spelling is its own tenant root, so limb 2 would admit it and limb 1 would again '
+            . 'be untested'
+        );
+        $this->assertFalse((bool) $fresh->isAbleTo(CustomerSegmentTierApiController::PERMISSION));
+
+        $payload = $this->bearer($fresh)
+            ->getJson('api/admin/customer-segments?store_id=' . $f['store']->id)
+            ->json('data');
+
+        $this->assertSame((int) $f['store']->id, $payload['store_id']);
+        $this->assertSame(
+            ['Owner can see this'],
+            array_map(static fn (array $row): string => $row['name'], $payload['segments'])
+        );
+    }
+
+    /**
+     * A SHOPPER'S AND A DRIVER'S TOKEN BOTH PASS `custom.auth` ON THIS ROUTE AND ARE STILL REFUSED.
+     *
+     * `custom.auth` logs a token's owner into the guard matching the TOKENABLE CLASS, so neither
+     * leaves `auth('web')` holding anything -- and a handler shaped around "if nobody is signed in,
+     * read an id from the request" is reachable by exactly these two principals. This is the
+     * single most productive defect pattern in this codebase; a customer-token probe ALONE cannot
+     * test it, so both are driven.
+     */
+    public function test_a_customer_and_a_driver_token_are_refused_by_the_list(): void
+    {
+        $f = $this->tenant();
+        $this->segment($f['store'], ['name' => 'Not for them']);
+
+        foreach ([
+            'customer' => $this->customerIn($f['store']),
+            'driver' => $this->driverIn($f['store']),
+        ] as $what => $principal) {
+            $response = $this->bearer($principal)
+                ->getJson('api/admin/customer-segments?store_id=' . $f['store']->id);
+
+            $this->assertNotSame(401, $response->getStatusCode(), $what . ' was answered a 401');
+
+            $this->assertSame(0, $response->json('status'), $what . ' was served the list');
+            $this->assertSame(
+                CustomerSegmentTierApiController::REFUSED_NOT_AUTHORISED,
+                $response->json('message'),
+                $what
+            );
+
+            $this->assertStringNotContainsString(
+                'Not for them',
+                (string) $response->getContent(),
+                $what . ' was handed a segment name'
+            );
+        }
+    }
+
+    /**
+     * AND THE TYPE TEST, DRIVEN AT `index()` IN BOTH GUARDS -- `GAP-307`'s shape again.
+     *
+     * The `customers`-guard half proves the handler reads the `web` guard and NOTHING about the
+     * type; only the `web`-guard half pins `instanceof User`, because `UserPolicy::isOperator()`
+     * reads `->type` off any object and a `Customer` row typed `super admin` would otherwise be
+     * admitted as the platform operator.
+     */
+    public function test_a_customer_typed_super_admin_is_refused_by_the_list_handler(): void
+    {
+        $f = $this->tenant();
+        $this->segment($f['store'], ['name' => 'Not for them']);
+
+        $customer = $this->customerIn($f['store']);
+        DB::table('customers')->where('id', $customer->id)->update(['type' => 'super admin']);
+        $impostor = \App\Models\Customer::withoutGlobalScopes()->find($customer->id);
+
+        $this->assertTrue(\App\Policies\UserPolicy::isOperator($impostor), 'the premise');
+
+        foreach (['customers', 'web'] as $guard) {
+            auth($guard)->setUser($impostor);
+
+            $body = (new CustomerSegmentTierApiController())
+                ->index(Request::create('/', 'GET', ['store_id' => $f['store']->id]))
+                ->getData(true);
+
+            $this->assertSame(0, $body['status'], 'a Customer in the ' . $guard . ' guard was served');
+            $this->assertSame(
+                CustomerSegmentTierApiController::REFUSED_NOT_AUTHORISED,
+                $body['message'],
+                $guard
+            );
+        }
+    }
+
+    /** READING THE LIST WRITES NOTHING -- not a row, not a timestamp. */
+    public function test_reading_the_list_writes_nothing(): void
+    {
+        $f = $this->tenant();
+        $segment = $this->segment($f['store'], ['name' => 'Untouched']);
+
+        $before = (array) DB::table('customer_segments')->where('id', $segment->id)->first();
+
+        $this->bearer($f['merchant'])->getJson('api/admin/customer-segments')->json('data');
+
+        $after = (array) DB::table('customer_segments')->where('id', $segment->id)->first();
+
+        $this->assertSame($before, $after);
+    }
 }

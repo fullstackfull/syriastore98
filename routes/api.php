@@ -803,6 +803,36 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
+     * THE LIST THE TIER DOOR ABOVE NEEDS IN ORDER TO BE REACHABLE AT ALL.
+     *
+     * MEASURED BEFORE IT WAS WRITTEN: nothing in the shipped admin app carries a segment id. The
+     * string `segment` occurs in three files of `lib/` and in none of them as an identifier, and
+     * there was no `api/admin` segment route of any kind -- so `customer-segments/{id}/tier` alone
+     * is an endpoint whose only caller would be a merchant typing a primary key. This is the door
+     * that answers "which segments does my store have, and which of them are live on my storefront".
+     *
+     * IT MIRRORS `CustomerSegmentController::index()`, which has shipped on the web since `MKT-004`:
+     * the same `forStore()` predicate, the same `orderBy('name')`, the same page size of 25 (the web
+     * states its reason -- one uncached count subquery PER ROW, because a dynamic segment's
+     * membership is its rule evaluated now), and the same "a dynamic segment whose stored rule no
+     * longer parses matches nothing and the merchant must be told" distinction. It adds nothing the
+     * web screen does not print and changes no existing contract.
+     *
+     * THE PAGINATION KEYS ARE `Api\DashboardController::CustomerList()`'s, key for key. A third
+     * pagination spelling inside one API is a client branch nobody asked for.
+     *
+     * `GET admin/customer-segments` IS DECLARED NOWHERE ELSE IN THIS FILE -- checked, for the reason
+     * the tier route's own note gives. The two are different URIs (`customer-segments` is one
+     * segment deep, the tier is three), so neither shadows the other, and Laravel matches the static
+     * `customer-segments` ahead of any `{slug}` pattern regardless of order.
+     *
+     * SAME GATE, SAME STORE RESOLVER, SAME THREE REFUSAL SENTENCES as the tier door -- one handler
+     * class holds both, so a list and a detail screen cannot come to disagree about who may look.
+     */
+    Route::get('customer-segments', [\App\Http\Controllers\Api\CustomerSegmentTierApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
      * `ORD-008` -- THE WAREHOUSE WAVE ON A PHONE, AND THE ONLY ORDER DOCUMENT THAT IS NOT PER ORDER.
      *
      * WHY IT HAD TO BE DECLARED HERE, MEASURED: four sibling order documents ship on the web -- the

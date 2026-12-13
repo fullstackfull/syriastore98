@@ -38,7 +38,7 @@ it is better than the web panel.
 
 ## 2. The shared API surface
 
-**99 endpoint fields** are declared in `lib/utils/base_api.dart` — **98 the app calls and 1
+**102 endpoint fields** are declared in `lib/utils/base_api.dart` — **101 the app calls and 1
 commented out** — all under `routes/api.php`'s single `Route::prefix('admin')->as('admin.')->group(...)`
 declaration. The storefront API (`api/{slug}/...`)
 is called by **no client in either repository**.
@@ -65,6 +65,30 @@ app calls it yet"* — so `server-api-routes.json` holds at **221** across both 
 evidence that each is a client reaching an existing door rather than a new surface. The release
 constant is written with the server's own `{hold}` placeholder so `ContractChecker` resolves it
 exactly; it is the app's only parameterised endpoint constant.
+
+**99 -> 102 on the same day, AND THIS IS THE FIRST DELTA IN THE SECTION WHERE THE SERVER ROUTE COUNT
+MOVES TOO — `server-api-routes.json` 221 -> 224.** Every delta above is a client reaching a door
+that already existed; these three routes **did not exist**. Both parity items were reported as
+residuals by an earlier lane for exactly that reason: the membership tier
+(`customer-segments/{id}/tier`) was declared ONLY inside `routes/web.php`'s
+`['auth','xss','setlocate','verified']` panel group, and the wave pick list (`order.pick_list`) was a
+web GET returning a Blade keyed on `?orders[]=`. So the pair of numbers says which KIND of change a
+delta was, and reading the endpoint count alone would not.
+
+The three constants are `customerSegmentsUrl` (`GET /customer-segments`), `customerSegmentTierUrl`
+(`GET /customer-segments/{segment}/tier`) and `orderPickListUrl` (`GET /orders/pick-list`). **THREE
+FOR TWO ITEMS, AND THE THIRD IS NOT PADDING:** nothing in the app carried a segment id — measured
+before either door was written, the string `segment` occurred in three files of `lib/` and in none of
+them as an identifier — so a tier endpoint with no list endpoint is a screen a merchant cannot open.
+The list door mirrors `CustomerSegmentController::index()`, which has shipped on the web since
+`MKT-004`. `customerSegmentTierUrl` carries a `{segment}` placeholder for the same reason the release
+constant does, which makes it the app's **second** parameterised constant — the paragraph above says
+"only", and that was true when it was written.
+
+All three are **read-only GETs**. The web's tier door is a POST and is deliberately not mirrored: its
+handler records why a blank field may mean *"clear this"* there (that form is rendered with the
+current values in it), so a phone omitting a key would reproduce the defect `updateTier()` exists to
+correct — a merchant re-saving one field and silently taking a storefront label down.
 
 **The authority for the figure is the generated manifest, not this sentence.**
 `tests/Support/ApiContract/manifests/flutter-endpoints.json` is produced by

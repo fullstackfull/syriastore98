@@ -122,8 +122,13 @@ final class AdminApiStore
      * `is_scalar` FIRST, because `?store_id[]=1` makes `query()` an ARRAY and `(string)` on an array
      * is a TypeError — an HTTP 500 where a refusal belongs. `FILTER_VALIDATE_INT` and not
      * `is_numeric`, which accepts `'5.9'` and rejects `'5abc'` while MySQL coerces `'5abc'` to 5.
+     *
+     * PUBLIC, because the same coercion is needed for every OTHER integer a caller may send to these
+     * doors — a `?page[]=1` is the same TypeError on the same line of reasoning. A second copy of
+     * this three-line body is the hazard this project records about a second copy of anything: the
+     * second copy is the one that forgets `is_scalar`.
      */
-    private static function integer(mixed $value): ?int
+    public static function integer(mixed $value): ?int
     {
         if (! is_scalar($value)) {
             return null;

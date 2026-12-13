@@ -98,6 +98,130 @@ class CustomerSegmentTierApiController extends Controller
     public const REFUSED_NOT_FOUND = 'Segment not found.';
 
     /**
+     * The page size, which is the WEB SCREEN'S OWN and not a number chosen here.
+     *
+     * `CustomerSegmentController::index()` paginates at 25 for a stated reason: the loop below runs
+     * ONE UNCACHED COUNT SUBQUERY PER ROW, because a dynamic segment's membership IS its rule
+     * evaluated now and a stored `member_count` column would be the thing that drifts. A larger page
+     * here would multiply that cost against a surface whose web twin already decided it.
+     */
+    public const PER_PAGE = 25;
+
+    /**
+     * `GET api/admin/customer-segments`
+     *
+     *     store_id   optional; selects among the PRINCIPAL's own stores only {@see AdminApiStore}.
+     *     page       optional; 1 when absent or unreadable.
+     *
+     * WHY THIS DOOR EXISTS AT ALL, SAID PLAINLY: `show()` below answers for ONE segment and the app
+     * had no way to learn a segment id. Nothing in the shipped client carries one — measured, the
+     * string `segment` occurs in three files of `lib/` and in none as an identifier — so the tier
+     * endpoint without this one is a screen a merchant cannot reach. It mirrors
+     * {@see \App\Http\Controllers\CustomerSegmentController::index()}, which has shipped on the web
+     * since `MKT-004`, and it changes no existing contract.
+     *
+     * READ ONLY, and the SAME three refusals as `show()` — one gate, one store resolver, one
+     * vocabulary, so the list and the detail cannot disagree about who may look.
+     */
+    public function index(Request $request): JsonResponse
+    {
+        $principal = auth('web')->user();
+
+        if (! $principal instanceof User) {
+            return $this->error([], __(self::REFUSED_NOT_AUTHORISED));
+        }
+
+        if (! $this->permits($principal)) {
+            return $this->error([], __(self::REFUSED_NOT_AUTHORISED));
+        }
+
+        $storeId = AdminApiStore::forPrincipal($request, $principal);
+
+        if ($storeId === null) {
+            return $this->error([], __(self::REFUSED_NO_STORE));
+        }
+
+        /*
+         * THE PAGE NUMBER IS SANITISED HERE AND NOT HANDED TO THE PAGINATOR RAW. `?page[]=1` makes
+         * `query()` an ARRAY, and `(int)` on an array is a TypeError -- a 500 on a merchant's list
+         * screen. {@see AdminApiStore::integer()} is the shared coercion and answers null for every
+         * shape that is not a positive integer; a page past the end is a legitimate request and
+         * answers an empty list, which is what the paginator does with it.
+         */
+        $page = AdminApiStore::integer($request->query('page')) ?? 1;
+
+        $segments = CustomerSegment::forStore($storeId)
+            ->orderBy('name')
+            ->paginate(self::PER_PAGE, ['*'], 'page', $page);
+
+        /*
+         * ONE QUERY FOR THE WHOLE PAGE, NOT ONE PER ROW. `publishedFor()` is the authoritative
+         * disclosure predicate (see `show()`'s note on why it is asked rather than re-spelled); its
+         * ids are collected once and each row is tested against that set.
+         */
+        $live = ProgrammeTier::publishedFor($storeId)
+            ->map(static fn (CustomerSegment $row): int => (int) $row->id)
+            ->all();
+
+        $kinds = CustomerSegment::kinds();
+
+        $rows = [];
+
+        foreach ($segments as $segment) {
+            /*
+             * A DYNAMIC SEGMENT WHOSE STORED RULE NO LONGER PARSES MATCHES NOTHING, and the merchant
+             * must be TOLD rather than shown a zero -- the web screen's own words. `SegmentDefinition`
+             * drops a rule it does not recognise, because the row outlives the code, so an empty
+             * definition on a dynamic segment means either "never configured" or "configured with
+             * something this version dropped". Either way the honest word is "no rule", not "0
+             * customers", and a client cannot derive this from the count.
+             */
+            $ruleMissing = $segment->isDynamic() && $segment->rule()->isEmpty();
+
+            $rows[] = [
+                'id' => (int) $segment->id,
+                'name' => (string) $segment->name,
+                'kind' => (string) $segment->kind,
+                'kind_label' => __($kinds[$segment->kind] ?? $segment->kind),
+                'is_dynamic' => $segment->isDynamic(),
+                'rule_missing' => $ruleMissing,
+                'customers_count' => (int) $segment->customers()->count(),
+                /*
+                 * THE TIER SUMMARY TRAVELS WITH THE ROW so the list itself answers "which of my
+                 * segments is live on my storefront" -- the question this whole slice exists for --
+                 * without 25 further requests. `benefit` is NOT here: it is a paragraph, it belongs
+                 * on the detail screen, and sending it 25 times would make the list payload the
+                 * largest thing the app downloads for the smallest thing it shows.
+                 */
+                'tier' => [
+                    'published' => (bool) $segment->tier_published,
+                    'public_name' => $segment->tier_public_name === null
+                        ? null
+                        : (string) $segment->tier_public_name,
+                    'rank' => (int) $segment->tier_rank,
+                    'shown_to_shoppers' => in_array((int) $segment->id, $live, true),
+                ],
+            ];
+        }
+
+        return $this->success([
+            'store_id' => $storeId,
+            'segments' => $rows,
+            /*
+             * THE SHAPE `Api\DashboardController::CustomerList()` ALREADY PUBLISHES, key for key.
+             * A third pagination spelling in one API is a client branch nobody asked for.
+             */
+            'pagination' => [
+                'total' => $segments->total(),
+                'per_page' => $segments->perPage(),
+                'current_page' => $segments->currentPage(),
+                'last_page' => $segments->lastPage(),
+                'has_more' => $segments->hasMorePages(),
+            ],
+        ], 'customer segments');
+    }
+
+    /**
      * `GET api/admin/customer-segments/{id}/tier`
      *
      *     {id}       the SEGMENT, read as a METHOD ARGUMENT and never as `$request->id`:
