@@ -49,7 +49,13 @@ use Tests\TestCase;
  * `p-k-premium` deleted two dead coupon views (`GAP-523`), moving four of the five; `380` (unsafe)
  * did not.
  *
- * **1,996 of the 2,381 raw-print sites are safe by shape. 385 are named here**, out of 1,456 Blade
+ * SUPERSEDED READING [pre P03-A-03 third half]: *"1,996 of the 2,381 raw-print sites are safe by
+ * shape. 385 are named here, out of 1,456 Blade files of which 508 hold a raw print at all."* Lane
+ * D wrapped the three themes' home-page icons, logos and avatars in `<picture>` (GAP-274), adding
+ * SIX `storefront_webp_source()` sites, all `E`; `sites` and `unsafe` moved by six, safe-by-shape,
+ * `scannableFiles` and `bladeFiles` did not move at all.
+ *
+ * **1,996 of the 2,387 raw-print sites are safe by shape. 391 are named here**, out of 1,456 Blade
  * files of which 508 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
  * 1,429, then 1,430, then 1,433, then 1,434, then 1,437, then 1,439 when lane `p-c-fulfil` added the
  * RET-002 and INV-008 queue views during the 2026-12-06 integration, which took TEN merges to settle,
@@ -536,6 +542,17 @@ final class UnescapedOutputCensusTest extends TestCase
         'themes/greentic/views/main_file.blade.php :: $themeSettings[\'more_offer_sub_title\'] ?? __(\'Big Deals trending of Week & fresh products\')' => 'T',
         'themes/greentic/views/main_file.blade.php :: $themeSettings[\'testimonial_title\'] ?? __(\'What Our Customers Say\')' => 'T',
         'themes/greentic/views/main_file.blade.php :: $themeSettings[\'top_category_title\'] ?? __(\'Shop Our Collections\')' => 'T',
+        /* P03-A-03 / GAP-274 third half, 2026-12-13 -- the THEME HOME PAGES' fixed boxes: a
+           category icon, a brand logo and a reviewer avatar. Same disposition and same pin as the
+           five cart wraps above: `storefront_webp_source()` percent-encodes each path segment and
+           passes the finished URL through `e()`, and its own tests drive a hostile stored directory
+           through it. The one thing NEW here is where the paths come from -- `categories`,
+           `product_brands` and `testimonials` rather than `products` -- which is a question about
+           GENERATION, not about escaping, and is answered by
+           `StorefrontImageVariantObserverTest`. */
+        'themes/greentic/views/main_file.blade.php :: storefront_webp_source($brand->logo, \\App\\Support\\Storefront\\StorefrontImageSizes::BRAND_LOGO, $brand->store_id ?? null)' => 'E',
+        'themes/greentic/views/main_file.blade.php :: storefront_webp_source($category->icon_path, \\App\\Support\\Storefront\\StorefrontImageSizes::CATEGORY_ICON, $category->store_id ?? null)' => 'E',
+        'themes/greentic/views/main_file.blade.php :: storefront_webp_source($testimonial->avatar, \\App\\Support\\Storefront\\StorefrontImageSizes::REVIEWER_AVATAR, $testimonial->store_id ?? null)' => 'E',
         'themes/stylique/views/components/blog-card.blade.php :: $blog->short_description' => 'R',
         'themes/stylique/views/components/product-card.blade.php :: \\App\\Models\\Product::ProductcardButton($store->slug, $product)' => 'V',
         'themes/stylique/views/components/product-card.blade.php :: \\App\\Models\\Product::actionLinks( $store, $product)' => 'V',
@@ -574,6 +591,7 @@ final class UnescapedOutputCensusTest extends TestCase
         'themes/stylique/views/main_file.blade.php :: $themeSettings[\'product_description\'] ?? \'Discover our carefully curated selection of premium fashion items\'' => 'T',
         'themes/stylique/views/main_file.blade.php :: $themeSettings[\'testimonial_sub_title\'] ?? \'Read testimonials from our satisfied customers around the world.\'' => 'T',
         'themes/stylique/views/main_file.blade.php :: $themeSettings[\'testimonial_title\'] ?? \'What Our Customers Say\'' => 'T',
+        'themes/stylique/views/main_file.blade.php :: storefront_webp_source($review->avatar, \\App\\Support\\Storefront\\StorefrontImageSizes::REVIEWER_AVATAR, $review->store_id ?? null)' => 'E',
         'themes/techzonix/views/components/blog-card.blade.php :: $blog->short_description' => 'R',
         'themes/techzonix/views/components/blog-card.blade.php :: $themeSettings[\'blog_button_text\'] ?? __(\'Read More\')' => 'T',
         'themes/techzonix/views/components/product-card.blade.php :: \\App\\Models\\Product::ProductcardButton($store->slug, $product)' => 'V',
@@ -602,6 +620,8 @@ final class UnescapedOutputCensusTest extends TestCase
         'themes/techzonix/views/main_file.blade.php :: $themeSettings[\'logo_title\'] ?? __(\'Trusted By Leading Brands\')' => 'T',
         'themes/techzonix/views/main_file.blade.php :: $themeSettings[\'product_title\'] ?? __(\'New Arrivals\')' => 'T',
         'themes/techzonix/views/main_file.blade.php :: $themeSettings[\'testimonial_title\'] ?? __(\'What Our Clients Say Sarah Johnson\')' => 'T',
+        'themes/techzonix/views/main_file.blade.php :: storefront_webp_source($category->icon_path, \\App\\Support\\Storefront\\StorefrontImageSizes::CATEGORY_ICON_INSET, $category->store_id ?? null)' => 'E',
+        'themes/techzonix/views/main_file.blade.php :: storefront_webp_source($testimonial->avatar, \\App\\Support\\Storefront\\StorefrontImageSizes::REVIEWER_AVATAR_LARGE, $testimonial->store_id ?? null)' => 'E',
     ];
 
     /** The repository root, computed rather than resolved through the container. */
@@ -1695,9 +1715,15 @@ final class UnescapedOutputCensusTest extends TestCase
            raw prints in the two deleted coupon views (GAP-523, above) -- five per file, every one
            safe by shape, so `unsafe` holds at 380 and safe-by-shape falls by the same ten.
            RE-MEASURED on the merged tree, not summed. */
-        $this->assertSame(2381, count($sites),
+        /* 2,381 -> 2,387 and NAMED 385 -> 391 [2026-12-13, lane D, P03-A-03 / GAP-274 third half]:
+           SIX more `storefront_webp_source()` wraps, on the three themes' home pages -- greentic's
+           category icon, brand logo and reviewer avatar, techzonix's category icon and reviewer
+           avatar, stylique's reviewer avatar. All six take `E` for the same reason as the thirteen
+           before them, so safe-by-shape HOLDS AT 1,996 again and `scannableFiles` does not move at
+           all: each of those three files already held a raw print. RE-MEASURED, not summed. */
+        $this->assertSame(2387, count($sites),
             'the number of raw-print sites changed. Update the docblock figure and read the new ones');
-        $this->assertSame(385, count($unsafe),
+        $this->assertSame(391, count($unsafe),
             'the number of sites needing a disposition changed. Update the docblock figure');
         // 2,005 safe by shape on the merged tree: `p-c-fulfil`'s two new sites were both safe (377
         // unmoved then), and lane `p-a-bundles` moved `unsafe` 377 -> 380 (three `V` sites, in the
@@ -1783,7 +1809,7 @@ final class UnescapedOutputCensusTest extends TestCase
         ksort($byCode);
 
         $this->assertSame(
-            ['C' => 59, 'E' => 51, 'F' => 10, 'J' => 30, 'L' => 30, 'M' => 63, 'R' => 19, 'S' => 15, 'T' => 71, 'V' => 37],
+            ['C' => 59, 'E' => 57, 'F' => 10, 'J' => 30, 'L' => 30, 'M' => 63, 'R' => 19, 'S' => 15, 'T' => 71, 'V' => 37],
             $byCode,
             'the disposition distribution changed. If a site was re-dispositioned, say why in the '
             . 'entry or in NOTES and update the J43 report, which quotes these figures'

@@ -111,4 +111,49 @@ final class StorefrontImageSizes
 
     /** The complement rail's suggestion tile on the product page: a `w-16` square. */
     public const COMPLEMENT_THUMBNAIL = '4rem';
+
+    /*
+     |---------------------------------------------------------------------------------------------
+     | THE CATEGORY ICONS, BRAND LOGOS AND REVIEWER AVATARS.   `P03-A-03`, 2026-12-13
+     |---------------------------------------------------------------------------------------------
+     |
+     | Read off the markup for the same reason and with the same confidence as the three above: one
+     | declared Tailwind width per box, holding at every breakpoint -- or, where the box has a `md:`
+     | arm, TWO such widths and a breakpoint Tailwind documents and the three measured constants
+     | above already use (`md` = 768px). A two-state fixed box is still not a viewport fraction.
+     |
+     |     greentic category icon      `md:w-14 md:h-14 h-10 w-10`          -> 3.5rem / 2.5rem
+     |     techzonix category icon     `h-16 w-16 ... p-3`                  -> 4rem - 1.5rem = 2.5rem
+     |     greentic brand logo         `md:h-20 md:w-20 h-12 w-12 mx-auto`  -> 5rem / 3rem
+     |     greentic + stylique avatar  `w-12 h-12`                          -> 3rem
+     |     techzonix avatar            `w-16 h-16`                          -> 4rem
+     |
+     | A BOUND WORTH STATING RATHER THAN LEAVING TO BE DISCOVERED: `ImageVariants::WIDTHS` starts at
+     | **160**, so a 2.5rem box is served by a candidate about four times wider than it needs at 1x
+     | and twice at 2x. That is still far less than it costs today -- the merchant's original upload,
+     | whatever its dimensions -- so the wrap is a large improvement and not the right one. A
+     | narrower rung would make it the right one, and that is a change to the LADDER, pinned by
+     | `ImageVariantPathTest::test_the_ladder_is_the_measured_one_and_is_ascending` and shared with
+     | every other surface, so it is not taken here on this slice's authority.
+     |
+     | NOT WRAPPED, for the same arithmetic taken one step further: stylique's header category icon
+     | declares `width="18" height="18"` and nothing else, so the smallest rung is NINE times its
+     | box. A `<source>` there would buy a browser nothing it does not already have, and `18px` is
+     | recorded here only so the next reader does not have to measure it again.
+     */
+
+    /** greentic's home-page category icon: `w-10`, `w-14` from `md` up. */
+    public const CATEGORY_ICON = '(min-width: 768px) 3.5rem, 2.5rem';
+
+    /** techzonix's home-page category icon: a `w-16` circle whose `p-3` comes out of the box. */
+    public const CATEGORY_ICON_INSET = '2.5rem';
+
+    /** greentic's brand strip: `w-12`, `w-20` from `md` up. */
+    public const BRAND_LOGO = '(min-width: 768px) 5rem, 3rem';
+
+    /** A reviewer's avatar in greentic and stylique: a `w-12` circle. */
+    public const REVIEWER_AVATAR = '3rem';
+
+    /** A reviewer's avatar in techzonix: a `w-16` circle. */
+    public const REVIEWER_AVATAR_LARGE = '4rem';
 }

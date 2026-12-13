@@ -32,6 +32,7 @@ from mutate import Mutation  # noqa: E402
 RENDERED = 'tests/Feature/Storefront/StorefrontEmptyImageSrcTest.php'
 CENSUS = 'tests/Feature/Storefront/StorefrontImageFallbackTest.php'
 RENDERED_SIZES = 'tests/Feature/Storefront/StorefrontResponsiveImageRendersTest.php'
+OBSERVER = 'tests/Feature/Storefront/StorefrontImageVariantObserverTest.php'
 
 MUTATIONS = [
     Mutation(
@@ -245,6 +246,155 @@ MUTATIONS = [
     # `/avatar.png` and `/themes/<t>/assets/...` in the storefront reads as broken and the whole
     # group starts reporting findings that are not there -- which is the direction that wastes a
     # reader's day rather than the direction that hides a defect.
+    # =============================================================================================
+    # THE THIRD SLICE: the four NON-PRODUCT tables, whose columns had no generation point at all.
+    # =============================================================================================
+    #
+    # THESE SEVEN EXIST BECAUSE THE FAILURE MODE IS A GREEN PAGE. `storefront_webp_source()` returns
+    # an EMPTY STRING when a path has no variants, so a `<picture>` over an ungenerated column
+    # renders a perfectly valid page that delivers nothing but the original -- the markup ratchet
+    # passes, the generation tests pass (they only ever drove products), and the feature is off.
+    # Every one below breaks one link of that chain and names the test that must see it.
+    Mutation(
+        name='observer-not-registered-for-brands',
+        path='app/Providers/AppServiceProvider.php',
+        old=r"\App\Models\ProductBrand::observe(\App\Observers\StorefrontImageVariantObserver::class);",
+        new=r"// \App\Models\ProductBrand::observe(\App\Observers\StorefrontImageVariantObserver::class);",
+        test_file=OBSERVER,
+        filter='test_the_observer_is_bound_to_every_model_it_declares_a_column_for',
+    ),
+    # AND THE SAME DELETION SEEN FROM THE OTHER SIDE. The binding case asks the DISPATCHER; this one
+    # asks whether the declaration and the registration still agree. Both must answer, because a
+    # registration can be live while the map is empty (generates nothing, silently) and a map can be
+    # full while the registration is gone (never runs).
+    Mutation(
+        name='observer-not-registered-for-brands-seen-from-the-map',
+        path='app/Providers/AppServiceProvider.php',
+        old=r"\App\Models\ProductBrand::observe(\App\Observers\StorefrontImageVariantObserver::class);",
+        new=r"// \App\Models\ProductBrand::observe(\App\Observers\StorefrontImageVariantObserver::class);",
+        test_file=OBSERVER,
+        filter='test_the_declared_models_are_the_registered_ones',
+    ),
+    # THE COLUMN MAP IS THE OTHER HALF: a model registered with no entry here loops over an empty
+    # list and generates nothing at all, which from a storefront is indistinguishable from a
+    # merchant who uploaded no image.
+    # THIS ONE SURVIVED FIRST TIME AND THE SURVIVAL IS WHY `test_the_column_map_is_the_measured_one`
+    # EXISTS. Every case in that file built its expectation by iterating `COLUMNS`, so dropping a
+    # column removed the assertion about it at the same moment: 10 assertions, all green, with the
+    # category icon no longer generating anything. Both targets are kept -- the literal pin sees the
+    # map change, and the generation case (which now iterates a literal list of its own) sees the
+    # consequence.
+    Mutation(
+        name='category-icon-dropped-from-the-column-map',
+        path='app/Observers/StorefrontImageVariantObserver.php',
+        old="Category::class => ['image_path', 'icon_path'],",
+        new="Category::class => ['image_path'],",
+        test_file=OBSERVER,
+        filter='test_the_column_map_is_the_measured_one',
+    ),
+    Mutation(
+        name='category-icon-dropped-from-the-column-map-seen-in-the-files',
+        path='app/Observers/StorefrontImageVariantObserver.php',
+        old="Category::class => ['image_path', 'icon_path'],",
+        new="Category::class => ['image_path'],",
+        test_file=OBSERVER,
+        filter='test_a_new_row_gets_variants_for_every_picture_column_it_declares',
+    ),
+    # `created` IS NOT REDUNDANT WITH `saved`, and this is the mutation that proves it rather than
+    # the docblock that asserts it: `performInsert()` never calls `syncChanges()`, so `wasChanged()`
+    # is FALSE for every column of a freshly created row and a `saved`-only observer generates
+    # nothing for a new category, brand, blog or testimonial.
+    Mutation(
+        name='created-hook-removed-so-only-changes-generate',
+        path='app/Observers/StorefrontImageVariantObserver.php',
+        old="""    public function created(object $model): void
+    {
+        foreach (self::columnsFor($model) as $column) {
+            $this->generateFor($model, $column);
+        }
+    }""",
+        new="""    public function created(object $model): void
+    {
+        // mutation: rely on `saved` alone
+    }""",
+        test_file=OBSERVER,
+        filter='test_a_new_row_gets_variants_for_every_picture_column_it_declares',
+    ),
+    # AND THE GUARD IN THE OTHER DIRECTION. Without `wasChanged()` every save of a category -- a
+    # rename, a status flip, a merchant reordering the home page -- re-runs up to ten `gd` resizes.
+    # Idempotence does not make that free; it makes it silent.
+    Mutation(
+        name='saved-hook-generates-on-every-save',
+        path='app/Observers/StorefrontImageVariantObserver.php',
+        old="            if ($model->wasChanged($column)) {",
+        new="            if (true) {",
+        test_file=OBSERVER,
+        filter='test_a_save_that_does_not_touch_the_picture_generates_nothing',
+    ),
+    # THE STORE COMES FROM THE ROW, AND THE FIRST ATTEMPT AT THIS MUTATION TAUGHT SOMETHING WORTH
+    # KEEPING. Handing `generate()` a NULL store id was aimed at the confinement case and SURVIVED
+    # it -- correctly: `ImageVariants::generate()` refuses a null store outright
+    # (`if ($storeId === null) { return self::existing(...); }`), so nothing is written either way
+    # and the two behaviours are identical FOR THAT CASE. The defence against a null owner lives in
+    # `ImageVariants`, not in the observer, and a mutation aimed at the wrong layer reads as a gap
+    # in the test rather than as a fact about the code. What a null really breaks is generation for
+    # EVERY row, which is where this now points.
+    Mutation(
+        name='store-not-taken-from-the-row',
+        path='app/Observers/StorefrontImageVariantObserver.php',
+        old="            self::storeOf($model->store_id ?? null)",
+        new="            null",
+        test_file=OBSERVER,
+        filter='test_a_new_row_gets_variants_for_every_picture_column_it_declares',
+    ),
+    # AND THE SHAPE THAT REALLY DEFEATS THE CONFINEMENT: deriving the owner from the PATH instead of
+    # from the row. CLAUDE.md records a tenant predicate built from caller-supplied input as the
+    # shape of four separate defects, and this is the one line in the observer where that choice is
+    # made for five columns at once -- a path naming another tenant's folder would then "prove" that
+    # tenant owns it and the resize would land in their directory.
+    Mutation(
+        name='store-taken-from-the-path-instead-of-the-row',
+        path='app/Observers/StorefrontImageVariantObserver.php',
+        old="            self::storeOf($model->store_id ?? null)",
+        new="            self::storeOf(explode('/', (string) ($model->{$column} ?? ''))[1] ?? null)",
+        test_file=OBSERVER,
+        filter='test_a_row_whose_picture_lives_in_another_tenants_folder_gets_nothing',
+    ),
+    # THE RENDERED END OF THE CHAIN, per theme. There are three `main_file.blade.php` copies and
+    # each wraps a different set, so a single-theme assertion proves at most a third of this; the
+    # case this names renders all three with the view finder's memo cleared between them.
+    Mutation(
+        name='techzonix-category-icon-unwrapped',
+        path='themes/techzonix/views/main_file.blade.php',
+        old="{!! storefront_webp_source($category->icon_path, \\App\\Support\\Storefront\\StorefrontImageSizes::CATEGORY_ICON_INSET, $category->store_id ?? null) !!}",
+        new="",
+        test_file=OBSERVER,
+        filter='test_each_theme_home_page_offers_webp_for_the_elements_it_wraps',
+    ),
+    # THE PADDING REALLY COMES OUT OF THE BOX. techzonix's icon is `h-16 w-16 ... p-3`, so its
+    # content box is 4rem - 1.5rem = 2.5rem, not 4rem -- `box-sizing: border-box` from Tailwind's
+    # preflight. Declaring the outer width over-serves by 60%, which is the exact failure the
+    # constants' docblock says an invented figure produces, and no rendered assertion can see it
+    # because both values are valid CSS.
+    Mutation(
+        name='inset-icon-declared-as-its-outer-box',
+        path='app/Support/Storefront/StorefrontImageSizes.php',
+        old="public const CATEGORY_ICON_INSET = '2.5rem';",
+        new="public const CATEGORY_ICON_INSET = '4rem';",
+        test_file='tests/Unit/Ui/StorefrontPictureSourceTest.php',
+        filter='test_the_fixed_width_figures_are_the_boxes_they_claim_to_be',
+    ),
+    # THE TWO AVATAR FIGURES ARE NOT INTERCHANGEABLE. greentic and stylique draw `w-12`, techzonix
+    # `w-16`; giving all three the same constant leaves every structural assertion green while one
+    # theme declares a box a third wrong.
+    Mutation(
+        name='techzonix-avatar-given-the-small-figure',
+        path='themes/techzonix/views/main_file.blade.php',
+        old='StorefrontImageSizes::REVIEWER_AVATAR_LARGE',
+        new='StorefrontImageSizes::REVIEWER_AVATAR',
+        test_file='tests/Unit/Ui/StorefrontPictureSourceTest.php',
+        filter='test_every_sizes_argument_is_a_measured_constant',
+    ),
     Mutation(
         name='instrument-forgets-the-repository-root',
         path=RENDERED,

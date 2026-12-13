@@ -118,8 +118,12 @@
                                 <a href="{{ url($store->slug . '/' . $category->slug) }}" class="flex items-center flex-col gap-2 w-full">
                                     <div class="category-img md:w-14 md:h-14 h-10 w-10">
                                         {{-- GAP-274: the alt named ONE category ("Vegetables") for every category in the loop. --}}
+                                        <picture>
+                                        {{-- GAP-274: the img is UNCHANGED; the source offers narrower WebP copies when they exist, and is an empty string when they do not. --}}
+                                        {!! storefront_webp_source($category->icon_path, \App\Support\Storefront\StorefrontImageSizes::CATEGORY_ICON, $category->store_id ?? null) !!}
                                         <img src="{{ storefront_image($category->icon_path) }}" alt="{{ $category->name }}"
                                             class="w-full h-full object-cover" loading="lazy">
+                                        </picture>
                                     </div>
                                     <h3 class="font-semibold">{{ $category->name }}</h3>
                                 </a>
@@ -211,8 +215,12 @@
                             <div
                                 class="card bg-white rounded-lg p-4 md:h-28 h-20 flex items-center justify-center border transition-all duration-300 hover:border-primary">
                                 <div class="md:h-20 md:w-20 h-12 w-12 mx-auto">
+                                    <picture>
+                                    {{-- GAP-274: the img is UNCHANGED; the source offers narrower WebP copies when they exist, and is an empty string when they do not. --}}
+                                    {!! storefront_webp_source($brand->logo, \App\Support\Storefront\StorefrontImageSizes::BRAND_LOGO, $brand->store_id ?? null) !!}
                                     <img src="{{ storefront_image($brand->logo) }}" alt="partner-logo"
                                         class="object-contain w-full h-full" loading="lazy">
+                                    </picture>
                                 </div>
                             </div>
                         </a>
@@ -341,8 +349,12 @@
                         <div class="card p-4 h-full">
                             <div class="flex items-center mb-4">
                                 <div class="w-12 h-12 rounded-full bg-gray-200 overflow-hidden ltr:mr-4 rtl:ml-4">
+                                    <picture>
+                                    {{-- GAP-274: the img is UNCHANGED; the source offers narrower WebP copies when they exist, and is an empty string when they do not. --}}
+                                    {!! storefront_webp_source($testimonial->avatar, \App\Support\Storefront\StorefrontImageSizes::REVIEWER_AVATAR, $testimonial->store_id ?? null) !!}
                                     <img src="{{ storefront_image($testimonial->avatar, 'images/avatar-placeholder.svg') }}" alt="Customer"
                                         class="w-full h-full object-cover" loading="lazy">
+                                    </picture>
                                 </div>
                                 <div>
                                     <h4 class="font-semibold mb-2">{{ $testimonial->username ?? __('Client') }}</h4>

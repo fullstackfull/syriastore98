@@ -312,6 +312,70 @@ inserting a line in `AccountProfileController`, which moves every `AccountProfil
 citation below it. CLAUDE.md records a `Log::warning` that moved 2014 -> 2096 and was reported as
 undocumented for exactly that reason. It is a one-line change for whoever is already editing
 that controller.
+
+**2026-12-13, SAME DAY, SAME LANE (`P03-A-03` third slice) — SIX MORE, AND THIS TIME THE MARKUP
+WAS THE EASY HALF.** The three themes' home pages each paint a fixed box from a column
+`ProductImageVariantObserver` never looked at: greentic a category icon (`md:w-14 ... h-10 w-10`),
+a brand logo (`md:h-20 md:w-20 h-12 w-12`) and a reviewer avatar (`w-12 h-12`); techzonix a
+category icon (`h-16 w-16 ... p-3`) and a reviewer avatar (`w-16 h-16`); stylique a reviewer
+avatar (`w-12 h-12`). Same derivation as the five cart surfaces — one declared Tailwind width per
+box, two where the box has a `md:` arm, stated in `rem` — and two of them are the border-box case
+again, techzonix's icon losing `1.5rem` of its `4rem` to `p-3`.
+
+**THE PART THAT WAS NOT MARKUP: those five columns had NO GENERATION POINT AT ALL.**
+`categories.image_path`, `categories.icon_path`, `product_brands.logo`, `blogs.cover_image_path`
+and `testimonials.avatar` were never hooked — only the two product columns were — so a `<picture>`
+wrap over any of them would have been **a page that renders perfectly and delivers nothing**:
+`storefront_webp_source()` answers an EMPTY STRING when a path has no variants, so the markup
+ratchet passes, the generation tests pass (they only ever drove products), and the feature is
+simply off. `App\Observers\StorefrontImageVariantObserver` is the sibling hook for those four
+models, registered in `AppServiceProvider` beside the product one and keyed on
+`StorefrontImageVariantObserver::COLUMNS` so a model registered without a column fails a test
+instead of generating nothing. Same event pair and the same reason: `performInsert()` never calls
+`syncChanges()`, so `wasChanged()` is false on a new row and a `saved`-only hook would cover
+nothing a merchant has just uploaded.
+
+A THEME-**SETTING** IMAGE IS STILL NOT COVERED and that is a decision, not an omission: a logo,
+favicon, hero slide or offer banner is a `settings` row rather than a model, so there is no
+Eloquent event to hang this on, and `StorefrontImageFallbackTest`'s standing disposition already
+treats those as branding rather than catalogue content.
+
+A BOUND STATED RATHER THAN LEFT TO BE FOUND: `ImageVariants::WIDTHS` starts at **160**, so a
+2.5rem icon is served by a rung about four times wider than it needs at 1x. That is still far
+less than the merchant's original upload, which is what it downloads today, so the wrap is a large
+improvement and not the right one; making it right means a narrower rung, which is a change to the
+LADDER shared with every other surface and pinned by
+`ImageVariantPathTest::test_the_ladder_is_the_measured_one_and_is_ascending`. Not taken on this
+slice's authority. For the same arithmetic one step further, stylique's header category icon
+(`width="18"`) is deliberately NOT wrapped: the smallest rung is nine times its box.
+
+`StorefrontImageVariantObserverTest` — 10 cases / 72 assertions — drives the whole chain in the
+order a defect would hide in: the binding asked of the **event dispatcher** rather than of the
+provider's source; the column map pinned as literals AND checked against `Schema`; `gd` really
+writing the rungs for every column of all four models; the `saved` guard; the confinement when a
+row's path names another tenant's folder; and the rendered home page of all three themes, with the
+view finder's memo cleared between them, asserting 3 / 2 / 1 WebP sources. `StorefrontPictureSourceTest`
+7 cases / 54 -> 78 assertions (`WRAPPED` 10 -> 13 views, the allowlist 6 -> 11 constants).
+`mutate-p03-a03-storefront-image-sources.py` 22 -> 33 mutations, 32 caught, 1 declared equivalent.
+
+**THREE MUTATIONS SURVIVED THEIR FIRST RUN AND ALL THREE WERE WORTH THE RUN:**
+
+* dropping `icon_path` from `COLUMNS` left every case GREEN, because each built its expectation by
+  iterating `COLUMNS` — removing a column removed the assertion about it at the same moment. This
+  is the second time this slice met that shape (the first was the rendered case reading the
+  constant under test), so the map is now pinned as literals and the generation case iterates a
+  literal list of its own.
+* replacing `wasChanged($column)` with `true` survived an mtime-based instrument, and the reason is
+  worth keeping: `generate()` SKIPS a rung already on disk, so re-running it rewrites nothing and
+  the files are byte- and mtime-identical whether or not the guard is there. The waste is a source
+  decode per column per save and it leaves no trace. The case now DELETES the rungs first, which is
+  the only state in which the two behaviours differ.
+* handing `generate()` a NULL store id survived the confinement case **correctly** — `generate()`
+  refuses a null store outright, so nothing is written either way. The defence against an unknown
+  owner lives in `ImageVariants`, not in the observer, and a mutation aimed at the wrong layer
+  reads as a gap in a test rather than as a fact about the code. It is retargeted at the generation
+  case, and a mutation that really defeats the confinement — deriving the owner from the PATH
+  instead of from the row — was added beside it.
 | **A queue** | generation is synchronous because `QUEUE_CONNECTION=database` and nothing confirms a worker runs. Synchronous is bounded (five resizes, only when the path changes) and works with no worker; a queue would make the feature silently inert where none runs | engineering, if a worker is confirmed |
 
 ---
