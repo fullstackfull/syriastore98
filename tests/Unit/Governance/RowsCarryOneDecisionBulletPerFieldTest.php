@@ -673,8 +673,11 @@ class RowsCarryOneDecisionBulletPerFieldTest extends TestCase
     /**
      * THE SCOPE RULE, ON THE REAL DOCUMENT, IN BOTH DIRECTIONS.
      *
-     * The loose rule — a row runs to the next `### ` heading — fabricates two findings, and this
-     * test drives it to prove it. See the docblock for why each is fabricated.
+     * The loose rule — a row runs to the next `### ` heading — fabricates THREE findings (two until
+     * 2026-12-13, when a second family-level group heading landed after `SUPPORT-005`), and this
+     * test drives it to prove it. See the docblock for why each is fabricated. The strict set is
+     * unmoved by that arrival, which is the half that matters: the new finding exists only under
+     * the rule this file keeps in order to refute it.
      */
     #[Test]
     public function test_premise_a_row_ends_at_any_heading_and_the_loose_rule_fabricates_findings(): void
@@ -691,12 +694,15 @@ class RowsCarryOneDecisionBulletPerFieldTest extends TestCase
             . 'heading of ANY level, the only rows with a duplicate decision bullet must be the '
             . 'declared ones. ' . implode(', ', $strict));
 
-        foreach (['P06-08', 'ORD-008'] as $fabricated) {
+        foreach (['P06-08', 'ORD-008', 'SUPPORT-005'] as $fabricated) {
             $this->assertContains($fabricated, $loose, sprintf(
                 '`%s` is no longer reported as a duplicate by the LOOSE scope rule. That rule is kept '
                 . 'here only to prove the strict one is load-bearing: `P06-08` is followed by a '
                 . '`#### ` premise note carrying its own three bullets, and `ORD-008` by the '
-                . '`CHAN-001 … CHAN-004` family heading. If the document no longer has that shape, '
+                . '`CHAN-001 … CHAN-004` family heading -- and `SUPPORT-005`, from 2026-12-13, by '
+                . "lane j-support's `IAM-001 … IAM-004` family heading, which is the SAME shape "
+                . 'arriving a second time and the reason the bounded-hole premise below now asserts '
+                . 'a shape rather than a count. If the document no longer has that shape, '
                 . "re-derive this file's docblock rather than deleting the assertion — the next "
                 . 'person to write a census over this document will otherwise make the same mistake.',
                 $fabricated
@@ -704,9 +710,9 @@ class RowsCarryOneDecisionBulletPerFieldTest extends TestCase
         }
 
         $this->assertSame(
-            ['ORD-008', 'P05-17', 'P05-19', 'P06-08'],
+            ['ORD-008', 'P05-17', 'P05-19', 'P06-08', 'SUPPORT-005'],
             $loose,
-            'The loose scope rule reports a set other than the two declared rows plus the two it '
+            'The loose scope rule reports a set other than the two declared rows plus the three it '
             . 'fabricates. ' . implode(', ', $loose)
         );
     }
@@ -849,7 +855,22 @@ class RowsCarryOneDecisionBulletPerFieldTest extends TestCase
     }
 
     /**
-     * THE ONE REQUIREMENT HEADING THIS CENSUS DOES NOT REACH, ASSERTED AS A BOUNDED HOLE.
+     * THE REQUIREMENT HEADINGS THIS CENSUS DOES NOT REACH, ASSERTED AS A BOUNDED HOLE.
+     *
+     * THIS READ "THE ONE" UNTIL 2026-12-13 AND THERE ARE NOW TWO, WHICH IS WHY THE SHAPE IS NOW
+     * ASSERTED RATHER THAN THE COUNT. The census keys a row on `### `ID` — `, one id per heading.
+     * A FAMILY-LEVEL group names a RANGE (`### `CHAN-001` … `CHAN-004` — `), so the per-id key it
+     * needs does not exist and the row is unreachable by construction. Lane j-support added the
+     * second one (`IAM-001` … `IAM-004`, 06-G enterprise identity) and this premise went red,
+     * correctly: a count of 1 could only have been raised to 2, which says nothing about what the
+     * second one IS, and the compensating check below would have gone on reading the first row
+     * twice while the new one carried nothing.
+     *
+     * So the hole is now stated as its SHAPE -- every unreached heading must be a family-level
+     * group -- and the one-bullet-per-field check runs over EVERY one of them rather than over
+     * `$missed[0]` alone. A heading that is neither the per-id shape nor a family group still
+     * fails, and a third family group is admitted only by somebody adding its id here. The hole
+     * may grow; it may not grow silently.
      */
     #[Test]
     public function test_premise_exactly_one_requirement_heading_is_outside_this_census(): void
@@ -862,27 +883,39 @@ class RowsCarryOneDecisionBulletPerFieldTest extends TestCase
             static fn (string $heading): bool => preg_match('{^### `[^`]+` — }', $heading) !== 1
         ));
 
-        $this->assertCount(1, $missed, 'The number of `### `ID`` headings outside the `### `ID` — ` '
-            . 'shape this census keys on has changed. Each one is a requirement row no duplicate-'
-            . "bullet assertion reaches, so this is a coverage hole, not a formatting detail:\n  "
+        foreach ($missed as $heading) {
+            $this->assertSame(1, preg_match('{^### `[^`]+` … `[^`]+` — }u', $heading), 'A `### `ID`` '
+                . 'heading is outside the `### `ID` — ` shape this census keys on AND is not a '
+                . 'family-level group either, so it is a requirement row no duplicate-bullet '
+                . "assertion reaches and nothing here compensates for it:\n  " . $heading);
+        }
+
+        $families = array_map(
+            static fn (string $heading): string => (string) preg_replace('{^### `([^`]+)`.*$}u', '$1', $heading),
+            $missed
+        );
+        sort($families);
+
+        $this->assertSame(['CHAN-001', 'IAM-001'], $families, 'The set of family-level groups this '
+            . 'census cannot reach has changed. Each is a real coverage hole compensated for only by '
+            . "the per-field check below, so a new one is admitted here deliberately or not at all:\n  "
             . implode("\n  ", $missed));
 
-        $this->assertStringContainsString('CHAN-001', $missed[0]);
-        $this->assertStringContainsString('CHAN-004', $missed[0]);
+        /* The hole is bounded only while each of those rows itself carries one of each. */
+        foreach ($missed as $heading) {
+            $offset = strpos($document, $heading);
+            $this->assertIsInt($offset);
+            $after = substr($document, $offset + strlen($heading));
+            $body = (string) (preg_split('{^#{1,6} }m', $after)[0] ?? '');
 
-        /* The hole is bounded only while that row itself carries one of each. */
-        $offset = strpos($document, $missed[0]);
-        $this->assertIsInt($offset);
-        $after = substr($document, $offset + strlen($missed[0]));
-        $body = (string) (preg_split('{^#{1,6} }m', $after)[0] ?? '');
-
-        foreach (self::DECISION_FIELDS as $field) {
-            $this->assertCount(1, self::bulletsOf($body, $field), sprintf(
-                'The un-censused `%s` row now carries a number of `%s` bullets other than one. This '
-                . 'census cannot see it, so the check has to live here: consolidate that row.',
-                'CHAN-001 … CHAN-004',
-                $field
-            ));
+            foreach (self::DECISION_FIELDS as $field) {
+                $this->assertCount(1, self::bulletsOf($body, $field), sprintf(
+                    'The un-censused `%s` row now carries a number of `%s` bullets other than one. This '
+                    . 'census cannot see it, so the check has to live here: consolidate that row.',
+                    trim(str_replace(['### ', '`'], '', explode(' — ', $heading)[0])),
+                    $field
+                ));
+            }
         }
     }
 
