@@ -159,6 +159,7 @@ the cell asks whether there is something to run, not for a bibliography.
   - `tests/Support/bin/mutate-j31-approvers.py` (mapped by `PlatformOperatorOnly`)
   - `tests/Support/bin/mutate-nav004.py` (mapped by `PlatformOperatorOnly`)
   - `tests/Support/bin/mutate-p0518-handler-depth.py` (mapped by `PlatformOperatorOnly`)
+  - `tests/Support/bin/mutate-support004-scoped-console.py` (mapped by `PlatformOperatorOnly`)
   - `tests/Support/bin/mutate-ana-001-003-004.py` (mapped by `ReportPermission`)
   - `tests/Support/bin/mutate-p0518-analytics-controller-census.py` (mapped by `ReportPermission`)
 - **`P5-8`** — Export — **COMPLETE (half (a) 2026-11-20; half (b) 2026-11-21)**

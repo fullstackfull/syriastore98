@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Ui;
 
+use Tests\Support\Ui\MatchesDeclaredOperatorSurfaces;
 use Tests\TestCase;
 
 /**
@@ -34,6 +35,23 @@ use Tests\TestCase;
  */
 class OperatorContrastSurfacesStayMeasuredTest extends TestCase
 {
+    /*
+     * THE MATCHER IS SHARED WITH `OperatorContrastSurfaceCensusTest` AS OF 2026-12-13, AND THIS
+     * FILE IS THE REASON IT HAD TO BE.
+     *
+     * `test_every_operator_page_route_is_on_the_harnesss_surface_list` below normalised a declared
+     * surface with `preg_replace('#/\d+$#', '/{x}', …)` -- a TRAILING NUMERIC segment and nothing
+     * else -- while the Feature census compared segment by segment, pinned by four mutation cases.
+     * The crude half could not see two real pairs: `/platform/site-content/home` against
+     * `/platform/site-content/{page}` (declared `NOT_A_PAGE` below with a true sentence that was
+     * standing in for a matcher limitation), and `SUPPORT-004`'s
+     * `/platform/support-console/{grant}/{slice}`, whose four surfaces ARE on the harness's list
+     * and which read as undeclared here. A normaliser keyed on one spelling of a parameter is a
+     * dangerous-spellings list where a safe set belongs, which is CLAUDE.md's rule, and a second
+     * copy of a comparison is its other one.
+     */
+    use MatchesDeclaredOperatorSurfaces;
+
     private const HARNESS = 'tests/Support/bin/measure-superadmin-premium-live.cjs';
 
     /**
@@ -136,13 +154,11 @@ class OperatorContrastSurfacesStayMeasuredTest extends TestCase
      */
     public function test_every_operator_page_route_is_on_the_harnesss_surface_list(): void
     {
-        $listed = [];
-
-        foreach ($this->harnessSurfaces() as $uri) {
-            $listed[$uri] = true;
-            // The list uses concrete ids (`/platform/stores/1`); the router uses placeholders.
-            $listed[preg_replace('#/\d+$#', '/{x}', $uri)] = true;
-        }
+        /* THE LIST SPELLS ITS PARAMETERS FILLED IN (`/platform/stores/1`) because the harness
+           drives a browser; the router spells them as placeholders. `surfaceCoversRouteUri()` is
+           the one matcher both censuses use -- see the note on the trait at the top of the class
+           for the two pairs the normalisation that used to be here could not see. */
+        $listed = $this->harnessSurfaces();
 
         $undeclared = [];
 
@@ -161,7 +177,7 @@ class OperatorContrastSurfacesStayMeasuredTest extends TestCase
                 continue;
             }
 
-            if (isset($listed[$uri]) || isset($listed[preg_replace('#\{[^}]+\}$#', '{x}', $uri)])) {
+            if ($this->surfaceCoversRouteUri($uri, $listed)) {
                 continue;
             }
 

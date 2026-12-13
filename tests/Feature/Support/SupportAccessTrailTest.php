@@ -8,6 +8,7 @@ use App\Models\SupportAccessGrant;
 use App\Models\User;
 use App\Support\SupportAccess\AccessKind;
 use App\Support\SupportAccess\SupportAccessAudit;
+use App\Support\SupportAccess\SupportAccessConsole;
 use App\Support\SupportAccess\SupportAccessGrants;
 use App\Support\SupportAccess\SupportAccessScope;
 use App\Support\SupportAccess\SupportAccessTrail;
@@ -268,8 +269,22 @@ class SupportAccessTrailTest extends SecurityTestCase
          * THE VALUES ARE READ FROM THE WRITERS, not typed here: `recordUse()` is the only writer of
          * `door` and `revoke()` the only writer of `by`, whose three values are its own three
          * branches. A list typed into this test would be a second copy that goes stale silently.
+         *
+         * **AND IT WAS ONE UNTIL 2026-12-13, WHICH IS THE WHOLE POINT OF THIS CASE ARRIVING LATE.**
+         * The paragraph above said the values are read from the writers and then typed
+         * `['impersonation']` -- true while one door existed, and `SUPPORT-004`'s scoped console
+         * added three more without reddening anything. A declared set is only a ratchet if it is
+         * LOADED from the declaration: `SupportAccessConsole::DOORS` is the console's own map of
+         * slice to door value, so a fourth slice fails this case until its sentence is written,
+         * and `impersonation` stays named here because its writer -- `StoreController` -- declares
+         * it as an inline literal with no constant to read.
          */
-        foreach (['impersonation'] as $door) {
+        $doors = array_merge(['impersonation'], array_values(SupportAccessConsole::DOORS));
+
+        $this->assertGreaterThan(1, count($doors),
+            'the door vocabulary collapsed to one value, so the loop below proves almost nothing');
+
+        foreach ($doors as $door) {
             $this->assertNotSame($door, SupportAccessTrail::detailValue('door', $door),
                 'the `door` value `' . $door . '` renders as a machine name');
         }

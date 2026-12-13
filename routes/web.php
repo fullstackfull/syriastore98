@@ -1870,6 +1870,41 @@ Route::get(
 
     /*
      |--------------------------------------------------------------------------
+     | `SUPPORT-004` (fourth clause) — THE SCOPED SUPPORT CONSOLE
+     |--------------------------------------------------------------------------
+     |
+     | THE CLAUSE THE FIVE ROUTES ABOVE DID NOT CLOSE. `SUPPORT-004` is *"temporary, scoped support
+     | access with merchant consent and an audit log"*, and
+     | `PHASE-06-SUPPORT-ACCESS-OWNER-QUESTIONS.md` item 4 of "what is NOT built" named the residual
+     | exactly: *"Read surfaces that honour a narrow scope. The narrow scopes are expressible,
+     | consentable and refused at the impersonation door, but no surface yet SERVES a scoped grant."*
+     | So a merchant could consent to support seeing their ORDERS and support could do nothing with
+     | it, which pushed every real interaction to `full` — the one scope that admits impersonation.
+     |
+     | TWO READERS, AND NO WRITER AT ALL. Everything on this surface is a GET over `DB::table()`
+     | reads; the only write anywhere near it is `SupportAccessGrants::recordUse()`, which is the
+     | merchant's own audit trail rather than a change to their data. A support grant is consent to
+     | LOOK, so there is deliberately no edit path to link to.
+     |
+     | NO ROUTE-MODEL BINDING ON `{grant}`, for the five neighbours' reason: `SupportAccessGrant`
+     | carries no `StoreScope`, so a binding would resolve every tenant's grants and make the lookup
+     | a separate statement from the authorization. The handler reads the segment as an id, or `0`.
+     |
+     | `{slice}` IS A ROUTE SEGMENT AND NOT A QUERY PARAMETER because it is part of the identity of
+     | the page — one audit row per slice opened, so the merchant's trail says WHICH part was read
+     | rather than only that something was. It is matched against `SupportAccessConsole::DOORS`,
+     | never used to build a query.
+     */
+    Route::get('platform/support-console', [\App\Http\Controllers\SupportAccessConsoleController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.support_access_console.index');
+
+    Route::get('platform/support-console/{grant}/{slice}', [\App\Http\Controllers\SupportAccessConsoleController::class, 'show'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.support_access_console.show');
+
+    /*
+     |--------------------------------------------------------------------------
      | `IAM-001` — OPERATOR STAFF AND THEIR DELEGATED CAPABILITIES
      |--------------------------------------------------------------------------
      |

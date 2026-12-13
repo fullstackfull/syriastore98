@@ -176,8 +176,11 @@ final class SupportAccessTrail
     /**
      * A DETAIL'S VALUE, TRANSLATED WHERE IT COMES FROM A CLOSED VOCABULARY.
      *
-     * `door` and `by` are written by this codebase and have three values between them; everything
-     * else in {@see SHOWN_DETAILS} is prose, a number or a timestamp and is printed as stored. An
+     * `door` and `by` are written by this codebase and have six values between them -- three of the
+     * four doors arrived with `SUPPORT-004`'s scoped console on 2026-12-13, and the count is said
+     * here only because the previous sentence said "three" and would have gone stale silently;
+     * everything else in {@see SHOWN_DETAILS} is prose, a number or a timestamp and is printed as
+     * stored. An
      * UNKNOWN value of a closed key is returned AS IT STANDS rather than replaced by a placeholder:
      * a trail that hid a value it did not recognise would be hiding exactly the event worth reading,
      * and `SupportAccessTrailTest::test_every_closed_vocabulary_value_has_a_sentence` fails when a
@@ -186,8 +189,27 @@ final class SupportAccessTrail
     public static function detailValue(string $key, string $value): string
     {
         if ($key === 'door') {
+            /*
+             * FOUR DOORS NOW, AND THE THREE NEW ONES ARE `SUPPORT-004`'s FOURTH CLAUSE.
+             *
+             * Until 2026-12-13 `impersonation` was the only door, because it was the only surface
+             * that consulted the gate at all -- so a merchant who consented to support seeing their
+             * ORDERS would never have seen a line here, the access having opened nothing. The
+             * scoped console (`SupportAccessConsole::DOORS`) writes one value per slice rather than
+             * a single `console` plus a second key, because `door` is what this trail PRINTS and a
+             * key outside {@see SHOWN_DETAILS} is dropped: `['door' => 'console', 'slice' =>
+             * 'orders']` would have told the merchant only that support read *something*.
+             *
+             * THE SENTENCES ARE IN THE SECOND PERSON AND NAME THE MERCHANT'S OWN DATA -- "your
+             * orders", not "the orders slice". This trail's own header is *"what happened, in a
+             * merchant's words"*, and a merchant reading their consent record is being told what a
+             * stranger looked at.
+             */
             return match ($value) {
                 'impersonation' => __('Signed in as you'),
+                'console_orders' => __('Read your orders'),
+                'console_catalogue' => __('Read your products'),
+                'console_customers' => __('Read your customers'),
                 default => $value,
             };
         }

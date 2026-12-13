@@ -327,6 +327,33 @@ const TIER_A = [
    * least one source first, or the run measures the empty state and reports it clean.
    */
   ['/platform/decisions', 'resources/views/superadmin/decisions.blade.php'],
+  /*
+   * `SUPPORT-004`'s FOURTH CLAUSE, 2026-12-13 -- THE SCOPED SUPPORT CONSOLE, FOUR SURFACES.
+   *
+   * The index plus one page per served slice, because the three slice pages are three DIFFERENT
+   * tables: orders, products and customers each carry their own columns, their own badges and, in
+   * the orders case, an amount with the order's own recorded currency beside it. Measuring one and
+   * declaring the feature covered is the index-is-a-table-of-links mistake the note above records
+   * for `/platform/incidents`, one level down.
+   *
+   * THE IDS AND SLICES ARE THE FIXTURE'S, AND THE FIXTURE WAS EXTENDED IN THE SAME CHANGE.
+   * `seed-p2dev.php` had NO support-access grant at all, which is why `/platform/support-access`
+   * above has been on this list since `SUPPORT-004` (b) shipped while measuring only its three
+   * empty states -- the `platform/approvals` and `plan-coupon/edit` finding a fifth time. It now
+   * seeds three live, consented grants through the real writers, one per served scope:
+   * `1 => orders`, `2 => catalogue`, `3 => customers`. A wrong id does not read as a clean surface
+   * here: every refusal in `SupportAccessConsoleController` is a redirect to the console index, and
+   * the harness counts a landed-url mismatch as a premise failure.
+   *
+   * THE GRANTS EXPIRE, which no other entry on this list does, so RE-SEED BEFORE MEASURING. The
+   * fixture stamps `now + ceiling` and `SupportAccessGate::grantIsActive()` re-asks expiry on every
+   * hit, so a stale fixture renders the console's empty state and the three slice pages become
+   * premise failures rather than quietly-clean surfaces. That is the mechanism working.
+   */
+  ['/platform/support-console', 'resources/views/superadmin/support_access_console.blade.php'],
+  ['/platform/support-console/1/orders', 'resources/views/superadmin/support_access_console_slice.blade.php'],
+  ['/platform/support-console/2/catalogue', 'resources/views/superadmin/support_access_console_slice.blade.php'],
+  ['/platform/support-console/3/customers', 'resources/views/superadmin/support_access_console_slice.blade.php'],
 ];
 
 const TIER_B = [
