@@ -321,6 +321,68 @@ stopped there.
   the panel group and has no `api/admin` door at all) and the pick list (`order.pick_list` is a web
   GET returning a view, keyed on `?orders[]=`). Four sibling order documents exist on the web and the
   app has only the invoice. Adding a route is a public-API decision, not a parity chore.
+  **DISPATCHED 2026-12-13 AS LANE M, and the "public-API decision" is DECIDED rather than deferred:**
+  both endpoints are ADDITIVE `api/admin` routes that change no existing contract, and the web
+  surfaces they mirror already ship, so under the owner's delegated product and architecture
+  authority the integrator authorised building them. Brief: mirror each web handler's data and its
+  refusals exactly, a Contract test per endpoint (that suite IS the Flutter contract and blocks CI),
+  a Feature test per endpoint driving authorization in both directions keyed on the REASON, and the
+  Flutter screens with navigation, AR-RTL/EN-LTR, light/dark and error handling.
+
+## 3.5 The five handed-back residuals, each with its disposition
+
+Written 2026-12-13 by the integrator so that §3.4 is not read as five open items. Three are
+**deferred with their reason**, one is **refuted by measurement** and one is **dispatched** (above).
+
+- **`CitedMethodsExistTest`'s eight findings DO NOT REPRODUCE on the integration head, and the
+  probable cause is the instrument's environment rather than the citations.** Re-run on
+  `claude/admiring-goldberg-74e7u4` in a worktree with a REAL `vendor/` directory: **8 passed, 53
+  assertions, 0 failed**, including its own detector case (`the detector fires on an absent method
+  and not on a present one`), so the census was live and found nothing. Both lanes that reported the
+  eight were in a worktree whose `vendor/` was a SYMLINK to the shared one — the same configuration
+  lane J measured as making PHP resolve `App\*` and `Tests\*` from a different lane's tree
+  altogether. Every worktree now carries a real directory (checked, all eleven). **So the eight
+  citations are NOT qualified**, deliberately: qualifying a citation to satisfy a finding that does
+  not reproduce is speculative work, and if the finding returns on a clean tree it should be
+  measured again rather than inherited from this paragraph.
+- **`GAP-274`'s viewport-fraction image boxes: DEFERRED, bounded, with the reason.** Closing it needs
+  `sizes` figures from a real-browser measurement (Playwright and Chromium both resolve in this
+  container), not a markup read. The pipeline half ships, so every one of those images is served from
+  a generated variant today; what is missing is the per-breakpoint hint that would let the browser
+  pick a smaller one. A refinement over working functionality, which is why it loses to the parity
+  endpoints above.
+- **The theme SETTING image: a BOUNDARY, not a gap.** A logo, favicon, hero or offer banner is a
+  `settings` row rather than a model, so no Eloquent event exists for an observer to hook. Recorded
+  as decided, and it stays decided: reaching those would mean a different mechanism, not a wider
+  observer.
+- **`ImageVariants::WIDTHS` starting at 160: DEFERRED on the merits, not for want of authority.** A
+  narrower rung changes the shared ladder pinned by `ImageVariantPathTest`, i.e. every generated
+  variant of every image, to stop over-serving a 2.5rem icon by one rung — the icon is already served
+  from a generated variant rather than the merchant's original upload, which was the improvement
+  that mattered. The integrator holds the authority to change it and is choosing not to on that
+  arithmetic.
+
+## 3.6 Cross-lane hazards lane J measured, and what was done about each
+
+- **A worktree `vendor/` that is a SYMLINK makes PHP resolve `App\*` and `Tests\*` from another
+  lane's tree.** Lane J found its own worktree pointing at the shared `/home/user/syriastore98/vendor`
+  and PHP resolving classes from `/home/user/wt/d-storefront`; it replaced the symlink with a
+  hardlink tree (`cp -al`) without touching the shared vendor. **All eleven worktrees re-checked by
+  the integrator: every one is a real directory.** This is also the most likely cause of the eight
+  citation findings above, which is why that paragraph calls them unreproduced rather than fixed.
+- **Importing a mutation roster ran a full mutation pass against the working tree.** Lane J counted
+  16 unguarded rosters; the integrator measured **21** on the merged tree (five more arrived with
+  later merges) and guarded every one, proving both directions on a real roster: import leaves `git
+  status` byte-identical and the roster's constants still importable, and the same roster run for
+  real is 7 mutations / 7 caught / exit 0.
+- **`app/Helper/helper.php` cited `StoreController.php:1726-1735` with a bare filename** and meant
+  the VENDORED `Workdo\Marketing` controller; `app/`'s own `StoreController` holds no
+  `Password::defaults` at all, so a reader checking the claim in the obvious file concludes it is
+  false. Re-pointed to `::domainsetting()` and `::index()` by method and package path.
+- **`tests/Feature/Security` and `tests/Unit/Governance` are in no lane's per-slice set**, which is
+  how two operator routes arrived unmapped eight days apart and how a citation to a non-existent
+  method survived two green confirmation runs. Both belong in the standard slice set for any Phase 06
+  lane, and §4 below now says so.
 
 ## 4. Rules that cost a lane real time when forgotten
 
@@ -336,6 +398,19 @@ Not advice — each is a measured defect, and the long form is in `CLAUDE.md` §
   through `withoutGlobalScopes()`.
 - One `php artisan test` process per worktree, and **no `git merge` into a worktree while a suite
   runs there** — PHPUnit reads source lazily and will measure a mixture of trees.
+- **A worktree's `vendor/` must be a real directory or a hardlink tree, never a symlink to the
+  shared one** — PHP then resolves `App\*` and `Tests\*` from whichever tree last dumped the
+  autoloader, which is somebody else's. `cp -al <main>/vendor <worktree>/vendor`.
+- **`tests/Feature/Security` and `tests/Unit/Governance` belong in every lane's per-slice set.** They
+  are in nobody's today, which is how two operator routes reached `PlatformOperatorOnly` unmapped on
+  one axis eight days apart, and how a citation to a method that does not exist survived two green
+  confirmation runs of 3,168 and 2,770 tests. Both are cheap; the gates they hold are not.
+- **A route added behind `PlatformOperatorOnly` needs TWO independent edits** —
+  `OperatorCapabilityMap::OPERATOR_SURFACE` and `OperatorAreas::AREAS` — because
+  `OperatorAreas::forPath()` answers `null` for an undeclared segment and **null ADMITS**. Skipping
+  either leaves the route ungoverned on that axis, silently.
+- **A mutation roster must drive its run under `if __name__ == '__main__':`.** Without it, importing
+  one rewrites product source and runs a full mutation pass against the working tree.
 - Redirect a long run to a file; piping through `tail` buffers the whole run and the wait goes blind.
 - The scratchpad is **shared** between lanes. Commit messages go on stdin (`git commit -F -`).
 - A census that reads comments can be satisfied, or broken, by prose about the thing it measures.
