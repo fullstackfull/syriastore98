@@ -90,6 +90,49 @@ final class EntitlementStateLabel
     /** The two a merchant may choose. Everything else is the engine's to write. */
     private const SELECTABLE = ['paid', 'unpaid'];
 
+    /**
+     * `P05-01` / `D-N43` -- WHERE AN ENGINE-WRITTEN STATE IS ACTUALLY WRITTEN, in the merchant's
+     * own words.
+     *
+     * `D-N43` asked whether a merchant may declare `cancelled` or `refunded` by hand. The answer
+     * this class already implemented is no, for the reason its docblock gives: typing either would
+     * fabricate a reversal. What the SCREEN did with that answer was render the state as a
+     * `selected disabled` option and stop -- correct, and a dead end. This file's own sibling
+     * comment at `finance/index.blade.php` says a disabled control a merchant cannot explain is
+     * the thing to avoid, and that is exactly what was left: the merchant reads "Refunded", cannot
+     * change it, and is told nothing about where it comes from or what to do instead.
+     *
+     * So the resolution of `D-N43` is not a wider `SELECTABLE` -- it is this. Both engine paths
+     * EXIST and are reachable, which is why no hand-declaration is needed:
+     *
+     *   cancelled   `Order::order_status_change()` asks `OrderEntitlementReversal::reverseOrLog()`
+     *               with `REASON_CANCELLED`; so do `Api\DashboardController` (the admin app) and
+     *               `Api\DeliverySyriaOrderController`.
+     *   refunded    `OrderRefundController` asks `OrderEntitlementReversal::reverse()` with
+     *               `REASON_REFUNDED`.
+     *   pending,    the gateway normaliser in `OrderFinancialService`. `partially_paid` has no
+     *   partially_  writer today but the production enum permits it and `UnpaidOrders` queries for
+     *   paid        it, so it is named here for the same reason it is named in `STATES`: the
+     *               contract is the COLUMN's vocabulary, not the current writers'.
+     *
+     * THE KEYS ARE RATCHETED against `states()` minus `selectable()`, so a seventh state added to
+     * the enum cannot reach the screen as an unexplained disabled option -- it fails the test
+     * instead. That is the same reasoning that made the offered set one definition rather than
+     * three copies.
+     *
+     * The sentences are keys, not Arabic. `Phase05BilingualAppearanceGateTest` requires every
+     * string a Phase 05 surface prints to be declared in `resources/lang/ar.json`, which is where
+     * the Arabic lives and where a missing one is caught.
+     *
+     * @var array<string, string>
+     */
+    private const WRITTEN_BY = [
+        'partially_paid' => 'Recorded by the payment gateway. It cannot be changed here.',
+        'pending' => 'Recorded by the payment gateway. It cannot be changed here.',
+        'refunded' => 'Recorded when a refund is issued. Change it from the refund request.',
+        'cancelled' => 'Recorded when the order is cancelled. Change it from the order.',
+    ];
+
     /** @return list<string> the six states, in the order the screen presents them */
     public static function states(): array
     {
@@ -146,6 +189,30 @@ final class EntitlementStateLabel
         }
 
         return $state === '' ? __(self::STATES['unpaid'][1]) : $state;
+    }
+
+    /**
+     * Why this state cannot be chosen here and where it IS written -- translated, or `null`.
+     *
+     * `null` for the two a merchant may choose (there is nothing to explain) and for a value this
+     * class does not know (claiming a writer for it would be a guess, which is the same refusal
+     * `tone()` and `label()` make for an unknown state).
+     */
+    public static function writtenBy(?string $state): ?string
+    {
+        $state = self::normalise($state);
+
+        if (! isset(self::WRITTEN_BY[$state])) {
+            return null;
+        }
+
+        return __(self::WRITTEN_BY[$state]);
+    }
+
+    /** @return list<string> the states that carry a written-by sentence */
+    public static function engineWritten(): array
+    {
+        return array_keys(self::WRITTEN_BY);
     }
 
     private static function normalise(?string $state): string

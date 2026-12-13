@@ -626,6 +626,7 @@
                                                                  merchant changes the selection. --}}
                                                             <select name="payment_status"
                                                                 aria-label="{{ __('Payment status for order :order', ['order' => '#' . $financial->order_id]) }}"
+                                                                @if(\App\Support\Finance\EntitlementStateLabel::writtenBy($financial->payment_status)) aria-describedby="ss-entitlement-note-{{ $financial->id }}" @endif
                                                                 class="form-control form-control-sm" style="min-width: 130px;">
                                                                 {{-- P5-1 -- A REVERSED ROW MUST SHOW WHAT IT IS.
 
@@ -693,6 +694,48 @@
                                                                     </option>
                                                                 @endforeach
                                                             </select>
+                                                            {{-- P05-01 / D-N43 -- A DISABLED OPTION THAT EXPLAINS ITSELF.
+
+                                                                 The option above shows a reversed or in-flight row its true
+                                                                 state and refuses to let the merchant change it. That was
+                                                                 correct and it was a dead end: the merchant read "Refunded",
+                                                                 could not touch it, and was told neither why nor where it IS
+                                                                 changed. This screen's own comment about the hidden withdrawal
+                                                                 button says in terms that a disabled control a merchant cannot
+                                                                 explain is the thing to avoid.
+
+                                                                 So `D-N43` is answered here rather than by widening
+                                                                 `SELECTABLE`: both engine paths already exist and are
+                                                                 reachable -- `Order::order_status_change()` for a cancellation
+                                                                 and `OrderRefundController` for a refund -- so the merchant
+                                                                 needs the route, not the ability to type a reversal that never
+                                                                 happened.
+
+                                                                 Printed only when there is something to say, so a `paid` or
+                                                                 `unpaid` row gains no empty element and no `aria-describedby`
+                                                                 pointing at nothing. The id carries the row, because a screen
+                                                                 reader moving by column meets this note with no row context --
+                                                                 the same reason the select's own name identifies the order.
+
+                                                                 AND THERE IS NO LOCAL VARIABLE, WHICH LOOKS LIKE A MISSED
+                                                                 TIDY-UP AND IS NOT. The first draft hoisted the sentence into
+                                                                 `@php($ssStateWrittenBy = ...)` above the select. This file
+                                                                 already holds a PAIRED `@php` ... `@endphp` block further down,
+                                                                 and `storeUncompiledBlocks()` runs before anything else and does
+                                                                 not care which form opened a block -- so the one-line form was
+                                                                 taken as a raw-block OPENER and paired with that `@endphp` three
+                                                                 hundred lines below. Everything between them, this note
+                                                                 included, was left uncompiled inside an open `<?php` tag, and
+                                                                 the whole screen answered 500 with a message naming neither the
+                                                                 directive nor the comment. CLAUDE.md records the mirror image of
+                                                                 this (a paired block inside a one-line-form file); it is the same
+                                                                 trap from the other side. Calling the helper twice is an array
+                                                                 lookup and a `__()`, and it cannot do that. --}}
+                                                            @if(\App\Support\Finance\EntitlementStateLabel::writtenBy($financial->payment_status))
+                                                                <small id="ss-entitlement-note-{{ $financial->id }}" class="ss-field__hint d-block mt-1">
+                                                                    {{ \App\Support\Finance\EntitlementStateLabel::writtenBy($financial->payment_status) }}
+                                                                </small>
+                                                            @endif
                                                             {{-- P4-F128 -- the reason, required by the handler.
 
                                                                  This adjustment moves the merchant's entitlement and the

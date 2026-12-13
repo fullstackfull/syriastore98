@@ -413,6 +413,103 @@ class EntitlementStateBilingualScreenTest extends TestCase
      * asked under the other locale, so "the Arabic differs from the English" is a question about
      * the translator in both directions rather than about this file's idea of English.
      */
+    /** The same trick as `englishLabelFor`, for the written-by sentence. */
+    private function englishWrittenByFor(string $state): ?string
+    {
+        $was = app()->getLocale();
+        app()->setLocale('en');
+
+        try {
+            return EntitlementStateLabel::writtenBy($state);
+        } finally {
+            app()->setLocale($was);
+        }
+    }
+
+    // ------------------------------------- `P05-01` / `D-N43`: the disabled option explains itself
+
+    /**
+     * `D-N43` -- A ROW THE MERCHANT MAY NOT CHANGE SAYS WHERE IT IS CHANGED, IN ARABIC.
+     *
+     * The cases above prove a reversed row shows its true state and cannot be re-typed. That was
+     * the whole of `P05-01`'s read half and it left the write half as a dead end: the merchant read
+     * "Refunded" in their own language, could not touch it, and was told nothing about where it
+     * comes from. `D-N43` asked whether to widen `SELECTABLE` instead; the answer is no -- both
+     * engine paths exist and are reachable -- so this note IS the resolution, and it is only a
+     * resolution if an Arabic merchant can read it.
+     *
+     * The id is asserted, not just the sentence, because the sentence without the
+     * `aria-describedby` link is invisible to the screen-reader user who most needs it: they meet a
+     * disabled control with no explanation at all.
+     *
+     * @dataProvider engineWrittenStates
+     */
+    public function test_an_engine_written_row_tells_an_arabic_merchant_where_the_state_is_written(string $state): void
+    {
+        $f = $this->seedFixture();
+        DB::table('store_order_financials')->where('id', $f['financialId'])
+            ->update(['payment_status' => $state]);
+
+        $response = $this->actingAs($this->merchantReadingIn('ar'))->get(route('finance.index'));
+        $response->assertOk();
+
+        $this->assertSame('ar', app()->getLocale(),
+            'PREMISE: the request did not resolve the Arabic locale, so every assertion below is '
+            . 'really an English one.');
+
+        $html = (string) $response->getContent();
+        $select = $this->theRowsPaymentStatusSelect($html);
+        $noteId = 'ss-entitlement-note-' . $f['financialId'];
+
+        $arabic = EntitlementStateLabel::writtenBy($state);
+        $english = $this->englishWrittenByFor($state);
+
+        $this->assertIsString($arabic);
+        $this->assertNotSame($english, $arabic,
+            "PREMISE: the written-by sentence for `{$state}` has no Arabic through the translator, "
+            . 'so it falls back to English beside a money column. The fix is the key in '
+            . 'resources/lang/ar.json; this assertion is what makes the fallback visible.');
+
+        $this->assertStringContainsString('aria-describedby="' . $noteId . '"', $select,
+            "a `{$state}` row's select does not point at its explanation, so a screen-reader user "
+            . 'meets a disabled control with no reason and no route out');
+
+        $this->assertStringContainsString('id="' . $noteId . '"', $html,
+            "a `{$state}` row renders no explanation element, so the aria-describedby above points "
+            . 'at nothing -- which is worse than omitting it');
+
+        $this->assertStringContainsString($arabic, $html,
+            "the `{$state}` row's explanation is not in Arabic");
+    }
+
+    /**
+     * THE NEGATIVE HALF, and it is the one a careless implementation gets wrong. A `paid` row's
+     * control is ENABLED, so a sentence saying where the state is written would contradict it, and
+     * an `aria-describedby` pointing at an element that was never printed is a broken reference
+     * rather than a missing one.
+     */
+    public function test_a_row_the_merchant_may_change_carries_no_explanation_and_no_dangling_reference(): void
+    {
+        $f = $this->seedFixture();
+        DB::table('store_order_financials')->where('id', $f['financialId'])
+            ->update(['payment_status' => 'paid']);
+
+        $response = $this->actingAs($this->merchantReadingIn('ar'))->get(route('finance.index'));
+        $response->assertOk();
+
+        $html = (string) $response->getContent();
+        $select = $this->theRowsPaymentStatusSelect($html);
+
+        $this->assertTrue(EntitlementStateLabel::isSelectable('paid'), 'PREMISE: `paid` is not selectable.');
+
+        $this->assertStringNotContainsString('aria-describedby=', $select,
+            'a row the merchant MAY change describes itself as one they may not');
+
+        $this->assertStringNotContainsString('ss-entitlement-note-', $html,
+            'an explanation is printed for a state that needs none, so the merchant is told the '
+            . 'control they can use is written elsewhere');
+    }
+
     private function englishLabelFor(string $state): string
     {
         $was = app()->getLocale();
