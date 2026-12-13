@@ -384,9 +384,11 @@ class ModuleAdministrativeRouteGuard
      *                        written here does not escape that directory -- it refuses the owner's own consent door.
      *   absent or empty      `updatedata()` assigns `$request->slug` unconditionally once its uniqueness count passes, and no row holds the empty
      *                        slug, so a request with no `slug` key reaches the write. On SQLite that is a 500 (NOT NULL); the `mysql` connection in
-     *                        config/database.php sets `strict => false`, under which a NULL into a NOT NULL varchar is coerced to `''` -- the
-     *                        storefront identity, blanked by a crafted request. The screen's own form always sends the key
-     *                        (`Form::text('slug', $store->slug, ...)`), so nothing legitimate is refused.
+     *                        config/database.php sets `strict => false`, which MySqlConnector::getSqlMode() turns into the session mode
+     *                        `NO_ENGINE_SUBSTITUTION`, under which the same UPDATE is COERCED to `''` with warning 1048 -- the storefront identity,
+     *                        blanked by a crafted request. MEASURED on MariaDB 10.11.14 (8 checks / 0 failed,
+     *                        tests/Support/Security/bin/verify-store-slug-nullability-on-mysql.php), strict mode refusing as the control. The
+     *                        screen's own form always sends the key (`Form::text('slug', $store->slug, ...)`), so nothing legitimate is refused.
      *
      * NOT A CHARACTER GRAMMAR. `AppSettingController` validates `regex:/^[a-z0-9-]+$/`, the narrowest of the four doors; imposing it here would
      * refuse values the mint and the Flutter path would have produced, i.e. it would decide the storefront's public identity space and what an
