@@ -1898,6 +1898,34 @@ run_one verify-coupon-redemption-cap-on-mysql \
   "COUPONCAP_MYSQL_SOCKET=${SOCK}" "COUPONCAP_MYSQL_HOST=${HOST}" "COUPONCAP_MYSQL_PORT=${PORT}" \
   "COUPONCAP_MYSQL_USERNAME=${USER_NAME}" "COUPONCAP_MYSQL_PASSWORD=${PASS}"
 # -------------------------------------------------------------------------------------------
+# verify-gateway-reference-uniqueness-on-mysql
+#
+# `P04-P6-05` residual (a). The iyzico refund rail ships with NO provider-side replay key, so
+# duplicate refund suppression rests entirely on `order_gateway_references`' unique
+# (store_id, gateway, reference) -- the table the refund executor records a settled refund's
+# provider reference in. Authorize.Net carries the same residual. `GatewayReference`'s docblock
+# asserts "IDEMPOTENCY IS THE DATABASE'S JOB"; this is the instrument that decides whether that is
+# true, with 8 concurrent connections against a real engine.
+#
+# It is NOT the `lockForUpdate()` blind spot -- SQLite enforces UNIQUE, so a SEQUENTIAL duplicate is
+# already refused in the Feature suite. What SQLite cannot produce is two writers at one instant,
+# which is the only shape that tells an engine-enforced key apart from a read-then-insert that
+# merely looks like one.
+#
+# THE CONTROL IS THE REASON TO READ THE OUTPUT. Arm C runs the read-then-insert shape the service
+# deliberately refuses, against an UNINDEXED twin of the same table: measured 8 duplicate rows of a
+# logical 1. Arm D runs the identical shape WITH the index and gets exactly one row with every
+# loser refused by the key. One variable differs, so the index is the measured cause. If arm C ever
+# stops over-writing, the race is not being produced and arms A, B and D prove nothing -- the script
+# says so in those words and fails.
+#
+# Two of this script's own first-run failures were in the INSTRUMENT, both kept as comments in it: a
+# loser-vocabulary assertion that is timing-dependent (measured 7-of-7 refused by their own read on
+# one run and 7-of-7 refused by the key on another), and a needle spanning a wrapped docblock line.
+run_one verify-gateway-reference-uniqueness-on-mysql \
+  "OGRUNIQ_MYSQL_SOCKET=${SOCK}" "OGRUNIQ_MYSQL_HOST=${HOST}" "OGRUNIQ_MYSQL_PORT=${PORT}" \
+  "OGRUNIQ_MYSQL_USERNAME=${USER_NAME}" "OGRUNIQ_MYSQL_PASSWORD=${PASS}"
+# -------------------------------------------------------------------------------------------
 # verify-web-otp-credential-on-mysql
 #
 # `P1-MIG-02` / `P01-SEC-13`. The storefront password reset used to write a 60-character bcrypt
