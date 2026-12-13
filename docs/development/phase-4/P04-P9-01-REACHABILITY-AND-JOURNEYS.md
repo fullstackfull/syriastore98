@@ -305,7 +305,7 @@ own artefacts between them. Every journey's final assertion is database state.
 | **2 — a signed-in shopper buys something** | 04-E `الحساب النهائي على الخادم وحفظ تفاصيل السعر الأصلي في الطلب` | `asAShopper()` with the default guard back on `web` and `auth()->user()` asserted null; the signed-in basket is keyed on the customer, not a cookie; `is_guest=0`; the order's `customer_id` is the **principal's**, never request input; the server total equals the basket total; the line carries its own price |
 | **3 — the merchant fulfils the order** | 04-C `الفصل بين حالة الطلب والدفع والتجهيز والشحن` and `Picking وPacking والباركود والملصقات والفواتير` | order list 200 → detail 200 showing the reference → four transitions over `order-status-change/{id}` (`confirmed`→4, `pickedup`→5, `shipped`→6, `delivered`→1), each asserted on the raw column **and** on the writer's own `status` field → **`payment_status` unchanged** throughout (the owner's Option A) → the invoice, the packing list and the shipping label all render, **and the order screen offers all three links** |
 | **C — the last unit cannot be sold twice** | §2.3, the path the MySQL harness does not drive | two guests, one unit, `stock_order_status = 'not_allow'`: one `orders` row, stock 0 and never negative, and **the refused shopper's basket survives** so a restock can still be bought |
-| **(04-B, by default)** | 04-B `منع البيع فوق المتاح افتراضياً` | with the column left NULL — the state every product the shipped Flutter app creates is in (`GAP-182`) — **the last unit sells twice** and stock goes to **−1**. The guard works; the *default* does not |
+| **(04-B, by default)** | 04-B `منع البيع فوق المتاح افتراضياً` | with the column left NULL — the state every product the shipped Flutter app creates is in (`GAP-182`) — the second purchase is **refused** and stock stops at 0. **This row read "the last unit sells twice and stock goes to −1. The guard works; the *default* does not" and is inverted rather than deleted:** `J74` (2026-12-02) inverted the reader's default, the case's assertion was rewritten with it, and re-measured 2026-12-13 it passes. See §4.4(c) |
 | **(defect pin)** | — | `process-order` with no `billing_info` answers **HTTP 500**, and no order row is written |
 | **(defect pin)** | — | a sale that empties a product's stock answers **HTTP 500**, writes **no order**, and leaves the stock **decremented**. See §4.4 |
 | 2 premise cases | — | none of the four routes these journeys drive carries a plan/module gate (and a route that *does* carry one is found, so the assertion cannot be vacuous); the guest order route still carries no authentication |
@@ -377,11 +377,32 @@ its three stock sites is `Utility::Setting($storeId)`, which *does* merge the
 severity — a real storefront always posts the key — but a 500 is not a refusal, and the next person
 to drive this route will hit it. Pinned, not fixed, for the same reason as (a).
 
-**(c) 04-B's `افتراضياً` is unsatisfied** — already `GAP-182`/`INV-006`, now driven over HTTP to a
-second `orders` row rather than measured against the reader. `ProductStockService::mustNotOversell()`
-is `=== 'not_allow'`: one exact word refuses, everything else — NULL included — permits. The
-shipped Flutter admin app writes the column nowhere, so every product it has created is in the
-permissive state.
+**(c) 04-B's `افتراضياً` WAS unsatisfied AND IS NOW SATISFIED — CORRECTED 2026-12-13,
+INVERTED RATHER THAN DELETED.** This entry read:
+
+> *"**(c) 04-B's `افتراضياً` is unsatisfied** — already `GAP-182`/`INV-006`, now driven over
+> HTTP to a second `orders` row rather than measured against the reader.
+> `ProductStockService::mustNotOversell()` is `=== 'not_allow'`: one exact word refuses, everything
+> else — NULL included — permits. The shipped Flutter admin app writes the column nowhere, so
+> every product it has created is in the permissive state."*
+
+and the table row above read *"the last unit **sells twice** and stock goes to **−1**"*. Both were
+true when written and both are now stale: **`J74` (2026-12-02) inverted the reader's default.**
+`ProductStockService::mustNotOversell()` no longer holds a literal at all — it delegates to
+`App\Support\Commerce\BackorderPolicy::permitsOversell()`, which refuses an explicit `not_allow`
+first, permits only a RECOGNISED word, and otherwise falls through to
+`BackorderPolicy::doesNotCountStock()` — so a NULL column on a stock-counting product **refuses**.
+Re-measured 2026-12-13 by running the case this document says would go red:
+`CommerceJourneyTest::test_a_product_with_no_oversell_choice_is_refused_beyond_its_stock` — **1
+passed, 13 assertions**, the column asserted NULL as its premise and the second purchase refused.
+The case's own header was inverted in the same way when `J74` landed; this document's two entries
+were not, which is why a reader of THIS file would still have concluded the default was unbuilt.
+
+What remains open under `GAP-182` is narrower and belongs to someone else: `J331`/`GAP-500` reserve
+to the OWNER whether the rows that already hold NULL should be made explicit by a data migration
+(`database/migrations/_j74_pending/`), because that is a stock business-rule change on live data.
+The READER's default — what 04-B's `افتراضياً` actually asks for — is built, and the
+Flutter admin app's products are therefore refused beyond stock rather than permitted.
 
 ### 4.5 What was not built, and why
 

@@ -61,7 +61,14 @@ class PageActionRegionContractTest extends TestCase
     /** The routes the region's controls target. A conversion must not change where they go. */
     private const ROUTES = [
         'resources/views/order/index.blade.php' => ['order.create', 'order.export', 'order.grid', 'order.kanban'],
-        'resources/views/order/grid.blade.php' => ['order.export', 'order.index', 'order.kanban'],
+        /* `order.pick_list` added 2026-12-13 (ORD-008): the cards screen is the SECOND merchant
+           door onto the wave pick list, which until then had only the board's per-column link.
+           Declared here rather than exempted -- this inventory's whole claim is that a
+           restyling step does not move where the header controls GO, so a control that is
+           genuinely new belongs in the set. It is rendered conditionally (one page of the
+           filtered set, within `PickList::MAX_ORDERS`); this census reads the SOURCE, so the
+           condition does not hide it here, and `Ord008PickListDoorTest` drives both limbs. */
+        'resources/views/order/grid.blade.php' => ['order.export', 'order.index', 'order.kanban', 'order.pick_list'],
     ];
 
     private const BOOTSTRAP_BUTTON = [
