@@ -205,6 +205,15 @@ final class RelayCouponPrintedFigureTest extends SecurityTestCase
         $this->assertNull($detail->applied_discount_amount,
             'the refund-cap column was filled on a path that establishes no applied figure — see '
             . 'AppliedCouponDiscount\'s invariant.');
+
+        /* The requirement's own sentence on the forged body too: the printed figure must equal the
+           CHARGED one (`orders.coupon_price`, written from the server's `apply_coupon()` answer),
+           which is the identity a caller-chosen 99999 broke. */
+        $order = DB::table('orders')->where('id', $detail->order_id)->first();
+        $this->assertNotNull($order, 'premise: the recorded detail names no order row.');
+        $this->assertEqualsWithDelta((float) $order->coupon_price, (float) $detail->coupon_discount_amount, 0.005,
+            'the printed coupon and the charged coupon disagree: charged ' . $order->coupon_price
+            . ' against printed ' . $detail->coupon_discount_amount);
     }
 
     // ─────────────────────────────────────────────────────────── the top-level `coupon_info` arm
@@ -287,5 +296,19 @@ final class RelayCouponPrintedFigureTest extends SecurityTestCase
         $this->assertNotNull($redemption, 'the redemption is no longer recorded (P4-F134).');
         $this->assertEqualsWithDelta(self::DISCOUNT, (float) $redemption->amount, 0.005,
             'a genuine redemption stopped recording the money the coupon took off.');
+
+        /*
+         * AND THE REQUIREMENT'S OWN SENTENCE, ON THIS DOOR: *"a coupon that is printed is a coupon
+         * that is charged"*. `orders.coupon_price` is this handler's CHARGED figure and is written
+         * from `$coupon_price`, which is assigned only from `$apply_coupon['amount']` -- the
+         * server's own re-derivation. The printed column now comes from the same priced answer, so
+         * the two must agree; before the fix the printed one was whatever the caller posted, and
+         * that is the divergence `P01-C2` is about.
+         */
+        $order = DB::table('orders')->where('id', $detail->order_id)->first();
+        $this->assertNotNull($order, 'premise: the recorded detail names no order row.');
+        $this->assertEqualsWithDelta((float) $order->coupon_price, (float) $detail->coupon_discount_amount, 0.005,
+            'the printed coupon and the charged coupon disagree on the relay door: charged '
+            . $order->coupon_price . ' against printed ' . $detail->coupon_discount_amount);
     }
 }
