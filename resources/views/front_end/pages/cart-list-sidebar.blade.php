@@ -19,8 +19,13 @@
                      view was cut from, and printed for EVERY line of the slide-out basket -- so a screen
                      reader announced a shopper's whole cart as one sourdough loaf, in both languages. Not a
                      translation defect: no `__()` call means no key census could ever see it. --}}
+                <picture>
+                {{-- GAP-274 second half: the <img> is UNCHANGED; the <source> offers narrower WebP
+                     copies when they exist and is an empty string when they do not. --}}
+                {!! storefront_webp_source($product->image, \App\Support\Storefront\StorefrontImageSizes::DRAWER_THUMBNAIL, $store->id ?? null) !!}
                 <img loading="lazy" decoding="async" src="{{ storefront_image($product->image) }}" alt="{{ $product->name }}"
                     class="object-contain h-full w-full" />
+                </picture>
             </a>
             <div class="flex-1">
                 <div class="flex items-center justify-between gap-3 mb-1">

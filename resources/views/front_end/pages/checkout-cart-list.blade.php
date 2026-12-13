@@ -21,7 +21,13 @@
                     <input type="hidden" id="product_qty" value="{{ $product->qty }}">
                     <div class="h-20 w-20 flex-shrink-0 border bg-gray-100 rounded-lg">
                         <a href="{{ route('page.product', [$slug, getProductSlug($product->product_id)]) }}">
+                            <picture>
+                            {{-- GAP-274 second half: the <img> is UNCHANGED; the <source> offers
+                                 narrower WebP copies when they exist and is an empty string when
+                                 they do not. --}}
+                            {!! storefront_webp_source($product->image, \App\Support\Storefront\StorefrontImageSizes::LINE_THUMBNAIL, $store->id ?? null) !!}
                             <img loading="lazy" decoding="async" src="{{ storefront_image($product->image) }}" alt="cart-image" class="h-full w-full object-contain rounded-lg">
+                            </picture>
                         </a>
                     </div>
                     <div class="flex-grow">

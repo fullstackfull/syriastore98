@@ -71,6 +71,17 @@ class StorefrontPictureSourceTest extends TestCase
         'themes/techzonix/views/components/product-card.blade.php' => 1,
         'themes/greentic/views/components/product-card.blade.php' => 1,
         'themes/stylique/views/components/product-card.blade.php' => 1,
+        // P03-A-03 / GAP-274 second half, 2026-12-13 -- the FIXED-WIDTH thumbnails. The docblock
+        // above explains why the other storefront images are still left alone and why these five
+        // are not in that set: each declares ONE Tailwind width that holds at every breakpoint, so
+        // its `sizes` is read off the markup rather than estimated. They render
+        // `products.cover_image_path` and `product_images.image_path`, whose variants
+        // `ProductImageVariantObserver` already writes, so no new generation point was needed.
+        'resources/views/front_end/pages/cart-list.blade.php' => 1,
+        'resources/views/front_end/pages/cart-list-sidebar.blade.php' => 1,
+        'resources/views/front_end/pages/checkout-cart-list.blade.php' => 1,
+        'resources/views/front_end/common/wish_list.blade.php' => 1,
+        'resources/views/front_end/partials/complement-rail.blade.php' => 1,
     ];
 
     private function root(): string
@@ -212,6 +223,9 @@ class StorefrontPictureSourceTest extends TestCase
             'StorefrontImageSizes::PRODUCT_MAIN',
             'StorefrontImageSizes::PRODUCT_THUMBNAIL',
             'StorefrontImageSizes::PRODUCT_CARD',
+            'StorefrontImageSizes::LINE_THUMBNAIL',
+            'StorefrontImageSizes::DRAWER_THUMBNAIL',
+            'StorefrontImageSizes::COMPLEMENT_THUMBNAIL',
         ];
 
         $literal = [];
@@ -248,10 +262,91 @@ class StorefrontPictureSourceTest extends TestCase
         // and all three are in use, so the test cannot pass by every wrap having chosen one of them
         ksort($used);
         $this->assertSame(
-            ['StorefrontImageSizes::PRODUCT_CARD', 'StorefrontImageSizes::PRODUCT_MAIN', 'StorefrontImageSizes::PRODUCT_THUMBNAIL'],
+            [
+                'StorefrontImageSizes::COMPLEMENT_THUMBNAIL',
+                'StorefrontImageSizes::DRAWER_THUMBNAIL',
+                'StorefrontImageSizes::LINE_THUMBNAIL',
+                'StorefrontImageSizes::PRODUCT_CARD',
+                'StorefrontImageSizes::PRODUCT_MAIN',
+                'StorefrontImageSizes::PRODUCT_THUMBNAIL',
+            ],
             array_keys($used),
-            'one of the three measured sizes is used nowhere, so it is either dead or something is rendering with the wrong one'
+            'one of the declared sizes is used nowhere, so it is either dead or something is rendering with the wrong one'
         );
+
+        /*
+         * AND THE DRAWER DOES NOT SHARE THE LINE FIGURE, which is the one way this set could be
+         * wrong while every assertion above stayed green. `cart-list-sidebar` is the same `w-20`
+         * as the other three cart surfaces and its content box is NARROWER than theirs, because
+         * `p-3` comes out of the declared width under `box-sizing: border-box`. Giving it
+         * `LINE_THUMBNAIL` would over-declare its box by 1.5rem, which is the exact failure the
+         * docblock above says an invented figure produces.
+         */
+        $this->assertSame(1, $used['StorefrontImageSizes::DRAWER_THUMBNAIL'] ?? 0,
+            'the slide-out cart drawer is the only element with its own narrower figure.');
+        $this->assertSame(3, $used['StorefrontImageSizes::LINE_THUMBNAIL'] ?? 0,
+            'the three `h-20 w-20` surfaces -- cart page, checkout panel, wishlist -- share one figure.');
+    }
+
+    /**
+     * THE FIXED-WIDTH FIGURES ARE THE BOXES THEY CLAIM TO BE, pinned as LITERALS.
+     *
+     * WRITTEN IN RESPONSE TO A SURVIVING MUTATION, which is the only reason it is worth its length.
+     * `StorefrontResponsiveImageRendersTest` asserts that each cart surface renders its own figure
+     * — and builds the expectation by reading the constant, so changing `LINE_THUMBNAIL` from
+     * `5rem` to `92vw` moved both sides at once and the rendered case stayed GREEN. A case that
+     * takes its expectation from the thing under test cannot see that thing change. CLAUDE.md
+     * records the same hole being found the same way in the directory-listing slice.
+     *
+     * So the values are named here, and so is the Tailwind width each was derived from — which is
+     * the half that checks a figure against the BOX rather than against itself.
+     */
+    public function test_the_fixed_width_figures_are_the_boxes_they_claim_to_be(): void
+    {
+        $this->assertSame('5rem', StorefrontImageSizes::LINE_THUMBNAIL);
+        $this->assertSame('3.5rem', StorefrontImageSizes::DRAWER_THUMBNAIL);
+        $this->assertSame('4rem', StorefrontImageSizes::COMPLEMENT_THUMBNAIL);
+
+        /*
+         * NO `vw` AND NO `px` IN ANY OF THE THREE, for two different reasons. A `vw` figure in a
+         * box that is a FIXED width is the over-declaration this file's docblock says makes the
+         * page heavier than before the feature existed. A `px` figure would be right only while the
+         * root font-size is 16px, which is an assumption about every theme and about any merchant
+         * stylesheet; `rem` is the unit the Tailwind class itself is built from, so the declaration
+         * cannot drift from the box.
+         */
+        foreach ([
+            'LINE_THUMBNAIL' => StorefrontImageSizes::LINE_THUMBNAIL,
+            'DRAWER_THUMBNAIL' => StorefrontImageSizes::DRAWER_THUMBNAIL,
+            'COMPLEMENT_THUMBNAIL' => StorefrontImageSizes::COMPLEMENT_THUMBNAIL,
+        ] as $name => $value) {
+            $this->assertMatchesRegularExpression('/^[0-9.]+rem$/', $value,
+                "{$name} is no longer a single rem length, so it is no longer the fixed box it was read off.");
+        }
+
+        /*
+         * AND THE MARKUP STILL DECLARES THOSE WIDTHS. Each figure was derived from one Tailwind
+         * class that holds at every breakpoint; if the class changes, the figure is wrong and
+         * nothing else in this file would say so.
+         */
+        $views = $this->views();
+
+        foreach ([
+            'resources/views/front_end/pages/cart-list.blade.php' => 'h-20 w-20',
+            'resources/views/front_end/pages/checkout-cart-list.blade.php' => 'h-20 w-20',
+            'resources/views/front_end/common/wish_list.blade.php' => 'h-20 w-20',
+            'resources/views/front_end/pages/cart-list-sidebar.blade.php' => 'w-20 h-24',
+            'resources/views/front_end/partials/complement-rail.blade.php' => 'h-16 w-16',
+        ] as $view => $width) {
+            $this->assertStringContainsString($width, $views[$view] ?? '', sprintf(
+                '%s no longer declares `%s`, so the sizes figure derived from it is now a guess.',
+                $view, $width));
+        }
+
+        /* The drawer's narrower figure comes from `p-3` coming OUT of `w-20` under border-box. */
+        $this->assertStringContainsString('w-20 h-24 rounded-md overflow-hidden bg-gray-100 border p-3',
+            $views['resources/views/front_end/pages/cart-list-sidebar.blade.php'] ?? '',
+            'the drawer thumbnail no longer carries the padding its narrower figure was derived from.');
     }
 
     public function test_no_storefront_source_call_sits_outside_a_picture(): void

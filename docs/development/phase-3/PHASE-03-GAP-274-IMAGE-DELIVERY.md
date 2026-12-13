@@ -273,7 +273,45 @@ list because all six of its tags already declare a policy.
 | **A CDN** | infrastructure: a host, a cache policy, a cost. The variants are plain files under `uploads/`, so a CDN in front of them needs no application change | owner |
 | **Backfilling images already uploaded** | a write over live merchant data across every tenant. Designed, not run: iterate `products.cover_image_path` and `product_images.image_path` in store order, call `ImageVariants::generate()` per row (idempotent, skips what exists, never touches an original), with a per-store rate limit and a dry-run count first. Until it runs, an older image simply has no `<source>` and renders as it does today | owner |
 | **Remote storage (`s3` / `wasabi`)** | the bytes are not on this filesystem, so `gd` cannot read them without a download, and writing variants back costs egress and storage decisions. Such an installation gets no variants and renders exactly as today | owner |
-| **The other 68 storefront image tags** | each needs its own measured `sizes`; an invented figure makes the page *heavier* than before. The three measured elements are done | engineering, next slice |
+| **The remaining storefront image tags** | each needs its own measured `sizes`; an invented figure makes the page *heavier* than before | engineering, next slice |
+
+**2026-12-13 (`P03-A-03`, lane D) — FIVE OF THOSE SIXTY-EIGHT ARE DONE, AND THE REASON THEY
+COULD BE IS A DISTINCTION THIS TABLE DID NOT DRAW.** The row above is about a box whose width
+is a fraction of a viewport: unknowable without loading the page, which is why the three
+measured constants each carry four breakpoints and a `vw` tail and why two of their columns are
+NON-MONOTONIC. The cart journey's thumbnails are not that. Each declares ONE Tailwind width
+that holds at every breakpoint — `h-20 w-20` on the cart page, the checkout panel and the
+wishlist line, `w-20 ... p-3` in the slide-out drawer, `h-16 w-16` on the complement rail — so
+the figure is READ OFF THE MARKUP rather than estimated, and `sizes` is stated in `rem`,
+the same unit the Tailwind class is built from, so it cannot drift with the root font-size.
+Under Tailwind's `box-sizing: border-box` the drawer's `p-3` comes OUT of its `w-20`, which is
+why that one surface has its own narrower figure instead of sharing the other three's.
+
+**No new generation point was needed**: these five render `products.cover_image_path` and
+`product_images.image_path`, whose variants `ProductImageVariantObserver` already writes. And
+the gain is the largest on the ladder, because `WIDTHS` starts at **160** and every one of these
+boxes is 64–80 CSS px: before this, a browser downloaded the merchant's original upload,
+whatever its dimensions, to paint an 80px square **on every line of the basket**.
+
+`App\Support\Storefront\StorefrontImageSizes::{LINE,DRAWER,COMPLEMENT}_THUMBNAIL`;
+`StorefrontPictureSourceTest` 6 -> 7 cases (its `WRAPPED` map 5 -> 10 views, and a new case
+pinning the three figures as LITERALS and against the Tailwind class each was read off);
+`StorefrontResponsiveImageRendersTest` 15 -> 18 cases / 371 assertions, driving the three cart
+panels in BOTH directions through the handler that renders them in production.
+`mutate-p03-a03-storefront-image-sources.py` 14 -> 22 mutations, 21 caught, 1 declared
+equivalent. **Two mutations survived their first run and both were holes in the new
+instruments**: the rendered case built its expectation by reading the constant under test, so
+`5rem -> 92vw` moved both sides at once and stayed green; and the "no variants, no `<source>`"
+mutation was genuinely equivalent, because the helper has a SECOND early return after the loop
+— it is kept as a declared survivor and a non-equivalent mutation was added beside it.
+
+**Still not done, and named rather than counted**: `order_list_filter.blade.php` renders the
+same `h-20 w-20` line thumbnail on the customer's own order list and is deliberately left out —
+its view is handed only `storeSlug` and `orders`, and adding `$store` to that `compact()` means
+inserting a line in `AccountProfileController`, which moves every `AccountProfileController.php:<n>`
+citation below it. CLAUDE.md records a `Log::warning` that moved 2014 -> 2096 and was reported as
+undocumented for exactly that reason. It is a one-line change for whoever is already editing
+that controller.
 | **A queue** | generation is synchronous because `QUEUE_CONNECTION=database` and nothing confirms a worker runs. Synchronous is bounded (five resizes, only when the path changes) and works with no worker; a queue would make the feature silently inert where none runs | engineering, if a worker is confirmed |
 
 ---

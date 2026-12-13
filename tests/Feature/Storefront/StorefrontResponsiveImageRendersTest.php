@@ -556,4 +556,168 @@ class StorefrontResponsiveImageRendersTest extends TestCase
             @rmdir(dirname(base_path($hostile)));
         }
     }
+
+    /* =================================================================================
+     * P03-A-03 / GAP-274 second half — the FIXED-WIDTH thumbnails on the cart journey
+     * ================================================================================= */
+
+    /**
+     * The shopper, the plan and one basket line on THIS store, so the cart handler answers.
+     *
+     * The plan row is not decoration: `CartController::cart_list_sidebar()` reads the merchant's
+     * plan to decide whether a shipping figure exists, and the breakdown service it calls takes a
+     * different branch with none.
+     */
+    private function basketShopper(): \App\Models\Customer
+    {
+        $planId = \Illuminate\Support\Facades\DB::table('plans')->insertGetId([
+            'name' => 'responsive-image-plan', 'price' => 0, 'themes' => '[]', 'storage_limit' => '100',
+            'shipping_method' => 'off', 'modules' => '',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $merchant = User::find($this->store->created_by);
+        $merchant->plan_id = $planId;
+        $merchant->save();
+        \Illuminate\Support\Facades\Cache::forget('admin_details');
+
+        $customer = \App\Models\Customer::forceCreate([
+            'first_name' => 'Resp', 'last_name' => 'Onsive',
+            'email' => 'responsive-image-shopper@example.test',
+            'mobile' => '5550101', 'password' => bcrypt('x'),
+            'store_id' => $this->store->id, 'status' => 1, 'register_type' => 'email',
+        ]);
+
+        \App\Models\Cart::forceCreate([
+            'customer_id' => $customer->id, 'product_id' => $this->product->id, 'variant_id' => 0,
+            'qty' => 1, 'price' => 120, 'store_id' => $this->store->id,
+        ]);
+        (new \App\Models\Cart)->flushCache();
+
+        return $customer;
+    }
+
+    /**
+     * THE THREE CART SURFACES, from the one handler that renders all three in production.
+     *
+     * @return array<string, string> payload key => markup
+     */
+    private function cartPanels(\App\Models\Customer $customer, string $language): array
+    {
+        $this->store->default_language = $language;
+        $this->store->save();
+
+        $this->actingAs($customer, 'customers');
+
+        $response = $this->post('/' . $this->store->slug . '/cart-list-sidebar', []);
+
+        $this->assertSame(200, $response->status(), 'premise: the cart surfaces answered 200.');
+
+        $json = (array) $response->json();
+
+        $this->assertSame(1, (int) ($json['status'] ?? 0), 'premise: the basket read succeeded.');
+
+        return [
+            'cart drawer' => (string) ($json['html'] ?? ''),
+            'cart page' => (string) ($json['checkout_html'] ?? ''),
+            'checkout panel' => (string) ($json['checkout_html_2'] ?? ''),
+        ];
+    }
+
+    /**
+     * EVERY CART SURFACE OFFERS WEBP, AND EACH DECLARES ITS OWN BOX.
+     *
+     * The three panels render the same product through the same stored path, so a single shared
+     * `sizes` would look right everywhere — which is exactly why the drawer is asserted separately.
+     * Its `w-20` carries a `p-3`, and under Tailwind's `box-sizing: border-box` that padding comes
+     * OUT of the declared width, so its content box is 1.5rem narrower than the other two. Reading
+     * the figure off the markup is sound here only because each box is ONE width at every
+     * breakpoint; the product page's three constants carry four breakpoints each, two of them
+     * non-monotonic, and no amount of reading classes would have produced those.
+     *
+     * BOTH DIRECTIONS, for the same reason the gallery cases are driven in both: the `sizes` value
+     * reaches an attribute through the same escaping path in either, and the cart drawer is laid
+     * out with logical properties whose mirror a regex over one direction cannot see.
+     */
+    #[Test]
+    #[DataProvider('languages')]
+    public function test_every_cart_surface_offers_webp_at_its_own_declared_width(string $language): void
+    {
+        ImageVariants::generate($this->product->cover_image_path, $this->store->id);
+
+        $expected = [
+            'cart drawer' => StorefrontImageSizes::DRAWER_THUMBNAIL,
+            'cart page' => StorefrontImageSizes::LINE_THUMBNAIL,
+            'checkout panel' => StorefrontImageSizes::LINE_THUMBNAIL,
+        ];
+
+        foreach ($this->cartPanels($this->basketShopper(), $language) as $surface => $html) {
+            $pictures = $this->pictures($html);
+
+            $this->assertCount(1, $pictures, sprintf(
+                'premise: %s renders exactly one <picture> for its single basket line.', $surface));
+
+            $picture = $pictures[0];
+
+            $this->assertStringContainsString('<source type="image/webp"', $picture, sprintf(
+                '%s offers no WebP source, so the browser still downloads the merchant\'s original '
+                . 'upload to paint a thumbnail.', $surface));
+
+            $this->assertStringContainsString('sizes="' . $expected[$surface] . '"', $picture, sprintf(
+                '%s declares a box other than its own measured width (%s).', $surface, $expected[$surface]));
+
+            /*
+             * AND THE LADDER IS REALLY THERE. A `<source>` whose srcset names a rung that was never
+             * written is worse than no source at all: the browser fetches a 404 and shows nothing.
+             */
+            preg_match('/\bsrcset="([^"]*)"/', $picture, $srcset);
+
+            $this->assertNotEmpty($srcset[1] ?? '', sprintf('%s has a <source> with no srcset.', $surface));
+
+            foreach (ImageVariants::existing($this->product->cover_image_path, $this->store->id) as $width => $relative) {
+                $this->assertStringContainsString($width . 'w', (string) $srcset[1], sprintf(
+                    '%s does not offer the %dw rung that exists on disk.', $surface, $width));
+            }
+
+            /* The <img> keeps its own fetch policy through the wrap: inside a <picture> the <img>
+             * is still the element that loads, so losing `loading="lazy"` here would make every
+             * basket line an eager fetch. */
+            $this->assertStringContainsString('loading="lazy"', $picture, sprintf(
+                '%s lost its loading policy inside the wrap.', $surface));
+        }
+    }
+
+    /**
+     * AND NO SOURCE AT ALL WHEN THERE ARE NO VARIANTS, which is the contract the whole mechanism
+     * rests on: the wrap is additive, and an installation that has re-uploaded nothing renders
+     * exactly as it did before. Driven on the cart because that is where the path the view receives
+     * is a SINGLE SPACE rather than an empty string: `ApiController::cart_list()` writes `' '` when
+     * a product has no cover, and a space is a path `storefront_webp_source()` must answer nothing
+     * for. The space is NOT written to the row — `StoredPathPolicy` refuses it on save, measured —
+     * so the row is cleared and the payload supplies the space itself, which is the production path
+     * rather than a shape only a test can make.
+     */
+    #[Test]
+    public function test_a_basket_line_with_no_variants_renders_with_no_source_at_all(): void
+    {
+        \Illuminate\Support\Facades\DB::table('products')
+            ->where('id', $this->product->id)
+            ->update(['cover_image_path' => null]);
+
+        /* A raw write leaves every Eloquent read serving the pre-write row, route-model binding
+         * included, and under CACHE_STORE=array it lives for the rest of the test. CLAUDE.md
+         * records three measured false readings from exactly this. */
+        (new Product)->flushCache();
+        $this->product->refresh();
+
+        $this->assertNull($this->product->cover_image_path,
+            'premise: the row really has no cover, or the panels below are about the wrong product.');
+
+        foreach ($this->cartPanels($this->basketShopper(), 'en') as $surface => $html) {
+            $this->assertStringContainsString('<picture>', $html, sprintf(
+                'premise: %s still renders the wrap.', $surface));
+            $this->assertStringNotContainsString('<source', $html, sprintf(
+                '%s offered a WebP source for an image that has no variants.', $surface));
+        }
+    }
 }

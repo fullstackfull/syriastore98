@@ -54,4 +54,61 @@ final class StorefrontImageSizes
 
     /** The product card's cover image, on every listing and slider that renders `<x-product-card>`. */
     public const PRODUCT_CARD = '(min-width: 1536px) 352px, (min-width: 1280px) 288px, (min-width: 1024px) 355px, (min-width: 768px) 358px, 92vw';
+
+    /*
+     |---------------------------------------------------------------------------------------------
+     | THE FIXED-WIDTH THUMBNAILS.   `P03-A-03` / `GAP-274` second half, 2026-12-13
+     |---------------------------------------------------------------------------------------------
+     |
+     | DERIVED FROM THE DECLARED WIDTH, NOT MEASURED IN A BROWSER -- and that is a different claim
+     | from the three above, which is why it is said here rather than left to be assumed.
+     |
+     | `StorefrontPictureSourceTest`'s docblock records why the remaining storefront images were
+     | left alone: *"a `sizes` attribute is a claim about a box that has been measured ... an
+     | invented one is worse than none"*. That reasoning is about a RESPONSIVE box, whose width is a
+     | fraction of a viewport and really is unknowable without loading the page -- the three
+     | constants above each carry four breakpoints and a `vw` tail for exactly that reason, and two
+     | of their columns are NON-MONOTONIC, which no amount of reading the classes would have
+     | predicted.
+     |
+     | These five boxes are not responsive. Each declares ONE Tailwind width that holds at every
+     | breakpoint, so there is no second state to measure and the figure is read off the markup
+     | with certainty rather than estimated:
+     |
+     |     cart-list / checkout-cart-list / wish_list / order_list_filter
+     |         `h-20 w-20 ... border`                    -> 5rem box, 5rem - 2px of content
+     |     cart-list-sidebar (the slide-out drawer)
+     |         `w-20 h-24 ... border p-3`                -> 5rem - 1.5rem of padding = 3.5rem
+     |     partials/complement-rail
+     |         `h-16 w-16 ... border`                    -> 4rem box
+     |
+     | STATED IN `rem`, NOT PIXELS, deliberately. Tailwind's `w-20` IS `5rem`, so a rem figure is
+     | the same expression the box is built from and cannot drift from it; a `80px` figure would be
+     | right only while the root font-size is 16px, which is an assumption about every theme and
+     | about any merchant stylesheet. Tailwind's preflight sets `box-sizing: border-box`, so the
+     | padding and border come OUT of the declared width -- which is why the drawer's figure is
+     | smaller than its `w-20` and not equal to it.
+     |
+     | ROUNDED UP where a border eats a pixel, never down: an under-declared box makes the browser
+     | choose a candidate narrower than the space and the picture is soft, which is a visible defect
+     | rather than a weight one.
+     |
+     | WHY THIS IS WORTH ANYTHING AT ALL, measured rather than argued: `ImageVariants::WIDTHS`
+     | starts at 160, so every one of these boxes is served by the SMALLEST rung on every display
+     | density -- against today's behaviour, which hands the browser the merchant's original upload,
+     | whatever its dimensions, to paint an 80px square on every line of the basket. The variants
+     | these read already exist: `ProductImageVariantObserver` generates them for
+     | `products.cover_image_path` and `product_images.image_path`, which is exactly what a cart
+     | line, a wishlist line, an order line and the complement rail each render. No new generation
+     | point, and no new upload path.
+     */
+
+    /** A cart, checkout, wishlist or order line's product thumbnail: a `w-20` square. */
+    public const LINE_THUMBNAIL = '5rem';
+
+    /** The slide-out cart drawer's thumbnail: `w-20` less its `p-3`, so narrower than the others. */
+    public const DRAWER_THUMBNAIL = '3.5rem';
+
+    /** The complement rail's suggestion tile on the product page: a `w-16` square. */
+    public const COMPLEMENT_THUMBNAIL = '4rem';
 }

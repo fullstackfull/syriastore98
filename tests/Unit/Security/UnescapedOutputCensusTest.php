@@ -49,8 +49,8 @@ use Tests\TestCase;
  * `p-k-premium` deleted two dead coupon views (`GAP-523`), moving four of the five; `380` (unsafe)
  * did not.
  *
- * **1,996 of the 2,376 raw-print sites are safe by shape. 380 are named here**, out of 1,456 Blade
- * files of which 507 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
+ * **1,996 of the 2,381 raw-print sites are safe by shape. 385 are named here**, out of 1,456 Blade
+ * files of which 508 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
  * 1,429, then 1,430, then 1,433, then 1,434, then 1,437, then 1,439 when lane `p-c-fulfil` added the
  * RET-002 and INV-008 queue views during the 2026-12-06 integration, which took TEN merges to settle,
  * then 1,447 when lane `p-a-bundles` added the eight bundle/personalisation/collection/favourite
@@ -429,6 +429,17 @@ final class UnescapedOutputCensusTest extends TestCase
         'resources/views/front_end/pages/product-detail.blade.php :: $product->description' => 'R',
         'resources/views/front_end/pages/product-detail.blade.php :: \\App\\Models\\Product::ProductcardButton($slug, $product)' => 'V',
         'resources/views/front_end/pages/product-detail.blade.php :: \\App\\Models\\Product::getProductPrice($product, $store)' => 'V',
+        /* P03-A-03 / GAP-274 second half, 2026-12-13 -- the five FIXED-WIDTH thumbnails on the cart
+           journey. Same disposition and same pin as the four product-surface wraps below and the
+           four product cards: `storefront_webp_source()` escapes every URL it builds with `e()`
+           after percent-encoding each path segment, and `StorefrontResponsiveImageRendersTest`
+           drives a hostile stored directory through it in both directions -- including that each
+           srcset candidate is still ONE candidate, which an HTML-escaping assertion cannot see. */
+        'resources/views/front_end/common/wish_list.blade.php :: storefront_webp_source($wishlist->ProductData->cover_image_path ?? null, \\App\\Support\\Storefront\\StorefrontImageSizes::LINE_THUMBNAIL, $store->id ?? null)' => 'E',
+        'resources/views/front_end/pages/cart-list-sidebar.blade.php :: storefront_webp_source($product->image, \\App\\Support\\Storefront\\StorefrontImageSizes::DRAWER_THUMBNAIL, $store->id ?? null)' => 'E',
+        'resources/views/front_end/pages/cart-list.blade.php :: storefront_webp_source($product->image, \\App\\Support\\Storefront\\StorefrontImageSizes::LINE_THUMBNAIL, $store->id ?? null)' => 'E',
+        'resources/views/front_end/pages/checkout-cart-list.blade.php :: storefront_webp_source($product->image, \\App\\Support\\Storefront\\StorefrontImageSizes::LINE_THUMBNAIL, $store->id ?? null)' => 'E',
+        'resources/views/front_end/partials/complement-rail.blade.php :: storefront_webp_source($ssSuggestedProduct->cover_image_path ?? null, \\App\\Support\\Storefront\\StorefrontImageSizes::COMPLEMENT_THUMBNAIL, $store->id ?? null)' => 'E',
         'resources/views/front_end/pages/product-detail.blade.php :: storefront_webp_source($item->image_path, \\App\\Support\\Storefront\\StorefrontImageSizes::PRODUCT_MAIN, $product->store_id)' => 'E',
         'resources/views/front_end/pages/product-detail.blade.php :: storefront_webp_source($item->image_path, \\App\\Support\\Storefront\\StorefrontImageSizes::PRODUCT_THUMBNAIL, $product->store_id)' => 'E',
         'resources/views/front_end/pages/product-detail.blade.php :: storefront_webp_source($product->cover_image_path, \\App\\Support\\Storefront\\StorefrontImageSizes::PRODUCT_MAIN, $product->store_id)' => 'E',
@@ -1660,7 +1671,19 @@ final class UnescapedOutputCensusTest extends TestCase
            no entry. The two new views contribute no scannable file. RE-MEASURED, not summed. */
         /* 509 -> 507 [2026-12-06, lane p-k-premium integration]: the two deleted coupon views
            (GAP-523, above) each held a raw print, so both leave this count. RE-MEASURED, not summed. */
-        $this->assertSame(507, count(Census::scannableFiles($this->root())),
+        /* 507 -> 508, 2,376 -> 2,381 and NAMED 380 -> 385 [2026-12-13, lane D, P03-A-03 /
+           GAP-274 second half]: FIVE new raw prints, each a `storefront_webp_source()` wrap on a
+           fixed-width cart-journey thumbnail -- the cart page, the cart drawer, the checkout panel,
+           the wishlist line and the complement rail. ALL FIVE take disposition `E`, the same as the
+           eight product-surface wraps: the helper escapes every URL it builds with `e()` after
+           percent-encoding each segment, pinned by `StorefrontResponsiveImageRendersTest`.
+           SAFE-BY-SHAPE THEREFORE HOLDS AT 1,996 -- which is the figure a reader expects to move
+           and does not, because `sites` and `named` rose by the same five. That was MEASURED
+           rather than predicted: the first version of this note said safe-by-shape went to 2,001
+           and `unsafe` held, and the test answered 385. Only ONE file is new to `scannableFiles`
+           (`front_end/partials/complement-rail.blade.php`); the other four already held a raw print,
+           which is why that figure moves by one while `sites` moves by five. RE-MEASURED, not summed. */
+        $this->assertSame(508, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
         /* 2,380 -> 2,382 ON 2026-12-06 AT INTEGRATION: exactly the two `{!! nl2br(e($body)) !!}`
            sites named beside `scannableFiles` above. Both are safe BY SHAPE, so `unsafe` stays at
@@ -1672,9 +1695,9 @@ final class UnescapedOutputCensusTest extends TestCase
            raw prints in the two deleted coupon views (GAP-523, above) -- five per file, every one
            safe by shape, so `unsafe` holds at 380 and safe-by-shape falls by the same ten.
            RE-MEASURED on the merged tree, not summed. */
-        $this->assertSame(2376, count($sites),
+        $this->assertSame(2381, count($sites),
             'the number of raw-print sites changed. Update the docblock figure and read the new ones');
-        $this->assertSame(380, count($unsafe),
+        $this->assertSame(385, count($unsafe),
             'the number of sites needing a disposition changed. Update the docblock figure');
         // 2,005 safe by shape on the merged tree: `p-c-fulfil`'s two new sites were both safe (377
         // unmoved then), and lane `p-a-bundles` moved `unsafe` 377 -> 380 (three `V` sites, in the
@@ -1760,7 +1783,7 @@ final class UnescapedOutputCensusTest extends TestCase
         ksort($byCode);
 
         $this->assertSame(
-            ['C' => 59, 'E' => 46, 'F' => 10, 'J' => 30, 'L' => 30, 'M' => 63, 'R' => 19, 'S' => 15, 'T' => 71, 'V' => 37],
+            ['C' => 59, 'E' => 51, 'F' => 10, 'J' => 30, 'L' => 30, 'M' => 63, 'R' => 19, 'S' => 15, 'T' => 71, 'V' => 37],
             $byCode,
             'the disposition distribution changed. If a site was re-dispositioned, say why in the '
             . 'entry or in NOTES and update the J43 report, which quotes these figures'
