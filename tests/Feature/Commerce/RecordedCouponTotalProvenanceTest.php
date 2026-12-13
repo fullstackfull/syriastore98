@@ -377,5 +377,41 @@ final class RecordedCouponTotalProvenanceTest extends SecurityTestCase
             'THE RESIDUAL. `user_coupons.amount` recorded ' . $redemption->amount . ' — the '
             . 'negative figure the CALLER posted — as the money this store gave away. The server '
             . 'arm of the very same expression floors at zero; only the payload arm does not.');
+
+        /*
+         * AND THE SIBLING COLUMN TWO STATEMENTS EARLIER, FROM THE SAME PAYLOAD KEY. Flooring one
+         * and not the other made two stored columns of ONE order disagree: the coupon-usage list
+         * prints `user_coupons.amount`, and `App\Support\Metrics\CouponRedemption::for()` sums
+         * `COALESCE(applied_discount_amount, coupon_discount_amount)` -- the legacy column on
+         * exactly the branches where `applied_discount_amount` is NULL, which is this branch. So
+         * the money figure a merchant reads on `/analytics` came off the UNFLOORED column.
+         *
+         * The source is NOT changed and nothing is derived: the column still reads the payload key
+         * it has always read, by owner ruling, and only its SIGN is corrected.
+         * {@see \App\Support\Commerce\RecordedRedemptionAmount::forLegacyDiscountColumn()}
+         */
+        $recorded = DB::table('order_coupon_details')->where('order_id', $order->id)->first();
+
+        $this->assertNotNull($recorded,
+            'premise: no coupon detail row was written for this order.');
+
+        $this->assertGreaterThanOrEqual(0.0, (float) $recorded->coupon_discount_amount,
+            '`order_coupon_details.coupon_discount_amount` recorded '
+            . $recorded->coupon_discount_amount . ' for the same order. Flooring its sibling and '
+            . 'not this one does not remove the negative from the merchant\'s money figures -- it '
+            . 'only moves which surface shows it.');
+
+        $now = now();
+
+        $measured = (new \App\Support\Metrics\CouponRedemption())->for(
+            \App\Support\Metrics\MetricScope::store((int) $store->id),
+            \App\Support\Metrics\MetricWindow::between($now->copy()->subDays(30), $now),
+        );
+
+        $this->assertGreaterThanOrEqual(0.0, $measured->total(),
+            'AND THE SURFACE ITSELF, driven rather than reasoned: `/analytics` "Coupon discounts '
+            . 'given" for this store totalled ' . $measured->total() . '. A posted negative must '
+            . 'not reach a merchant money figure by ANY column, which is the claim my own commit '
+            . 'implied and did not establish.');
     }
 }

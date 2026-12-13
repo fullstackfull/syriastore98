@@ -5236,7 +5236,7 @@ public function handlePaymeraTrigger00($orderId)
                 $OrderCouponDetail->coupon_code = $Coupon->coupon_code ?? '-';
                 $OrderCouponDetail->coupon_discount_type = $Coupon->coupon_type ?? 'percentage';
                 $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
-                $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0; // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
+                $OrderCouponDetail->coupon_discount_amount = \App\Support\Commerce\RecordedRedemptionAmount::forLegacyDiscountColumn($coupon_data['coupon_discount_amount'] ?? 0); // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
                 /* `PRICE-007` residual, owner ruling 2026-12-13: the server's figure wherever this
                    handler established one, and 0.00 -- the value the honest paths already store -- where
                    it did not. The fallback this replaced read `coupon_info.coupon_final_amount`, which
@@ -5333,7 +5333,7 @@ public function handlePaymeraTrigger00($orderId)
                     $OrderCouponDetail->coupon_code = $Coupon->coupon_code ?? '-';
                     $OrderCouponDetail->coupon_discount_type = $Coupon->coupon_type ?? 'percentage';
                     $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
-                    $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0; // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
+                    $OrderCouponDetail->coupon_discount_amount = \App\Support\Commerce\RecordedRedemptionAmount::forLegacyDiscountColumn($coupon_data['coupon_discount_amount'] ?? 0); // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
                     /* `PRICE-007` residual, owner ruling 2026-12-13: the server's figure wherever this
                        handler established one, and 0.00 -- the value the honest paths already store -- where
                        it did not. The fallback this replaced read `coupon_info.coupon_final_amount`, which
@@ -6995,7 +6995,7 @@ $result = app(\App\Services\StoreNotificationService::class)
             $OrderCouponDetail->coupon_code = $Coupon->coupon_code ?? '-';
             $OrderCouponDetail->coupon_discount_type = $Coupon->coupon_type ?? 'percentage';
             $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
-            $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0; // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
+            $OrderCouponDetail->coupon_discount_amount = \App\Support\Commerce\RecordedRedemptionAmount::forLegacyDiscountColumn($coupon_data['coupon_discount_amount'] ?? 0); // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
             /* `PRICE-007` residual, owner ruling 2026-12-13: the server's figure wherever this
                handler established one, and 0.00 -- the value the honest paths already store -- where
                it did not. The fallback this replaced read `coupon_info.coupon_final_amount`, which
@@ -7085,7 +7085,7 @@ $result = app(\App\Services\StoreNotificationService::class)
                 $OrderCouponDetail->coupon_code = $Coupon->coupon_code ?? '-';
                 $OrderCouponDetail->coupon_discount_type = $Coupon->coupon_type ?? 'percentage';
                 $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
-                $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0; // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
+                $OrderCouponDetail->coupon_discount_amount = \App\Support\Commerce\RecordedRedemptionAmount::forLegacyDiscountColumn($coupon_data['coupon_discount_amount'] ?? 0); // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
                 /* `PRICE-007` residual, owner ruling 2026-12-13: the server's figure wherever this
                    handler established one, and 0.00 -- the value the honest paths already store -- where
                    it did not. The fallback this replaced read `coupon_info.coupon_final_amount`, which

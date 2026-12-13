@@ -73,4 +73,35 @@ final class RecordedRedemptionAmount
 
         return max(0.0, (float) $recorded);
     }
+
+    /**
+     * The legacy sibling: `order_coupon_details.coupon_discount_amount`, SIGN ONLY.
+     *
+     * ══════════════════════════════════════════════════════════════════════════════════════════
+     * THIS IS NOT THE REJECTED IMPLEMENTATION, AND IT MUST NOT BECOME IT
+     * ══════════════════════════════════════════════════════════════════════════════════════════
+     * The owner rejected RE-SOURCING this column from the coupon row and ruled *"do not revive the
+     * rejected implementation"*. Nothing here re-sources, derives or zeroes it: every writer still
+     * reads the same `coupon_info['coupon_discount_amount']` key it has always read, the value is
+     * returned unchanged for every input an honest path can produce, and `applied_discount_amount`
+     * remains the server-derived authority. Only a NEGATIVE — which is reachable solely because a
+     * caller posted one — is floored, on the ruling's own terms: *"correct remaining
+     * caller-controlled monetary record fields without changing legitimate historical behaviour."*
+     *
+     * WHY IT HAD TO BE FLOORED TOO, which `forHistoryRow()` alone did not achieve. Flooring the
+     * redemption row and not this one made two stored columns of ONE order disagree, and the
+     * merchant's analytics read the unfloored one: {@see \App\Support\Metrics\CouponRedemption}
+     * sums `COALESCE(applied_discount_amount, coupon_discount_amount)`, and
+     * `applied_discount_amount` is NULL on exactly the branches where this payload arm fires. So
+     * the coupon-usage list printed 0.00 while *Coupon discounts given* contributed the negative
+     * for the same store. Driven by
+     * `RecordedCouponTotalProvenanceTest::test_a_negative_posted_discount_is_not_recorded_as_a_negative_give_away`,
+     * which now asserts both columns AND the metric's own total.
+     *
+     * @param float|int|string|null $recorded the payload figure, kept verbatim but for its sign
+     */
+    public static function forLegacyDiscountColumn($recorded): float
+    {
+        return max(0.0, (float) $recorded);
+    }
 }
