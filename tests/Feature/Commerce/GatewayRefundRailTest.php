@@ -637,17 +637,46 @@ class GatewayRefundRailTest extends TestCase
          * `order_gateway_references`, which is the measurement this cause is made from. The
          * remaining members of this loop have not been checked for that third shape either.
          */
-        foreach (['iyzipay', 'yookassa', 'paypal'] as $type) {
+        foreach (['iyzipay', 'yookassa'] as $type) {
             $this->assertSame(
                 RefundDriverRegistry::NO_CAPTURE_REFERENCE,
                 $registry->unsupportedReason($type),
                 $type . ': the provider SDK is a composer dependency, so a driver could be written '
                 . 'against the provider\'s own contract -- and it would have nothing to pass as the '
-                . 'original captured payment. These three are the ones NOT re-measured for either '
-                . 'of the shapes the three rails found, which is why they keep this cause: it is '
-                . 'the honest statement, not a softer one.'
+                . 'original captured payment. iyzipay is the one NOT re-measured for any of the '
+                . 'three shapes, which is why it keeps this cause: it is the honest statement, not '
+                . 'a softer one. yookassa is retired by the owner and must not be given a rail.'
             );
         }
+
+        /*
+         * `paypal` LEFT THAT LOOP ON 2026-12-13, AND IT IS THE ONLY GATEWAY SO FAR WHOSE RE-MEASURE
+         * MADE ITS POSITION WORSE RATHER THAN BETTER — the seventh cause.
+         *
+         * The three-shape question presupposes a capture. On the storefront leg paypal has none:
+         * `createOrder(intent: CAPTURE)` only CREATES the order, and `capturePaymentOrder(` — the
+         * call that takes the money and the only thing that mints the `capture_id` the installed
+         * SDK's refund contract is keyed on — occurs once in the whole of `app/`, on the SaaS plan
+         * path. So the old cause was true of `order_gateway_references` and told a reader the
+         * remedy was to record something, when there is nothing to record.
+         */
+        $this->assertSame(
+            RefundDriverRegistry::NO_CAPTURE_IS_TAKEN,
+            $registry->unsupportedReason('paypal'),
+            'paypal must name the cause that is true of it: the storefront leg takes no capture, so '
+            . 'no reference can exist and recording the order id would record an identifier '
+            . 'PaymentCaptures::refundCapturedPayment() cannot accept.'
+        );
+
+        /* AND IT IS STILL IN THE MATRIX. Moving a gateway to a new cause and forgetting the merge
+           in `unsupportedMatrix()` reads to every caller as "this gateway is fine", which is the
+           worst available reading of a payment type that charges nobody. */
+        $matrix = $registry->unsupportedMatrix();
+
+        $this->assertArrayHasKey('paypal', $matrix,
+            'the matrix is what `RefundIntegrityService::gatewayRequirements()` publishes, so a '
+            . 'gateway missing from it is a gateway an owner reads as supported.');
+        $this->assertSame(RefundDriverRegistry::NO_CAPTURE_IS_TAKEN, $matrix['paypal']);
 
         /*
          * THE SIXTH CAUSE, AND THE THREE GATEWAYS THE FIFTH WAS MEASURABLY WRONG ABOUT (2026-12-06).
@@ -738,6 +767,120 @@ class GatewayRefundRailTest extends TestCase
             . 'nobody thought of, so the default must be the refusing answer rather than a '
             . 'missing key'
         );
+    }
+
+    /**
+     * THE MEASUREMENT BEHIND THE SEVENTH CAUSE, FROM SOURCE — because the cause is a claim about
+     * code that is nowhere near the registry, and a constant can say anything.
+     *
+     * `CLAUDE.md` §3: a census that reads comments can be satisfied by prose about the thing it
+     * measures, and this file's own registry now contains several paragraphs naming
+     * `capturePaymentOrder`. Every read here is comment-stripped.
+     */
+    public function test_the_storefront_paypal_leg_creates_an_order_and_never_captures_it(): void
+    {
+        $initiation = $this->sourceWithoutComments(base_path('app/Services/PaymentService.php'));
+
+        $this->assertStringContainsString('createOrder(', $initiation,
+            'PREMISE: the storefront paypal leg really does create a PayPal order. If this has '
+            . 'gone, the measurement below is about a leg that no longer exists.');
+        $this->assertStringContainsString('"intent" => "CAPTURE"', $initiation,
+            'PREMISE: and it declares the order is FOR a capture, which is what makes the absence '
+            . 'of the capture call the finding rather than a design choice.');
+        $this->assertStringNotContainsString('capturePaymentOrder(', $initiation,
+            'THE FINDING: `PaymentService` never captures the PayPal order it creates. Orders v2 '
+            . '`intent: CAPTURE` states what the order is for; `POST /v2/checkout/orders/{id}/'
+            . 'capture` is what moves the money. If this assertion has gone red, somebody has added '
+            . 'the capture call — which changes what a shopper is charged and is the owner\'s '
+            . 'decision (GAP-483), not a side effect of building a refund rail.');
+
+        $door = $this->sourceWithoutComments(
+            base_path('app/Http/Controllers/PaymentController.php')
+        );
+
+        $this->assertStringNotContainsString('capturePaymentOrder(', $door,
+            'nor does the storefront return, which is where a two-leg gateway takes its capture.');
+
+        /* THE WHOLE OF `app/`, SO THE TWO READS ABOVE CANNOT BE SATISFIED BY THE CALL HAVING MOVED
+           ONE FILE SIDEWAYS. Exactly one occurrence, and it is the SaaS plan path. */
+        $callers = $this->filesNamingPaypalCapture();
+
+        $this->assertSame(
+            ['app/Http/Controllers/PaypalPaymentController.php'],
+            $callers,
+            'the capture call exists in this repository exactly once, on the plan-purchase path. A '
+            . 'second file here means a storefront capture has appeared; none at all means the plan '
+            . 'path has lost its own capture, and this case would then be passing vacuously.'
+        );
+    }
+
+    /**
+     * AND THE REFUND CONTRACT IS KEYED ON A CAPTURE ID — read out of the installed SDK, because
+     * that is what makes "no capture" and "no refundable payment" the same statement.
+     */
+    public function test_the_installed_paypal_refund_contract_needs_a_capture_id(): void
+    {
+        $sdk = base_path('vendor/srmklive/paypal/src/Traits/PayPalAPI/PaymentCaptures.php');
+
+        $this->assertFileExists($sdk,
+            'PREMISE: the paypal SDK really is installed, which is what put this gateway in the '
+            . '"contract is here" half of the matrix in the first place.');
+
+        $source = $this->sourceWithoutComments($sdk);
+
+        foreach (
+            [
+                'public function refundCapturedPayment(string $capture_id',
+                'public function refundCapturedPaymentInFull(string $capture_id',
+            ] as $signature
+        ) {
+            $this->assertStringContainsString($signature, $source,
+                'both of the installed refund calls name a CAPTURE id. A capture id is minted by '
+                . 'the capture call and by nothing else, so a storefront leg that never captures '
+                . 'has no refundable payment — which is the seventh cause, measured rather than '
+                . 'inferred from the absence of a reference.');
+        }
+    }
+
+    /**
+     * Every first-party PHP file that CALLS PayPal's capture, comment-stripped.
+     *
+     * WHAT THIS READS AND WHAT IT DOES NOT, because a completeness claim keyed on a spelling is
+     * this project's most-repeated census failure. It reads every `*.php` under `app/`, with
+     * comments stripped, and matches the CALL form `capturePaymentOrder(` — the open paren
+     * included, so that a SENTENCE naming the method (there are several, in the registry's own
+     * cause note and in `RefundIntegrityService::gatewayRequirements()`) does not enter the census.
+     * A PHP STRING IS NOT A COMMENT, so stripping comments is not enough on its own, and that is
+     * exactly how this census first turned red against prose this slice had just written.
+     *
+     * NOT READ: `packages/workdo/` (not first-party and not editable here), `routes/`, Blade, and
+     * a call made through a variable method name (`$provider->$m(...)`). This is a TRIPWIRE for a
+     * storefront capture arriving in ordinary code, not a proof that none can exist — the two
+     * file-level assertions above it name the two files a storefront capture would actually land in.
+     *
+     * @return list<string>
+     */
+    private function filesNamingPaypalCapture(): array
+    {
+        $found = [];
+
+        $files = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator(base_path('app'))
+        );
+
+        foreach ($files as $file) {
+            if (! $file->isFile() || $file->getExtension() !== 'php') {
+                continue;
+            }
+
+            if (str_contains($this->sourceWithoutComments($file->getPathname()), 'capturePaymentOrder(')) {
+                $found[] = str_replace(base_path() . '/', '', $file->getPathname());
+            }
+        }
+
+        sort($found);
+
+        return $found;
     }
 
     /**
