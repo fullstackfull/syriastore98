@@ -47,7 +47,7 @@ namespace App\Support\Commerce;
  *
  * Flooring changes no honest record, and this is the whole argument for its being value-preserving:
  * a discount is never negative anywhere in this application — the sibling arm one line above
- * already floors, `CouponRedemptionGuard::capFor()` floors its own answer for the same stated
+ * already floors, `AppliedCouponDiscount::capFor()` floors its own answer for the same stated
  * reason (*"a negative is not a discount"*), and the column's own default is `0`.
  *
  * The remaining exposure — a caller posting a positive figure larger than the discount the server

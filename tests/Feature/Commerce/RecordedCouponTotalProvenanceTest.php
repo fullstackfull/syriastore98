@@ -329,7 +329,7 @@ final class RecordedCouponTotalProvenanceTest extends SecurityTestCase
      *
      * WHY FLOORING CHANGES NO HONEST RECORD, which is what the ruling reserves: a discount is never
      * negative anywhere in this application — the sibling arm one line above already floors,
-     * `CouponRedemptionGuard::capFor()` floors its own answer for the same stated reason, and the
+     * `AppliedCouponDiscount::capFor()` floors its own answer for the same stated reason, and the
      * column's own default is `0`. The positive limb is asserted in the same case so the
      * compatibility half cannot regress silently.
      */
