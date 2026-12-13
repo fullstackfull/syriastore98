@@ -112,12 +112,22 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
 
     /**
      * THE MEASURED RESIDUAL: the live `api/admin/` paths no behavioural census names, and WHERE
-     * each one's three-principal verdict lives instead. Measured 2026-12-01: **three**. **FOUR
-     * since 2026-12-03**, when the owner's `J270` ruling added `cod-collection-confirm`.
+     * each one's three-principal verdict lives instead.
      *
-     * 124 of 128 are named by a census — the 124 is exactly the figure `P04-P7-01` records,
-     * arrived at here independently, and it has NOT moved: every path added since postdates the
-     * censuses by definition. The row predicted them: *"The four censuses were written over the
+     * **HOW MANY THERE ARE IS NOT WRITTEN HERE, DELIBERATELY, AND IT USED TO BE.** This paragraph
+     * read *"Measured 2026-12-01: three. FOUR since 2026-12-03"* and the figure went stale as doors
+     * were added by lanes that never read it — the list stood at **thirteen** while the prose still
+     * said four. {@see test_the_verdict_coverage_figure_is_derived()} DERIVES the count from the
+     * router and the censuses and asserts the list agrees with it, so it is measured on every run;
+     * restating it in prose beside the thing it counts is the duplicated-figure hazard `CLAUDE.md`
+     * records, and a count is only safe when something checks it.
+     *
+     * **124 are named by a census — that figure IS stable and is the one to quote.** It is exactly
+     * what `P04-P7-01` records, arrived at here independently, and it has not moved, because every
+     * path added since postdates the censuses by definition. What moves is the DENOMINATOR, as the
+     * admin API grows; the row predicted exactly this: *"The four censuses were written over the
+     * population as it was; routes have been added since, and the read-only and notification
+     * endpoints were never in their scope."* The row predicted them: *"The four censuses were written over the
      * population as it was; three routes have been added since, and the read-only and notification
      * endpoints were never in their scope."*
      *
@@ -423,6 +433,69 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'id AND store from the SESSION, never the body, and a posted hold key cannot '
                 . 'redirect the release (`test_a_posted_hold_key_cannot_redirect_the_release`); a '
                 . 'customer token and a driver token each pass `custom.auth` and are still refused.',
+        ],
+        'customer-segments' => [
+            'file' => 'tests/Feature/Marketing/Mkt005SegmentTierApiDoorTest.php',
+            'class' => \Tests\Feature\Marketing\Mkt005SegmentTierApiDoorTest::class,
+            'verdict' => 'test_the_list_refuses_the_same_three_principals_as_the_detail_door',
+            'owner' => 'test_the_list_admits_each_principal_by_the_limb_that_alone_admits_them',
+            'tenancy' => 'test_the_list_is_this_stores_segments_and_carries_each_tier_summary',
+            'reason' => '2026-12-13. `MKT-005`\'s segment LIST, one of three `api/admin` doors added '
+                . 'after the four censuses were written. The verdict leg refuses the same three '
+                . 'principals the detail door refuses, asserted against that door so the two cannot '
+                . 'come to disagree about who may look; the owner leg is the stronger of the two '
+                . 'admission proofs, driving each principal through THE LIMB THAT ALONE ADMITS THEM '
+                . '-- its own docblock records that a naive `super admin` fixture leaves the operator '
+                . 'limb green, because `creatorId()`\'s case-sensitive comparison makes the '
+                . 'tenant-owner limb admit that spelling, which is why the `Super Admin` spelling is '
+                . 'the one driven; the tenancy leg seeds a SECOND tenant holding a segment named '
+                . '"Their whales" and asserts both its id and its name absent from the list, so the '
+                . 'proof is of absence from a real population rather than of an empty one. Isolation '
+                . 'is `CustomerSegment::forStore()` in SQL and not a global scope -- the model is in '
+                . 'neither `scoped_models` nor under any scope, which an independent authorization '
+                . 'review re-measured against `config/tenancy.php` rather than quoting.',
+        ],
+        'customer-segments/{id}/tier' => [
+            'file' => 'tests/Feature/Marketing/Mkt005SegmentTierApiDoorTest.php',
+            'class' => \Tests\Feature\Marketing\Mkt005SegmentTierApiDoorTest::class,
+            'verdict' => 'test_a_merchant_without_the_permission_is_refused_by_reason',
+            'owner' => 'test_the_owning_merchant_is_served_the_tier_the_web_screen_shows',
+            'tenancy' => 'test_another_tenants_segment_is_not_found_rather_than_served',
+            'reason' => '2026-12-13. `MKT-005`\'s tier DETAIL door, sharing one handler class with '
+                . 'the list above. The verdict leg is keyed on the REFUSAL SENTENCE and not the '
+                . 'status, because every refusal here is HTTP 200 with `status: 0` -- '
+                . '`ApiResponser::error()` defaults to 200 and no call site passes a code, which is '
+                . 'deliberate: the shipped Flutter admin app force-clears its session on any 401. The '
+                . 'owner leg is served the same tier the web screen shows, a positive control rather '
+                . 'than mere non-refusal. The tenancy leg asks for ANOTHER tenant\'s segment by id '
+                . 'and is NOT FOUND rather than served, reached through `forStore(...)->where(id)` '
+                . 'and never `find()`, with no route-model binding. Beyond the three: a customer '
+                . 'token and a driver token each pass `custom.auth` and are still refused, a '
+                . '`Customer` row typed `super admin` is refused AT THE HANDLER by `instanceof User` '
+                . '(the GAP-307 shape, driven in BOTH guards because the `customers`-guard half alone '
+                . 'proves nothing about the type), and a `store_id` naming another tenant resolves '
+                . 'nothing.',
+        ],
+        'orders/pick-list' => [
+            'file' => 'tests/Feature/Commerce/Ord008PickListApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\Ord008PickListApiDoorTest::class,
+            'verdict' => 'test_a_merchant_without_the_read_permission_is_refused_by_reason',
+            'owner' => 'test_the_owning_merchant_is_served_the_wave_the_web_document_renders',
+            'tenancy' => 'test_a_foreign_order_is_absent_from_the_wave_and_only_counted',
+            'reason' => '2026-12-13. `ORD-008`\'s warehouse pick-list wave, the third door added '
+                . 'after the censuses. The ORDER IDS are caller input and the store they are '
+                . 'filtered against is not, which is the whole of the tenancy design. The verdict leg '
+                . 'is an unpermissioned principal of the owning store refused by reason; the owner '
+                . 'leg is served the same wave the web document renders, in the STORE\'s language and '
+                . 'direction rather than the reader\'s. The tenancy leg is the one worth reading: a '
+                . 'FOREIGN order in the `orders[]` wave is ABSENT from the result and only COUNTED '
+                . '-- `PickList::forOrders()` filters `store_id` in SQL, the count is never the ids, '
+                . 'and it is not an existence oracle, since a non-existent id and another tenant\'s '
+                . 'id each contribute exactly 1. An all-foreign wave is a refusal with its own '
+                . 'sentence rather than an empty success. Beyond the three: a body `orders` key '
+                . 'cannot name the wave (`query()`, not `input()`), an operator naming no store is '
+                . 'refused rather than served store 1 with a decoy tenant burning id 1, and no money '
+                . 'travels on the wave -- pinned as an ABSENCE by the contract suite.',
         ],
     ];
 
