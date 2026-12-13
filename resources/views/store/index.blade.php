@@ -139,8 +139,38 @@
                                         <img src="{{ !empty($user->profile_image) ? asset($user->profile_image) : asset('images/avatar-placeholder.svg') }}"
                                             class="img-user wid-80 round-img rounded-circle">
                                     </div>
-                                    <h4 class=" mt-3 text-primary">{{ $user->name }}</h4>
-                                    <small class="text-primary">{{ $user->email }}</small>
+                                    {{-- P06-06 2026-12-13 -- THE MERCHANT'S NAME AND EMAIL WERE PAINTED
+                                         IN THE BRAND COLOUR, AND IN LIGHT MODE THAT IS THE RAW BRAND.
+
+                                         `custom-color.css`'s `body.custom-color .text-primary` sets
+                                         `color: var(--color-customColor) !important`, and the body
+                                         carries `custom-color` for every store that typed a colour AND
+                                         for every store that has never chosen one (the layout's own
+                                         fallback). Dark mode is fine -- `custom.css` re-points
+                                         `.text-primary` to the lifted `--ss-brand-ontext-dark` there --
+                                         but the LIGHT re-point is scoped to `.dash-header`, so on a card
+                                         the brand paints itself as text on white.
+
+                                         MEASURED on the brand as text over a white card: the platform
+                                         default #335da8 is 6.42:1 and fine, four of the ten presets are
+                                         2.19 / 2.49 / 2.59 / 3.66:1, and 63.6% of the colour space the
+                                         picker can emit is below AA (worst 1.00:1, a white brand).
+
+                                         REPAIRED PER SITE, with no stylesheet change: the colour class
+                                         is REMOVED rather than overridden -- this project's established
+                                         move for a host utility a later sheet owns -- which lands the
+                                         name in the normal foreground (the same decision as the staff
+                                         roster's card title and `.ss-rank__name`) and lets the <small>
+                                         take the design system's own `:where(small)` muted foreground,
+                                         measured 12.93:1 light and 6.18:1 dark. A NAME IS CONTENT, NOT
+                                         A BRAND ACCENT, so this is the better design either way.
+
+                                         The general rule -- a light-mode `.text-primary` outside
+                                         `.dash-header` -- is NOT changed here: that selector renders on
+                                         every merchant screen across all 70 modules, which is the class
+                                         of repaint `D-25` reserves to the owner. --}}
+                                    <h4 class="mt-3">{{ $user->name }}</h4>
+                                    <small>{{ $user->email }}</small>
                                     <p></p>
                                     <div class="text-center" data-bs-toggle="tooltip" title="{{ __('Last Login') }}">
 

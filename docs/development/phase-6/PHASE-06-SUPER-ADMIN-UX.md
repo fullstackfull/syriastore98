@@ -837,18 +837,33 @@ have traded a contrast finding for a stored-text sink.
 
 **Measured and recorded rather than fixed, outside the 22:**
 
-- **`country/tab.blade.php` carries the unrepaired copy of `/countries`' grid, and it is
-  UNROUTED.** It has `card-body table-border-style` without `ss-dt-card-body` and a
+- **`country/tab.blade.php` carries the unrepaired copy of `/countries`' grid, and its route has
+  NO CALLER.** It has `card-body table-border-style` without `ss-dt-card-body` and a
   `btn btn-sm btn-primary` "Create Country" — the exact markup slice 2 repaired in
   `country/index.blade.php`, in the partial that would REPLACE those tabs after a create or
-  delete. Searched over every `.php`, `.js` and `.blade.php` outside `vendor/`: the only two hits
-  for its route are the declaration (`routes/web.php:531`, `POST /country-tab`) and the
-  controller's own `view()` call. **Nothing calls it**, so it paints on no screen an operator can
+  delete. Searched over every `.php`, `.js` and `.blade.php` outside `vendor/`: the only hits for
+  its route are the declaration (the route named `country.tab`) and `CountryController::getAllCountry`'s
+  own `view()` call. **Nothing calls it**, so it paints on no screen an operator can
   reach and its findings are not in the product. It is the one entry in
   `PlanCouponScreenLegibilityTest::DECLARED_HAND_ROLLED`, declared with that measured reason rather
   than repaired, because a change with no measurable effect cannot be verified differentially and
   an unverifiable change reads as a finished repair — §10.2's finding, applied to a whole file. **If that route is
   ever wired up, this is a live 12-finding regression.**
+  **TWO CORRECTIONS AND AN INSTRUMENT, 2026-12-13.** *"UNROUTED"* was false as written — the route
+  is DECLARED (`Route::post('/country-tab', …)->name('country.tab')`) and simply has no caller, and
+  a reader who checks the first claim finds a route and concludes the whole paragraph is wrong. The
+  citation `routes/web.php:531` was **stale**: the declaration is at **584**, so this paragraph now
+  names the route and the handler, neither of which drifts. **And the premise was asserted by
+  nothing** — the only thing checked was that the word *unrouted* appeared in the exemption's
+  reason string, so the day a caller is wired this becomes the live regression the last sentence
+  promises while the suite stays green.
+  `PlanCouponScreenLegibilityTest::test_premise_nothing_in_this_repository_calls_the_route_the_exemption_rests_on`
+  now measures it, as a SAFE-SET census (every occurrence of the token must match a declared
+  NON-caller, since a list of the spellings a caller might use is always short by one): **18
+  occurrences, 0 callers**. `tests/Support/bin/mutate-gap179-slice3.py` — which had been registered
+  in no liveness gate, and whose mutation 4 anchored on the exemption reason string these
+  corrections rewrote, so it matched ZERO times and printed *"survived"* — is re-pointed, extended
+  to **14 mutations, all caught**, and registered in `UiMutationRostersAreLiveTest`.
 - **`plan-coupon/show.blade.php` calls the jsPDF constructor on page load.** Left in place by this
   slice as a behaviour change outside a contrast slice. **CORRECTED AND REPAIRED 2026-12-06 — the
   conclusion here was right and BOTH of its reasons were wrong, one of them in the dangerous

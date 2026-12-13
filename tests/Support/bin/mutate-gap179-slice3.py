@@ -15,7 +15,8 @@ census whose exemption list has gone stale both read exactly like a finished rep
 
 Run from the repository root:
 
-    python3 tests/Support/bin/mutate-gap179-slice3.py
+    python3 tests/Support/bin/mutate-gap179-slice3.py            # full run
+    python3 tests/Support/bin/mutate-gap179-slice3.py --check    # anchors/filters only
 
 `mutate.py` restores each file's mtime and runs `view:clear` after any Blade change, because a
 stale compiled view serves the MUTATION after the revert -- measured 2026-11-21, in both
@@ -27,13 +28,14 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from mutate import Mutation, run  # noqa: E402
+from mutate import Mutation, main  # noqa: E402
 
 TEST = 'tests/Unit/Ui/PlanCouponScreenLegibilityTest.php'
 SHOW = 'resources/views/plan-coupon/show.blade.php'
 CREATE = 'resources/views/plan-coupon/create.blade.php'
 EDIT = 'resources/views/plan-coupon/edit.blade.php'
 COMPONENT = 'resources/views/components/datatable.blade.php'
+ROUTES = 'routes/web.php'
 DATATABLE = 'app/DataTables/PlanCouponDetailDataTable.php'
 
 MUTATIONS = [
@@ -77,11 +79,18 @@ MUTATIONS = [
         # the ANCHOR matched, not that the anchor mattered. Recorded rather than quietly replaced.
         name='4. the census gains an exemption for a view that hand-rolls nothing',
         path=TEST,
+        # RE-POINTED 2026-12-13: this anchor quoted the exemption's reason STRING, and the reason
+        # was rewritten when the word `unrouted` was corrected. Running the roster is the only
+        # thing that found it -- the anchor matched 0 times, which applies nothing and prints
+        # "survived", i.e. reads as a weak assertion in the test rather than a broken roster. It
+        # now anchors on the array KEY plus the first words of the reason, which the correction
+        # would still have moved; the real protection is that the roster is registered in
+        # `UiMutationRostersAreLiveTest` as of the same day, so `--check` says so in CI.
         old="        'resources/views/country/tab.blade.php'\n"
-            "            => 'unrouted: POST /country-tab has no caller, so its findings are not in the product',",
-        new="        'resources/views/country/tab.blade.php'\n"
-            "            => 'unrouted: POST /country-tab has no caller, so its findings are not in the product',\n"
-            "        'resources/views/plan-coupon/index.blade.php' => 'unrouted: not really',",
+            "            => 'unrouted in the sense that matters: the route country.tab is declared but has no '",
+        new="        'resources/views/plan-coupon/index.blade.php' => 'unrouted: not really',\n"
+            "        'resources/views/country/tab.blade.php'\n"
+            "            => 'unrouted in the sense that matters: the route country.tab is declared but has no '",
         test_file=TEST,
         filter='test_no_view_hand_rolls_a_datatable_except_the_ones_declared_with_a_reason',
     ),
@@ -170,7 +179,32 @@ MUTATIONS = [
         test_file=TEST,
         filter='test_the_two_fragments_carry_the_same_control_classes_so_neither_can_be_repaired_alone',
     ),
+
+    # ---- the exemption's own premise: no caller exists ------------------------------------------
+    #
+    # ADDED 2026-12-13 WITH THE GUARD THEY ATTACK. The exemption that keeps `country/tab.blade.php`
+    # out of the repair rests entirely on "nothing calls POST /country-tab", which was a PROSE claim
+    # until now: the day a caller is wired, the view becomes a live 12-finding operator regression
+    # and every test here stays green. 12 names a caller; 13 attacks the census itself, because a
+    # token that matches nothing reports "no caller" and reads exactly like a tree that has none.
+    Mutation(
+        name='12. a caller for the exempt route is wired, making the unrepaired grid reachable',
+        path=ROUTES,
+        old="    Route::post('/country-tab', [CountryController::class, 'getAllCountry'])->name('country.tab');",
+        new="    Route::post('/country-tab', [CountryController::class, 'getAllCountry'])->name('country.tab');\n"
+            "    Route::get('/country-tab-open', function () { return redirect()->route('country.tab'); });",
+        test_file=TEST,
+        filter='test_premise_nothing_in_this_repository_calls_the_route_the_exemption_rests_on',
+    ),
+    Mutation(
+        name='13. the no-caller census is pointed at a token the tree does not contain',
+        path=TEST,
+        old="    private const EXEMPT_ROUTE_TOKEN = '/country[-.]tab/i';",
+        new="    private const EXEMPT_ROUTE_TOKEN = '/countrie[-.]tab/i';",
+        test_file=TEST,
+        filter='test_premise_nothing_in_this_repository_calls_the_route_the_exemption_rests_on',
+    ),
 ]
 
 if __name__ == '__main__':
-    sys.exit(run(MUTATIONS))
+    sys.exit(main(MUTATIONS))
