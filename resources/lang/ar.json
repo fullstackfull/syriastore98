@@ -8158,5 +8158,6 @@
     "Only an operator with full access can change what other operators may reach.": "لا يستطيع تغيير ما يصل إليه المشغّلون الآخرون إلا مشغّل يملك وصولًا كاملًا.",
     "You do not have access to this part of the platform.": "لا تملك وصولًا إلى هذا الجزء من المنصة.",
     "Plans and plan coupons": "الباقات وكوبونات الباقات",
-    "Subscription payments and refunds": "مدفوعات الاشتراك والمبالغ المستردة"
+    "Subscription payments and refunds": "مدفوعات الاشتراك والمبالغ المستردة",
+    "The switch itself is a deployment setting applied by whoever deploys this platform, and deliberately not a control on this screen: a button here would let one operator switch off a control that exists to require two.": "المفتاح نفسه إعداد نشر يطبّقه من ينشر هذه المنصة، وهو عن قصد ليس عنصر تحكم في هذه الشاشة: زرٌّ هنا يتيح لمشغّل واحد إيقاف ضابطٍ وُجد ليشترط اثنين."
 }

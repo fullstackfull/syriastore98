@@ -67,6 +67,16 @@
                         ? __('accounts can approve a request they did not make, so a governed action can complete.')
                         : __('accounts can approve a request they did not make. That is fewer than the quorum, so EVERY governed action below is currently impossible: nobody can approve their own request. Grant the approvals capability to another operator account, or switch this control off until you have.')" />
             </x-ss.attention>
+
+            {{-- `IAM-003`. THE SCREEN TOLD AN OPERATOR THAT THE CONTROL COULD BE SWITCHED OFF AND
+                 NEVER SAID WHAT THE SWITCH WAS. In the unsatisfiable state above it says "switch
+                 this control off until you have", which is advice an operator cannot act on from
+                 anything on this page. The setting is named here, in both states, so the sentence
+                 has a referent. --}}
+            <p class="ss-muted mt-3 mb-0">
+                {{ __('The switch itself is a deployment setting applied by whoever deploys this platform, and deliberately not a control on this screen: a button here would let one operator switch off a control that exists to require two.') }}
+                <code>OPERATOR_APPROVALS_ENFORCED</code>
+            </p>
         @else
             <x-ss.card :title="__('Two-person approval is OFF')"
                        :note="__('Governed actions take effect immediately, exactly as they did before this mechanism existed. Nothing below is enforced.')">
@@ -85,6 +95,12 @@
                     @else
                         <strong>{{ __('Not ready: :count account(s) can approve a request they did not make, and a quorum of :quorum is needed. Switching this on today would make every governed action impossible rather than safer.', ['count' => $eligibleApprovers, 'quorum' => $quorum]) }}</strong>
                     @endif
+                </p>
+                {{-- `IAM-003`. See the matching block in the ON branch: "This control can be
+                     switched on" is not actionable until the screen says what the switch is. --}}
+                <p class="ss-muted mt-3 mb-0">
+                    {{ __('The switch itself is a deployment setting applied by whoever deploys this platform, and deliberately not a control on this screen: a button here would let one operator switch off a control that exists to require two.') }}
+                    <code>OPERATOR_APPROVALS_ENFORCED</code>
                 </p>
             </x-ss.card>
         @endif
