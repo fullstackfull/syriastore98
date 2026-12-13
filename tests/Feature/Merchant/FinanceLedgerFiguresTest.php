@@ -959,9 +959,11 @@ class FinanceLedgerFiguresTest extends SecurityTestCase
         $tile = $this->tiles($this->page($merchant))['Available to withdraw'];
 
         /*
-         * THE ZERO-BUCKET TRAP. `FinanceLedgerFigures::realBuckets()` drops any amount under half a
-         * cent, which is right for a ledger -- a currency nothing was ever paid in should not make a
-         * tile "mixed". Reused unchanged here it would drop the ONLY bucket, leave
+         * THE ZERO-BUCKET TRAP. `MetricResult::withoutEmptyCurrencies()` drops any amount under half
+         * a cent, which is right for a ledger -- a currency nothing was ever paid in should not make
+         * a tile "mixed". It is what the money tiles normalise through (`MoneyTile::normalise()`,
+         * which this class's `tile()` calls; a private `realBuckets()` in this class used to wrap it
+         * and went with the extraction). Reused unchanged here it would drop the ONLY bucket, leave
          * `array_key_first() ?? $storeCurrency` to answer, and print `0.00 USD` for a wallet that is
          * denominated in SYP. An empty wallet is the commonest wallet there is, so that wrong code
          * would be the one most merchants saw.

@@ -64,10 +64,12 @@ use Illuminate\Support\Facades\DB;
  *
  * DECODED IN PHP, NOT IN SQL. `JSON_EXTRACT` is a MySQL function and the suite runs on SQLite
  * (`phpunit.xml`), so a JSON predicate in the query would make this command's own tests
- * unrunnable — CLAUDE.md records 37 `MONTH(`/10 `YEAR(` calls making most of `ReportController`
- * answer HTTP 500 under the suite, which is how a whole file went unmeasured. The rows are walked
- * in chunks instead, which is engine-neutral and keeps the table's size from being a reason not to
- * run it.
+ * unrunnable. The precedent is `ReportController`, whose MySQL-only constructs made most of its
+ * handlers answer HTTP 500 under the suite and is how a whole file went unmeasured; **those
+ * constructs were removed on 2026-12-01, so the figures that used to be quoted here are history and
+ * CLAUDE.md s1 owns them** — the HAZARD is what this paragraph is citing, not a current count. The
+ * rows are walked in chunks instead, which is engine-neutral and keeps the table's size from being a
+ * reason not to run it.
  *
  * -------------------------------------------------------------------------------------------------
  *  IT REPORTS, AND CHANGES NOTHING
