@@ -114,6 +114,24 @@
                                 </span>
                             </div>
                             {{--
+                                `PRICE-006` (owner ruling 2026-12-13) -- HOW THIS PRICE IS MADE UP.
+
+                                DIRECTLY UNDER THE PRICE, because that is the figure it explains; a
+                                panel further down the page would be read as being about something
+                                else. Collapsed by default, so the page a shopper came to read is
+                                unchanged until they ask.
+
+                                EVERY FIGURE IS `App\Services\Commerce\ShopperPriceExplanation`'s,
+                                which asks the shipped pricing engine what one unit costs today and
+                                withdraws the whole breakdown if its rows do not add up to that
+                                answer. `$ssPriceBreakdown` is `[]` for a variant product -- see
+                                `HomeController::product_detail()` for why that is correct and not
+                                an omission -- and the partial then renders nothing.
+                            --}}
+                            @include('front_end.partials.price-breakdown', [
+                                'ssPriceBreakdown' => $ssPriceBreakdown ?? [],
+                            ])
+                            {{--
                                 `INV-004` / `INV-006` / `INV-009` — THE SHOPPER IS TOLD WHAT THEY ARE BUYING.
 
                                 THIS BLOCK USED TO DECIDE EVERYTHING ON ONE CONDITION:

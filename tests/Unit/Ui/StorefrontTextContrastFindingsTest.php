@@ -4,6 +4,7 @@ namespace Tests\Unit\Ui;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\StripsSourceComments;
+use Tests\Support\Ui\MeasuresDesignSystemContrast;
 use Tests\TestCase;
 
 /**
@@ -95,6 +96,7 @@ use Tests\TestCase;
  */
 final class StorefrontTextContrastFindingsTest extends TestCase
 {
+    use MeasuresDesignSystemContrast;
     use StripsSourceComments;
 
     /** WCAG 2.1 AA 1.4.3 for normal text. Both findings are normal text at their measured sizes. */
@@ -406,6 +408,24 @@ final class StorefrontTextContrastFindingsTest extends TestCase
 
         $block = substr($css, $open);
 
+        /*
+         * THE BLOCK ENDS AT THE NEXT SECTION BANNER, AND READING TO END-OF-FILE WAS A REAL DEFECT.
+         *
+         * This was `substr($css, $open)` — every byte from the banner to the end of the stylesheet.
+         * `store-syria-ds.css` is appended to, so that is not "the GAP-481 block", it is "GAP-481
+         * and everything any later slice adds". `PRICE-006` appended a `.ss-pricebreak` component
+         * below it whose panel edge is a legitimate `border: 1px solid var(--ss-border)`, and the
+         * no-border assertion below — which is about the TOAST, whose type bar is a physical
+         * `border-left` the plugin recolours per status — failed against a component it was never
+         * about. That is `CLAUDE.md`'s *"scope the search to the block"*: an assertion over a whole
+         * 7,000-line stylesheet answers "does this string exist anywhere".
+         *
+         * The bound is the next top-level section banner, which is this file's own section syntax.
+         */
+        if (($next = strpos($block, "\n/* ==========", 1)) !== false) {
+            $block = substr($block, 0, $next);
+        }
+
         /* THE SLICE STARTS INSIDE THE OPENING COMMENT -- it anchors on the section banner, which is
            a line of comment prose -- so it begins with a dangling tail whose `/*` is behind it.
            Left in, the comment strip below finds nothing to pair that tail with, the BEFORE table
@@ -438,84 +458,4 @@ final class StorefrontTextContrastFindingsTest extends TestCase
      * and FAILS on anything deeper rather than guessing -- if the palette grows a second hop, this
      * reddens and a reader decides, which is the point of a ratchet.
      */
-    private function designSystemToken(string $name, string $appearance): string
-    {
-        $css = (string) preg_replace(
-            '{/\*.*?\*/}s', '', (string) file_get_contents(base_path('public/css/store-syria-ds.css'))
-        );
-
-        $marker = $appearance === 'dark' ? '[data-ss-theme="dark"]' : '[data-ss-theme="light"]';
-        $raw = $this->declarationIn($css, $marker, $name);
-
-        $this->assertNotNull($raw, sprintf(
-            '`%s` is not declared in the `%s` block of store-syria-ds.css, so the %s figures below '
-            . 'would be computed from nothing.', $name, $marker, $appearance
-        ));
-
-        if (preg_match('/^var\(\s*(--[a-z0-9-]+)\s*\)$/i', (string) $raw, $m) === 1) {
-            $raw = $this->declarationIn($css, ':root', $m[1]);
-
-            $this->assertNotNull($raw, sprintf(
-                '`%s` resolves to `%s`, which the `:root` block does not declare.', $name, $m[1]
-            ));
-        }
-
-        $this->assertMatchesRegularExpression('/^#[0-9a-f]{3,8}$/i', (string) $raw, sprintf(
-            '`%s` in the %s appearance resolves to `%s`, which is not a literal colour after one '
-            . 'hop. This resolver deliberately goes no deeper -- extend it on purpose, with a '
-            . 'reason, rather than widening the regex until it passes.', $name, $appearance, $raw
-        ));
-
-        return (string) $raw;
-    }
-
-    /** The last value `$name` is given inside the first rule whose selector names `$marker`. */
-    private function declarationIn(string $css, string $marker, string $name): ?string
-    {
-        if (preg_match_all('/([^{}]+)\{([^{}]*)\}/', $css, $rules, PREG_SET_ORDER) === false) {
-            return null;
-        }
-
-        $found = null;
-
-        foreach ($rules as $rule) {
-            if (! str_contains($rule[1], $marker)) {
-                continue;
-            }
-
-            if (preg_match_all('/' . preg_quote($name, '/') . '\s*:\s*([^;{}]+);/i', $rule[2], $hits)) {
-                $found = trim(end($hits[1]));
-            }
-        }
-
-        return $found;
-    }
-
-    /** WCAG 2.1 relative luminance and contrast — the same formula the harness uses. */
-    private function contrast(string $a, string $b): float
-    {
-        $l = [$this->luminance($a), $this->luminance($b)];
-        rsort($l);
-
-        return ($l[0] + 0.05) / ($l[1] + 0.05);
-    }
-
-    private function luminance(string $hex): float
-    {
-        $hex = ltrim($hex, '#');
-
-        if (strlen($hex) === 3) {
-            $hex = $hex[0] . $hex[0] . $hex[1] . $hex[1] . $hex[2] . $hex[2];
-        }
-
-        $channel = static function (int $value): float {
-            $s = $value / 255;
-
-            return $s <= 0.03928 ? $s / 12.92 : (($s + 0.055) / 1.055) ** 2.4;
-        };
-
-        return 0.2126 * $channel((int) hexdec(substr($hex, 0, 2)))
-            + 0.7152 * $channel((int) hexdec(substr($hex, 2, 2)))
-            + 0.0722 * $channel((int) hexdec(substr($hex, 4, 2)));
-    }
 }

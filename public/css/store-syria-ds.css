@@ -8447,3 +8447,142 @@ td.dataTables-empty:has(.ss-empty) {
     color: var(--ss-fg);
     background: var(--ss-surface-hover);
 }
+
+/* ==============================================================================================
+   PRICE BREAKDOWN  —  `PRICE-006`, the shopper-facing explanation
+   ----------------------------------------------------------------------------------------------
+   Owner ruling 2026-12-13 authorises showing a shopper how a price is made up. The rows come from
+   `App\Services\Commerce\ShopperPriceExplanation`, which is where the ruling's redaction lives;
+   this block only paints them.
+
+   WHY IT IS IN THE DESIGN SYSTEM AND NOT IN A THEME STYLESHEET, and why not a Tailwind utility
+   either. The storefront loads the Tailwind RUNTIME JIT CDN, so a utility is injected AFTER the
+   theme sheet and wins on source order at equal specificity; dark mode is delivered by
+   `public/css/storefront-appearance.css`, which re-points a FIXED set of utilities at tokens
+   (`bg-white`, `bg-gray-50/100/200`, `bg-primary`, `text-black`, `text-white`,
+   `text-gray-400..900`, `border-gray-100/200/300` — and nothing else). A panel built the obvious
+   way out of, say, `bg-slate-50` would therefore have stayed LIGHT on a dark page while looking
+   correct in every light-mode check — the shape that let 18 contrast failures survive a
+   stylesheet that had already been fixed (`front_end/partials/cart-unavailable-notice.blade.php`
+   records the same reasoning for the same reason).
+
+   So every colour here is a `--ss-*` token, which `store-syria-ds.css` re-declares under
+   `[data-ss-theme="dark"]`. Measured on both themes, text only:
+
+       light  label  #5b5f66 on #ffffff   6.42:1      dark  label  #a7abb2 on #262b33   6.17:1
+       light  value  #1a1d23 on #ffffff  16.88:1      dark  value  #e8eaed on #262b33  11.81:1
+       light  note   #6b6f76 on #ffffff   5.05:1      dark  note   #9599a0 on #262b33   4.98:1
+
+   all above WCAG 2.1 AA's 4.5:1 for normal text. `tests/Unit/Ui/ShopperPriceBreakdownContrastTest`
+   recomputes them from this file rather than trusting the numbers above.
+
+   A SAVING IS NOT SIGNALLED BY COLOUR. WCAG 1.4.1: colour must not be the only carrier of meaning,
+   and a green "you save" figure in a theme whose own green is not token-solved against this
+   surface is also a contrast risk for nothing. The sign (U+2212) and the row's own label carry it.
+
+   RTL COMES FROM THE COMPONENT. The grid, the paddings and the rule above the total are all
+   logical, so the panel mirrors itself under `dir="rtl"` with no second rule and no physical-
+   direction utility anywhere in the markup.
+   ============================================================================================== */
+.ss-pricebreak {
+    margin: 0;
+    border: 1px solid var(--ss-border);
+    border-radius: var(--ss-radius-md);
+    background: var(--ss-surface);
+    color: var(--ss-fg);
+}
+
+/* The disclosure control. A `<summary>`, so the panel is keyboard-reachable and announced as
+   expandable without a line of JavaScript — and so it still opens with JS disabled. */
+.ss-pricebreak__toggle {
+    display: flex;
+    align-items: center;
+    gap: var(--ss-space-2);
+    padding: var(--ss-space-3) var(--ss-space-4);
+    font-size: var(--ss-text-sm);
+    font-weight: var(--ss-weight-semibold);
+    color: var(--ss-fg);
+    cursor: pointer;
+    list-style: none;
+}
+
+.ss-pricebreak__toggle::-webkit-details-marker { display: none; }
+
+.ss-pricebreak__toggle:focus-visible {
+    outline: 2px solid var(--ss-border-brand);
+    outline-offset: -2px;
+    border-radius: var(--ss-radius-md);
+}
+
+/* The chevron rotates on open. `transform` only, so there is no layout work, and it is inside the
+   reduced-motion guard at the end of this block. */
+.ss-pricebreak__chevron {
+    inline-size: 0.75rem;
+    block-size: 0.75rem;
+    flex: none;
+    margin-inline-start: auto;
+    transition: transform var(--ss-duration-fast) var(--ss-ease);
+}
+
+.ss-pricebreak[open] > .ss-pricebreak__toggle .ss-pricebreak__chevron { transform: rotate(180deg); }
+
+.ss-pricebreak__body {
+    padding: 0 var(--ss-space-4) var(--ss-space-4);
+}
+
+.ss-pricebreak__rows {
+    margin: 0;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: var(--ss-space-2) var(--ss-space-4);
+    font-size: var(--ss-text-sm);
+}
+
+.ss-pricebreak__key {
+    margin: 0;
+    color: var(--ss-fg-muted);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.ss-pricebreak__val {
+    margin: 0;
+    color: var(--ss-fg);
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* The payable. A rule above it rather than a background, so the row reads as a sum of the rows
+   above it and not as a separate panel. The two cells are grid children, so the border has to go
+   on both or it stops at the first column. */
+.ss-pricebreak__key--total,
+.ss-pricebreak__val--total {
+    padding-block-start: var(--ss-space-2);
+    border-block-start: 1px solid var(--ss-border);
+    color: var(--ss-fg);
+    font-weight: var(--ss-weight-semibold);
+}
+
+/* A stated figure that is NOT part of the sum — the disclosed tax. Indented from the key column
+   so it reads as a qualification of the total above it rather than another addend. */
+.ss-pricebreak__key--aside,
+.ss-pricebreak__val--aside {
+    color: var(--ss-fg-subtle);
+    font-size: var(--ss-text-xs);
+    font-weight: var(--ss-weight-normal);
+}
+
+.ss-pricebreak__notes {
+    margin: var(--ss-space-3) 0 0;
+    padding: 0;
+    list-style: none;
+    color: var(--ss-fg-subtle);
+    font-size: var(--ss-text-xs);
+}
+
+.ss-pricebreak__notes li + li { margin-block-start: var(--ss-space-1); }
+
+@media (prefers-reduced-motion: reduce) {
+    .ss-pricebreak__chevron { transition: none; }
+}

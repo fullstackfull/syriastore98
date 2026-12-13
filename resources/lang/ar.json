@@ -8158,5 +8158,21 @@
     "Only an operator with full access can change what other operators may reach.": "لا يستطيع تغيير ما يصل إليه المشغّلون الآخرون إلا مشغّل يملك وصولًا كاملًا.",
     "You do not have access to this part of the platform.": "لا تملك وصولًا إلى هذا الجزء من المنصة.",
     "Plans and plan coupons": "الباقات وكوبونات الباقات",
-    "Subscription payments and refunds": "مدفوعات الاشتراك والمبالغ المستردة"
+    "Subscription payments and refunds": "مدفوعات الاشتراك والمبالغ المستردة",
+    "Original price": "السعر الأصلي",
+    "Coupon saving": "توفير الكوبون",
+    "Price per unit": "سعر الوحدة",
+    "Total payable": "الإجمالي المستحق",
+    "How this price is made up": "كيف يتكوّن هذا السعر",
+    "Price details": "تفاصيل السعر",
+    "Show price details": "عرض تفاصيل السعر",
+    "Hide price details": "إخفاء تفاصيل السعر",
+    "of which tax": "منها ضريبة",
+    "You save": "توفّر",
+    "This is the price for one unit. The amount you pay is confirmed at checkout.": "هذا هو سعر وحدة واحدة. يتم تأكيد المبلغ الذي تدفعه عند إتمام الطلب.",
+    "A coupon is applied to your whole basket at checkout, so it is not included here.": "يُطبَّق الكوبون على سلتك بالكامل عند إتمام الطلب، لذلك فهو غير مشمول هنا.",
+    "Shipping is calculated at checkout once you have chosen a delivery address and method.": "يُحتسب الشحن عند إتمام الطلب بعد اختيارك عنوان التوصيل وطريقته.",
+    "Tax is already included in this price, so nothing is added at checkout.": "الضريبة مشمولة بالفعل في هذا السعر، فلا يُضاف شيء عند إتمام الطلب.",
+    "No tax applies to this price.": "لا تنطبق أي ضريبة على هذا السعر.",
+    "A detailed breakdown is not available for this price right now. The price shown is the price you pay.": "التفصيل الكامل لهذا السعر غير متاح حاليًا. السعر المعروض هو السعر الذي تدفعه."
 }
