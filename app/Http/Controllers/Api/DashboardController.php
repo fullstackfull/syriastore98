@@ -9393,6 +9393,35 @@ public function changeProfile(Request $request)
         return \App\Support\Commerce\ProductTaxonomyOwnership::tenantStoreIds($store);
     }
 
+    /**
+     * P02-K8 -- A REFUSAL A CLIENT CANNOT READ IS A REFUSAL THAT RENDERS AS "something went wrong".
+     *
+     * The two logo branches of this writer and of `UpdateProductBrand()` ALREADY HOLD the sentence
+     * the merchant needs -- `Utility::updateStorageLimit()` returns the translated *"Plan storage
+     * limit is over so please upgrade the plan."* rather than a code, and `Utility::upload_file()`
+     * returns its reason -- and both were answered under a key no client reads. Every other refusal
+     * in this controller answers `message`: measured over the comment-stripped source, 254
+     * `->error()` calls, 247 of which name it, and these four were the only ones whose array
+     * carried a human sentence under a different name.
+     *
+     * AND THE SYMPTOM IS WORSE THAN A FALLBACK, which is why this is worth a change at all.
+     * `ApiResponser::error($data, $message = 'fail')` puts the handler's array under `data` and
+     * puts its own SECOND argument at the top level, so the body was
+     * `{"status":0,"message":"fail","data":{"result":"Plan storage limit is over ..."}}`. The
+     * client's `apiMessage()` reads `data.message` first and a top-level `message` second, so it
+     * skipped the sentence that was there and returned the framework's placeholder: the merchant
+     * was shown the word **"fail"**, verbatim, for the one refusal they can act on. Its `fallback`
+     * argument never ran, because a top-level `message` is always present.
+     *
+     * ADDITIVE, and deliberately so: `msg` and `result` are UNTOUCHED and still carry exactly what
+     * they carried. Nothing is removed, renamed or retyped, so no existing consumer can break --
+     * the rule CLAUDE.md section 2 sets for this API. The storage-quota branch keeps answering
+     * HTTP 200 with `status: 0`, so no client sees a new status code and nothing new forces a
+     * logout.
+     *
+     * NOT A PERMISSION CHANGE. `Create Product Brand` is still asked through
+     * `callerMayActInStore()` above the validator, and `Edit Product Brand` on the update twin.
+     */
     public function AddProductBrand(Request $request)
     {
         $user = Auth::user();
@@ -9457,11 +9486,13 @@ public function changeProfile(Request $request)
                     $url = $path['url'];
                 } else {
                     return $this->error([
+                        'message' => $path['msg'],
                         'msg' => $path['msg']
                     ]);
                 }
             } else {
                 return $this->error([
+                    'message' => $result,
                     'result' => $result
                 ]);
             }
@@ -9552,11 +9583,13 @@ public function changeProfile(Request $request)
                     $url = $path['url'];
                 } else {
                     return $this->error([
+                        'message' => $path['msg'],
                         'msg' => $path['msg']
                     ]);
                 }
             } else {
                 return $this->error([
+                    'message' => $result,
                     'result' => $result
                 ]);
             }
