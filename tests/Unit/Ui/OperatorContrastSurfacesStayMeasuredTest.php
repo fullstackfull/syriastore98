@@ -314,6 +314,73 @@ class OperatorContrastSurfacesStayMeasuredTest extends TestCase
             . 'redundant and the reasoning above needs re-reading');
     }
 
+    /**
+     * THE THIRD DEFECT OF THE SAME SHAPE — A FIXED INK ON AN OPERATOR CARD — AND THIS ONE FAILS IN
+     * LIGHT RATHER THAN IN DARK, WHICH IS WHY NO DARK-FIRST READING FOUND IT.
+     *
+     * `store/index.blade.php` painted the merchant's NAME and EMAIL with `.text-primary`. In dark
+     * mode that is safe: `custom.css` re-points `.text-primary` to the lifted
+     * `--ss-brand-ontext-dark`. In LIGHT mode the re-point is scoped to `.dash-header`, so on a
+     * card `custom-color.css`'s `body.custom-color .text-primary { color: var(--color-customColor)
+     * !important }` wins and the RAW brand paints itself as text on white.
+     *
+     * AND `body.custom-color` IS NOT THE EXOTIC CASE. The layout sets that class both for a store
+     * that typed a colour and for a store that has never chosen one, so it is the default state and
+     * the operator's own.
+     *
+     * MEASURED 2026-12-13, brand as text over a white card: the platform default `#335da8` is
+     * 6.42:1 and fine — which is why every rendered reading of this screen passed — four of the ten
+     * presets are 2.19:1, 2.49:1, 2.59:1 and 3.66:1, and **63.6% of the colour space
+     * `<input type="color">` can emit is below AA**, worst 1.00:1 for a white brand.
+     *
+     * REPAIRED PER SITE WITH NO STYLESHEET CHANGE, by REMOVING the colour class rather than
+     * overriding it — this project's established move for a host utility a later sheet owns, stated
+     * in `store-syria-ds.css` beside `.ss-rank__name`. The name takes the normal foreground, the
+     * same decision the staff-roster card title made, and the bare `<small>` takes the design
+     * system's own `:where(small)` muted foreground, measured 12.93:1 light and 6.18:1 dark.
+     *
+     * THE GENERAL RULE IS DELIBERATELY NOT CHANGED: a light-mode arm for `.text-primary` outside
+     * `.dash-header` would repaint every merchant screen across all 70 modules, which is the class
+     * of change `D-25` reserves to the owner. This case covers the operator surface only.
+     */
+    public function test_the_operator_store_card_does_not_paint_the_merchant_name_in_the_raw_brand(): void
+    {
+        $view = base_path('resources/views/store/index.blade.php');
+
+        $this->assertFileExists($view);
+
+        $source = (string) preg_replace('#\{\{--.*?--\}\}#s', '', (string) file_get_contents($view));
+
+        /* The premise first: the two elements are still there to be measured. */
+        $this->assertMatchesRegularExpression(
+            '/<h4[^>]*>\s*\{\{\s*\$user->name\s*\}\}\s*<\/h4>/',
+            $source,
+            'the operator store card no longer prints the merchant name in an h4, so this case is '
+            . 'measuring a screen that has changed shape — re-read it before relaxing anything.'
+        );
+        $this->assertMatchesRegularExpression(
+            '/<small[^>]*>\s*\{\{\s*\$user->email\s*\}\}\s*<\/small>/',
+            $source,
+            'the operator store card no longer prints the merchant email in a <small>, which is '
+            . 'what takes the design system\'s muted foreground.'
+        );
+
+        /* THE RATCHET, both elements by name rather than a count of the class in the file. */
+        $this->assertDoesNotMatchRegularExpression(
+            '/<h4[^>]*\btext-primary\b[^>]*>\s*\{\{\s*\$user->name\s*\}\}/',
+            $source,
+            'the merchant name is painted in the brand colour again. In light mode that is the RAW '
+            . 'brand on a white card: 2.19:1 on theme-2 and below AA for 63.6% of the colours the '
+            . 'picker can emit.'
+        );
+        $this->assertDoesNotMatchRegularExpression(
+            '/<small[^>]*\btext-primary\b/',
+            $source,
+            'the merchant email is painted in the brand colour again, and a bare <small> is exactly '
+            . 'what the design system\'s muted foreground rule was written for.'
+        );
+    }
+
     /** @return list<string> */
     private function harnessSurfaces(): array
     {

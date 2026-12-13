@@ -557,17 +557,63 @@
                 var raw = getComputedStyle(document.body).getPropertyValue('--theme-color').trim();
                 if (!raw) { return; }
 
-                var rgb = null;
-                var hex = raw.replace('#', '');
-                if (/^[0-9a-f]{3}$/i.test(hex)) {
-                    rgb = [parseInt(hex[0] + hex[0], 16), parseInt(hex[1] + hex[1], 16), parseInt(hex[2] + hex[2], 16)];
-                } else if (/^[0-9a-f]{6}$/i.test(hex)) {
-                    rgb = [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)];
-                } else {
-                    var m = raw.match(/rgba?\(([^)]+)\)/);
-                    if (m) { rgb = m[1].split(',').slice(0, 3).map(function (v) { return parseFloat(v); }); }
+                /* WHAT THE PICKER CAN ACTUALLY EMIT -- wider than the two hex shapes this read
+                   until 2026-12-13, and the gap was not academic. `StoreColour::isValid()` is the
+                   rule the settings handler asks before it writes `color`, and it accepts a 3-to-8
+                   digit hex, a colour NAME, and `rgb()`/`rgba()` whose components may be
+                   PERCENTAGES. Three shapes therefore reached this script and none of them parsed:
+
+                     a name (`yellow`)      -> matched nothing, early return, and the CSS fallback
+                                               arm is `#fff`: white on yellow measures 1.07:1.
+                     `rgb(95%, 95%, 90%)`   -> parseFloat read 95, 95, 90, i.e. a near-BLACK brand,
+                                               so white was chosen for a near-WHITE fill: 1.13:1.
+                     `#abcd`, `#aabbccdd`   -> matched nothing, the same early return as a name.
+
+                   PARSED rather than guarded against, because the early return is not a safe
+                   default: it leaves a literal ink standing on a fill nobody measured. The two
+                   regexes stay FIRST so the widget's own `#rrggbb` costs nothing, and the canvas is
+                   asked only for what they cannot read -- it normalises every colour the browser
+                   itself accepts, names and `hsl()` among them, and answers null for a value that
+                   is not a colour at all, which is the one case that still returns. */
+                var channels = function (value) {
+                    var hex = value.replace('#', '');
+                    if (/^[0-9a-f]{3,4}$/i.test(hex)) {
+                        return [0, 1, 2].map(function (i) { return parseInt(hex[i] + hex[i], 16); });
+                    }
+                    if (/^[0-9a-f]{6}$/i.test(hex) || /^[0-9a-f]{8}$/i.test(hex)) {
+                        return [0, 2, 4].map(function (i) { return parseInt(hex.slice(i, i + 2), 16); });
+                    }
+                    var m = value.match(/rgba?\(([^)]+)\)/i);
+                    if (!m) { return null; }
+                    var parts = m[1].split('/')[0].split(/[\s,]+/).filter(function (p) { return p !== ''; });
+                    if (parts.length < 3) { return null; }
+                    return parts.slice(0, 3).map(function (p) {
+                        var n = parseFloat(p);
+                        return p.indexOf('%') >= 0 ? n * 2.55 : n;
+                    });
+                };
+
+                var normalise = function (value) {
+                    var ctx = null;
+                    try { ctx = document.createElement('canvas').getContext('2d'); } catch (err) { ctx = null; }
+                    if (!ctx) { return null; }
+                    ctx.fillStyle = '#010203';
+                    ctx.fillStyle = value;
+                    return ctx.fillStyle === '#010203' ? null : ctx.fillStyle;
+                };
+
+                var rgb = channels(raw);
+                if (!rgb) {
+                    var resolved = normalise(raw);
+                    rgb = resolved ? channels(resolved) : null;
                 }
-                if (!rgb || rgb.some(function (v) { return isNaN(v); })) { return; }
+                if (!rgb || rgb.length !== 3 || rgb.some(function (v) { return isNaN(v); })) { return; }
+
+                /* CLAMPED AND ROUNDED ONCE, here, so every arithmetic below reads a real channel.
+                   The validator's own pattern is `\d{1,3}`, so `rgb(300, 0, 0)` is a value a store
+                   may keep; CSS clamps it to 255 when it PAINTS, and an unclamped 300 here would
+                   put the luminance above 1 and pick the ink for a colour that does not exist. */
+                rgb = rgb.map(function (v) { return Math.min(255, Math.max(0, Math.round(v))); });
 
                 // WCAG 2.x relative luminance, then the standard contrast ratio against each
                 // candidate. Choosing by ratio rather than by a luminance threshold is what
@@ -587,10 +633,46 @@
                 var WHITE = [255, 255, 255];
                 var INK = [17, 24, 28];   // near-black, not pure black: softer on a mid tone
 
-                document.documentElement.style.setProperty(
-                    '--ss-onbrand',
-                    ratio(WHITE, rgb) >= ratio(INK, rgb) ? '#ffffff' : '#11181c'
-                );
+                /* THE INK ON THE BRAND FILL: of white and the near-black, whichever MEASURES
+                   higher on the merchant's own colour -- and then, if even that one misses AA, the
+                   dark candidate is darkened towards black until it clears, which is the same move
+                   as the two loops below and not a new idea.
+
+                   WHY THE THIRD STEP EXISTS, measured 2026-12-13 over the whole space the picker
+                   can emit rather than over the ten presets: the two fixed candidates CROSS at
+                   4.23:1, so a brand near the crossover is handed the better of two failures.
+                   6.17% of the colour cube is in that band (39,244 of 636,056 sampled), the worst
+                   case is 4.23:1 at rgb(156,99,192), and `#787878` -- which `<input type="color">`
+                   emits as readily as any other value -- came out at 4.42:1. The crossover figure
+                   was ALREADY asserted, by
+                   SharedChromeBrandInkContrastTest::test_the_script_rule_cannot_move_a_brand_that_white_already_cleared,
+                   which used it to prove that a brand white already cleared cannot move. The
+                   consequence for a brand INSIDE the band was never drawn, and the ten presets and
+                   the platform default all sit outside it, so no sampled measurement could show it.
+
+                   DARKENING THE NEAR-BLACK RATHER THAN WIDENING IT TO PURE BLACK FOR EVERYONE: the
+                   step runs only when both candidates fail, so every brand that resolved an ink
+                   before resolves the SAME ink now -- which is what keeps that file's
+                   seven-unchanged / four-changed reading true -- while white against pure black
+                   covers the whole cube at a worst case of 4.58:1, so the loop always terminates
+                   with AA met. Integer steps, so no float accumulation decides a label's colour. */
+                var hexOf = function (c) {
+                    return '#' + c.map(function (v) { return ('0' + v.toString(16)).slice(-2); }).join('');
+                };
+
+                var onbrand = ratio(WHITE, rgb) >= ratio(INK, rgb) ? WHITE : INK;
+
+                if (ratio(onbrand, rgb) < 4.5) {
+                    var steps = 25;
+                    var k = 0;
+                    while (k <= steps) {
+                        onbrand = INK.map(function (v) { return Math.round(v * (steps - k) / steps); });
+                        if (ratio(onbrand, rgb) >= 4.5) { break; }
+                        k = k + 1;
+                    }
+                }
+
+                document.documentElement.style.setProperty('--ss-onbrand', hexOf(onbrand));
 
                 /* AND THE BRAND AS LINK TEXT ON A LIGHT SURFACE, which is the same defect
                    pointing the other way: the breadcrumb link is `var(--theme-color)` on the

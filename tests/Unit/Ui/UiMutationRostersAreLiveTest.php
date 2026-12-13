@@ -47,6 +47,7 @@ final class UiMutationRostersAreLiveTest extends TestCase
         'tests/Support/bin/mutate-p06-06-coupon-pdf.py' => 7,
         'tests/Support/bin/mutate-p25-g03-evidence-tree-coverage.py' => 10,
         'tests/Support/bin/mutate-p25-f02-staff-roster.py' => 12,
+        'tests/Support/bin/mutate-p06-06-brand-ink-space.py' => 18,
     ];
 
     /** @return array{0: int, 1: string} exit status and combined output */
