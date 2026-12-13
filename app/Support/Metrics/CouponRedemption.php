@@ -121,10 +121,35 @@ final class CouponRedemption extends Metric implements SingleFigureMetric
 
         $window->applyTo($query, 'orders.order_date');
 
+        /*
+         * `P4-F120`, OWNER RULING 2026-12-13 -- THE AUTHORITATIVE FIGURE IS THE MONEY, AND THIS
+         * METRIC WAS SUMMING A COLUMN THAT HOLDS A RATE ON TWO OF ITS SEVEN PRODUCERS.
+         *
+         * `CouponDiscountAmountProducerCensusTest` measures where each figure comes from: on the
+         * unflagged non-fixed-product branch and on the flagged non-fixed-product branch where the
+         * store HAS a shipping method configured, `coupon_discount_amount` is
+         * `$coupon->discount_amount` -- the CONFIGURED RATE. So a 10% coupon that took 22.00 off a
+         * 220.00 basket contributed **10.00** to a merchant's coupon-redemption total, and a flat
+         * coupon contributed its real money, and the two were added together.
+         *
+         * `applied_discount_amount` (`GAP-1401`) is server-derived at all seventeen gateway writers
+         * and at `CouponRedemptionRecorder`, from a source no request can reach, and is NULL exactly
+         * when no writer established one. Preferring it and falling back to the legacy column keeps
+         * every historical row answering what it answers today -- the ruling's *"preserve historical
+         * records"*, with no migration and no backfill -- while every row written since `GAP-1401`
+         * contributes the money that was actually deducted.
+         *
+         * THE CAVEATS BELOW ARE UNCHANGED AND STILL RIGHT. They are about COVERAGE -- which orders
+         * recorded a redemption at all -- not about which column the figure is read from, so this
+         * change narrows neither of them. A window reaching back before `P4-F134`/`P4-F135` is still
+         * both under- and over-counted, and this makes the rows it DOES have mean one thing instead
+         * of two.
+         */
         $aggregate = $this->sumByCurrency(
             $query,
             'orders.currency_code',
-            'order_coupon_details.coupon_discount_amount'
+            'COALESCE(order_coupon_details.applied_discount_amount, '
+            . 'order_coupon_details.coupon_discount_amount)'
         );
 
         $fullyRecorded = $this->windowIsFullyRecorded($scope, $window);
@@ -148,7 +173,9 @@ final class CouponRedemption extends Metric implements SingleFigureMetric
                 $fullyRecorded
                     ? MetricCaveat::COUPON_REDEMPTION_COVERAGE
                     : MetricCaveat::COUPON_REDEMPTION_UNRELIABLE,
-                // coupon_discount_amount is FLOAT on order_coupon_details.
+                /* Both columns of the COALESCE are `float()` on `order_coupon_details`, i.e.
+                   a MySQL `double`, so the basis is the same for the expression as it was
+                   for the column alone. */
                 MetricCaveat::FLOAT_PRECISION,
             ],
             $fullyRecorded

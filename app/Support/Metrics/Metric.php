@@ -336,6 +336,28 @@ abstract class Metric
      */
     private const AMOUNT_EXPRESSIONS = [
         'order_coupon_details.coupon_discount_amount',
+        /*
+         * `P4-F120`, OWNER RULING 2026-12-13: *"the authoritative financial meaning of an applied
+         * discount is the actual monetary amount deducted, not the configured percentage rate"*,
+         * and *"use the existing server-derived `applied_discount_amount` as the authoritative
+         * monetary value"*.
+         *
+         * WHY A `COALESCE` AND NOT A COLUMN SWAP. `applied_discount_amount` is NULL on every row
+         * written before `GAP-1401` added it, and the same ruling says *"preserve historical
+         * records"* and forbids a backfill. So the authoritative figure is preferred where a writer
+         * established one and the legacy column answers for the rest -- which is byte-identical to
+         * today's figure on every historical row, and is why no existing metric assertion moves.
+         *
+         * WHAT IT CORRECTS. `CouponDiscountAmountProducerCensusTest` measures SEVEN producers of
+         * `coupon_discount_amount`, and on two of them -- unflagged non-fixed-product, and flagged
+         * non-fixed-product where the store HAS a shipping method configured -- the value is the
+         * CONFIGURED RATE, not money. Summing it as money therefore added `10.00` for a 10% coupon
+         * that really took `22.00` off. Both columns are `float()` (a MySQL `double`), so
+         * `MetricCaveat::FLOAT_PRECISION` applies to the expression exactly as it applied to the
+         * column alone.
+         */
+        'COALESCE(order_coupon_details.applied_discount_amount, '
+        . 'order_coupon_details.coupon_discount_amount)',
         'orders.final_price',
         'store_order_financials.customer_total',
         'store_order_financials.gross_profit',
