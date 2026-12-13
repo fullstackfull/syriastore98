@@ -8158,5 +8158,10 @@
     "Only an operator with full access can change what other operators may reach.": "لا يستطيع تغيير ما يصل إليه المشغّلون الآخرون إلا مشغّل يملك وصولًا كاملًا.",
     "You do not have access to this part of the platform.": "لا تملك وصولًا إلى هذا الجزء من المنصة.",
     "Plans and plan coupons": "الباقات وكوبونات الباقات",
-    "Subscription payments and refunds": "مدفوعات الاشتراك والمبالغ المستردة"
+    "Subscription payments and refunds": "مدفوعات الاشتراك والمبالغ المستردة",
+    "No team members yet": "لا أعضاء في الفريق بعد",
+    "Colleagues you add appear here with their role and whether they can sign in.": "يظهر الزملاء الذين تضيفهم هنا مع دورهم وما إذا كان بإمكانهم تسجيل الدخول.",
+    "Sign-in enabled": "الدخول مُفعَّل",
+    "No role assigned": "لا دور مُسنَد",
+    "Account type": "نوع الحساب"
 }
