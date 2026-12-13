@@ -187,26 +187,27 @@ def run(test, filt):
 
 
 fails = []
-for name, path, old, new, test, filt in MUTANTS:
-    full = os.path.join(ROOT, path)
-    src = io.open(full, encoding='utf-8').read()
-    if src.count(old) != 1:
-        print('ANCHOR (%d hits) %s' % (src.count(old), name)); fails.append(name); continue
-    io.open(full + '.bak', 'w', encoding='utf-8').write(src)
-    st = os.stat(full)
-    io.open(full, 'w', encoding='utf-8').write(src.replace(old, new))
-    os.utime(full, (st.st_atime, st.st_mtime + 2))
-    subprocess.run(['php', 'artisan', 'view:clear'], cwd=ROOT, capture_output=True)
-    code, out = run(test, filt)
-    shutil.move(full + '.bak', full)
-    os.utime(full, (st.st_atime, st.st_mtime))
-    subprocess.run(['php', 'artisan', 'view:clear'], cwd=ROOT, capture_output=True)
-    if code == 0:
-        print('SURVIVED  %s  -> %s' % (name, filt)); fails.append(name)
-        print(out)
-    else:
-        print('CAUGHT    %s' % name)
+if __name__ == '__main__':
+    for name, path, old, new, test, filt in MUTANTS:
+        full = os.path.join(ROOT, path)
+        src = io.open(full, encoding='utf-8').read()
+        if src.count(old) != 1:
+            print('ANCHOR (%d hits) %s' % (src.count(old), name)); fails.append(name); continue
+        io.open(full + '.bak', 'w', encoding='utf-8').write(src)
+        st = os.stat(full)
+        io.open(full, 'w', encoding='utf-8').write(src.replace(old, new))
+        os.utime(full, (st.st_atime, st.st_mtime + 2))
+        subprocess.run(['php', 'artisan', 'view:clear'], cwd=ROOT, capture_output=True)
+        code, out = run(test, filt)
+        shutil.move(full + '.bak', full)
+        os.utime(full, (st.st_atime, st.st_mtime))
+        subprocess.run(['php', 'artisan', 'view:clear'], cwd=ROOT, capture_output=True)
+        if code == 0:
+            print('SURVIVED  %s  -> %s' % (name, filt)); fails.append(name)
+            print(out)
+        else:
+            print('CAUGHT    %s' % name)
 
-print()
-print('roster: %d mutations, %d caught, %d survived' % (len(MUTANTS), len(MUTANTS) - len(fails), len(fails)))
-sys.exit(1 if fails else 0)
+    print()
+    print('roster: %d mutations, %d caught, %d survived' % (len(MUTANTS), len(MUTANTS) - len(fails), len(fails)))
+    sys.exit(1 if fails else 0)

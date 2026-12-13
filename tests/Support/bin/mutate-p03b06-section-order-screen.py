@@ -237,4 +237,5 @@ MUTATIONS = [
     ),
 ]
 
-sys.exit(main(MUTATIONS))
+if __name__ == '__main__':
+    sys.exit(main(MUTATIONS))

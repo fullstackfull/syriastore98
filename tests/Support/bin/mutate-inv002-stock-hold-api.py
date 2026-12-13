@@ -491,34 +491,35 @@ def run(filt):
 
 
 fails = []
-for name, path, old, new, filt in MUTANTS:
-    full = os.path.join(ROOT, path)
-    src = io.open(full, encoding='utf-8').read()
-    if src.count(old) != 1:
-        print('ANCHOR (%d hits) %s' % (src.count(old), name)); fails.append(name); continue
-    io.open(full + '.bak', 'w', encoding='utf-8').write(src)
-    st = os.stat(full)
-    # THE RESTORE IS A `shutil.move` OF A FILE THIS SCRIPT CREATED, so it carries the UMASK's mode
-    # and not the original's. Measured 2026-12-06: every run of this roster silently flipped
-    # `routes/api.php` from 755 to 644 and left it in the working tree as a `mode change` hunk --
-    # a diff the lane then has to notice and undo by hand. The mtime was already being restored
-    # for the Blade compiler's sake (below); the MODE needs the same treatment and did not have it.
-    io.open(full, 'w', encoding='utf-8').write(src.replace(old, new))
-    # Blade recompiles only when the source is NEWER, and a restore that keeps the old mtime
-    # renders the MUTANT (CLAUDE.md §1, measured). Bump going in, restore and clear coming out.
-    os.utime(full, (st.st_atime, st.st_mtime + 2))
-    subprocess.run(['php', 'artisan', 'view:clear'], cwd=ROOT, capture_output=True)
-    code, out = run(filt)
-    shutil.move(full + '.bak', full)
-    os.chmod(full, st.st_mode & 0o7777)
-    os.utime(full, (st.st_atime, st.st_mtime))
-    subprocess.run(['php', 'artisan', 'view:clear'], cwd=ROOT, capture_output=True)
-    if code == 0:
-        print('SURVIVED  %s  -> %s' % (name, filt)); fails.append(name)
-        print(out)
-    else:
-        print('CAUGHT    %s' % name)
+if __name__ == '__main__':
+    for name, path, old, new, filt in MUTANTS:
+        full = os.path.join(ROOT, path)
+        src = io.open(full, encoding='utf-8').read()
+        if src.count(old) != 1:
+            print('ANCHOR (%d hits) %s' % (src.count(old), name)); fails.append(name); continue
+        io.open(full + '.bak', 'w', encoding='utf-8').write(src)
+        st = os.stat(full)
+        # THE RESTORE IS A `shutil.move` OF A FILE THIS SCRIPT CREATED, so it carries the UMASK's mode
+        # and not the original's. Measured 2026-12-06: every run of this roster silently flipped
+        # `routes/api.php` from 755 to 644 and left it in the working tree as a `mode change` hunk --
+        # a diff the lane then has to notice and undo by hand. The mtime was already being restored
+        # for the Blade compiler's sake (below); the MODE needs the same treatment and did not have it.
+        io.open(full, 'w', encoding='utf-8').write(src.replace(old, new))
+        # Blade recompiles only when the source is NEWER, and a restore that keeps the old mtime
+        # renders the MUTANT (CLAUDE.md §1, measured). Bump going in, restore and clear coming out.
+        os.utime(full, (st.st_atime, st.st_mtime + 2))
+        subprocess.run(['php', 'artisan', 'view:clear'], cwd=ROOT, capture_output=True)
+        code, out = run(filt)
+        shutil.move(full + '.bak', full)
+        os.chmod(full, st.st_mode & 0o7777)
+        os.utime(full, (st.st_atime, st.st_mtime))
+        subprocess.run(['php', 'artisan', 'view:clear'], cwd=ROOT, capture_output=True)
+        if code == 0:
+            print('SURVIVED  %s  -> %s' % (name, filt)); fails.append(name)
+            print(out)
+        else:
+            print('CAUGHT    %s' % name)
 
-print()
-print('roster: %d mutations, %d caught, %d survived' % (len(MUTANTS), len(MUTANTS) - len(fails), len(fails)))
-sys.exit(1 if fails else 0)
+    print()
+    print('roster: %d mutations, %d caught, %d survived' % (len(MUTANTS), len(MUTANTS) - len(fails), len(fails)))
+    sys.exit(1 if fails else 0)

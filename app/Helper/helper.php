@@ -765,13 +765,17 @@ if (!function_exists('withoutPageExposedCredentials')) {
      *
      *   WHAT THE VALUE IS. `Workdo\Marketing`'s business-card screen has a "page password" field
      *   (store/index.blade.php:2014) whose write VALIDATES IT WITH `Rules\Password::defaults()`
-     *   (StoreController.php:1726-1735) and stores it in `settings` under the name `password`. So it is a
+     *   (`Workdo\Marketing\...\Http\Controllers\StoreController::domainsetting()`, the VENDORED one under
+     *   `packages/workdo/Marketing/src/app/` -- this read `StoreController.php:1726-1735`, a bare filename
+     *   and a line range, until 2026-12-13, and `app/`'s OWN `StoreController` holds no
+     *   `Password::defaults` at all, so a reader checking the claim in the obvious file found nothing and
+     *   would have concluded the claim was false) and stores it in `settings` under the name `password`. So it is a
      *   real, strength-checked password that a merchant chose -- and therefore one they may well reuse.
      *
      *   WHERE IT WENT. Two vendored views print it into a JavaScript variable:
      *   layouts/theme_script.blade.php:108 (`Appoinment::Marketing("password")`, which is
      *   `getAdminAllSetting()[$var]`) and card/theme2/index.blade.php:1374 (`$company_setting["password"]`,
-     *   from StoreController:40). The browser then compares the typed value to that variable
+     *   from that same vendored `StoreController::index()`). The browser then compares the typed value to that variable
      *   (theme_script.blade.php:127), so the "protection" was always readable in View Source.
      *
      *   WHO COULD SEE IT. `GET /cards/{slug}` is declared in a `Route::middleware(['web'])` group with NO

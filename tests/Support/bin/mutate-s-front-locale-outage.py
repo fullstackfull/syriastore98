@@ -92,32 +92,33 @@ def run(test, filt):
 
 
 caught, survived = [], []
-for name, rel, present, replacement, test, filt in MUTATIONS:
-    path = os.path.join(ROOT, rel)
-    original = open(path).read()
-    if original.count(present) != 1:
-        print('SKIP  %-55s anchor not found exactly once (%d)' % (name, original.count(present)))
-        continue
-    open(path, 'w').write(original.replace(present, replacement))
-    try:
-        code, out = run(test, filt)
-    finally:
-        open(path, 'w').write(original)
-    tail = [l for l in out.strip().split('\n') if l.strip().startswith('Tests:')]
-    verdict = 'CAUGHT' if code != 0 else 'SURVIVED'
-    (caught if code != 0 else survived).append(name)
-    print('%-9s %-55s %s' % (verdict, name, tail[-1].strip() if tail else out.strip().split(chr(10))[-1][:60]))
+if __name__ == '__main__':
+    for name, rel, present, replacement, test, filt in MUTATIONS:
+        path = os.path.join(ROOT, rel)
+        original = open(path).read()
+        if original.count(present) != 1:
+            print('SKIP  %-55s anchor not found exactly once (%d)' % (name, original.count(present)))
+            continue
+        open(path, 'w').write(original.replace(present, replacement))
+        try:
+            code, out = run(test, filt)
+        finally:
+            open(path, 'w').write(original)
+        tail = [l for l in out.strip().split('\n') if l.strip().startswith('Tests:')]
+        verdict = 'CAUGHT' if code != 0 else 'SURVIVED'
+        (caught if code != 0 else survived).append(name)
+        print('%-9s %-55s %s' % (verdict, name, tail[-1].strip() if tail else out.strip().split(chr(10))[-1][:60]))
 
-print()
-print('caught %d, survived %d of %d' % (len(caught), len(survived), len(caught) + len(survived)))
+    print()
+    print('caught %d, survived %d of %d' % (len(caught), len(survived), len(caught) + len(survived)))
 
-undeclared = [m for m in survived if m not in DECLARED_SURVIVORS]
+    undeclared = [m for m in survived if m not in DECLARED_SURVIVORS]
 
-for m in survived:
-    if m in DECLARED_SURVIVORS:
-        print('  DECLARED SURVIVOR:', m)
-        print('      ', DECLARED_SURVIVORS[m])
-    else:
-        print('  UNDECLARED SURVIVOR (a hole in the suite):', m)
+    for m in survived:
+        if m in DECLARED_SURVIVORS:
+            print('  DECLARED SURVIVOR:', m)
+            print('      ', DECLARED_SURVIVORS[m])
+        else:
+            print('  UNDECLARED SURVIVOR (a hole in the suite):', m)
 
-sys.exit(1 if undeclared else 0)
+    sys.exit(1 if undeclared else 0)

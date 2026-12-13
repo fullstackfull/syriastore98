@@ -98,4 +98,5 @@ mutations = [
         T, 'test_every_operator_screen_is_measured_or_declared_not_a_surface'),
 ]
 
-sys.exit(run(mutations))
+if __name__ == '__main__':
+    sys.exit(run(mutations))

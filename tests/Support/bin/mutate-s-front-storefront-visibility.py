@@ -81,29 +81,30 @@ def run(test, filt):
 
 
 caught, survived = [], []
-for name, rel, present, replacement, test, filt in MUTATIONS:
-    path = os.path.join(ROOT, rel)
-    original = open(path, encoding='utf-8').read()
-    stat = os.stat(path)
-    n = original.count(present)
-    if n < 1:
-        print('SKIP      %-60s anchor absent' % name)
-        continue
-    open(path, 'w', encoding='utf-8').write(original.replace(present, replacement))
-    os.utime(path, (stat.st_atime, stat.st_mtime + 1))
-    subprocess.run(['php', 'artisan', 'view:clear'], cwd=ROOT, capture_output=True)
-    try:
-        code, out = run(test, filt)
-    finally:
-        open(path, 'w', encoding='utf-8').write(original)
-        os.utime(path, (stat.st_atime, stat.st_mtime + 2))
+if __name__ == '__main__':
+    for name, rel, present, replacement, test, filt in MUTATIONS:
+        path = os.path.join(ROOT, rel)
+        original = open(path, encoding='utf-8').read()
+        stat = os.stat(path)
+        n = original.count(present)
+        if n < 1:
+            print('SKIP      %-60s anchor absent' % name)
+            continue
+        open(path, 'w', encoding='utf-8').write(original.replace(present, replacement))
+        os.utime(path, (stat.st_atime, stat.st_mtime + 1))
         subprocess.run(['php', 'artisan', 'view:clear'], cwd=ROOT, capture_output=True)
-    tail = [l for l in out.strip().split('\n') if l.strip().startswith('Tests:')]
-    verdict = 'CAUGHT' if code != 0 else 'SURVIVED'
-    (caught if code != 0 else survived).append(name)
-    print('%-9s %-60s %s' % (verdict, name, tail[-1].strip() if tail else out.strip().split(chr(10))[-1][:50]))
+        try:
+            code, out = run(test, filt)
+        finally:
+            open(path, 'w', encoding='utf-8').write(original)
+            os.utime(path, (stat.st_atime, stat.st_mtime + 2))
+            subprocess.run(['php', 'artisan', 'view:clear'], cwd=ROOT, capture_output=True)
+        tail = [l for l in out.strip().split('\n') if l.strip().startswith('Tests:')]
+        verdict = 'CAUGHT' if code != 0 else 'SURVIVED'
+        (caught if code != 0 else survived).append(name)
+        print('%-9s %-60s %s' % (verdict, name, tail[-1].strip() if tail else out.strip().split(chr(10))[-1][:50]))
 
-print()
-print('caught %d, survived %d of %d' % (len(caught), len(survived), len(caught) + len(survived)))
-for s in survived:
-    print('  SURVIVOR:', s)
+    print()
+    print('caught %d, survived %d of %d' % (len(caught), len(survived), len(caught) + len(survived)))
+    for s in survived:
+        print('  SURVIVOR:', s)

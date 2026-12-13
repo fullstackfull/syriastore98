@@ -107,4 +107,5 @@ MUTATIONS = [
 # clearer, not because it is observably different. Measured 2026-12-01.
 # ---------------------------------------------------------------------------------------------
 
-sys.exit(run(MUTATIONS))
+if __name__ == '__main__':
+    sys.exit(run(MUTATIONS))

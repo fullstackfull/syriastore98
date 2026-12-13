@@ -124,4 +124,5 @@ def run():
     return 0 if all(v == 'CAUGHT' for _, v in results) else 1
 
 
-sys.exit(run())
+if __name__ == '__main__':
+    sys.exit(run())
