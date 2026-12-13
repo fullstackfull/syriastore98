@@ -1220,13 +1220,21 @@ foreach ($defaultCurrencies as $currency) {
          * grant's counters, so "what did support actually do with the access I gave them" has an
          * answer per use rather than per session.
          *
-         * WHY THE DEFAULT IS `false`. With the table empty, `true` refuses every support login on
-         * the first deploy — support staff could not help a merchant who is on the phone — and the
-         * merchant-facing consent screen is the half of this requirement that is not built here.
-         * Switching it on is an operational decision with a prerequisite, so it is named as owner
-         * question 1 rather than taken by this change. `SupportAccessEnforcementTest` drives both
-         * modes and asserts opposite outcomes, so the enforced path is executed in CI and is not
-         * dormant code.
+         * WHY THE DEFAULT IS `false` IN PRODUCTION. With the table empty, `true` refuses every
+         * support login on the first deploy — support staff could not help a merchant who is on
+         * the phone. Switching it on was named as owner question 1 rather than taken by this
+         * change. `SupportAccessEnforcementTest` drives both modes and asserts opposite outcomes,
+         * so the enforced path is executed in CI and is not dormant code.
+         *
+         * **TWO CORRECTIONS, 2026-12-13.** This paragraph said the consent screen *"is the half of
+         * this requirement that is not built here"*. (1) It was built on 2026-11-30 under `J30` —
+         * `GET /support-access`, `SupportAccessConsentController` — so the prerequisite it names is
+         * met, and a reader could have taken the old sentence as "so flip the key". (2) The owner
+         * ANSWERED question 1 that same day: *"measure first, then enforce"*, which authorises the
+         * measurement and the screen and explicitly not enforcement. So the key stays off in
+         * production by DECISION, not for want of a screen. Since 2026-12-12 the default is
+         * environment-aware (`SupportAccessEnforcement::enforcedByDefaultIn()`): ON in `local`, so
+         * the enforced path is exercised by a real deployment, and OFF everywhere else.
          */
         $supportAccess = \App\Support\SupportAccess\SupportAccessGate::impersonationDecision(
             $request->user(),
