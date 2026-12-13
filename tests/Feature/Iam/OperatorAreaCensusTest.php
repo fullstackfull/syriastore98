@@ -126,6 +126,86 @@ class OperatorAreaCensusTest extends SecurityTestCase
             . 'describing the product: ' . implode(', ', $empty));
     }
 
+    /**
+     * `IAM-001` — EVERY GRANTABLE AREA IS LABELLED ON THE SCREEN THAT GRANTS IT, IN BOTH LANGUAGES.
+     *
+     * MEASURED 2026-12-13 AND THREE OF THE TWENTY-ONE FAILED: `host-claims`, `security-log` and
+     * `staff` had no entry in the screen's `$areaLabels`, whose render site reads
+     * `$areaLabels[$area] ?? $area` — so the operator's own access screen printed those three raw
+     * PATH SEGMENTS as checkbox labels and in the "Allowed:" line, identically in Arabic and in
+     * English, because a raw segment is not a translation key and never reaches the translator.
+     *
+     * WHY NOTHING ELSE HERE SAW IT, which is the reason this case exists rather than a reading:
+     * the three areas were DECLARED correctly, so `test_every_operator_gated_route_is_declared`
+     * and `test_every_declared_area_still_exists` both passed; the gate refused correctly, so
+     * every behavioural case passed; the screen answered 200, so a status assertion passed; and
+     * `__()` was never called with a missing key, so the translation-integrity gate passed too —
+     * the `?? $area` fallback BYPASSES the translator instead of failing it. The whole class of
+     * defect is a missing map entry behind a silent default.
+     *
+     * BOTH DIRECTIONS. A label for something that is not grantable fails as well, because the
+     * screen would name a box the gate cannot honour — and `operator-access` is reserved, so it
+     * is labelled through `$selfGoverning` and deliberately not in the grantable set.
+     *
+     * AND THE ARABIC IS ASSERTED, not assumed: CLAUDE.md records that a missing `__()` key renders
+     * English with no error, so a future area labelled with a brand-new English string would read
+     * as labelled here while an Arabic operator saw English. The keys are read out of the view and
+     * looked up in `resources/lang/ar.json`.
+     */
+    public function test_every_grantable_area_is_labelled_on_this_screen(): void
+    {
+        $view = (string) file_get_contents(base_path('resources/views/iam/operator-access.blade.php'));
+
+        $this->assertMatchesRegularExpression('/\$areaLabels\s*=\s*\[/', $view,
+            'premise: the operator access screen no longer builds an $areaLabels map, so this '
+            . 'case is measuring nothing. Re-point it at whatever names the areas now.');
+
+        preg_match('/\$areaLabels\s*=\s*\[(.*?)\n    \];/s', $view, $block);
+
+        /* Strip PHP comments out of the map body first: CLAUDE.md's census-reads-comments trap,
+           and this very block carries a comment naming all three of the areas it adds. */
+        $body = (string) preg_replace('#/\*.*?\*/#s', '', $block[1] ?? '');
+
+        preg_match_all("/'([a-z0-9\-]+)'\s*=>\s*__\('([^']+)'\)/", $body, $pairs, PREG_SET_ORDER);
+
+        $labelled = [];
+
+        foreach ($pairs as $pair) {
+            $labelled[$pair[1]] = $pair[2];
+        }
+
+        $grantable = OperatorAreas::grantable();
+
+        sort($grantable);
+
+        $keys = array_keys($labelled);
+
+        sort($keys);
+
+        $this->assertSame($grantable, $keys,
+            'the areas this screen labels and the areas it may grant have diverged. Unlabelled '
+            . 'areas print their raw path segment in both languages; a label for an ungrantable '
+            . 'area names a box the gate cannot honour. Missing: '
+            . implode(', ', array_diff($grantable, $keys)) . ' | extra: '
+            . implode(', ', array_diff($keys, $grantable)));
+
+        $arabic = json_decode((string) file_get_contents(base_path('resources/lang/ar.json')), true);
+
+        $this->assertIsArray($arabic, 'premise: resources/lang/ar.json did not decode.');
+
+        $untranslated = [];
+
+        foreach ($labelled as $area => $english) {
+            if (! array_key_exists($english, $arabic) || trim((string) $arabic[$english]) === '') {
+                $untranslated[] = $area . ' => "' . $english . '"';
+            }
+        }
+
+        $this->assertSame([], $untranslated,
+            'these area labels have no Arabic entry, so an Arabic operator reads them in English '
+            . 'with no error anywhere: ' . implode(', ', $untranslated));
+    }
+
     /** BACKWARD, the other half: every declared residual still has at least one route. */
     public function test_every_declared_residual_still_exists(): void
     {
