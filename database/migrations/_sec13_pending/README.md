@@ -309,3 +309,28 @@ which is a limit on the EVIDENCE, not a defect in part A.
 **So the ordering stands, with one item added.** Before this migration is applied: the attempt
 limit and the two route throttles (already on the branch), and a decision on whether these two
 predicates are wanted — which now needs the harness above, not more reading.
+
+---
+
+## THE "NOTHING WRITES IT" PREMISE IS NOW A RATCHET, NOT A READING — 2026-12-13
+
+Everything above rests on one premise: the column is **inert**, because both reset flows write
+`null` into it and keep their state elsewhere. That premise was true by *reading* and guarded
+only at **one door** — `CustomerPasswordOtpColumnMigrationTest` asserts that
+`$customer->password_otp = null;` is still in `CustomerLoginController`'s send handler, by name.
+
+A per-door assertion cannot see a door nobody listed, and `P1-SEC-99` had just cost this project
+three corrections for exactly that: `stores.slug` was guarded writer-by-writer, each correction
+naming "the" writers, and a **fourth** was found by a census rather than by any of the three
+documents that stated the set. So the inverse question is now asked over every first-party and
+vendored file: **every assignment to `password_otp`, whatever its shape and wherever it is, assigns
+exactly `null`** — `tests/Unit/Security/PasswordOtpColumnHasNoWriterTest`, with the safe set being
+the VALUE (`null`) rather than a list of dangerous ones, comments stripped (five of these files
+quote the removed `Hash::make()` line in prose), and `tests/` deliberately out of scope because
+`CredentialSinksTest` force-fills the column as a correct fixture.
+
+Mutation-proved: restoring `$customer->password_otp = \Hash::make((string) $otp);` reds it by name.
+
+**This does not change the disposition — the migration stays unapplied.** It changes what the
+disposition rests on: if anyone ever writes a value into that column again, the premise of this
+whole document fails loudly instead of silently, and the ordering above is what they must read.

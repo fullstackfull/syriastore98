@@ -282,11 +282,38 @@ final class RecordedCouponTotalProvenanceTest extends SecurityTestCase
             . '`Order::order_detail()` publishes as the coupon row\'s `price` to the merchant\'s '
             . 'order screen and to the shipped Flutter app.');
 
-        $this->assertSame(0.0, (float) $recorded->coupon_final_amount,
-            'and what it records instead is the 0.00 an honest path stores: this handler '
-            . 'establishes no server figure on the no-stored-state branch, and the server\'s own '
-            . '`coupon_info` carries a hard-wired 0.00 for this key (premise case above). So the '
-            . 'correction is exactly value-preserving and not a new figure invented at the writer.');
+        /*
+         * AMENDED AT THE 2026-12-13 INTEGRATION, AND THE AMENDMENT IS THE INTERESTING PART: THIS
+         * ASSERTED 0.00 AND ITS REASON WAS TRUE ABOUT THE WRONG KEY.
+         *
+         * The reason read: *"this handler establishes no server figure on the no-stored-state
+         * branch, and the server's own `coupon_info` carries a hard-wired 0.00 for this key
+         * (premise case above)"*. Both halves are still measured and the premise case above still
+         * passes — but they are about `coupon_info.coupon_final_amount`, and a SECOND lane then
+         * wired this handler's own `apply_coupon()` answer through to the writer, whose
+         * **top-level** `final_price` carries the real total over the server's own cart. So a
+         * server figure DOES exist on this branch; it was simply never read. `coupon_info` 0.00
+         * and `final_price` 108.00 are two different keys of one answer, and "no server figure
+         * exists" was inferred from the first about the second.
+         *
+         * 108.00 is this fixture's own arithmetic, not a number chosen to pass: the coupon is
+         * `percentage` at `discount_amount` 10 over PRICE 120.00, so the server deducts 12.00 and
+         * 108.00 is what is left to pay. Recording it is the owner's 2026-12-13 ruling — the
+         * authoritative meaning of an applied discount is the monetary amount deducted — and the
+         * 0.00 this replaced is the value `Order::order_detail()` printed as "( -0 USD)" to the
+         * merchant's order screen and the shipped Flutter app.
+         *
+         * It is NOT the rejected implementation, which the same ruling forbids reviving: that one
+         * was keyed on an observable in order to PRESERVE the seven producers' stored values. This
+         * accepts the priced answer only when the coupon it priced is the coupon being recorded —
+         * `RecordedCouponFigure::answersFor()` — and otherwise still stores 0.00.
+         */
+        $this->assertSame(self::PRICE - (self::PRICE * 0.10), (float) $recorded->coupon_final_amount,
+            'and what it records instead is the total the SERVER priced over its own cart: '
+            . 'PRICE less this coupon\'s own 10% = ' . (self::PRICE - (self::PRICE * 0.10)) . '. '
+            . 'The figure is reached through `RecordedCouponTotal::fromServerFigure()`, so it is '
+            . 'floored and `is_finite`-guarded on the way in, and it is accepted only because the '
+            . 'priced answer provably belongs to the coupon this row records.');
 
         $this->assertSame(10.0, (float) $recorded->coupon_discount_amount,
             'AND THE BOUNDARY IS HELD IN THE SAME CASE: `coupon_discount_amount` still reads the '

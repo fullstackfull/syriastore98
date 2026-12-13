@@ -68,7 +68,19 @@ final class RecordedRedemptionAmount
     public static function forHistoryRow($serverFigure, $recorded): float
     {
         if ($serverFigure !== null) {
-            return max(0.0, (float) $serverFigure);
+            $established = (float) $serverFigure;
+
+            /* A NON-FINITE FIGURE IS NOT AN ESTABLISHED ONE. This limb is the sibling's
+               (`RecordedCouponTotal::fromServerFigure()` refuses one) arriving here at the
+               2026-12-13 integration, where an independent review named its absence: `max(0.0, INF)`
+               is `INF`, so flooring alone does not close the arm the floor was added for, and a
+               column a spend cap counts is the wrong place to store a figure no report can total.
+               It falls THROUGH to `$recorded` rather than answering 0.0 as the sibling does --
+               this function has a second figure and the sibling does not, and "not established" is
+               exactly the state the arm below already handles. */
+            if (is_finite($established)) {
+                return max(0.0, $established);
+            }
         }
 
         return max(0.0, (float) $recorded);

@@ -51,6 +51,22 @@ use Tests\TestCase;
  * `ProductShippingClassOwnershipTest` for the handlers each covers. Those tests, not this one, are
  * what assert a given door.
  *
+ * **THE MUTATING SITES *HAVE* NOW BEEN CLASSIFIED, AND ONLY THOSE — 2026-12-13, `P01-E1`.** The
+ * criterion's words are *"every reachable **mutation**"*, so the write-reaching subset was taken
+ * first: **five of these sites reach a write**, and the recognition was widened past "`->save()` on
+ * the same variable" to include a write chained on the resolution, a property assignment, a relation
+ * write and the object handed on as an argument. Four are authorised where they stand —
+ * `ProductController::store()` writes a product it created itself, `::update()`'s two sites
+ * re-resolve a route-bound product behind `MerchantPermissions::allowsAny()` and its ownership block
+ * (route-model binding on `Product` is unscoped, so that gate is the whole control), and
+ * `WoocomProductController` refuses on `store_id` explicitly. The fifth, `Testimonial::AvregeRating()`,
+ * had no control of its own and now scopes its aggregation to the product's own store
+ * (`Tests\Feature\Security\ReviewAverageIsScopedToTheProductsStoreTest`). **ONE CANDIDATE THE
+ * DETECTOR RAISED WAS A FALSE POSITIVE** — `Api\ApiController::addtocart()`'s `$product_stock_datas`,
+ * which no writer touches — and it is recorded because a classification that reports a site nobody
+ * read is the census failure this file exists to avoid. **THE READ-SIDE CLASSIFICATION IS STILL
+ * OUTSTANDING** and the paragraph above stands unchanged for it.
+ *
  * WHY A FILE-AND-COUNT KEY RATHER THAN A LINE. A line citation goes stale on any insertion above
  * it and this project has measured 147 hard-stale citations across its own test files
  * (`CLAUDE.md` §3). A per-file count survives every edit that does not change the population, which
