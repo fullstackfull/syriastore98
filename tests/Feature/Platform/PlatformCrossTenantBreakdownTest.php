@@ -704,7 +704,24 @@ class PlatformCrossTenantBreakdownTest extends SecurityTestCase
         $this->assertStringContainsStringIgnoringCase('no store exists yet', $figures['conversion']['hint']);
     }
 
-    /** The operator's screen renders all five, in both languages. */
+    /**
+     * The operator's screen renders all five, in both languages.
+     *
+     * `app()->setLocale()` DOES NOT SURVIVE THE REQUEST, AND THE ARABIC HALF OF THIS CASE NEVER
+     * RAN (fixed 2026-12-13 while adding `OrderSettlementFiguresReachTheirSurfacesTest`).
+     * `SetLocate` runs on every panel request and re-reads the locale from
+     * `auth()->user()->language`, which for a freshly made operator is null, so it sets `en` before
+     * the first Blade renders and `app()->getLocale()` reads `en` again afterwards -- measured. The
+     * `ar` pass therefore requested an ENGLISH page, and `__('Campaign traffic')`, evaluated in the
+     * test body at the same `en`, matched the English heading on it. Two wrongs cancelling: the
+     * case was green, the second language was never tested, and nothing could have said so because
+     * BOTH sides of the comparison went back to English together.
+     *
+     * So the locale is set where the middleware reads it, and the Arabic strings are LITERAL. A
+     * `__()` call is useless as the expectation here for the same reason it was useless before:
+     * `__()` returns its own key when nothing is declared, so an undeclared heading would be
+     * compared against itself and pass on an English page.
+     */
     public function test_the_operator_screen_renders_the_five_new_figures(): void
     {
         $now = $this->now();
@@ -714,24 +731,34 @@ class PlatformCrossTenantBreakdownTest extends SecurityTestCase
 
         $operator = $this->makePlatformAdmin();
 
-        foreach (['en', 'ar'] as $locale) {
-            app()->setLocale($locale);
+        $headings = [
+            'en' => [
+                'Referring pages',
+                'Devices by referring page',
+                'Campaign traffic',
+                'Coupon discounts given',
+                'Conversion',
+            ],
+            'ar' => [
+                'صفحات الإحالة',
+                'الأجهزة حسب الصفحة المُحيلة',
+                'حركة الحملات',
+                'خصومات الكوبونات الممنوحة',
+                'معدل التحويل',
+            ],
+        ];
+
+        foreach ($headings as $locale => $expected) {
+            $operator->language = $locale;
+            $operator->save();
 
             $body = $this->actingAs($operator->fresh())->get('/platform/analytics')->assertStatus(200)->getContent();
 
-            foreach ([
-                __('Referring pages'),
-                __('Devices by referring page'),
-                __('Campaign traffic'),
-                __('Coupon discounts given'),
-                __('Conversion'),
-            ] as $heading) {
+            foreach ($expected as $heading) {
                 $this->assertStringContainsString($heading, $body,
                     "the {$locale} screen does not render the heading '{$heading}'");
             }
         }
-
-        app()->setLocale('en');
     }
 
     /**

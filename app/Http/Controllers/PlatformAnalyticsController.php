@@ -87,6 +87,49 @@ class PlatformAnalyticsController extends Controller
             'sources' => __('Orders by channel'),
             'campaigns' => __('Campaign traffic'),
             'loyalty' => __('Loyalty points'),
+            /*
+             * `D-N35`, 2026-12-13 — THE TWO MULTI-PART SETTLEMENT PANELS, added in the SAME change
+             * as the operator screen's own, because the three notes on the merchant twin's list
+             * record a breakdown reaching the screen and not the file three separate times.
+             *
+             * They carry a THIRD value per row — the currency — and `breakdownRows()` already has
+             * the optional `detail` key for exactly that, added for the cross-tenant campaign panel
+             * whose store count is not decoration either. A file that dropped the currency would
+             * state an amount belonging to no denomination.
+             */
+            'unpaidOrders' => __('Orders still awaiting payment'),
+            'shippingAndTax' => __('Shipping and tax collected'),
+        ];
+    }
+
+    /**
+     * THE PER-CURRENCY MONEY BLOCKS THE FILE CARRIES — `D-N35`, 2026-12-13.
+     *
+     * `export()` called `FigureCsv::currencyRows()` three times with the label written out at the
+     * call site, and `FigureExportTest` had to carry a FOURTH copy of those three labels because,
+     * in its own words, *"there is no source map to read"*. `D-N35` would have made that six and
+     * seven. So the map exists now and both the handler and the guard read it: a block added to the
+     * screen and not here is a red test rather than a silent omission, which is the property
+     * `breakdownLabels()` and `figureLabels()` already had.
+     *
+     * The three pre-existing labels are byte-identical to the strings `export()` passed, so no cell
+     * in any file moves and no translation key changes.
+     *
+     * @return array<string, string>
+     */
+    public static function currencyBlockLabels(): array
+    {
+        return [
+            'payments' => __('Payments collected'),
+            'profit' => __('Estimated gross profit'),
+            'redemptions' => __('Coupon discounts given'),
+            /*
+             * `D-N35`'s three single-amount figures. Their labels are the merchant screen's own
+             * strings, so one quantity carries one name on both screens and in both files.
+             */
+            'cancellations' => __('Value of cancelled orders'),
+            'refundsPaid' => __('Refunds paid to customers'),
+            'netReceipts' => __('Net money received'),
         ];
     }
 
@@ -145,47 +188,31 @@ class PlatformAnalyticsController extends Controller
          */
         $rows = \App\Support\Metrics\FigureCsv::rows($figures, self::figureLabels());
 
-        foreach (\App\Support\Metrics\FigureCsv::currencyRows($figures['payments'], __('Payments collected')) as $row) {
-            $rows[] = $row;
-        }
-
         /*
-         * PROFIT IS THE SAME SHAPE AS PAYMENTS -- `{rows: [{currency, amount}], period, hint}` --
-         * so it goes through the same renderer and gets one row per currency with no total, and
-         * every row repeats the sentence saying the rows are not to be added. A spreadsheet is the
-         * one tool that invites a reader to total a column, which is why that disclosure travels
-         * per row rather than once.
-         */
-        foreach (\App\Support\Metrics\FigureCsv::currencyRows($figures['profit'], __('Estimated gross profit')) as $row) {
-            $rows[] = $row;
-        }
-
-        /*
-         * THE BREAKDOWN LOOP, and the reason it is a LOOP OVER A MAP rather than one hand-added
-         * call is the three-time history the comment above records. `FigureCsv::rows()` skips any
-         * figure with no `value` key, and a breakdown has none -- so a breakdown added to that map
-         * is dropped in silence, which is the same shape as the three omissions already recorded
-         * on this screen and its merchant twin.
+         * THE PER-CURRENCY MONEY BLOCKS, as a LOOP OVER A MAP rather than one hand-added call each
+         * — `D-N35`, 2026-12-13. Payments, profit and coupon discounts were three separate calls
+         * with their labels written here, and `FigureExportTest` carried a fourth copy of those
+         * labels for want of a source map; `D-N35`'s three more would have made that six and seven.
          *
-         * `FigureCsv::breakdownRows()` already existed and `AnalyticsExportRows::build()` already
-         * looped it for the merchant file; the operator export was the one that never called it.
-         * A correction worth recording: an earlier note of mine claimed the renderer itself was
-         * breakdown-blind and had to be built. It was not -- only this handler was missing.
+         * The shape is `{rows: [{currency, amount}], period, hint}`, so each gets one row per
+         * currency with NO total and every row repeats the sentence saying the rows are not to be
+         * added. A spreadsheet is the one tool that invites a reader to total a column, which is
+         * why that disclosure travels per row rather than once.
          *
-         * `breakdownRows()` emits its own "Not available" row for an empty breakdown, so a
-         * platform with no visits still produces a line rather than a hole in the file.
+         * `currencyRows()` writes its own `Not available` row for an empty or withheld block and
+         * the reason travels in the disclosure column, so the file says "we cannot say" rather than
+         * omitting the block. Across tenants that is the COMMON state for coupon discounts, because
+         * one store still carrying pre-fix redemption history makes the summed figure carry its
+         * errors; it is the correct state and not a fallback.
          */
-        /*
-         * COUPON DISCOUNTS, THE THIRD PER-CURRENCY BLOCK -- `P05-14`, 2026-12-06. Same shape as
-         * payments and profit (`{rows: [{currency, amount}], period, hint}`), so the same renderer,
-         * one row per currency, no total, and the disclosure repeated per row. When the figure is
-         * WITHHELD -- which across many tenants is the common case, because one store still
-         * carrying pre-fix redemption history makes the summed figure carry its errors --
-         * `currencyRows()` writes its own `Not available` row and the reason travels in the
-         * disclosure column, so the file says "we cannot say" rather than omitting the block.
-         */
-        foreach (\App\Support\Metrics\FigureCsv::currencyRows($figures['redemptions'], __('Coupon discounts given')) as $row) {
-            $rows[] = $row;
+        foreach (self::currencyBlockLabels() as $key => $label) {
+            if (! isset($figures[$key])) {
+                continue;
+            }
+
+            foreach (\App\Support\Metrics\FigureCsv::currencyRows($figures[$key], $label) as $row) {
+                $rows[] = $row;
+            }
         }
 
         foreach (self::breakdownLabels() as $key => $label) {

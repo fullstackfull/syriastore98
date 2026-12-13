@@ -337,6 +337,28 @@ final class MerchantAnalyticsFigures
             'customers' => self::customers($storeId, $from, $to, $period),
             'redemptions' => self::redemptions($storeId, $storeCurrency, $from, $to, $period),
             'retention' => self::retention($storeId),
+
+            /*
+             * `D-N35` -- THE FIVE §1–§10 METRICS THAT REACHED NO SURFACE, released onto this screen
+             * under the owner's standing delegation of routine product decisions (2026-12-13).
+             *
+             * `OrderSettlementFigures` owns the labels and the disclosures and argues each one; what
+             * is decided HERE is only which window they read, and it is deliberately the SAME rule
+             * the ledger tiles above use -- `$moneyFollowsThePeriod`. Five money figures that
+             * ignored the period control while the ten counts obeyed it is the exact defect `P5-R15`
+             * was opened to fix, and shipping five new ones with it would be re-opening it.
+             *
+             * THE LABEL PASSED IS THE PERIOD'S OWN, and `null` means all time rather than thirty
+             * days: these read as far back as the record goes, and `MetricWindow::describe()` is a
+             * DEBUG format that must never reach a tile, so the facade spells an unlabelled window
+             * itself.
+             */
+            ...OrderSettlementFigures::forStore(
+                $storeId,
+                $storeCurrency,
+                $moneyFollowsThePeriod ? $chosen->window() : null,
+                $moneyFollowsThePeriod ? $chosen->label() : null,
+            ),
             'devices' => self::devices($storeId, $from, $to, $period),
             'channels' => self::channels($storeId, $from, $to, $period, $visits),
             /*

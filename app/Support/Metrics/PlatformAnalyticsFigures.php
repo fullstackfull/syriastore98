@@ -115,6 +115,28 @@ final class PlatformAnalyticsFigures
             'payments' => self::payments($coverage),
             'profit' => self::profit($coverage),
             'redemptions' => self::redemptions($storeIds, $now),
+
+            /*
+             * `D-N35` / `P05-14` -- THE FIVE COUNTERPARTS OF THE FIGURES THAT REACHED NO SURFACE.
+             *
+             * `MerchantAnalyticsFigures` gained the five §1–§10 metrics nothing rendered, and
+             * `MerchantAndPlatformFigureParityTest` is explicit that a merchant figure group is
+             * *"either delivered across tenants or declared blocked with what blocks it"*. None of
+             * the five is blocked by anything: every one reads a table that carries `store_id`
+             * either directly or through its order, and `MetricScope::stores()` has taken a list
+             * since the layer was built. So they are built rather than declared.
+             *
+             * TWO SHAPES, AND THE SPLIT IS THE METRICS' OWN. §4, §5 and §6 are one amount each, so
+             * they are per-currency blocks like `payments` and `profit`. §3 and §10 are several
+             * amounts each -- three reasons, two charges -- and collapsing them is what their own
+             * definitions forbid, so they are breakdowns whose rows carry the part AND the
+             * currency.
+             */
+            'unpaidOrders' => self::unpaidOrdersAcrossStores($coverage),
+            'cancellations' => self::cancellationsAcrossStores($coverage),
+            'refundsPaid' => self::refundsPaidAcrossStores($storeIds, $now),
+            'netReceipts' => self::netReceiptsAcrossStores($storeIds, $now),
+            'shippingAndTax' => self::shippingAndTaxAcrossStores($coverage),
             'devices' => self::devices($storeIds, $now),
             'channels' => self::channels($storeIds, $now, $attribution['visits']),
             'deviceChannels' => self::deviceChannels($storeIds, $now, $attribution['visits']),
@@ -2405,6 +2427,351 @@ final class PlatformAnalyticsFigures
      * Bidi isolation, as MerchantAnalyticsFigures does: a Western-digit number inside an Arabic
      * sentence otherwise reorders around neighbouring punctuation.
      */
+    /**
+     * `D-N35` / `P05-14` — §3 ACROSS TENANTS: WHAT IS STILL OWED, SPLIT BY WHY, PER CURRENCY.
+     *
+     * THREE ROWS PER CURRENCY, NEVER ONE NUMBER. {@see UnpaidOrders}'s own docblock — *"Collapsing
+     * them is how a COD book looks like bad debt"* — is a statement about a merchant's receivables
+     * and is MORE true across tenants, not less: a platform-wide figure that merged cash a courier
+     * is carrying with orders nobody has paid for would be the same misreading at scale.
+     *
+     * THE LEDGER'S INCLUDED SET, because this reads the same record `payments` does
+     * (`store_order_financials`). A store whose financial record cannot vouch for any period is
+     * excluded and counted in the disclosure, exactly as there.
+     *
+     * @param  array{included: list<int>, excluded: list<int>, verifiedFrom: ?CarbonImmutable, allComplete: bool, undatedWithoutRow: int}  $coverage
+     * @return array{rows: list<array{label: string, detail: string, count: string}>, period: string, hint: string}
+     */
+    private static function unpaidOrdersAcrossStores(array $coverage): array
+    {
+        $labels = [
+            UnpaidOrders::AWAITING_COD_COLLECTION => __('Cash on delivery still to collect'),
+            UnpaidOrders::AWAITING_MANUAL_SETTLEMENT => __('Bank transfers awaiting settlement'),
+            UnpaidOrders::GENUINELY_UNPAID => __('Unpaid'),
+        ];
+
+        return self::entitlementBreakdownAcrossStores(
+            $coverage,
+            static fn (MetricScope $scope, MetricWindow $window): array => (new UnpaidOrders())->all($scope, $window),
+            $labels,
+            __('What orders across every store still owe, read from each order\'s financial record and split by WHY it is outstanding. The three parts are never added together, and neither are two currencies. Cancelled orders are not counted at all.'),
+        );
+    }
+
+    /**
+     * `D-N35` / `P05-14` — §10 ACROSS TENANTS: SHIPPING AND TAX, KEPT APART.
+     *
+     * @param  array{included: list<int>, excluded: list<int>, verifiedFrom: ?CarbonImmutable, allComplete: bool, undatedWithoutRow: int}  $coverage
+     * @return array{rows: list<array{label: string, detail: string, count: string}>, period: string, hint: string}
+     */
+    private static function shippingAndTaxAcrossStores(array $coverage): array
+    {
+        $labels = [
+            /* `__('Shipping')` IS DECLARED AND MISTRANSLATED, so the obvious label would have
+               printed the wrong word on the Arabic page while every ratchet read clean. Measured
+               2026-12-13: `ar.json` renders the bare key as "النقل البحري" -- SEA FREIGHT -- a
+               vendored artefact (`Shipping Class` is "فئة السفن", ship class, from the same hand).
+               A declared key is not a correct key, and the localisation census can only see the
+               first. `Shipping charged` is this project's own key for exactly this figure, on
+               `reports/_sales_stats.blade.php`, and it is declared correctly in both files; the
+               ratchet's own message says to reuse such a key rather than add a near duplicate, so
+               this row does, and `Tax charged` is its symmetric partner. The bare `Shipping` entry
+               is left for whoever owns that surface: re-wording a key 70 vendored modules print is
+               not this lane's to make. */
+            ShippingAndTax::SHIPPING => __('Shipping charged'),
+            ShippingAndTax::TAX => __('Tax charged'),
+        ];
+
+        return self::entitlementBreakdownAcrossStores(
+            $coverage,
+            static fn (MetricScope $scope, MetricWindow $window): array => (new ShippingAndTax())->all($scope, $window),
+            $labels,
+            __('What customers were charged for delivery and for tax across every store, read from each order\'s financial record rather than from the order\'s own columns, which a refund request can change. Tax is remitted and delivery is paid to a carrier, so neither is the platform\'s to keep, and the two are never added together. Every order with a financial record is counted, whether or not it has been paid for.'),
+        );
+    }
+
+    /**
+     * THE SHARED SHAPE OF THE TWO MULTI-PART ENTITLEMENT BREAKDOWNS.
+     *
+     * One row per (part, currency), so a reader can never add two denominations and never merge
+     * two parts. Written once because the two differ only in which metric they call and what they
+     * say about themselves — a second copy of the loop is the hazard this screen's own
+     * `unknownCurrencyRowNote()` was extracted to avoid, in its words: *"the same row, the same
+     * silence, fixed in both tables at once"*.
+     *
+     * @param  array{included: list<int>, excluded: list<int>, verifiedFrom: ?CarbonImmutable, allComplete: bool, undatedWithoutRow: int}  $coverage
+     * @param  callable(MetricScope, MetricWindow): array<string, MetricResult>  $read
+     * @param  array<string, string>  $labels  sub-metric key => the row's label
+     * @return array{rows: list<array{label: string, detail: string, count: string}>, period: string, hint: string}
+     */
+    private static function entitlementBreakdownAcrossStores(
+        array $coverage,
+        callable $read,
+        array $labels,
+        string $meaning,
+    ): array {
+        if ($coverage['included'] === []) {
+            return [
+                'rows' => [],
+                'period' => __('not yet available'),
+                'hint' => __('No store has a financial record this view can read, so there is nothing to total. Nothing is reconstructed.'),
+            ];
+        }
+
+        $results = $read(MetricScope::stores($coverage['included']), self::coverageWindow($coverage));
+
+        $rows = [];
+        $unknownCurrency = false;
+        $caveats = [];
+
+        foreach ($labels as $subMetric => $label) {
+            $result = $results[$subMetric];
+            $byCurrency = $result->byCurrency();
+            $caveats = array_merge($caveats, $result->caveats());
+
+            // Deterministic order, for the reason `payments()` records: `GROUP BY` guarantees none.
+            ksort($byCurrency);
+
+            if ($byCurrency === []) {
+                /* A PART WITH NOTHING OUTSTANDING STILL GETS A ROW. A part that vanished would read
+                   as a part this view does not compute, which is a different claim from "nothing is
+                   outstanding under this heading". `breakdownRows()` makes the same choice for an
+                   empty breakdown and says so. */
+                $rows[] = ['label' => $label, 'detail' => __('No amount recorded'), 'count' => self::ltr(number_format(0, 2))];
+
+                continue;
+            }
+
+            foreach ($byCurrency as $currency => $amount) {
+                if ((string) $currency === MetricResult::UNKNOWN_CURRENCY) {
+                    $unknownCurrency = true;
+                }
+
+                $rows[] = [
+                    'label' => $label,
+                    // Through MoneyText, which holds the one definition of this label (FIN-SYM).
+                    'detail' => MoneyText::currencyLabel((string) $currency),
+                    'count' => self::ltr(number_format($amount, 2)),
+                ];
+            }
+        }
+
+        $notes = array_merge(
+            [$meaning],
+            $unknownCurrency ? [self::unknownCurrencyRowNote()] : [],
+            self::coverageNotes($coverage),
+            /* THE METRICS' OWN CAVEATS, WHOLE. A rows block has no carrier to derive its words from,
+               so they are appended from the vocabulary rather than restated here -- the per-view
+               omission `CaveatedFigure` exists to prevent, wearing a different hat. `redemptions()`
+               records the same reason for the same move. */
+            array_map(
+                static fn (string $caveat): string => MetricCaveat::message($caveat),
+                array_values(array_unique($caveats))
+            ),
+        );
+
+        return [
+            'rows' => $rows,
+            'period' => self::coveragePeriod($coverage),
+            'hint' => implode(' ', array_values(array_unique($notes))),
+        ];
+    }
+
+    /**
+     * `D-N35` / `P05-14` — §4 ACROSS TENANTS: the value of what was cancelled, per currency.
+     *
+     * @param  array{included: list<int>, excluded: list<int>, verifiedFrom: ?CarbonImmutable, allComplete: bool, undatedWithoutRow: int}  $coverage
+     * @return array{rows: list<array{currency: string, amount: string}>, period: string, hint: string}
+     */
+    private static function cancellationsAcrossStores(array $coverage): array
+    {
+        if ($coverage['included'] === []) {
+            return self::noLedgerBlock();
+        }
+
+        $result = (new CancelledOrders())->for(
+            MetricScope::stores($coverage['included']),
+            self::coverageWindow($coverage),
+        );
+
+        return self::currencyBlock(
+            $result,
+            self::coveragePeriod($coverage),
+            __('What customers would have paid for the orders cancelled across every store, read from each order\'s financial record. It is not money lost: an order cancelled before payment was never collected. Each currency is shown on its own line and the lines are NOT added together.'),
+            self::coverageNotes($coverage),
+        );
+    }
+
+    /**
+     * `D-N35` / `P05-14` — §5 ACROSS TENANTS: money that really went back, per currency.
+     *
+     * THE SCOPE IS EVERY STORE AND NOT THE LEDGER'S INCLUDED SET, for the reason `redemptions()`
+     * states for itself: a completed refund is a row on `store_wallet_transactions`, so
+     * `LedgerCoverage` says nothing about whether one was recorded, and excluding a store for want
+     * of a financial row would drop refunds for a reason that has nothing to do with refunds.
+     *
+     * @param  list<int>  $storeIds
+     * @return array{rows: list<array{currency: string, amount: string}>, period: string, hint: string}
+     */
+    private static function refundsPaidAcrossStores(array $storeIds, CarbonImmutable $now): array
+    {
+        if ($storeIds === []) {
+            return self::noStoreBlock();
+        }
+
+        $result = (new CompletedRefunds())->for(MetricScope::stores($storeIds), self::recentWindow($now));
+
+        return self::currencyBlock(
+            $result,
+            self::recentPeriod(),
+            __('Money that actually went back to customers across every store, counted on the day it moved. A refund a merchant has agreed to but not yet paid is not counted here. Each currency is shown on its own line and the lines are NOT added together.'),
+        );
+    }
+
+    /**
+     * `D-N35` / `P05-14` — §6 ACROSS TENANTS: the movement record's own net, per currency.
+     *
+     * The scope is every store, for `refundsPaidAcrossStores()`'s reason: this is the wallet
+     * movement record, not the entitlement record.
+     *
+     * THE CROSS-CHECK'S VERDICT TRAVELS AS A CAVEAT AND IS NOT RE-DECIDED HERE. §6 says a
+     * disagreement between the two computations is a reconciliation defect rather than something to
+     * average, and the metric attaches one of two qualifying caveats accordingly; across tenants the
+     * `not_comparable` state is the likelier of the two, because one store that changed currency
+     * mid-life is enough to make the two legs' denominations differ.
+     *
+     * @param  list<int>  $storeIds
+     * @return array{rows: list<array{currency: string, amount: string}>, period: string, hint: string}
+     */
+    private static function netReceiptsAcrossStores(array $storeIds, CarbonImmutable $now): array
+    {
+        if ($storeIds === []) {
+            return self::noStoreBlock();
+        }
+
+        $result = (new NetFinancialReceipts())->for(MetricScope::stores($storeIds), self::recentWindow($now));
+
+        return self::currencyBlock(
+            $result,
+            self::recentPeriod(),
+            __('Money in minus money out across every store\'s wallet for order payments and refunds, counted on the day each movement was recorded. Nothing is deducted for the cost of the goods, so it is not profit. Each currency is shown on its own line and the lines are NOT added together.'),
+        );
+    }
+
+    /**
+     * THE PER-CURRENCY MONEY BLOCK, built from a result rather than written out a fourth time.
+     *
+     * `payments()`, `profit()` and `redemptions()` each hand-roll this loop, and each one's comment
+     * records the same two decisions: `ksort` because `GROUP BY` guarantees no order, and the
+     * unknown-currency note when that bucket is present. The three new blocks share it instead of
+     * adding a fourth, fifth and sixth copy. The existing three are deliberately NOT converted in
+     * this change: each carries figure-specific notes between those two steps, and re-flowing a
+     * shipped money figure to save three loops would risk a number for a tidy-up.
+     *
+     * @param  list<string>  $extraNotes
+     * @return array{rows: list<array{currency: string, amount: string}>, period: string, hint: string}
+     */
+    private static function currencyBlock(
+        MetricResult $result,
+        string $period,
+        string $meaning,
+        array $extraNotes = [],
+    ): array {
+        $byCurrency = $result->byCurrency();
+
+        ksort($byCurrency);
+
+        $rows = [];
+
+        foreach ($byCurrency as $currency => $amount) {
+            $rows[] = [
+                'currency' => MoneyText::currencyLabel((string) $currency),
+                'amount' => self::ltr(number_format($amount, 2)),
+            ];
+        }
+
+        $notes = array_merge(
+            [$meaning],
+            array_key_exists(MetricResult::UNKNOWN_CURRENCY, $byCurrency) ? [self::unknownCurrencyRowNote()] : [],
+            $extraNotes,
+            $result->caveatMessages(),
+        );
+
+        return [
+            'rows' => $rows,
+            'period' => $period,
+            'hint' => implode(' ', array_values(array_unique($notes))),
+        ];
+    }
+
+    /** The ledger-derived blocks' window: all time, or from the latest verified start. */
+    private static function coverageWindow(array $coverage): MetricWindow
+    {
+        return $coverage['verifiedFrom'] === null
+            ? MetricWindow::allTime()
+            : MetricWindow::since($coverage['verifiedFrom']);
+    }
+
+    /** The same window as a person reads it — `payments()`'s own two spellings. */
+    private static function coveragePeriod(array $coverage): string
+    {
+        return $coverage['verifiedFrom'] === null
+            ? __('all time')
+            : __('from :date', ['date' => $coverage['verifiedFrom']->isoFormat('D MMM YYYY')]);
+    }
+
+    /**
+     * WHAT A CROSS-TENANT LEDGER FIGURE LEAVES OUT — `payments()`'s three sentences, shared.
+     *
+     * @return list<string>
+     */
+    private static function coverageNotes(array $coverage): array
+    {
+        $notes = [];
+
+        if ($coverage['excluded'] !== []) {
+            $notes[] = __('Stores left out because their financial record cannot vouch for any period: :count.', [
+                'count' => self::ltr(number_format(count($coverage['excluded']))),
+            ]);
+        }
+
+        /* ONLY WHEN A START DATE IS ACTUALLY SHOWN -- `payments()` records the state this guards:
+           a store can be included with an incomplete record and no verified start, and a sentence
+           about "the latest start among the stores included" would then describe a date the reader
+           cannot see. */
+        if (! $coverage['allComplete'] && $coverage['verifiedFrom'] !== null) {
+            $notes[] = __('The period shown is the latest start among the stores included, because a total across stores is only as complete as its least complete contributor.');
+        }
+
+        if ($coverage['undatedWithoutRow'] > 0) {
+            $notes[] = __('Orders with no financial record and no date, which no period can include or exclude: :count.', [
+                'count' => self::ltr(number_format($coverage['undatedWithoutRow'])),
+            ]);
+        }
+
+        return $notes;
+    }
+
+    /** No store has a readable financial record — `payments()`'s own words. */
+    private static function noLedgerBlock(): array
+    {
+        return [
+            'rows' => [],
+            'period' => __('not yet available'),
+            'hint' => __('No store has a financial record this view can read, so there is nothing to total. Nothing is reconstructed.'),
+        ];
+    }
+
+    /** No store exists at all — `redemptions()`'s own words, for the movement-record blocks. */
+    private static function noStoreBlock(): array
+    {
+        return [
+            'rows' => [],
+            'period' => __('not yet available'),
+            'hint' => __('No store exists yet, so there is nothing to total. Nothing is reconstructed.'),
+        ];
+    }
+
     /**
      * THE ONE SENTENCE THE "CURRENCY NOT RECORDED" ROW NEEDS, shared by both money tables because
      * both have the row and both were silent about it.

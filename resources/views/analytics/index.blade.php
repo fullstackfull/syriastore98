@@ -628,47 +628,20 @@
         'loyalty' => ['heading' => __('Loyalty points'), 'column' => __('Measure'), 'count' => __('Value')],
     ] as $key => $meta)
         <div class="col-xl-6">
-            <div class="ss-card mt-3">
-                <h2 class="h5 mb-1">{{ $meta['heading'] }}</h2>
+            {{-- `D-N35`: THE MARKUP IS NOW `<x-ss.breakdown>`, not written out here.
 
-                <p class="ss-muted mb-3">
-                    {{ __('Period') }}: {{ $figures[$key]['period'] }}
-                </p>
-
-                @if ($figures[$key]['rows'] === [])
-                    <p>{{ __('Not available') }}</p>
-                @else
-                    <div class="table-responsive ss-table-wrap">
-                        <table class="table ss-table ss-table--stack">
-                            <caption class="ss-visually-hidden">
-                                {{ $meta['heading'] }} — {{ $figures[$key]['period'] }}
-                            </caption>
-                            <thead>
-                                <tr>
-                                    <th scope="col">{{ $meta['column'] }}</th>
-                                    <th scope="col">{{ $meta['count'] }}</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach ($figures[$key]['rows'] as $row)
-                                    <tr>
-                                        {{-- The label is this row's HEADER, not another cell. With two
-                                             plain `<td>`s a screen reader reading the count column
-                                             announces "5" with no indication of WHICH device or
-                                             referrer it belongs to; `scope="row"` is what makes the
-                                             pairing audible. The column headers already carry
-                                             `scope="col"`. --}}
-                                        <th scope="row">{{ $row['label'] }}</th>
-                                        <td>{{ $row['count'] }}</td>
-                                    </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
-                    </div>
-                @endif
-
-                <p class="ss-stat__hint">{{ $figures[$key]['hint'] }}</p>
-            </div>
+                 This card's table was the only copy of the breakdown shape until two money panels
+                 needed the same one. Rather than write a second copy, the markup moved into the
+                 component and this loop calls it -- so the hidden caption, the `<th scope="row">`
+                 pairing, the stacking table and the honest empty state are the audited ones on
+                 every panel, and a fix to any of them is a fix to all of them. Nothing about this
+                 card's output changes: the component renders the same elements in the same order,
+                 and `VisitBreakdownTest` and `DashboardTablesCannotOverflowThePageTest` read the
+                 real page. --}}
+            <x-ss.breakdown :heading="$meta['heading']"
+                            :column="$meta['column']"
+                            :measure="$meta['count']"
+                            :block="$figures[$key]" />
         </div>
     @endforeach
 </div>
@@ -756,7 +729,59 @@
                  any earlier period the figures class returns a null value and says why, because a
                  number with "this cannot be trusted" under it gets read as a number. --}}
             <x-ss.figure :label="__('Coupon discounts given')" :figure="$figures['redemptions']" />
+
+            {{-- `D-N35`, 2026-12-13 — THREE OF THE FIVE §1–§10 FIGURES THAT REACHED NO SURFACE.
+
+                 `P05-02`(2), `P05-03`(d) and `P05-04` all carried the same residual: five metrics
+                 with passing verification tests and no screen, export or alert reading them. The
+                 owner's `D-N35` asked whether and under which labels they should be shown; option
+                 (a) was taken under the standing delegation of routine product decisions, and
+                 `App\Support\Metrics\OrderSettlementFigures` argues every label it chose.
+
+                 WHY THESE THREE ARE TILES AND THE OTHER TWO ARE PANELS: §4, §5 and §6 are one
+                 amount each. §3 is three amounts split by WHY money is outstanding and §10 is two
+                 charges that are not interchangeable, and both definitions forbid collapsing them —
+                 so those two are tables below, with no total.
+
+                 EACH READS THE SAME WINDOW AS THE TILES BESIDE IT (`P5-R15`): the chosen period when
+                 one was asked for, and otherwise the whole record. Each states its own period and
+                 its own limits, which is what `<x-ss.figure>` refuses to render without. --}}
+            <x-ss.figure :label="__('Value of cancelled orders')" :figure="$figures['cancellations']" />
+
+            <x-ss.figure :label="__('Refunds paid to customers')" :figure="$figures['refundsPaid']" />
+
+            <x-ss.figure :label="__('Net money received')" :figure="$figures['netReceipts']" />
         </x-ss.stats>
+
+        {{-- `D-N35` — THE OTHER TWO, AS PANELS, FOR THE REASON THEIR OWN DEFINITIONS GIVE.
+
+             §3: "Three sub-metrics, never one. Collapsing them is how a COD book looks like bad
+             debt." Cash a courier is carrying, a bank transfer waiting on a person, and an order
+             nobody has paid for are three different facts with three different responses, so they
+             are three rows and the panel prints no total.
+
+             §10: tax is remitted and delivery is paid to a carrier, so the two are kept apart for
+             the same reason.
+
+             Both panels carry the counts their metrics expose for the money their predicates do NOT
+             reach — a partly-paid order and an order awaiting payment by some other method are in
+             none of §3's three rows, and the panel says how many there are rather than letting the
+             three rows read as the whole of what is owed. --}}
+        <div class="row">
+            <div class="col-xl-6">
+                <x-ss.breakdown :heading="__('Orders still awaiting payment')"
+                                :column="__('Why it is outstanding')"
+                                :measure="__('Amount')"
+                                :block="$figures['unpaidOrders']" />
+            </div>
+
+            <div class="col-xl-6">
+                <x-ss.breakdown :heading="__('Shipping and tax collected')"
+                                :column="__('Charge')"
+                                :measure="__('Collected')"
+                                :block="$figures['shippingAndTax']" />
+            </div>
+        </div>
 
         {{-- ANA-001 — THE WAY TO THE SCREEN THESE TILES COME FROM.
 

@@ -103,53 +103,10 @@
      the platform's stores use, and because there is deliberately no total: see the file header. --}}
 <div class="row mb-4">
     <div class="col-12">
-        <h2 class="h5 mb-1">{{ __('Payments collected') }}</h2>
-
-        <p class="ss-muted mb-3">
-            {{ __('Period') }}: {{ $figures['payments']['period'] }}
-        </p>
-
-        @if ($figures['payments']['rows'] === [])
-            <p>{{ __('Not available') }}</p>
-        @else
-            {{-- `P05-17` -- RESPONSIVE PREMIUM DASHBOARDS. Every figure table on this screen is on the
-                 design system's own table vehicle: `.ss-table` for the typography and `.ss-table--stack` so
-                 `observeStackedTables()` + `labelTableCells()` turn each row into a labelled card below the
-                 breakpoint, instead of a 1,200px grid scrolling sideways inside a 316px wrapper. The wrapper
-                 also carries `.ss-table-wrap`, whose `position: relative` is the containing block that
-                 `.ss-visually-hidden`'s docblock requires of any new scrolling component holding one (GAP-378;
-                 Bootstrap's own `.table-responsive` is deliberately left alone because the 70 vendored
-                 modules' action dropdowns rely on escaping it -- there are none on this screen, which is why
-                 it is safe here).
-
-                 A LABEL/VALUE TABLE DOES NOT GET `--stack`: `labelTableCells()` reads a cell's label from
-                 `thead tr`, and a table whose rows are `<th scope="row">` label + value has no column
-                 headings, so stacking it would produce cards of unlabelled values. Pinned in both directions
-                 by `tests/Unit/Ui/EveryTableIsOnATableVehicleTest`. --}}
-            <div class="table-responsive ss-table-wrap">
-                <table class="table ss-table ss-table--stack">
-                    <caption class="ss-visually-hidden">
-                        {{ __('Payments collected across all stores, one row per currency. The rows are not added together.') }}
-                    </caption>
-                    <thead>
-                        <tr>
-                            <th scope="col">{{ __('Currency') }}</th>
-                            <th scope="col">{{ __('Collected') }}</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach ($figures['payments']['rows'] as $row)
-                            <tr>
-                                <th scope="row">{{ $row['currency'] }}</th>
-                                <td>{{ $row['amount'] }}</td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
-        @endif
-
-        <p class="ss-stat__hint">{{ $figures['payments']['hint'] }}</p>
+        <x-ss.currency-block :heading="__('Payments collected')"
+                             :caption="__('Payments collected across all stores, one row per currency. The rows are not added together.')"
+                             :measure="__('Collected')"
+                             :block="$figures['payments']" />
     </div>
 </div>
 
@@ -164,39 +121,10 @@
 --}}
 <div class="row mb-4">
     <div class="col-12">
-        <h2 class="h5 mb-1">{{ __('Estimated gross profit') }}</h2>
-
-        <p class="ss-muted mb-3">
-            {{ __('Period') }}: {{ $figures['profit']['period'] }}
-        </p>
-
-        @if ($figures['profit']['rows'] === [])
-            <p>{{ __('Not available') }}</p>
-        @else
-            <div class="table-responsive ss-table-wrap">
-                <table class="table ss-table ss-table--stack">
-                    <caption class="ss-visually-hidden">
-                        {{ __('Estimated gross profit across all stores, one row per currency. The rows are not added together.') }}
-                    </caption>
-                    <thead>
-                        <tr>
-                            <th scope="col">{{ __('Currency') }}</th>
-                            <th scope="col">{{ __('Estimated gross profit') }}</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach ($figures['profit']['rows'] as $row)
-                            <tr>
-                                <th scope="row">{{ $row['currency'] }}</th>
-                                <td>{{ $row['amount'] }}</td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
-        @endif
-
-        <p class="ss-stat__hint">{{ $figures['profit']['hint'] }}</p>
+        <x-ss.currency-block :heading="__('Estimated gross profit')"
+                             :caption="__('Estimated gross profit across all stores, one row per currency. The rows are not added together.')"
+                             :measure="__('Estimated gross profit')"
+                             :block="$figures['profit']" />
     </div>
 </div>
 
@@ -219,39 +147,86 @@
 --}}
 <div class="row mb-4">
     <div class="col-12">
-        <h2 class="h5 mb-1">{{ __('Coupon discounts given') }}</h2>
+        <x-ss.currency-block :heading="__('Coupon discounts given')"
+                             :caption="__('Coupon discounts given across all stores, one row per currency. The rows are not added together.')"
+                             :measure="__('Discounted')"
+                             :block="$figures['redemptions']" />
+    </div>
+</div>
 
-        <p class="ss-muted mb-3">
-            {{ __('Period') }}: {{ $figures['redemptions']['period'] }}
-        </p>
+{{--
+    THE FIVE FIGURES `D-N35` RELEASED, ACROSS TENANTS -- `P05-14`, 2026-12-13.
 
-        @if ($figures['redemptions']['rows'] === [])
-            <p>{{ __('Not available') }}</p>
-        @else
-            <div class="table-responsive ss-table-wrap">
-                <table class="table ss-table ss-table--stack">
-                    <caption class="ss-visually-hidden">
-                        {{ __('Coupon discounts given across all stores, one row per currency. The rows are not added together.') }}
-                    </caption>
-                    <thead>
-                        <tr>
-                            <th scope="col">{{ __('Currency') }}</th>
-                            <th scope="col">{{ __('Discounted') }}</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach ($figures['redemptions']['rows'] as $row)
-                            <tr>
-                                <th scope="row">{{ $row['currency'] }}</th>
-                                <td>{{ $row['amount'] }}</td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
-        @endif
+    WHY THEY ARE HERE AT ALL. `P05-14` is *"the SAME metrics across tenants"*, and its own Gap
+    records the operator counterpart being omitted FOUR times: a figure built for the merchant
+    screen and not for this one leaves the operator reading a different book from their merchants.
+    `MerchantAndPlatformFigureParityTest` now declares all five pairs, so neither half can be
+    added again without the other.
 
-        <p class="ss-stat__hint">{{ $figures['redemptions']['hint'] }}</p>
+    THE MERCHANT SCREEN'S THREE TILES ARE THREE TABLES HERE, for the reason the payments block at
+    the top of this file gives in full: a cross-tenant money figure is a SET of per-currency
+    amounts and never a total -- `MetricResult::total()` throws on a multi-currency platform by
+    design, because the answer does not exist for want of a historical exchange rate.
+
+    THE TWO BREAKDOWNS GAIN A THIRD COLUMN the merchant screen does not need. One store sells in
+    one currency, so the merchant's rows are three parts; across tenants a row is a (part,
+    currency) pair, and merging two denominations into one line would be a wrong number rather
+    than a crowded table. `FigureCsv::breakdownRows()` carries the same optional `detail` key, so
+    the file and the screen agree about a row with three parts.
+
+    THE SCOPES DIFFER BETWEEN THESE FIVE AND THE DIFFERENCE IS DELIBERATE, each producer stating
+    its own reason: §3, §4 and §10 read `store_order_financials`, so they take the ledger's
+    INCLUDED set and the coverage window, exactly as `payments` above; §5 and §6 read
+    `store_wallet_transactions`, where `LedgerCoverage` has nothing to say, so they take every
+    store over the recent window, exactly as `redemptions` above.
+
+    NOTHING HERE DECIDES ANYTHING. Every amount, row, period and sentence on this page was
+    produced by `PlatformAnalyticsFigures`; this file prints them.
+--}}
+<div class="row mb-4">
+    <div class="col-12">
+        <x-ss.currency-block :heading="__('Value of cancelled orders')"
+                             :caption="__('The value of cancelled orders across all stores, one row per currency. The rows are not added together.')"
+                             :measure="__('Value')"
+                             :block="$figures['cancellations']" />
+    </div>
+</div>
+
+<div class="row mb-4">
+    <div class="col-12">
+        <x-ss.currency-block :heading="__('Refunds paid to customers')"
+                             :caption="__('Refunds paid to customers across all stores, one row per currency. The rows are not added together.')"
+                             :measure="__('Refunded')"
+                             :block="$figures['refundsPaid']" />
+    </div>
+</div>
+
+<div class="row mb-4">
+    <div class="col-12">
+        <x-ss.currency-block :heading="__('Net money received')"
+                             :caption="__('Net money received across all stores, one row per currency. The rows are not added together.')"
+                             :measure="__('Net')"
+                             :block="$figures['netReceipts']" />
+    </div>
+</div>
+
+<div class="row mb-4">
+    <div class="col-12">
+        <x-ss.breakdown :heading="__('Orders still awaiting payment')"
+                        :column="__('Why it is outstanding')"
+                        :detail="__('Currency')"
+                        :measure="__('Amount')"
+                        :block="$figures['unpaidOrders']" />
+    </div>
+</div>
+
+<div class="row mb-4">
+    <div class="col-12">
+        <x-ss.breakdown :heading="__('Shipping and tax collected')"
+                        :column="__('Charge')"
+                        :detail="__('Currency')"
+                        :measure="__('Collected')"
+                        :block="$figures['shippingAndTax']" />
     </div>
 </div>
 

@@ -80,6 +80,24 @@ class MerchantAndPlatformFigureParityTest extends SecurityTestCase
         'deviceChannels' => 'deviceChannels',
         'campaigns' => 'campaigns',
         'redemptions' => 'redemptions',
+
+        /*
+         * `D-N35`, 2026-12-13 — THE FIVE METRICS THAT REACHED NO SURFACE, DELIVERED ON BOTH SIDES
+         * IN THE SAME CHANGE, which is the whole lesson of this file's own history.
+         *
+         * `P05-14`'s Gap *"records this omission happening four times"*: a figure shipped to the
+         * merchant screen and only later to the operator's. These five were released by `D-N35`
+         * (option (a), under the owner's standing delegation of routine product decisions) and the
+         * counterpart was built with the tile rather than after it, so the omission does not
+         * happen a fifth time. The keys are spelled identically on both sides deliberately —
+         * `customers`/`buyers` is the one historical mismatch and is not a precedent worth
+         * extending.
+         */
+        'unpaidOrders' => 'unpaidOrders',
+        'cancellations' => 'cancellations',
+        'refundsPaid' => 'refundsPaid',
+        'netReceipts' => 'netReceipts',
+        'shippingAndTax' => 'shippingAndTax',
     ];
 
     /**
