@@ -262,6 +262,57 @@ class RefundDriverRegistry
     public const NO_USABLE_DRIVER = 'the_refund_driver_for_this_gateway_did_not_resolve';
 
     /**
+     * THE SEVENTH CAUSE, AND THE FIRST ONE THAT IS NOT ABOUT A REFERENCE AT ALL — `P04-P6-05`,
+     * measured 2026-12-13 while taking the last two gateways of the three-shape question.
+     *
+     * ═════════════════════════════════════════════════════════════════════════════════════════
+     * THE THREE-SHAPE QUESTION HAS A FOURTH ANSWER: **THERE IS NO CAPTURE TO NAME**
+     * ═════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * `P04-P6-05` asks, of every gateway whose refund contract is installed here, whether its
+     * capture is taken at INITIATION, at the RETURN, or whether a provider identifier is already
+     * PERSISTED somewhere nothing reads. All three presuppose that a capture happens. For `paypal`
+     * on the storefront it does not, and that makes every answer to the three-shape question
+     * vacuous for it.
+     *
+     * MEASURED IN THIS REPOSITORY, comment-stripped, 2026-12-13:
+     *
+     *   - `PaymentService::processPayPal()` calls `createOrder(['intent' => 'CAPTURE', ...])` and
+     *     returns the provider's `approve` link. PayPal's Orders v2 `intent: CAPTURE` states what
+     *     the order is FOR; the money moves only on `POST /v2/checkout/orders/{id}/capture`.
+     *   - `capturePaymentOrder(` occurs **once** in the whole of `app/`, in
+     *     `PaypalPaymentController::planGetPaymentStatus()` — the SaaS **plan** purchase path, and
+     *     the only two `paypal` routes in `routes/` are that controller's two plan routes.
+     *   - The storefront return is the generic `store.payment.status`
+     *     (`PaymentController::getProductStatus()`), which holds no `paypal` branch and makes no
+     *     provider call for it.
+     *   - The installed `srmklive/paypal`'s refund contract is
+     *     `PaymentCaptures::refundCapturedPayment(string $capture_id, ...)` and
+     *     `::refundCapturedPaymentInFull(string $capture_id, ...)`. **Both are keyed on a CAPTURE
+     *     id**, and the capture call is the only thing that mints one.
+     *
+     * SO REMEMBERING PAYPAL'S ORDER ID WOULD RECORD AN IDENTIFIER ITS OWN REFUND CONTRACT CANNOT
+     * ACCEPT. That is why this is a distinct cause and not `NO_CAPTURE_REFERENCE`: that cause says
+     * *"the contract is here and the capture it would name is not recorded"*, which tells a reader
+     * the remedy is to record it. Here the remedy is not a reading task at all — and a rail built
+     * on the order id would fail at PayPal on every refund, or, far worse, a future reader would
+     * "fix" it by adding the capture call as a side effect of building a refund rail.
+     *
+     * ═════════════════════════════════════════════════════════════════════════════════════════
+     * THE CONSEQUENCE IS LARGER THAN REFUNDS AND IS **NOT** CHANGED HERE — see `GAP-483`
+     * ═════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * An approved-and-uncaptured PayPal order is one on which **the shopper was never charged**.
+     * `PaymentVerificationService` holds no `paypal` arm, so the order is written `Pending` — the
+     * owner's approved no-unverified-`Paid` default — and nothing false is recorded anywhere, which
+     * is exactly why this has been invisible. Adding the capture call would change what a shopper
+     * is charged on a live storefront, which `CLAUDE.md` §2 reserves to the owner and this
+     * repository's own rules forbid landing quietly. It is recorded, pinned by
+     * `GatewayRefundRailTest`, and escalated.
+     */
+    public const NO_CAPTURE_IS_TAKEN = 'the_storefront_leg_never_captures_this_payment';
+
+    /**
      * THE SIXTH CAUSE, AND THE ONE THE FIRST THREE RAILS EARNED THE RIGHT TO STATE — `P04-P6-05`,
      * 2026-12-06.
      *
@@ -370,16 +421,34 @@ class RefundDriverRegistry
            this docblock describes working as designed: the gateway is not named, and the default
            is true of it.
 
-           THE THREE BELOW HAVE NOT BEEN RE-MEASURED ON THEIR RETURN LEGS and have not been
-           searched for an unread identifier either; `J261` is where that question belongs, and
-           until it is answered the honest statement about each of them is the one
-           {@see unsupportedReason()} gives. ONE OF THE THREE IS DIFFERENT AND SHOULD NOT BE BUILT:
-           `yookassa` is RETIRED BY THE OWNER (`App\Payments\RetiredGateways`, *"its callback
-           cannot be verified"*), so a customer cannot select it and a refund rail for it would be
-           engineering for a provider this platform no longer offers. That is a finding about the
-           list, not a gap in it. */
-        'iyzipay', 'yookassa', 'paypal',
+           `paypal` LEFT IT ON 2026-12-13, AND IT IS THE ONLY DEPARTURE SO FAR THAT MAKES THE
+           GATEWAY'S POSITION **WORSE** RATHER THAN BETTER. Every other departure was a reference
+           that turned out to be reachable; this one is a capture that never happens at all. The
+           list's premise -- "the capture it would name is not recorded" -- reads as an accounting
+           omission, and for paypal the truth is that the storefront leg takes no money.
+           {@see NO_CAPTURE_IS_TAKEN} carries the measurement and `GAP-483` the escalation.
+
+           TWO REMAIN. `iyzipay` has not been re-measured for any of the three shapes, so it keeps
+           this cause -- the honest statement, not a softer one; `J261` is where that question
+           belongs. And `yookassa` is RETIRED BY THE OWNER (`App\Payments\RetiredGateways`, *"its
+           callback cannot be verified"*), so a customer cannot select it and a refund rail for it
+           would be engineering for a provider this platform no longer offers. That is a finding
+           about the list, not a gap in it. */
+        'iyzipay', 'yookassa',
     ];
+
+    /**
+     * Payment types whose refund contract is installed here and **whose storefront leg takes no
+     * capture at all**, so there is no captured payment for any refund to act on.
+     *
+     * {@see NO_CAPTURE_IS_TAKEN} holds the whole measurement. Asked BEFORE
+     * `CONTRACT_WITHOUT_A_CAPTURE_REFERENCE` in {@see unsupportedReason()}, because it is the more
+     * specific statement about the same gateway and the less specific one is misleading rather than
+     * merely incomplete.
+     *
+     * @var list<string>
+     */
+    private const CAPTURE_IS_NEVER_TAKEN = ['paypal'];
 
     /**
      * Payment types whose refund contract is here AND whose capture reference is **reachable in
@@ -552,6 +621,13 @@ class RefundDriverRegistry
             return self::REFERENCE_REACHABLE_BUT_UNRECORDED;
         }
 
+        if (in_array($type, $this->normaliseAll(self::CAPTURE_IS_NEVER_TAKEN), true)) {
+            /* More specific than the next branch and about the same gateway. See the constant:
+               "the capture it would name is not recorded" tells a reader to go and record it, which
+               is the wrong remedy when no capture is taken. */
+            return self::NO_CAPTURE_IS_TAKEN;
+        }
+
         if (in_array($type, $this->normaliseAll(self::CONTRACT_WITHOUT_A_CAPTURE_REFERENCE), true)) {
             return self::NO_CAPTURE_REFERENCE;
         }
@@ -579,6 +655,11 @@ class RefundDriverRegistry
 
         foreach (array_merge(
             self::CONTRACT_WITHOUT_A_CAPTURE_REFERENCE,
+            /* WITHOUT THIS LINE PAYPAL LEAVES THE MATRIX ALTOGETHER, which is the failure mode a
+               cause-keyed census has: moving a gateway to a new cause and forgetting the merge
+               reads to every caller as "this gateway is fine". `GatewayRefundRailTest` asserts the
+               matrix names it. */
+            self::CAPTURE_IS_NEVER_TAKEN,
             self::CAPTURE_REFERENCE_WITHOUT_A_CONTRACT,
             self::CONTRACT_AND_CAPTURE_REFERENCE,
             \App\Services\RefundIntegrityService::OFFLINE_PAYMENT_TYPES

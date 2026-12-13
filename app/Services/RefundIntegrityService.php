@@ -3118,11 +3118,38 @@ class RefundIntegrityService
                     . 'order id this server mints), each a reading task with no provider dependency. '
                     . 'ONE was wrong on both axes: '
                     . 'coingate has NO refund method anywhere in its installed SDK, so the contract '
-                    . 'is not here either, and it takes the default cause. TWO keep the original '
-                    . 'cause because they have not been re-measured: iyzipay and paypal. And ONE '
+                    . 'is not here either, and it takes the default cause. ONE keeps the original '
+                    . 'cause because it has not been re-measured: iyzipay. And ONE '
                     . 'is withdrawn by owner decision and must not be given a rail at all: '
-                    . 'yookassa (App\\Payments\\RetiredGateways, with payhere). So the buildable '
-                    . 'remainder is TWO (iyzipay and paypal), neither yet measured. The three rails '
+                    . 'yookassa (App\\Payments\\RetiredGateways, with payhere). '
+                    . 'PAYPAL WAS MEASURED ON 2026-12-13 AND IS THE ONE GATEWAY WHOSE ANSWER MADE '
+                    . 'ITS POSITION WORSE: the three-shape question presupposes a capture, and the '
+                    . 'storefront leg takes none. processPayPal() calls createOrder with '
+                    . 'intent CAPTURE and returns the approve link; the SDK call that takes the '
+                    /*
+                     * THE CALL IS NAMED WITHOUT ITS PARENS ON THE NEXT LINE, AND THAT IS NOT STYLE.
+                     * `GatewayRefundRailTest` counts the CALL form in `app/` as the tripwire for a
+                     * storefront capture appearing, and A PHP STRING IS NOT A COMMENT -- spelling
+                     * it with parens here put THIS file into that census and turned the required
+                     * run red on the first try. CLAUDE.md's comment-census hazard, arriving through
+                     * a string literal rather than a docblock.
+                     */
+                    . 'money (capturePaymentOrder, named without its parens so this sentence does '
+                    . 'not enter the census that counts its call sites) occurs '
+                    . 'ONCE in the whole of app/, on the SaaS plan path '
+                    . '(PaypalPaymentController::planGetPaymentStatus), and the only paypal routes '
+                    . 'in routes/ are that controller\'s two plan routes. The installed '
+                    . 'srmklive/paypal refund contract is refundCapturedPayment(capture_id) and '
+                    . 'refundCapturedPaymentInFull(capture_id), both keyed on a CAPTURE id that '
+                    . 'only the capture call mints -- so remembering PayPal\'s order id would '
+                    . 'record an identifier its own refund contract cannot accept. It therefore '
+                    . 'takes RefundDriverRegistry::NO_CAPTURE_IS_TAKEN, a seventh cause, and the '
+                    . 'consequence is larger than refunds: an approved-and-uncaptured PayPal order '
+                    . 'is one the shopper was NEVER CHARGED for, written Pending by the owner\'s '
+                    . 'approved no-unverified-Paid default, which is why it has been invisible. '
+                    . 'GAP-483 carries it; adding the capture call changes what a shopper is '
+                    . 'charged and is the owner\'s, not engineering\'s. So the buildable '
+                    . 'remainder is ONE (iyzipay), not yet measured. The three rails '
                     . 'that record a reference without a contract '
                     . '(khalti, cinetpay, Tap/benefit) are unchanged.',
                 'corrected_2026_12_06' => 'This row said "The intersection is EMPTY, so a driver '
@@ -3142,8 +3169,12 @@ class RefundIntegrityService
                     . 're-measured on NEITHER their return legs nor for that third shape.',
                 'needs' => [
                     'TAKEN 2026-12-06 for all six, and it corrected four of them -- see '
-                        . 'consequence. What remains unmeasured is the same three-shape question '
-                        . 'for iyzipay and paypal only: is the capture taken at initiation or at '
+                        . 'consequence. PAYPAL WAS TAKEN 2026-12-13 and answered with a FOURTH '
+                        . 'shape the question did not anticipate: there is no capture at all on '
+                        . 'the storefront leg, so every shape of "where is the reference" is '
+                        . 'vacuous for it (GAP-483, and NOT engineering\'s to close). What '
+                        . 'remains unmeasured is the same three-shape question '
+                        . 'for iyzipay only: is the capture taken at initiation or at '
                         . 'the return, is this server already handed a provider identifier there '
                         . '(the braintree question), and is one already persisted somewhere nothing '
                         . 'reads (the mollie question)',
