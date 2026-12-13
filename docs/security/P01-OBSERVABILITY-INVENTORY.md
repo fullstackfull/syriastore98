@@ -115,7 +115,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 451 lines
+### `warning` — 452 lines
 
 > **[2026-12-07, INTEGRATION, p-h-saas] 445 -> 447, TWO LINES, RE-DERIVED BY THE INSTRUMENT.**
 > Lane p-h-saas documented two new `warning` rows (SaaS/operator surfaces). The heading is the
@@ -537,6 +537,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Api/CodCollectionRecordingController.php` | COD collection could not be written over the admin API although the event was verifiable |
 | `app/Http/Controllers/OrderController.php` | order packing list could not be rendered |
 | `app/Http/Controllers/OrderPickListController.php` | order pick list could not be built |
+| `app/Http/Controllers/Api/OrderPickListApiController.php` | order pick list could not be built |
 | `app/Services/CouponRedemptionGuard.php` | coupon redemption cap overrun admitted post-capture |
 | `app/Support/Orders/BarcodeImage.php` | a pick list barcode could not be rendered |
 | `app/Http/Controllers/OrderController.php` | COD settlement refused: no authoritative cash-collection evidence |
@@ -1367,6 +1368,28 @@ them out of the noise floor.
 answers HTTP 500 because one SKU has an odd code is worse than one that prints the code as text —
 and the handler's own `try` would swallow it into the generic refusal above, losing which SKU and
 which symbology. Catching at the renderer keeps the document printable and the cause nameable.
+
+### The row added 2026-12-13 (the wave pick list on the admin API), with its destination and reader
+
+**The same message from a second handler, and it is a second ROW rather than a shared one.**
+`GET api/admin/orders/pick-list` is the Flutter half of the wave document and calls the same
+`App\Support\Orders\PickList` builder behind the same `try`, so its one log line reads identically
+to the web twin's. The inventory is keyed on **(file, message)**, which is what makes two rows
+correct here: the two handlers have different callers, and a line that could have come from either
+would leave the reader unable to say whether a merchant's browser or their phone failed.
+
+| | |
+|---|---|
+| **line** | `app/Http/Controllers/Api/OrderPickListApiController.php` :: *order pick list could not be built* |
+| **level** | `warning` |
+| **destination** | the application log, exactly as its web twin's row above — same channel, same retention, no new sink |
+| **reader** | whoever reads the log on the merchant's behalf. The handler answers the caller a generic *"Something was wrong."* inside the `status: 0` envelope, so without this line a merchant reporting *"the pick list will not load in the app"* leaves no trace to diagnose — and on this surface that report arrives from a phone in a warehouse, where there is no browser console and no printed sheet to inspect. The context is the exception class, its message, its `file:line`, the `store_id` and a `surface` key naming this door — **no customer field, no price, no credential**, and no order id, because the ids that could be in the request are the merchant's own and the store id is enough to find the wave. |
+| **it cannot become noise** | The builder's own refusals (a foreign id, an unreadable order, an empty wave) are ANSWERS and log nothing; so are all three of this handler's gate refusals. The line fires only on a thrown exception. |
+
+**Why `surface` is in the context when the file name is already in the log record.** The two
+handlers' messages are identical by design, and a log aggregator that groups on the message alone
+would merge a browser failure with a phone failure into one series. The key costs nothing and is the
+only thing in the payload that distinguishes them without parsing a path.
 
 ### The row added 2026-12-02 (the owner's `J40` inspection policy), with its destination and reader
 

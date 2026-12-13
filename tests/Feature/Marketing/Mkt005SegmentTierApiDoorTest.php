@@ -1,0 +1,794 @@
+<?php
+
+namespace Tests\Feature\Marketing;
+
+use App\Http\Controllers\Api\CustomerSegmentTierApiController;
+use App\Models\CustomerSegment;
+use App\Models\CustomerSegmentMember;
+use App\Models\DeliveryBoy;
+use App\Models\Store;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
+use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\StripsSourceComments;
+
+/**
+ * `MKT-005` / `GAP-191` — THE ADMIN API'S READ DOOR ONTO A SEGMENT'S MEMBERSHIP TIER.
+ * =================================================================================================
+ *
+ * The gap, measured before the door was written: `customer-segments` and `tier_public_name` occurred
+ * ZERO times in `routes/api.php` and in `Api\DashboardController`, so the tier — the one segment
+ * field that reaches a SHOPPER — was publishable from a browser and unreadable from the phone.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * EVERY REFUSAL IS KEYED ON ITS REASON, NEVER ON ITS STATUS
+ * -------------------------------------------------------------------------------------------------
+ *
+ * `ApiResponser::error()` answers HTTP **200** with `status: 0` by default, so *every* refusal this
+ * door makes has the same status as every other AND the same status as a success. A status
+ * assertion here would be satisfied by all four refusals and prove none. Each case below reads the
+ * `message`.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * THE HANDLER IS DRIVEN DIRECTLY AS WELL AS OVER HTTP
+ * -------------------------------------------------------------------------------------------------
+ *
+ * CLAUDE.md: *"A HANDLER-LEVEL CHECK BEHIND AN `abort()`ING MIDDLEWARE IS INVISIBLE TO AN HTTP
+ * TEST"* — `PlanController::planDisable` admitted a `Customer` typed `super admin` behind a gate
+ * whose HTTP tests were green. `custom.auth` answers 401 for a missing token before this handler
+ * runs, so the HTTP cases below cannot see the handler's own principal test at all. The direct-call
+ * cases do.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * THREE TOKEN KINDS, BECAUSE A CUSTOMER-TOKEN PROBE CANNOT TEST THE TRAP
+ * -------------------------------------------------------------------------------------------------
+ *
+ * `custom.auth` logs a token's owner into the guard matching the TOKENABLE CLASS, so a `Customer`'s
+ * and a `DeliveryBoy`'s token both PASS it on an `api/admin` route while `auth('web')` stays null. A
+ * `Customer` token takes the SAFE branch of the shape that produced thirty-one measured defects
+ * here, so a merchant, a customer AND a driver token are all driven.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * THE SEGMENT ROWS ARE READ BACK RAW
+ * -------------------------------------------------------------------------------------------------
+ *
+ * `CustomerSegment` is in neither `scoped_models` nor the `Cachable` set, so an Eloquent read in a
+ * test body carries no tenant predicate at all — which is why the cross-tenant case asserts the
+ * response and not a model lookup.
+ *
+ * @see \App\Http\Controllers\Api\CustomerSegmentTierApiController
+ * @see \App\Http\Controllers\CustomerSegmentController::show()  the web twin
+ */
+class Mkt005SegmentTierApiDoorTest extends SecurityTestCase
+{
+    use RefreshDatabase;
+    use StripsSourceComments;
+
+    private const CONTROLLER = 'app/Http/Controllers/Api/CustomerSegmentTierApiController.php';
+
+    private const RESOLVER = 'app/Support/Api/AdminApiStore.php';
+
+    private function path(int $segmentId, string $query = ''): string
+    {
+        return 'api/admin/customer-segments/' . $segmentId . '/tier' . $query;
+    }
+
+    /**
+     * @return array{merchant: User, store: Store}
+     */
+    private function tenant(bool $permitted = true): array
+    {
+        /* A DECOY TENANT EXISTS IN EVERY CASE, and it burns store id 1. With one store on the
+           platform a handler that lost its predicate entirely would still answer correctly, which is
+           how a tenancy test passes for the wrong reason; and `getCurrentStore()` answers the literal
+           1 for an operator who has chosen nothing, so a store under test that IS store 1 would
+           collapse two distinct numbers. */
+        $decoy = $this->makeMerchant();
+        $this->makeStore($decoy);
+
+        [$merchant, $store] = $this->makeTenant();
+
+        if ($permitted) {
+            $this->grantPermission(User::find($merchant->id), CustomerSegmentTierApiController::PERMISSION);
+        }
+
+        Cache::forget('admin_details');
+
+        return ['merchant' => User::find($merchant->id), 'store' => $store];
+    }
+
+    /** A STAFF member of the tenant: `creatorId()` resolves to their employer, so limb 2 is skipped. */
+    private function staffOf(User $owner, Store $store, bool $permitted): User
+    {
+        $staff = $this->makeStaff($owner, ['current_store' => $store->id]);
+
+        if ($permitted) {
+            $this->grantPermission(User::find($staff->id), CustomerSegmentTierApiController::PERMISSION);
+        }
+
+        Cache::forget('admin_details');
+
+        return User::find($staff->id);
+    }
+
+    private function segment(Store $store, array $overrides = []): CustomerSegment
+    {
+        $segment = new CustomerSegment();
+        $segment->name = $overrides['name'] ?? ('Whales ' . $this->uniqueFixtureRef());
+        $segment->kind = $overrides['kind'] ?? CustomerSegment::KIND_STATIC;
+        $segment->definition = $overrides['definition'] ?? null;
+        $segment->tier_published = $overrides['tier_published'] ?? false;
+        $segment->tier_public_name = $overrides['tier_public_name'] ?? null;
+        $segment->tier_benefit = $overrides['tier_benefit'] ?? null;
+        $segment->tier_rank = $overrides['tier_rank'] ?? 0;
+        $segment->store_id = $store->id;
+        $segment->created_by = (int) $store->created_by;
+        $segment->save();
+
+        return $segment;
+    }
+
+    private function customerIn(Store $store): \App\Models\Customer
+    {
+        return \App\Models\Customer::forceCreate([
+            'first_name' => 'Tier',
+            'last_name' => 'Probe',
+            'email' => 'tierprobe' . $this->uniqueFixtureRef() . '@example.test',
+            'password' => bcrypt('not-a-real-credential'),
+            'store_id' => $store->id,
+        ]);
+    }
+
+    private function driverIn(Store $store): DeliveryBoy
+    {
+        return DeliveryBoy::forceCreate([
+            'name' => 'Driver ' . $this->uniqueFixtureRef(),
+            'email' => 'tierdriver' . $this->uniqueFixtureRef() . '@example.test',
+            'password' => bcrypt('not-a-real-credential'),
+            'contact' => '0100000000',
+            'created_by' => $store->created_by,
+            'store_id' => $store->id,
+        ]);
+    }
+
+    private function member(CustomerSegment $segment, \App\Models\Customer $customer): void
+    {
+        $row = new CustomerSegmentMember();
+        $row->segment_id = $segment->id;
+        $row->store_id = (int) $segment->store_id;
+        $row->customer_id = (int) $customer->id;
+        $row->added_by = 1;
+        $row->save();
+    }
+
+    private function bearer(object $owner)
+    {
+        return $this->withHeader(
+            'Authorization',
+            'Bearer ' . $owner->createToken('auth_token')->plainTextToken
+        );
+    }
+
+    // ───────────────────────────────────────────────────────────── THE ROUTE, BEFORE ANYTHING ELSE
+
+    /**
+     * THE PREMISE: every other case here drives a URL, so a route that moved would make them all
+     * measure a 404 or a different handler.
+     *
+     * KEYED ON `getActionName()` AND NOT ON A LINE, because a later declaration for the same
+     * method+URI REPLACES the earlier one and silently drops its middleware — so the thing worth
+     * asserting is which action answers, and with what.
+     */
+    public function test_the_route_is_declared_once_inside_the_admin_group_with_the_family_middleware(): void
+    {
+        $seen = [];
+
+        foreach (Route::getRoutes() as $route) {
+            if ($route->uri() !== 'api/admin/customer-segments/{id}/tier') {
+                continue;
+            }
+
+            foreach ($route->methods() as $method) {
+                if ($method === 'HEAD') {
+                    continue;
+                }
+
+                $seen[$method] = [
+                    'action' => $route->getActionName(),
+                    'middleware' => $route->gatherMiddleware(),
+                ];
+            }
+        }
+
+        $this->assertSame(['GET'], array_keys($seen), 'the tier door is not a single GET');
+
+        $this->assertSame(
+            CustomerSegmentTierApiController::class . '@show',
+            $seen['GET']['action']
+        );
+
+        foreach (['custom.auth', 'AdminApiLog'] as $expected) {
+            $this->assertContains(
+                $expected,
+                $seen['GET']['middleware'],
+                'the tier door lost the middleware pair every sibling in this group carries'
+            );
+        }
+    }
+
+    // ──────────────────────────────────────────────────────────────────── THE DATA IT IS ASKED FOR
+
+    public function test_the_owning_merchant_is_served_the_tier_the_web_screen_shows(): void
+    {
+        $f = $this->tenant();
+        $segment = $this->segment($f['store'], [
+            'name' => 'Whales',
+            'tier_published' => true,
+            'tier_public_name' => 'Gold members',
+            'tier_benefit' => 'Free delivery on every order.',
+            'tier_rank' => 30,
+        ]);
+        $this->member($segment, $this->customerIn($f['store']));
+
+        $response = $this->bearer($f['merchant'])->getJson($this->path((int) $segment->id));
+
+        $response->assertStatus(200);
+        $this->assertSame(1, $response->json('status'));
+
+        $payload = $response->json('data');
+
+        $this->assertSame((int) $f['store']->id, $payload['store_id']);
+        $this->assertSame((int) $segment->id, $payload['segment']['id']);
+        $this->assertSame('Whales', $payload['segment']['name']);
+        $this->assertSame(CustomerSegment::KIND_STATIC, $payload['segment']['kind']);
+        $this->assertFalse($payload['segment']['is_dynamic']);
+        $this->assertSame(1, $payload['segment']['customers_count']);
+
+        $this->assertTrue($payload['tier']['published']);
+        $this->assertSame('Gold members', $payload['tier']['public_name']);
+        $this->assertSame('Free delivery on every order.', $payload['tier']['benefit']);
+        $this->assertSame(30, $payload['tier']['rank']);
+        $this->assertTrue($payload['tier']['shown_to_shoppers']);
+    }
+
+    /**
+     * A SEGMENT WITH NO TIER STILL CARRIES THE KEYS, with falsey values rather than no keys at all.
+     *
+     * The admin app reads keys through helpers that do not throw on a missing one, so an absent key
+     * is indistinguishable from "not published" on the client — and a screen that cannot tell those
+     * apart cannot report the one thing a merchant came to it for.
+     */
+    public function test_a_segment_with_no_tier_carries_every_key_with_a_falsey_value(): void
+    {
+        $f = $this->tenant();
+        $segment = $this->segment($f['store']);
+
+        $payload = $this->bearer($f['merchant'])
+            ->getJson($this->path((int) $segment->id))
+            ->json('data');
+
+        $this->assertSame(
+            ['published', 'public_name', 'benefit', 'rank', 'shown_to_shoppers'],
+            array_keys($payload['tier'])
+        );
+        $this->assertFalse($payload['tier']['published']);
+        $this->assertNull($payload['tier']['public_name']);
+        $this->assertNull($payload['tier']['benefit']);
+        $this->assertSame(0, $payload['tier']['rank']);
+        $this->assertFalse($payload['tier']['shown_to_shoppers']);
+        $this->assertSame(0, $payload['segment']['customers_count']);
+    }
+
+    /**
+     * **THE CASE THIS ENDPOINT EXISTS FOR.** A row can be `published` with a BLANK public name —
+     * the create form made that reachable before `updateTier()` existed — and `ProgrammeTier` treats
+     * it as unpublished, because falling back to the merchant's internal name is the one thing it
+     * may not do. So `published` and `shown_to_shoppers` DISAGREE here, and an app given `published`
+     * alone would tell a merchant a label is live on their storefront when no shopper can see it.
+     *
+     * Driven in both directions in one case, so neither half can be satisfied by the other.
+     */
+    public function test_published_and_shown_to_shoppers_disagree_when_the_public_name_is_blank(): void
+    {
+        $f = $this->tenant();
+
+        $blank = $this->segment($f['store'], [
+            'tier_published' => true,
+            'tier_public_name' => '',
+            'tier_rank' => 5,
+        ]);
+        $named = $this->segment($f['store'], [
+            'tier_published' => true,
+            'tier_public_name' => 'Silver members',
+            'tier_rank' => 5,
+        ]);
+
+        $blankPayload = $this->bearer($f['merchant'])
+            ->getJson($this->path((int) $blank->id))
+            ->json('data.tier');
+
+        $this->assertTrue($blankPayload['published'], 'the stored column is what it is');
+        $this->assertFalse(
+            $blankPayload['shown_to_shoppers'],
+            'a published tier with no shopper-facing name was reported as live on the storefront'
+        );
+
+        /* THE OTHER DIRECTION, so the assertion above cannot be satisfied by a handler that answers
+           false for everything. */
+        $this->assertTrue(
+            $this->bearer(User::find($f['merchant']->id))
+                ->getJson($this->path((int) $named->id))
+                ->json('data.tier.shown_to_shoppers')
+        );
+    }
+
+    /** A DYNAMIC segment answers through the same door, and its count is its rule evaluated now. */
+    public function test_a_dynamic_segment_is_served_and_says_so(): void
+    {
+        $f = $this->tenant();
+        $segment = $this->segment($f['store'], [
+            'kind' => CustomerSegment::KIND_DYNAMIC,
+            'definition' => '{"min_orders":1}',
+            'tier_published' => true,
+            'tier_public_name' => 'Regulars',
+        ]);
+
+        $payload = $this->bearer($f['merchant'])
+            ->getJson($this->path((int) $segment->id))
+            ->json('data');
+
+        $this->assertSame(CustomerSegment::KIND_DYNAMIC, $payload['segment']['kind']);
+        $this->assertTrue($payload['segment']['is_dynamic']);
+        $this->assertIsInt($payload['segment']['customers_count']);
+    }
+
+    // ───────────────────────────────────────────────────── AUTHORIZATION, EACH KEYED ON ITS REASON
+
+    public function test_a_merchant_without_the_permission_is_refused_by_reason(): void
+    {
+        $f = $this->tenant(permitted: true);
+        $segment = $this->segment($f['store'], ['tier_published' => true, 'tier_public_name' => 'Gold']);
+
+        /* THE TENANT OWNER IS ADMITTED BY LIMB 2 WHATEVER THEIR ROLE, which is the web handler's
+           own rule — so the principal who can be refused on the permission is STAFF. */
+        $staff = $this->staffOf($f['merchant'], $f['store'], permitted: false);
+
+        $response = $this->bearer($staff)->getJson($this->path((int) $segment->id));
+
+        $response->assertStatus(200);
+        $this->assertSame(0, $response->json('status'));
+        $this->assertSame(
+            CustomerSegmentTierApiController::REFUSED_NOT_AUTHORISED,
+            $response->json('message')
+        );
+        $this->assertSame([], $response->json('data'));
+    }
+
+    public function test_a_permitted_staff_member_reads_their_employers_segment(): void
+    {
+        $f = $this->tenant(permitted: false);
+        $segment = $this->segment($f['store'], [
+            'tier_published' => true,
+            'tier_public_name' => 'Gold members',
+        ]);
+
+        $staff = $this->staffOf($f['merchant'], $f['store'], permitted: true);
+
+        $payload = $this->bearer($staff)->getJson($this->path((int) $segment->id))->json('data');
+
+        $this->assertSame((int) $segment->id, $payload['segment']['id']);
+        $this->assertTrue($payload['tier']['shown_to_shoppers']);
+    }
+
+    /**
+     * THE TENANT OWNER IS ADMITTED WITHOUT THE PERMISSION — limb 2, verbatim from the web handler,
+     * so a merchant created before the name existed is not locked out of their own customers.
+     */
+    public function test_the_tenant_owner_is_admitted_without_the_permission(): void
+    {
+        $f = $this->tenant(permitted: false);
+        $segment = $this->segment($f['store'], ['tier_public_name' => 'Gold', 'tier_published' => true]);
+
+        $payload = $this->bearer($f['merchant'])->getJson($this->path((int) $segment->id))->json('data');
+
+        $this->assertSame((int) $segment->id, $payload['segment']['id']);
+    }
+
+    /**
+     * THE PLATFORM OPERATOR READS A STORE THEY NAME, AND `isAbleTo()` IS NOT WHAT LETS THEM IN.
+     *
+     * There is no super-admin bypass on this platform: `isAbleTo()` alone REFUSES the operator, so a
+     * gate that asked it first and stopped would lock them out of their own platform. Neither
+     * operator below holds a role at all.
+     *
+     * **THE SPELLING IS LOAD-BEARING, AND THE OBVIOUS FIXTURE PROVES NOTHING — MEASURED.** A first
+     * draft used `type => 'super admin'` only, and a mutation that DELETED the operator limb
+     * outright left this case GREEN: `User::creatorId()` is
+     * `$this->type == 'admin' || $this->type == 'super admin'`, so for the canonical spelling it
+     * answers the user's OWN id and limb 2 — the tenant-owner limb — admits the operator all by
+     * itself. What the canonical spelling tests is therefore limb 2, not limb 1.
+     *
+     * `'Super Admin'` is the principal only limb 1 admits, and it is a REAL one rather than a
+     * contrivance: `users.type` is a varchar under `utf8mb4_unicode_ci`, which folds case, so
+     * `User::where('type', 'super admin')` RETURNS that row — the operator to every SQL query —
+     * while `creatorId()`'s PHP `==` against the literal does not match and drops them to
+     * `created_by`. `UserPolicy::isOperator()` normalises, which is the whole reason it exists.
+     * Both spellings are driven, so neither limb can be deleted silently.
+     */
+    public function test_the_platform_operator_reads_a_store_they_name(): void
+    {
+        $f = $this->tenant(permitted: false);
+        $segment = $this->segment($f['store'], [
+            'tier_published' => true,
+            'tier_public_name' => 'Gold members',
+        ]);
+
+        foreach (['Super Admin', 'super admin'] as $spelling) {
+            $operator = $this->makeMerchant(['type' => $spelling]);
+            $fresh = User::find($operator->id);
+
+            /* THE PREMISE OF THE FIRST SPELLING, asserted rather than assumed: it IS the operator to
+               `isOperator()` and it is NOT its own tenant root, so limb 2 cannot admit it. */
+            $this->assertTrue(\App\Policies\UserPolicy::isOperator($fresh), $spelling);
+
+            if ($spelling === 'Super Admin') {
+                $this->assertNotSame(
+                    (int) $fresh->id,
+                    (int) $fresh->creatorId(),
+                    'this spelling is its own tenant root, so limb 2 would admit it and limb 1 '
+                    . 'would again be untested'
+                );
+            }
+
+            $payload = $this->bearer($fresh)
+                ->getJson($this->path((int) $segment->id, '?store_id=' . $f['store']->id))
+                ->json('data');
+
+            $this->assertSame((int) $f['store']->id, $payload['store_id'], $spelling);
+            $this->assertSame('Gold members', $payload['tier']['public_name'], $spelling);
+        }
+    }
+
+    /**
+     * AND AN OPERATOR WHO NAMES NO STORE IS REFUSED RATHER THAN SERVED STORE 1.
+     *
+     * `getCurrentStore()` answers a literal `1` for a `super admin` who has chosen nothing, and store
+     * 1 is a real merchant's store — so a silent default here would be a door into one tenant's
+     * segments rather than a convenience. The decoy tenant in `tenant()` owns store 1.
+     */
+    public function test_an_operator_who_names_no_store_is_refused_rather_than_served_store_one(): void
+    {
+        $f = $this->tenant();
+        $segment = $this->segment($f['store'], ['tier_published' => true, 'tier_public_name' => 'Gold']);
+
+        $operator = $this->makeMerchant(['type' => 'super admin', 'current_store' => 1]);
+
+        $response = $this->bearer(User::find($operator->id))->getJson($this->path((int) $segment->id));
+
+        $this->assertSame(0, $response->json('status'));
+        $this->assertSame(
+            CustomerSegmentTierApiController::REFUSED_NO_STORE,
+            $response->json('message')
+        );
+        $this->assertSame([], $response->json('data'));
+    }
+
+    /**
+     * ANOTHER STORE'S SEGMENT IS "NOT FOUND", AND THE SENTENCE IS A DIFFERENT ONE FROM THE GATE'S.
+     *
+     * `customer_segments` is in no `scoped_models` list, so `CustomerSegment::forStore()` is the
+     * whole of the isolation. The refusal is keyed on the message because a `status: 0` from the
+     * gate and a `status: 0` from a foreign id are the same envelope and opposite facts.
+     */
+    public function test_another_tenants_segment_is_not_found_rather_than_served(): void
+    {
+        $f = $this->tenant();
+
+        [$other, $otherStore] = $this->makeTenant();
+        $foreign = $this->segment($otherStore, [
+            'name' => 'Their whales',
+            'tier_published' => true,
+            'tier_public_name' => 'Their gold',
+            'tier_benefit' => 'Their benefit sentence.',
+        ]);
+
+        $response = $this->bearer($f['merchant'])->getJson($this->path((int) $foreign->id));
+
+        $this->assertSame(0, $response->json('status'));
+        $this->assertSame(
+            CustomerSegmentTierApiController::REFUSED_NOT_FOUND,
+            $response->json('message')
+        );
+        $this->assertSame([], $response->json('data'));
+
+        /* AND NOTHING OF THEIRS LEAKED THROUGH THE ENVELOPE. Read raw, because `CustomerSegment` is
+           outside `scoped_models` AND outside the `Cachable` set, so an Eloquent read here would
+           answer against whichever tenant happens to be resolved rather than against the table. */
+        $body = $response->getContent();
+        $this->assertStringNotContainsString('Their gold', $body);
+        $this->assertStringNotContainsString('Their whales', $body);
+        $this->assertStringNotContainsString('Their benefit sentence.', $body);
+
+        $this->assertSame(
+            (int) $otherStore->id,
+            (int) DB::table('customer_segments')->where('id', $foreign->id)->value('store_id')
+        );
+    }
+
+    /** A `store_id` NAMING ANOTHER TENANT'S STORE RESOLVES NOTHING — it can only select among their own. */
+    public function test_a_store_id_naming_another_tenant_resolves_nothing(): void
+    {
+        $f = $this->tenant();
+
+        [$other, $otherStore] = $this->makeTenant();
+        $foreign = $this->segment($otherStore, ['tier_published' => true, 'tier_public_name' => 'Their gold']);
+
+        $response = $this->bearer($f['merchant'])
+            ->getJson($this->path((int) $foreign->id, '?store_id=' . $otherStore->id));
+
+        $this->assertSame(0, $response->json('status'));
+        $this->assertSame(
+            CustomerSegmentTierApiController::REFUSED_NO_STORE,
+            $response->json('message'),
+            'a foreign store_id resolved a store instead of nothing'
+        );
+    }
+
+    // ───────────────────────────────────────── THE TOKEN KINDS `custom.auth` ADMITS BUT DOES NOT GATE
+
+    public function test_a_customer_token_passes_custom_auth_and_is_still_refused(): void
+    {
+        $f = $this->tenant();
+        $segment = $this->segment($f['store'], ['tier_published' => true, 'tier_public_name' => 'Gold']);
+        $customer = $this->customerIn($f['store']);
+
+        $response = $this->bearer($customer)
+            ->getJson($this->path((int) $segment->id, '?store_id=' . $f['store']->id));
+
+        $response->assertStatus(200);
+        $this->assertSame(0, $response->json('status'));
+        $this->assertSame(
+            CustomerSegmentTierApiController::REFUSED_NOT_AUTHORISED,
+            $response->json('message')
+        );
+        $this->assertSame([], $response->json('data'));
+    }
+
+    /**
+     * AND A DRIVER'S. `custom.auth` logs a `DeliveryBoy` token into the `deliveryboy` guard, so
+     * `auth('web')` is null and a handler that fell back to request input would serve them.
+     */
+    public function test_a_driver_token_passes_custom_auth_and_is_still_refused(): void
+    {
+        $f = $this->tenant();
+        $segment = $this->segment($f['store'], ['tier_published' => true, 'tier_public_name' => 'Gold']);
+        $driver = $this->driverIn($f['store']);
+
+        $response = $this->bearer($driver)
+            ->getJson($this->path((int) $segment->id, '?store_id=' . $f['store']->id));
+
+        $response->assertStatus(200);
+        $this->assertSame(0, $response->json('status'));
+        $this->assertSame([], $response->json('data'), 'a driver token read a store\'s published tier');
+    }
+
+    // ───────────────────────────────── THE HANDLER DRIVEN DIRECTLY, PAST THE MIDDLEWARE'S OWN 401
+
+    /**
+     * THE PRINCIPAL TEST IS THE HANDLER'S OWN, AND AN HTTP CASE CANNOT SEE IT.
+     *
+     * `custom.auth` answers 401 for a missing token before `show()` runs, so every HTTP case above
+     * reaches the handler with SOMEBODY logged in. This one calls the handler with nobody logged
+     * into `web` at all — exactly the reachability a middleware-shadowed gate hides.
+     */
+    public function test_the_handler_itself_refuses_a_caller_with_no_web_principal(): void
+    {
+        $f = $this->tenant();
+        $segment = $this->segment($f['store'], ['tier_published' => true, 'tier_public_name' => 'Gold']);
+
+        $this->assertNull(auth('web')->user(), 'the premise: nobody is signed in');
+
+        $response = (new CustomerSegmentTierApiController())
+            ->show(Request::create('/', 'GET'), (int) $segment->id);
+
+        $this->assertSame(200, $response->getStatusCode());
+        $body = $response->getData(true);
+        $this->assertSame(0, $body['status']);
+        $this->assertSame(
+            CustomerSegmentTierApiController::REFUSED_NOT_AUTHORISED,
+            $body['message']
+        );
+    }
+
+    /**
+     * A `Customer` TYPED `super admin` IS STILL NOT A `User`, DRIVEN AT THE HANDLER IN BOTH GUARDS.
+     *
+     * This is `GAP-307`'s shape: `PlanController::planDisable` admitted a `Customer` typed
+     * `super admin` behind a gate whose HTTP tests were green, because the middleware answered before
+     * the handler ever ran.
+     *
+     * **THE SECOND HALF IS THE ONE THAT PINS `instanceof`, AND THE FIRST ALONE DOES NOT — MEASURED.**
+     * A mutation replacing `! $principal instanceof User` with `$principal === null` left the
+     * customers-guard case GREEN, because a `Customer` resolved into the `customers` guard leaves
+     * `auth('web')->user()` null and a null test catches it. So that case proves the handler reads
+     * the `web` guard; it proves nothing about the TYPE.
+     *
+     * `Customer` extends `Illuminate\Foundation\Auth\User`, so it IS `Authenticatable` and can be put
+     * into the `web` guard — and `UserPolicy::isOperator()` reads `->type` off ANY object, so a
+     * `Customer` row typed `super admin` sitting in that guard would be admitted as the platform
+     * operator by everything except the `instanceof`. That is the exposure, and the second half
+     * drives it.
+     */
+    public function test_a_customer_typed_super_admin_is_refused_at_the_handler(): void
+    {
+        $f = $this->tenant();
+        $segment = $this->segment($f['store'], ['tier_published' => true, 'tier_public_name' => 'Gold']);
+
+        $customer = $this->customerIn($f['store']);
+        DB::table('customers')->where('id', $customer->id)->update(['type' => 'super admin']);
+        $impostor = \App\Models\Customer::withoutGlobalScopes()->find($customer->id);
+
+        /* THE PREMISE: everything except the type test would admit this row as the operator. */
+        $this->assertTrue(\App\Policies\UserPolicy::isOperator($impostor));
+
+        // (a) IN THE `customers` GUARD, which is where `custom.auth` really puts a shopper's token.
+        auth('customers')->setUser($impostor);
+
+        $body = (new CustomerSegmentTierApiController())
+            ->show(Request::create('/', 'GET', ['store_id' => $f['store']->id]), (int) $segment->id)
+            ->getData(true);
+
+        $this->assertSame(0, $body['status']);
+        $this->assertSame(CustomerSegmentTierApiController::REFUSED_NOT_AUTHORISED, $body['message']);
+
+        // (b) IN THE `web` GUARD ITSELF. Only `instanceof User` refuses this one.
+        auth('web')->setUser($impostor);
+        $this->assertNotNull(auth('web')->user(), 'the premise: a non-User is in the web guard');
+
+        $body = (new CustomerSegmentTierApiController())
+            ->show(Request::create('/', 'GET', ['store_id' => $f['store']->id]), (int) $segment->id)
+            ->getData(true);
+
+        $this->assertSame(0, $body['status'], 'a Customer in the web guard was served');
+        $this->assertSame(CustomerSegmentTierApiController::REFUSED_NOT_AUTHORISED, $body['message']);
+    }
+
+    // ──────────────────────────────────────────────────────────────────────── THE 401 AND THE WRITE
+
+    /**
+     * THE ONLY 401 ON THIS PATH IS `custom.auth`'s, FOR A MISSING TOKEN, AND NO HANDLER PATH CAN
+     * PRODUCE ONE. The shipped app force-clears its session on any 401, so a refusal that answered
+     * 401 would log a merchant out of the whole app because a driver's token touched this endpoint.
+     */
+    public function test_the_handler_never_answers_401(): void
+    {
+        $f = $this->tenant();
+        $segment = $this->segment($f['store']);
+
+        $this->getJson($this->path((int) $segment->id))->assertStatus(401);
+
+        $this->assertStringNotContainsString('401', $this->sourceWithoutComments(self::CONTROLLER));
+        $this->assertStringNotContainsString('401', $this->sourceWithoutComments(self::RESOLVER));
+    }
+
+    /** READING THE DOOR WRITES NOTHING. Read back raw, for the reason the class docblock gives. */
+    public function test_reading_the_door_writes_nothing(): void
+    {
+        $f = $this->tenant();
+        $segment = $this->segment($f['store'], [
+            'tier_published' => true,
+            'tier_public_name' => 'Gold members',
+            'tier_benefit' => 'Free delivery.',
+            'tier_rank' => 7,
+        ]);
+
+        $before = (array) DB::table('customer_segments')->where('id', $segment->id)->first();
+        $members = DB::table('customer_segment_members')->count();
+
+        $this->bearer($f['merchant'])->getJson($this->path((int) $segment->id))->assertStatus(200);
+
+        $this->assertEquals(
+            $before,
+            (array) DB::table('customer_segments')->where('id', $segment->id)->first()
+        );
+        $this->assertSame($members, DB::table('customer_segment_members')->count());
+    }
+
+    /**
+     * HOSTILE PARAMETER SHAPES NEVER CRASH AND NEVER REACH ANOTHER TENANT.
+     *
+     * `?store_id[]=1` makes `query()` an ARRAY, and `(string)` on an array is a TypeError — an HTTP
+     * 500 where an answer belongs. **AND THE OBVIOUS ASSERTION HERE IS THE WRONG ONE, which is why
+     * this docblock says so:** the first draft of this case asserted that every malformed shape is
+     * REFUSED, and it went red against correct behaviour. An unparseable `store_id` is treated as
+     * *"nothing was sent"*, so the resolver falls through to the principal's own
+     * `users.current_store` and serves THEIR OWN store — which is right, and is the same answer the
+     * merchant gets with no parameter at all.
+     *
+     * So the property is the one that matters: whatever is sent, the store answered for is the
+     * principal's own and never the id in the parameter. Each shape below carries a FOREIGN store's
+     * id, so a resolver that coerced it would be caught rather than merely not crashing.
+     */
+    public function test_hostile_parameter_shapes_never_crash_and_never_reach_another_tenant(): void
+    {
+        $f = $this->tenant();
+        $segment = $this->segment($f['store']);
+
+        [$other, $otherStore] = $this->makeTenant();
+        $foreign = (int) $otherStore->id;
+
+        $shapes = [
+            '?store_id[]=' . $foreign,
+            '?store_id=' . $foreign . 'abc',
+            '?store_id=-' . $foreign,
+            '?store_id=0',
+            '?store_id=' . $foreign . '.0',
+        ];
+
+        foreach ($shapes as $query) {
+            $response = $this->bearer(User::find($f['merchant']->id))
+                ->getJson($this->path((int) $segment->id, $query));
+
+            $response->assertStatus(200, $query . ' crashed rather than answering');
+
+            $this->assertNotSame(
+                $foreign,
+                $response->json('data.store_id'),
+                $query . ' resolved another tenant\'s store'
+            );
+
+            /* EITHER a refusal, OR the principal's OWN store. Both are correct; a third answer is
+               not, and this is what makes the case fail on a resolver that coerced the value. */
+            if ($response->json('status') === 1) {
+                $this->assertSame(
+                    (int) $f['store']->id,
+                    $response->json('data.store_id'),
+                    $query . ' resolved a store that is not the principal\'s own'
+                );
+            }
+        }
+
+        /* AND A WELL-FORMED FOREIGN ID IS REFUSED OUTRIGHT, so the loop above cannot pass merely
+           because every shape fell through to limb 2. */
+        $this->assertSame(
+            0,
+            $this->bearer(User::find($f['merchant']->id))
+                ->getJson($this->path((int) $segment->id, '?store_id=' . $foreign))
+                ->json('status')
+        );
+
+        /* A NON-NUMERIC ID. Driven at the handler, because the route's `{id}` would still reach it. */
+        auth('web')->setUser(User::find($f['merchant']->id));
+
+        $body = (new CustomerSegmentTierApiController())
+            ->show(Request::create('/', 'GET'), 'not-an-id')
+            ->getData(true);
+
+        $this->assertSame(0, $body['status']);
+        $this->assertSame(
+            CustomerSegmentTierApiController::REFUSED_NOT_FOUND,
+            $body['message']
+        );
+    }
+
+    /**
+     * THE HANDLER DOES NOT RE-SPELL THE DISCLOSURE RULE: it asks `ProgrammeTier`.
+     *
+     * A third copy of *"published AND the public name is not blank"* is how a phone comes to say
+     * "live" about a tier no shopper can see — and the two existing copies (the query and the Blade)
+     * already have to agree. Asserted over source because a runtime test passes while the copies
+     * happen to agree, which is the whole hazard.
+     */
+    public function test_the_handler_asks_programme_tier_rather_than_re_spelling_the_rule(): void
+    {
+        $source = $this->sourceWithoutComments(self::CONTROLLER);
+
+        $this->assertStringContainsString('ProgrammeTier::publishedFor(', $source);
+        $this->assertStringNotContainsString('tier_published\', true', $source);
+        $this->assertStringNotContainsString('whereNotNull', $source);
+    }
+}
