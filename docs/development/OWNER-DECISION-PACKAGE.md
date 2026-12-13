@@ -5773,6 +5773,39 @@ generic ceiling refusal. The entitlement now reports both figures (`order_total`
 
 ### `J261` — which gateways are contractually in use, so a refund rail can name the original captured payment?
 
+> **CORRECTED 2026-12-13, lane f-payments — THE PREMISE BELOW IS STALE AND IT IS STALE IN THE
+> DIRECTION THAT UNDERSTATES WHAT SHIPS. THE QUESTION ITSELF IS UNCHANGED AND STILL OPEN.** When this
+> section was written the registry held no drivers, and the paragraphs below say so (*"it is
+> **empty**"*, *"The intersection is empty"*, *"A Stripe driver written today would have nothing to
+> pass"*). Since then a refund rail has been built for every gateway whose refund contract is
+> installed here and whose capture is nameable — the live list is
+> `RefundDriverRegistry::paymentTypes()` and is deliberately **not** restated here, because a count
+> written in prose beside a list that moves is this repository's most-repeated documentation defect.
+> Three things follow, and the third is why the question stays open:
+>
+> 1. **An approved refund on an order paid through one of those gateways now really creates a refund
+>    at the provider.** The blocker this section recorded was not a credential: it was a capture
+>    reference this platform was HANDED and dropped, at a different point for each gateway. Each rail
+>    was a reading task, and `CaptureHandoff` + `order_gateway_references` is where the reference now
+>    lands. **Each rail still ships inert** — it is reachable only for a store with that provider
+>    configured AND an order whose reference was recorded, which only orders placed after each rail
+>    can have.
+> 2. **The remaining gateways are now refused for FOUR measured reasons rather than one**, which is
+>    what `RefundDriverRegistry::unsupportedMatrix()` publishes: no refund contract in this repository
+>    at all (the default — `coingate`'s real position, its installed SDK having no refund method
+>    anywhere); **no capture taken on the storefront leg at all** (`paypal` — `GAP-483`, and the
+>    consequence there is larger than refunds: the shopper is never charged); retired by owner
+>    decision (`yookassa`, `payhere`); or a capture reference recorded with no contract to name it to
+>    (`khalti`, `cinetpay`, `Tap`, `benefit`).
+> 3. **`J261` IS STILL THE QUESTION, AND `GAP-483` HAS JOINED IT.** Naming the gateways in
+>    contractual use is what says which of these rails matter, which residuals need a provider
+>    answer (two rails have no provider-side idempotency and no refunded-so-far total, so the only
+>    guard against a second payout is this platform's own entitlement cap, and a refund a merchant
+>    makes by hand in the provider's console is invisible to it), and whether the PayPal capture
+>    should be taken at all. **The mandatory independent financial review has not been waived.**
+> `P04-P6-05` in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` carries the per-rail measurements.
+
+
 **This is the single input that unblocks `I6`, and it is not a schema question first — it may be
 answerable with no migration at all.**
 

@@ -203,6 +203,7 @@ class RefundDriverRegistry
         'xendit' => XenditRefundDriver::class,
         'authorizenet' => AuthorizeNetRefundDriver::class,
         'midtrans' => MidtransRefundDriver::class,
+        'iyzipay' => IyzipayRefundDriver::class,
     ];
 
     /**
@@ -366,8 +367,13 @@ class RefundDriverRegistry
      *
      * SO THIS CAUSE IS ACTIONABLE WITHOUT ASKING ANY PROVIDER ANYTHING, which is exactly what
      * distinguishes it from the cause it was taken out of, and it is why it is worth a sixth
-     * constant rather than a footnote. `iyzipay` and `paypal` keep `NO_CAPTURE_REFERENCE` because
-     * they have NOT been re-measured for either shape — the honest statement, not a softer one.
+     * constant rather than a footnote. **THIS SENTENCE SAID `iyzipay` AND `paypal` KEEP
+     * `NO_CAPTURE_REFERENCE` "BECAUSE THEY HAVE NOT BEEN RE-MEASURED", AND BOTH HALVES WENT STALE
+     * WITHIN A DAY OF EACH OTHER** — which is the hazard of naming a gateway in prose beside a list
+     * that is also keyed on gateway names. Both were measured on 2026-12-13: `paypal` takes no
+     * capture at all ({@see NO_CAPTURE_IS_TAKEN}, `GAP-483`) and `iyzipay` became the seventh rail.
+     * The remaining unmeasured set is **empty**, and the lists below are where that is stated,
+     * because they are what {@see unsupportedReason()} actually reads.
      */
     public const REFERENCE_REACHABLE_BUT_UNRECORDED = 'the_capture_reference_is_reachable_and_is_not_recorded';
 
@@ -428,13 +434,20 @@ class RefundDriverRegistry
            omission, and for paypal the truth is that the storefront leg takes no money.
            {@see NO_CAPTURE_IS_TAKEN} carries the measurement and `GAP-483` the escalation.
 
-           TWO REMAIN. `iyzipay` has not been re-measured for any of the three shapes, so it keeps
-           this cause -- the honest statement, not a softer one; `J261` is where that question
-           belongs. And `yookassa` is RETIRED BY THE OWNER (`App\Payments\RetiredGateways`, *"its
-           callback cannot be verified"*), so a customer cannot select it and a refund rail for it
-           would be engineering for a provider this platform no longer offers. That is a finding
-           about the list, not a gap in it. */
-        'iyzipay', 'yookassa',
+           `iyzipay` LEFT IT ON 2026-12-13 AS THE SEVENTH RAIL, and its departure is a SEVENTH
+           distinct reason: the reference was reachable at initiation (the checkout-form token,
+           dropped by `PaymentService::processIyziPay()` in favour of `getpaymentPageUrl()`) but it
+           is NOT a reference iyzico's refund endpoint accepts -- `\Iyzipay\Request\CreateRefundRequest`
+           takes a `paymentTransactionId`, which exists only inside the payment. So this list read
+           half-true of it in a way none of the six earlier departures did: the identifier was there
+           and it was the wrong KIND. {@see IyzipayCaptureHandoff} carries that measurement and
+           {@see IyzipayRefundDriver} the hop that resolves one into the other.
+
+           ONE REMAINS, AND IT IS NOT A GAP. `yookassa` is RETIRED BY THE OWNER
+           (`App\Payments\RetiredGateways`, *"its callback cannot be verified"*), so a customer
+           cannot select it and a refund rail for it would be engineering for a provider this
+           platform no longer offers. That is a finding about the list, not a gap in it. */
+        'yookassa',
     ];
 
     /**

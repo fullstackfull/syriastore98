@@ -775,7 +775,15 @@ class BuilderRawQueryVisibilityTest extends TestCase
             // `RawQueryTenancyInventoryTest` carries the per-table attribution (`price_lists` =>
             // [5, 0], `customer_segment_members` => [1, 0]). RE-MEASURED on the consolidated L12 tree,
             // not summed: 562 base + 1 midtrans + 6 price-list = 569.
-            ['app' => 569, 'packages' => 45],
+            // 569 -> 570 [2026-12-13, `P04-P6-05`, the SEVENTH refund rail]: ONE `DB::table()`
+            // statement in `IyzipayRefundDriver::storeOfCapture()` -- the seventh instance of the
+            // one shape the six rails hold, resolving WHICH store's iyzico credentials (api key,
+            // secret key and mode) a refund of that capture is drawn from. Bound parameters, no
+            // builder-raw fragment, so only this `visible` total moves and the blind-spot `builder`
+            // figure below does not. The live `RawQueryTenancyInventoryTest` carries the
+            // attribution and the reason the per-table map does not move (`GatewayReference::TABLE`
+            // is a constant, which `LITERAL_TABLE_PATTERN` does not capture).
+            ['app' => 570, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

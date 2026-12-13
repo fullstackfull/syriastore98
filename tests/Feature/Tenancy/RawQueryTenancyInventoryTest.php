@@ -1761,8 +1761,20 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            `App\Support\Commerce\PriceListDirectory` (4: the merchant CRUD over `price_lists`).
            Every statement names `store_id` as a predicate, so both tables enter the per-table map
            below with an unscoped half of 0. RE-MEASURED on the consolidated L12 tree, not summed:
-           562 base + 1 midtrans + 6 price-list = 569. */
-        $this->assertSame(['app' => 569, 'packages' => 45], $perDir,
+           562 base + 1 midtrans + 6 price-list = 569.
+           569 -> 570 [2026-12-13, `P04-P6-05`, the SEVENTH refund rail]: ONE `DB::table()` statement
+           in `App\Services\Payments\Refunds\IyzipayRefundDriver::storeOfCapture()`. The seventh
+           instance of the one shape the six rails above hold, for the identical reason -- the store
+           is the ANSWER (resolved from the capture's own `order_gateway_references` row, to find
+           whose iyzico api key, secret key and MODE the refund is drawn from; on this rail the mode
+           matters as much as the keys, a refund sent to the host that did not take the money being
+           accepted by an account holding no such payment), not the question, so it adds a raw
+           statement and ZERO cross-tenant reach. The per-table map does not move:
+           `GatewayReference::TABLE` is a constant, not a quoted literal, so `LITERAL_TABLE_PATTERN`
+           does not capture it. DRIVEN:
+           `IyzipayGatewayRefundTest::test_the_credentials_come_from_the_captures_own_store` and
+           `::test_an_unrecorded_capture_is_unavailable_and_asks_nobody`. */
+        $this->assertSame(['app' => 570, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -2094,7 +2106,9 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // 608 -> 614 [2026-12-12, `PRICE-002` / `GAP-186`, CONSOLIDATION]: derived, 614 = 569 + 45;
         // the six price-list reader/directory reads moved the app total by 6. RE-MEASURED on the
         // consolidated L12 tree, not summed.
-        $this->assertSame(614, array_sum($perDir));
+        // 614 -> 615 [2026-12-13, `P04-P6-05`, the SEVENTH refund rail]: derived, 615 = 570 + 45; the
+        // one IyzipayRefundDriver::storeOfCapture() read moved the app total by 1.
+        $this->assertSame(615, array_sum($perDir));
     }
 
     /**

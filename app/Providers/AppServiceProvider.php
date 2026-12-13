@@ -159,6 +159,27 @@ class AppServiceProvider extends ServiceProvider
         );
 
         /*
+         * THE SEVENTH RAIL'S PROVIDER CONVERSATION. `bind` a seventh time, and iyzico sits at the
+         * opposite end of the spectrum from the sixth: `Iyzipay\Options` is an ordinary object
+         * passed into every call, so `App\Services\Payments\Refunds\IyzipaySdkRefundApi` builds a
+         * fresh one per call from the credential it is handed and touches nothing global -- Xendit's
+         * position rather than Midtrans's. It is `bind` and not `singleton` all the same, because
+         * nothing should be able to acquire a long-lived object that has remembered one store's
+         * keys, and the three credentials (`iyzipay_private_key` -> `apiKey`,
+         * `iyzipay_secret_key` -> `secretKey`, `iyzipay_mode` -> the base URL) come from the
+         * CAPTURE's own store, resolved from `order_gateway_references`.
+         *
+         * `App\Services\Payments\Refunds\IyzipaySdkRefundApi` is the only class in that rail that
+         * names `\Iyzipay`, asserted by a comment-stripped source census in `IyzipayGatewayRefundTest`
+         * -- and on this rail, as on the others, a provider call written into the driver would reach
+         * `sandbox-api.iyzipay.com` from a test run, on a REFUND.
+         */
+        $this->app->bind(
+            \App\Services\Payments\Refunds\IyzipayRefundApi::class,
+            \App\Services\Payments\Refunds\IyzipaySdkRefundApi::class
+        );
+
+        /*
          * `J28` / `GAP-1193`. `scoped` FOR THE SAME REASON AS THE TWO LINES ABOVE, and it is the
          * third money control in this shape.
          *

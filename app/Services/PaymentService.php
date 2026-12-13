@@ -1829,6 +1829,19 @@ private function processPaymera00000($request, $slug)
         $options->setBaseUrl($setBaseUrl); // or "https://api.iyzipay.com" for production
         $ipAddress = Http::get('https://ipinfo.io/?callback=')->json();
         $address = ($address) ? $address : 'Nidakule Göztepe, Merdivenköy Mah. Bora Sok. No:1';
+        /*
+         * `P04-P6-05` -- THE CHECKOUT NONCE, READ BEFORE `$request` STOPS BEING THE SHOPPER'S.
+         *
+         * The next line REPLACES `$request` with iyzico's own request object, so the `remember()`
+         * call below -- which has to sit after the provider call, because the token only exists
+         * there -- can no longer reach the shopper's input. Without this local,
+         * `App\Services\Payments\Refunds\CaptureHandoff`'s first agreement would silently degrade
+         * to "no nonce present", which does not refuse: it merely stops protecting against the
+         * abandoned-checkout case, and nothing would have said so.
+         */
+        $checkoutNonceForTheCaptureHandoff = is_array($request)
+            ? ($request[self::CHECKOUT_NONCE_KEY] ?? null)
+            : $request->input(self::CHECKOUT_NONCE_KEY);
         // create a new payment request
         $request = new \Iyzipay\Request\CreateCheckoutFormInitializeRequest();
         $request->setLocale('en');
@@ -1879,6 +1892,30 @@ private function processPaymera00000($request, $slug)
         $request->setBasketItems($basketItems);
 
         $checkoutFormInitialize = \Iyzipay\Model\CheckoutFormInitialize::create($request, $options);
+
+        /*
+         * `P04-P6-05` -- KEEP THE CHECKOUT-FORM TOKEN, so a refund of this order has something to
+         * name.
+         *
+         * `getToken()` is on the resource this call returns and was read by nobody: the handler
+         * below uses only `getpaymentPageUrl()`. The token is not itself a capture reference --
+         * iyzico's refund endpoint takes a `paymentTransactionId` -- but it is the handle that
+         * resolves one, and the transaction does not exist until the shopper has paid, so the token
+         * is the only thing this leg CAN keep. `App\Services\Payments\Refunds\IyzipayCaptureHandoff`
+         * carries why that is the correct choice rather than a convenience, and
+         * `App\Services\Payments\Refunds\IyzipayRefundDriver` the hop that spends it. The bind
+         * happens at the storefront return (`getProductStatus`), where
+         * `App\Services\Payments\Refunds\CaptureHandoffRegistry` offers the order to every handoff.
+         *
+         * IT CANNOT AFFECT THIS CHARGE: the call is total, writes one session key, and sits after
+         * the checkout form has been created, so nothing here can stop the shopper reaching the
+         * payment page this method returns.
+         */
+        app(\App\Services\Payments\Refunds\IyzipayCaptureHandoff::class)->remember(
+            $checkoutFormInitialize->getToken(),
+            $store->id ?? null,
+            $checkoutNonceForTheCaptureHandoff
+        );
 
         if ($checkoutFormInitialize->getpaymentPageUrl() != null) {
             return $checkoutFormInitialize->getpaymentPageUrl();

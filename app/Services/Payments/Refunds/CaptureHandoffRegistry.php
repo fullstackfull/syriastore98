@@ -57,6 +57,7 @@ class CaptureHandoffRegistry
         XenditCaptureHandoff::class,
         AuthorizeNetCaptureHandoff::class,
         MidtransCaptureHandoff::class,
+        IyzipayCaptureHandoff::class,
     ];
 
     /**
