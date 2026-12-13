@@ -132,6 +132,24 @@ submission portal; Lane G `MKT-005`'s tiers; Lane I `ADM-001`'s unreachable half
 `FLOAT_PRECISION` withdrawal — is reserved to the integrator for the financial review pack, because
 it changes what a financial report claims about itself.
 
+### 3.0 Third dispatch — 2026-12-13, when B, E and G ran out of their own families
+
+Three lanes reported every row in their families discharged of ENGINEERING residual (B: 11 Phase 02
+partials all parked on `D-29.7`, Arabic linguistic acceptance, `J53` or owner-reserved Flutter
+response keys; E: every Phase 04 partial on an owner or acceptance residual; G: the Phase 05
+marketing set). Rather than let three strong lanes idle, each was re-cut onto work no running lane
+holds, with the slices written out so two lanes cannot build the same thing:
+
+| Lane | Second slice | Why it is not a collision |
+|---|---|---|
+| B | `P01-G2`, `P01-G4`, `P01-G6`, `P01-LEDGER-SEC-32`, `P01-RP-2`, `P01-D2`, `P01-G10` | Phase 01 is the largest partial bucket (19 + 4 verification-incomplete) and lane A alone cannot finish it quickly. Lane A was told the same split in the same round and asked to say so if it had already started one of B's seven. |
+| E | `P04-FL-02`, `P04-GOV-01`, `P04-P2-03`, `P04-P6-04`, `P04-P9-02`, `CHAN-001`, `P04-CH-01`, `P04-COD-01`, and the `PRICE-007` remainder (`coupon_final_amount`, `user_coupons.amount`) | The Phase 04 rows its first batch never reached; `P04-CH-01`/`COD-01` are verification-incomplete in the same family. |
+| G | `GAP-188`, `189`, `192`…`196`, `199`, `231`, `232`, plus the aggregate matrix row `MEASURED, NONE VERIFIED COMPLETE` (the eighteen recovered MKT/ANA ids) | §3.1's twenty minus the five lane E closed, the one lane D holds, its own `GAP-191` and lane J's two. The aggregate row is marketing/analytics, i.e. G's own family. |
+
+`P01-G5` and `P01-G9` were withheld from both Phase 01 lanes: `G5` is owner ruling `J53` whose
+reconciliation is the integrator's, `G9` is human acceptance. The three recovered texts (1 GOV,
+2 ARCH) that were never found stay unfound — a lane that invents one has made the register worse.
+
 ### 3.1 The twenty recovered requirements
 
 `GAP-182`…`GAP-199`, `GAP-231`, `GAP-232` were recovered on 2026-11-16 and tracked in the gap
