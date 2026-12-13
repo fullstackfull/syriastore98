@@ -1461,8 +1461,11 @@ final class ModuleRouteManifest
      * WHAT IT REFUSES is in ModuleAdministrativeRouteGuard::mayWriteStoreSlug(): a reserved slug, a value
      * that is not a single path segment, and an absent or empty one (the handler assigns unconditionally
      * once its uniqueness count passes, and no row holds the empty slug -- on SQLite that is a 500, and on
-     * this application's MySQL connection, which sets `strict => false`, a NULL into a NOT NULL varchar is
-     * coerced to `''`, i.e. the storefront identity is blanked). It does NOT impose a character grammar:
+     * this application's MySQL connection, which sets `strict => false`, the same UPDATE is COERCED to `''`,
+     * i.e. the storefront identity is blanked. MEASURED on MariaDB 10.11.14 by
+     * `tests/Support/Security/bin/verify-store-slug-nullability-on-mysql.php`, 8 checks / 0 failed, with the
+     * strict-mode refusal as the control; a single-row INSERT of the same NULL raises instead, so the four
+     * CREATE writers cannot blank it this way and only a rename door could). It does NOT impose a character grammar:
      * that would decide the public identity space and is P1-SEC-99's open, owner-facing limb.
      *
      * @var array<string,string>

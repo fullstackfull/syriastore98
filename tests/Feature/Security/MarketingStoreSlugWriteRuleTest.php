@@ -224,7 +224,10 @@ final class MarketingStoreSlugWriteRuleTest extends SecurityTestCase
            true, for the wrong reason, and an assertion on the row alone passed on the broken tree.
            The `mysql` connection in config/database.php sets `strict => false`, under which the same
            UPDATE coerces NULL to `''`: the engine the suite cannot reach is the one that blanks the
-           storefront identity. So the assertion is on the REASON -- a clean refusal, not a fatal. */
+           storefront identity -- MEASURED on MariaDB 10.11.14, 8 checks / 0 failed, by
+           tests/Support/Security/bin/verify-store-slug-nullability-on-mysql.php, which also measured
+           the asymmetry that refuted its own first draft (a single-row INSERT of the same NULL
+           RAISES). So the assertion is on the REASON -- a clean refusal, not a fatal. */
         foreach ([[], ['slug' => '']] as $payload) {
             $response = $this->save($a, $store, $payload);
 

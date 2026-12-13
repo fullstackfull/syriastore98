@@ -1957,6 +1957,23 @@ run_one verify-plan-order-txn-id-strict-mode-on-mysql \
   "FRESH_MYSQL_DATABASE=txn_id_strict_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" \
   "FRESH_MYSQL_PASSWORD=${PASS}"
 
+# P1-SEC-99 (writer limb). THE SAME DISEASE AS THE ENTRY ABOVE, ON THE STOREFRONT'S PUBLIC IDENTITY.
+# `stores.slug` is NOT NULL with no default, and the vendored Marketing card save assigned
+# `$request->slug` unconditionally once its uniqueness count passed -- so a request carrying no
+# `slug` key reached the write. On the suite's SQLite that is a hard NOT NULL failure, which is all a
+# Feature test can ever see; on the `mysql` connection production runs ('strict' => false, i.e. the
+# session mode `NO_ENGINE_SUBSTITUTION`) the UPDATE is ACCEPTED and the column stored as '' with
+# warning 1048 -- the store's own address, blanked. This harness measures which, with strict mode
+# refusing the identical statement as its control, and it carries the asymmetry that refuted its own
+# first draft: a SINGLE-ROW INSERT of the same NULL raises even in non-strict mode while a MULTI-ROW
+# insert coerces, so the four CREATE writers of the column cannot blank it this way and only a rename
+# door could. It creates and drops its own throwaway database, and exits 2 -- a FAILURE, not a skip --
+# when it cannot connect, because a harness whose whole subject is the real engine must not read as
+# evidence when it reached none.
+run_one verify-store-slug-nullability-on-mysql \
+  "SLUGPROBE_MYSQL_SOCKET=${SOCK}" "SLUGPROBE_MYSQL_HOST=${HOST}" "SLUGPROBE_MYSQL_PORT=${PORT}" \
+  "SLUGPROBE_MYSQL_USER=${USER_NAME}" "SLUGPROBE_MYSQL_PASSWORD=${PASS}"
+
 # GAP-446 residual / GAP-448. EIGHT SIMULTANEOUS BUYERS OF A COUPON CAPPED AT ONE, in seven
 # disciplines, five of them wrong and all five kept as controls -- including the two a careful
 # reader arrives at ON PURPOSE: a parent-row lock followed by a plain count (7-8 grants of 1,
