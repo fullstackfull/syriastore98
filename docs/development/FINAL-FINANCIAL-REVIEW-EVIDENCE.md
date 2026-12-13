@@ -199,6 +199,86 @@ none of them is a financial sign-off.
       the residual advisories need a major migration prepared on an **isolated branch** (not this
       candidate), and the advisory ceiling was **not** raised to hide them.
 
+### The money items added by the 2026-12-13 lane round
+
+**THESE ARE NOT ON THE FROZEN CANDIDATE, AND THAT IS THE FIRST THING TO KNOW ABOUT THEM.** §1 says
+every money figure above is a figure about `12f65c659`. The items below are on the **integration
+branch** `claude/admiring-goldberg-74e7u4`, whose head when this section was written is **`df3d6045f`**
+— a later, separate decision from PR #144, and reading them against `12f65c659` would find nothing
+there. Each names the commit it arrived in so the diff can be read directly.
+
+
+**New since the section above.** Each has engineering evidence, listed so you can challenge it; none
+of it is a financial sign-off, and none of these was released on an assistant's evidence.
+
+- [ ] **The seventh gateway refund rail — iyzico.** With it, an approved refund on an iyzico order
+      calls the provider's refund endpoint, so **real money leaves the merchant's iyzico account**;
+      that gateway previously refused every refund before any provider call. **Nothing a shopper is
+      charged changes.** Files: `app/Services/Payments/Refunds/Iyzipay{CaptureHandoff,RefundApi,RefundDriver,SdkRefundApi}.php`,
+      wired at six points including `PaymentService::processIyziPay()`. It is **inert until
+      configured** and go-live is owner decision `J261`, which is **not** part of this merge.
+      Two residuals, both bearing on a money ceiling, and both stated in the code as well as here:
+      **(a) no provider-side idempotency** — `CreateRefundRequest` declares no replay key and the
+      executor's key is deliberately not smuggled in as `conversationId`, so duplicate suppression
+      rests on the platform's unique `(store_id, gateway, reference)` alone;
+      **(b) no refunded-so-far total** — the provider library exposes no refunded-amount or
+      refund-status field, so the ceiling is the capture's own `paidPrice` and **a refund made by
+      hand in the iyzico panel is invisible to the platform's entitlement cap**, the same residual
+      Authorize.Net already carries. Confirm the §3 refund entitlement cap (`J39`/`J334`/`J400`)
+      binds this rail exactly as it binds the other six, that a cumulative refund cannot exceed
+      entitlement, and that no credential is logged. Asserted refusals: an unset `iyzipay_mode` is
+      **refused, not defaulted to live**; several transactions on one payment answer `UNAVAILABLE`;
+      settlement is unreachable so an accepted refund stays `PENDING` (owner ruling `I6`).
+      Evidence: `IyzipayGatewayRefundTest` 43 passed / 195 assertions; the eleven rail suites 358
+      passed; mutation harness 14 mutants, 14 caught. No real provider call was made in this work.
+
+- [ ] **`GAP-483` — the storefront PayPal leg never captures, so the shopper is never charged.**
+      Measured while establishing PayPal's capture shape (a **fourth** shape): the leg creates an
+      order with `intent: CAPTURE` and never captures it. Filed with a seventh registry cause
+      `NO_CAPTURE_IS_TAKEN` and **deliberately not fixed** — taking a capture is a material change to
+      what a shopper is charged and needs `J261` plus a PayPal sandbox. For this review it is a
+      **revenue-loss** defect rather than an over-charge; what it needs from the owner first is which
+      gateways are in contractual use.
+
+- [ ] **`user_coupons.amount` now floors at 0.00 on the payload arm** (the `PRICE-007` remainder,
+      under the owner's "correct remaining caller-controlled monetary record fields" ruling). Before
+      the change 15 of 17 writers floored on the server-derived arm and **not** on the payload arm,
+      so a caller posting `coupon_discount_amount: -500` stored **−500** as money the store gave
+      away, and that figure rendered on the merchant coupon-usage screen and in the admin app's
+      dashboard rows. The new seam is `App\Support\Commerce\RecordedRedemptionAmount::forHistoryRow()`
+      at all 15 sites across 8 files. **Only the sign of this one recorded field moves — no charge,
+      no total and no other column.** Three alternatives were each measured and rejected because each
+      moves an honest record: NULL is unavailable (`float NOT NULL DEFAULT 0`, and no production
+      migration is authorised), 0.00 would blank a genuine give-away (unlike the two
+      `coupon_final_amount` siblings, where `apply_coupon()` hard-wires 0.00), and deriving the
+      figure would be a second pricing engine over a basket the writer cannot see — which is exactly
+      why `applied_discount_amount` is NULL on those branches. The residual **positive**-inflation
+      case is recorded, not forced. Evidence: `tests/Unit/Commerce` + nine coupon-record Feature
+      suites, 830 passed / 33,824 assertions; the census is proved to bite (reverting one writer to
+      the payload read fails `test_every_recorded_redemption_amount_goes_through_a_named_seam`) and
+      the driven negative case was RED first on the pre-fix tree.
+
+- [ ] **`P04-P6-04` / `GAP-261` — a return can drive an order total NEGATIVE, measured twice
+      independently.** `product_return()` deducts the detail row's **configured**
+      `coupon_discount_number` from the per-line sum, while `orders.final_price` has already been
+      reduced by **`orders.coupon_price`**. With `coupon_price` 100.00 and a detail row configured
+      0.00, goods of 90 + 40 leave `final_price` at **−100.00**, and a partial return of one line at
+      **−60.00** — so it is not only the full-return case. On COD that negative is the cash a driver
+      collects. **Not fixed, and flooring is ruled out by the row itself because flooring hides it.**
+      Two owner decisions stand between the measurement and a fix: (i) `orders.coupon_price`'s basis,
+      which is `GAP-1417` / `P4-F120`, and (ii) how a flat coupon prorates across returned lines,
+      which `OrderRefundController` already records as a revenue-reporting decision rather than
+      something to guess at. Two lanes reached the same figures from different directions this round.
+
+- [ ] **`P04-P2-03` — two coupon figures disagree, and the disagreement is now executable.**
+      `/analytics`'s *Coupon discounts given* sums the authoritative `applied_discount_amount`;
+      `reports/_sales_stats`'s *Coupon value applied* tile sums `orders.coupon_price`, which
+      `P4-F120` measured to be a **line-level component**, and the tile's hint ("already deducted
+      from order value") asserts the reading `P4-F120` disputes, beside the smaller number. **No
+      figure and no sentence was changed** — both are the owner's. A test now records **tile 10.00
+      against figure 22.00, divergence 12.00** and reddens if either side moves: re-pointing the
+      producer fails two cases, correcting the hint fails one.
+
 ## 4. What the engineering reviews discharge, and what they do not
 `AUDIT-137-FINDINGS-REGISTER.md` §2.1 lists the money bugs fixed; §2.2/§2.3 the open ones and the
 owner-ruling ones. Those adversarial engineering reviews are **engineering evidence only**. The money
