@@ -860,6 +860,76 @@ class SupportAccessScopedConsoleTest extends SecurityTestCase
             'premise: the controller no longer reads the store id off the grant row at all');
     }
 
+    // =============================================================================================
+    //  THE OPERATOR AREA — added 2026-12-13, because declaring a vocabulary entry proves nothing
+    // =============================================================================================
+
+    /**
+     * `IAM-001` × `SUPPORT-004`: AN AREA-RESTRICTED OPERATOR IS REFUSED THIS SURFACE BY NAME.
+     *
+     * WHY THIS CASE EXISTS AT ALL. `platform/support-console` belonged to NO declared area until
+     * 2026-12-13 — `OperatorAreaCensusTest` named both its routes — and `OperatorAreas::forPath()`
+     * answers null for an undeclared segment, which `OperatorAreaAccess::permits()` reads as *"this
+     * control has nothing to say"* and ADMITS. So before the segment was declared, every
+     * area-restricted operator reached a surface that reads merchants' orders, catalogues and
+     * customers, with nothing refusing them and nothing red.
+     *
+     * Adding a word to `OperatorAreas::AREAS` is the whole fix, and a word is exactly the kind of
+     * change that can be wrong without anything noticing: the vocabulary test asserts the word is
+     * THERE, not that it DOES anything. These two cases drive the middleware both ways round, so the
+     * declaration is proved by a refusal and by an admission rather than by a list.
+     *
+     * The area is deliberately NOT `support-access`: those screens work the grants, this one reads
+     * the merchant's data under one, and keeping them separable is what lets one staff member
+     * approve support access and another use it. `OperatorAreas::AREAS` carries that reasoning.
+     */
+    #[Test]
+    public function test_an_operator_restricted_to_other_areas_is_refused_the_console(): void
+    {
+        $actor = $this->makePlatformAdmin();
+        $grantee = $this->makePlatformAdmin();
+
+        // `support-access` and not `support-console`: the neighbouring area is the one a reader
+        // would expect to carry this surface, so it is the honest negative.
+        $this->assertNull(
+            \App\Support\Iam\OperatorAreaAccess::restrict($actor, $grantee, ['support-access']),
+            'premise: the restriction was refused, so this case would measure an unrestricted operator'
+        );
+
+        $this->assertSame(
+            'support-console',
+            \App\Support\Iam\OperatorAreas::forPath('platform/support-console'),
+            'premise: the console path resolves to no area, so the middleware has nothing to refuse on'
+        );
+
+        $index = $this->actingAs($grantee)->get('/platform/support-console');
+        $index->assertStatus(403);
+        $index->assertDontSee('data-ss-support-access-console', false);
+
+        // The slice route too: one declaration per route, and the census named both.
+        $this->actingAs($grantee)
+            ->get('/platform/support-console/1/' . SupportAccessScope::ORDERS)
+            ->assertStatus(403);
+    }
+
+    /** The other direction: the area the console really belongs to still opens it. */
+    #[Test]
+    public function test_an_operator_restricted_to_the_console_area_still_reaches_it(): void
+    {
+        $actor = $this->makePlatformAdmin();
+        $grantee = $this->makePlatformAdmin();
+
+        $this->assertNull(
+            \App\Support\Iam\OperatorAreaAccess::restrict($actor, $grantee, ['support-console']),
+            'premise: the restriction was refused'
+        );
+
+        $response = $this->actingAs($grantee)->get('/platform/support-console');
+
+        $response->assertStatus(200);
+        $response->assertSee('data-ss-support-access-console', false);
+    }
+
     /** @return list<string> the files this slice adds */
     private function sliceFiles(): array
     {

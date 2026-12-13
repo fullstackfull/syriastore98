@@ -45,6 +45,7 @@
         'approvals' => __('Two-person approvals'),
         'verification' => __('Verification queue'),
         'support-access' => __('Support access'),
+        'support-console' => __('Support console'),
         'incidents' => __('Incidents'),
         'maintenance' => __('Maintenance'),
         'feature-control' => __('Feature control'),

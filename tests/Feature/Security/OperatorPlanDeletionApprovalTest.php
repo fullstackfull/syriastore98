@@ -972,7 +972,16 @@ class OperatorPlanDeletionApprovalTest extends SecurityTestCase
            `OperatorDecisionQueueController::index` added one (4 new handlers), each classified in
            `config/operator_approvals.php`'s `route_dispositions`. The guard-held SAAS-004 merchant
            doors add NONE: that guard is middleware, not an operator-write handler counted here. */
-        $this->assertSame(73, count($gated),
+        /* 73 -> 75 on 2026-12-13 (`SUPPORT-004`'s fourth clause / `GAP-197`): the scoped support
+           read console's two handlers, `SupportAccessConsoleController@index` and `@show`, both
+           classified in `config/operator_approvals.php`'s `route_dispositions` as reads and both
+           mapped to `PLATFORM_SUPPORT_ACCESS` in `OperatorCapabilityMap::OPERATOR_SURFACE`. They
+           ARRIVED UNCLASSIFIED in `80ee416ad` and were named by this census and by
+           `OperatorCapabilityDelegationTest`, not by their own slice -- the SECOND time that has
+           happened on this surface, the first being the subscription screens recorded in the
+           config block above, and for the identical reason: `tests/Feature/Security` was in
+           neither slice's per-slice set. */
+        $this->assertSame(75, count($gated),
             'the count of distinct handlers behind `PlatformOperatorOnly` has changed. That is not '
             . 'a defect by itself, but re-measure it here and classify any new handler in '
             . '`config/operator_approvals.php`\'s `route_dispositions`.');
@@ -989,7 +998,15 @@ class OperatorPlanDeletionApprovalTest extends SecurityTestCase
            REFUSE the operator and say the subscription belongs to the merchant's own account, so
            neither is an operator capability at all. Classified `route_dispositions.safe` with that
            reasoning written out there. Re-measured by running this test, not added up. */
-        $this->assertSame(39, count($handlerGated),
+        /* 39 -> 40 on 2026-12-13 (`SUPPORT-001 (d)` / `D-P6-14`):
+           `SupportTicketController@ticket_status_change`, a RESTRAINT of the same shape as the
+           two subscription doors above -- it tests `isOperator` in order to REFUSE the operator
+           and say the ticket belongs to a store. Classified `SHARED` in
+           `OperatorCapabilityMap::SHARED_SURFACE` and in `route_dispositions`, by reading the
+           handler rather than its commit subject. It arrived in `a00e84bd2`, so THIS CASE HAD
+           BEEN RED ON THE SHARED BRANCH, measured at the lane base before any of this lane's
+           commits; re-measured by running this test, not added up. */
+        $this->assertSame(40, count($handlerGated),
             'the count of non-gated write routes whose handler tests `isOperator` has changed. '
             . 'This is the census that found `plan.destroy`, the two wallet doors and the real '
             . 'handler behind `module.disable`; re-measure and classify each new one.');

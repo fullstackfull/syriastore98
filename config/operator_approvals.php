@@ -602,6 +602,23 @@ return [
                 . '`SupportAccessGate::grantIsActive()` refuses both. Withdraws nothing from any '
                 . 'merchant, and the test asserts the inertness by asking the gate rather than by '
                 . 'reading the column.',
+            'App\\Http\\Controllers\\SupportAccessConsoleController@index' =>
+                'Reads only: the grants issued TO the caller, newest first. `SUPPORT-004`\'s '
+                . 'fourth clause, added 2026-12-13.',
+            'App\\Http\\Controllers\\SupportTicketController@ticket_status_change' =>
+                'A RESTRAINT, not an operator capability, and `safe` for `SubscriptionController'
+                . '@cancel`\'s reason: the handler tests `isOperator` in order to REFUSE the '
+                . 'operator -- «Support tickets belong to a store. Open a merchant through '
+                . 'support access to work theirs.» -- so there is no operator-alone action here '
+                . 'to govern. It moves a ticket\'s own status within one tenant, withdraws '
+                . 'nothing from any merchant and is reversible from the same screen. ARRIVED '
+                . 'UNCLASSIFIED with `SUPPORT-001 (d)` / `D-P6-14` and was named by this census '
+                . 'rather than by its own slice; classified 2026-12-13 by READING the handler.',
+            'App\\Http\\Controllers\\SupportAccessConsoleController@show' =>
+                'Reads only: one slice of one consented grant. It writes one audit row per '
+                . 'slice opened -- the merchant\'s own trail, which is the opposite of a '
+                . 'withdrawal -- and nothing else. No edit path exists on this surface at all: '
+                . 'a support grant is consent to LOOK.',
             /*
              * `IAM-001` — THE OPERATOR STAFF AND CAPABILITY-DELEGATION SCREEN.
              *
