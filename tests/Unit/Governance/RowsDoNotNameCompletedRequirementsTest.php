@@ -417,6 +417,24 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
         'P04-P2-01' => ['P04-EV-01' => 'a "see also" pointer, asserting nothing about that row\'s state'],
 
         /*
+         * A CAUTIONARY PRECEDENT, NOT A STATE CLAIM, AND IT FIRED ON THE DAY THE NAMED ROW CLOSED.
+         *
+         * `P04-GOV-01` cites `P02-XC-01` for one historical fact — *"the performance baseline's
+         * hand-written README disagreed with its own data file about four figures and reached the
+         * OPPOSITE conclusion on a threshold"* — as the argument for why its own document knows
+         * only WHERE each id is named and claims nothing about whether the work is finished. The
+         * sentence is about a defect that happened, is in the past tense, and stays true however
+         * `P02-XC-01` is labelled; it was repaired by generating that README from its data file,
+         * which is what makes it a usable precedent rather than an open complaint.
+         *
+         * DECLARED ON 2026-12-13, when `P02-XC-01` was promoted to VERIFIED COMPLETE. The census
+         * named it immediately, which is this gate working: promoting a row makes every undeclared
+         * mention of it fire at once, and a reader of the naming row then has to decide whether the
+         * mention was a precedent or a stale residual. Here it is the first.
+         */
+        'P04-GOV-01' => ['P02-XC-01' => 'cites it as a past documentary defect — the hand-written baseline README that disagreed with its own data file — in support of its own "where an id is named is not a judgement that the work is finished"; the sentence is historical and the defect was repaired by generating that README'],
+
+        /*
          * DESCRIPTIVE. "No fulfilment workflow work appears in the plan beyond the shipping-charge
          * plan source (P04-P3-01)" — naming the scope boundary, not calling that row outstanding.
          * `P04-P3-01`'s Gap is empty.
