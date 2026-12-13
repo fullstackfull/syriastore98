@@ -64,7 +64,7 @@ a directly re-executable artefact, which is why it gets its own column.
 | `P5-1` | Finance ledger surfacing (no new metrics) | **none** | `NOTHING NAMED` | `NOTHING NAMED` |
 | `P5-2` | The metric layer — **ENGINEERING COMPLETE (2026-11-17)** | **none** | `NOTHING NAMED` | `NOTHING NAMED` |
 | `P5-3` | ReportController predicate replacement | **none** | `NOTHING NAMED` | `NOTHING NAMED` |
-| `P5-4` | Merchant analytics dashboard | 8 | `ARTEFACT` (8/8) | `ARTEFACT` (2/8) |
+| `P5-4` | Merchant analytics dashboard | 8 | `ARTEFACT` (8/8) | `ARTEFACT` (3/8) |
 | `P5-5` | Campaign & promotion analytics — **COMPLETE (2026-11-20)** | 2 | `ARTEFACT` (2/2) | `NONE MAPPED` (0/2) |
 | `P5-6` | Retention and repeat purchase — **COMPLETE (metric 2026-11-17, surface 2026-11-20)** | 1 | `ARTEFACT` (1/1) | `ARTEFACT` (1/1) |
 | `P5-7` | Platform/operator reporting — **COMPLETE (2026-11-20)** | 5 | `ARTEFACT` (5/5) | `ARTEFACT` (5/5) |
@@ -89,7 +89,7 @@ measured absence over a stated search — `tests/Support/bin/mutate-*.py` — an
 that falsification was skipped: a slice may have been falsified by hand and recorded only in its
 commit message, which is exactly the evidence `P05-23` says is not re-runnable.
 
-- **`P5-4`** — `Phase05BilingualAppearanceGateTest`, `CancelledOrders`, `CompletedRefunds`, `CustomerRetention`, `ShippingAndTax`, `UnpaidOrders`
+- **`P5-4`** — `Phase05BilingualAppearanceGateTest`, `CancelledOrders`, `CompletedRefunds`, `CustomerRetention`, `ShippingAndTax`
 - **`P5-5`** — `CouponRedemption`, `CouponRedemptionCoverage`
 - **`P5-9`** — `LoyaltyPanelTest`, `LoyaltyPointActivityMetricTest`
 - **`P5-10`** — `FinanceInventoryValuationTest`
@@ -119,6 +119,7 @@ the cell asks whether there is something to run, not for a bibliography.
 - **`P5-4`** — Merchant analytics dashboard
   - `tests/Support/bin/mutate-p05-19-metric-scope-census.py` (mapped by `GrossMerchandiseValue`)
   - `tests/Support/bin/mutate-p0503e-reconciliation-state.py` (mapped by `NetFinancialReceipts`)
+  - `tests/Support/bin/mutate-dn35-settlement-figures.py` (mapped by `UnpaidOrders`)
 - **`P5-6`** — Retention and repeat purchase — **COMPLETE (metric 2026-11-17, surface 2026-11-20)**
   - `tests/Support/bin/mutate-cust005-verified-purchase-withdrawal.py` (mapped by `OrderObserver`)
   - `tests/Support/bin/mutate-disable-path-actor-census.py` (mapped by `OrderObserver`)
@@ -143,6 +144,7 @@ the cell asks whether there is something to run, not for a bibliography.
   - `tests/Support/bin/mutate-iam001.py` (mapped by `PlatformAnalyticsController`)
   - `tests/Support/bin/mutate-p0514-platform-loyalty.py` (mapped by `PlatformAnalyticsController`)
   - `tests/Support/bin/mutate-p0518-handler-depth.py` (mapped by `PlatformAnalyticsController`)
+  - `tests/Support/bin/mutate-dn35-settlement-figures.py` (mapped by `PlatformAnalyticsFigures`)
   - `tests/Support/bin/mutate-p0514-cross-tenant.py` (mapped by `PlatformAnalyticsFigures`)
   - `tests/Support/bin/mutate-p0514-figure-parity.py` (mapped by `PlatformAnalyticsFigures`)
   - `tests/Support/bin/mutate-p0514-platform-loyalty.py` (mapped by `PlatformAnalyticsFigures`)
@@ -160,6 +162,7 @@ the cell asks whether there is something to run, not for a bibliography.
   - `tests/Support/bin/mutate-p0515-customer-counts.py` (mapped by `ReportCsvHeaderLocalisationTest`)
 - **`P5-9`** — Loyalty — **ADDED 2026-11-17. One fix shipped; MKT-006 needs an owner decision**
   - `tests/Support/bin/mutate-ana-001-003-004.py` (mapped by `AnalyticsExportRows`)
+  - `tests/Support/bin/mutate-dn35-settlement-figures.py` (mapped by `AnalyticsExportRows`)
   - `tests/Support/bin/mutate-p0511-loyalty-point-figures.py` (mapped by `LoyaltyPointFigures`)
   - `tests/Support/bin/mutate-gap965-merchant-customer-loyalty.py` (mapped by `LoyaltyReconciliation`)
   - `tests/Support/bin/mutate-mkt005-ledger.py` (mapped by `LoyaltyReconciliation`)

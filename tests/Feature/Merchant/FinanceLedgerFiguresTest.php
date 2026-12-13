@@ -959,9 +959,16 @@ class FinanceLedgerFiguresTest extends SecurityTestCase
         $tile = $this->tiles($this->page($merchant))['Available to withdraw'];
 
         /*
-         * THE ZERO-BUCKET TRAP. `FinanceLedgerFigures::realBuckets()` drops any amount under half a
-         * cent, which is right for a ledger -- a currency nothing was ever paid in should not make a
-         * tile "mixed". Reused unchanged here it would drop the ONLY bucket, leave
+         * THE ZERO-BUCKET TRAP. `MetricResult::withoutEmptyCurrencies()` drops any amount under half
+         * a cent, which is right for a ledger -- a currency nothing was ever paid in should not make
+         * a tile "mixed". (This sentence cited a `realBuckets` method on
+         * `FinanceLedgerFigures` until 2026-12-13. No method of that name has ever existed on that
+         * class, and `CitedMethodsExistTest` named it -- then named the CORRECTION too, because the
+         * first repair wrote the dead name back in citation shape while explaining that it is dead,
+         * which is CLAUDE.md §3's census-reads-prose trap arriving inside the fix for it. The class
+         * and the method are deliberately named apart here so a grep cannot mistake this for a
+         * claim that the pair resolves. The behaviour lives in `MetricResult::withoutEmptyCurrencies()`, with the same
+         * 0.005 floor in `MoneyText::buckets()`'s `$dropEmpty` arm.) Reused unchanged here it would drop the ONLY bucket, leave
          * `array_key_first() ?? $storeCurrency` to answer, and print `0.00 USD` for a wallet that is
          * denominated in SYP. An empty wallet is the commonest wallet there is, so that wrong code
          * would be the one most merchants saw.

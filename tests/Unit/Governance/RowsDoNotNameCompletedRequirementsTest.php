@@ -160,6 +160,15 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
          * no human acceptance exists for any Phase 06 surface. A completed row named as the
          * authority for NOT promoting is the inverse of this census's defect.
          */
+        /*
+         * A ROW ROUTING ITS OWN DETAIL TO THE ROW THAT OWNS IT — added 2026-12-13, when
+         * `P01-LEDGER-OWN-05` reached VERIFIED COMPLETE by its last limb (b, pint) being decided
+         * under the delegated authority. `P01-G8` does not claim anything is owed from that row:
+         * it points a reader at where the browser-suite account lives so the figures are not
+         * restated in two places, which is the same discipline as citing a method rather than a
+         * line. The sentence was read before this entry was written.
+         */
+        'P01-G8' => ['P01-LEDGER-OWN-05' => 'routes the detail to the row that owns it — "The full account, the measured dependency and runtime, the rot it was found in, and the one declared-failing check are in `P01-LEDGER-OWN-05`\'s 2026-12-06 entry; they are not restated here, because a duplicated figure is only safe if something checks it." Nothing is owed from the named row: all three of its limbs are settled'],
         'P05-19' => ['P06-08' => 'cites it for why acceptance is still owed — "`P06-08`\'s rule holds, so a measurement is not an acceptance"'],
         'P05-17' => ['P06-08' => 'cites it for why the measurement does not close the row — "a measurement is not an acceptance (`P06-08`)"'],
 
