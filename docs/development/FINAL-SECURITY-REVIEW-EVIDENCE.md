@@ -321,6 +321,32 @@ Integration head when these were written: `193b60c72` on
       here:** `RecordedRedemptionAmount`'s payload arm could write a non-finite value into
       `user_coupons.amount`.
 
+### The item added on 2026-12-13 by the mandated review of the three new `api/admin` doors (§3.23)
+
+The project's own rule requires an independent authorization review of *"any handler that reads an id
+from request input"*, and lane m-parity's three doors do. **That review found no cross-tenant hole,
+no request-derived target and recommended no code change**; its two comment-level corrections were
+taken in `1049c493a` and its dispositions are in `REMAINING-ACTION-REGISTER.md` §3.7. One observation
+is for you rather than for the lane, because it is a disclosure question on a surface no automated
+gate covers and no engineer should close on the owner's behalf.
+
+- [ ] **§3.23 — Every `api/admin` response body is written verbatim into the application log, and
+      the new doors inherit it.** `AdminApiLog::terminate()` logs the entire JSON response, and
+      `RedactsApiLogFields::scrubbedResponseBody()` redacts **by key name only**, with no size cap.
+      So a merchant holding `Manage Customer` who lists their segments puts up to 25
+      `customer_segments.name` values into the `API_log` daily channel, and the pick-list wave puts
+      SKU names and order references there. **Why it is in this pack even though it is not a finding
+      against this round:** internal segment names are exactly the examples `ProgrammeTier`'s own
+      docblock gives of what must not be disclosed — *"Whales"*, *"High refund rate"*, *"Chase in
+      January"* — and the owner's PRICE-006 disclosure ruling is written about **shopper-facing
+      surfaces**, which a log is not. Nobody has ruled on logs. **What to challenge:** this is the
+      behaviour of all 200-odd routes carrying that middleware, not of these three, so the question
+      is whether the redaction list should become a key ALLOWLIST rather than a denylist, and whether
+      `storage/logs/api-*.log` has a retention and access story at all. **What is NOT at stake:** no
+      credential, password or customer PII travels on either new payload — `customers_count` is an
+      integer and the detail door deliberately omits the web screen's customer rows — so the known
+      `api-*.log` credential problem is not widened by this round.
+
 ## 4. What went red, and what will still be red when the pull request is opened
 
 Disclosed here rather than discovered on the PR.

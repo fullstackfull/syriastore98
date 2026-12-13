@@ -43,9 +43,13 @@ The `sensitive-diff-review` CI job flags a pull request when the diff touches an
 
 This file is the standing process and says nothing about any particular diff. The
 candidate-specific pack — the frozen SHAs, the sensitive slice enumerated by area against **both**
-bases, eleven unticked inspection items with the evidence to challenge, and the two CI gates that
-went red — one fixed by a fixture value change, one expected to STAY red on a decision that is the
-reviewer's and not engineering's — is `docs/development/FINAL-SECURITY-REVIEW-EVIDENCE.md`. Read it
+bases, its unticked inspection items with the evidence to challenge against each, and the two CI
+gates that went red — one fixed by a fixture value change, one expected to STAY red on a decision
+that is the reviewer's and not engineering's — is
+`docs/development/FINAL-SECURITY-REVIEW-EVIDENCE.md`. **This sentence used to count the items
+("eleven"), and the count went stale as rounds were added to the pack; it is deliberately not a
+number now, because a figure duplicated outside the thing it describes is only safe if something
+checks it, and nothing checks this one.** Read it
 alongside this checklist. It is preparation for the review and **is not the review**: every box in
 it is unticked and no assistant may tick one.
 
