@@ -296,5 +296,86 @@ final class RecordedCouponTotalProvenanceTest extends SecurityTestCase
             . 'withdrawn, and the ruling says do not revive it. A change that zeroed this column '
             . 'too would widen the correction past what was authorised, and this assertion is what '
             . 'refuses it.');
+
+        $redemption = DB::table('user_coupons')->where('order_id', $order->id)->first();
+
+        $this->assertNotNull($redemption, 'premise: no redemption row was written for this order.');
+
+        $this->assertSame(10.0, (float) $redemption->amount,
+            'AND THE COMPATIBILITY HALF OF THE SECOND FIELD IS DRIVEN IN THE SAME CASE: a POSITIVE '
+            . 'posted discount is still recorded verbatim in `user_coupons.amount`. On this branch '
+            . 'no `coupon_code` is posted, so no server figure exists to carry and the recorded '
+            . 'figure is the client echoing what `apply_coupon()` returned; blanking it would erase '
+            . 'a real give-away from the merchant screen and the admin app. Only the SIGN was '
+            . 'corrected -- see the negative case below. '
+            . '{@see \App\Support\Commerce\RecordedRedemptionAmount}');
+    }
+
+    // ───────────────────────────────────── `user_coupons.amount`, the second named field
+
+    /**
+     * A NEGATIVE POSTED DISCOUNT IS RECORDED AS A NEGATIVE GIVE-AWAY IN THE REDEMPTION HISTORY.
+     *
+     * The fifteen fallback writers read
+     *
+     *     $UserCoupon->amount = isset($ssAppliedCouponDiscount)
+     *         ? max(0.0, (float) $ssAppliedCouponDiscount)
+     *         : ($coupon_data['coupon_discount_amount'] ?? 0);
+     *
+     * — the server arm floors at zero and **the payload arm does not**. `user_coupons.amount` is
+     * `float NOT NULL DEFAULT 0`, the merchant's coupon-usage screen prints it
+     * (`UserCouponDataTable`) and `Api\DashboardController` returns the rows whole to the shipped
+     * admin app, so a negative is a false financial record on two surfaces.
+     *
+     * WHY FLOORING CHANGES NO HONEST RECORD, which is what the ruling reserves: a discount is never
+     * negative anywhere in this application — the sibling arm one line above already floors,
+     * `CouponRedemptionGuard::capFor()` floors its own answer for the same stated reason, and the
+     * column's own default is `0`. The positive limb is asserted in the same case so the
+     * compatibility half cannot regress silently.
+     */
+    #[Test]
+    public function test_a_negative_posted_discount_is_not_recorded_as_a_negative_give_away(): void
+    {
+        [, $store, $product] = $this->tenant();
+        $own = $this->coupon($store, 'P007NEG');
+        $cookie = $this->basket($store, $product);
+
+        $response = $this->withCookie('cart', $cookie)->post('/' . $store->slug . '/whatsapp',
+            $this->billing('p007neg-' . $this->uniqueFixtureRef() . '@example.test') + [
+                'payment_type' => 'whatsapp',
+                'wts_number' => '123456789',
+                'coupon_info' => [
+                    'coupon_id' => $own,
+                    'coupon_name' => 'P007NEG',
+                    'coupon_code' => 'P007NEG',
+                    'coupon_discount_type' => 'percentage',
+                    'coupon_discount_number' => 10.00,
+                    'coupon_discount_amount' => -500.00,
+                    'coupon_final_amount' => 0.00,
+                ],
+            ]);
+
+        $this->assertNotSame(500, $response->status(),
+            'the relay writer crashed: ' . substr((string) $response->getContent(), 0, 300));
+
+        $order = DB::table('orders')->where('store_id', $store->id)->orderByDesc('id')->first();
+
+        $this->assertNotNull($order,
+            'premise: the relay checkout wrote NO order, so it never reached the redemption writer '
+            . 'and the assertion below proves nothing. `Utility::error()` answers HTTP 200 with '
+            . '`{status: 0}`, so a status assertion alone is satisfied by any earlier refusal. '
+            . 'Response: ' . substr((string) $response->getContent(), 0, 300));
+
+        $redemption = DB::table('user_coupons')->where('order_id', $order->id)->first();
+
+        $this->assertNotNull($redemption,
+            'premise: no `user_coupons` row was written, so the column under test was never '
+            . 'reached. Every coupon cap in the application is a COUNT on this table, so the row '
+            . 'existing is itself part of the contract.');
+
+        $this->assertGreaterThanOrEqual(0.0, (float) $redemption->amount,
+            'THE RESIDUAL. `user_coupons.amount` recorded ' . $redemption->amount . ' — the '
+            . 'negative figure the CALLER posted — as the money this store gave away. The server '
+            . 'arm of the very same expression floors at zero; only the payload arm does not.');
     }
 }

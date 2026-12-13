@@ -1253,9 +1253,10 @@ class EasebuzzController extends Controller
                    what this line said before, so a path that establishes nothing keeps its own figure.
                    `max(0.0, ...)` for the reason `capFor()` floors its own answer: a negative is not a
                    discount. */
-                $UserCoupon->amount = isset($ssAppliedCouponDiscount)
-                    ? max(0.0, (float) $ssAppliedCouponDiscount)
-                    : ($coupon_data['coupon_discount_amount'] ?? 0);
+                $UserCoupon->amount = \App\Support\Commerce\RecordedRedemptionAmount::forHistoryRow(
+                    $ssAppliedCouponDiscount ?? null,
+                    $coupon_data['coupon_discount_amount'] ?? 0
+                );
                 $UserCoupon->order_id = $order->id;
                 $UserCoupon->date_used = now();
                 
@@ -1343,9 +1344,10 @@ class EasebuzzController extends Controller
                        what this line said before, so a path that establishes nothing keeps its own figure.
                        `max(0.0, ...)` for the reason `capFor()` floors its own answer: a negative is not a
                        discount. */
-                    $UserCoupon->amount = isset($ssAppliedCouponDiscount)
-                        ? max(0.0, (float) $ssAppliedCouponDiscount)
-                        : ($coupon_data['coupon_discount_amount'] ?? 0);
+                    $UserCoupon->amount = \App\Support\Commerce\RecordedRedemptionAmount::forHistoryRow(
+                        $ssAppliedCouponDiscount ?? null,
+                        $coupon_data['coupon_discount_amount'] ?? 0
+                    );
                     $UserCoupon->order_id = $order->id;
                     $UserCoupon->date_used = now();
                     
