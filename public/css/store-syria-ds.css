@@ -8312,3 +8312,138 @@ td.dataTables-empty:has(.ss-empty) {
     background-color: var(--ss-surface);
     color: var(--ss-fg);
 }
+
+/* ==============================================================================================
+   GAP-481 — THE STOREFRONT TOAST A SHOPPER CANNOT READ
+   ==============================================================================================
+
+   THE SAME PLUGIN, THE OTHER SURFACE. `P2.5-WAVE-30` above repaired this toast for the MERCHANT,
+   confined by `[data-ss-admin]`. The shopper's copy was left at the plugin's shipped colours,
+   and `tests/Unit/Ui/StorefrontTextContrastFindingsTest` has been pinning the failure as
+   FINDING A ever since:
+
+       .notifier-container{color:#999}  on  .notifier{background:#fff}   2.85:1   FAIL (AA 4.5:1)
+       .notifier-close{color:#aaa}      with `opacity:.5` on top         2.32:1   FAIL
+                                        composited: rgb(213,213,213)     1.47:1   FAIL
+
+   THAT LAST FIGURE IS 1.47 AND HAS BEEN WRITTEN AS 1.48 BEFORE, including by `P2.5-WAVE-30`'s own
+   analysis of the merchant copy. The difference is one rounding step, not a disagreement: 50% of
+   `#aaa` over `#fff` composites to rgb(213,213,213) in Chromium, where the hand arithmetic took
+   `#d4d4d4`. The measured value is the one kept here. Either way it is the WORST pair on the
+   surface, and the colour alone (2.32:1) understates it -- which is why the override drops the
+   opacity as well as the colour.
+
+   MEASURED AFTER, by `tests/Support/bin/measure-storefront-toast-contrast.cjs`: 3 themes x 2
+   directions x 2 appearances x 4 notifications x 3 painted pairs = 144 readings, 0 undecidable,
+   0 below the floor.
+
+       appearance   title        body         dismiss
+       light        16.88:1      6.42:1       6.42:1
+       dark         11.81:1      6.17:1       6.17:1
+
+   THE TITLE GOES DOWN, from 21.00:1 to 16.88:1 in light, and that is the price of theming the
+   panel rather than an oversight: black on the plugin's own white is the highest ratio there is,
+   and it is also what made the dark appearance unfixable without moving both. 16.88:1 and 11.81:1
+   are both far above the floor; the body and the dismiss control more than double.
+
+   THE SAME HARNESS, RUN WITH `SS_TOAST_SELFTEST=1`, CUTS THIS SECTION FROM THE SERVED STYLESHEET
+   AND REPORTS 96 FAILURES -- the BEFORE table above, reproduced to the digit, in both appearances
+   on all three themes. That is the evidence that these rules are what moved the numbers, rather
+   than something else in the cascade having moved them.
+
+   So a shopper whose checkout, cart update or review submission fails is told why in text that
+   does not meet SC 1.4.3 -- in BOTH appearances, because the plugin declares one set of colours
+   and has no dark counterpart.
+
+   WHY THIS IS AN OVERRIDE AND NOT AN EDIT. `notifier.css` is a bundled plugin stylesheet shared
+   with the merchant panel and the vendored LandingPage, Helpdesk and ReviewReminder layouts --
+   six loaders, measured. `ToastContrastTest::test_the_host_plugin_stylesheet_is_not_edited`
+   pins its sha256 for exactly that reason. Changing `#999` in place would repaint four surfaces
+   this row does not cover.
+
+   -----------------------------------------------------------------------------------------------
+    WHY `[data-ss-appearance-key]`, AND THE PREMISE IT RESTS ON
+   -----------------------------------------------------------------------------------------------
+   The admin's marker cannot serve: `[data-ss-admin]` is on the merchant shell's <body> and
+   ToastContrastTest asserts that no storefront layout carries it. The storefront's <html> and
+   <body> carry NO server-rendered `data-ss-*` attribute at all -- measured, all four layouts --
+   so the only available hook is one of the three the pre-paint script in
+   `front_end/partials/appearance.blade.php` sets: `data-ss-theme`, `data-ss-theme-source` and
+   `data-ss-appearance-key`.
+
+   `data-ss-theme` is the wrong one: the MERCHANT panel sets it too (in dark mode), so a rule
+   keyed on it would reach a surface `[data-ss-admin]` already owns and the two blocks would
+   overlap. `data-ss-appearance-key` is set by that partial and by nothing else in the
+   repository -- measured: one `setAttribute` in one file, zero occurrences anywhere in
+   `public/css` or `public/js` before this block. It is therefore storefront-only by
+   construction, and `StorefrontToastContrastTest` asserts that premise in both directions
+   rather than leaving it as this sentence.
+
+   IT IS SET BY SCRIPT, AND THAT IS SOUND HERE RATHER THAN A WEAKNESS. With JavaScript off the
+   attribute is absent and these rules do not apply -- but with JavaScript off `notifier.js`
+   never runs either, so there is no toast to read. The dependency is on the same mechanism as
+   the element itself.
+
+   -----------------------------------------------------------------------------------------------
+    SPECIFICITY, NOT ORDER -- the fact that decides whether this works at all
+   -----------------------------------------------------------------------------------------------
+   On the storefront `store-syria-ds.css` loads EARLY (the appearance partial, line 23 of the
+   layout, in <head>) and `notifier.css` loads LAST (`front_end.jQueryRoute`, just before
+   </body>). So the plugin is the later sheet and an equal-specificity override would LOSE.
+
+       plugin  `.notifier`, `.notifier-container`, `.notifier-title`, `.notifier-close`  (0,1,0)
+       here    `[data-ss-appearance-key] .notifier…`                                     (0,2,0)  wins
+
+       plugin  `.notifier-close:focus, .notifier-close:hover`                            (0,2,0)
+       here    `[data-ss-appearance-key] .notifier-close:focus/:hover`                   (0,3,0)  wins
+
+   That second pair is not padding. The plugin's own hover rule already sets `opacity:1` and
+   `color:#999` on `background:#eee`, at (0,2,0) -- equal to this block's BASE selector -- so
+   without the pseudo-class carried through, hovering the dismiss control would restore the
+   shipped grey, and in dark mode paint a light `#eee` chip onto a dark panel.
+
+   THE TITLE MOVES WITH THE PANEL, AND IT IS NOT OPTIONAL. The plugin sets
+   `.notifier-title{color: black}`. Against its own `#fff` that is 21:1, so light mode never
+   showed a defect -- but the moment the panel becomes `var(--ss-surface)` the dark appearance
+   would paint black on `#262b33`. This is the inverse of the trap WAVE-30 records on the admin
+   (white title on the plugin's white panel): same lesson, opposite direction, and the reason
+   background and ink are changed together rather than one at a time.
+
+   NO BORDER PROPERTY, for WAVE-30's reason unchanged: the plugin draws its type bar as a
+   PHYSICAL `border-left: 4px` recoloured by `.notifier.danger` / `.success` / `.warning` /
+   `.info`, so in Arabic a logical `border-inline-end` resolves onto that same edge and would
+   paint a hairline over the status colour. The panel edge is a shadow ring instead, which sits
+   outside the border box.
+
+   WHAT THIS DOES NOT REACH, stated rather than implied. `resources/views/front_end/layouts/
+   app.blade.php` -- the fallback layout -- includes `front_end.jQueryRoute` and therefore the
+   plugin, but it is the one layout of four that omits the appearance partial, so it loads
+   neither this stylesheet nor the attribute. `config('theme.active')` is `stylique`, so a store
+   with an empty `theme_id` renders stylique's views and not the fallback's; no store is known to
+   render it. Giving it the design system is a layout decision with a dark-mode consequence, not
+   a contrast repair, and it is recorded as a residual rather than smuggled in here.
+   ============================================================================================== */
+[data-ss-appearance-key] .notifier {
+    background: var(--ss-surface);
+    box-shadow: 0 0 0 1px var(--ss-border), 0 2px 12px rgb(0 0 0 / 0.18);
+}
+
+[data-ss-appearance-key] .notifier-title {
+    color: var(--ss-fg);
+}
+
+[data-ss-appearance-key] .notifier-container,
+[data-ss-appearance-key] .notifier-body {
+    color: var(--ss-fg-muted);
+}
+
+[data-ss-appearance-key] .notifier-close {
+    color: var(--ss-fg-muted);
+    opacity: 1;
+}
+
+[data-ss-appearance-key] .notifier-close:focus,
+[data-ss-appearance-key] .notifier-close:hover {
+    color: var(--ss-fg);
+    background: var(--ss-surface-hover);
+}

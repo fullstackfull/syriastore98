@@ -343,6 +343,76 @@ window.__sftc = (function () {
             return out;
         },
 
+        /*
+         * THE SAME COMPOSITING, FOR AN ELEMENT 'read()' IS RIGHT TO SKIP.
+         * ---------------------------------------------------------------------------------------
+         * ADDITIVE, and 'read()' is untouched: every existing caller measures exactly what it
+         * measured before. This exists because 'read()' enumerates TEXT NODES and skips anything
+         * under two characters -- an icon glyph or a separator, and that floor is correct for a
+         * page sweep. But a dismiss control whose whole label is '&times;' is one character, so a
+         * sweep cannot see it, and GAP-481's close button is measured at 2.32:1 by hand for
+         * exactly that reason. Addressing it by selector is the only way to measure it, and the
+         * alternative -- a second copy of 'backdrop()' and 'over()' in another harness -- is the
+         * duplication CLAUDE.md records as having produced a wrong AND passing brace walk.
+         *
+         * ELEMENT OPACITY IS REPORTED, NOT SILENTLY APPLIED. 'getComputedStyle(el).color' carries
+         * the ink's own alpha and knows nothing about 'opacity' on the element or its ancestors,
+         * which fades the painted result as well. 'read()''s convention is ink-alpha-only, so
+         * 'fg' keeps it; 'fgWithOpacity' is the same ink multiplied by the opacity chain, and a
+         * caller states which one its figures are. The plugin's 'opacity:.5' on '.notifier-close'
+         * is a 2.32:1 colour painting at 1.48:1, and a report that printed only the first would
+         * be describing a colour rather than a pixel.
+         *
+         * THE BOUND, stated because it is real: a faded ANCESTOR fades its own background too,
+         * which 'backdrop()' does not model. Here the only faded element is the control itself and
+         * its background is '0 0', so the two agree; a caller measuring a faded container should
+         * not trust 'fgWithOpacity'.
+         */
+        measure: function (selector) {
+            var out = [];
+            var nodes = document.querySelectorAll(selector);
+
+            for (var i = 0; i < nodes.length; i++) {
+                var el = nodes[i];
+
+                if (!rendered(el)) { continue; }
+
+                var cs = getComputedStyle(el);
+                var bg = backdrop(el);
+                var ink = parse(cs.color);
+
+                if (!ink) { continue; }
+
+                var chain = 1;
+
+                for (var n = el; n && n.nodeType === 1; n = n.parentElement) {
+                    var o = Number(getComputedStyle(n).opacity);
+
+                    if (!isNaN(o) && o < 1) { chain *= o; }
+                }
+
+                var faded = { r: ink.r, g: ink.g, b: ink.b, a: ink.a * chain };
+
+                out.push({
+                    selector: selector,
+                    undecidable: undecidable(el, bg),
+                    text: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 48),
+                    tag: el.tagName.toLowerCase(),
+                    cls: String(el.className || '').slice(0, 48),
+                    fg: (function (c) { return [c.r, c.g, c.b]; })(over(ink, bg)),
+                    fgWithOpacity: (function (c) { return [c.r, c.g, c.b]; })(over(faded, bg)),
+                    bg: [bg.r, bg.g, bg.b],
+                    rawFg: cs.color,
+                    rawBg: cs.backgroundColor,
+                    opacityChain: chain,
+                    size: parseFloat(cs.fontSize),
+                    weight: cs.fontWeight,
+                });
+            }
+
+            return out;
+        },
+
         /* THE POSITIVE CONTROL, injected into the real page so it travels the real instrument:
            enumeration, the rendered test, the ancestor exclusions and the compositing. A control
            that bypassed any of them would prove the arithmetic and not the instrument. */
