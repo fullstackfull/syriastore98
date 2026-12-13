@@ -49,7 +49,7 @@ use Tests\TestCase;
  * `p-k-premium` deleted two dead coupon views (`GAP-523`), moving four of the five; `380` (unsafe)
  * did not.
  *
- * **1,996 of the 2,376 raw-print sites are safe by shape. 380 are named here**, out of 1,455 Blade
+ * **1,996 of the 2,376 raw-print sites are safe by shape. 380 are named here**, out of 1,458 Blade
  * files of which 507 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
  * 1,429, then 1,430, then 1,433, then 1,434, then 1,437, then 1,439 when lane `p-c-fulfil` added the
  * RET-002 and INV-008 queue views during the 2026-12-06 integration, which took TEN merges to settle,
@@ -75,7 +75,17 @@ use Tests\TestCase;
  * MEASURED on the merged tree, not summed, then 1,455 when the Laravel-12 consolidation added
  * `resources/views/price_lists/index.blade.php` (PRICE-002 / GAP-186, the merchant price-list
  * screen), which holds ZERO raw prints -- every value goes through `{{ }}` -- so again `scannableFiles`
+ * 507, `sites` 2,376, safe-by-shape 1,996 and `unsafe` 380 all stand still and only `bladeFiles` moves,
+ * then 1,458 when lane `j-support` added THREE first-party views across two commits: the scoped support
+ * read console `superadmin/support_access_console.blade.php` and its `_slice` partial (`SUPPORT-004`'s
+ * fourth clause, `GAP-197`) and the merchant verification entry point
+ * `components/ss/verification-link.blade.php` (`GAP-379`). All three hold ZERO raw prints -- every value
+ * goes through `{{ }}` or `__()`, there is no `{!!` and no `{{{` in any of them -- so `scannableFiles`
  * 507, `sites` 2,376, safe-by-shape 1,996 and `unsafe` 380 all stand still and only `bladeFiles` moves.
+ * **AND THAT LANE WAS THE INTEGRATOR NOTE BELOW HAPPENING AGAIN, INSIDE A LANE RATHER THAN AT A MERGE:**
+ * this census was in none of its per-slice test sets, so the two commits that added the views both read
+ * green and the red surfaced only when a later slice ran a wider set by chance. A census nobody's slice
+ * set names is a census that reports at integration, whoever added the file.
  * The integrator notes
  * beside the `bladeFiles` assertion record why a branch's own total is not the merged one, and the
  * one beside the marketing lane's eight views records the day those eight went uncounted because
@@ -1622,7 +1632,7 @@ final class UnescapedOutputCensusTest extends TestCase
            two forms, the customer-group note) goes through `{{ }}`, there is no `{!!` or `{{{` in
            the file -- so scannableFiles, sites, unsafe and safe-by-shape all stand still from it.
            Only this count moves. RE-MEASURED on the merged tree, not summed. */
-        $this->assertSame(1455, count(Census::bladeFiles($this->root())),
+        $this->assertSame(1458, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         /* 503 -> 505 ON 2026-12-06 AT INTEGRATION, AND THIS ONE IS NOT ARITHMETIC. Two of the eight
            new views DO hold a raw print, which is the question this census exists for, so both were
