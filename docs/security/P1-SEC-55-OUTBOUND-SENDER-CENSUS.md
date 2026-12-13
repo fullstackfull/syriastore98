@@ -8,7 +8,7 @@ routes."*
 
 | | answer |
 |---|---|
-| **§1-2 — outbound senders** | **One other bypasses it**, with the same two-part mistake: `WoocomCategoryController:114` is judged and not pinned (**P1-SEC-57**). Everything else is literal or config-level, so no caller-controlled destination. |
+| **§1-2 — outbound senders** | **One other bypasses it**, with the same two-part mistake: `WoocomCategoryController::store()` is judged and not pinned (**P1-SEC-57** — **CLOSED on the branch 2026-12-13 by removing the request; see §2's closure note**). Everything else is literal or config-level, so no caller-controlled destination. Cited by METHOD since 2026-12-13: this row read `:114` and the call had already drifted to `:118`, which is `CLAUDE.md` §3's own lesson — the entry did not rot, the KEY rotted. |
 | **§3 — the `webhook.site` bins** | **Already documented** at `E14-GATEWAY-MATRIX:109`. Reported here only with what this census adds: three more vendored sites, and `webhook_backup()` proven dead. |
 | **§4 — writers of the OTP row** | **The first pass gated the two ROUTED actions and called that the action question.** A third writer existed: `save1()`, unrouted, ungated, a full duplicate. **Now gated**, with three mutation-checked tests. A broken `index()` route was found alongside it and pinned rather than tidied. |
 
@@ -60,8 +60,16 @@ synthetic unguarded send.
 
 ## 2. P1-SEC-57 — `WoocomCategoryController`: judged, not pinned
 
+> **CLOSED ON THE BRANCH 2026-12-13, AND NOT BY THE ONE-LINE FIX THIS SECTION PREPARED.** The
+> closure note at the end of this section records what was done and why: the fetch was **removed**
+> rather than pinned, because this section's own last paragraph asked whoever took it to establish
+> first whether anything consumes the response, and nothing does. Read that note before acting on
+> the diff below, which is kept as the design that was **not** taken. The code quoted here is the
+> PRE-FIX source; the handler no longer contains any of it.
+
 ```php
-// app/Http/Controllers/WoocomCategoryController.php:108-115
+// app/Http/Controllers/WoocomCategoryController.php — WoocomCategoryController::store(), as it stood
+// before 2026-12-13 (this block cited lines 108-115, which had drifted to 112-119 by then)
 $woocommerce_store_url = \App\Services\ImportStoreUrl::woocommerceBase(
     Utility::GetValueByName('woocommerce_store_url', getCurrentStore())
 );
@@ -127,6 +135,33 @@ assignment on a non-empty payload, before relying on it. Then add the positive/r
 trio this round added for OTP. The
 `$jsonData` variable is currently unused, so the import feature may be unfinished — establish that
 first, because if nothing consumes the response the honest fix may be to remove the request.
+
+### CLOSURE NOTE, 2026-12-13 — the last sentence above was the operative one
+
+**Established, five ways, before anything was touched:** `store()` assigned `$jsonData` and returned
+NOTHING; `create()` in the same controller is an empty stub, so no form posts to it; no Blade in
+`resources/views/` or `packages/workdo/` names `woocom_category.store`; the three sibling importers'
+`store()` — coupon, customer, product — are **empty stubs too**; and the category import the product
+actually ships is `index()` and `show()`, both through the SDK and both behind their own permission.
+
+So the request was scaffolding debris whose only effect was the outbound dial, and the handler
+carries **no permission check at all** — unlike `index`, `show` and `edit`, which each carry one.
+Pinning it would have preserved a permission-free outbound trigger for a response nothing reads.
+**The request was removed.** The route is kept, because it answered an empty 200 before and answers
+one now, which is what its three siblings answer.
+
+**The `CURLOPT_POSTFIELDS` caveat above was therefore never put to the test, and it still stands for
+the next caller who reaches for `SafeWebhook::send()` with a `GET`.** Had the fetch been kept, the
+right vehicle would not have been `SafeWebhook` at all but `SafeRemoteFetch::contents()`, which is
+already the house GET: it judges **and pins every hop**, follows redirects by hand re-checking each,
+caps the body, and — decisively for a no-behaviour-change fix — applies the SAME `check()` the
+existing `woocommerceBase()` call at that site already applied, so no address that passes today
+would have started being refused. The handler's own comment now names it, so a future import is
+pointed at it rather than at `\Http`.
+
+The full entry, the pre-fix measurement, the tests, the revert result and the eleven SDK read sites
+that keep the narrower rebinding residual are in
+`docs/security/P01-SECURITY-WORK-QUEUE.md` under **P1-SEC-57**.
 
 ---
 
