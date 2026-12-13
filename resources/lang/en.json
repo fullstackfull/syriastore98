@@ -8315,5 +8315,9 @@
     "a time that was not recorded": "a time that was not recorded",
     "Read your orders": "Read your orders",
     "Read your products": "Read your products",
-    "Read your customers": "Read your customers"
+    "Read your customers": "Read your customers",
+    "The switch itself is a deployment setting applied by whoever deploys this platform, and deliberately not a control on this screen: a button here would let one operator switch off a control that exists to require two.": "The switch itself is a deployment setting applied by whoever deploys this platform, and deliberately not a control on this screen: a button here would let one operator switch off a control that exists to require two.",
+    "Trial ends": "Trial ends",
+    "{0}today is the last day of the trial|{1}:count day of the trial left, today included|[2,*]:count days of the trial left, today included": "{0}today is the last day of the trial|{1}:count day of the trial left, today included|[2,*]:count days of the trial left, today included",
+    "On that day this account moves to the free plan. Nothing is deleted, and you can choose a paid plan before or after it.": "On that day this account moves to the free plan. Nothing is deleted, and you can choose a paid plan before or after it."
 }
