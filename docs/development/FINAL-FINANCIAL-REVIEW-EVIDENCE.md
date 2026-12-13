@@ -203,7 +203,7 @@ none of them is a financial sign-off.
 
 **THESE ARE NOT ON THE FROZEN CANDIDATE, AND THAT IS THE FIRST THING TO KNOW ABOUT THEM.** §1 says
 every money figure above is a figure about `12f65c659`. The items below are on the **integration
-branch** `claude/admiring-goldberg-74e7u4`, whose head when this section was written was **`df3d6045f`** and is **`2f1a81438`** at the 2026-12-13 close of the lane round (**the id moves with every integration and the items below name their own commits for exactly that reason -- read those, not this**)
+branch** `claude/admiring-goldberg-74e7u4`, whose head when this section was written was **`df3d6045f`** and is **`a69196f7f`** at the 2026-12-13 close of the lane round, twelve lanes A-M merged (**the id moves with every integration and the items below name their own commits for exactly that reason -- read those, not this**)
 — a later, separate decision from PR #144, and reading them against `12f65c659` would find nothing
 there. Each names the commit it arrived in so the diff can be read directly.
 
