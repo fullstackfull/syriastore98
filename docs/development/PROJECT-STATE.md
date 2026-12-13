@@ -10,13 +10,15 @@
 >
 > ### NEXT EXECUTABLE ACTION (2026-12-13, TWELVE LANES INTEGRATED — read THIS block first)
 >
-> **Integration head: `claude/admiring-goldberg-74e7u4` @ `1049c493a`.** Flutter:
+> **Integration head: `claude/admiring-goldberg-74e7u4` @ `ea16511b5`.** Flutter:
 > `claude/admiring-goldberg-74e7u4` @ `49024ae67`. Both pushed. Lanes A–M are merged; nothing is
 > waiting on a lane.
 >
 > **1. READ THIS BEFORE MERGING #144, BECAUSE THE PR IS NOT THE WORK.** Measured, not assumed:
 > `git merge-base --is-ancestor origin/claude/affectionate-mendel-298yrd HEAD` answers **YES** and
-> `git rev-list --count origin/claude/affectionate-mendel-298yrd..HEAD` answers **209**. The
+> `git rev-list --count origin/claude/affectionate-mendel-298yrd..HEAD` answers **215** -- re-measured
+> 2026-12-13 on `ea16511b5`; it read **209** on `1049c493a` and the six commits between them are this
+> session's, so the gap WIDENS with every fix and is not a figure to carry forward. The
 > integration branch therefore *contains* #144's head, and merging #144 alone lands a snapshot **209
 > commits short** of the delivered product — without the twelve lanes, the eleven-failure fix set,
 > the figure reconciliation, the three new `api/admin` doors or either Flutter round. #144's own head
@@ -42,12 +44,27 @@
 >   `1049c493a`.
 > - **Seven repository guards: all exit 0**, including `scan-secrets.sh origin/main .` over 4,959
 >   changed files and `guard-no-env-files.sh` with its one known accepted finding.
-> - **Feature — the honest final gate — is RUNNING on `1049c493a`** in `/home/user/wt/f-payments`,
->   with `assert-known-test-outcomes.php` chained after it. The manifest declares **0 accepted
->   failures and 1 accepted skip** and asserts the outcome set in BOTH directions. The previous run,
->   on the pre-lane-M head, found **two real failures** and they are fixed in `1049c493a` — see item 4.
+> - **Feature — the honest final gate — PASSED on `ea16511b5`: 22,086 passed / 0 failed / 0 errors /
+>   0 skipped / 304,126 assertions in 5,317s, exit 0**, in `/home/user/wt/f-payments`, one worktree,
+>   nothing merging into it, with `assert-known-test-outcomes.php` chained after it — **MANIFEST EXIT
+>   0**, the observed outcome set matching `.github/known-test-outcomes.json` exactly, which is the
+>   assertion that matters rather than the pass count. Both declared sets are empty, so that is a
+>   clean suite and not an accepted-failure list being honoured. **READ THE MARKER, NOT THE LOG:**
+>   two earlier attempts on this same head died without one — a container worker restart, then a
+>   harness background cap at 90 minutes — the second at **25,133 of ~25,950 log lines with zero
+>   failures**, which reads exactly like a pass and is not one, because the JUnit XML and therefore
+>   the manifest assertion are only written at the end. The run that counts was detached from any
+>   cap. The discovery run before it, on `1049c493a`, found **nine** real failures across four files
+>   in three slices; all nine are fixed in `c0f327727` and `ea16511b5` — see item 4.
 >
-> **4. THE ONE RED THE FEATURE GATE FOUND, AND WHY IT WAS NOT WHAT IT LOOKED LIKE.**
+> **4. THE REDS THE FEATURE GATE FOUND. THIS HEADING SAID "THE ONE RED" AND THE REAL FIGURE WAS NINE**
+> -- written when only the pre-lane-M run was known, and left stale by the fuller run on `1049c493a`.
+> The other eight were all instruments rather than product: four route/endpoint censuses whose
+> declared figures lane M's three new `api/admin` doors moved, and -- the one that was a real defect
+> -- `RouteShadowingTest`'s prefix scanner, which required `->prefix(` while `routes/api.php` writes
+> `Route::prefix('admin')`, so ~140 admin routes were keyed on their bare paths and FOUR entries in
+> its accepted list were exemptions for collisions that do not exist. Register §4 and §3.7 carry each.
+> **The one below is the only one that read like a security regression, AND IT WAS NOT WHAT IT LOOKED LIKE.**
 > `PasswordChangeRevokesOtherSessionsTest` failed twice, reading as a shopper's sessions surviving a
 > credential change. It was not a revocation regression: `accountForm()` posted
 > `mobile => '0000000'`, and `GAP-215` (i)'s `UsablePhoneNumber` strips a leading international `00`
