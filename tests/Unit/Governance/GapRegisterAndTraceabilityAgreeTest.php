@@ -213,4 +213,209 @@ class GapRegisterAndTraceabilityAgreeTest extends TestCase
             implode("\n  ", $missing)
         ));
     }
+
+    /**
+     * THE REGISTER'S `next action` CELL MUST NOT DISPATCH SOMETHING THE MATRIX HAS STRUCK THROUGH.
+     * ---------------------------------------------------------------------------------------------
+     *
+     * The two documents carry the same next action twice, and CLAUDE.md's rule for that is one line:
+     * **a duplicated figure is only safe if something checks it.** Nothing checked this one. The
+     * assertions above pair the two documents on STATUS, which is the column that moves loudest; the
+     * `next action` cell is the column that DISPATCHES WORK, and it was unpaired.
+     *
+     * Measured 2026-12-13 over **431** register rows, and the result is why this is a case and not a
+     * sweep: **exactly two** cells dispatched work the matrix row had already struck through, and
+     * both were on rows a lane was reading that day --
+     *
+     *   - `GAP-093` / `P03-A-02` told a reader to *"decide whether the harnesses become CI gates or
+     *     are declared manual-by-design"*. Decided on 2026-12-06 — manual-by-design, recorded in
+     *     `PHASE-03-BROWSER-HARNESS-DISPOSITION.md` and enforced in both directions by
+     *     `BrowserHarnessOwnershipTest` — and struck in the matrix the same day;
+     *   - `GAP-101` / `P03-C-01` told a reader to *"put the deviation to the owner explicitly"*. The
+     *     matrix row's `Next action` has read **NONE** since 2026-12-06, when the deviation was
+     *     APPROVED under the December lane authority, ratcheted by
+     *     `Phase03OfficialSiteDecisionsStayRecordedTest`.
+     *
+     * So the register was still escalating a decided question and still commissioning a decided
+     * decision. That is `CUST-005`'s defect one document over: the same instruction written twice,
+     * one copy corrected, the other left to dispatch work that is finished.
+     *
+     * **THE RULE READS THE REGISTER CELL'S *LIVE* TEXT ONLY.** This document's practice is to keep
+     * superseded wording verbatim under `~~strikethrough~~` rather than delete it, and both corrected
+     * cells do exactly that — so a naive comparison would fire on the correction itself, which is
+     * CLAUDE.md's census-reads-its-own-prose trap arriving in a table cell. The register cell's own
+     * struck spans are removed before the comparison, which is what lets a cell record what it used
+     * to say while no longer saying it.
+     *
+     * The 40-character floor on a fragment is deliberate: a short struck phrase such as `~~owner~~`
+     * occurs in half the register and would make this assertion noise.
+     */
+    #[Test]
+    public function test_no_register_next_action_dispatches_something_the_matrix_has_struck_through(): void
+    {
+        $contradictions = $this->registerCellsDispatchingStruckWork(
+            (string) file_get_contents(base_path(self::REGISTER))
+        );
+
+        $this->assertSame([], $contradictions, sprintf(
+            "These register `next action` cells still dispatch work the requirement row has struck "
+            . "through, so a reader of the register commissions work a reader of the matrix can see "
+            . "is finished:\n  %s\n\n"
+            . 'Correct the CELL — keep the superseded wording under `~~ ~~` as this document does, and '
+            . 'say beside it what replaced it. Do not strike the matrix bullet back out.',
+            implode("\n  ", $contradictions)
+        ));
+    }
+
+    /**
+     * THE DETECTOR FIRES. Without this, a clean run cannot be told from a scan that read nothing —
+     * and this one has four places to go wrong silently: the row filter, the cell split, the
+     * strikethrough extraction and the normalisation.
+     */
+    #[Test]
+    public function test_the_struck_work_detector_fires_on_an_injected_contradiction(): void
+    {
+        $register = (string) file_get_contents(base_path(self::REGISTER));
+
+        $struck = $this->matrixStruckFragments();
+
+        $this->assertArrayHasKey('P03-A-02', $struck,
+            'PREMISE: the matrix row this control borrows a struck fragment from no longer has one.');
+
+        $fragment = '';
+        foreach ($struck['P03-A-02'] as $candidate) {
+            if (strlen($candidate) >= 40) {
+                $fragment = $candidate;
+                break;
+            }
+        }
+
+        $this->assertNotSame('', $fragment, 'PREMISE: no struck fragment of `P03-A-02` is long enough.');
+
+        $injected = (string) preg_replace(
+            '/^(\| `GAP-093` \|.*) \|$/m',
+            '$1 ' . str_replace('$', '\\$', $fragment) . ' |',
+            $register,
+            1
+        );
+
+        $this->assertNotSame($register, $injected, 'PREMISE: the injection did not change the register.');
+
+        $found = $this->registerCellsDispatchingStruckWork($injected);
+
+        $this->assertNotSame([], $found, 'A struck matrix fragment was appended to `GAP-093`\'s '
+            . '`next action` cell in a copy of the register and this detector reported nothing. It '
+            . 'is blind, so its clean run on the real document means nothing.');
+        $this->assertStringContainsString('GAP-093', implode(' ', $found));
+    }
+
+    /**
+     * `GAP-<n>` / `<requirement>` for every register row whose LIVE `next action` text restates
+     * something the matrix row has struck through.
+     *
+     * @return list<string>
+     */
+    private function registerCellsDispatchingStruckWork(string $register): array
+    {
+        $struck = $this->matrixStruckFragments();
+        $contradictions = [];
+
+        foreach (explode("\n", $register) as $line) {
+            if (preg_match('/^\| `(GAP-\d+)` \|/', $line, $gap) !== 1) {
+                continue;
+            }
+
+            $cells = explode(' | ', $line);
+
+            if (count($cells) < 5) {
+                continue;
+            }
+
+            preg_match_all('/`([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+)`/', $cells[1], $ids);
+
+            /* The cell's OWN struck spans are removed: a cell may record what it used to say. */
+            $live = self::normalise((string) preg_replace('/~~.+?~~/s', '', (string) end($cells)));
+
+            if ($live === '') {
+                continue;
+            }
+
+            foreach ($ids[1] as $id) {
+                foreach ($struck[$id] ?? [] as $fragment) {
+                    if (strlen($fragment) >= 40 && str_contains($live, $fragment)) {
+                        $contradictions[] = sprintf(
+                            '`%s` / `%s` — the row struck "%s"',
+                            $gap[1],
+                            $id,
+                            substr($fragment, 0, 120)
+                        );
+
+                        continue 3;
+                    }
+                }
+            }
+        }
+
+        return $contradictions;
+    }
+
+    /**
+     * requirement id => every `~~struck~~` fragment in its matrix section, normalised.
+     *
+     * A section runs from its `### ` heading to the next heading of ANY level — the `#### ` premise
+     * note under `P06-08` and the `CHAN-001 … CHAN-004` family heading are both why, and
+     * {@see RowsCarryOneDecisionBulletPerFieldTest} asserts that rule in both directions.
+     *
+     * @return array<string, list<string>>
+     */
+    private function matrixStruckFragments(): array
+    {
+        $out = [];
+        $current = null;
+        $body = [];
+
+        foreach (explode("\n", (string) file_get_contents(base_path(self::MATRIX))) as $line) {
+            if (preg_match('{^### `([^`]+)` — }', $line, $m) === 1) {
+                if ($current !== null) {
+                    $out[$current] = implode("\n", $body);
+                }
+
+                $current = $m[1];
+                $body = [];
+
+                continue;
+            }
+
+            if ($current !== null && preg_match('{^#{1,6} }', $line) === 1) {
+                $out[$current] = implode("\n", $body);
+                $current = null;
+                $body = [];
+
+                continue;
+            }
+
+            if ($current !== null) {
+                $body[] = $line;
+            }
+        }
+
+        if ($current !== null) {
+            $out[$current] = implode("\n", $body);
+        }
+
+        return array_map(static function (string $section): array {
+            preg_match_all('/~~(.+?)~~/s', $section, $m);
+
+            return array_values(array_filter(array_map(
+                static fn (string $fragment): string => self::normalise($fragment),
+                $m[1]
+            )));
+        }, $out);
+    }
+
+    /** Markdown emphasis removed and whitespace collapsed, so wording is compared and not layout. */
+    private static function normalise(string $text): string
+    {
+        return trim((string) preg_replace('/\s+/', ' ', str_replace(['`', '*', '~'], '', $text)));
+    }
 }

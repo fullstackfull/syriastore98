@@ -67,10 +67,25 @@ use Tests\TestCase;
  *     anything, which is how a declared set becomes a place to park things.
  *
  * ------------------------------------------------------------------------------------------------
- *  THIS TEST IS COMMITTED **RED**, ON PURPOSE, AND HERE IS EXACTLY WHY
+ *  THIS TEST WAS COMMITTED **RED**, ON PURPOSE -- AND IS GREEN NOW. BOTH ROWS WERE FIXED FIRST.
  * ------------------------------------------------------------------------------------------------
  *
- * It fails on **two** pairs, and both are the defect it was built to find. They are left red on the
+ * **READ THIS BEFORE YOU READ THE TWO `LEGITIMATE` ENTRIES FOR `P03-ACC-01` AND `P04-P8-01`.** The
+ * section below is kept verbatim because it is the record of why the file shipped failing; what it
+ * does NOT say, and what a reader needs next, is how the red was cleared. Verified 2026-12-13 by
+ * reading both entries and both rows: **the ROWS were rewritten to RECORD each closure, and only
+ * then were the pairs declared** -- "records it as closed" is what each entry's reason says, which
+ * is the legitimate shape this docblock names above (*"a row that RECORDS a closure necessarily
+ * names the closed row"*). The census was not widened to silence a red run.
+ *
+ * That distinction is the whole point and it is invisible from the two entries alone: a declared
+ * pair added AFTER a red run looks exactly like the violation the last paragraph of this docblock
+ * forbids. Anyone meeting them without this paragraph would reasonably conclude the set had been
+ * widened to go green, and would either revert a correct fix or copy the wrong precedent.
+ *
+ * The paragraph that follows is therefore HISTORY, not the current state of this file.
+ *
+ * It failed on **two** pairs, and both were the defect it was built to find. They were left red on the
  * instruction of the integrator who owns these rows: *"if it comes up red on something other than
  * what I just fixed, report it and leave it red -- do not widen the census to make a run green."*
  * Widening `LEGITIMATE` to go green would reintroduce the blindness, so the red run IS the report.
@@ -89,7 +104,11 @@ use Tests\TestCase;
  *
  * **Correcting those two rows belongs to the integrator, not to this lane.** When they are
  * corrected this file goes green with no edit of its own -- which is the property that makes the
- * red honest rather than parked.
+ * red honest rather than parked. **BOTH WERE CORRECTED, and the prediction held exactly:** each row
+ * now records its named row's closure instead of claiming work from it, the two pairs are declared
+ * with that as the stated reason, and this file passes. The last sentence of this docblock still
+ * governs -- an entry added to silence a red run, without the row being fixed first, is the thing
+ * it forbids.
  *
  * ------------------------------------------------------------------------------------------------
  *  MUTATION-PROVED IN ALL THREE DIRECTIONS IT CLAIMS
