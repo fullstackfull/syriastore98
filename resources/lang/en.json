@@ -8274,5 +8274,12 @@
     "Coupon performance": "Coupon performance",
     "Coupon code not recorded": "Coupon code not recorded",
     "How much each coupon actually took off, read from the discount your store recorded against each order. The rows add up to the coupon total above. Coupons that were not used in this period are not listed.": "How much each coupon actually took off, read from the discount your store recorded against each order. The rows add up to the coupon total above. Coupons that were not used in this period are not listed.",
-    "How much each coupon actually took off across every store, read from the discount recorded against each order. The rows add up to the coupon total above. A coupon code used by more than one store says so on its own row, because two stores can use the same code for different campaigns.": "How much each coupon actually took off across every store, read from the discount recorded against each order. The rows add up to the coupon total above. A coupon code used by more than one store says so on its own row, because two stores can use the same code for different campaigns."
+    "How much each coupon actually took off across every store, read from the discount recorded against each order. The rows add up to the coupon total above. A coupon code used by more than one store says so on its own row, because two stores can use the same code for different campaigns.": "How much each coupon actually took off across every store, read from the discount recorded against each order. The rows add up to the coupon total above. A coupon code used by more than one store says so on its own row, because two stores can use the same code for different campaigns.",
+    "The tier shoppers see has been updated.": "The tier shoppers see has been updated.",
+    "The tier is now shown to the shoppers in it.": "The tier is now shown to the shoppers in it.",
+    "The tier is no longer shown to shoppers.": "The tier is no longer shown to shoppers.",
+    "Saved. This tier is not shown to shoppers.": "Saved. This tier is not shown to shoppers.",
+    "Clear the box and save to stop showing this tier. The wording you wrote is kept.": "Clear the box and save to stop showing this tier. The wording you wrote is kept.",
+    "Save tier": "Save tier",
+    "These apply when the segment is created. Open the segment to change or hide its tier later.": "These apply when the segment is created. Open the segment to change or hide its tier later."
 }

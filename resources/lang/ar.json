@@ -8242,5 +8242,12 @@
     "Coupon performance": "أداء الكوبونات",
     "Coupon code not recorded": "رمز الكوبون غير مسجَّل",
     "How much each coupon actually took off, read from the discount your store recorded against each order. The rows add up to the coupon total above. Coupons that were not used in this period are not listed.": "كم خصم كل كوبون فعلاً، مقروءاً من الخصم الذي سجّله متجرك على كل طلب. ومجموع الأسطر يساوي إجمالي الكوبونات أعلاه. أمّا الكوبونات التي لم تُستخدم في هذه الفترة فلا تظهر في القائمة.",
-    "How much each coupon actually took off across every store, read from the discount recorded against each order. The rows add up to the coupon total above. A coupon code used by more than one store says so on its own row, because two stores can use the same code for different campaigns.": "كم خصم كل كوبون فعلاً في جميع المتاجر، مقروءاً من الخصم المسجَّل على كل طلب. ومجموع الأسطر يساوي إجمالي الكوبونات أعلاه. والرمز الذي استخدمه أكثر من متجر يُذكر ذلك في سطره، لأنّ متجرين قد يستخدمان الرمز نفسه لحملتين مختلفتين."
+    "How much each coupon actually took off across every store, read from the discount recorded against each order. The rows add up to the coupon total above. A coupon code used by more than one store says so on its own row, because two stores can use the same code for different campaigns.": "كم خصم كل كوبون فعلاً في جميع المتاجر، مقروءاً من الخصم المسجَّل على كل طلب. ومجموع الأسطر يساوي إجمالي الكوبونات أعلاه. والرمز الذي استخدمه أكثر من متجر يُذكر ذلك في سطره، لأنّ متجرين قد يستخدمان الرمز نفسه لحملتين مختلفتين.",
+    "The tier shoppers see has been updated.": "تم تحديث الفئة التي يراها المتسوّقون.",
+    "The tier is now shown to the shoppers in it.": "أصبحت الفئة ظاهرة للمتسوّقين المنتمين إليها.",
+    "The tier is no longer shown to shoppers.": "لم تعد الفئة ظاهرة للمتسوّقين.",
+    "Saved. This tier is not shown to shoppers.": "تم الحفظ. هذه الفئة غير ظاهرة للمتسوّقين.",
+    "Clear the box and save to stop showing this tier. The wording you wrote is kept.": "أزِل علامة المربّع ثم احفظ لإيقاف إظهار هذه الفئة. تُحفَظ الصياغة التي كتبتها.",
+    "Save tier": "حفظ الفئة",
+    "These apply when the segment is created. Open the segment to change or hide its tier later.": "تُطبَّق هذه الحقول عند إنشاء الشريحة. افتح الشريحة لتغيير فئتها أو إخفائها لاحقًا."
 }
