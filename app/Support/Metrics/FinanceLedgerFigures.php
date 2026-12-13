@@ -213,26 +213,6 @@ final class FinanceLedgerFigures
         return $date->locale(app()->getLocale())->translatedFormat('j F Y');
     }
 
-    /** An amount (with its sign and code) as one left-to-right unit. */
-    private static function ltr(string $text): string
-    {
-        return MoneyText::isolate($text);
-    }
-
-    /**
-     * The amount per currency, upper-cased and with empty buckets dropped.
-     *
-     * @param  array<string, float>  $byCurrency
-     * @return array<string, float>
-     */
-    private static function realBuckets(array $byCurrency): array
-    {
-        /* `true`: a ledger drops a currency nothing was really paid in, so a rounding artefact does
-           not send the tile to the mixed-currency refusal. The WALLET figure passes `false` for the
-           opposite and equally deliberate reason -- MoneyText::buckets() writes both out. */
-        return MoneyText::buckets($byCurrency, true);
-    }
-
     /**
      * GAP-152 / P05-04 — THE TILE IS A `CaveatedFigure`, SO ITS WORDS CANNOT OMIT A CAVEAT.
      *
@@ -283,14 +263,25 @@ final class FinanceLedgerFigures
         /*
          * `withoutEmptyCurrencies()` IS THE ZERO TRAP, MOVED INTO THE METRIC LAYER (GAP-152).
          *
-         * `realBuckets()` has dropped a currency that rounds to 0.00 since GAP-222 -- one free
+         * `MoneyTile::from()`'s bucket read has dropped a currency that rounds to 0.00 since
+         * GAP-222 -- one free
          * order after a change of currency must not send a correct total to the mixed-currency
          * refusal -- but it dropped it only from the DISPLAY, while the result went on carrying
          * `MIXED_CURRENCY`. The figure and its caveats disagreed, and the hand-composed hint
          * resolved that by saying nothing. A carrier states every caveat, so the disagreement had
          * to be settled where the rule lives rather than papered over with a sentence.
          */
-        $result = $result->assumingUnknownCurrencyIs($storeCurrency)->withoutEmptyCurrencies();
+        /*
+         * `D-N35` -- THE CURRENCY RULE IS NOW {@see MoneyTile}'S, CALLED RATHER THAN RESTATED.
+         *
+         * The two transformations and the mixed-currency branch below used to live here and
+         * nowhere else. `D-N35` put five more money figures on the merchant screen, and a second
+         * reading of this rule is the hazard CLAUDE.md names in terms -- a duplicated rule is only
+         * safe if something checks it. The tail moved out verbatim; `normalise()` is called here,
+         * separately from `MoneyTile::from()`, because the caveat reads below must see the SAME
+         * result the carrier is built from or `CaveatedFigure` refuses a statement as dead text.
+         */
+        $result = MoneyTile::normalise($result, $storeCurrency);
         $notes = [$meaning];
         $statedAs = [];
 
@@ -337,48 +328,6 @@ final class FinanceLedgerFigures
             }
         }
 
-        if ($result->hasCaveat(MetricCaveat::CURRENCY_UNRECORDED)) {
-            /* The vocabulary says "some of these orders predate currency recording"; this says how
-               much money that is, which is what lets a merchant judge whether it matters. */
-            $statedAs[MetricCaveat::CURRENCY_UNRECORDED] = __('Includes :amount from records that carry no currency, counted in your store currency.', [
-                'amount' => MoneyText::amount((float) ($result->notes()['currency_assumed_amount'] ?? 0.0), $storeCurrency),
-            ]);
-        }
-
-        $buckets = self::realBuckets($result->byCurrency());
-
-        if (count($buckets) > 1) {
-            // Two real currencies. Nothing is converted and no number is invented; the amounts are LISTED so
-            // the tile is not a dead end for a store that changed currency.
-            $listed = [];
-            foreach ($buckets as $currency => $amount) {
-                $listed[] = MoneyText::amount($amount, $currency);
-            }
-
-            $listedNote = __('These amounts are in more than one currency and are not combined: :amounts.', [
-                'amounts' => implode(', ', $listed),
-            ]);
-
-            $notes[] = $listedNote;
-
-            /*
-             * DECLARED AS THE ANSWER TO `MIXED_CURRENCY` ONLY WHEN THE RESULT CARRIES IT -- which,
-             * with two real buckets, `MetricResult::make()` always does, since it attaches that
-             * caveat from the same data this branch counted. The guard is here because the carrier
-             * REFUSES a statement for a caveat a figure does not carry (dead text that drifts), and
-             * on a merchant money screen that refusal would be an HTTP 500. The sentence is in
-             * `$notes` either way, so the tile reads the same; `hint()` collapses the duplicate.
-             */
-            if ($result->hasCaveat(MetricCaveat::MIXED_CURRENCY)) {
-                $statedAs[MetricCaveat::MIXED_CURRENCY] = $listedNote;
-            }
-
-            return CaveatedFigure::from($result, null, $period, $notes, $statedAs);
-        }
-
-        $currency = array_key_first($buckets) ?? $storeCurrency;
-        $amount = $buckets[$currency] ?? 0.0;
-
-        return CaveatedFigure::from($result, MoneyText::amount($amount, $currency), $period, $notes, $statedAs);
+        return MoneyTile::from($result, $storeCurrency, $period, $notes, $statedAs);
     }
 }
