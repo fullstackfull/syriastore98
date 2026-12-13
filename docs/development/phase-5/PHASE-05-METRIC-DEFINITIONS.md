@@ -539,6 +539,46 @@ counted without moving the start, and another store's unrecorded redemptions not
 `MerchantAnalyticsFiguresTest::test_coupon_discounts_show_no_number_when_a_redemption_is_missing` —
 that the merchant-facing tile withholds the number rather than printing one under the caveat.
 
+### 9.3 The reports screen answers the same question differently, and the divergence is recorded rather than fixed (`P05-10`(5), 2026-12-13)
+
+**Two surfaces in this product answer "how much did coupons take off".** §9 is one of them. The
+other is `reports/_sales_stats`'s **`Coupon value applied`** tile, rendered by
+`ReportController::order_reports_chart()` and its four sibling period arms from a running sum of
+**`orders.coupon_price`** — which `P4-F120` measured to be a **line-level component**, not the
+applied total. On one order with one coupon they disagree, and the tile reports the smaller number.
+
+**The tile also states the reading `P4-F120` disputes, in the product's own voice.**
+`ReportFigureNote::couponValueApplied()` is *"The amount discounted by coupons, already deducted
+from order value."* — so the divergence is not two figures with two names, which would merely be
+ambiguous; it is a figure asserting it is the applied total while reporting a component of it.
+
+**Nothing here changes either number or either sentence, and that is a boundary rather than a
+shortfall.** Re-pointing the tile changes what a merchant's reports screen says about money;
+correcting the sentence settles `P4-F120`'s reading by editing a string. Both are the owner's, and
+`P05-10`'s own point (5) lodges the sentence on `P04-P2-03`.
+
+**What engineering did instead: made the disagreement impossible to lose.**
+`tests/Feature/Analytics/CouponValueAppliedDivergenceRecordTest` (5 cases) drives the real handler
+over HTTP, reads the tile out of the `html` key of its JSON body — the exact bytes the merchant's
+browser is handed — and records the delta against §9's figure on the same fixture: **one order,
+`coupon_price` 10.00, applied discount 22.00, divergence 12.00**. A prose delta is a duplicated
+figure with nothing checking it (CLAUDE.md §4); worse, it cannot fail, so a silent re-point in
+either direction would leave every written number intact.
+
+**The ratchet is keyed on BEHAVIOUR, deliberately.** The rendered tile value and the hint sentence
+as the merchant reads it — not a line number and not a source fragment. A re-point reddens it
+(measured: `+= (float) $order['coupon_price'] * 2` in the `year` arm fails two cases), a re-wording
+reddens it (measured: the corrected sentence fails the hint case), and an insertion above either
+does not. When the owner rules, this record goes red and names what to update.
+
+**One measurement taken on the way, stated as a measurement and not as a defect.** With no
+`chart_data` and no `Date` the handler falls to its custom-range arm, whose both edges are
+`date('Y-m-d', strtotime($request->Date))`; a null `Date` gives `strtotime('')` → `false` →
+**1970-01-01 to 1970-01-01**, so every money figure in that arm reads 0.00. No product caller
+reaches it — `reports/order_report.blade.php` always sends the period its `<x-ss.report-filter>`
+has pressed, `year` by default — which is why the record names its arm instead of taking the
+handler's fallback, and why this is recorded here rather than raised as a finding.
+
 ---
 
 ## 10. Shipping and tax
