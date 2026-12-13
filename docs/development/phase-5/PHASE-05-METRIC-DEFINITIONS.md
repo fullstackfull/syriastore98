@@ -155,6 +155,26 @@ of the three rows — so the three never read as the whole of what is owed. The 
 chosen under `D-N35`: *Cash on delivery still to collect*, *Bank transfers awaiting
 settlement*, *Unpaid*, under the column *Why it is outstanding*.
 
+**REAL-ENGINE EVIDENCE FOR THE FACADE, NOT ONLY THE CLASSES (`P05-23` point 6 / `P05-03`).** The
+five metric classes are each on `verify-metric-layer-on-mysql`; the FACADE that drives all five in
+one request, sharing one `LedgerCoverage` read between three of them, was not — and that is the
+shape a merchant's screen really executes.
+`tests/Support/Security/bin/verify-dn35-settlement-and-coupon-rows-on-mysql.php` section A measures
+it on **10.11.14-MariaDB under `ONLY_FULL_GROUP_BY` and `STRICT_TRANS_TABLES`**: that an empty store
+answers all five keys rather than raising, that a part with nothing under it still gets its row on
+the engine too, that the amounts come back as formatted strings rather than raw driver values (the
+`SUM(DECIMAL)`-arrives-as-a-string hazard `verify-gap222-wallet-currency-on-mysql` measured), and —
+section C — that a storeless caller is **refused** rather than reading every tenant's receivables.
+**23 checks / 0 failed**, registered on `run-mysql-verifications.sh`.
+
+Two things the engine taught that SQLite could not, both recorded in the script:
+`store_order_financials.wallet_id` is NOT NULL with a foreign key onto `store_wallets`, so a fixture
+inventing a financial row without a wallet is refused here and accepted in the suite (foreign keys
+are off there); and `MetricScope::store()` **throws** on a non-positive id rather than returning an
+empty scope — so the `max(0, $storeId)` in the facade is a second line behind
+`MerchantAnalyticsController::resolveStore()`'s own `$storeId <= 0` refusal, not the guard itself.
+The redundancy is recorded, not removed.
+
 **WHY THIS LINE IS HERE AT ALL.** `P05-02`(2), `P05-03`(d) and `P05-04` each recorded this metric
 as *"computed by a class nothing instantiates"* while its verification test above passed, and
 `P05-03`(d) named the consequence in one sentence: *"their definitions have been verified against a
@@ -522,6 +542,15 @@ total's caveats. `CouponPerformanceReachesItsSurfacesTest` (8 cases) — both fa
 EN and AR, the store-count note on the operator screen and its absence on the merchant's, the
 withheld state, and both downloads. `tests/Support/bin/mutate-p0510-coupon-performance.py` — 12
 mutations, 11 caught and 1 declared survivor with its equivalence argument.
+`tests/Support/Security/bin/verify-dn35-settlement-and-coupon-rows-on-mysql.php` section B — the
+grouped read on **10.11.14-MariaDB under `ONLY_FULL_GROUP_BY` and `STRICT_TRANS_TABLES`**, which is
+the half no Feature test can take: that the grouping is legal under the stricter mode at all (the
+`P05-GATE-01` shape does not recur), that the COALESCE falls back over two real **`double`** columns,
+that `COUNT(DISTINCT orders.id)` really defeats the detail-row fan-out on the engine, that the
+largest-money ordering survives a server whose sort is not stable, and that the rows add up to the
+total. Registered on `run-mysql-verifications.sh`. **23 checks / 0 failed**, and it bites: replacing
+the amount expression with the bare legacy column reports SPRING at **60.00** (the RATE, 20+20+20)
+against a real **50.00** (22+8+20) and fails two checks.
 
 **What this does NOT discharge.** `P05-10`'s status stays **OWNER DECISION REQUIRED**. The owner's
 `P4-F134`/`P4-F135` review is what would make a coupon figure authoritative in general, and a
