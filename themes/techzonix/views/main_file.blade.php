@@ -159,7 +159,7 @@
                             $extraClasses = $index === 1 ? 'lg:row-span-2 lg:col-span-1 sm:pt-24 pt-20' : 'lg:pt-24 pt-20';
                         @endphp
                         <div class="collection-box flex items-end relative z-[1] h-full w-full p-4 {{ $extraClasses }} rounded-lg overflow-hidden">
-                            <img src="{{ storefront_image($category->image_path) ?? asset('assets/images/default-category.png')}}"
+                            <img src="{{ storefront_image($category->image_path) }}"
                                 class="absolute top-0 left-0 h-full w-full z-[-1] object-cover rtl:scale-x-[-1]" alt="collection-image">
                             <div class="content-box">
                                 <h3 class="font-medium text-xl mb-3">{{ $category->name }}</h3>
@@ -186,6 +186,14 @@
                 <div class="swiper-wrapper">
                     @if (!empty($themeSettings['logo_repeater']))
                         @foreach (json_decode($themeSettings['logo_repeater'], true) as $logo)
+                            {{-- P03-A-03: a repeater row with no image is not a partner. The card
+                                 used to render anyway, with a `?? asset('assets/images/partner-logo-1.png')`
+                                 tail that could never fire -- `get_file()` answers '' rather than
+                                 null -- against a file this repository does not contain. A theme
+                                 setting is deliberately NOT given a product placeholder (that would
+                                 override a merchant's branding), so the row is skipped instead,
+                                 which is the same guard the three theme headers put on their logo. --}}
+                            @continue(empty($logo['image']))
                             <div class="swiper-slide">
                                 <a href="#" class="block group transition-all duration-300"
                                    {{-- M2-E: untranslated, and the repeater rows hold only `image`,
@@ -196,7 +204,7 @@
                                         class="card bg-white rounded-lg sm:p-6 p-4 h-24 flex items-center justify-center border transition-all duration-300 hover:border-primary">
                                         <div class="w-full h-full relative">
                                             <img
-                                                src="{{ get_file($logo['image']) ?? asset('assets/images/partner-logo-1.png') }}"
+                                                src="{{ get_file($logo['image']) }}"
                                                 alt="{{ $logo['alt_text'] ?? 'Partner Logo' }}"
                                                 class="object-contain w-full h-full" />
                                         </div>

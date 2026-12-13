@@ -49,7 +49,7 @@ use Tests\TestCase;
  * `p-k-premium` deleted two dead coupon views (`GAP-523`), moving four of the five; `380` (unsafe)
  * did not.
  *
- * **1,996 of the 2,376 raw-print sites are safe by shape. 380 are named here**, out of 1,455 Blade
+ * **1,996 of the 2,376 raw-print sites are safe by shape. 380 are named here**, out of 1,456 Blade
  * files of which 507 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
  * 1,429, then 1,430, then 1,433, then 1,434, then 1,437, then 1,439 when lane `p-c-fulfil` added the
  * RET-002 and INV-008 queue views during the 2026-12-06 integration, which took TEN merges to settle,
@@ -75,7 +75,15 @@ use Tests\TestCase;
  * MEASURED on the merged tree, not summed, then 1,455 when the Laravel-12 consolidation added
  * `resources/views/price_lists/index.blade.php` (PRICE-002 / GAP-186, the merchant price-list
  * screen), which holds ZERO raw prints -- every value goes through `{{ }}` -- so again `scannableFiles`
- * 507, `sites` 2,376, safe-by-shape 1,996 and `unsafe` 380 all stand still and only `bladeFiles` moves.
+ * 507, `sites` 2,376, safe-by-shape 1,996 and `unsafe` 380 all stand still and only `bladeFiles` moves,
+ * then 1,456 when lane D added `resources/views/front_end/partials/price-breakdown.blade.php`
+ * (PRICE-006, the shopper-facing price explanation shared by the product page, the cart and the
+ * checkout), which holds ZERO raw prints -- every label, note and amount goes through `{{ }}`, the
+ * amounts through `currency_format_with_sym()` inside `<bdi>` -- so `scannableFiles` 507, `sites`
+ * 2,376, safe-by-shape 1,996 and `unsafe` 380 all stand still once more. THAT ONE WENT UNCOUNTED
+ * FOR A DAY, which is the same shape as the marketing lane's eight below: the view landed on
+ * 2026-12-13 in a slice whose own targeted run did not include this census, and it was found by the
+ * NEXT slice in the same lane running it. A census in no per-merge set is a census nobody runs.
  * The integrator notes
  * beside the `bladeFiles` assertion record why a branch's own total is not the merged one, and the
  * one beside the marketing lane's eight views records the day those eight went uncounted because
@@ -1622,7 +1630,14 @@ final class UnescapedOutputCensusTest extends TestCase
            two forms, the customer-group note) goes through `{{ }}`, there is no `{!!` or `{{{` in
            the file -- so scannableFiles, sites, unsafe and safe-by-shape all stand still from it.
            Only this count moves. RE-MEASURED on the merged tree, not summed. */
-        $this->assertSame(1455, count(Census::bladeFiles($this->root())),
+        /* 1,455 -> 1,456 [2026-12-13, lane D, PRICE-006]: ONE new view,
+           `resources/views/front_end/partials/price-breakdown.blade.php`, the shopper-facing price
+           explanation shared by the product page, the cart and the checkout. IT HOLDS ZERO RAW
+           PRINTS -- READ, not inferred: every row label, note and amount goes through `{{ }}` (the
+           amounts through `currency_format_with_sym()` inside `<bdi>`), and the file contains no
+           `{!!` and no `{{{` -- so scannableFiles, sites, unsafe and safe-by-shape all stand still
+           from it. Only this count moves. RE-MEASURED, not summed. */
+        $this->assertSame(1456, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         /* 503 -> 505 ON 2026-12-06 AT INTEGRATION, AND THIS ONE IS NOT ARITHMETIC. Two of the eight
            new views DO hold a raw print, which is the question this census exists for, so both were

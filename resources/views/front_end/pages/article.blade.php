@@ -30,10 +30,16 @@
               <h2 class="text-2xl lg:text-3xl font-bold mb-6">{{ $blog->title ?? '5 Essential Tips for Smart Grocery Shopping and Food Storage' }}</h2>
               <div class="flex flex-wrap items-center text-gray-500 mb-6 sm:gap-5 gap-3">
                 <div class="flex items-center gap-3">
+                  {{-- P03-A-03. `blogs` carries no author column and `article_page()` passes no
+                       `$user`, so `$user->name ?? 'Emma Wilson'` printed that literal name as the
+                       byline of every article on every store -- the same fabricated name GAP-274
+                       removed from this tag's `alt` and left in the text beside it. The publisher
+                       IS the store, which is real data, so the store names itself. The avatar is
+                       decorative beside that text and keeps an empty `alt`. --}}
                   <img loading="eager"
-                    src="{{ asset('avatar.png') }}"
-                    alt="{{ ucwords($user->name ?? '') }}" class="w-10 h-10 rounded-full" />
-                  <span>{{ ucwords($user->name ?? 'Emma Wilson') }}</span>
+                    src="{{ asset('images/avatar-placeholder.svg') }}"
+                    alt="" class="w-10 h-10 rounded-full" />
+                  <span>{{ $store->name }}</span>
                 </div>
                 <div class="flex flex-wrap items-center sm:gap-5 gap-3">
                   <div class="flex items-center">
@@ -52,7 +58,7 @@
               <!-- Featured Image -->
               <div class="rounded-xl overflow-hidden max-h-[450px] h-full mb-6">
                 <img loading="eager" fetchpriority="high"
-                  src="{{storefront_image($blog->cover_image_path) ?? 'assets/images/article-banner-1.png' }}"
+                  src="{{ storefront_image($blog->cover_image_path) }}"
                   alt="{{ $blog->title ?? '' }}"
                   class="w-full h-full object-cover" />
               </div>
@@ -124,7 +130,7 @@
                @foreach ($blogs as $blog)
                <a href="{{ route('page.article', [$store->slug, $blog->slug]) }}" class="group">
                  <div class="mb-3 overflow-hidden rounded-lg">
-                   <img loading="lazy" decoding="async" src="{{ get_file($blog->cover_image_path ?? 'assets/images/article-1.png') }}" alt="article-image" class="w-full h-48 object-cover transition duration-300 transform group-hover:scale-105">
+                   <img loading="lazy" decoding="async" src="{{ storefront_image($blog->cover_image_path) }}" alt="article-image" class="w-full h-48 object-cover transition duration-300 transform group-hover:scale-105">
                  </div>
                  <span class="text-sm text-primary font-medium">{{$blog->title ?? 'Food Storage'}}</span>
                  <h3 class="font-semibold text-lg mt-2">{!! $blog->short_description ?? 'Beginner\'s Guide to Keeping Fruits and Veggies Fresh' !!}</h3>

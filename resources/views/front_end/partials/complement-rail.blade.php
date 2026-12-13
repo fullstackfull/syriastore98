@@ -72,7 +72,7 @@
                                  name twice. An empty alt on a decorative image is the rule the
                                  design system's own guidance gives. --}}
                             <a href="{{ url($store->slug . '/product/' . $ssSuggestedProduct->slug) }}" tabindex="-1" aria-hidden="true">
-                                <img loading="lazy" decoding="async" src="{{ get_file($ssSuggestedProduct->cover_image_path ?? '') }}" alt=""
+                                <img loading="lazy" decoding="async" src="{{ storefront_image($ssSuggestedProduct->cover_image_path ?? null) }}" alt=""
                                      class="h-full w-full object-contain rounded-md">
                             </a>
                         </div>

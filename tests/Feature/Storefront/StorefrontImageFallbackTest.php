@@ -116,31 +116,100 @@ class StorefrontImageFallbackTest extends TestCase
 
     /**
      * Every MERCHANT-OWNED picture on the storefront — a product cover, a category image or icon,
-     * a brand logo, a blog cover — goes through the helper. Theme-setting images (logo, favicon,
-     * offer banners) are deliberately NOT converted: they carry their own configured defaults, and
-     * replacing those with a product placeholder would override a merchant's branding.
+     * a brand logo, a blog cover, a cart line, a wishlist line, a customer avatar — goes through
+     * the helper. Theme-setting images (logo, favicon, offer banners) are deliberately NOT
+     * converted: they carry their own configured defaults, and replacing those with a product
+     * placeholder would override a merchant's branding.
+     *
+     * THE LIST IS DERIVED, NOT WRITTEN.  `P03-A-03`, 2026-12-13.
+     * =============================================================================================
+     *
+     * It used to name ELEVEN views by hand. The four storefront view trees carry an `<img>` in
+     * forty-odd, and everything off the list was unmeasured — so the defect this census exists to
+     * prevent was still live on four surfaces when the census was green:
+     *
+     *     cart-list / cart-list-sidebar / checkout-cart-list   get_file($product->image)
+     *     order_list_filter                                    get_file($product['image'])
+     *     common/wish_list                                     get_file($wishlist->ProductData->…)
+     *     partials/complement-rail                             get_file($ssSuggestedProduct->…)
+     *     components/product-card                              get_file($product->cover_image_path)
+     *
+     * The last of those is the FOURTH copy of the product card. Its three theme siblings were on
+     * the hand-written list and all three were converted; this copy carried a literal entry of the
+     * `$bare` array below and was invisible because the provider named the theme copies by path.
+     * CLAUDE.md §3: *"a list of dangerous spellings is always short by the one nobody thought
+     * of"* — and one level out, so is a hand-written list of the places you look for them.
+     *
+     * Walking the trees means a NEW storefront view is measured the day it is added, which is the
+     * only property that makes a census of this shape worth having.
      *
      * @return array<string, array{0: string}>
      */
     public static function storefrontViews(): array
     {
         $views = [];
-        foreach (['stylique', 'techzonix', 'greentic'] as $theme) {
-            $views["{$theme} product card"] = ["themes/{$theme}/views/components/product-card.blade.php"];
-            $views["{$theme} blog card"] = ["themes/{$theme}/views/components/blog-card.blade.php"];
-            $views["{$theme} home"] = ["themes/{$theme}/views/main_file.blade.php"];
+
+        foreach (self::storefrontViewTrees() as $tree) {
+            $directory = self::repositoryRoot() . '/' . $tree;
+            if (! is_dir($directory)) {
+                continue;
+            }
+
+            $iterator = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS)
+            );
+
+            foreach ($iterator as $file) {
+                if (! $file->isFile() || ! str_ends_with($file->getFilename(), '.blade.php')) {
+                    continue;
+                }
+
+                $relative = str_replace(self::repositoryRoot() . DIRECTORY_SEPARATOR, '', $file->getPathname());
+                $relative = str_replace(DIRECTORY_SEPARATOR, '/', $relative);
+
+                if (! str_contains((string) file_get_contents($file->getPathname()), '<img')) {
+                    continue;
+                }
+
+                $views[$relative] = [$relative];
+            }
         }
-        $views['shared product detail'] = ['resources/views/front_end/pages/product-detail.blade.php'];
-        $views['shared collection list'] = ['resources/views/front_end/pages/collection-list.blade.php'];
+
+        ksort($views);
 
         return $views;
+    }
+
+    /**
+     * THE REPOSITORY ROOT WITHOUT THE CONTAINER.
+     *
+     * A static data provider runs BEFORE the application is booted, so `base_path()` there is
+     * `Container::basePath()` and fatals. `dirname(__DIR__, 3)` is also the pattern this project
+     * uses wherever a test must not depend on `Application::inferBasePath()`, which follows a
+     * worktree's `vendor` symlink and answers the WRONG checkout.
+     */
+    private static function repositoryRoot(): string
+    {
+        return dirname(__DIR__, 3);
+    }
+
+    /** The four trees that render a storefront page: the three themes and the shared fallback. */
+    private static function storefrontViewTrees(): array
+    {
+        return [
+            'resources/views/front_end',
+            'resources/views/components',
+            'themes/stylique/views',
+            'themes/techzonix/views',
+            'themes/greentic/views',
+        ];
     }
 
     #[Test]
     #[\PHPUnit\Framework\Attributes\DataProvider('storefrontViews')]
     public function test_no_merchant_owned_picture_is_rendered_with_a_bare_get_file(string $view): void
     {
-        $path = base_path($view);
+        $path = self::repositoryRoot() . '/' . $view;
         $this->assertFileExists($path);
         $blade = file_get_contents($path);
 
@@ -155,6 +224,17 @@ class StorefrontImageFallbackTest extends TestCase
             'get_file($category->icon_path)',
             'get_file($brand->logo)',
             'get_file($review->avatar)',
+            // P03-A-03, 2026-12-13 — the five the hand-written view list hid. The cart's own
+            // spelling is the one worth reading twice: `ApiController::cart_list()` falls back to
+            // a SINGLE SPACE, not an empty string, so `get_file()` skips its `empty($path)` early
+            // return and builds a URL for the path `' '`. Not a blank src — a real request for a
+            // file that is not there, on every line of every basket holding a product whose
+            // picture the merchant has not uploaded.
+            'get_file($product->image)',
+            "get_file(\$product['image'])",
+            'get_file($wishlist->ProductData->cover_image_path',
+            'get_file($ssSuggestedProduct->cover_image_path',
+            'asset($product->cover_image_path',
         ];
 
         foreach ($bare as $expr) {
@@ -184,5 +264,128 @@ class StorefrontImageFallbackTest extends TestCase
             $this->assertStringNotContainsString("get_file(\$testimonial->avatar ?? 'avatar.png')", $blade,
                 "{$theme} is back to the /avatar.png fallback, which 404s.");
         }
+    }
+
+    /* =================================================================================
+     * The literals — a fallback that names a file nobody shipped
+     * ================================================================================= */
+
+    /**
+     * EVERY LITERAL IMAGE PATH A STOREFRONT VIEW NAMES HAS A FILE BEHIND IT.  `P03-A-03`, 2026-12-13.
+     *
+     * The sibling cases above ask whether a merchant-owned path is GUARDED. This one asks whether
+     * the guard's destination EXISTS, which is a different question and was answered "no" five
+     * times: `avatar.png` (resolvable, as it happens), `assets/images/article-1.png`,
+     * `assets/images/article-banner-1.png`, `assets/images/blog-image1.png`,
+     * `assets/images/default-category.png` and `assets/images/partner-logo-1.png` — the last four
+     * sitting behind a `??` that could never fire, because neither `get_file()` nor
+     * `storefront_image()` ever answers null. A reader checking the fallback would have found a
+     * plausible-looking path and stopped.
+     *
+     * RESOLUTION HAS TWO ARMS, AND THAT IS THE MEASUREMENT THIS CASE RESTS ON. The deployed
+     * document root is the REPOSITORY root — `index.php` and `.htaccess` sit beside
+     * `composer.json`, and `DocumentRootDenyRulesAreArmedTest` pins that file — and that
+     * `.htaccess` rewrites only `css|assets|market_assets|images|landing|uploads|storage|installer|
+     * js|vendor` into `public/`. So `/avatar.png` and `/themes/<t>/assets/images/x.png` are served
+     * from the repository root while `/images/product-placeholder.png` is served from `public/`.
+     * A census that checked one root would have been wrong about six paths in one direction or
+     * five in the other.
+     */
+    #[Test]
+    #[\PHPUnit\Framework\Attributes\DataProvider('storefrontViews')]
+    public function test_every_literal_image_path_a_storefront_view_names_exists(string $view): void
+    {
+        $blade = (string) file_get_contents(self::repositoryRoot() . '/' . $view);
+
+        // A census that reads comments can be satisfied — or broken — by prose about the thing it
+        // measures. CLAUDE.md §3, hit eight times.
+        $blade = (string) preg_replace('/\{\{--.*?--\}\}/s', '', $blade);
+
+        $missing = [];
+
+        foreach ($this->imageTags($blade) as $tag) {
+            /*
+             * EVERY QUOTED IMAGE PATH IN THE TAG, not only the ones inside `asset()` or `url()`.
+             *
+             * The first version of this case keyed on `(?:asset|url)\('…'\)` and a mutation
+             * reverting the related-article image to
+             * `get_file($blog->cover_image_path ?? 'assets/images/article-1.png')` SURVIVED it:
+             * that default is a bare string argument, not an `asset()` call, and it is the shape
+             * four of the five findings actually had. CLAUDE.md §3 -- a list of dangerous spellings
+             * is always short by the one nobody thought of -- arriving inside the instrument
+             * written to answer it. Keyed on the EXTENSION instead, so any spelling is caught.
+             */
+            preg_match_all(
+                '/([\'"])([A-Za-z0-9_@\/.\-]+\.(?:png|jpe?g|svg|webp|gif|ico))\1/i',
+                $tag,
+                $literals
+            );
+
+            foreach (($literals[2] ?? []) as $path) {
+                if (str_starts_with($path, 'http')) {
+                    continue;
+                }
+
+                if (file_exists(self::repositoryRoot() . '/' . $path)
+                    || file_exists(self::repositoryRoot() . '/public/' . $path)) {
+                    continue;
+                }
+
+                $missing[] = $path;
+            }
+        }
+
+        $this->assertSame([], array_values(array_unique($missing)), sprintf(
+            '%s points an <img> at a literal path with no file behind it, at either document root: %s',
+            $view,
+            implode(', ', array_unique($missing))
+        ));
+    }
+
+    /**
+     * Every `<img …>` tag in a Blade source, quote-aware.
+     *
+     * A naive `/<img.*?>/` truncates at the first `->` of a Blade expression — measured in
+     * GAP-274's own census, where it reported product-detail as carrying no `fetchpriority` when it
+     * plainly does.
+     *
+     * @return array<int, string>
+     */
+    private function imageTags(string $blade): array
+    {
+        $tags = [];
+        $offset = 0;
+
+        while (($start = stripos($blade, '<img', $offset)) !== false) {
+            $quote = null;
+            $i = $start;
+
+            for ($length = strlen($blade); $i < $length; $i++) {
+                $character = $blade[$i];
+
+                if ($quote !== null) {
+                    if ($character === $quote) {
+                        $quote = null;
+                    }
+
+                    continue;
+                }
+
+                if ($character === '"' || $character === "'") {
+                    $quote = $character;
+
+                    continue;
+                }
+
+                if ($character === '>') {
+                    break;
+                }
+            }
+
+            $tags[] = substr($blade, $start, $i - $start + 1);
+            $offset = $i + 1;
+        }
+
+        return $tags;
     }
 }

@@ -8,7 +8,7 @@
                      they exist and is an empty string when they do not. --}}
                 <picture>
                 {!! storefront_webp_source($product->cover_image_path, \App\Support\Storefront\StorefrontImageSizes::PRODUCT_CARD, $product->store_id) !!}
-                <img src="{{ get_file($product->cover_image_path)}}"
+                <img src="{{ storefront_image($product->cover_image_path) }}"
                 width="400" height="400"
                 alt="{{ $product->name }}"
                 loading="lazy" decoding="async"
