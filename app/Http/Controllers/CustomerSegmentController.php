@@ -161,6 +161,22 @@ class CustomerSegmentController extends Controller
             // 60 is the column width. A segment name is a label, not a note.
             'name' => 'required|string|max:60',
             'kind' => 'required|string|in:'.implode(',', array_keys(CustomerSegment::kinds())),
+            /*
+             * MKT-005 / GAP-191 — THE TIER FIELDS. Column widths, and `required_if` on the public
+             * name: publishing is the act that puts text on a storefront, so the text has to exist.
+             * Without that rule a merchant could switch a tier on and ship a blank label — and the
+             * one thing this feature may not do is fall back to the INTERNAL name, which is the
+             * merchant's own and which the owner has ruled must not reach a shopper.
+             *
+             * `tier_benefit` stays optional: a merchant may want the name alone, and inventing a
+             * promise on their behalf would be worse than printing none.
+             */
+            'tier_published' => 'nullable|boolean',
+            'tier_public_name' => 'nullable|string|max:60|required_if:tier_published,1,true,on',
+            'tier_benefit' => 'nullable|string|max:255',
+            'tier_rank' => 'nullable|integer|min:0|max:65535',
+        ], [
+            'tier_public_name.required_if' => __('A tier shoppers can see needs a name written for them.'),
         ]);
 
         if ($validator->fails()) {
@@ -200,6 +216,22 @@ class CustomerSegmentController extends Controller
         $segment->definition = $definition->toStored();
 
         /*
+         * MKT-005 / GAP-191 — THE SHOPPER-FACING IDENTITY, SET FROM THE MERCHANT'S OWN WORDS.
+         *
+         * Assigned explicitly rather than mass-filled, so this handler states exactly which four
+         * columns a posted form may move; `store_id` and `created_by` are still never among them.
+         *
+         * PUBLICATION IS AN EXPLICIT ACT EVERY TIME. An unchecked checkbox posts nothing at all, so
+         * `boolean()` reading absent-as-false is what lets a merchant UNPUBLISH a tier by saving the
+         * form with the box clear. The public name and the benefit are kept whatever the switch says,
+         * so turning a tier off and on again does not lose the wording the merchant wrote.
+         */
+        $segment->tier_published = $request->boolean('tier_published');
+        $segment->tier_public_name = $this->trimmedOrNull($request->input('tier_public_name'));
+        $segment->tier_benefit = $this->trimmedOrNull($request->input('tier_benefit'));
+        $segment->tier_rank = (int) $request->input('tier_rank', 0);
+
+        /*
          * OWNERSHIP SET AS PROPERTIES, never filled. Neither is in `$fillable`, so no mass
          * assignment -- from this request or anywhere else -- can place a segment in another store.
          */
@@ -215,6 +247,24 @@ class CustomerSegmentController extends Controller
             'success',
             $segment->wasRecentlyCreated ? __('Segment created.') : __('Segment updated.')
         );
+    }
+
+    /**
+     * A string a merchant typed, or null — never `""`.
+     *
+     * `ProgrammeTier` treats a published tier with an EMPTY public name as unpublished, and it reads
+     * `whereNotNull` as well as `!= ''` for exactly that reason; normalising here keeps the column
+     * from carrying two spellings of "nothing" (and `"   "` from reading as a name).
+     */
+    private function trimmedOrNull(mixed $value): ?string
+    {
+        if (! is_string($value)) {
+            return null;
+        }
+
+        $value = trim($value);
+
+        return $value === '' ? null : $value;
     }
 
     public function destroy(Request $request, $id)
