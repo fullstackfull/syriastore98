@@ -9343,3 +9343,44 @@ extension rather than a call.
 would perform is itself behind `P1-SEC-97`'s undefined-function wall
 (`GetDeviceType()`), so today it is latent on the same premise. The premise is pinned by a test, so
 if that call is ever defined both findings move together.
+
+---
+
+## P1-SEC-57 — the importer fetch that was JUDGED and then NOT PINNED — **CLOSED on the branch 2026-12-13 by REMOVING the request, not by hardening it; the eleven SDK read sites keep a narrower residual, stated below as a lead; nothing is deployed**
+
+Escalated by `S56` ("What stays OPEN") on 2026-11-03 with its one-line fix recorded in
+`docs/security/P1-SEC-55-OUTBOUND-SENDER-CENSUS.md` §2, and left unfixed because PR #128 was one
+coherent change about OTP. This is that row, closed.
+
+| | |
+|---|---|
+| **severity as found** | **S3 MEDIUM.** Any **verified account** with no WooCommerce permission at all, acting on its own tenant's stored address. Blind: the handler discarded the body. No credential on the wire. |
+| **where** | `App\Http\Controllers\WoocomCategoryController::store()` — `POST woocom_category`, inside `routes/web.php`'s `['auth','xss','setlocate','verified']` group. Cited by METHOD: the census's `:114` had already drifted to `:118` by the time it was read. |
+| **mechanism** | `ImportStoreUrl::woocommerceBase()` is **verdict-only**: it resolves the host, refuses private, loopback, link-local and metadata answers, and then **returns the original string**. The handler handed that string to `\Http::get()`. So (a) the name was resolved a SECOND time by the client, which is rebinding, and (b) `\Http::get()` sets no redirect options, so Guzzle follows up to FIVE and a public host the caller controls can `302` onto any private address. That is the `P01-SEC-45` shape `OtpTransport` was written to end — `allows()` judged a destination and handed back an unpinned string. |
+| **who could reach it** | `store()` carries **no `isAbleTo()` check of any kind**, where its siblings `index`, `show` and `edit` each carry one. So the gate was the middleware group alone, and registration is open. |
+| **measured before** | one recorded request, `GET https://shop.example.test/wp-json/wc/v3/products/categories`, from a verified merchant holding no WooCommerce permission, with the handler answering **HTTP 200 and an empty body**. |
+| **the fix** | **the request is GONE, not pinned.** The census's own closing instruction was to establish whether anything consumes the response first, *"because if nothing consumes the response the honest fix may be to remove the request"*. Established five ways: `store()` assigned `$jsonData` and returned NOTHING; `create()` in the same controller is an empty stub, so no form posts to it; no Blade in `resources/views/` or `packages/workdo/` names `woocom_category.store`; the three sibling importers' `store()` — coupon, customer, product — are empty stubs too; and the category import the product actually ships is `index()` (the list) and `show()` (import one), both through the SDK and both behind their own permission. It was scaffolding debris whose only effect was the dial. Hardening it would have kept a permission-free outbound trigger for a response nothing reads. |
+| **the route is kept** | `POST woocom_category` answered an empty 200 before and answers one now, which is exactly what its three siblings answer. `GAP-268` withdrew routes whose handlers were **500s**; this one was never that, so withdrawing it would change the route list for no gain. |
+| **the refusal shape** | there is none, deliberately: nothing is refused, because nothing is attempted. The handler's own comment names `SafeRemoteFetch::contents()` as the only way to fetch here should the import ever be finished — the house control, which judges AND pins every hop and follows redirects by hand. |
+| **evidence** | `tests/Feature/Security/ImportStoreUrlPinnedFetchTest` (3 cases, 18 assertions): the door is reachable by a verified account holding no permission (keyed on the handler's own empty 200, because every refusal on this surface is a 302), the same request issues no outbound request at all (`Http::fake()` + `assertNothingSent()`), and the method body — comment-stripped, keyed on the METHOD — names none of the nine tokens that issue or build a request in this codebase. Reverted and re-run: **2 failed** with one recorded request to `shop.example.test`. Related suites re-run on the restored fix: `ImportStoreUrlSsrfTest`, `RemoteImageFetchTest`, `ImportMappingOwnershipTest`, `ImportResyncOwnershipCompletenessTest`, `DataTableRawColumnsTest` — **274 passed**; the four line-keyed inventories — **108 passed**. |
+| **the first form of the test PASSED on the unfixed tree** | trap 3 of the tenancy skill, recorded because it is the whole reason the cases look as they do. `shop.example.test` does not resolve in this container, so `SafeRemoteFetch::check()` threw, `woocommerceBase()` answered null, and the handler took its OWN refusal limb and redirected **before** the fetch — `assertNothingSent()` then held whether or not anything had been removed. Every case now pins a dialable base through `SafeRemoteFetch::resolveUsing()` and asserts that as a premise. |
+
+### WHAT IS STILL OPEN, and it is a different, narrower thing — **leads, not findings**
+
+`woocommerceBase()` is read at **eleven other sites** — `index`, `show` and `edit` across
+`WoocomCategoryController`, `WoocomCouponController`, `WoocomCustomerController` and
+`WoocomProductController` — each of which hands the judged-but-unpinned base to the
+`codexshaper/laravel-woocommerce` SDK, which carries the merchant's consumer key and secret.
+**The redirect half of this finding does not reach them, measured in the vendored client rather
+than assumed:** `Automattic\WooCommerce\HttpClient\Options::getFollowRedirects()` defaults to
+**false** and `codexshaper` passes no `follow_redirects`, so `CURLOPT_FOLLOWLOCATION` is never set
+on that path (`HttpClient::setDefaultCurlSettings()` sets it only when the option is true).
+
+**The rebinding half does reach them**, and unlike `store()` those paths *render* what they fetch,
+so a successful rebind would be a response oracle rather than a blind dial. Closing it needs a
+host-side client wrapper: the SDK is reached through **static facades**
+(`Codexshaper\WooCommerce\Facades\Category::all()`), so there is no container binding to replace
+and no vendored file may be edited — it is a refactor of eleven paginating call sites on a live
+merchant feature, which is its own slice with its own tests. **Recorded here rather than taken**,
+and `tests/Feature/Security/ImportStoreUrlPinnedFetchTest`'s docblock carries the same measurement
+so the lead cannot decay quietly.
