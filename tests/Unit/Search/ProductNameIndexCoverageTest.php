@@ -66,7 +66,7 @@ final class ProductNameIndexCoverageTest extends TestCase
         'whereBetween', 'whereNotBetween', 'whereRaw', 'whereDate', 'whereMonth', 'whereYear',
         'whereColumn', 'whereExists', 'having', 'havingRaw', 'when', 'unless',
         'join', 'leftJoin', 'rightJoin', 'crossJoin',
-        'groupBy', 'orderBy', 'orderByRaw', 'latest', 'oldest', 'inRandomOrder',
+        'groupBy', 'orderBy', 'orderByDesc', 'orderByRaw', 'latest', 'oldest', 'inRandomOrder',
         'limit', 'take', 'offset', 'skip', 'forPage',
         'get', 'first', 'firstOrFail', 'find', 'findOrFail', 'findMany', 'value', 'pluck',
         'exists', 'doesntExist', 'whereKey', 'with', 'withCount',

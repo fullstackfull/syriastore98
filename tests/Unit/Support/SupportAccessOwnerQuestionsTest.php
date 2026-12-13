@@ -146,9 +146,17 @@ class SupportAccessOwnerQuestionsTest extends TestCase
      * THE DOCUMENT SAYS WHICH VALUES ARE PLACEHOLDERS AND WHAT IS NOT BUILT.
      *
      * Two things the owner cannot infer and must not have to ask for: that the shipped numbers are
-     * not recommendations, and that the mechanism has no merchant-facing consent screen — which is
-     * the prerequisite for turning enforcement on. A document that listed the questions without
-     * saying the second would invite the owner to answer question 1 with `true` and break support.
+     * not recommendations, and what the mechanism does not yet have. A document that listed the
+     * questions without saying the second would invite the owner to answer question 1 with `true`
+     * and break support.
+     *
+     * **CORRECTED 2026-12-13.** This paragraph named the missing thing as *"no merchant-facing
+     * consent screen"*. That screen was BUILT on 2026-11-30 under `J30` (`GET /support-access`,
+     * `SupportAccessConsentController`), and the owner's answer to question 1 was *"measure first,
+     * then enforce"* — so enforcement stays off by DECISION, not for want of a prerequisite. The
+     * distinction matters in the dangerous direction: a reader who noticed the screen exists could
+     * read the old sentence as "the prerequisite is met, so flip it". The assertion below never
+     * named the screen; it asks the document for a `What is NOT built` section, whatever is in it.
      */
     public function test_the_document_states_the_placeholder_status_and_what_is_not_built(): void
     {
@@ -164,9 +172,12 @@ class SupportAccessOwnerQuestionsTest extends TestCase
         $this->assertStringContainsString(
             'What is NOT built',
             $document,
-            self::DOC . ' no longer lists what the mechanism does not yet have. The '
-            . 'merchant-facing consent screen is the prerequisite for enforcing, and an owner who '
-            . 'answers question 1 with "yes" without knowing that would refuse every support login.'
+            self::DOC . ' no longer lists what the mechanism does not yet have. An owner who '
+            . 'answers question 1 with "yes" without that list in front of them is answering about '
+            . 'a mechanism they cannot see the edges of, and with an empty grant table the answer '
+            . 'refuses every support login. The list is kept by striking entries through as they '
+            . 'are built rather than deleting them, so this section exists even when it is all '
+            . 'struck through -- deleting the heading is how the owner stops being told.'
         );
 
         // The one fact that makes answering question 1 safe.
@@ -192,11 +203,15 @@ class SupportAccessOwnerQuestionsTest extends TestCase
 
         $this->assertFalse(
             (bool) ($config['enforce'] ?? null),
-            'config/support_access.php now enforces support access grants by default. That is the '
-            . 'approved end state of SUPPORT-004, but with no grants in the table it refuses EVERY '
-            . 'support login, and the merchant-facing consent screen is not built. If this is '
-            . 'deliberate, the owner has answered question 1 -- record that answer in '
-            . self::DOC . ' and re-point this test.'
+            'config/support_access.php now enforces support access grants by default IN THE '
+            . 'TESTING ENVIRONMENT. That is the approved end state of SUPPORT-004, but with no '
+            . 'grants in the table it refuses EVERY support login, and the owner answered question '
+            . '1 on 2026-11-30 with "measure first, then enforce" -- which authorised the '
+            . 'measurement and the consent screen (built that day) and explicitly did NOT '
+            . 'authorise enforcement. If this change is deliberate, the owner has given a NEW '
+            . 'answer to question 1 -- record it in ' . self::DOC . ' and re-point this test. The '
+            . 'environment-aware default of 2026-12-12 is not that answer: it turns enforcement on '
+            . 'in `local` only, and this case reads the value the SUITE resolves.'
         );
     }
 }

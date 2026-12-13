@@ -238,6 +238,49 @@ final class DeliveredScreenReachabilityTest extends SecurityTestCase
          * the entry appears for exactly the principals the handler admits.
          * `tests/Feature/Kyc/KycAccessSeedingAndReachabilityTest` drives all of it, principal by
          * principal, with 7 of 7 mutants caught.
+         * the sidebar) and **the merchant's own `GET verification`** (`kyc.index`), which was
+         * named only from `kyc/queue.blade.php` and `kyc/access-log.blade.php` -- both inside KYC.
+         * The allowance is keyed per CONTROLLER, so one principal's entry point answers the
+         * question for both, and the finer fact is invisible here.
+         *
+         * **THE MERCHANT HALF IS NOW PAID TOO (2026-12-13), AND THE REASON IT WAS PARKED HAD
+         * LAPSED THIRTEEN DAYS BEFORE THIS COMMENT WAS READ AGAIN.** The paragraph that stood here
+         * said the entry point *"must not be 'fixed' by adding a merchant nav entry"* because
+         * *"the KYC feature is INERT -- `config('kyc.document_kinds')` ships empty, so every upload
+         * is refused"*. That was true when it was written and stopped being true on **2026-11-30**,
+         * when owner decision `J31` was answered *"Store Syria cells only, for now"* and
+         * `config/kyc.php` was filled with nine document kinds across the two `store_syria` cells.
+         * `KycVerificationController`'s own docblock had already been corrected -- *"(Read 'ships
+         * EMPTY' until 2026-12-06; the config was filled a week earlier.)"* -- while this comment
+         * and `GAP-379`, which both RESTED on the emptiness, were not. **A reason that has lapsed
+         * reads exactly like a reason that holds**, which is why the replacement entry point's test
+         * asserts the config cell rather than the sentence
+         * (`MerchantFindsTheirVerificationScreenTest::test_premise_the_owner_answer_filled_the_store_syria_document_kinds`).
+         *
+         * The other half of the old reason -- that `Manage Store Verification` is not seeded, so an
+         * entry gated on it is invisible to everyone while an ungated one advertises a feature
+         * nobody can use -- was a false dichotomy: `KycAccess::permitsOwnDocuments()` admits the
+         * tenant root by OWNERSHIP and staff by that permission, so an entry gated on the
+         * HANDLER'S OWN PAIR OF CALLS is offered to exactly the principals the screen admits.
+         * `resources/views/components/ss/verification-link.blade.php` does that, rendered from the
+         * shared header beside its three siblings, and `GAP-379` is closed.
+         *
+         * -----------------------------------------------------------------------------------------
+         *  TWO LANES PAID THE SAME HALF, BY TWO DIFFERENT SURFACES, AND BOTH ARE KEPT ON PURPOSE
+         * -----------------------------------------------------------------------------------------
+         *
+         * Measured at the 2026-12-13 integration: `app/Listeners/CompanyMenuListener.php` registers
+         * a `storeverification` SIDEBAR entry, and `resources/views/partision/header.blade.php`
+         * renders `<x-ss.verification-link />` in the HEADER. Neither lane knew of the other, so the
+         * merchant now reaches this screen from two places and nobody had decided that.
+         *
+         * It is decided here, and kept: they are different surfaces, not a duplicated list item --
+         * a header icon beside its three siblings and a sidebar nav row -- and BOTH ask the
+         * handler's own pair of calls (`KycAccess::ownStore()` then
+         * `KycAccess::permitsOwnDocuments()`), so neither can offer the screen to a principal the
+         * handler refuses. Removing either would withdraw reachability that its own lane measured
+         * and tested. If a later reader wants one gone, it is a design choice with no defect behind
+         * it, and the two paragraphs above say what each was for.
          */
         \App\Http\Controllers\OtpIntegrationController::class => 'OPEN — the OTP integration '
             . 'settings screen (`/otp-integration`) has no navigation entry and no link. '

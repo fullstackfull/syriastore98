@@ -59,9 +59,16 @@ return [
      | `SUPPORT-004` says support access requires merchant consent, so the approved answer is
      | eventually `true`. It ships `false` for one reason, stated plainly rather than hidden: with
      | no grants in the table, `true` refuses EVERY support login on the first deploy, and support
-     | staff would be unable to help a merchant who is on the phone. Turning it on is an operational
+     | staff would be unable to help a merchant who is on the phone.
+     |
+     | CORRECTED 2026-12-13. The last sentence used to read: *"Turning it on is an operational
      | change that needs the owner to have provisioned a way for merchants to consent, which is the
-     | UI half of this requirement.
+     | UI half of this requirement."* That UI was BUILT on 2026-11-30 under `J30` — `GET
+     | /support-access` — so the prerequisite the sentence named is met, and reading it today
+     | suggests the only thing standing in the way has gone. It has not: the owner ANSWERED question
+     | 1 on the same day with *"measure first, then enforce"*, which authorised the measurement and
+     | the screen and explicitly NOT enforcement. The key stays off in production because that is
+     | the decision, not because something is missing.
      |
      | `false` IS NOT "the mechanism does nothing". In that mode every ungranted access still writes
      | an `AuditLog` row with the action `support_access_ungranted`, so the gap is visible in the

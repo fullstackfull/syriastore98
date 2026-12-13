@@ -57,6 +57,8 @@ use Tests\TestCase;
  *
  * **1,996 of the 2,387 raw-print sites are safe by shape. 391 are named here**, out of 1,456 Blade
  * files of which 508 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
+ * **1,996 of the 2,376 raw-print sites are safe by shape. 380 are named here**, out of 1,458 Blade
+ * files of which 507 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
  * 1,429, then 1,430, then 1,433, then 1,434, then 1,437, then 1,439 when lane `p-c-fulfil` added the
  * RET-002 and INV-008 queue views during the 2026-12-06 integration, which took TEN merges to settle,
  * then 1,447 when lane `p-a-bundles` added the eight bundle/personalisation/collection/favourite
@@ -90,6 +92,23 @@ use Tests\TestCase;
  * FOR A DAY, which is the same shape as the marketing lane's eight below: the view landed on
  * 2026-12-13 in a slice whose own targeted run did not include this census, and it was found by the
  * NEXT slice in the same lane running it. A census in no per-merge set is a census nobody runs.
+ * then 1,458 when lane `j-support` added THREE first-party views across two commits: the scoped support
+ * read console `superadmin/support_access_console.blade.php` and its `_slice` partial (`SUPPORT-004`'s
+ * fourth clause, `GAP-197`) and the merchant verification entry point
+ * `components/ss/verification-link.blade.php` (`GAP-379`). All three hold ZERO raw prints -- every value
+ * goes through `{{ }}` or `__()`, there is no `{!!` and no `{{{` in any of them -- so `scannableFiles`
+ * 507, `sites` 2,376, safe-by-shape 1,996 and `unsafe` 380 all stand still and only `bladeFiles` moves.
+ * **AND THAT LANE WAS THE INTEGRATOR NOTE BELOW HAPPENING AGAIN, INSIDE A LANE RATHER THAN AT A MERGE:**
+ * this census was in none of its per-slice test sets, so the two commits that added the views both read
+ * green and the red surfaced only when a later slice ran a wider set by chance. A census nobody's slice
+ * set names is a census that reports at integration, whoever added the file.
+ * **INTEGRATION 2026-12-13 — THE TWO READINGS ABOVE ARE BOTH CORRECT AND NEITHER TOTAL IS.**
+ * Lane D's one view and lane `j-support`'s three both exist on this tree, and so do views from
+ * other lanes that neither note knew about, so the Blade total is **1,462** — measured, not
+ * summed. The integrator wrote 1,459 here first (1,455 + 1 + 3) and this file's own assertion
+ * refused it, which is the message that assertion carries: re-measure, never add up the notes.
+ * `scannableFiles` 508, `sites` 2,387, `unsafe` 391 and safe-by-shape 1,996 did not move.
+ *
  * The integrator notes
  * beside the `bladeFiles` assertion record why a branch's own total is not the merged one, and the
  * one beside the marketing lane's eight views records the day those eight went uncounted because
@@ -1668,7 +1687,18 @@ final class UnescapedOutputCensusTest extends TestCase
            amounts through `currency_format_with_sym()` inside `<bdi>`), and the file contains no
            `{!!` and no `{{{` -- so scannableFiles, sites, unsafe and safe-by-shape all stand still
            from it. Only this count moves. RE-MEASURED, not summed. */
-        $this->assertSame(1456, count(Census::bladeFiles($this->root())),
+        /* 1,456 -> 1,462 [2026-12-13, INTEGRATION of eleven lanes]: the two notes above are BOTH
+           correct and NEITHER total is, which is what a count does when lanes add views in
+           parallel. **AND THE FIRST INTEGRATION FIGURE WRITTEN HERE WAS 1,459, WHICH IS THE
+           ARITHMETIC THIS VERY ASSERTION EXISTS TO REFUSE:** 1,455 + lane D's one + lane
+           j-support's three = 1,459, and the measured answer is 1,462, because other lanes added
+           views this sum knew nothing about. Summing the notes is how every figure in this
+           docblock drifted; the message below says *re-measure*, and the one reader who summed
+           instead was the integrator. The three extra views hold no raw print either -- the
+           completeness limb immediately above passes unchanged, which is what says so -- so
+           `scannableFiles`, `sites`, `unsafe` and safe-by-shape all stand still and only this
+           count moves. */
+        $this->assertSame(1462, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         /* 503 -> 505 ON 2026-12-06 AT INTEGRATION, AND THIS ONE IS NOT ARITHMETIC. Two of the eight
            new views DO hold a raw print, which is the question this census exists for, so both were
