@@ -222,6 +222,38 @@ and this is the queue. It runs ONCE, after the last lane merge, not in the middl
 
 **THE PASS RAN ON 2026-12-13 AND SIX OF THE SEVEN ITEMS ARE DONE.** 1 (the `PRICE-002` section, spliced with the wholesale/segment, tier and channel limbs measured BUILT and markets NOT), 2 (CLAUDE.md §3's `flutter test` figure, replaced with *0 failed* and a deliberate refusal to quote a pass count, because the number moved several hundred between two measurements on the same pinned 3.47.7), 3 and 4 (`P02-G5` and `P02-K8` re-termed to `VERIFIED COMPLETE`, neither of them new engineering — both were engineering-closed rows whose stale descriptive fields had outlived their own later bullets), 6 (the register count re-derived from the rows: **605**) and 7 (the resync, then `tests/Unit/Governance` + `tests/Unit/Ci` at **492 passed / 13,100 assertions / 0 failed**). **Item 5 is measured and handed to lane J**, for the reason §3.1 now records: the promotion is one section, not twenty, and the figure consequence is a double count to remove rather than twenty rows to add. **Fourteen dependent figures moved across six documents, every one taken from a measurement rather than from arithmetic on the last one** — which is the rule the pass exists to keep, and the two reds that caught the one time I summed instead (`UnescapedOutputCensusTest`'s Blade count, and the brief's own scan) are the argument for it.
 
+## 3.2b One measured instrument hole, handed to the lane that owns it
+
+**`RowsCarryOneDecisionBulletPerFieldTest` CANNOT SEE A FIELD MARKER THAT CARRIES A QUALIFIER, SO
+FOURTEEN ROWS CARRY TWO DECISION BULLETS OF ONE FIELD AND THE CENSUS COUNTS ZERO** (measured
+2026-12-13 by the integrator; handed to lane B, which owns the gate). `bulletsOf()` keys on
+`^- \*\*<Field>:\*\*` — an exact colon straight after the field name — while the document's own house
+style also writes `- **Next action (superseded 2026-12-06):**`, `- **Responsible (restated
+2026-12-06):**` and `- **Next action, UPDATED 2026-12-13 — …**`. Both directions are blind:
+
+- **Zero.** `PRD-002`, `PRD-005` and `PRICE-007` read as carrying no `Next action`, and `PRD-005`
+  and `SAAS-004` as carrying no `Responsible`. All five do carry them; each was checked by eye.
+- **Duplicate, which is the direction that matters.** With the matcher widened to
+  `^- \*\*<Field>[^*\n]*\*\*`, fourteen rows gain a second bullet of one field the census has never
+  seen: `Gap` on `P04-CH-01`, `INV-006`, `PRD-002`, `PRD-005`, `P05-02`; `Next action` on `PRD-005`,
+  `P05-11`, `P05-13`, `P05-14`, `P05-15`, `P05-16`, `P05-18`, `P05-21`, `P05-23`. `PRD-005` visibly
+  has two, one dated 2026-12-06 and one *"(earlier, superseded in part)"*.
+
+The parser was replicated exactly before any of this was believed — same heading regex, same
+end-at-any-heading rule, same bullet pattern — and it reproduces **393 rows, Gap 288, Responsible
+391, Next action 390** to the digit, which is why the widened figures (292 / 392 / 393) are trusted
+too. **`MIN_ROWS_CARRYING` is separately slack by about sixty** on two of its three floors
+(240/330/330 against those measured values), which is why three genuinely BROKEN markers earlier the
+same day were invisible while the census passed; they surfaced only because `CHAN-001 … CHAN-004`'s
+premise case happened to read *"actual size 0 matches expected size 1"*, and two of the three were in
+censused rows.
+
+**THE FOURTEEN PAIRS ARE THE WORK, NOT THE MATCHER.** Widening it reddens the suite until each pair
+is collapsed into one bullet or declared in `DECLARED` with a reason established by reading both
+bullets, and that file's own docblock forbids widening a safe set to clear a red run. **Do not raise
+the floors while the matcher is narrow** — that would pin a figure wrong by fourteen rows. If lane B
+does not take it, it falls to the integrator at the end of the integration.
+
 ## 3.3 The seven repository guards, measured on the integration head
 
 Run on `468e7786e` (2026-12-13), so the final gate does not have to re-run them blind. The scripts
