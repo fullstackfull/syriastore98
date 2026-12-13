@@ -102,8 +102,30 @@
                                 </div>
                             </div>
 
-                            <h3 class="mb-3 f-w-600 text-start text-primary">
-                                {{ !empty($setting['CURRENCY']) ? $setting['CURRENCY'] : '$' }}{{ $plan->price . ' / ' . (\App\Models\Plan::getDurationsArr()[$plan->duration]) }}</small>
+                            {{-- P2.5-F-02 / P06-06. THE PLAN PRICE IS A DELIBERATE BRAND ACCENT, so it
+                                 keeps the merchant's colour and stops taking it raw.
+
+                                 It wore the host's `.text-primary`, whose light-mode value is the raw
+                                 `--theme-color`: 6.42:1 at the shipped default and, measured over the
+                                 whole space the brand picker accepts, below the 3:1 floor this figure
+                                 needs as large text for 274,219 of 636,056 sampled colours (43.1%),
+                                 worst 1.00:1. Three of the eleven shipped presets fail it.
+
+                                 `.ss-text-brand` is the design system's brand-as-text utility and
+                                 carries the measured guarantee (4.70:1 worst on the light card,
+                                 4.50:1 worst on the dark one, over the same 636,056) -- so the accent
+                                 survives and the arithmetic moves out of this view.
+
+                                 ON A SPAN, NOT ON THE <h3>. `style-dark.css` declares
+                                 `h1,h2,h3,h4,h5,h6 { color: var(--bs-white) !important }`, which beats
+                                 any class rule, so a utility placed on the heading would be silently
+                                 dropped in dark mode and the accent would vanish with no error. The
+                                 design system records that trap above `.ss-text-danger`; this is it.
+
+                                 The stray `</small>` went with it: nothing opened it, so the parser
+                                 discarded it and it painted nothing either way. --}}
+                            <h3 class="mb-3 f-w-600 text-start">
+                                <span class="ss-text-brand">{{ !empty($setting['CURRENCY']) ? $setting['CURRENCY'] : '$' }}{{ $plan->price . ' / ' . (\App\Models\Plan::getDurationsArr()[$plan->duration]) }}</span>
                             </h3>
                             @if ($plan->price > 0 && $plan->trial != 0)
                                 <p class="mb-0">

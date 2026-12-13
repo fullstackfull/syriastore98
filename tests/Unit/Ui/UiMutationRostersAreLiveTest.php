@@ -48,6 +48,7 @@ final class UiMutationRostersAreLiveTest extends TestCase
         'tests/Support/bin/mutate-p25-g03-evidence-tree-coverage.py' => 10,
         'tests/Support/bin/mutate-p25-f02-staff-roster.py' => 12,
         'tests/Support/bin/mutate-p06-06-brand-ink-space.py' => 18,
+        'tests/Support/bin/mutate-p25-f02-brand-as-text-utility.py' => 21,
 
         /*
          * REGISTERED 2026-12-13, AND IT WAS ALREADY BROKEN WHEN IT ARRIVED -- which is the whole
