@@ -633,4 +633,59 @@ final class RecordedCouponTotalCensusTest extends TestCase
         $this->assertSame(0.0, RecordedRedemptionAmount::forLegacyDiscountColumn(null),
             'the `?? 0` each writer already applied is preserved for a missing key.');
     }
+
+    /**
+     * REVIEW ITEM 4 — THE NON-FINITE LIMB, measured rather than assumed.
+     *
+     * `forHistoryRow()`'s payload arm casts REQUEST BYTES, and a cast cannot be trusted to produce
+     * a finite float. Measured on PHP 8.3:
+     *
+     *   - `(float) '1e999'` is **INF**, and `max(0.0, INF)` is **INF** -- the leak;
+     *   - a JSON body carries it without any string route at all:
+     *     `json_decode('{"coupon_discount_amount":1e999}', true)` yields `float(INF)` directly;
+     *   - `(float) 'nan'`, `'inf'` and `'abc'` are all **0.0**, so the WORD spellings are not the
+     *     hazard and a test that drove only those would prove nothing;
+     *   - `max(0.0, -INF)` and `max(0.0, NAN)` are 0.0 -- but `max(NAN, 0.0)` is **NAN**, so
+     *     today's NAN floor is ARGUMENT-ORDER LUCK, not a control. `is_finite()` makes it one.
+     *
+     * Why it matters past the cast: the `mysql` connection in `config/database.php` ships
+     * `'strict' => false` (its `mariadb` sibling ships `true`), so an out-of-range double is a
+     * WARNING on that connection, not an error -- the row is written with whatever the engine
+     * clamps to, and SQLite will not fail this suite for it either.
+     *
+     * {@see RecordedCouponTotal::fromServerFigure()} has carried this limb since it was written;
+     * the sibling here did not, which is the asymmetry this closes.
+     */
+    public function test_a_non_finite_figure_is_never_recorded_as_a_discount(): void
+    {
+        $this->assertSame(0.0, RecordedRedemptionAmount::forHistoryRow(null, '1e999'),
+            'INF reached `user_coupons.amount` through the arm that casts request bytes.');
+
+        $this->assertSame(0.0, RecordedRedemptionAmount::forHistoryRow(null, INF),
+            'and through the same arm when the JSON body posted a float directly.');
+
+        $this->assertSame(0.0, RecordedRedemptionAmount::forHistoryRow(INF, 10.0),
+            'the server arm is floored too: it is the one a future caller is most likely to '
+            . 'compute from a division.');
+
+        $this->assertSame(0.0, RecordedRedemptionAmount::forHistoryRow(NAN, 10.0),
+            'NAN is floored as a CONTROL, not by `max()`\'s argument order -- `max(NAN, 0.0)` is '
+            . 'NAN, so a refactor flipping those operands would otherwise reintroduce it.');
+
+        $this->assertSame(0.0, RecordedRedemptionAmount::forHistoryRow(null, NAN));
+        $this->assertSame(0.0, RecordedRedemptionAmount::forHistoryRow(null, -INF));
+
+        $this->assertSame(0.0, RecordedRedemptionAmount::forLegacyDiscountColumn('1e999'),
+            'and the legacy sibling column, which the same payload key feeds.');
+        $this->assertSame(0.0, RecordedRedemptionAmount::forLegacyDiscountColumn(INF));
+        $this->assertSame(0.0, RecordedRedemptionAmount::forLegacyDiscountColumn(NAN));
+
+        $this->assertSame(0.0, RecordedCouponTotal::fromServerFigure(INF),
+            'the sibling that always had the limb -- asserted so the symmetry cannot decay from '
+            . 'either end.');
+
+        $this->assertSame(1.0E+308, RecordedRedemptionAmount::forHistoryRow(null, '1e308'),
+            'AND A LARGE FINITE FIGURE IS STILL RECORDED. The limb excludes non-finite values, '
+            . 'not large ones: clamping a real figure would be the derivation the owner refused.');
+    }
 }

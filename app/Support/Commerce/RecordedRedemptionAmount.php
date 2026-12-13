@@ -84,10 +84,10 @@ final class RecordedRedemptionAmount
     public static function forHistoryRow($serverFigure, $recorded): float
     {
         if ($serverFigure !== null) {
-            return max(0.0, (float) $serverFigure);
+            return self::floor($serverFigure);
         }
 
-        return max(0.0, (float) $recorded);
+        return self::floor($recorded);
     }
 
     /**
@@ -118,6 +118,44 @@ final class RecordedRedemptionAmount
      */
     public static function forLegacyDiscountColumn($recorded): float
     {
-        return max(0.0, (float) $recorded);
+        return self::floor($recorded);
+    }
+
+    /**
+     * The whole correction, in one place for both columns: a recorded discount is a finite,
+     * non-negative number of the store's own money, and nothing else.
+     *
+     * THE NON-FINITE LIMB IS NOT DEFENSIVE NOISE -- it is the arm that casts REQUEST BYTES.
+     * Measured on PHP 8.3: `(float) '1e999'` is **INF** and `max(0.0, INF)` is **INF**, and a JSON
+     * body needs no string route at all -- `json_decode('{"coupon_discount_amount":1e999}', true)`
+     * yields `float(INF)` straight into the payload array these writers read. The word spellings
+     * are harmless (`(float) 'nan'`, `'inf'` and `'abc'` are all 0.0), so the hazard is the
+     * overflowing NUMERIC literal, which is exactly what a `max()` floor passes through.
+     *
+     * NAN IS FLOORED AS A CONTROL RATHER THAN BY LUCK. `max(0.0, NAN)` is 0.0 only because every
+     * NAN comparison is false and `max()` keeps its first operand; `max(NAN, 0.0)` is **NAN**. A
+     * refactor flipping those operands would have reintroduced it silently.
+     *
+     * Why it survives the cast: the `mysql` connection ships `'strict' => false`
+     * ({@see config/database.php}; its `mariadb` sibling ships `true`), so an out-of-range double
+     * is a WARNING there rather than an error, and SQLite -- which the whole suite runs on -- will
+     * not fail for it either. So neither instrument would have reported the stored value.
+     *
+     * {@see RecordedCouponTotal::fromServerFigure()} has carried this limb since it was written.
+     * The asymmetry was the defect, not the policy. Note what it does NOT do: a large FINITE
+     * figure (`1e308`) is still recorded verbatim -- clamping a real figure would be the
+     * derivation the owner refused.
+     *
+     * @param float|int|string|null $figure
+     */
+    private static function floor($figure): float
+    {
+        $value = (float) $figure;
+
+        if (! is_finite($value)) {
+            return 0.0;
+        }
+
+        return max(0.0, $value);
     }
 }
