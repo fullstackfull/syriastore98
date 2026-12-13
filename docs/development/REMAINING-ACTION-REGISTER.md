@@ -167,6 +167,37 @@ frozen #144 candidate.
 
 ---
 
+## 3.2 The integrator's single figure pass — deferred on purpose, and what is in it
+
+Every lane is told not to touch a status label or a counter, because two lanes moving one asserted
+figure in parallel is how branches come to disagree about a number. The cost of that rule is a queue,
+and this is the queue. It runs ONCE, after the last lane merge, not in the middle of nine open lanes:
+
+1. **`PRICE-002` has no `###` section in the requirement matrix** while `PRICE-001` and `003`–`007`
+   do — a requirement that reads as tracked without being tracked (`GAP-347`'s shape). Raised by
+   lane E, which correctly did not do it: splicing one moves four ratcheted figures including
+   CLAUDE.md §4's Phase 04 row.
+2. **CLAUDE.md §3's `flutter test` figure is stale** — it reads 2,548 passed / 80 skipped; lane K
+   measured the baseline before its own change at **3,195 / 80**, and 3,210 / 80 after. Same class as
+   the figures §3 already warns about, and nothing asserts it.
+3. **`P02-G5` (workspace UI preferences) needs a re-term, not engineering.** Measured here:
+   `WorkspacePreferences` keys by employee id AND store id, `layouts/app.blade.php` reads it into
+   `data-ss-rail` and the inline bootstrap restores the rail before the sidebar paints, so the
+   shared-terminal defect the `Gap` field still describes is gone and the store is a database row
+   rather than a browser slot. What the row calls the remaining half — "cross-device persistence" —
+   is a **recorded design choice** in that service's own docblock (*"a merchant who collapses the
+   rail on a laptop has said nothing about their phone"*), not an absence. Re-term with that
+   reasoning quoted, or leave the status and correct the `Gap` field; either way the figures move.
+4. **`P02-K8`** — lane K reports its engineering closed and the row now says in terms not to read its
+   `PARTIALLY IMPLEMENTED` label as a brief. Same treatment as 3.
+5. **The twenty recovered requirements** (§3.1) are promoted into the asserted matrix as lane
+   evidence lands; that is what moves `MasterPlanTraceabilityCountsTest`'s published subset.
+6. **The gap-register row count** is re-derived FROM THE ROWS once, after the last merge. Two lanes
+   each adding one row on the same day each wrote "600 → 601" and the truth was 602; the count is
+   never taken from a branch's claim.
+7. Then `resync-traceability-summaries.py`, then `MasterPlanTraceabilityCountsTest` until green, then
+   the four-suite ratchet set.
+
 ## 4. Rules that cost a lane real time when forgotten
 
 Not advice — each is a measured defect, and the long form is in `CLAUDE.md` §1 and §3.
