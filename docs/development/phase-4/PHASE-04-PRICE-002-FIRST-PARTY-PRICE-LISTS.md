@@ -18,6 +18,44 @@ vendored `WholesaleProduct` quantity break) and a channel registry (`channel_pro
 charge path), but the **named price list / customer-group** axis did not exist (`GAP-186`). This
 builds it, first-party, **as a LAYER of the one pricing engine** — not a second engine.
 
+### 1.1 The fourth noun — `الأسواق` / markets — IS NOT BUILT (added 2026-12-13, lane E)
+
+**This document named `markets` once, in the requirement it quotes above, and disposed of it
+nowhere.** Three of the clause's four axes are built: wholesale and segments here, tiers through the
+vendored quantity break, channels as a publication price in `channel_product_rules`. The fourth is
+absent, and an undisposed noun inside a delivered requirement is the silent scope reduction
+`CLAUDE.md` §4.1 forbids — so it is stated here, measured, with what blocks it.
+
+**Measured 2026-12-13:** `price_lists` carries no market, country, region or zone dimension (whole
+column list read, not grepped); the reader's API accepts no such argument; and a store has exactly
+ONE currency, a merchant setting written by `StoreCurrencyChange`, not a per-shopper resolution.
+
+**The additive half is safe and is not the problem.** A nullable market column whose NULL means
+*every market* leaves every stored row pricing exactly as it does today, which is the
+value-preservation property `Price002FirstPartyPriceListTest::test_no_list_row_preserves_todays_charge`
+already holds for the layer as a whole.
+
+**The RESOLVER is the problem, and `J18` is why:** *"The same basket must produce the same financial
+result across every supported checkout and payment path."*
+
+| candidate market | satisfies `J18`? | why |
+|---|---|---|
+| the shopper's **delivery address** | **no** | the catalogue page has no address, so a shopper would see one price and be charged another, and changing the address at checkout would re-price the basket |
+| a shopper **selector**, pinned onto the basket | yes, by construction | but it invents product behaviour no owner decision covers: where the switcher lives, what a guest gets, and what happens when the basket's market and the delivery country disagree |
+| one **storefront** per market | already expressible | `price_lists` is keyed on `store_id`, and `GAP-1415` measures merchants holding several storefronts — but it prices a DIFFERENT product row per market, because there is no cross-store catalogue (`CHAN-001`'s *central catalogue* is itself recorded as nothing built) |
+
+**So the owner question is one sentence: is a market a shopper's chosen region, their delivery
+country, or a separate storefront?** Each answer is a different build and only the first two touch
+this table. Recorded in `GAP-186`'s register row; **not forced**, on the coordinator's instruction
+to stop and report rather than alter what an existing configuration charges.
+
+**The absence is pinned in both directions** by
+`tests/Feature/Commerce/Price002MarketAxisResidualTest` (4 cases), which enumerates the SAFE set —
+the columns and parameter names that exist today — instead of grepping for spellings of "market",
+carries a control proving the predicate would see one, and instructs the next lane to INVERT it
+rather than amend it. Proved to bite by adding a real `market_id` column to the migration (1 failed,
+3 passed), then restored.
+
 A `price_lists` row is a per-store, optionally per-customer-segment, **base price** for a product. It
 fills `DiscountStackPolicy::LAYER_PRICE_LIST` (priority 1 — *"replaces the engine, not discounts
 it"*) and is consulted inside `Product::ProductPrice()` and the `WholesaleLinePrice` seam, so cart,
