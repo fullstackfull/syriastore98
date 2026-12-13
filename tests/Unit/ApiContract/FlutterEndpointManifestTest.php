@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            94,
+            95,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -143,6 +143,40 @@ class FlutterEndpointManifestTest extends TestCase
              * `server-api-routes.json` moved 210 -> 211 in step. Repo B's own contract
              * (`test/contract/endpoint_contract_test.dart`, 86 -> 87) and its published mirror
              * moved in the same pass.
+             *
+             * 95 -> 95 on 2026-12-13 [P02-K8 / P02-K12 / lane K], and a REGENERATION rather than an
+             * edit: `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B at `611b442` (`claude/admiring-goldberg-74e7u4`).
+             *
+             * THE COUNT DID NOT MOVE AND THAT IS THE INTERESTING PART: seven live constants
+             * ARRIVED and six LEFT, so a count-only pin reads as "nothing happened" over a
+             * thirteen-field change. The map hash below is what moved, which is why this file pins
+             * both and why the delta is written out here rather than inferred from the number.
+             *
+             *     ARRIVED (live)                 LEFT (all six commented out, ruling `D-31`)
+             *     productBrandListUrl            getCodPaymentUrl
+             *     productLabelListUrl            codPaymentUrl
+             *     notificationMarkReadUrl        getBankPaymentUrl
+             *     notificationMarkAllReadUrl     bankPaymentUrl
+             *     recordCodCollectionUrl         getStripePaymentUrl
+             *     recordOrderShipmentUrl         stripePaymentUrl
+             *     updateOrderShipmentStateUrl
+             *
+             * A seventh field CHANGED STATE rather than arriving: `reviewStatusUrl` went
+             * `commented: true` -> `false`, i.e. the app started calling `/reviewstatus`. Its PATH
+             * was already in the map, so the hash below does not move for it — `commented` is not
+             * part of the field-to-path projection. The endpoint-coverage case above is what
+             * covers that transition.
+             *
+             * `server-api-routes.json` moved 211 -> 221 in step: the seven above plus
+             * `/api/admin/cod-collection-confirm` (the courier's own door, which this app does not
+             * call and correctly has no constant for) and two more declared since.
+             *
+             * WHY THE MANIFEST WAS THREE WEEKS STALE AND NOTHING SAID SO: regenerating is a
+             * cross-repo act and the Flutter side cannot do it — `docs/evidence/
+             * api-contract-manifests-2026-12-06/README.md` in repo B records the lane that
+             * measured the drift, could not write this repository, and handed over these two
+             * values. They are the ones measured here.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -163,7 +197,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            '270929573667e7230858529b3ce5ce1fe3a2f67bfefb876b45f26b6cc7554b32',
+            'c81c1355599543d8963afbb7e3f7a6066d3beecb9fcfcef8eff9ecd4cd4018d9',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"

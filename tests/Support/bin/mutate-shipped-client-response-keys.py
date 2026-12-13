@@ -104,6 +104,42 @@ MUTATIONS = [
     # (`response_keys_read_disabled_by_mutation`) and left the real `response_keys_read` in place,
     # so the gate read the same authority it always had. The same duplicate-key-shaped mistake as
     # the P01-A3 ledger mutations. It now RENAMES the real key, so the block is genuinely absent.
+    # NOTE -- THIS ONE SURVIVED ON 2026-12-13 AND IS WHY THE DRIVERS NOW RETURN A SLICE. It is the
+    # exact edit this harness exists to catch -- a published key removed from an explicit column
+    # list -- on an endpoint the gate had just been extended to cover, and it passed. The cause was
+    # not the mutation and not the drivers: `keyNamesIn()` searches by NAME at any depth, and
+    # `ApiResponser::success()` wraps every payload in `{status, message, data}`, so the envelope's
+    # own `status` satisfied the brand ROW's `status`. Generic key names are the blind spot of a
+    # by-name search, and three of the ten endpoints publish them. The drivers now return the slice
+    # the client reads (`sliceOf()`), which is endpoint knowledge rather than key knowledge, and
+    # this mutation is kept as the permanent control for that.
+    Mutation(
+        name="productbrandlist drops `status` from its explicit column list (the envelope's own "
+             'status key used to satisfy it)',
+        path=DASHBOARD,
+        old="->get(['id', 'name', 'slug', 'logo', 'status', 'is_popular'])",
+        new="->get(['id', 'name', 'slug', 'logo', 'is_popular'])",
+        test_file=TEST,
+        filter=SENT,
+    ),
+    Mutation(
+        name='productlabellist drops `name` from its explicit column list',
+        path=DASHBOARD,
+        old="->get(['id', 'name', 'slug', 'status'])",
+        new="->get(['id', 'slug', 'status'])",
+        test_file=TEST,
+        filter=SENT,
+    ),
+    # AND THE OTHER DIRECTION FOR THE SLICE ITSELF: a path that no longer resolves must fail here
+    # rather than fall back to searching the whole response, which is how the envelope got in.
+    Mutation(
+        name='a client-read slice path goes stale and the search widens back to the envelope',
+        path=TEST,
+        old="                ), 'data', 'top_orders');",
+        new="                ), 'data', 'top_orders_renamed_by_mutation');",
+        test_file=TEST,
+        filter=SENT,
+    ),
     Mutation(
         name='the published block goes missing, which must fail rather than pass vacuously',
         path=ARTIFACT,
