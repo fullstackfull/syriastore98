@@ -1245,7 +1245,18 @@ class EasebuzzController extends Controller
 
                 // Coupon history
                 $UserCoupon = new UserCoupon();
-                $UserCoupon->user_id = !empty($request->user_id) ? $request->user_id : '0';
+                /* `GAP-484`: the redemption's owner, from the key every other writer uses.
+                   This line read `$request->user_id` until 2026-12-13 -- the ONLY `user_id`
+                   spelling among the seventeen writers of this column, and a key this handler
+                   never derives, so it was whatever the client posted at initiation, round-tripped
+                   through `adoptStoredCheckoutState()`. `user_coupons.user_id` feeds
+                   `Coupon::usesByCustomer()`, which takes the HIGHER of its id limb and its
+                   billing-e-mail limb, so a forged id could not lower the poster's own count but
+                   could RAISE another shopper's and burn their `coupon_limit_user` allowance.
+                   The `'0'` default was the odd one out too: every other writer defaults to NULL,
+                   and `'0'` attributes the redemption to a customer id that does not exist.
+                   Pinned by {@see \Tests\Unit\Commerce\RedemptionOwnerComesFromTheCustomerKeyTest}. */
+                $UserCoupon->user_id = !empty($request->customer_id) ? $request->customer_id : null;
                 $UserCoupon->coupon_id = $Coupon?->id;
                 /* `P01-C2`: the money the server really gave away, when this handler derived it
                    itself -- the same figure as the `order_coupon_details` writer beside this one, for
