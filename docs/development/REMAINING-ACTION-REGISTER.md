@@ -465,10 +465,19 @@ Not advice — each is a measured defect, and the long form is in `CLAUDE.md` §
 - **A worktree's `vendor/` must be a real directory or a hardlink tree, never a symlink to the
   shared one** — PHP then resolves `App\*` and `Tests\*` from whichever tree last dumped the
   autoloader, which is somebody else's. `cp -al <main>/vendor <worktree>/vendor`.
-- **`tests/Feature/Security` and `tests/Unit/Governance` belong in every lane's per-slice set.** They
-  are in nobody's today, which is how two operator routes reached `PlatformOperatorOnly` unmapped on
-  one axis eight days apart, and how a citation to a method that does not exist survived two green
-  confirmation runs of 3,168 and 2,770 tests. Both are cheap; the gates they hold are not.
+- **`tests/Feature/Security`, `tests/Feature/Tenancy` and `tests/Unit/Governance` belong in every
+  lane's per-slice set.** They are in nobody's today, which is how two operator routes reached
+  `PlatformOperatorOnly` unmapped on one axis eight days apart, and how a citation to a method that
+  does not exist survived two green confirmation runs of 3,168 and 2,770 tests. Both are cheap; the
+  gates they hold are not. **`tests/Feature/Tenancy` was added to this rule on 2026-12-13, and the
+  evidence is the cleanest instance yet: THREE ROUTES FROM ONE LANE REDDENED NINE CASES ACROSS FOUR
+  FILES IN THREE SLICES**, none of which that lane ran, and all of which arrived on the integrator at
+  the end of a 26,000-line Feature run — `AdminApiCensusVerdictCoverageGateTest` (2), the
+  `J21CourierReturnDoorCensusTest` driver-reachable ratchet (1), `RouteShadowingTest` (1) and the two
+  raw-query censuses (5). The lane's own Unit and Contract suites were green, twice, and could not
+  have seen any of it: every one of these gates is a Feature test. A lane that adds a ROUTE should
+  expect to move a route-population census, a middleware-count ratchet and a raw-query figure, and
+  those live here.
 - **A route added behind `PlatformOperatorOnly` needs TWO independent edits** —
   `OperatorCapabilityMap::OPERATOR_SURFACE` and `OperatorAreas::AREAS` — because
   `OperatorAreas::forPath()` answers `null` for an undeclared segment and **null ADMITS**. Skipping

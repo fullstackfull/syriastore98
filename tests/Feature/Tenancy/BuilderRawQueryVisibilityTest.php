@@ -801,7 +801,8 @@ class BuilderRawQueryVisibilityTest extends TestCase
             // file's own premise case, not 569 + 1 + 3: a sum of two branch deltas has been refused
             // here before. Neither addition is builder-raw, so the blind-spot `builder` figure
             // below still does not move.
-            ['app' => 573, 'packages' => 45],
+            /* 573 -> 574 in app/ on 2026-12-13 [`MKT-005`/`ORD-008`, lane m-parity]: ONE literal-table statement, `App\Support\Api\AdminApiStore::forPrincipal()`'s `DB::table('stores')` -- the OWNERSHIP query the three new `api/admin` doors resolve their store through, which is what makes a caller-sent `store_id` able only to SELECT among the principal's own stores. MEASURED, NOT INCREMENTED, and the measurement mattered: lane m-parity's files hold SIX raw sites, but `App\Support\Orders\{PickList,PackingSlip}`'s four predate it -- the lane added the API door that REUSES the web pick-list, not the builder -- so `git diff df063b1d0..HEAD -- app/` (that commit set 573) names exactly two additions, both in `AdminApiStore`, and only this one is a literal table. The other is the `whereRaw('1 = 0')` counted in the builder-raw figure. */
+            ['app' => 574, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
@@ -1121,7 +1122,15 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    correlated spend subquery. Both are CONSTANT strings -- `$amount` and `$currency`
                    are bound `where()` parameters, nothing is interpolated -- so neither is dynamic
                    and NEITHER CAN WIDEN. `app DB::raw` does not move (no `DB::raw()` added). */
-                'app builder-raw' => 106,
+                /* 106 -> 107 on 2026-12-13 [`MKT-005`/`ORD-008`, lane m-parity]: ONE builder-raw
+                   line, `App\Support\Api\AdminApiStore::forPrincipal()`'s `whereRaw('1 = 0')`,
+                   classified as a `refusal` below. It is the FAIL-CLOSED limb: when the principal
+                   has no merchant tenant root the ownership query must match nothing, and
+                   `where('created_by', null)` would not do it -- Laravel converts a null binding to
+                   `whereNull`, which would match every store whose `created_by` is null. So the raw
+                   expression is narrower than the idiomatic spelling, which is the opposite of the
+                   direction this census exists to catch. It takes no binding and reads no column. */
+                'app builder-raw' => 107,
                 'app DB::raw' => 30,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
@@ -1213,7 +1222,9 @@ class BuilderRawQueryVisibilityTest extends TestCase
             /* 155 -> 157 [2026-12-12, lane wave4-loyalty / `MKT-005`]: DERIVED, = 106 app builder-raw
                + 30 app DB::raw + 17 + 4 packages. The +2 is `SegmentDefinition::applySpend()`'s one
                refusal and one projection, itemised on the per-directory figure above. */
-            157,
+            /* 157 -> 158 on 2026-12-13: the `AdminApiStore` refusal limb itemised above,
+               carried into this total. app 107 + packages 51. */
+            158,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -1923,7 +1934,12 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    is absent or its stored pair is malformed. `1 = 0` can only narrow, which is this
                    bucket's definition and a tenancy control rather than a bypass; `can widen` is
                    unmoved at 2. */
-                'refusal' => 24,
+                /* refusal 24 -> 25 on 2026-12-13 [`MKT-005`/`ORD-008`, lane m-parity]: the single
+                   `AdminApiStore` site itemised in the blind-spot note above. A constant false
+                   predicate cannot widen anything -- it is the only shape in this bucket that
+                   provably returns the empty set. `projection`, `conjunctive filter` and
+                   `can widen` are UNCHANGED. */
+                'refusal' => 25,
                 /* 84 -> 82, AND IT IS PRE-EXISTING DRIFT RATHER THAN THIS MERGE'S: two separate
                    lanes measured 82 against this declared 84 at the branch point `2c9cf7423`, one
                    of them re-running this census's own pattern over a pristine extract. I did NOT

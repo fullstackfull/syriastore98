@@ -190,6 +190,33 @@ class J21CourierReturnDoorCensusTest extends SecurityTestCase
      * human read; its side effect was to suppress the check the reading is for.
      */
     /*
+     * 210 -> 213 on 2026-12-13 [`MKT-005` + `ORD-008`, the segment-tier and pick-list admin APIs,
+     * lane `m-parity`]: `GET api/admin/customer-segments`,
+     * `GET api/admin/customer-segments/{id}/tier` and `GET api/admin/orders/pick-list`, the three
+     * routes `CustomerSegmentTierApiController` and `OrderPickListApiController` serve inside
+     * `routes/api.php`'s single admin group, each carrying `custom.auth`.
+     *
+     * MEASURED, NOT INCREMENTED, and the measurement caught something an increment would have got
+     * wrong. `git diff 46c3efedb..HEAD -- routes/` (that commit is the one which set 210) adds
+     * FOURTEEN route declarations, and a FOURTH of them carries `custom.auth`:
+     * `POST api/admin/createOrderViaApi`. Counting additions would therefore have said +4 against a
+     * measured +3. The same diff REMOVES that identical declaration, and `git show 46c3efedb` holds
+     * it already -- it was MOVED, not added, so it was in the 210 all along. The other ten are
+     * `web`-session routes (the support console, the price-list screens, the tier POST) or
+     * guest-capable storefront routes, and carry no `custom.auth`; the net delta of exactly +3
+     * confirms it, since were any of them token-gated the measured count would exceed 213.
+     *
+     * READ FOR THIS CENSUS'S OWN QUESTION BEFORE BEING COUNTED. A `DeliveryBoy` token DOES pass
+     * `custom.auth` at all three -- which is why they belong in the safe set, and each door test
+     * drives exactly that principal (`test_a_driver_token_passes_custom_auth_and_is_still_refused`)
+     * -- and NONE can reach a RETURN. Re-measured here rather than taken from the slice's own note:
+     * `CustomerSegmentTierApiController`, `OrderPickListApiController`, `PickList` and `PackingSlip`
+     * together hold no `save()`, `update()`, `delete()`, `insert()`, `create()`, `increment()`,
+     * `decrement()` or `forceFill()`, and no occurrence of `delivered_status`, `return_status` or
+     * `return_request`. The wave READS `orders` -- it is the only one of the three that touches that
+     * table at all -- and reads `id` and `reference` only. So the HALF-TWO classification below
+     * gains no entry, which it then proves, since it now runs.
+     *
      * 207 -> 210 on 2026-12-07 [`INV-002`, the stock-hold admin API, lane `p-b-inv003`]:
      * `GET api/admin/stock-holds`, `POST api/admin/stock-holds` and
      * `POST api/admin/stock-holds/{hold}/release`, the three routes `StockHoldApiController` serves
@@ -215,7 +242,7 @@ class J21CourierReturnDoorCensusTest extends SecurityTestCase
      * -- including a driver token that passes the middleware and is still refused -- live in
      * `Inv002StockHoldPlaceDoorTest` and `Inv002StockHoldReleaseDoorTest`.
      */
-    private const DECLARED_DRIVER_REACHABLE_ROUTE_COUNT = 210;
+    private const DECLARED_DRIVER_REACHABLE_ROUTE_COUNT = 213;
 
     /** The sentence J21 answers — the one the three gated doors already carried. */
     private const REFUSED_BY_J21 = 'You do not have permission to perform this action.';

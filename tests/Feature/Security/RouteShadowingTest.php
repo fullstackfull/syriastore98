@@ -531,27 +531,43 @@ class RouteShadowingTest extends TestCase
     public function test_no_duplicate_method_and_uri_is_declared_in_the_route_files(): void
     {
         $accepted = [
-            // DIFFERENT URIs, not a collision: api.php:47 is `api/adminlogin` and :134 is
-            // inside Route::prefix('admin')->as('admin.'), i.e. `api/admin/adminlogin`.
-            'post adminlogin' => 'api.php:47 is api/adminlogin, api.php:134 is api/admin/adminlogin',
+            // FOUR ENTRIES LEFT THIS LIST ON 2026-12-13, and they left because the SCANNER was
+            // fixed rather than because the routes changed -- which is the useful part. The prefix
+            // pass above matched only `->prefix(`, and this file's admin group is written
+            // `Route::prefix('admin')->as('admin.')->group(...)`: a STATIC first call in the chain.
+            // So every one of the ~140 `api/admin` declarations was keyed on its BARE path, and the
+            // four entries that used to sit here -- `post adminlogin`, `get product-brand-status`,
+            // `get product-brand-popular`, `get product-label-status` -- were hand-written
+            // exemptions for collisions that do not exist. Their own comments blamed the `api`
+            // prefix that comes from `bootstrap/app.php` and is genuinely invisible here; that was
+            // only half the reason, and the invisible half was fixable. The regex now accepts
+            // `::prefix(` as well, which STRENGTHENS this guard twice over: it stops inventing
+            // collisions between an admin API route and a same-named merchant web route, and it
+            // stops four fabricated exemptions from sitting in the project's own shadowing ledger
+            // looking like inspected findings. Measured before and after: 961 declarations scanned,
+            // the duplicate set goes from eight keys to the FOUR below, and no new one appears.
+            // It surfaced because `MKT-005`'s `api/admin/customer-segments` is the first admin path
+            // whose bare spelling collides with a `routes/web.php` declaration -- the next lane to
+            // add one would have hit it too.
+            //
             // IDENTICAL declarations -- same controller action, same middleware, no name.
-            // The later one wins and nothing is lost; copy-paste, not a shadow.
-            'post updateStoreLanguage' => 'identical declaration repeated (api.php:217, :283)',
-            'get getAvailableLanguages' => 'identical declaration repeated (api.php:218, :286)',
-            // api.php vs web.php: the api group carries the `api` prefix, so
-            // `api/product-brand-status` and `product-brand-status` are different URIs.
-            'get product-brand-status' => 'api.php:370 is api-prefixed, web.php:1061 is not',
-            'get product-brand-popular' => 'api.php:371 is api-prefixed, web.php:1062 is not',
-            'get product-label-status' => 'api.php:377 is api-prefixed, web.php:1066 is not',
-            // IDENTICAL declarations, same action AND same name, inside one group.
-            'post products/attribute_combination' => 'identical declaration repeated (web.php:982, :999)',
-            // RE-CITED by P2.5-PKG-C: these were web.php:931/:949 when the exemption was
-            // written and are now :1128/:1146. The test keys on verb+URI so it stayed
-            // green either way -- which is exactly why a stale citation survives in the
-            // project's own shadowing ledger until somebody reads the lines. Still
-            // genuinely harmless: same controller action, same name, same middleware
+            // The later one wins and nothing is lost; copy-paste, not a shadow. RE-KEYED with the
+            // `admin/` prefix the scanner can now see, and re-cited: the old citations read
+            // api.php:217/:283 and :218/:286 against a real 431/504 and 432/507.
+            'post admin/updateStoreLanguage' => 'identical declaration repeated (api.php:431, :504)',
+            'get admin/getAvailableLanguages' => 'identical declaration repeated (api.php:432, :507)',
+            // IDENTICAL declarations, same action AND same name, inside one group. Re-cited
+            // 2026-12-13: these read web.php:982/:999 against a real 1196/1213.
+            'post products/attribute_combination' => 'identical declaration repeated (web.php:1196, :1213)',
+            // RE-CITED TWICE NOW, which is the point of keeping the history: web.php:931/:949
+            // when the exemption was written, :1128/:1146 when P2.5-PKG-C re-pointed it, and
+            // :2456/:2474 measured 2026-12-13. The test keys on verb+URI, so it stayed green
+            // through every drift -- which is exactly why a stale citation survives in the
+            // project's own shadowing ledger until somebody reads the lines, and why three of
+            // the four citations in this list were stale when they were re-measured today.
+            // Still genuinely harmless: same controller action, same name, same middleware
             // group, later declaration wins.
-            'post abandon-wish-emailsend' => 'identical declaration repeated (web.php:1128, :1146)',
+            'post abandon-wish-emailsend' => 'identical declaration repeated (web.php:2456, :2474)',
         ];
 
         $seen = [];
@@ -609,7 +625,7 @@ class RouteShadowingTest extends TestCase
                 }
 
                 if (str_contains($text, '->group(')
-                    && preg_match('/->prefix\(\s*[\x27"]([^\x27"]*)[\x27"]\s*\)/', $text, $pm) === 1) {
+                    && preg_match('/(?:->|::)prefix\(\s*[\x27"]([^\x27"]*)[\x27"]\s*\)/', $text, $pm) === 1) {
                     $prefixes[] = ['prefix' => trim($pm[1], '/'), 'depth' => $depthHere];
                     continue;
                 }
