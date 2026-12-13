@@ -113,8 +113,11 @@ The ELEVEN that *do* filter matter for **assertions** (this said "two"): a plain
 **Schema**
 
 - **The migrations are not the schema, and a migration's WORDING is not its column.** This file claimed `delivery_boys` lacks both commission columns; the dump refuted it. And **`$table->float()` emits a MySQL `double`** — measured on MariaDB 10.11, `2500000.49` round-trips exactly — so money off such a column is NOT `MetricCaveat::FLOAT_PRECISION`'s basis; a caveat was attached and withdrawn on exactly that. Check `Schema::hasColumn()`, a dump, and `SHOW CREATE TABLE`.
-- `customers.password_otp` is `INTEGER` but the web reset writes a 60-char bcrypt hash (P01-SEC-13,
-  migration prepared, **not applied**).
+- `customers.password_otp` is **still `INTEGER`** and the prepared migration **still not applied**
+  (P01-SEC-13) — but it claimed *"the web reset writes a 60-char bcrypt hash"* after that stopped
+  being true, which sends a reader hunting a fixed defect. Re-measured 2026-12-13: **every writer of
+  that column in `app/` writes `NULL`**, and the line that held the hash says so itself;
+  `PasswordOtpColumnHasNoWriterTest` asserts it both ways. Schema risk unchanged, truncation gone.
 - **GATE F is CLOSED (2026-11-02).** All 15 tables and 3 columns have migrations whose structure is **measured, not inferred** (`App\Support\Database\GateFProductionSchema` carries `docs/GATE-F-VERIFIED-SCHEMA.md` §2 verbatim). Promotion is a **no-op against production by design**: it aligns *fresh* environments and reconciles nothing live. Each migration calls `GateFSchemaGuard::assertCompatible()` rather than trusting `hasTable()` and **throws** naming every disagreement; every `down()` is a documented no-op — two drafts dropped a column *because* it existed and a rollback destroyed 45 `cost_price` values. Proved on a real server by `verify-gate-f-migrations-on-mysql.php`.
 - **A ROW LOCK TAKEN BEFORE A PLAIN `COUNT(*)` IS WORSE THAN NO LOCK, AND "PUT THE LOCK FIRST" IS
   NOT THE CORRECTION** (2026-12-06, measured on MariaDB 10.11 by
