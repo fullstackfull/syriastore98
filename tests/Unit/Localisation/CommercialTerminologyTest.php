@@ -64,6 +64,12 @@ final class CommercialTerminologyTest extends TestCase
     /** The judicial sense of "trial", which is what three values used. */
     private const TRIAL_COURT = 'محاكمة';
 
+    /** `النقل البحري` — *sea freight*, which is what `Shipping` was translated as. */
+    private const SEA_FREIGHT = 'النقل البحري';
+
+    /** The general term for shipping/delivery, which is what every one of those sites means. */
+    private const SHIPPING_TERM = 'الشحن';
+
     private static function decode(string $relative): array
     {
         $path = dirname(__DIR__, 3) . '/' . $relative;
@@ -179,6 +185,53 @@ final class CommercialTerminologyTest extends TestCase
             '`Enter Trial days` is the plan form\'s own field label and Decision 6 names its wording.');
         $this->assertSame(self::TRIAL_TERM, $ar['Trial Days'] ?? null,
             '`Trial Days` is the column header beside it; the two must agree.');
+    }
+
+    /**
+     * `Shipping` WAS TRANSLATED AS *SEA FREIGHT*, ON EVERY SCREEN THAT NAMES IT.
+     *
+     * `ar.json` carried `"Shipping": "النقل البحري"` — `النقل البحري` is specifically **maritime**
+     * freight. Store Syria's merchants ship by courier and by hand inside Syria; almost none of
+     * them ship by sea, and a shopper reading it at checkout is being told their parcel goes on a
+     * boat. It is not a nuance: `Shipping` is the sidebar navigation entry and the checkout's own
+     * charge row, so the wrong word was on 22 call sites and, per the Phase 2.5 evidence sweep,
+     * on the chrome of every merchant screen in the product.
+     *
+     * The correct term is `الشحن`, the general word for shipping/delivery, which `ar.json` ALREADY
+     * used for `Shipping Charge`, `Shipping Method`, `Free Shipping` and the rest — so the defect
+     * was one key disagreeing with its own family, which is why no reader caught it.
+     *
+     * Found by `PRICE-006` while adding the shopper price breakdown's own shipping row: the panel
+     * would have printed *sea freight* beside a courier charge.
+     *
+     * THE CENSUS IS OVER EVERY VALUE, NOT OVER THE ONE KEY. A single-key assertion would pass the
+     * day somebody reintroduces the phrase on `Shipping Type` or `Shipping Zone`. Any Arabic value
+     * that really is about sea freight would have to be declared here with its reason.
+     */
+    public function test_shipping_is_not_rendered_as_sea_freight(): void
+    {
+        $offenders = [];
+
+        foreach (self::ar() as $key => $value) {
+            if (is_string($value) && str_contains($value, self::SEA_FREIGHT)) {
+                $offenders[] = sprintf('%s  =>  %s', $key, $value);
+            }
+        }
+
+        sort($offenders);
+
+        $this->assertSame([], $offenders, sprintf(
+            "%d Arabic value(s) render shipping as %s — sea freight. Store Syria's merchants ship "
+            . "by courier inside Syria; the general term is %s, which this file already uses for "
+            . "every other member of the Shipping family.
+
+  %s",
+            count($offenders), self::SEA_FREIGHT, self::SHIPPING_TERM, implode("\n  ", $offenders)
+        ));
+
+        $this->assertSame(self::SHIPPING_TERM, self::ar()['Shipping'] ?? null,
+            '`Shipping` is the navigation entry and the checkout charge row. The absence asserted '
+            . 'above is satisfied by deleting the key; this says what it must actually say.');
     }
 
     /**
