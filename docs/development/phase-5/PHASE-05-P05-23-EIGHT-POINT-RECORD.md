@@ -168,6 +168,7 @@ the cell asks whether there is something to run, not for a bibliography.
   - `tests/Support/bin/mutate-gap389-relay-channel.py` (mapped by `PaymentController`)
   - `tests/Support/bin/mutate-inv002-stock-holds.py` (mapped by `PaymentController`)
   - `tests/Support/bin/mutate-j4-shared-capture-predicate.py` (mapped by `PaymentController`)
+  - `tests/Support/bin/mutate-p01-g4-payment-status-census.py` (mapped by `PaymentController`)
   - `tests/Support/bin/mutate-p4f144-aamarpay-cancel-leg.py` (mapped by `PaymentController`)
   - `tests/Support/bin/mutate-b2-identity-and-finding4.py` (mapped by `PaymentService`)
   - `tests/Support/bin/mutate-j63-payment-refusal-correlation.py` (mapped by `PaymentService`)

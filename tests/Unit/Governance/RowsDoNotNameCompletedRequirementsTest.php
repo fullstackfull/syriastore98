@@ -435,6 +435,26 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
         'P04-GOV-01' => ['P02-XC-01' => 'cites it as a past documentary defect — the hand-written baseline README that disagreed with its own data file — in support of its own "where an id is named is not a judgement that the work is finished"; the sentence is historical and the defect was repaired by generating that README'],
 
         /*
+         * A WITHDRAWAL, WHICH IS THE THIRD KIND THIS CENSUS SEES AND THE MOST USEFUL ONE TO DECLARE.
+         *
+         * `P01-RP-2`'s `Next action` used to dispatch *"Apply P1-MIG-02 under D-15's conditions on
+         * real MySQL"*. On 2026-12-13 that row names `P01-LEDGER-MIG-02` in order to say the OPPOSITE
+         * — that the apply is unnecessary rather than outstanding, because the defect was repaired
+         * another way (`CustomerPasswordResetService::issueOtp()` replaced the column write) and
+         * `database/migrations/_sec13_pending/README.md` says in terms *"DO NOT APPLY THIS DRAFT
+         * BECAUSE `P01-LEDGER-MIG-02` ASKED FOR IT"*. Re-measured on 10.11.14-MariaDB the same day:
+         * 19 checks / 0 failures, the last of which is *"nothing was migrated to make any of that
+         * true"*.
+         *
+         * WHY IT IS DECLARED RATHER THAN REWORDED OUT. A row that withdraws a dispatch has to NAME
+         * the requirement it is withdrawing, or the next reader cannot tell which instruction is
+         * being cancelled — and this census would otherwise push every such withdrawal into vague
+         * prose, which is the opposite of what it exists for. The mention is in the past tense about
+         * a completed requirement and routes nothing to anybody.
+         */
+        'P01-RP-2' => ['P01-LEDGER-MIG-02' => 'names it to WITHDRAW a dispatch, not to route one: the row used to ask for that migration to be applied on real MySQL, and it now records that the apply is unnecessary because the OTP flow stopped using the column — re-measured on MariaDB 10.11 at 19 checks / 0 failures, with the repository\'s own draft README saying not to apply it on this row\'s behalf'],
+
+        /*
          * DESCRIPTIVE. "No fulfilment workflow work appears in the plan beyond the shipping-charge
          * plan source (P04-P3-01)" — naming the scope boundary, not calling that row outstanding.
          * `P04-P3-01`'s Gap is empty.
