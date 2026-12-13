@@ -155,6 +155,25 @@ final class OperatorCapabilityMap
         'App\Http\Controllers\SupportAccessOperatorController@decline' => OperatorCapabilities::PLATFORM_SUPPORT_ACCESS,
         'App\Http\Controllers\SupportAccessOperatorController@revoke' => OperatorCapabilities::PLATFORM_SUPPORT_ACCESS,
 
+        /* The SCOPED READ CONSOLE, `SUPPORT-004`'s fourth clause (2026-12-13). The same
+           capability as the desk above, and the alternative was considered rather than skipped:
+           these two handlers read a merchant's own orders, catalogue or customers, which is
+           `PLATFORM_STORES`' subject matter, so requiring that capability TOO is the obvious
+           tightening. It is refused for a reason this map should state. A holder of
+           `PLATFORM_STORES` can already read a named tenant's data through Store 360 with NO
+           grant, consent or expiry at all, so adding it here would guard nothing a grant does
+           not already guard more narrowly -- while a support agent holding only
+           `PLATFORM_SUPPORT_ACCESS` could request and receive a consented grant and then be
+           unable to read under it, which is precisely the dormancy this clause was built to
+           end (every real interaction pushed to `full`, the one scope that admits
+           impersonation). The narrowing that matters here is not a second capability: it is
+           the grant itself: `SupportAccessConsole::openableGrants()` serves only grants whose
+           `grantee_id` IS the caller and that `SupportAccessGate::grantIsActive()` still admits,
+           and `SupportAccessConsoleController::show()` re-asks `grantIsActive()` per hit, so a
+           consent withdrawn or an expiry passed between two clicks refuses the second. */
+        'App\Http\Controllers\SupportAccessConsoleController@index' => OperatorCapabilities::PLATFORM_SUPPORT_ACCESS,
+        'App\Http\Controllers\SupportAccessConsoleController@show' => OperatorCapabilities::PLATFORM_SUPPORT_ACCESS,
+
         /* The two-person approval queue. A delegation that includes this is how `IAM-003`'s §5.2
            prerequisite — "at least two operator accounts provisioned" — becomes reachable, which is
            the one dependency this requirement discharges for another. */
@@ -362,6 +381,19 @@ final class OperatorCapabilityMap
            code. Classified 2026-12-07; the dispositions census moved 37 -> 39 and named both. */
         'App\Http\Controllers\SubscriptionController@cancel' => self::SHARED,
         'App\Http\Controllers\SubscriptionController@resume' => self::SHARED,
+
+        /* A MERCHANT MOVES THEIR OWN TICKET'S STATUS, and the operator is REFUSED by name:
+           «Support tickets belong to a store. Open a merchant through support access to work
+           theirs.» So the `isOperator` test is a RESTRAINT in exactly the two senses above, and
+           `SHARED` for exactly their reason -- there is no operator-alone action to govern and a
+           capability would be dead code. The sentence also points at the door that IS governed:
+           `PLATFORM_SUPPORT_ACCESS`, through `StoreController@changeStore` and the support
+           console. READ FROM THE HANDLER rather than inferred from the commit subject.
+           Classified 2026-12-13: the door arrived with `SUPPORT-001 (d)` / `D-P6-14` in
+           `a00e84bd2` and the dispositions census had been red on the shared branch since, 39
+           against a measured 40, for the same reason this lane's own two handlers were -- that
+           census lives in `tests/Feature/Security` and was in neither slice's per-slice set. */
+        'App\Http\Controllers\SupportTicketController@ticket_status_change' => self::SHARED,
 
         /*
          * CAPABILITIES. Each of these doors does something on the platform's behalf when an

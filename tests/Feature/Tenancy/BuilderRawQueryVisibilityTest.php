@@ -783,7 +783,25 @@ class BuilderRawQueryVisibilityTest extends TestCase
             // figure below does not. The live `RawQueryTenancyInventoryTest` carries the
             // attribution and the reason the per-table map does not move (`GatewayReference::TABLE`
             // is a constant, which `LITERAL_TABLE_PATTERN` does not capture).
-            ['app' => 570, 'packages' => 45],
+            // 569 -> 572 [2026-12-13, `SUPPORT-004`'s fourth clause / `GAP-197`, lane j-support]:
+            // THREE new `DB::table()` entry points in `SupportAccessConsole`, the scoped support read
+            // console. The attribution and the tenant reasoning live against
+            // `RawQueryTenancyInventoryTest`'s own per-directory assertion rather than being restated
+            // here -- this file's premise exists to AGREE with that census, and a second copy of the
+            // reasoning is a second thing to go stale.
+            // RELEVANT TO THIS FILE'S OWN SUBJECT: not one of the three is builder-raw. They are
+            // `where`/`whereNull`/`orderByDesc`/`select`/`get` with bound parameters, and the file
+            // holds no `DB::raw`, `selectRaw`, `whereRaw`, `havingRaw` or `orderByRaw` anywhere -- the
+            // row ceiling is a `limit()` and the ordering a column name -- so the blind-spot `builder`
+            // figure below does not move and no new dynamic fragment needs declaring.
+            // 570 AND 572 -> 573 [2026-12-13, INTEGRATION, lane L]: BOTH halves above are real and
+            // INDEPENDENT -- lane f-payments' one iyzico credential read and lane j-support's three
+            // console reads each counted from the same 569 base, so each figure is right about its
+            // own branch and wrong about this tree. 573 is MEASURED on the merged tree by this
+            // file's own premise case, not 569 + 1 + 3: a sum of two branch deltas has been refused
+            // here before. Neither addition is builder-raw, so the blind-spot `builder` figure
+            // below still does not move.
+            ['app' => 573, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

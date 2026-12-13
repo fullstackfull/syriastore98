@@ -74,6 +74,34 @@ final class OperatorAreas
         'approvals',
         'verification',
         'support-access',
+
+        /*
+         * `support-console`, ADDED 2026-12-13 WITH `SUPPORT-004`'s FOURTH CLAUSE, and the choice
+         * between declaring it and folding it into `support-access` is worth the paragraph.
+         *
+         * `OperatorAreaCensusTest` named `platform/support-console` and
+         * `platform/support-console/{grant}/{slice}` as belonging to no area, which means an
+         * AREA-RESTRICTED operator passed the area check on them: `forPath()` answers null for an
+         * undeclared segment and null means *"this control has nothing to say"*. Declaring the
+         * segment therefore SUBTRACTS reach, as the three added on 2026-12-07 did.
+         *
+         * IT IS A SEPARATE AREA FROM `support-access` ON PURPOSE, and the distinction is a real
+         * one rather than an artifact of the path. The `support-access` screens WORK THE GRANTS --
+         * request, approve, decline, revoke. The console READS THE MERCHANT'S OWN DATA under a
+         * grant: their orders, their catalogue, their customers. Those are different powers, and
+         * keeping them separable is what lets an organisation give one staff member the authority
+         * to approve support access and another the job of using it -- a maker/checker split that
+         * one combined area would make unexpressible. The cost is that a staff account doing both
+         * needs both areas named, which is visible on the operator-access screen rather than
+         * silent.
+         *
+         * THE CAPABILITY AXIS IS DELIBERATELY NOT SPLIT THE SAME WAY: both console handlers map to
+         * `PLATFORM_SUPPORT_ACCESS` in `OperatorCapabilityMap::OPERATOR_SURFACE`, because a
+         * capability that nobody could hold without the queue's would be dead code. Areas answer
+         * *which screens*, capabilities answer *which powers*, and this surface is one power over
+         * two screen families.
+         */
+        'support-console',
         'incidents',
         'maintenance',
         'feature-control',

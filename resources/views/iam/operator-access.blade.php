@@ -45,12 +45,30 @@
         'approvals' => __('Two-person approvals'),
         'verification' => __('Verification queue'),
         'support-access' => __('Support access'),
+        'support-console' => __('Support console'),
         'incidents' => __('Incidents'),
         'maintenance' => __('Maintenance'),
         'feature-control' => __('Feature control'),
         'release-notes' => __('Release notes'),
         'site-content' => __('Official website content'),
         'documentation' => __('Documentation'),
+        /* The three below were MISSING until 2026-12-13, and the fallback at the render
+           site is `$areaLabels[$area] ?? $area`, so this screen printed the raw path
+           segments `host-claims`, `security-log` and `staff` as checkbox labels and in
+           the "Allowed:" line -- in BOTH languages, because a raw segment is not a
+           translation key and never reaches the translator at all. Each label is the
+           screen's OWN title, so the word on the box is the word on the screen it opens;
+           all three keys already carried Arabic.
+           A PHP comment and not a Blade one: this block is inside `@php`, where a Blade
+           comment is a PHP syntax error. The delimiters are deliberately not written out
+           here either -- CLAUDE.md records that Blade's comment pass is non-greedy over
+           the whole file, so prose naming a delimiter is the census-reads-comments trap
+           in its compiler form.
+           `OperatorAreaCensusTest::test_every_grantable_area_is_labelled_on_this_screen()`
+           asserts the set in both directions and asserts the Arabic. */
+        'host-claims' => __('Domain claims'),
+        'security-log' => __('Security log'),
+        'staff' => __('Operator staff'),
         'plans' => __('Plans and plan coupons'),
         'payments' => __('Subscription payments and refunds'),
         $selfGoverning => __('Operator access'),
