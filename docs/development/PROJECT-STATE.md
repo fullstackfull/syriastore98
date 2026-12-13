@@ -15,8 +15,11 @@
 > waiting on a lane.
 >
 > **0. THE DELIVERED WORK NOW HAS A PULL REQUEST OF ITS OWN: #153**, opened 2026-12-13 from
-> `claude/admiring-goldberg-74e7u4` @ `4205de40d` into `main`
-> (https://github.com/fullstackfull/syriastore98/pull/153). **This supersedes the paragraph below
+> `claude/admiring-goldberg-74e7u4` into `main`
+> (https://github.com/fullstackfull/syriastore98/pull/153). **NO SHA IS CITED HERE, DELIBERATELY:** a
+> PR's head tracks its branch tip, so it is whatever that branch points at when you read this --
+> naming one was stale within a single commit, which is this file's own most-recorded hazard
+> arriving in the paragraph announcing the PR. Read the head from the PR. **This supersedes the paragraph below
 > that says opening a second PR "is not what the owner authorised"** -- that reading weighed the
 > instruction naming #144 and missed the owner's later directive to deliver the residuals
 > (PRICE-006, PRICE-007, GAP-481/482) *"through focused subsequent PRs"*, which is this branch's
