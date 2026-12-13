@@ -51,6 +51,9 @@ class GapRegisterConsistencyTest extends TestCase
         'ACCEPTED OUT OF SCOPE',
     ];
 
+    /** The fixed width the truncation cut nineteen cells at. Measured, not chosen. */
+    private const TRUNCATION_WIDTH = 220;
+
     private string $doc;
 
     protected function setUp(): void
@@ -320,5 +323,145 @@ class GapRegisterConsistencyTest extends TestCase
 
         $this->assertStringContainsString('**' . (count($status) + count($measured)) . ' rows in total.**', $this->doc,
             'The stated row total does not match the rows.');
+    }
+
+    /**
+     * NO CELL MAY BE CUT AT 220 CHARACTERS, BECAUSE NINETEEN WERE AND EACH ONE STOPPED MID-WORD.
+     * ---------------------------------------------------------------------------------------------
+     *
+     * Found 2026-12-13 from a single cell a lane had noticed and left: `GAP-093`'s `what remains`
+     * read *"The browser harnesses are manual tools — grep of .gi"* and stopped. Measured across the
+     * register: **nineteen** `what remains` cells were EXACTLY 220 characters long and ended without
+     * terminal punctuation, each inside a word — `disclosu`, `rollbac`, `Suppo`, `outstandi`,
+     * `engineerin`. A fixed width cutting nineteen different sentences is a tool, not an author.
+     *
+     * **WHY THIS IS WORSE THAN AN OBVIOUS TRUNCATION.** Each cell reads as complete prose right up to
+     * its last few characters and carries a verdict a reader therefore takes on trust from an argument
+     * that stops. `GAP-544` recorded the same class in the MATRIX on 2026-12-02 — three requirement
+     * cells ending mid-sentence — and set the rule this change follows: *"finishing another author's
+     * argument would be inventing the measurement it rests on."*
+     *
+     * **SEVENTEEN WERE RECOVERED RATHER THAN REWRITTEN**, which is why the register could be repaired
+     * at all: the `what remains` cell is a copy of its requirement row's `Gap` bullet, so the cut
+     * sentence exists verbatim in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`. Each cell was extended to
+     * the end of the sentence it was cut inside, taking the text from the matching bullet of the row
+     * the register's own second column names, stopping at the bullet boundary so no structure from a
+     * neighbouring bullet could be imported, and refusing any restoration containing ` | ` — the
+     * separator `docs/development/phase-1/tools/gap-register-row.py` exists to keep out of cells.
+     *
+     * The two that could not be: `GAP-068` (tail recovered from `P02-XC-05`, which quotes the very
+     * restatement verbatim while correcting it) and `GAP-095` (one word restored, the remainder
+     * declared LOST — `P03-A-04`'s `Gap` was rewritten on 2026-12-01 and the source text is gone).
+     * Both cells now say so and point at the row.
+     *
+     * ------------------------------------------------------------------------------------------------
+     *  THE CENSUS THAT FOUND THIS INVENTED TWO OF ITS OWN FINDINGS, AND BOTH WERE INSTRUCTIVE
+     * ------------------------------------------------------------------------------------------------
+     *
+     * The first pass split rows on the bare `|` instead of ` | `, and reported a twenty-first cell:
+     * `GAP-544` column 8 of 10. That row is **five** cells. Four pipes inside its own prose — the
+     * detector it records, `grep -c '… |$'`, written out — became cell boundaries, and one fragment
+     * landed on exactly 220 characters by coincidence. **So a census over a Markdown table can invent
+     * a cell, and it did so inside the register entry about a previous truncation census.** That is
+     * also the hazard the row-writing tool was built to prevent, arriving from the reading side.
+     *
+     * The second was `GAP-1411`, whose cell is a complete sentence that merely lacked a full stop and
+     * was 220 characters by coincidence. It is punctuated now — a one-character change, no meaning
+     * touched — rather than declared, because the alternative was a declaration excusing a cell that
+     * is not a defect.
+     *
+     * **SO THE RULE IS KEYED ON THE MECHANISM'S FINGERPRINT, NOT ON "LOOKS TRUNCATED".** Mid-word-ness
+     * cannot be tested without a dictionary, and "no terminal punctuation" alone produced both false
+     * findings above. Exactly 220 characters AND no terminal punctuation is the signature of the tool,
+     * and nothing else in the register has it. A new cell that trips this is one character from being
+     * fine; a cell that is genuinely cut is a lost argument, and the failure message says which to
+     * suspect.
+     */
+    public function test_no_register_cell_is_cut_at_the_truncation_width(): void
+    {
+        $cut = [];
+
+        foreach (explode("\n", $this->doc) as $line) {
+            if (! str_starts_with($line, '| `GAP-')) {
+                continue;
+            }
+
+            /* ` | ` is the register's real separator. Splitting on a bare `|` invents cells out of
+               pipes written inside a cell's own prose -- measured, see the docblock. */
+            $cells = explode(' | ', $line);
+
+            foreach ($cells as $index => $cell) {
+                $text = trim(rtrim(trim($cell), '|'));
+
+                if (strlen($text) !== self::TRUNCATION_WIDTH) {
+                    continue;
+                }
+
+                if (preg_match('/[.!?:)\]`*]$/', $text) === 1) {
+                    continue;
+                }
+
+                preg_match('/^\| `(GAP-\d+)`/', $line, $id);
+
+                $cut[] = sprintf(
+                    '`%s` cell %d of %d — ends "…%s"',
+                    $id[1] ?? '?',
+                    $index,
+                    count($cells),
+                    substr($text, -40)
+                );
+            }
+        }
+
+        $this->assertSame([], $cut, sprintf(
+            "These register cells are exactly %d characters long and end without terminal "
+            . "punctuation, which is the fingerprint of the truncation that cut nineteen `what "
+            . "remains` cells mid-word:\n  %s\n\n"
+            . "Each such cell reads as complete prose until its last characters and carries a verdict "
+            . "a reader takes on trust from an argument that stops.\n\n"
+            . "TWO THINGS TO CHECK, IN THIS ORDER. (1) Is it really cut? A cell that merely lacks a "
+            . "full stop is one character from fine — `GAP-1411` was exactly that. (2) If it is cut, "
+            . "RECOVER the sentence from the requirement row named in the second column: the `what "
+            . "remains` cell is a copy of that row's `Gap` bullet, which is how seventeen were "
+            . "repaired. Do NOT finish the sentence yourself — `GAP-544`'s rule for this class is "
+            . "that completing another author's argument invents the measurement it rests on. If the "
+            . "row no longer carries the text, say in the cell that it was lost and what the row "
+            . "still depends on.",
+            self::TRUNCATION_WIDTH,
+            implode("\n  ", $cut)
+        ));
+    }
+
+    /**
+     * THE PREMISE: the detector reads cells at all, and reads them the way the document writes them.
+     *
+     * A width-and-punctuation census passes trivially on a parse that produces no cells, and the
+     * naive split that invented `GAP-544`'s phantom cell produces MORE cells rather than fewer — so
+     * both directions need a floor and a shape check.
+     */
+    public function test_the_premise_the_cell_parse_matches_the_documents_own_separator(): void
+    {
+        $rows = 0;
+        $naive = 0;
+        $real = 0;
+
+        foreach (explode("\n", $this->doc) as $line) {
+            if (! str_starts_with($line, '| `GAP-')) {
+                continue;
+            }
+
+            $rows++;
+            $real += count(explode(' | ', $line));
+            $naive += count(explode('|', trim($line, '|')));
+        }
+
+        $this->assertGreaterThan(400, $rows, 'The register row filter has stopped matching rows, so '
+            . 'the truncation census above is vacuous.');
+
+        $this->assertGreaterThan($real, $naive, 'Splitting on a bare `|` no longer produces MORE '
+            . 'cells than splitting on " | ". That difference is the measured hazard this file '
+            . 'records: pipes written inside a cell\'s prose become phantom cell boundaries, and one '
+            . 'phantom landed on the truncation width by coincidence. If the difference has gone, '
+            . 're-derive the docblock rather than deleting this assertion.');
     }
 }

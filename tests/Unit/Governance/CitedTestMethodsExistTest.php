@@ -204,12 +204,28 @@ final class CitedTestMethodsExistTest extends TestCase
                 . 'with the manifest entry deleted"). A sentence about a retired test belongs '
                 . 'outside the citation shape; rewriting the cell is the register owner\'s.',
         ],
-        [
-            'file' => 'docs/development/MASTER-PLAN-REQUIREMENT-TRACEABILITY.md',
-            'class' => 'AddonMigrationStrandingTest',
-            'method' => 'test_the_profile_page_failure_is_not_this_bug',
-            'why' => 'TEST RETIRED — the same sentence, in the matrix.',
-        ],
+        /*
+         * DELETED 2026-12-13, by the lane that reconciled `P01-DEFECT-PROFILE`. The entry read
+         * "TEST RETIRED -- the same sentence, in the matrix", and the remedy its sibling entry
+         * prescribes was applied to the row rather than to this table: the `Evidence` bullet now
+         * names the class and the method APART, so the detector correctly no longer sees a citation
+         * there and the both-directions assertion below REQUIRED this entry to go.
+         *
+         * Worth knowing before repeating it: striking the sentence through was NOT enough. A class
+         * name, two colons and a `test_` name still match CITATION inside `~~ ~~` -- strikethrough
+         * is a reader's convention and this census reads bytes -- so the first attempt left the gate
+         * passing for the wrong reason and nothing moved. Splitting class from method is what
+         * discharges it, which is the same conclusion the sibling entry reached for a different file.
+         *
+         * AND THIS COMMENT COULD NOT SAY THAT THE OBVIOUS WAY. The first draft wrote the shape out
+         * as an example, inside backticks and inside a struck span, and the gate reported it as a
+         * citation naming a class that does not exist -- so EXPLAINING the citation shape writes a
+         * citation, and a census over its own source cannot tell the explanation from the thing.
+         * The fourth instance of that trap in one task, and the one closest to home.
+         *
+         * The sentence itself is still in the row, verbatim and struck, because that row's own
+         * blockquote keeps what was true when it was written. Only the citation SHAPE was wrong.
+         */
         [
             'file' => 'tests/Unit/Ci/KnownTestOutcomesCheckerTest.php',
             'class' => 'AddonMigrationStrandingTest',
