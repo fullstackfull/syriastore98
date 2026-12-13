@@ -305,13 +305,35 @@ instruments**: the rendered case built its expectation by reading the constant u
 mutation was genuinely equivalent, because the helper has a SECOND early return after the loop
 — it is kept as a declared survivor and a non-equivalent mutation was added beside it.
 
-**Still not done, and named rather than counted**: `order_list_filter.blade.php` renders the
+~~**Still not done, and named rather than counted**: `order_list_filter.blade.php` renders the
 same `h-20 w-20` line thumbnail on the customer's own order list and is deliberately left out —
 its view is handed only `storeSlug` and `orders`, and adding `$store` to that `compact()` means
 inserting a line in `AccountProfileController`, which moves every `AccountProfileController.php:<n>`
-citation below it. CLAUDE.md records a `Log::warning` that moved 2014 -> 2096 and was reported as
-undocumented for exactly that reason. It is a one-line change for whoever is already editing
-that controller.
+citation below it.~~ **DONE THE SAME DAY, AND BOTH HALVES OF THAT REASON WERE MEASURED FALSE.**
+(1) `ViewServiceProvider`'s storefront composer is keyed on `front_end.pages.*`, under which this
+view resolves, and it already shares BOTH `store` and `slug` — which is why the view's existing
+`route('page.product', [$slug, …])` works at all. The `$store` was there the whole time. (2)
+`order_page_filter()` already holds `$store` in a local on its own second line
+(`Store::where('slug', $storeSlug)->firstOrFail()`), and `compact()` takes another name on an
+EXISTING line, so the explicit pass is `1 insertion(+), 1 deletion(-)` — zero line delta, no
+citation moved. It is passed explicitly anyway, so the fragment does not depend on the composer
+resolving a route parameter on an AJAX endpoint.
+
+**AND THE STORE ID ON THAT WRAP TURNED OUT TO BE A TENANCY CONTROL RATHER THAN A LOOKUP DETAIL,
+WHICH A MUTATION FOUND AND THE FIRST COMMENT GOT WRONG.** Dropping `$store->id` left the ordinary
+rendered case green with 12 assertions: `ImageVariants::existing($path, null)` still finds this
+store's own variants, because with no store id `candidates()` asks only *"is this A store folder"*
+rather than *"is it THIS store's"* (`StoredPathPolicy::isSafe()` short-circuits on a null for the
+same reason). For an honest path the two are indistinguishable. What they do not share is a path
+naming ANOTHER tenant's uploads folder — and `product_json` is precisely where that matters: a
+stored JSON blob written at checkout, not a validated column, and `order_refund_request` once
+rewrote it from request input (`CustomerAccountBoundaryTest` carries that record). With the id
+passed, `candidates()` refuses the foreign folder and the helper returns an empty string — no
+`<source>`, the `<img>` rendering a foreign path exactly as it always has. With a null it would
+publish a `srcset` of another merchant's files.
+`StorefrontResponsiveImageRendersTest::test_an_order_line_naming_another_tenants_upload_is_offered_no_source`
+asserts that, with both premises driven first: the foreign variants really are on disk, and the
+same files really ARE found when no store id is given.
 
 **2026-12-13, SAME DAY, SAME LANE (`P03-A-03` third slice) — SIX MORE, AND THIS TIME THE MARKUP
 WAS THE EASY HALF.** The three themes' home pages each paint a fixed box from a column
@@ -377,6 +399,48 @@ view finder's memo cleared between them, asserting 3 / 2 / 1 WebP sources. `Stor
   case, and a mutation that really defeats the confinement — deriving the owner from the PATH
   instead of from the row — was added beside it.
 | **A queue** | generation is synchronous because `QUEUE_CONNECTION=database` and nothing confirms a worker runs. Synchronous is bounded (five resizes, only when the path changes) and works with no worker; a queue would make the feature silently inert where none runs | engineering, if a worker is confirmed |
+
+---
+
+### 6.1 Seven line-keyed citations of `order_list_filter.blade.php`, and FIVE OF THEM WERE ALREADY STALE BEFORE THIS SLICE TOUCHED THE FILE
+
+The `<picture>` wrap inserts four lines at `:77`, so everything below it moved by four (the file is
+298 lines before and 302 after). **Nothing said so** — none of the seven citations is in any census,
+which is the half CLAUDE.md §3 names as the one nobody expects, and which it records a `Log::warning`
+moving `2014 -> 2096` for.
+
+**THE FIRST VERSION OF THIS TABLE WAS WRONG, AND IT WAS WRONG IN THE INSTRUCTIVE DIRECTION.** It
+computed each "now" figure as `cited + 4`, which assumes the citation was RIGHT before. Measured
+against the commit's own parent (`git show HEAD~1:<file>`, then compared line for line), five of the
+seven were already stale — by **8 lines**, by **18 lines**, and in one case by a range that did
+not contain its subject at all — every one of their CLAIMS still true — the
+12-of-13 case CLAUDE.md describes, where a stale citation is worse than a wrong one because it sends
+a reader to the wrong place to verify a correct statement.
+
+| where | cited as | what it is about | really at, before | really at, now |
+|---|---|---|---|---|
+| `app/Http/Controllers/AccountProfileController.php` (the D3 eligibility docblock) | `:173-198` | the `@if ($order->delivered_status == 1)` eligibility block | `:181-205` (**stale by 8**) | **CONVERTED** — keyed on the markup, carries no number |
+| `docs/development/phase-4/findings/order-lifecycle.md` | `:161` | the *Contact Support* control | `:179` (**stale by 18**) | `:183` |
+| `docs/development/phase-4/findings/order-lifecycle.md` | `:155-200` | "list actions" | a wide range that does contain them | `:159-204` |
+| `docs/development/phase-4/findings/refunds-returns.md` (×2) | `:175-183` | the four `__('Refund request …')` messages | `:184-190` (**stale: the range does not contain them at all**) | `:188-194` |
+| `docs/development/phase-4/findings/refunds-returns.md` | `:175/177/179` | the three `refund_status` comparisons | `:183/185/187` (**stale by 8**) | `:187/189/191` |
+| `docs/development/phase-1/phase-01-tasks.json` | `:173-196` | the same eligibility block | `:181-205` (**stale by 8**) | `:185-209` |
+| `docs/development/phase-1/12-PHASE-01-TASK-LEDGER.md` (×2) | `:173-196`, `:173-198` | the same eligibility block | `:181-205` (**stale by 8**) | `:185-209` |
+
+**The six in `docs/` are DISCLOSED AND NOT REWRITTEN, deliberately**, and the measurement above is
+the reason rather than an excuse. Each sits inside an *"evidence as first read"* block or a dated
+ledger entry — a record of a particular tree on a particular day, which this repository preserves
+rather than re-points — and re-pointing would keep the key anyway, which CLAUDE.md calls the wrong
+answer: *"A re-pointing tool is the wrong answer anyway: it keeps the key. Convert instead."* Four of
+them were not describing this slice's tree even before this slice existed, so "correcting" them to
+`cited + 4` would have published a figure that was never true. Only the LIVE citation, in `app/`,
+describes current behaviour, so only that one is converted — to the markup the sentence is about.
+
+**And the controller edit that converted it is itself safe, measured rather than assumed:** of the
+**115** `AccountProfileController(.php):<n>` citations across `app/`, `docs/`, `tests/` and
+`resources/`, **none points below 2365** — the highest is that docblock itself. Which makes the
+previous slice's third false claim: it left this view alone partly because an insertion there
+*"moves every `AccountProfileController.php:<n>` citation below it"*, and there are none to move.
 
 ---
 

@@ -395,6 +395,35 @@ MUTATIONS = [
         test_file='tests/Unit/Ui/StorefrontPictureSourceTest.php',
         filter='test_every_sizes_argument_is_a_measured_constant',
     ),
+    # THE SIXTH LINE THUMBNAIL, the customer's own order list. Its `<source>` is the only one in the
+    # set whose path comes out of an ORDER's `product_json` rather than off a product row, and it is
+    # reached through a JSON-wrapped AJAX fragment -- so it is the one wrap a page-level render would
+    # not have seen at all.
+    Mutation(
+        name='order-list-thumbnail-unwrapped',
+        path='resources/views/front_end/pages/order_list_filter.blade.php',
+        old="{!! storefront_webp_source($product['image'] ?? null, \\App\\Support\\Storefront\\StorefrontImageSizes::LINE_THUMBNAIL, $store->id ?? null) !!}",
+        new="",
+        test_file=RENDERED_SIZES,
+        filter='test_the_customers_own_order_list_offers_webp_for_its_line_thumbnail',
+    ),
+    # AND THE STORE REALLY HAS TO REACH IT -- THOUGH NOT FOR THE REASON FIRST WRITTEN, AND THIS
+    # MUTATION IS HOW THAT WAS FOUND. Aimed at the ordinary rendered case it SURVIVED, 12 assertions
+    # green: `ImageVariants::existing($path, null)` still finds this store's own variants, because
+    # with no store id `candidates()` asks only "is this A store folder" rather than "is it THIS
+    # store's". For an honest path the two are indistinguishable and no assertion about the store's
+    # own thumbnail can separate them. The argument is a TENANCY control, not a lookup detail, so it
+    # is driven by the case that puts another tenant's uploads path into the order's `product_json`
+    # -- where passing the id returns an empty string and a null would publish a srcset of another
+    # merchant's files.
+    Mutation(
+        name='order-list-thumbnail-store-dropped',
+        path='resources/views/front_end/pages/order_list_filter.blade.php',
+        old="StorefrontImageSizes::LINE_THUMBNAIL, $store->id ?? null)",
+        new="StorefrontImageSizes::LINE_THUMBNAIL, $undefinedStore->id ?? null)",
+        test_file=RENDERED_SIZES,
+        filter='test_an_order_line_naming_another_tenants_upload_is_offered_no_source',
+    ),
     Mutation(
         name='instrument-forgets-the-repository-root',
         path=RENDERED,

@@ -92,6 +92,14 @@ class StorefrontPictureSourceTest extends TestCase
         'themes/greentic/views/main_file.blade.php' => 3,
         'themes/techzonix/views/main_file.blade.php' => 2,
         'themes/stylique/views/main_file.blade.php' => 1,
+        /* P03-A-03 / GAP-274, 2026-12-13 -- the SIXTH `h-20 w-20` line thumbnail, the customer's own
+         * order list. The previous slice named it as NOT DONE because *"its view is handed no
+         * `$store`"* and because adding one *"means inserting a line in `AccountProfileController`"*.
+         * Both were measured false: `ViewServiceProvider`'s composer is keyed on `front_end.pages.*`
+         * and already shares `store` and `slug` (which is why the view's own `$slug` works), and
+         * `order_page_filter()` holds `$store` on its own second line, so `compact()` took another
+         * name on an existing line at ZERO line delta. */
+        'resources/views/front_end/pages/order_list_filter.blade.php' => 1,
     ];
 
     private function root(): string
@@ -314,8 +322,8 @@ class StorefrontPictureSourceTest extends TestCase
          */
         $this->assertSame(1, $used['StorefrontImageSizes::DRAWER_THUMBNAIL'] ?? 0,
             'the slide-out cart drawer is the only element with its own narrower figure.');
-        $this->assertSame(3, $used['StorefrontImageSizes::LINE_THUMBNAIL'] ?? 0,
-            'the three `h-20 w-20` surfaces -- cart page, checkout panel, wishlist -- share one figure.');
+        $this->assertSame(4, $used['StorefrontImageSizes::LINE_THUMBNAIL'] ?? 0,
+            'the four `h-20 w-20` surfaces -- cart page, checkout panel, wishlist, order list -- share one figure.');
 
         /*
          * AND THE TWO AVATAR FIGURES ARE NOT INTERCHANGED, which is the same shape one level out:
@@ -399,6 +407,7 @@ class StorefrontPictureSourceTest extends TestCase
             'resources/views/front_end/pages/cart-list.blade.php' => 'h-20 w-20',
             'resources/views/front_end/pages/checkout-cart-list.blade.php' => 'h-20 w-20',
             'resources/views/front_end/common/wish_list.blade.php' => 'h-20 w-20',
+            'resources/views/front_end/pages/order_list_filter.blade.php' => 'h-20 w-20',
             'resources/views/front_end/pages/cart-list-sidebar.blade.php' => 'w-20 h-24',
             'resources/views/front_end/partials/complement-rail.blade.php' => 'h-16 w-16',
             // the theme home pages, in the order the constants' docblock lists them
