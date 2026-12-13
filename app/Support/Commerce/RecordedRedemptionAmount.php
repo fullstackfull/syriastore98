@@ -20,10 +20,26 @@ namespace App\Support\Commerce;
  * WHY THE FALLBACK IS KEPT AND NOT REPLACED, WHICH IS THE PART THAT WAS MEASURED
  * -------------------------------------------------------------------------------------------------
  * Fifteen writers read the server's own figure where they established one and the PAYLOAD
- * otherwise — `$coupon_data = (array) $requests_data['coupon_info']`, i.e. caller input. On those
- * sibling branches **no `coupon_code` is posted**, so `apply_coupon()` is never called and there is
- * no server figure to carry ({@see AppliedCouponDiscount}, whose note records that
- * `$ssAppliedCouponDiscount` is assigned only beside `$apply_coupon['amount']`).
+ * otherwise — `$coupon_data = (array) $requests_data['coupon_info']`, i.e. caller input.
+ *
+ * **WHY A FALLBACK IS GENUINELY NEEDED. THIS PARAGRAPH FIRST GAVE THE WRONG REASON, AND THE
+ * REASON IS WHAT A FUTURE READER ACTS ON.** It said *"no `coupon_code` is posted, so
+ * `apply_coupon()` is never called and there is no server figure to carry"*, citing
+ * {@see AppliedCouponDiscount}'s note that `$ssAppliedCouponDiscount` is assigned only beside
+ * `$apply_coupon['amount']`. Measured: **21 assignments in `app/`, in THREE shapes, not one** —
+ *
+ *   - 17 are `(float) $apply_coupon['amount']`, the shape that note describes;
+ *   - **2 are `AppliedCouponDiscount::fromServerCart($response)`** — `PaymentService::
+ *     getProductStatus()` and `NMIPayController::getNMIProductStatus()`, INSIDE the same branch
+ *     this fallback writer sits in. `fromServerCart()` is declared `?float` and really can
+ *     answer NULL, which is the live reason the fallback exists;
+ *   - 2 are `$hasStoredState ? (float) $apply_coupon['amount'] : null` (`PaymentController`),
+ *     a third way the figure is deliberately not established.
+ *
+ * `AppliedCouponDiscount`'s own docblock records the 2026-12-05 change that added the
+ * `fromServerCart()` shape and names `user_coupons.amount` among the records that moved with
+ * it, so the correction was available in the class this paragraph was citing. The CODE was
+ * right throughout; only that sentence was wrong.
  *
  * Three replacements were considered and each changes an honest record, so none was taken:
  *
