@@ -148,6 +148,7 @@ the cell asks whether there is something to run, not for a bibliography.
   - `tests/Support/bin/mutate-p0514-cross-tenant.py` (mapped by `PlatformAnalyticsFigures`)
   - `tests/Support/bin/mutate-p0514-figure-parity.py` (mapped by `PlatformAnalyticsFigures`)
   - `tests/Support/bin/mutate-p0514-platform-loyalty.py` (mapped by `PlatformAnalyticsFigures`)
+  - `tests/Support/bin/mutate-adm001-operator-navigation-prefix.py` (mapped by `PlatformOperatorOnly`)
   - `tests/Support/bin/mutate-ctrl-operator-screen.py` (mapped by `PlatformOperatorOnly`)
   - `tests/Support/bin/mutate-ctrl003-announcements.py` (mapped by `PlatformOperatorOnly`)
   - `tests/Support/bin/mutate-iam001-governed-door.py` (mapped by `PlatformOperatorOnly`)

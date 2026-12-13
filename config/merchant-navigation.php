@@ -24,10 +24,16 @@
 | (160), and the daily job would end up below the settings.
 |
 | UNKNOWN NAMES GO TO 'other', NEVER MISSING. There are 70 WorkDo modules and
-| each may register its own top-level entry; the map below covers the 27 that
+| each may register its own top-level entry; the map below covers the 28 that
 | CompanyMenuListener registers. Anything else -- another module, a future
 | entry, a typo in this file -- falls into the 'other' zone and still renders.
 | An item must never disappear because a config file did not mention it.
+|
+| THAT FIGURE READ 27 UNTIL 2026-12-13, when KYC-001 / GAP-379 added
+| `storeverification` -- the merchant's own verification screen, which had no
+| entry point at all -- and it is placed in 'administration' rather than left
+| to 'other'. The figure moved by one because a capability arrived, which is
+| this sentence working rather than rotting.
 |
 | THAT FIGURE READ 21 UNTIL 2026-12-02 AND WAS WRONG BY TWO, which is the one
 | way this file can be stale without anything breaking: 'other' renders an
@@ -109,7 +115,16 @@ return [
         'administration' => [
             'title' => 'Administration',
             'order' => 60,
-            'items' => ['staff', 'settings', 'subscription', 'plan', 'support_ticket.index', 'support_queue.index', 'support_team.index'],
+            /*
+             | `storeverification` (`KYC-001` / `GAP-379`) is placed HERE and not under
+             | `storefront` beside `domainverification`, and the two really are different jobs:
+             | domain verification proves a claim about the store's public HOST, which is a
+             | storefront task, while this one is the merchant's standing with Store Syria — it
+             | sits beside `subscription` and `plan` for the same reason they do, and
+             | `KycWithdrawalRestriction` makes it a precondition of taking money out rather than
+             | of publishing a page.
+             */
+            'items' => ['staff', 'settings', 'subscription', 'plan', 'storeverification', 'support_ticket.index', 'support_queue.index', 'support_team.index'],
         ],
         /*
          | The catch-all. It carries no 'items' because membership is "everything

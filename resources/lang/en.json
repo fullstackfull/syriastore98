@@ -8268,5 +8268,6 @@
     "No benefit sentence is set, so shoppers see the tier name alone.": "No benefit sentence is set, so shoppers see the tier name alone.",
     "A tier shoppers can see needs a name written for them.": "A tier shoppers can see needs a name written for them.",
     "e.g. Gold members": "e.g. Gold members",
-    "e.g. Free delivery on every order.": "e.g. Free delivery on every order."
+    "e.g. Free delivery on every order.": "e.g. Free delivery on every order.",
+    "The switch itself is a deployment setting applied by whoever deploys this platform, and deliberately not a control on this screen: a button here would let one operator switch off a control that exists to require two.": "The switch itself is a deployment setting applied by whoever deploys this platform, and deliberately not a control on this screen: a button here would let one operator switch off a control that exists to require two."
 }

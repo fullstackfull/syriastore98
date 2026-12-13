@@ -30,8 +30,10 @@ use Tests\TestCase;
  *                                   asked permissions first would lock the platform out.
  *   the merchant                    their own store only.
  *   staff with the permission       their employer's store only.
- *   staff without it                refused — the feature's permission is deliberately NOT seeded,
- *                                   so staff fail CLOSED until the merchant grants it.
+ *   staff without it                refused — the permission ROW is seeded (`KYC-001`/`GAP-379`,
+ *                                   2026-12-13) and granted to NO role, so staff still fail
+ *                                   CLOSED until the merchant grants it. Seeding changed what
+ *                                   is GRANTABLE, not who holds it.
  *   staff of another merchant       refused.
  *   a SELF-DEMOTED merchant         refused, and this is the account-takeover shape: a merchant can
  *                                   change their own `type` through the product, which drops

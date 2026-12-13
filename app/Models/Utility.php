@@ -3448,6 +3448,32 @@ class Utility extends Model
             // login, so this converges without a migration and without touching any existing grant.
             \App\Support\Docs\DocumentationEditorialAccess::PERMISSION_REVIEW,
             \App\Support\Docs\DocumentationEditorialAccess::PERMISSION_APPROVE,
+
+            // `KYC-001` / `GAP-379` -- THE STAFF PERMISSION FOR A STORE'S OWN VERIFICATION PAPERS.
+            //
+            // ROW ONLY, EXACTLY LIKE THE TWO DOCUMENTATION NAMES ABOVE, and for the same reason:
+            // this list creates the Permission row and grants it to nobody, so the name becomes
+            // GRANTABLE by a merchant to one of their own staff roles and is held by no one until
+            // they do. It is deliberately NOT in $companyNewPermission or $superadminNewPermission.
+            //
+            // WHY IT IS SEEDED NOW AND WAS CORRECTLY LEFT OUT BEFORE. KycAccess's class docblock
+            // recorded the refusal and its reason: seeding a name changes what every merchant's
+            // role editor offers, and it "would ship a permission for a feature whose policy the
+            // owner has not settled". Owner decision `J31` (2026-11-30) settled the part that made
+            // the feature inert -- four document kinds for an individual and five for a company
+            // under the `store_syria` authority -- so the merchant-side journey is live, and a
+            // permission no seeder creates is a PERMANENT refusal for the staff limb of
+            // `KycAccess::permitsOwnDocuments()`. The merchant themselves is admitted by OWNERSHIP
+            // and never needed this name; only delegation to staff did, and that was unreachable.
+            //
+            // THE REMAINING `J31` LIMBS ARE UNTOUCHED BY THIS. Validity periods, approvers beyond
+            // the platform operator and what a lapse costs stay open, and none of them is decided by
+            // making an existing gate grantable. The two `payment_provider` and
+            // `government_licence` cells of `config/kyc.php` stay empty, pinned in both directions
+            // by `KycDocumentKindsDecisionTest`.
+            //
+            // SAFE FOR THE LIVE DATABASE: additive and idempotent, like every name in this list.
+            \App\Services\Kyc\KycAccess::PERMISSION,
         ];
 
         $arrPermissions = array_unique($arrPermissions);

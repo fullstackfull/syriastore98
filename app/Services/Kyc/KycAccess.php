@@ -41,13 +41,32 @@ use App\Services\MerchantPermissions;
  *   anyStore       may this principal see the review QUEUE across stores? The operator only, for the
  *                  same reason.
  *
- * WHY STAFF NEED AN EXPLICIT PERMISSION AND THE MERCHANT DOES NOT. `PERMISSION` is deliberately NOT
- * added to `Utility.php`'s per-store permission seeding, which runs for every store that has ever
- * been created: adding a name there grants nothing by itself but does change what every merchant's
- * role editor offers, and it would ship a permission for a feature whose policy the owner has not
- * settled. So the merchant — the type-`admin` tenant root who owns the store — is admitted by
- * OWNERSHIP, and a staff member is admitted only once the merchant creates a role carrying the
- * permission. That FAILS CLOSED for staff, which is the right direction for identity papers.
+ * WHY STAFF NEED AN EXPLICIT PERMISSION AND THE MERCHANT DOES NOT. The merchant — the type-`admin`
+ * tenant root who owns the store — is admitted by OWNERSHIP, and a staff member is admitted only
+ * once the merchant creates a role carrying `PERMISSION`. That FAILS CLOSED for staff, which is the
+ * right direction for identity papers.
+ *
+ * `PERMISSION` IS NOW SEEDED AS A ROW, AND THE PARAGRAPH THIS REPLACES IS WHY IT WAS NOT.
+ * ---------------------------------------------------------------------------------------------
+ * It read: *"`PERMISSION` is deliberately NOT added to `Utility.php`'s per-store permission
+ * seeding, which runs for every store that has ever been created: adding a name there grants
+ * nothing by itself but does change what every merchant's role editor offers, and it would ship a
+ * permission for a feature whose policy the owner has not settled."* That was right when written
+ * and its premise is spent: owner decision `J31` (2026-11-30) named the four `individual` and five
+ * `company` document kinds for the `store_syria` authority, so the merchant-side journey is live
+ * rather than inert, and a gate naming a permission NO SEEDER CREATES is a permanent refusal — the
+ * staff limb below could never be satisfied by anything, which is not "fails closed", it is "is
+ * not there". `GatedPermissionNamesAreSeededTest` makes exactly that a project-wide property and
+ * could not see this name, because it is referenced through a class constant rather than written
+ * as a literal at the gate.
+ *
+ * WHAT CHANGED AND WHAT DID NOT. `Utility::addNewData()` now creates the Permission ROW and grants
+ * it to NO role — the name is in `$arrPermissions` and in neither `$companyNewPermission` nor
+ * `$superadminNewPermission`, the same shape the two `DocumentationEditorialAccess` names carry in
+ * the same method. So a merchant may now delegate their own store's verification to a staff role;
+ * nobody holds it until they do; and `J31`'s open limbs (validity periods, approvers beyond the
+ * platform operator, what a lapse costs) are untouched, because making an existing gate grantable
+ * decides none of them. `KycAccessSeedingAndReachabilityTest` asserts both halves.
  *
  * `MerchantPermissions::allows()` AND NOT `$user->isAbleTo()` for the staff limb, because
  * `allPermissions()` unions the permissions of EVERY role a user holds with no store predicate: for

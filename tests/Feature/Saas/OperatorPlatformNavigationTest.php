@@ -827,4 +827,189 @@ final class OperatorPlatformNavigationTest extends SecurityTestCase
                 . ' for the operator.');
         }
     }
+
+    /*
+     * ══════════════════════════════════════════════════════════════════════════════════════════
+     *  `ADM-001` — THE PATH AXIS OF THIS CENSUS, WHICH WAS STILL A ONE-SPELLING LIST.
+     * ══════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * Everything above computes its subject set from `topLevelPlatformRoutes()`, which begins
+     * `str_starts_with($uri, 'platform/')`. The GATE axis of this file is default-inclusion and its
+     * docblock says so — *"the census cannot be blinded by a spelling again"* — but the PATH axis
+     * is exactly the dangerous-spellings list that sentence is about, one axis further out.
+     * CLAUDE.md names the pair: *"A SAFE-SET CENSUS HAS TWO AXES AND INVERTING ONLY THE FIRST IS
+     * NOT ENOUGH: what counts as SAFE, and how the thing is RECOGNISED."*
+     *
+     * AND IT IS NOT HYPOTHETICAL — measured 2026-12-13 against the booted route table: **two**
+     * top-level operator screens live outside the prefix and are therefore outside every case
+     * above, `super-admin/lynomia-integration` (`lynomia.admin.index`) and `plan-coupon`
+     * (`plan-coupon.index`). Both have navigation today. Nothing said so, and nothing would have
+     * said so if they stopped: delete either entry and every case above stays green.
+     *
+     * So the cases below recompute the set from the GATE, prefix-agnostically, through the shared
+     * `RecognisesOperatorGatedRoutes` trait — the same instrument the other operator censuses use,
+     * rather than a second copy of the walk.
+     *
+     * TWO HARNESS TRAPS THIS FILE ALREADY DOCUMENTS AND THE WIDENING WALKS STRAIGHT INTO:
+     *
+     *  1. **READ THE DECLARED MENU, NOT THE FILTERED ONE.** `lynomia.admin.index` comes from a
+     *     PACKAGE listener, and `Menu::permits()` admits an entry only when its module is active.
+     *     Under `RefreshDatabase` the `add_on_managers` table is empty, so `$menu->menu` drops it
+     *     and a case built on the filtered menu would report a missing navigation entry that is
+     *     really there — a red with no defect behind it. `declaredOperatorMenu()` records what the
+     *     listeners OFFER, which is the question being asked.
+     *
+     *  2. **DO NOT OPEN THESE SCREENS.** `test_the_operator_can_open_every_platform_screen_…`
+     *     above drives its set, and that is safe for `platform/*`. A module screen answers from
+     *     whatever `ActivatedModule()` resolves, which with that table empty is a redirect to the
+     *     dashboard — HTTP 200 on the wrong screen, which a status assertion photographs as
+     *     success. Reachability is asserted here as NAVIGATION MEMBERSHIP only, which is the claim
+     *     that was missing, and the openability claim is deliberately left to the narrower case.
+     */
+
+    /**
+     * TOP-LEVEL OPERATOR SCREENS THAT ARE CORRECTLY NOT SIDEBAR ENTRIES.
+     *
+     * The safe set, enumerated with a reason each, because the alternative is a predicate that
+     * quietly excuses the next one too. Both are parameterless GETs behind the operator gate, which
+     * is why the shape filter keeps them, and neither is a place in the product: one is a form and
+     * one is a download, each reached from the screen it belongs to.
+     *
+     * ASSERTED IN BOTH DIRECTIONS by `test_every_declared_non_screen_is_really_one`: an entry here
+     * that is no longer an operator-gated parameterless GET is a dead excuse, and a dead excuse is
+     * how a real screen gets quietly exempted later.
+     *
+     * @var array<string, string> route name => why it is not a place in the navigation
+     */
+    private const NOT_A_SIDEBAR_SCREEN = [
+        'plan-coupon.create' => 'the CREATE FORM for a plan coupon, reached from the `plan-coupon` '
+            . 'index which IS in the navigation. A sidebar entry straight into a blank form is not '
+            . 'a destination, and the index is where an operator decides to make one.',
+        'platform.analytics.export' => 'a DOWNLOAD, not a screen: it answers a file for the figures '
+            . 'on `platform/analytics`, which is in the navigation. The existing cases exclude it '
+            . 'for the same reason by segment count; this list says it in words so the two '
+            . 'exclusions cannot drift apart.',
+    ];
+
+    /**
+     * Every operator-gated GET route of the top-level screen shape, WHATEVER ITS PREFIX.
+     *
+     * @return array<string, string> route name => uri
+     */
+    private function everyTopLevelOperatorScreen(): array
+    {
+        $screens = [];
+
+        foreach ($this->operatorGatedGetRoutes() as $name => $uri) {
+            if (str_contains($uri, '{')) {
+                continue;   // a parameterised sub-page has no standalone address for a sidebar
+            }
+
+            $screens[$name] = $uri;
+        }
+
+        ksort($screens);
+
+        return $screens;
+    }
+
+    /**
+     * PREMISE: THE WIDENING REALLY WIDENS SOMETHING.
+     *
+     * If every operator screen were under `platform/` the case below would be a restatement of
+     * `test_every_platform_wide_operator_screen_is_in_the_operators_navigation` and a reader would
+     * believe this file covers a prefix it does not. This fails the day that stops being true, and
+     * naming the two measured screens means a RENAME shows up here rather than silently shrinking
+     * the census back to one spelling.
+     */
+    #[Test]
+    public function test_premise_the_prefix_agnostic_census_is_wider_than_the_platform_one(): void
+    {
+        $wide = $this->everyTopLevelOperatorScreen();
+
+        $outside = array_filter($wide, static fn (string $uri): bool
+            => ! str_starts_with($uri, 'platform/'));
+
+        $this->assertNotSame([], $outside,
+            'every top-level operator screen is now under `platform/`, so the prefix-agnostic '
+            . 'cases below assert nothing the platform-keyed ones do not. Either a screen was '
+            . 'moved or the census broke; read it before deleting these cases.');
+
+        foreach (['lynomia.admin.index', 'plan-coupon.index'] as $expected) {
+            $this->assertArrayHasKey($expected, $outside,
+                $expected . ' is no longer a top-level operator screen outside the `platform/` '
+                . 'prefix. If it was renamed, rename it here; if its gate changed, say which rule '
+                . 'now holds it in RecognisesOperatorGatedRoutes::NAMED_OPERATOR_RULES.');
+        }
+
+        /*
+         * A SUPERSET AND NOT MERELY A DIFFERENT SET, which is the regression that would otherwise
+         * hide here. The two censuses recognise a gate DIFFERENTLY: `operatorScreens()` includes
+         * any `platform/<x>` screen that gates anybody at all, while the trait accepts
+         * `PlatformOperatorOnly` plus its two declared named rules. So a platform screen moved
+         * behind some third rule would leave the wide census and this file would quietly be back
+         * to covering less than it did, with every case still green.
+         */
+        $this->assertSame([], array_diff(array_keys($this->operatorScreens()), array_keys($wide)),
+            'the prefix-agnostic census has LOST a screen the platform-keyed one finds, so the two '
+            . 'gate recognitions disagree. Whatever rule now holds it must be declared in '
+            . 'RecognisesOperatorGatedRoutes::NAMED_OPERATOR_RULES, which is where every operator '
+            . 'census reads it from.');
+    }
+
+    /**
+     * EVERY TOP-LEVEL OPERATOR SCREEN IS NAMED BY THE OPERATOR'S NAVIGATION, AT ANY PREFIX.
+     */
+    #[Test]
+    public function test_every_operator_screen_at_any_prefix_is_in_the_operators_navigation(): void
+    {
+        $operator = $this->makePlatformAdmin();
+
+        $offered = array_values(array_filter(
+            array_column($this->declaredOperatorMenu($operator), 'route')));
+
+        $missing = [];
+
+        foreach ($this->everyTopLevelOperatorScreen() as $name => $uri) {
+            if (array_key_exists($name, self::NOT_A_SIDEBAR_SCREEN)) {
+                continue;
+            }
+
+            if (! in_array($name, $offered, true)) {
+                $missing[] = $name . ' (/' . $uri . ')';
+            }
+        }
+
+        $this->assertSame([], $missing,
+            "These operator screens exist behind the operator gate and the operator's navigation "
+            . "does not name them, so the only way to reach them is to type the uri:
+  "
+            . implode("
+  ", $missing)
+            . "
+
+ADM-001 asks for a COMPREHENSIVE platform command surface, and a built screen "
+            . "nobody can find is not delivered. Add an entry to the listener that owns the "
+            . "screen -- app/Listeners/SuperAdminMenuListener.php for a first-party one, the "
+            . "module's own SuperAdminMenuListener for a module screen -- or, if it is genuinely a "
+            . 'form or a download rather than a place, declare it in NOT_A_SIDEBAR_SCREEN with the '
+            . 'reason.');
+    }
+
+    /** The safe set read in the other direction: no entry excuses something that is not there. */
+    #[Test]
+    public function test_every_declared_non_screen_is_really_one(): void
+    {
+        $screens = $this->everyTopLevelOperatorScreen();
+
+        foreach (self::NOT_A_SIDEBAR_SCREEN as $name => $why) {
+            $this->assertArrayHasKey($name, $screens,
+                $name . ' is excused from the navigation by NOT_A_SIDEBAR_SCREEN and is no longer '
+                . 'an operator-gated parameterless GET route. A dead excuse is how a real screen '
+                . 'gets exempted later; delete the entry.');
+
+            $this->assertGreaterThan(40, strlen($why),
+                $name . "'s exclusion gives no real reason. Say what it is instead of a label.");
+        }
+    }
 }

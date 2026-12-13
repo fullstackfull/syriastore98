@@ -8236,5 +8236,6 @@
     "No benefit sentence is set, so shoppers see the tier name alone.": "لم تُضبَط جملة الميزة، لذلك يرى المتسوّقون اسم الفئة وحده.",
     "A tier shoppers can see needs a name written for them.": "الفئة التي يراها المتسوّقون تحتاج إلى اسم مكتوب لهم.",
     "e.g. Gold members": "مثال: أعضاء الفئة الذهبية",
-    "e.g. Free delivery on every order.": "مثال: توصيل مجاني على كل طلب."
+    "e.g. Free delivery on every order.": "مثال: توصيل مجاني على كل طلب.",
+    "The switch itself is a deployment setting applied by whoever deploys this platform, and deliberately not a control on this screen: a button here would let one operator switch off a control that exists to require two.": "المفتاح نفسه إعداد نشر يطبّقه من ينشر هذه المنصة، وهو عن قصد ليس عنصر تحكم في هذه الشاشة: زرٌّ هنا يتيح لمشغّل واحد إيقاف ضابطٍ وُجد ليشترط اثنين."
 }

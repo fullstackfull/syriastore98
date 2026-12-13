@@ -37,6 +37,28 @@
  * The mechanism is complete and tested in BOTH modes. With `enforced` false the gate records
  * nothing and changes nothing — the premise test `…_the_shipped_default_governs_nothing` pins
  * that, so this file cannot quietly start refusing operator actions on an upgrade.
+ *
+ * ──────────────────────────────────────────────────────────────────────────────────────────────
+ *  2026-12-13 — THE DEFAULT WAS REVIEWED AND KEPT, AND THE SWITCH IS DELIBERATELY NOT ON A SCREEN.
+ * ──────────────────────────────────────────────────────────────────────────────────────────────
+ *
+ * Taken under the Phase 06 delegated product authority, which covers a default. Two decisions:
+ *
+ *   **Off by default stays.** Every measurement above still holds — one `super admin` row on a
+ *   stock install, no path that writes a second — so shipping this on would ship a lockout. The
+ *   delegation covers choosing a default; it does not cover choosing one that makes the product
+ *   unusable on first boot.
+ *
+ *   **There is no UI toggle, and that is the decision rather than an omission.** A button on
+ *   `/platform/approvals` would let ONE operator switch off a control whose entire purpose is to
+ *   require two — a bypass wearing the shape of a convenience, reachable by exactly the principal
+ *   the control exists to constrain. So the switch stays a deployment setting.
+ *
+ * What was missing was neither of those: the screen never NAMED the setting, so its own advice to
+ * *"switch this control off until you have"* — the escape from the enforced-but-unsatisfiable
+ * lockout — pointed at nothing a reader could act on, and `.env.example`, the file a fresh install
+ * copies, did not mention it either. Both now say it, in Arabic and English, in both enforcement
+ * states, pinned by `tests/Feature/Security/OperatorApprovalSwitchIsNamedTest`.
  */
 
 return [
