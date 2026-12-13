@@ -64,6 +64,16 @@
             "commented": false
         },
         {
+            "field": "addProductBrandUrl",
+            "path": "/addproductbrand",
+            "commented": false
+        },
+        {
+            "field": "addProductLabelUrl",
+            "path": "/addproductlable",
+            "commented": false
+        },
+        {
             "field": "orderListUrl",
             "path": "/orderlist",
             "commented": false
