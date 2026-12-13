@@ -153,7 +153,29 @@ reconciliation is the integrator's, `G9` is human acceptance. The three recovere
 ### 3.1 The twenty recovered requirements
 
 `GAP-182`…`GAP-199`, `GAP-231`, `GAP-232` were recovered on 2026-11-16 and tracked in the gap
-register but **never in the matrix**, so no lane reading the matrix finds them. All twenty are
+register but **never in the matrix**, so no lane reading the matrix finds them.
+**THAT SENTENCE WAS TRUE WHEN WRITTEN AND IS NOW FALSE FOR NINETEEN OF THE TWENTY — MEASURED
+2026-12-13 BY THE INTEGRATOR, AND THE DIRECTION OF THE ERROR IS THE DANGEROUS ONE: it reads as more
+work than exists, so a lane acting on it would write a matrix section that is already there.** Every
+requirement id these twenty rows name was checked against the `### ` headings of
+`MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`. Thirteen are tracked by a section of their own
+(`INV-006`, `PRD-002`, `PRD-005`, `ORD-008`, `PRICE-002`, `PRICE-006`, `CUST-003`, `SAAS-007`,
+`CUST-005`, `OPS-002`, `SUPPORT-004`, `ADM-001`, `ADM-002`); `PRICE-004` and `PRICE-005` likewise;
+`KYC-001`…`KYC-003`, `MARKET-001`…`MARKET-005` and `CTRL-001`…`CTRL-004` each have a section per id;
+`CHAN-001`…`CHAN-004` are one **family-level group** section, which is why a per-id grep reports
+three of them missing and is wrong; and `MKT-005` is traced under `P05-11`, which the
+`P05-MKT-ANA` section states in as many words. **THE RESIDUE IS EXACTLY ONE: `GAP-198` / `IAM-003`.**
+`grep -c 'IAM-003'` over the matrix is **0**, and `IAM-001`, `IAM-002` and `IAM-004` are absent too —
+the matrix has **no IAM section at all**, so the whole family is invisible to any lane that reads it,
+while `SAAS`, `KYC`, `OPS`, `CTRL`, `MARKET` and `SUPPORT` each have one. Handed to lane J, which owns
+the IAM family, with the four recovered texts (`DECISION-ID-REGISTER.md:237-240`) and this head's
+measurements: `OperatorTwoPersonApprovalTest` + `OperatorApprovalSwitchIsNamedTest` +
+`IncidentStateMachineTest` → **54 passed, 423 assertions**. **The consequence for the figures is
+separate and is the integrator's:** 19 of the 20 are now counted twice — once inside the matrix's own
+population and again in the `Plus 20 recovered` adder — so the adder overstates the open population
+by 19 rows and must be re-derived FROM THIS MEASUREMENT once the IAM section lands. It is a double
+count being removed, **not** a reduction in scope, and it is written down here so that nobody reads
+the smaller project-wide figure as one. All twenty are
 dispatched above. They were assessed from existing evidence on 2026-12-08
 (`MASTER-PLAN-DISPOSITION-2026-12-08.md` §E) and that assessment is **not** repeated here — but its
 evidence standard was *"the class exists"*, which is below the owner's completion standard, and
@@ -197,6 +219,8 @@ and this is the queue. It runs ONCE, after the last lane merge, not in the middl
    never taken from a branch's claim.
 7. Then `resync-traceability-summaries.py`, then `MasterPlanTraceabilityCountsTest` until green, then
    the four-suite ratchet set.
+
+**THE PASS RAN ON 2026-12-13 AND SIX OF THE SEVEN ITEMS ARE DONE.** 1 (the `PRICE-002` section, spliced with the wholesale/segment, tier and channel limbs measured BUILT and markets NOT), 2 (CLAUDE.md §3's `flutter test` figure, replaced with *0 failed* and a deliberate refusal to quote a pass count, because the number moved several hundred between two measurements on the same pinned 3.47.7), 3 and 4 (`P02-G5` and `P02-K8` re-termed to `VERIFIED COMPLETE`, neither of them new engineering — both were engineering-closed rows whose stale descriptive fields had outlived their own later bullets), 6 (the register count re-derived from the rows: **605**) and 7 (the resync, then `tests/Unit/Governance` + `tests/Unit/Ci` at **492 passed / 13,100 assertions / 0 failed**). **Item 5 is measured and handed to lane J**, for the reason §3.1 now records: the promotion is one section, not twenty, and the figure consequence is a double count to remove rather than twenty rows to add. **Fourteen dependent figures moved across six documents, every one taken from a measurement rather than from arithmetic on the last one** — which is the rule the pass exists to keep, and the two reds that caught the one time I summed instead (`UnescapedOutputCensusTest`'s Blade count, and the brief's own scan) are the argument for it.
 
 ## 3.3 The seven repository guards, measured on the integration head
 
