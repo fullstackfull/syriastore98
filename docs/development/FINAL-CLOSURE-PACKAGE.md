@@ -888,6 +888,57 @@ it and a local re-run fails identically until you commit.
 
 ---
 
+### 11.7 THE AUTOMATED HALF OF THE MERGE CONDITION IS NOW SATISFIED, MEASURED ON A SETTLED BOARD
+
+§11.5 and §11.6 were written while CI was queued or running. **This is the first fully settled
+board on a current head, and it is the evidence the "mandatory checks" half of the owner's merge
+condition rests on.** Read on `dc822f2ed` at 01:57Z on 2026-12-13, when every one of the **13**
+check runs had reached `completed`:
+
+| | |
+|---|---|
+| `success` | **12** |
+| `failure` | **1** — `Security-sensitive diff: human checklist` |
+
+The twelve: both REQUIRED Tests jobs (`clean install from composer.lock` and
+`PayHere excluded and NOT fixed`), `Merge-base regression gate (new failures only)`,
+`Secret scan`, `Static checks`, `Dependency advisories (composer audit)`,
+`MySQL verifications (the real-engine roster)`, `Browser checks`, `Capture-assertion gate`,
+`Is the PayHere blocker still there? (report)`, `Security-sensitive diff: human approval`, and
+`Security-sensitive diff: push report (non-blocking)`.
+
+**Three of those deserve to be named rather than counted.**
+
+**`Secret scan` is green**, which closes §11.6 in CI and not merely locally — the fix in
+`d619cc709` is confirmed by the gate itself.
+
+**The `Merge-base regression gate` is green, and it is the most informative result on the board.**
+It runs the Feature suite twice, at HEAD and at the base, and reports only failures that are NEW.
+It found none. That is the strongest evidence available that this session's eight commits changed no
+behaviour, and it agrees with the independent structural measurement in §11.5(b): across
+`b74cff460..dc822f2ed`, `git diff --name-only -- app routes config database bootstrap` is **zero
+files**.
+
+**Both REQUIRED Tests jobs are green, and they ran the one suite this session never ran locally.**
+The Feature suite was reused on the owner's instruction (*"if no source code has changed and
+existing required checks remain valid, reuse their evidence"*), so CI is the only place it was
+measured on this tree — and its gate asserts the outcome SET in both directions against
+`.github/known-test-outcomes.json`, which currently declares **0** expected failures and **0**
+expected skips. A green there is therefore a stronger statement than a passing run: it says the
+suite's outcomes are exactly the declared empty set, with no undeclared failure and no
+unexpectedly-passing declared one.
+
+**WHAT THIS DOES AND DOES NOT CHANGE.** The owner's condition is *"once mandatory checks and genuine
+reviews are satisfied"*. **The first clause is now satisfied and measured; the second is not, and
+nothing on this board moves it.** The single red check IS the human gate, and it stays red until a
+person adds the acknowledgement line themselves. Re-measured at the same moment: PR #144 has **0**
+reviews, the body holds **0** standalone unfenced marker lines, the security pack is **18 unticked /
+0 ticked**, the financial pack **12 unticked / 0 ticked**, and `main` is still `4e878b8df`. **So the
+merge still has not happened, and the list of things standing in its way is now exactly two, both
+human, both in §9 items 1 and 2.**
+
+---
+
 ## What this package does not do
 
 It does not merge anything, retarget any pull request, deploy anything, touch production, rotate any
