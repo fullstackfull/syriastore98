@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            99,
+            102,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -224,6 +224,34 @@ class FlutterEndpointManifestTest extends TestCase
              * bare id would have been invisible to that gate. It is repo B's only parameterised
              * endpoint constant, which is why the convention is written down here as well as
              * there.
+             *
+             * 99 -> 102 on 2026-12-13 [MKT-005 / GAP-191 and ORD-008 / lane M], the same
+             * regeneration command against repo B on `claude/admiring-goldberg-74e7u4`.
+             *
+             * THE DELTA, three additions, all GETs:
+             *     customerSegmentsUrl      /customer-segments
+             *     customerSegmentTierUrl   /customer-segments/{segment}/tier
+             *     orderPickListUrl         /orders/pick-list
+             *
+             * **AND `server-api-routes.json` MOVES WITH THIS ONE -- 221 -> 224 -- WHICH IS THE
+             * DIFFERENCE FROM EVERY DELTA ABOVE.** The previous five were a client closing a gap
+             * against doors that already existed; these THREE ROUTES DID NOT EXIST. Both parity
+             * items were reported as residuals by an earlier lane precisely because neither had an
+             * `api/admin` door: the membership tier was declared only inside `routes/web.php`'s
+             * panel group, and the wave pick list was a web GET returning a Blade keyed on
+             * `?orders[]=`. So the route count moving is the evidence that this is a new SURFACE
+             * rather than a new caller, and the two numbers say which kind of change a delta was.
+             *
+             * THREE CONSTANTS FOR TWO ITEMS, and the third is not padding: nothing in repo B
+             * carried a segment id -- measured before either door was written, the string `segment`
+             * occurred in three files of its `lib/` and in none of them as an identifier -- so a
+             * tier endpoint without a LIST endpoint is a screen a merchant cannot open. The list
+             * mirrors `CustomerSegmentController::index()`, which has shipped on the web since
+             * `MKT-004`.
+             *
+             * `customerSegmentTierUrl` CARRIES A `{segment}` PLACEHOLDER for the reason the release
+             * field's note above gives, and it is now repo B's SECOND parameterised constant, so
+             * that note's "only" is history.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -244,7 +272,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            '1f4b047005368c7c33d43040657b8d0ffdc4a861fefe3ab3d7a001e42882986f',
+            '64b9d9e6426ab3863ada224b19c2a7a6f09cd5bebd1eeb15d5e509962bcde390',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"

@@ -1,0 +1,354 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\CustomerSegment;
+use App\Models\User;
+use App\Policies\UserPolicy;
+use App\Support\Api\AdminApiStore;
+use App\Support\Segments\ProgrammeTier;
+use App\Traits\ApiResponser;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+/**
+ * `MKT-005` / `GAP-191` — THE MEMBERSHIP TIER A SEGMENT CARRIES, FOR THE SHIPPED ADMIN APP.
+ * =================================================================================================
+ *
+ * WHAT WAS MISSING, MEASURED FROM BOTH SIDES. `customer-segments/{id}/tier` is declared in
+ * `routes/web.php` inside the `['auth','xss','setlocate','verified']` panel group and has **no
+ * `api/admin` door at all** — so a merchant could publish a tier to their storefront from a laptop
+ * and, from their phone, could not even READ which tier a segment carries. A tier is the one segment
+ * field that reaches a SHOPPER, so "what is live on my storefront right now" was a question the
+ * admin app could not answer.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * THIS IS THE READ HALF, AND THE WRITE HALF IS DELIBERATELY NOT HERE
+ * -------------------------------------------------------------------------------------------------
+ *
+ * The web door is a `POST` ({@see \App\Http\Controllers\CustomerSegmentController::updateTier()})
+ * whose own docblock records why a blank field may mean *"clear this"* THERE and not on the create
+ * form: *"this form is rendered with the current values in it"*. A phone that could clear
+ * `tier_benefit` by omitting a key would reproduce exactly the defect that handler exists to
+ * correct — a merchant re-saving one field and silently taking a storefront label down. So the app
+ * is given the state first; a write door is a separate decision with its own refusal set, and
+ * inventing one here would put publishing behind a request shape nobody has reviewed.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * THE AUTHORIZATION IS THE WEB SCREEN'S, LIMB FOR LIMB
+ * -------------------------------------------------------------------------------------------------
+ *
+ * `Manage Customer`, resolved **operator → tenant owner → permission**, which is
+ * {@see \App\Http\Controllers\CustomerSegmentController::permits()} unchanged and is the ordering
+ * this codebase gets wrong by default:
+ *
+ *   1. **OPERATOR FIRST.** `permissions_as_gates => false`, so `@can()` and `$user->can()` are
+ *      ALWAYS false here, and `isAbleTo()` ALONE REFUSES THE PLATFORM OPERATOR — there is no
+ *      super-admin bypass on this platform.
+ *   2. **THEN THE TENANT OWNER**, so a merchant created before the permission name existed is not
+ *      locked out of their own customers. `creatorId()` returns `$this->id` for type `admin`.
+ *   3. **THEN THE SEEDED NAME.** `Manage Customer` and no new one: a permission absent from
+ *      `Utility::addNewData()` cannot exist as a row, evaluates FALSE for everybody including the
+ *      tenant owner, and that exact lockout has happened in this repository.
+ *
+ * **`custom.auth` IS NOT THE GATE.** It logs a token's owner into the guard matching the TOKENABLE
+ * CLASS, so a `Customer`'s and a `DeliveryBoy`'s token both PASS it on an `api/admin` route while
+ * `auth('web')` stays null. The principal is therefore derived from the `web` guard with an
+ * `instanceof User` test and nothing in this handler reads an identity from request input.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * THE SEGMENT IS RESOLVED THROUGH THE TENANT PREDICATE, NEVER `find()`
+ * -------------------------------------------------------------------------------------------------
+ *
+ * `customer_segments` is in neither `config/tenancy.php`'s `scoped_models` nor the `Cachable` set,
+ * so **`CustomerSegment::forStore()` is the whole of the isolation** — a bare `find()` would let one
+ * merchant read another's published tier by guessing an id, the pattern CLAUDE.md names as the most
+ * productive defect class here. The store comes from {@see AdminApiStore}, i.e. from the PRINCIPAL;
+ * a `store_id` in the query string can only SELECT among the stores they already own.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * EVERY REFUSAL IS HTTP 200 + `status: 0`, AND EACH CARRIES ITS OWN SENTENCE
+ * -------------------------------------------------------------------------------------------------
+ *
+ * **NEVER A 401 ON ANY PATH.** The shipped Flutter app force-clears its session on one, so a
+ * driver's token touching this endpoint would log a merchant out of the whole app. And the four
+ * sentences are the WEB handler's own, verbatim — *"Permission denied."*, *"No store is selected."*,
+ * *"Segment not found."* — because a 302 from a gate and a 302 from a missing row are the same
+ * status and opposite facts on the web, and a `status: 0` from each is the same on the wire. The
+ * tests key on the message.
+ *
+ * @see \App\Http\Controllers\CustomerSegmentController::show()  the web twin whose data this mirrors
+ * @see \App\Support\Segments\ProgrammeTier                      the only thing that decides what a shopper is told
+ */
+class CustomerSegmentTierApiController extends Controller
+{
+    use ApiResponser;
+
+    /** The seeded ability the web screen requires. No new name is introduced. */
+    public const PERMISSION = 'Manage Customer';
+
+    /** The principal may not read this store's customers at all. The web screen's own sentence. */
+    public const REFUSED_NOT_AUTHORISED = 'Permission denied.';
+
+    /** Nothing resolved — an operator who named no merchant, or a principal with no store. */
+    public const REFUSED_NO_STORE = 'No store is selected.';
+
+    /** No such segment IN THIS STORE. Another tenant's id lands here, which is the point. */
+    public const REFUSED_NOT_FOUND = 'Segment not found.';
+
+    /**
+     * The page size, which is the WEB SCREEN'S OWN and not a number chosen here.
+     *
+     * `CustomerSegmentController::index()` paginates at 25 for a stated reason: the loop below runs
+     * ONE UNCACHED COUNT SUBQUERY PER ROW, because a dynamic segment's membership IS its rule
+     * evaluated now and a stored `member_count` column would be the thing that drifts. A larger page
+     * here would multiply that cost against a surface whose web twin already decided it.
+     */
+    public const PER_PAGE = 25;
+
+    /**
+     * `GET api/admin/customer-segments`
+     *
+     *     store_id   optional; selects among the PRINCIPAL's own stores only {@see AdminApiStore}.
+     *     page       optional; 1 when absent or unreadable.
+     *
+     * WHY THIS DOOR EXISTS AT ALL, SAID PLAINLY: `show()` below answers for ONE segment and the app
+     * had no way to learn a segment id. Nothing in the shipped client carries one — measured, the
+     * string `segment` occurs in three files of `lib/` and in none as an identifier — so the tier
+     * endpoint without this one is a screen a merchant cannot reach. It mirrors
+     * {@see \App\Http\Controllers\CustomerSegmentController::index()}, which has shipped on the web
+     * since `MKT-004`, and it changes no existing contract.
+     *
+     * READ ONLY, and the SAME three refusals as `show()` — one gate, one store resolver, one
+     * vocabulary, so the list and the detail cannot disagree about who may look.
+     */
+    public function index(Request $request): JsonResponse
+    {
+        $principal = auth('web')->user();
+
+        if (! $principal instanceof User) {
+            return $this->error([], __(self::REFUSED_NOT_AUTHORISED));
+        }
+
+        if (! $this->permits($principal)) {
+            return $this->error([], __(self::REFUSED_NOT_AUTHORISED));
+        }
+
+        $storeId = AdminApiStore::forPrincipal($request, $principal);
+
+        if ($storeId === null) {
+            return $this->error([], __(self::REFUSED_NO_STORE));
+        }
+
+        /*
+         * THE PAGE NUMBER IS SANITISED HERE AND NOT HANDED TO THE PAGINATOR RAW. `?page[]=1` makes
+         * `query()` an ARRAY, and `(int)` on an array is a TypeError -- a 500 on a merchant's list
+         * screen. {@see AdminApiStore::integer()} is the shared coercion and answers null for every
+         * shape that is not a positive integer; a page past the end is a legitimate request and
+         * answers an empty list, which is what the paginator does with it.
+         */
+        $page = AdminApiStore::integer($request->query('page')) ?? 1;
+
+        $segments = CustomerSegment::forStore($storeId)
+            ->orderBy('name')
+            ->paginate(self::PER_PAGE, ['*'], 'page', $page);
+
+        /*
+         * ONE QUERY FOR THE WHOLE PAGE, NOT ONE PER ROW. `publishedFor()` is the authoritative
+         * disclosure predicate (see `show()`'s note on why it is asked rather than re-spelled); its
+         * ids are collected once and each row is tested against that set.
+         */
+        $live = ProgrammeTier::publishedFor($storeId)
+            ->map(static fn (CustomerSegment $row): int => (int) $row->id)
+            ->all();
+
+        $kinds = CustomerSegment::kinds();
+
+        $rows = [];
+
+        foreach ($segments as $segment) {
+            /*
+             * A DYNAMIC SEGMENT WHOSE STORED RULE NO LONGER PARSES MATCHES NOTHING, and the merchant
+             * must be TOLD rather than shown a zero -- the web screen's own words. `SegmentDefinition`
+             * drops a rule it does not recognise, because the row outlives the code, so an empty
+             * definition on a dynamic segment means either "never configured" or "configured with
+             * something this version dropped". Either way the honest word is "no rule", not "0
+             * customers", and a client cannot derive this from the count.
+             */
+            $ruleMissing = $segment->isDynamic() && $segment->rule()->isEmpty();
+
+            $rows[] = [
+                'id' => (int) $segment->id,
+                'name' => (string) $segment->name,
+                'kind' => (string) $segment->kind,
+                'kind_label' => __($kinds[$segment->kind] ?? $segment->kind),
+                'is_dynamic' => $segment->isDynamic(),
+                'rule_missing' => $ruleMissing,
+                'customers_count' => (int) $segment->customers()->count(),
+                /*
+                 * THE TIER SUMMARY TRAVELS WITH THE ROW so the list itself answers "which of my
+                 * segments is live on my storefront" -- the question this whole slice exists for --
+                 * without 25 further requests. `benefit` is NOT here: it is a paragraph, it belongs
+                 * on the detail screen, and sending it 25 times would make the list payload the
+                 * largest thing the app downloads for the smallest thing it shows.
+                 */
+                'tier' => [
+                    'published' => (bool) $segment->tier_published,
+                    'public_name' => $segment->tier_public_name === null
+                        ? null
+                        : (string) $segment->tier_public_name,
+                    'rank' => (int) $segment->tier_rank,
+                    'shown_to_shoppers' => in_array((int) $segment->id, $live, true),
+                ],
+            ];
+        }
+
+        return $this->success([
+            'store_id' => $storeId,
+            'segments' => $rows,
+            /*
+             * THE SHAPE `Api\DashboardController::CustomerList()` ALREADY PUBLISHES, key for key.
+             * A third pagination spelling in one API is a client branch nobody asked for.
+             */
+            'pagination' => [
+                'total' => $segments->total(),
+                'per_page' => $segments->perPage(),
+                'current_page' => $segments->currentPage(),
+                'last_page' => $segments->lastPage(),
+                'has_more' => $segments->hasMorePages(),
+            ],
+        ], 'customer segments');
+    }
+
+    /**
+     * `GET api/admin/customer-segments/{id}/tier`
+     *
+     *     {id}       the SEGMENT, read as a METHOD ARGUMENT and never as `$request->id`:
+     *                `Request::__get` reads `all()` BEFORE route parameters, so a query key of the
+     *                same name would win and the handler would authorise one row while answering
+     *                for another.
+     *     store_id   optional; selects among the PRINCIPAL's own stores only {@see AdminApiStore}.
+     *
+     * READ ONLY. It writes nothing — not the tier, not a view count, not a timestamp.
+     */
+    public function show(Request $request, $id): JsonResponse
+    {
+        $principal = auth('web')->user();
+
+        if (! $principal instanceof User) {
+            return $this->error([], __(self::REFUSED_NOT_AUTHORISED));
+        }
+
+        if (! $this->permits($principal)) {
+            return $this->error([], __(self::REFUSED_NOT_AUTHORISED));
+        }
+
+        $storeId = AdminApiStore::forPrincipal($request, $principal);
+
+        if ($storeId === null) {
+            return $this->error([], __(self::REFUSED_NO_STORE));
+        }
+
+        /*
+         * NO ROUTE-MODEL BINDING, and the id is coerced here rather than in a signature type. A
+         * bound model resolves BEFORE any gate runs and would read the row for a principal this
+         * handler is about to refuse; `(int)` on a non-numeric segment yields 0, which `forStore()`
+         * matches against nothing — the same refusal as a foreign id, which is correct.
+         */
+        $segment = CustomerSegment::forStore($storeId)->where('id', (int) $id)->first();
+
+        if ($segment === null) {
+            return $this->error([], __(self::REFUSED_NOT_FOUND));
+        }
+
+        /*
+         * "IS IT LIVE?" IS ASKED OF `ProgrammeTier`, NOT RE-SPELLED HERE, and that is the one piece
+         * of this payload worth arguing about. The web view prints its badge on
+         * `tier_published && trim(tier_public_name) !== ''`; `ProgrammeTier::publishedFor()` carries
+         * the SAME rule as a query, with `whereNotNull` AND `!= ''` for the reason its docblock
+         * gives — a published row with no shopper-facing name is not a tier, and falling back to the
+         * internal name is the one thing that may not happen. A third spelling of that predicate is
+         * how a phone comes to say "live" about a tier no shopper can see. Asking the authoritative
+         * query means a change to the disclosure rule moves this endpoint with it.
+         */
+        $live = ProgrammeTier::publishedFor($storeId)
+            ->contains(static fn (CustomerSegment $row): bool => (int) $row->id === (int) $segment->id);
+
+        $kinds = CustomerSegment::kinds();
+
+        return $this->success([
+            'store_id' => $storeId,
+            'segment' => [
+                'id' => (int) $segment->id,
+                /*
+                 * THE INTERNAL NAME TRAVELS, AND ONLY BECAUSE THIS IS THE MERCHANT'S OWN DOOR. The
+                 * owner's rule is that a SHOPPER-facing surface must not disclose segment
+                 * definitions; `ProgrammeTier::publicPayload()` is what enforces that and builds two
+                 * authored strings for the storefront. Here the reader is the merchant, holding
+                 * `Manage Customer` for their own store, looking at the screen whose whole purpose
+                 * is to print the internal and the public name SIDE BY SIDE so they can check which
+                 * is which. Omitting it would make the app unable to say which segment it is showing.
+                 */
+                'name' => (string) $segment->name,
+                'kind' => (string) $segment->kind,
+                'kind_label' => __($kinds[$segment->kind] ?? $segment->kind),
+                'is_dynamic' => $segment->isDynamic(),
+                /*
+                 * THE COUNT THE SCREEN PRINTS, computed and not stored — for a dynamic segment it
+                 * CANNOT be stored, because its membership is its rule evaluated now, and computing
+                 * the static ones the same way keeps one definition. The web `index()` docblock
+                 * records the same decision: *"a cached `member_count` column would be the thing
+                 * that drifts"*.
+                 */
+                'customers_count' => (int) $segment->customers()->count(),
+            ],
+            'tier' => [
+                /*
+                 * THE MERCHANT'S FOUR STORED VALUES, cast the way the model casts them so the app
+                 * parses a real boolean and a real integer rather than `"0"` — which is TRUTHY in
+                 * both languages. `result.dart` records 132 of 353 rows going red across 25 of 32
+                 * response models from a server sending a type a model did not expect.
+                 */
+                'published' => (bool) $segment->tier_published,
+                'public_name' => $segment->tier_public_name === null
+                    ? null
+                    : (string) $segment->tier_public_name,
+                'benefit' => $segment->tier_benefit === null ? null : (string) $segment->tier_benefit,
+                'rank' => (int) $segment->tier_rank,
+                /*
+                 * `shown_to_shoppers` IS NOT A SECOND SPELLING OF `published`, and that is why it is
+                 * on the wire. A row can be `published` with a blank public name — the create form
+                 * made that reachable before `updateTier()` existed — and `ProgrammeTier` treats it
+                 * as UNPUBLISHED. An app that received `published` alone would tell a merchant a
+                 * label is live on their storefront when no shopper can see it, which is the single
+                 * most expensive thing this endpoint could get wrong.
+                 */
+                'shown_to_shoppers' => $live,
+            ],
+        ], 'customer segment tier');
+    }
+
+    /**
+     * The three principals, in the order that works here.
+     *
+     * A VERBATIM MIRROR OF `CustomerSegmentController::permits()`, limb for limb, and the one place
+     * this slice copies rather than shares. The web method reads `auth('web')->user()` itself and
+     * returns `bool`; extracting it would mean editing a reviewed panel handler, which this slice is
+     * not authorised to do as a shortcut. The copy is three limbs long and each is asserted against
+     * the web door's behaviour by `Mkt005SegmentTierApiDoorTest`, in both directions, so the two
+     * cannot silently drift.
+     */
+    private function permits(User $principal): bool
+    {
+        if (UserPolicy::isOperator($principal)) {
+            return true;
+        }
+
+        if ((int) $principal->creatorId() === (int) $principal->id) {
+            return true;
+        }
+
+        return (bool) $principal->isAbleTo(self::PERMISSION);
+    }
+}

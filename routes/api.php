@@ -767,6 +767,103 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     Route::post('stock-holds', [\App\Http\Controllers\Api\StockHoldApiController::class, 'place'])
         ->middleware(['custom.auth', 'AdminApiLog']);
 
+    /*
+     * `MKT-005` / `GAP-191` -- THE MEMBERSHIP TIER A SEGMENT CARRIES, FOR THE SHIPPED ADMIN APP.
+     *
+     * WHY IT HAD TO BE DECLARED HERE, MEASURED: `customer-segments/{id}/tier` exists in
+     * `routes/web.php` inside the `['auth','xss','setlocate','verified']` panel group and had NO
+     * `api/admin` door at all, so `customer-segments` and `tier_public_name` occurred ZERO times in
+     * `routes/api.php` and in `Api\DashboardController`. A tier is the one segment field that
+     * reaches a SHOPPER, so "what is live on my storefront right now" was a question a merchant
+     * could answer from a laptop and not from the phone in their hand.
+     *
+     * GET AND THE READ HALF ONLY. The web door is a POST, and its handler's own docblock records why
+     * a blank field may mean "clear this" THERE: that form is rendered with the current values in
+     * it. A phone that cleared `tier_benefit` by omitting a key would reproduce exactly the defect
+     * `updateTier()` exists to correct -- a merchant re-saving one field and silently taking a
+     * storefront label down -- so the write is a separate decision with its own refusal set and is
+     * deliberately not declared here.
+     *
+     * `GET admin/customer-segments/{id}/tier` IS DECLARED NOWHERE ELSE IN THIS FILE -- checked,
+     * because CLAUDE.md records that a later same-method+URI declaration REPLACES the earlier one
+     * and silently drops its middleware. Nothing shadows it either: the storefront `{slug}/...`
+     * routes above are one and two segments deep and this is four.
+     *
+     * `['custom.auth','AdminApiLog']`, the pair every sibling in this group carries. **`custom.auth`
+     * IS NOT THE GATE**: it logs a token's owner into the guard matching the TOKENABLE CLASS, so a
+     * shopper's and a driver's token both pass it. The handler derives its principal
+     * (`auth('web')` + `instanceof User`), asks the EXISTING seeded `Manage Customer` operator-first
+     * -- a new permission name would be a row `Utility::addNewData()` never seeds, which no role
+     * could hold -- and resolves the segment through `CustomerSegment::forStore()`, which is the
+     * whole of the isolation because that table is in no `scoped_models` list. Every refusal is
+     * HTTP 200 with `status: 0` and the web screen's own sentence; **never a 401 on any path**,
+     * because the shipped app force-clears its session on one.
+     */
+    Route::get('customer-segments/{id}/tier', [\App\Http\Controllers\Api\CustomerSegmentTierApiController::class, 'show'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * THE LIST THE TIER DOOR ABOVE NEEDS IN ORDER TO BE REACHABLE AT ALL.
+     *
+     * MEASURED BEFORE IT WAS WRITTEN: nothing in the shipped admin app carries a segment id. The
+     * string `segment` occurs in three files of `lib/` and in none of them as an identifier, and
+     * there was no `api/admin` segment route of any kind -- so `customer-segments/{id}/tier` alone
+     * is an endpoint whose only caller would be a merchant typing a primary key. This is the door
+     * that answers "which segments does my store have, and which of them are live on my storefront".
+     *
+     * IT MIRRORS `CustomerSegmentController::index()`, which has shipped on the web since `MKT-004`:
+     * the same `forStore()` predicate, the same `orderBy('name')`, the same page size of 25 (the web
+     * states its reason -- one uncached count subquery PER ROW, because a dynamic segment's
+     * membership is its rule evaluated now), and the same "a dynamic segment whose stored rule no
+     * longer parses matches nothing and the merchant must be told" distinction. It adds nothing the
+     * web screen does not print and changes no existing contract.
+     *
+     * THE PAGINATION KEYS ARE `Api\DashboardController::CustomerList()`'s, key for key. A third
+     * pagination spelling inside one API is a client branch nobody asked for.
+     *
+     * `GET admin/customer-segments` IS DECLARED NOWHERE ELSE IN THIS FILE -- checked, for the reason
+     * the tier route's own note gives. The two are different URIs (`customer-segments` is one
+     * segment deep, the tier is three), so neither shadows the other, and Laravel matches the static
+     * `customer-segments` ahead of any `{slug}` pattern regardless of order.
+     *
+     * SAME GATE, SAME STORE RESOLVER, SAME THREE REFUSAL SENTENCES as the tier door -- one handler
+     * class holds both, so a list and a detail screen cannot come to disagree about who may look.
+     */
+    Route::get('customer-segments', [\App\Http\Controllers\Api\CustomerSegmentTierApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `ORD-008` -- THE WAREHOUSE WAVE ON A PHONE, AND THE ONLY ORDER DOCUMENT THAT IS NOT PER ORDER.
+     *
+     * WHY IT HAD TO BE DECLARED HERE, MEASURED: four sibling order documents ship on the web -- the
+     * invoice, the shipping label, the per-order packing list and this wave -- and the admin app has
+     * only the invoice. `order.pick_list` is a web GET returning a Blade keyed on `?orders[]=`, so a
+     * merchant standing in their own warehouse holding a phone had no way to see which SKUs a batch
+     * of orders needs. This returns the DATA that view renders, from the same
+     * `PickList::forOrders()` builder, so the two surfaces cannot disagree about what is in a wave.
+     *
+     * `/orders/pick-list` AND NOT A PARAMETER ON ANY EXISTING ORDER ROUTE. Every other `/orders/*`
+     * declaration in this group is a POST or a DELETE that WRITES (`update-status`,
+     * `fulfilment-stage`, `shipment`, `shipment-state`, `cod-collection`, `notes/*`); this one
+     * writes nothing, so it is a GET and a path of its own. `GET admin/orders/pick-list` is declared
+     * nowhere else in this file -- checked, for the replacement rule above.
+     *
+     * READ ONLY, which is load-bearing rather than incidental: marking a wave picked stays with
+     * `OrderFulfilment`, per order, where the owner's 2026-11-29 stage decision put it, and this app
+     * already has `POST /orders/fulfilment-stage` for that write. A document that advanced a stage
+     * would make printing a side effect.
+     *
+     * `['custom.auth','AdminApiLog']` as every sibling carries, and `custom.auth` IS NOT THE GATE.
+     * The handler derives its principal, asks the EXISTING seeded `Show Order` operator-first -- the
+     * READ permission the web twin uses, not `Manage Order`, because a door demanding a write
+     * permission to print a document would push merchants to over-grant their pickers -- and filters
+     * the caller's order ids against the PRINCIPAL's store, never a request value. Its three refusal
+     * sentences are `OrderPickListController`'s own constants, imported rather than re-typed, so the
+     * phone and the browser describe one refusal the same way. HTTP 200 + `status: 0` throughout.
+     */
+    Route::get('orders/pick-list', [\App\Http\Controllers\Api\OrderPickListApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
 });
 
 

@@ -497,6 +497,21 @@
             "field": "helpTopicsUrl",
             "path": "/help-topics",
             "commented": false
+        },
+        {
+            "field": "customerSegmentsUrl",
+            "path": "/customer-segments",
+            "commented": false
+        },
+        {
+            "field": "customerSegmentTierUrl",
+            "path": "/customer-segments/{segment}/tier",
+            "commented": false
+        },
+        {
+            "field": "orderPickListUrl",
+            "path": "/orders/pick-list",
+            "commented": false
         }
     ],
     "fragments": [
@@ -517,6 +532,7 @@
         "customerIdUrl",
         "deliveryBoyIdUrl",
         "langUrl",
-        "andSurfaceUrl"
+        "andSurfaceUrl",
+        "andOrdersUrl"
     ]
 }
