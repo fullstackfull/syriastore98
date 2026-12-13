@@ -336,6 +336,18 @@ final class MerchantAnalyticsFigures
             'conversion' => self::conversion($orders, $visits, $period, $visitCoverageNote, $baselineCovered),
             'customers' => self::customers($storeId, $from, $to, $period),
             'redemptions' => self::redemptions($storeId, $storeCurrency, $from, $to, $period),
+
+            /*
+             * `P05-10` / `P5-5` -- COUPON AND PROMOTION ANALYTICS, which the tile above is the TOTAL
+             * of. Released 2026-12-13: the row was held on the owner's `P4-F134`/`P4-F135` review
+             * with the gap *"no coupon figure can be made authoritative"*, and the owner's pricing
+             * ruling of the same day answers exactly that question by naming
+             * `applied_discount_amount` as the authoritative monetary value.
+             *
+             * THE SAME WINDOW AS THE TILE, deliberately: a breakdown under a total over a different
+             * period is a figure that cannot be checked against the one above it.
+             */
+            'couponPerformance' => self::couponPerformance($storeId, $from, $to, $period),
             'retention' => self::retention($storeId),
 
             /*
@@ -413,6 +425,105 @@ final class MerchantAnalyticsFigures
     }
 
     /**
+     * `P05-10` / `P5-5` — WHICH COUPONS ACTUALLY DISCOUNTED MONEY, AND HOW MUCH EACH TOOK OFF.
+     *
+     * -------------------------------------------------------------------------------------------
+     *  WHY THIS ROW WAS HELD, AND WHAT RELEASED IT
+     * -------------------------------------------------------------------------------------------
+     * `P05-10` carried the owner instruction *"Review P4-F134 and P4-F135 before using
+     * coupon-redemption records as authoritative data"* and its gap read *"no coupon figure can be
+     * made authoritative, and the existing uncaveated coupon totals keep shipping."* Three things
+     * answer it, none of them an engineering opinion: both defects are closed with tests
+     * (`ApiCouponRedemptionRecordingTest`, `WebCheckoutCouponRedemptionTest`); the one uncaveated
+     * surface the row named, `UserCouponDataTable`'s amount column, was caveated on 2026-12-07; and
+     * the owner ruled on 2026-12-13 which figure is authoritative — *"the actual monetary amount
+     * deducted, not the configured percentage rate… use the existing server-derived
+     * `applied_discount_amount`"*.
+     *
+     * WHAT IS STILL NOT CLAIMED. The owner's review of F134/F135 is theirs to record and this figure
+     * does not perform it: every row carries whichever coverage caveat the total above it carries,
+     * and under the BLOCKING one the panel shows the reason instead of numbers. A disclosure that
+     * says a figure is not authoritative does not make it authoritative, which is this row's own
+     * point (6) and CLAUDE.md §4.1.
+     *
+     * -------------------------------------------------------------------------------------------
+     *  NO SECOND AGGREGATION, AND THE REFUSAL IS THE SAME REFUSAL
+     * -------------------------------------------------------------------------------------------
+     * `CouponRedemption::byCoupon()` is `for()`'s query with a second grouping — one amount
+     * expression, one tenant predicate, one coverage doctrine, one caveat pair — so these rows add
+     * up to the tile beside them. A merchant checks exactly that.
+     *
+     * THE WITHHELD BRANCH REUSES `redemptions()`' OWN SENTENCES rather than writing new ones. They
+     * are already translated, already say which day the records start and how many discounted orders
+     * have no record, and a second wording of one fact is a second thing to keep true. The panel
+     * prints no rows in that state, which `<x-ss.breakdown>` renders as `Not available` with the
+     * reason beneath — never a zero, because a 0 beside a coupon code is the claim *this coupon
+     * discounted nothing*, and here there is no period in which that could be checked.
+     *
+     * @return array{rows: list<array{label: string, detail: string, count: string}>, period: string, hint: string}
+     */
+    private static function couponPerformance(
+        int $storeId,
+        CarbonInterface $from,
+        CarbonInterface $to,
+        string $period,
+    ): array {
+        $window = MetricWindow::between(
+            CarbonImmutable::instance($from),
+            CarbonImmutable::instance($to)
+        );
+
+        $metric = new CouponRedemption();
+        $total = $metric->for(MetricScope::store($storeId), $window);
+
+        if (! $total->isAuthoritative()) {
+            return [
+                'rows' => [],
+                'period' => $period,
+                'hint' => CaveatedFigure::forFigures(
+                    $period,
+                    $total->caveats(),
+                    [self::couponCoverageReason($storeId)],
+                )->hint(),
+            ];
+        }
+
+        $built = CouponPerformanceRows::build($metric->byCoupon(MetricScope::store($storeId), $window));
+
+        return [
+            'rows' => $built['rows'],
+            'period' => $period,
+            'hint' => CaveatedFigure::forFigures(
+                $period,
+                $built['caveats'] === [] ? $total->caveats() : $built['caveats'],
+                [
+                    __('How much each coupon actually took off, read from the discount your store recorded against each order. The rows add up to the coupon total above. Coupons that were not used in this period are not listed.'),
+                ],
+            )->hint(),
+        ];
+    }
+
+    /**
+     * WHY A COUPON FIGURE CANNOT BE SHOWN FOR THIS STORE AND THIS PERIOD, in the words
+     * `redemptions()` already uses.
+     *
+     * Extracted rather than copied when `P05-10` added the second consumer: the sentence names a
+     * date and a count, and two copies of a sentence that names data is two chances to name it
+     * differently. `redemptions()` composed it inline and now calls this.
+     */
+    private static function couponCoverageReason(int $storeId): string
+    {
+        $coverage = CouponRedemptionCoverage::forStore($storeId);
+
+        return $coverage->hasNothingComplete()
+            ? __('No coupon redemption in this store has a complete record, so this figure cannot be shown. Redemptions are recorded in full for orders placed from now on; earlier ones are not reconstructed.')
+            : __('Coupon redemptions are recorded in full only from :date, which is after this period began, so this figure cannot be shown. Earlier redemptions are not reconstructed. Orders in this store with a discount but no redemption record: :count.', [
+                'date' => self::day($coverage->completeFrom()),
+                'count' => number_format($coverage->ordersWithoutRow()),
+            ]);
+    }
+
+    /**
      * WHAT COUPONS COST THIS STORE IN THIS PERIOD. P5-5, section 9.
      *
      * The figure is only shown when `CouponRedemption` says it may be: that metric decides per
@@ -440,14 +551,10 @@ final class MerchantAnalyticsFigures
         );
 
         if (! $result->isAuthoritative()) {
-            $coverage = CouponRedemptionCoverage::forStore($storeId);
-
-            $reason = $coverage->hasNothingComplete()
-                ? __('No coupon redemption in this store has a complete record, so this figure cannot be shown. Redemptions are recorded in full for orders placed from now on; earlier ones are not reconstructed.')
-                : __('Coupon redemptions are recorded in full only from :date, which is after this period began, so this figure cannot be shown. Earlier redemptions are not reconstructed. Orders in this store with a discount but no redemption record: :count.', [
-                    'date' => self::day($coverage->completeFrom()),
-                    'count' => number_format($coverage->ordersWithoutRow()),
-                ]);
+            /* `P05-10` gave this sentence a second consumer, so it moved to `couponCoverageReason()`
+               -- it names a date and a count, and two copies of a sentence that names data are two
+               chances to name it differently. */
+            $reason = self::couponCoverageReason($storeId);
 
             /*
              * THE METRIC'S OWN LIST, WHOLE, EVEN ON A WITHHELD FIGURE -- and that is the carrier's

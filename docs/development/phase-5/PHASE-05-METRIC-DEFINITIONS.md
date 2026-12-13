@@ -146,6 +146,23 @@ why P4-F124 moves such rows to `cancelled` rather than leaving them at `unpaid`.
 
 **Verification test.** A cancelled COD order appears in none of the three.
 
+**Surfaces (`D-N35`, 2026-12-13).** *Orders still awaiting payment* — a **panel of three rows with no total** on `/analytics`,
+its cross-tenant counterpart on `/platform/analytics` (one row per *part and currency*,
+because across tenants a part can be owed in two denominations), and both downloads. The
+panel also carries the counts the metric exposes for money its three predicates do **not**
+reach — a partly-paid order and an order awaiting payment by some other method are in none
+of the three rows — so the three never read as the whole of what is owed. The row labels
+chosen under `D-N35`: *Cash on delivery still to collect*, *Bank transfers awaiting
+settlement*, *Unpaid*, under the column *Why it is outstanding*.
+
+**WHY THIS LINE IS HERE AT ALL.** `P05-02`(2), `P05-03`(d) and `P05-04` each recorded this metric
+as *"computed by a class nothing instantiates"* while its verification test above passed, and
+`P05-03`(d) named the consequence in one sentence: *"their definitions have been verified against a
+class and never against the product."* So every section this applied to now states where a reader
+sees it, and `OrderSettlementFiguresReachTheirSurfacesTest` (12 cases) plus
+`tests/Support/bin/mutate-dn35-settlement-figures.py` (8 mutations, all caught) hold it there in
+both languages, on both screens and in both downloads.
+
 ---
 
 ## 4. Cancelled orders
@@ -163,6 +180,19 @@ than silently worked around.**
 
 **Verification test.** A cancellation through each door appears, and the one that writes no
 `cancel_date` is still counted via the fallback.
+
+**Surface (`D-N35`, 2026-12-13).** *Value of cancelled orders* — a **tile** on `/analytics` and a
+per-currency **table** on `/platform/analytics` (a cross-tenant money figure is a set of amounts and
+never a total), plus both downloads. The label names the VALUE and not the count, because the metric
+sums `customer_total` and *"cancelled orders"* alone reads as a number of orders. **The date note
+above travels with the figure rather than being buried here**: when the fallback has been used, the
+tile states how many cancellations were placed by their financial row's `updated_at` instead of a
+`cancel_date`, so a reader can judge whether the period's edges matter to them.
+
+**WHY THIS LINE IS HERE AT ALL** is stated once, in §3's own Surfaces note: this metric was recorded
+as *"computed by a class nothing instantiates"* by three requirement rows while its verification
+test above passed. `OrderSettlementFiguresReachTheirSurfacesTest` and
+`tests/Support/bin/mutate-dn35-settlement-figures.py` hold all five on their surfaces.
 
 ---
 
@@ -188,6 +218,18 @@ metric may imply it has counted them.
 
 **Verification test.** An order at `Accept` contributes nothing; one at `Refunded` contributes once;
 a replayed refund contributes once.
+
+**Surface (`D-N35`, 2026-12-13).** *Refunds paid to customers* — a **tile** on `/analytics`, a
+per-currency **table** on `/platform/analytics`, and both downloads. **"Paid"** is the load-bearing
+word in the label, because this section's sharpest exclusion is that an AGREED refund is not a paid
+one. The tile answers `PARTIAL_REFUNDS_EXCLUDED` in its own words rather than leaving the generic
+sentence: *this is the least that went back, never more* — a bound a merchant can act on, where
+"partial refunds are excluded" invites them to guess in which direction.
+
+**WHY THIS LINE IS HERE AT ALL** is stated once, in §3's own Surfaces note: this metric was recorded
+as *"computed by a class nothing instantiates"* by three requirement rows while its verification
+test above passed. `OrderSettlementFiguresReachTheirSurfacesTest` and
+`tests/Support/bin/mutate-dn35-settlement-figures.py` hold all five on their surfaces.
 
 ---
 
@@ -277,6 +319,20 @@ currently shown, and the paragraphs above must not be read as describing live be
 **Verification test.** The two computations agree on a dataset containing a paid order, a cancelled
 paid order, a refunded order and an unpaid order, **in one currency**. **Disagreement there is a
 reconciliation defect and must fail the build, not be averaged.**
+
+**Surface (`D-N35`, 2026-12-13).** *Net money received* — a **tile** on `/analytics`, a per-currency
+**table** on `/platform/analytics`, and both downloads. Not *"net revenue"* and not *"profit"*: this
+is the movement record's own net and nothing is deducted for the cost of the goods, which the tile's
+own sentence says. **The cross-check's verdict reaches the reader rather than stopping at the
+build**: the two reconciliation caveats are answered in the tile's words — a divergence says which
+of the two legs is shown and asks for a report, and *not comparable* says the two legs are
+denominated differently and that nothing was converted. Across tenants *not comparable* is the
+likelier of the two, because one store that changed currency mid-life is enough.
+
+**WHY THIS LINE IS HERE AT ALL** is stated once, in §3's own Surfaces note: this metric was recorded
+as *"computed by a class nothing instantiates"* by three requirement rows while its verification
+test above passed. `OrderSettlementFiguresReachTheirSurfacesTest` and
+`tests/Support/bin/mutate-dn35-settlement-figures.py` hold all five on their surfaces.
 
 ---
 
@@ -397,6 +453,82 @@ tile on `/analytics` does: outside the complete period it renders *Not available
 rather than a number, because a number under a "this cannot be trusted" sentence gets read as a
 number. **Campaign-redemption reporting over historical windows is still not supported.**
 
+### 9.1 Which money a redemption is worth — owner ruling, 2026-12-13
+
+**THE AMOUNT EXPRESSION IS `COALESCE(order_coupon_details.applied_discount_amount,
+order_coupon_details.coupon_discount_amount)`, and it is a constant
+(`CouponRedemption::AMOUNT_EXPRESSION`) rather than a literal because the figure now has two
+readers.**
+
+The owner ruled: *"the authoritative financial meaning of an applied discount is the actual monetary
+amount deducted, not the configured percentage rate… use the existing server-derived
+`applied_discount_amount` as the authoritative monetary value."* `coupon_discount_amount` is **not
+reliably money**: `CouponDiscountAmountProducerCensusTest` measures seven producers and two of them
+write the **configured rate**, so a 10% coupon that took 22.00 off a 220.00 basket contributed
+**10.00** to this figure while a flat coupon contributed its real money, and the two were added
+together.
+
+**It is a COALESCE and deliberately not a column swap.** `applied_discount_amount` (`GAP-1401`) is
+NULL exactly where no writer established one — every row written before that column existed — so a
+swap would re-report the whole back history as `0.00`. The ruling's *"preserve historical records"*:
+no migration, no backfill, and a pre-`GAP-1401` row keeps answering what it answers today.
+
+**NEITHER CAVEAT NARROWS.** `COUPON_REDEMPTION_COVERAGE` / `_UNRELIABLE` are about which orders
+recorded a redemption **at all**, not about which column the figure is read from. A window reaching
+back before `P4-F134`/`P4-F135` is still both under- and over-counted. What changed is that the rows
+it *does* have mean one thing instead of two.
+
+**`FLOAT_PRECISION` still applies and its basis is unchanged**: both columns of the COALESCE are
+`float()` on `order_coupon_details`. Per CLAUDE.md `$table->float()` emits a MySQL `double`, so
+whether that caveat is right at all is a separate question held in the financial review pack
+(`J24`) and is **not** decided here.
+
+### 9.2 Per coupon — the same figure, grouped (`P05-10`, 2026-12-13)
+
+**Computed by.** `CouponRedemption::byCoupon()` — *not* a second class, and the distinction is the
+design. A per-coupon money report is one aggregation with a second **grouping**: it shares §9's
+amount expression, tenant predicate, coverage doctrine and caveat pair, and the only difference is
+`GROUP BY`. Two answers to one money question is the defect `P4-F120` **is**.
+
+**Consequently the rows add up to the total above them**, which is asserted as an arithmetic
+identity rather than described
+(`CouponPerformanceIsTheSameFigureGroupedTest::test_the_rows_add_up_to_the_total_above_them`). A
+merchant checks exactly that, and a report whose rows do not add up to its total is worse than no
+report because they conclude the wrong one is broken.
+
+**What a row is.** One per coupon **code as the order recorded it**
+(`order_coupon_details.coupon_code`, never the current `coupons` row — a coupon can be renamed or
+deleted and its money must not leave the report while staying in the total), carrying the money and
+`COUNT(DISTINCT orders.id)`. The **money** sums detail rows, as the total does; the **order count**
+is of orders, because `order_coupon_details` permits a fan-out and the pre-fix writers were not
+idempotent.
+
+**What it is still not.** No rate (the denominator is nobody's to choose) and no revenue
+attributable to a coupon (which order total, refunds and currency mixing are an owner decision).
+`CouponRedemptionsByCoupon` argues both exclusions at length and §9.2 reopens neither.
+
+**Across tenants a row says how many stores it covers**, per `D-N42`'s rule for campaign traffic:
+`coupons` is per store, so two tenants can each own `SPRING` and a grouped row merges them.
+
+**Surfaces.** `Coupon performance` — a panel directly beneath the `Coupon discounts given` tile on
+`/analytics`, its operator counterpart on `/platform/analytics`, and both downloads. Under the
+blocking caveat the panel shows **no rows and the reason**; never a `0.00` beside a coupon code,
+which is the claim *this coupon discounted nothing* in a state where no period could check it.
+
+**Verification tests.** `CouponPerformanceIsTheSameFigureGroupedTest` (8 cases) — the identity, the
+money-not-rate reading per coupon, the pre-`GAP-1401` fallback, the fan-out, a deleted coupon's row,
+the deterministic order, cross-tenant isolation of an identical code, and every row carrying the
+total's caveats. `CouponPerformanceReachesItsSurfacesTest` (8 cases) — both facades, both screens in
+EN and AR, the store-count note on the operator screen and its absence on the merchant's, the
+withheld state, and both downloads. `tests/Support/bin/mutate-p0510-coupon-performance.py` — 12
+mutations, 11 caught and 1 declared survivor with its equivalence argument.
+
+**What this does NOT discharge.** `P05-10`'s status stays **OWNER DECISION REQUIRED**. The owner's
+`P4-F134`/`P4-F135` review is what would make a coupon figure authoritative in general, and a
+disclosure stating that it is not does not perform that review — this row's own point (6) and
+CLAUDE.md §4.1. The owner's 2026-12-13 ruling answers *which figure is the money*; it does not
+answer *whether the redemption records may be treated as authoritative data*.
+
 **Verification test.** `P05-03`(a) recorded that this section named none although tests for it
 existed; these are the tests, named rather than written. `MetricLayerTest::test_coupon_redemption_over_an_all_time_window_is_never_authoritative`
 and `::test_coupon_redemption_inside_the_recorded_period_is_authoritative` — the per-window verdict
@@ -422,6 +554,31 @@ agreeing with its total. The financial row is the snapshot taken at order time a
 
 **Verification test.** An order whose `delivery_price` was later zeroed still reports its original
 shipping on the financial row.
+
+**Surfaces (`D-N35`, 2026-12-13).** *Shipping and tax collected* — a **panel of two rows** on
+`/analytics` (column *Charge*, rows *Shipping charged* and *Tax charged*), its cross-tenant
+counterpart on `/platform/analytics` with a currency column, and both downloads. **The two are never
+added together**, for §3's reason applied to a different pair: tax is remitted and delivery is paid
+to a carrier, so neither is the merchant's to keep and a single "shipping and tax" number answers no
+question.
+
+**`D-N36` IS DISCLOSED HERE, NOT ANSWERED.** The open inclusion question — whether *collected*
+should exclude rows whose payment never arrived — remains the owner's, and the panel states the
+basis it actually uses in its own words: *"Every order with a financial record in this period is
+counted, whether or not it has been paid for."* That is the precedent §13 and §28 set for shipping a
+figure that rests on an open owner question: state the basis, do not pick an answer.
+
+**The row label is `Shipping charged`, reusing this project's existing key, and that is a
+localisation decision with a measured reason.** `__('Shipping')` IS declared in `ar.json` and renders
+*"النقل البحري"* — **sea freight** — a vendored artefact (`Shipping Class` is *"فئة السفن"*, ship
+class, from the same hand). A declared key is not a correct key, and the localisation census can
+only see the first, so the obvious label would have printed the wrong word on the Arabic page while
+every ratchet read clean.
+
+**WHY THIS LINE IS HERE AT ALL** is stated once, in §3's own Surfaces note: this metric was recorded
+as *"computed by a class nothing instantiates"* by three requirement rows while its verification
+test above passed. `OrderSettlementFiguresReachTheirSurfacesTest` and
+`tests/Support/bin/mutate-dn35-settlement-figures.py` hold all five on their surfaces.
 
 ---
 

@@ -132,6 +132,14 @@ final class PlatformAnalyticsFigures
              * definitions forbid, so they are breakdowns whose rows carry the part AND the
              * currency.
              */
+            /*
+             * `P05-10` / `P5-5` -- THE OPERATOR'S HALF OF COUPON AND PROMOTION ANALYTICS, built in
+             * the same change as the merchant's for the reason `P05-14`'s Gap records FOUR times:
+             * a figure added on one screen and not the other leaves the operator reading a
+             * different book from their merchants. `MerchantAndPlatformFigureParityTest` declares
+             * the pair.
+             */
+            'couponPerformance' => self::couponPerformanceAcrossStores($storeIds, $now),
             'unpaidOrders' => self::unpaidOrdersAcrossStores($coverage),
             'cancellations' => self::cancellationsAcrossStores($coverage),
             'refundsPaid' => self::refundsPaidAcrossStores($storeIds, $now),
@@ -2427,6 +2435,73 @@ final class PlatformAnalyticsFigures
      * Bidi isolation, as MerchantAnalyticsFigures does: a Western-digit number inside an Arabic
      * sentence otherwise reorders around neighbouring punctuation.
      */
+    /**
+     * `P05-10` / `P5-5` — WHICH COUPONS DISCOUNTED MONEY ACROSS EVERY STORE.
+     *
+     * THE MERCHANT'S PANEL WITH ONE ADDITION AND ONE SUBTRACTION, both forced by the wider scope.
+     *
+     *   * ADDED: how many STORES are behind a row. `coupons` is per store, so two tenants can each
+     *     own a coupon spelled `SPRING`, and a grouped row MERGES them -- an operator reading
+     *     "SPRING: 900.00" over a platform where nine stores ran their own SPRING would take it for
+     *     one campaign. `D-N42` settled the identical question for campaign traffic and the answer
+     *     there is to say how many stores the row covers; `CouponPerformanceRows` appends it from
+     *     the count `byCoupon()` computes, so the screen and the download cannot differ.
+     *   * SUBTRACTED: nothing is converted and nothing is totalled. A row whose stores sell in two
+     *     currencies lists both amounts in its own cell, separated, never summed -- §11 rule 3, and
+     *     there is no historical rate to convert with.
+     *
+     * THE SCOPE IS EVERY STORE OVER THE RECENT WINDOW, exactly as `redemptions()` above, and for
+     * `redemptions()`' own reason: this reads the coupon records attached to orders, so
+     * `LedgerCoverage` has nothing to say about it and excluding a store for want of a FINANCIAL row
+     * would drop its coupons for a reason that has nothing to do with coupons.
+     *
+     * THE WITHHELD BRANCH IS `redemptions()`' BRANCH, REUSED RATHER THAN RESTATED. It already counts
+     * the stores whose records cannot vouch for the window, from the same `CouponRedemptionCoverage`
+     * the verdict comes from, so the sentence and the verdict cannot disagree. One store still
+     * carrying pre-fix history is enough to withhold, which is the common state across many tenants
+     * and is not an error.
+     *
+     * @param  list<int>  $storeIds
+     * @return array{rows: list<array{label: string, detail: string, count: string}>, period: string, hint: string}
+     */
+    private static function couponPerformanceAcrossStores(array $storeIds, CarbonImmutable $now): array
+    {
+        if ($storeIds === []) {
+            return self::noStoreBlock();
+        }
+
+        $metric = new CouponRedemption();
+        $scope = MetricScope::stores($storeIds);
+        $window = self::recentWindow($now);
+
+        $total = $metric->for($scope, $window);
+
+        if (! $total->isAuthoritative()) {
+            /* The SAME withheld block the total above it shows, down to the store count: a panel
+               that said "we cannot say" for a different reason than the figure it breaks down would
+               be two verdicts on one record. */
+            return self::redemptions($storeIds, $now);
+        }
+
+        $built = CouponPerformanceRows::build($metric->byCoupon($scope, $window), true);
+
+        $notes = [
+            __('How much each coupon actually took off across every store, read from the discount recorded against each order. The rows add up to the coupon total above. A coupon code used by more than one store says so on its own row, because two stores can use the same code for different campaigns.'),
+        ];
+
+        return [
+            'rows' => $built['rows'],
+            'period' => self::recentPeriod(),
+            'hint' => implode(' ', array_merge(
+                $notes,
+                array_map(
+                    static fn (string $caveat): string => MetricCaveat::message($caveat),
+                    $built['caveats'] === [] ? $total->caveats() : $built['caveats']
+                )
+            )),
+        ];
+    }
+
     /**
      * `D-N35` / `P05-14` — §3 ACROSS TENANTS: WHAT IS STILL OWED, SPLIT BY WHY, PER CURRENCY.
      *

@@ -96,6 +96,7 @@ final class AnalyticsExportRows
              * disclosure on every row, which is what a spreadsheet needs: sorting, filtering or
              * copying a range all separate a number from its footnote.
              */
+            'couponPerformance' => __('Coupon performance'),
             'unpaidOrders' => __('Orders still awaiting payment'),
             'shippingAndTax' => __('Shipping and tax collected'),
         ];
