@@ -6285,6 +6285,14 @@ $result = app(\App\Services\StoreNotificationService::class)
             $couponss = new ApiController();
             $apply_coupon_response = $couponss->apply_coupon($request, $slug);
             $apply_coupon = (array) $apply_coupon_response->getData()->data;
+            /* `P01-C2`: THE SERVER'S OWN ANSWER FOR THIS COUPON, kept for the `order_coupon_details`
+               writer below, which until 2026-12-13 recorded `coupon_discount_amount` and
+               `coupon_final_amount` straight out of the CALLER's `coupon_info` on this handler's
+               `$request->all()` fallback. {@see \App\Support\Commerce\RecordedCouponFigure} holds
+               the rule and the measurement; it accepts this answer only when the coupon it priced is
+               the coupon the writer resolved, which is the code/id pairing the independent review of
+               `$ssAppliedCouponDiscount` named. */
+            $ssPricedCouponAnswer = $apply_coupon;
 
             $order_array['coupon']['message'] = $apply_coupon['message'];
             $order_array['coupon']['status'] = false;
@@ -6331,6 +6339,14 @@ $result = app(\App\Services\StoreNotificationService::class)
             $couponss = new ApiController();
             $apply_coupon_response = $couponss->apply_coupon($request, $slug);
             $apply_coupon = (array) $apply_coupon_response->getData()->data;
+            /* `P01-C2`: THE SERVER'S OWN ANSWER FOR THIS COUPON, kept for the `order_coupon_details`
+               writer below, which until 2026-12-13 recorded `coupon_discount_amount` and
+               `coupon_final_amount` straight out of the CALLER's `coupon_info` on this handler's
+               `$request->all()` fallback. {@see \App\Support\Commerce\RecordedCouponFigure} holds
+               the rule and the measurement; it accepts this answer only when the coupon it priced is
+               the coupon the writer resolved, which is the code/id pairing the independent review of
+               `$ssAppliedCouponDiscount` named. */
+            $ssPricedCouponAnswer = $apply_coupon;
             $order_array['coupon']['message'] = $apply_coupon['message'];
             $order_array['coupon']['status'] = false;
             if (!empty($apply_coupon['final_price'])) {
@@ -6988,13 +7004,31 @@ $result = app(\App\Services\StoreNotificationService::class)
             $OrderCouponDetail->coupon_code = $Coupon->coupon_code ?? '-';
             $OrderCouponDetail->coupon_discount_type = $Coupon->coupon_type ?? 'percentage';
             $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
-            $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0; // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
-            /* `P01-C2`: see `$ssCouponFinalAmount` above. The fallback is what this line said
-               before, so a path that establishes nothing keeps its own figure -- which on the
-               cash-on-delivery writers is the 0.00 this column has always held. */
+            /* `P01-C2`: NOT THE CALLER'S. This read `$coupon_data['coupon_discount_amount']`, and on
+               this handler's `$request->all()` fallback that array IS the caller's -- measured
+               2026-12-13 through `POST {slug}/whatsapp`: 99999 recorded for a coupon the store
+               configured at 10.00, on an OWN-store coupon so `GAP-410`'s store predicate is satisfied
+               and the row is written. The figure now comes from the priced answer when it provably
+               belongs to the resolved coupon, and otherwise off that row -- where the sibling
+               `coupon_discount_number` already takes it from. The `GAP-410` note this replaces said
+               the read was *reachable with a partial `coupon_info` now that a foreign id resolves to
+               null*; the caller's key is no longer read here at all.
+               {@see \App\Support\Commerce\RecordedCouponFigure} */
+            $OrderCouponDetail->coupon_discount_amount = \App\Support\Commerce\RecordedCouponFigure::discountAmount(
+                $Coupon, $ssPricedCouponAnswer ?? null
+            );
+            /* `P01-C2`: see `$ssCouponFinalAmount` above. **THE FALLBACK IS NO LONGER WHAT THIS LINE
+               SAID BEFORE, and the sentence that said so is corrected here rather than left to
+               contradict the note below it**: on this handler the old fallback was the CALLER's own
+               `coupon_final_amount`, which is the 2026-12-13 defect. The cash-on-delivery writers
+               keep their 0.00, and so does this one when nothing is established. */
             $OrderCouponDetail->coupon_final_amount = isset($ssCouponFinalAmount)
                 ? max(0.0, $ssCouponFinalAmount)
-                : ($coupon_data['coupon_final_amount'] ?? 0);
+                /* `P01-C2`: and the fallback is no longer the CALLER's `coupon_final_amount`
+                   either -- same door, same measurement, same rule. 0.00 when the server priced no
+                   answer for this coupon, which is what this column has always held on every path
+                   that establishes nothing. */
+                : \App\Support\Commerce\RecordedCouponFigure::finalAmount($Coupon, $ssPricedCouponAnswer ?? null);
             /* `GAP-1401` / `P01-C2`: the money this handler really took off, when it derived it
                itself. `isset` and not `?? 0`: NULL means "not established" and leaves every
                existing figure alone, and the two writers whose `$coupon_price` can come from
@@ -7022,7 +7056,9 @@ $result = app(\App\Services\StoreNotificationService::class)
                discount. */
             $UserCoupon->amount = isset($ssAppliedCouponDiscount)
                 ? max(0.0, (float) $ssAppliedCouponDiscount)
-                : ($coupon_data['coupon_discount_amount'] ?? 0);
+                /* `P01-C2`: the redemption's own fallback, which was the SAME caller-supplied key --
+                   and this is the column a spend cap counts, so a forged 99999 was a forged cap. */
+                : \App\Support\Commerce\RecordedCouponFigure::discountAmount($Coupon, $ssPricedCouponAnswer ?? null);
             $UserCoupon->order_id = $order->id;
             $UserCoupon->date_used = now();
             
@@ -7075,13 +7111,31 @@ $result = app(\App\Services\StoreNotificationService::class)
                 $OrderCouponDetail->coupon_code = $Coupon->coupon_code ?? '-';
                 $OrderCouponDetail->coupon_discount_type = $Coupon->coupon_type ?? 'percentage';
                 $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
-                $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0; // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
-                /* `P01-C2`: see `$ssCouponFinalAmount` above. The fallback is what this line said
-                   before, so a path that establishes nothing keeps its own figure -- which on the
-                   cash-on-delivery writers is the 0.00 this column has always held. */
+                /* `P01-C2`: NOT THE CALLER'S. This read `$coupon_data['coupon_discount_amount']`, and on
+                   this handler's `$request->all()` fallback that array IS the caller's -- measured
+                   2026-12-13 through `POST {slug}/whatsapp`: 99999 recorded for a coupon the store
+                   configured at 10.00, on an OWN-store coupon so `GAP-410`'s store predicate is satisfied
+                   and the row is written. The figure now comes from the priced answer when it provably
+                   belongs to the resolved coupon, and otherwise off that row -- where the sibling
+                   `coupon_discount_number` already takes it from. The `GAP-410` note this replaces said
+                   the read was *reachable with a partial `coupon_info` now that a foreign id resolves to
+                   null*; the caller's key is no longer read here at all.
+                   {@see \App\Support\Commerce\RecordedCouponFigure} */
+                $OrderCouponDetail->coupon_discount_amount = \App\Support\Commerce\RecordedCouponFigure::discountAmount(
+                    $Coupon, $ssPricedCouponAnswer ?? null
+                );
+                /* `P01-C2`: see `$ssCouponFinalAmount` above. **THE FALLBACK IS NO LONGER WHAT THIS LINE
+                   SAID BEFORE, and the sentence that said so is corrected here rather than left to
+                   contradict the note below it**: on this handler the old fallback was the CALLER's own
+                   `coupon_final_amount`, which is the 2026-12-13 defect. The cash-on-delivery writers
+                   keep their 0.00, and so does this one when nothing is established. */
                 $OrderCouponDetail->coupon_final_amount = isset($ssCouponFinalAmount)
                     ? max(0.0, $ssCouponFinalAmount)
-                    : ($coupon_data['coupon_final_amount'] ?? 0);
+                    /* `P01-C2`: and the fallback is no longer the CALLER's `coupon_final_amount`
+                       either -- same door, same measurement, same rule. 0.00 when the server priced no
+                       answer for this coupon, which is what this column has always held on every path
+                       that establishes nothing. */
+                    : \App\Support\Commerce\RecordedCouponFigure::finalAmount($Coupon, $ssPricedCouponAnswer ?? null);
                 /* `GAP-1401` / `P01-C2`: the money this handler really took off, when it derived it
                    itself. `isset` and not `?? 0`: NULL means "not established" and leaves every
                    existing figure alone, and the two writers whose `$coupon_price` can come from
@@ -7109,7 +7163,9 @@ $result = app(\App\Services\StoreNotificationService::class)
                    discount. */
                 $UserCoupon->amount = isset($ssAppliedCouponDiscount)
                     ? max(0.0, (float) $ssAppliedCouponDiscount)
-                    : ($coupon_data['coupon_discount_amount'] ?? 0);
+                    /* `P01-C2`: the redemption's own fallback, which was the SAME caller-supplied key --
+                       and this is the column a spend cap counts, so a forged 99999 was a forged cap. */
+                    : \App\Support\Commerce\RecordedCouponFigure::discountAmount($Coupon, $ssPricedCouponAnswer ?? null);
                 $UserCoupon->order_id = $order->id;
                 $UserCoupon->date_used = now();
                 

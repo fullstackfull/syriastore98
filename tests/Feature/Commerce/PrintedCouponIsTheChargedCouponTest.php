@@ -184,6 +184,74 @@ class PrintedCouponIsTheChargedCouponTest extends SecurityTestCase
     }
 
     /**
+     * THE `cartlist`-NESTED ARM, WHICH THIS ROW LEFT *"UNKNOWN ON PURPOSE"* UNTIL 2026-12-13.
+     *
+     * Every gateway return and `PaymentService::getProductStatus()` read the caller-reachable
+     * `coupon_info` through a second arm when the top-level key is empty:
+     *
+     *     if (!empty($requests_data['coupon_code'])) { ... }
+     *     elseif (!empty($requests_data['cartlist']['coupon_code'])) { ... }
+     *
+     * The row recorded that arm as undriven. **It is unreachable on THIS door, and the reason is
+     * worth pinning rather than reasoning about**: `prepareFinalRequestData()` merges
+     * `['cartlist' => $cartlist]`, the array `getCartData()` built from `Cart::cart_list_cookie()`
+     * or `ApiController::cart_list()`, so the caller's whole `cartlist` is REPLACED -- not merged
+     * key by key -- before `$request->except(...)` stores the state. The sentinel below is what
+     * makes that a measurement: a key no server cart ever produces is posted inside `cartlist`, and
+     * its absence from the stored state is replacement rather than agreement.
+     *
+     * **THE ARM IS REACHABLE ELSEWHERE AND WAS A LIVE DEFECT THERE**: `PaymentController::whatsapp()`
+     * has no `prepareFinalRequestData()` in front of it, and
+     * `Tests\Feature\Commerce\RelayCouponPrintedFigureTest` drives it. So this case records which
+     * door the arm is closed on, and that one is closed by a different mechanism.
+     */
+    public function test_a_cartlist_nested_coupon_info_does_not_survive_this_door(): void
+    {
+        $this->seedBasket();
+        $this->bindConfirmingKhalti();
+
+        $couponId = $this->seedRealCoupon();
+
+        $this->postTaxedCheckout('khalti', [
+            'coupon_code' => '',
+            'cartlist' => [
+                'coupon_code' => 'C2TEN',
+                'coupon_info' => $this->forgedCouponInfo($couponId),
+                'ss_forgery_sentinel' => 'a key no server cart produces',
+            ],
+        ]);
+
+        $stored = session('request_data');
+        $this->assertIsArray($stored, 'premise: a checkout state was stored');
+        $this->assertIsArray($stored['cartlist'] ?? null,
+            'premise: the stored state carries no `cartlist` at all, so this case measures nothing.');
+
+        $this->assertArrayNotHasKey('ss_forgery_sentinel', $stored['cartlist'],
+            'THE CALLER\'S OWN `cartlist` REACHED THE STORED CHECKOUT STATE. '
+            . '`prepareFinalRequestData()` is supposed to replace the whole sub-array with the '
+            . 'server-built cart; a surviving sentinel means it merges, and then every '
+            . '`elseif (!empty($requests_data[\'cartlist\'][\'coupon_code\']))` arm in the gateway '
+            . 'returns is reading request bytes.');
+
+        $nested = $stored['cartlist']['coupon_info'] ?? null;
+        $nestedFigure = is_array($nested) ? ($nested['coupon_discount_amount'] ?? null) : null;
+
+        $this->assertNotEquals(self::FORGED_DISCOUNT, $nestedFigure,
+            'the forged nested figure survived into the stored state: ' . var_export($nestedFigure, true));
+
+        $this->asTaxedShopper()->post('/' . $this->ssStore->slug . '/order-khalti', [
+            'token' => 'c2-cartlist-token', 'amount' => 1,
+        ]);
+
+        $detail = DB::table('order_coupon_details')->where('coupon_id', $couponId)->first();
+
+        if ($detail !== null) {
+            $this->assertNotEqualsWithDelta(self::FORGED_DISCOUNT, (float) $detail->coupon_discount_amount, 0.005,
+                'the `cartlist`-nested arm printed the caller\'s figure on the Khalti return.');
+        }
+    }
+
+    /**
      * THE SAME DEFECT AT THE COLUMN THE REQUIREMENT NAMES -- driven all the way to the row.
      *
      * The Khalti return is the writer driven here because it is the one storefront return that

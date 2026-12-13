@@ -153,6 +153,34 @@ the STORED STATE rather than the request.
 
 ---
 
+## CLOSED 2026-12-13 (`P01-C2`) — the relay order writer recorded the coupon figure the CALLER posted, on the one checkout door with no `processCoupon()` in front of it
+
+**S3.** Same handler as the `GAP-389` block above — `PaymentController::whatsapp()`, serving
+`POST {slug}/whatsapp` and `POST {slug}/telegram` — and the same root property: two of its three
+posting views bypass `processOrder()`, so
+
+```php
+$requests_data = $hasStoredState ? $storedState : $request->all();
+```
+
+hands the caller's own body to the coupon writer. `P01-C2` closed *"`order_coupon_details` and
+`user_coupons` printed a figure the caller chose"* at `PaymentController::processCoupon()`, which is
+sound for every writer fed by `PaymentService::process()` and reaches this handler not at all.
+
+| | |
+|---|---|
+| **What was wrong** | `order_coupon_details.coupon_discount_amount`, `coupon_final_amount` and `user_coupons.amount` were written from `$coupon_data['coupon_discount_amount' / 'coupon_final_amount']`, i.e. from request input, on **both** arms of the writer (the top-level `coupon_info` and the `cartlist`-nested one). |
+| **Precondition** | The store has the channel switched on (a product setting, not an authorization control), and the forgery names a **real own-store coupon id** — `GAP-410` gates both writes on a store-scoped resolution, so a forgery naming nothing writes nothing. A coupon code is advertised and `cart_list()` hands its id to the storefront, so this costs an attacker nothing. |
+| **Not a theft** | The charge does not move: this handler never subtracts the coupon from `final_price`. What it wrote is a falsified financial record and a falsified redemption — and `user_coupons.amount` is the column a spend cap counts. |
+| **Fix** | `App\Support\Commerce\RecordedCouponFigure`, one definition, read by both writers. It takes the handler's own `apply_coupon()` answer **only when the coupon it priced is the coupon the writer resolved** (refusing the code/id pairing an earlier review of `$ssAppliedCouponDiscount` named), and otherwise falls back to the resolved row. `applied_discount_amount` is deliberately left NULL on this path. |
+| **Not doors, and checked rather than assumed** | `PaymentController::getProductStatus()` and the six gateway returns take their state from `GuardsGatewayReturn::storedCheckoutState()`, which answers NULL rather than the request; `PayUPaymentController::getProductStatus()`, the one remaining `if ($requests_data == null) { $requests_data = $request->all(); }`, is **unrouted**. |
+| **Evidence** | `tests/Feature/Commerce/RelayCouponPrintedFigureTest`, `tests/Unit/Commerce/RecordedCouponFigureTest`, and the `process-order` half in `PrintedCouponIsTheChargedCouponTest`. **The measured figures are deliberately not restated here** — they are in the `P01-C2` row of `docs/development/MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` and in `RecordedCouponFigure`'s docblock, and a third copy of a figure that nothing checks is the hazard CLAUDE.md §3 records. |
+
+**The S4 note above this one is unaffected and still open**: `whatsapp()`'s validator still has no
+`return`, and that remains one `return` away from a remedy nobody has taken.
+
+---
+
 ## S3 — the order-status webhook fires the CALLER's store's URL with the ORDER's data, so a platform operator can post another store's order detail to a merchant's endpoint
 
 **Added 2026-11-09 (P2.5-ORD-12).** Found by the tenant/authz review of the ORD-12 repair, which
