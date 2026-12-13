@@ -216,17 +216,32 @@ final class DeliveredScreenReachabilityTest extends SecurityTestCase
          *
          * ONE HALF OF THE KYC ENTRY WAS NOT PAID, AND THIS FILE CANNOT EXPRESS THAT. Its removed
          * text named two screens for two principals: the operator's queue (`kyc.queue`, now in
-         * the sidebar) and **the merchant's own `GET verification`** (`kyc.index`), which is still
+         * the sidebar) and **the merchant's own `GET verification`** (`kyc.index`), which was
          * named only from `kyc/queue.blade.php` and `kyc/access-log.blade.php` -- both inside KYC.
          * The allowance is keyed per CONTROLLER, so one principal's entry point answers the
          * question for both, and the finer fact is invisible here.
          *
-         * It is NOT an oversight and must not be "fixed" by adding a merchant nav entry: the KYC
-         * feature is INERT (`config('kyc.document_kinds')` ships empty, so every upload is
-         * refused) and `Manage Store Verification` is not seeded, so an entry gated on it is
-         * invisible to everyone while an ungated one advertises a feature nobody can use. That is
-         * owner decision `J31`, and the residual is recorded as `GAP-379` rather than left to be
-         * re-derived from a deleted comment.
+         * **THE MERCHANT HALF IS NOW PAID TOO (2026-12-13), AND THE REASON IT WAS PARKED HAD
+         * LAPSED THIRTEEN DAYS BEFORE THIS COMMENT WAS READ AGAIN.** The paragraph that stood here
+         * said the entry point *"must not be 'fixed' by adding a merchant nav entry"* because
+         * *"the KYC feature is INERT -- `config('kyc.document_kinds')` ships empty, so every upload
+         * is refused"*. That was true when it was written and stopped being true on **2026-11-30**,
+         * when owner decision `J31` was answered *"Store Syria cells only, for now"* and
+         * `config/kyc.php` was filled with nine document kinds across the two `store_syria` cells.
+         * `KycVerificationController`'s own docblock had already been corrected -- *"(Read 'ships
+         * EMPTY' until 2026-12-06; the config was filled a week earlier.)"* -- while this comment
+         * and `GAP-379`, which both RESTED on the emptiness, were not. **A reason that has lapsed
+         * reads exactly like a reason that holds**, which is why the replacement entry point's test
+         * asserts the config cell rather than the sentence
+         * (`MerchantFindsTheirVerificationScreenTest::test_premise_the_owner_answer_filled_the_store_syria_document_kinds`).
+         *
+         * The other half of the old reason -- that `Manage Store Verification` is not seeded, so an
+         * entry gated on it is invisible to everyone while an ungated one advertises a feature
+         * nobody can use -- was a false dichotomy: `KycAccess::permitsOwnDocuments()` admits the
+         * tenant root by OWNERSHIP and staff by that permission, so an entry gated on the
+         * HANDLER'S OWN PAIR OF CALLS is offered to exactly the principals the screen admits.
+         * `resources/views/components/ss/verification-link.blade.php` does that, rendered from the
+         * shared header beside its three siblings, and `GAP-379` is closed.
          */
         \App\Http\Controllers\OtpIntegrationController::class => 'OPEN — the OTP integration '
             . 'settings screen (`/otp-integration`) has no navigation entry and no link. '

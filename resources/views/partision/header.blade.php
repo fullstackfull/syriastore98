@@ -254,6 +254,17 @@ $theme_url = App\Http\Controllers\HomeController::getThemeUrl($store);
                          is a courtesy. One line here, as its two siblings above. --}}
                     <x-ss.support-access-link />
 
+                    {{-- KYC-001 / KYC-002 / GAP-379: the merchant's own verification screen was the
+                         FOURTH delivered screen in this project reachable only by typing its uri --
+                         `DeliveredScreenReachabilityTest`'s own comment calls the shape "the KYC
+                         shape". `NAV-004` paid the operator half in November; the merchant half was
+                         parked because `config('kyc.document_kinds')` shipped empty and a link would
+                         have advertised a feature nobody could use. Owner decision `J31` filled the
+                         two `store_syria` cells on 2026-11-30, so the reason lapsed. The component
+                         gates itself on the handler's own two calls; this partial gains one line,
+                         as its three siblings above. --}}
+                    <x-ss.verification-link />
+
                     @if (auth()->user() && auth()->user()->type == 'admin')
                     <li class="web-browse-icon">
                         {{-- `rel="noopener noreferrer"`: this opens the merchant's own storefront

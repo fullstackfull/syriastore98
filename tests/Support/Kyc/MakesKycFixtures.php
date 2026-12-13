@@ -107,8 +107,16 @@ trait MakesKycFixtures
     /**
      * Configure the owner's document kinds for one subject type and authority.
      *
-     * Needed by almost every test, because the shipped default is EMPTY and an empty list refuses
-     * every upload — the data-minimisation default `config/kyc.php` explains.
+     * Needed by almost every test, because FOUR OF THE SIX CELLS ship empty and an empty list
+     * refuses every upload — the data-minimisation default `config/kyc.php` explains.
+     *
+     * **Read "the shipped default is EMPTY" until 2026-12-13, which stopped being true on
+     * 2026-11-30**: owner decision `J31` was answered *"Store Syria cells only, for now"*, so the
+     * two `store_syria` cells now carry nine document kinds and only the `payment_provider` and
+     * `government_licence` cells are `[]`. A test that needs a kind for one of those four still
+     * sets it here; a test that needs the Store Syria list can read the real config. The same
+     * stale sentence was the stated reason `GAP-379` parked the merchant's entry point, and it was
+     * believed for thirteen days after it lapsed.
      *
      * @param  list<string>  $kinds
      */
