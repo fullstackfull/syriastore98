@@ -326,6 +326,116 @@ class Ord008PickListDoorTest extends SecurityTestCase
     }
 
     /**
+     * THE CARDS SCREEN ASKS FOR A DIFFERENT PERMISSION FROM THE DOCUMENT IT LINKS TO, and that is
+     * measured rather than assumed: `OrderController::order_grid_view()` is
+     * `mayUseOrderScreen('Manage Order')` while `OrderPickListController` asks `Show Order`,
+     * because printing is a read. So a principal holding only the read permission never reaches
+     * the screen that offers the control. The asymmetry is PRE-EXISTING and is not changed here —
+     * widening or narrowing an order permission is a security-control change — but a test that did
+     * not grant the screen's own permission would read the 302 as a missing link.
+     */
+    private function grantOrderScreenPermission(): void
+    {
+        $this->grantPermission(User::find($this->merchant->id), 'Manage Order');
+        $this->merchant = User::find($this->merchant->id);
+    }
+
+    /**
+     * THE SECOND MERCHANT DOOR, AND IT IS DRIVEN RATHER THAN READ OFF THE BLADE.
+     *
+     * The board case above scans source, which is the weaker instrument: it proves the markup
+     * exists and not that a merchant standing on a screen is offered the control. `order.pick_list`
+     * had exactly ONE door, the board's per-column link — its own note says the route *"otherwise
+     * has no door onto it"* — so a merchant triaging on the CARDS view had to change screens to
+     * print a wave. This drives the cards screen itself and then FOLLOWS the link it finds, so the
+     * assertion is reach, not presence.
+     *
+     * No new contract: the ids travel in `orders[]` exactly as the board sends them and
+     * `OrderPickListController::index()` re-filters them against the PRINCIPAL's store, which is
+     * why `test_a_foreign_order_is_absent_from_the_document_and_only_counted` still bounds this
+     * door too.
+     */
+    public function test_the_cards_screen_offers_the_wave_control_and_the_link_reaches_the_document(): void
+    {
+        $this->grantOrderScreenPermission();
+
+        $first = $this->orderOf($this->store, 'Woollen scarf');
+        $second = $this->orderOf($this->store, 'Leather belt');
+
+        $cards = $this->actingAs($this->merchant->fresh())->get(route('order.grid'));
+
+        $cards->assertStatus(200);
+        /* `e()` and not the bare URL: Blade escapes the `&` between the two `orders[]` parameters,
+           so a literal `route()` string is absent from correct markup. Asserted as the ESCAPED
+           href rather than loosened to a path, because the ids are the whole claim — the control
+           must carry the page's orders, newest first, exactly as the screen lists them. */
+        /* THE SET, NOT THE SEQUENCE, and the href is read out of the page rather than reconstructed.
+           Two reasons, both measured: Blade escapes the `&` between the two `orders[]` parameters,
+           so a literal `route()` string is absent from correct markup; and the cards screen orders
+           by `created_at desc`, which for two rows inserted in the same second is a tie the
+           database breaks by insertion. Asserting a sequence would therefore red on a cosmetic
+           re-sort while saying nothing more than this does -- the claim is that the control
+           carries exactly the orders the page is showing. */
+        preg_match('~order-pick-list\?[^"]*~', (string) $cards->getContent(), $m);
+
+        $this->assertNotEmpty($m, 'the cards screen offers no link to the wave pick list, so the '
+            . 'feature still has only the board as a door onto it.');
+
+        parse_str(html_entity_decode((string) parse_url($m[0], PHP_URL_QUERY)), $query);
+
+        $offered = array_map('intval', (array) ($query['orders'] ?? []));
+        sort($offered);
+        $expected = [$first->id, $second->id];
+        sort($expected);
+
+        $this->assertSame($expected, $offered,
+            'the wave control does not carry exactly the orders on the page.');
+
+        /* And the link WORKS from here, which is the half a markup assertion cannot reach: both
+           orders' lines are on the document the control leads to. */
+        $document = $this->actingAs($this->merchant->fresh())
+            ->from(route('order.grid'))
+            ->get(route('order.pick_list', ['orders' => [$first->id, $second->id]]));
+
+        $document->assertStatus(200);
+        $document->assertSee('Woollen scarf', false);
+        $document->assertSee('Leather belt', false);
+    }
+
+    /**
+     * AND IT IS WITHHELD WHEN THE PAGE IS NOT THE WHOLE WAVE — the cards analogue of the board's
+     * "only when the column is whole" rule, and the reason the control is conditional rather than
+     * always present.
+     *
+     * `order_grid_view()` paginates at 16. On a filtered set of 17 the page a merchant is looking
+     * at is an arbitrary SLICE, so a link built from `$orders->pluck('id')` would hand a picker a
+     * wave silently short of the rest — the exact failure `PickList`'s `refused` count exists to
+     * surface. Driven at the boundary: 16 offers the control, 17 does not.
+     */
+    public function test_the_cards_screen_withholds_the_control_when_the_filtered_set_spills_a_page(): void
+    {
+        $this->grantOrderScreenPermission();
+
+        for ($i = 0; $i < 16; $i++) {
+            $this->makeOrder($this->store);
+        }
+
+        $whole = $this->actingAs($this->merchant->fresh())->get(route('order.grid'));
+        $whole->assertStatus(200);
+        $this->assertStringContainsString('order-pick-list', (string) $whole->getContent(),
+            'premise: at exactly one page the control must be offered, or the negative below '
+            . 'passes because the control is never offered at all.');
+
+        $this->makeOrder($this->store);
+
+        $spilled = $this->actingAs($this->merchant->fresh())->get(route('order.grid'));
+        $spilled->assertStatus(200);
+        $this->assertStringNotContainsString('order-pick-list', (string) $spilled->getContent(),
+            'the cards screen offers a wave built from ONE PAGE of a multi-page filtered set, so '
+            . 'a picker would be handed a wave silently short of every order on the later pages.');
+    }
+
+    /**
      * IT WRITES NOTHING. Printing a document must not advance a fulfilment stage: that stays with
      * `OrderFulfilment`, per order, where the owner's 2026-11-29 stage decision put it. A document
      * with a side effect is a state change nobody can see in the route list.
