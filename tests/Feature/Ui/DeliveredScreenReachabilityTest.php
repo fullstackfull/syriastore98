@@ -216,17 +216,28 @@ final class DeliveredScreenReachabilityTest extends SecurityTestCase
          *
          * ONE HALF OF THE KYC ENTRY WAS NOT PAID, AND THIS FILE CANNOT EXPRESS THAT. Its removed
          * text named two screens for two principals: the operator's queue (`kyc.queue`, now in
-         * the sidebar) and **the merchant's own `GET verification`** (`kyc.index`), which is still
-         * named only from `kyc/queue.blade.php` and `kyc/access-log.blade.php` -- both inside KYC.
-         * The allowance is keyed per CONTROLLER, so one principal's entry point answers the
-         * question for both, and the finer fact is invisible here.
+         * the sidebar) and **the merchant's own `GET verification`** (`kyc.index`). The allowance
+         * is keyed per CONTROLLER, so one principal's entry point answers the question for both,
+         * and the finer fact is invisible here.
          *
-         * It is NOT an oversight and must not be "fixed" by adding a merchant nav entry: the KYC
-         * feature is INERT (`config('kyc.document_kinds')` ships empty, so every upload is
-         * refused) and `Manage Store Verification` is not seeded, so an entry gated on it is
-         * invisible to everyone while an ungated one advertises a feature nobody can use. That is
-         * owner decision `J31`, and the residual is recorded as `GAP-379` rather than left to be
-         * re-derived from a deleted comment.
+         * THAT HALF IS PAID AS OF 2026-12-13 (`KYC-001` / `GAP-379`), AND THE PARAGRAPH BELOW IS
+         * KEPT BECAUSE IT WAS TRUE AND IS NOW A TRAP FOR WHOEVER READS IT NEXT. It said:
+         *
+         *   *"It is NOT an oversight and must not be 'fixed' by adding a merchant nav entry: the
+         *   KYC feature is INERT (`config('kyc.document_kinds')` ships empty, so every upload is
+         *   refused) and `Manage Store Verification` is not seeded, so an entry gated on it is
+         *   invisible to everyone while an ungated one advertises a feature nobody can use."*
+         *
+         * Both halves of that were measurements of their own commit and both are spent. Owner
+         * decision `J31` (2026-11-30) named four `individual` and five `company` document kinds
+         * under the `store_syria` authority, so the upload path is live rather than inert; and
+         * `Utility::addNewData()` now creates the `Manage Store Verification` ROW (granted to no
+         * role), so the staff limb can be delegated instead of being a permanent refusal.
+         * `CompanyMenuListener` registers `storeverification` gated on the DOOR'S OWN predicate --
+         * `KycAccess::permitsOwnDocuments()` -- which is neither of the two bad options above:
+         * the entry appears for exactly the principals the handler admits.
+         * `tests/Feature/Kyc/KycAccessSeedingAndReachabilityTest` drives all of it, principal by
+         * principal, with 7 of 7 mutants caught.
          */
         \App\Http\Controllers\OtpIntegrationController::class => 'OPEN — the OTP integration '
             . 'settings screen (`/otp-integration`) has no navigation entry and no link. '

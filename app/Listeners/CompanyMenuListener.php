@@ -1620,6 +1620,74 @@ $menu->add([
             'permission' => 'Manage Plan'
         ]);
 
+        /*
+         * `KYC-001` / `GAP-379` — THE MERCHANT'S OWN VERIFICATION SCREEN GETS AN ENTRY POINT.
+         *
+         * `GET verification` (`kyc.index`) was named only by `kyc/queue.blade.php` and
+         * `kyc/access-log.blade.php`, both INSIDE KYC, so nothing led a merchant to the screen
+         * where they upload their own identity papers. `NAV-004` paid the operator half of that
+         * debt (`kyc.queue` is in `SuperAdminMenuListener`'s platform group); this is the merchant
+         * half, which `DeliveredScreenReachabilityTest` cannot express because its allowance is
+         * keyed per CONTROLLER and one principal's entry point answered for both.
+         *
+         * WHY IT IS BUILT NOW AND WAS CORRECTLY REFUSED BEFORE. `GAP-379`'s disposition says *"DO
+         * NOT ADD A MERCHANT NAV ENTRY YET"* and gives two reasons, both of which were about the
+         * FEATURE rather than the navigation: `config('kyc.document_kinds')` shipped empty, so every
+         * upload was refused, and the staff permission was seeded by nobody. The first is spent —
+         * owner decision `J31` (2026-11-30) named four document kinds for `individual` and five for
+         * `company` under the `store_syria` authority, so a merchant who reaches this screen can
+         * really upload — and the second is paid in the same change as this one (`Utility::
+         * addNewData()` now creates the permission ROW; it grants it to nobody).
+         *
+         * THE GATE IS THE DOOR'S OWN PREDICATE AND NOT A PERMISSION STRING, which is the whole
+         * design decision here. `KycVerificationController::index()` admits the platform operator,
+         * the merchant who OWNS the store, and staff holding `Manage Store Verification` for THAT
+         * store — ownership, not a permission, is what admits the merchant. So:
+         *
+         *   - `'permission' => 'Manage Store Verification'` would be invisible to everyone,
+         *     including the merchant, because `Menu::permits()` asks `isAbleTo()` and nothing
+         *     grants that name to the shared `admin` role. That is `GAP-379`'s first horn.
+         *   - `'permission' => ''` would show the entry to every staff member in the panel and
+         *     `index()` answers `abort(403)` — a link that refuses. That is the second horn.
+         *   - Asking `KycAccess::permitsOwnDocuments()` here makes the entry appear for exactly the
+         *     principals the handler admits, so the sidebar and the door cannot disagree, and a
+         *     later change to the door moves the entry with it.
+         *
+         * `ownStore()` DERIVES THE STORE FROM THE PRINCIPAL. CLAUDE.md records a request-supplied
+         * store predicate producing four separate defects; nothing here reads the request. The
+         * operator never reaches this listener (`getMenu()` sends `type === 'super admin'` to
+         * `SuperAdminMenuEvent`), so the operator limb of the predicate is unreachable from here
+         * and that is correct -- the operator's entry point is `kyc.queue`.
+         *
+         * `license` AND NOT `id-badge-2`, `shield-check` OR `user-check`. The first does not
+         * resolve in the pinned `public/assets/fonts/tabler-icons.min.css` at all (`GAP-377`'s
+         * class, measured here before choosing); the other two assert a verified state, and this
+         * screen's commonest state is "nothing submitted yet", so a tick beside the label would say
+         * the opposite of the row -- the same reasoning the `Domain verification` entry above
+         * records for choosing `certificate` over a padlock.
+         *
+         * `order 345` SITS BETWEEN `Plan` (340) AND `Settings` (360), so nothing renumbers, and the
+         * title is the screen's OWN `page-title` (`Verification`) rather than a second name for it,
+         * which is what keeps `MerchantPageDirectory`'s search result and the screen agreeing.
+         */
+        $kycUser = auth()->user();
+        $kycStoreId = \App\Services\Kyc\KycAccess::ownStore($kycUser);
+
+        if ($kycStoreId !== null && \App\Services\Kyc\KycAccess::permitsOwnDocuments($kycUser, $kycStoreId)) {
+            $menu->add([
+                'title' => __('Verification'),
+                'icon' => 'license',
+                'name' => 'storeverification',
+                'parent' => null,
+                'order' => 345,
+                'ignore_if' => [],
+                'depend_on' => [],
+                'route' => 'kyc.index',
+                'module' => $module,
+                'permission' => ''
+            ]);
+        }
+
         $menu->add([
             'title' => __('Settings'),
             'icon' => 'settings',
