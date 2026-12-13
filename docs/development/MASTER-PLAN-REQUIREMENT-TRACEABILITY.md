@@ -6874,6 +6874,94 @@ carries a caveat today", and as of P5-10 two do.)*
 | `ANA-009` | Alerts and proactive analytics, with clear controls | **PARTIAL** | **THE THRESHOLD HALF NOW EXISTS, MERCHANT-CONFIGURABLE, AND THE OTHER HALVES STILL DO NOT — 2026-11-21.** The original measurement read: no sales-drop, trend, anomaly, forecast or threshold-on-a-metric detection anywhere in app/ or packages/workdo/. It also named the trap, and the trap is why only one half is built: deciding what counts as a "drop" — 20%? against last week? against the same week last year? — is a **business policy**, and this project does not invent those. **(a) WHAT IS DELIVERED.** `MetricThreshold` compares a period's figure against a floor **the merchant typed**, using the SAME metric objects the screens read (`CollectedCustomerPayments`, `GrossMerchandiseValue`), so an alert cannot disagree with the screen the merchant checks after receiving it. No new table and no new engine: the floor is an ordinary `settings` row, the same mechanism `out_of_stock_threshold` uses, and the dedup state is a `store_notifications` row. **THERE IS NO DEFAULT AND NO SHIPPED NUMBER** — a store has no thresholds until a merchant writes one, and `configuredFor()` returns an empty array for every store that has not, so on a platform where nobody has configured anything NOTHING fires. Three tests hold that, one of them a comment-stripped source census asserting the class carries no numeric fallback beyond the window length. A blank field means "do not watch this"; a typed `0` means "tell me if I take nothing at all"; those are different instructions and four tests hold them apart, because a single `empty()` anywhere in the chain collapses them silently in one direction or the other. **(b) "WITH CLEAR CONTROLS" IS THE CONFIGURATION SURFACE**, on `/analytics`: a field per metric, a window in days, and three hints that say what the comparison is (a floor, not a trend), where the notice goes, and that the check runs on the server. Same `ReportPermission` as the screen whose figures it bounds — named explicitly in `ACTIONS`, not left to the fail-closed fallback — so the audience is neither widened nor narrowed. The store is `resolveStore()`'s, never request input, and a posted `store_id` is ignored (asserted). An operator with no store selected is refused rather than configuring store 1 (`GAP-223(b)`). Bilingual: 11 Arabic strings, pinned by `ArabicUiCoverageTest`. **(c) `analytics:check-metric-thresholds`, hourly, `withoutOverlapping()`**, beside ANA-003's runner. Safe at that rate because the alert is deduplicated on the PERIOD, not the run — 24 ticks over one breached day write ONE notice. A mixed-currency period is **not compared at all**, because a floor is denominated in one currency and there is no rate at this layer; skipping is the honest outcome. **(d) WHAT KEEPS THIS PARTIAL, named rather than deferred.** TREND, ANOMALY AND FORECAST DETECTION REMAIN ABSENT — each needs a baseline or a seasonality rule, i.e. policy this slice is not entitled to write. And **DELIVERY IS DELIBERATELY UNWIRED**: the alert is written to the store's notifications and is NOT e-mailed and NOT pushed (`push_sent => false`, asserted as the contract). A merchant who never opens the bell is never told. Both are scope statements, not oversights, and the requirement is not complete while either holds. **(e) TWO DEFECTS IN THE FIRST VERSION, FOUND BY INDEPENDENT REVIEW AND NOT BY THE SUITE**, both recorded because each was invisible to a green test run. (i) The notification type was not in `MerchantNotificationController::TYPE_PERMISSIONS`, so the web bell and the admin API — both of which filter `whereIn('type', …)` — would have served it to NOBODY, operator included. It failed closed, so no disclosure; the feature simply did not work. Two existing ratchets caught it the moment it was measured, which is what they are for. Now mapped to `Manage Reports`: the same permission as the screen the figure comes from and the form that sets the floor, so `Manage Order` would have NARROWED it incoherently. (ii) `store_notifications.reference_id` is an `unsignedBigInteger` and the dedup key was written into it as the string `payments_received:2026-06-15`. **SQLite's type affinity stores that verbatim and the whole suite was green**; measured on MariaDB 10.11, a non-strict MySQL coerces it to **0** — so the first alert a store ever raised would match every later metric and every later day and suppress it, ONE NOTICE PER STORE EVER — and a strict one raises 1366, the writer catches it and NO alert is written. That is the P01-SEC-13 shape exactly. The identity is now split to fit its columns (metric in `reference_type`, window end as `Ymd` in `reference_id`), proved by `tests/Support/Security/bin/verify-ana009-alert-key-on-mysql.php` (19 checks, which also prove the OLD shape fails both ways), with an engine-independent ratchet in the suite and two cases that a mutation run showed were missing: two metrics in one window, and one metric in two windows. |
 | `ANA-010` | Do NOT build a new accounting engine | **COMPLETE (machine)** | — |
 
+**PER-ID DISPOSITION, 2026-12-13 (lane G) — EIGHTEEN IDS, EIGHTEEN DISPOSITIONS, NONE INHERITED
+FROM A CELL.** This row's `Gap` field asks a reader not to let the measured statuses harden into
+acceptance, and until now the only per-id answer available was to read eighteen free-text cells
+averaging 7,400 characters each and infer one. Each line below says what is LEFT and WHO owns it,
+and each was established the same way: the id's recovered text in
+`master-plan/DECISION-ID-REGISTER.md` (§`MKT-001`…`MKT-010`, §`ANA-001`…`ANA-010`, both
+**COUNT-MATCHED**, 10 ids and 10 texts each), then the named subject on disk, then the row's own
+cited instruments EXECUTED rather than quoted. **No status label, no verdict cell and no counter is
+changed by this block** — it classifies what the cells already measured.
+
+**THE THREE UNRECOVERED TEXTS ARE NOT AMONG THESE EIGHTEEN, which is worth stating because the
+instruction to disposition them arrives next to the instruction not to invent them.** The missing
+three are **one `GOV`** (`GOV-001`…`GOV-014` declares fourteen ids and the recovered document
+carries thirteen texts) and **two `ARCH`** (`ARCH-001`…`ARCH-011` declares eleven and carries nine).
+Both ranges are marked `Mapping: INCOMPLETE` in the register and both say the missing texts are not
+reconstructed and must not be invented. Every `MKT-*` and `ANA-*` text IS recovered verbatim, so
+nothing below rests on a reconstruction — though the per-id PAIRING in both families is the
+source's own bullet order and the register calls it *"an ordered reading, not a stated mapping"*.
+
+*(Written as a list and not as a table on purpose: a row beginning `| \`MKT-001\` |` is indistinguishable from a row of the measured table above to every census that reads this document by line, and a second set of eighteen such rows would double a population somebody counts.)*
+
+- **`MKT-001`** — LEFT: clause (e), the admin API, only. OWNER: **Flutter lane** — coordinator's ruling of 2026-12-06
+- **`MKT-002`** — LEFT: clause (d), the admin API, only; (a)(b)(c) settled. OWNER: **Flutter lane** — same ruling
+- **`MKT-003`** — LEFT: whether BOGO applies to VARIANT products. OWNER: **OWNER** — a pricing business rule; the citation residual is re-pointed below
+- **`MKT-004`** — LEFT: the sender question (`D8`), and LynomiaChat's dynamic half behind its kill switch. OWNER: **OWNER**
+- **`MKT-007`** — LEFT: sending (`GAP-226`), and a *pay now* link that is its own slice and its own security review. OWNER: **OWNER** for sending
+- **`MKT-008`** — LEFT: the whole row. OWNER: **OWNER** — this row's `Gap` field names it as the ONE clause not actionable without a decision
+- **`MKT-009`** — LEFT: clause (b), re-measured STILL TRUE on 2026-12-13, and (c). OWNER: **OWNER** — see the measurement below
+- **`MKT-010`** — LEFT: clause (e), the admin API, only. OWNER: **DELIVERED IN THIS BATCH** for (b)(c)(d) — see the dated block in that cell
+- **`ANA-001`** — LEFT: the *Reports nav group* clause. OWNER: **NOT MEASURABLE HERE** — the admin menu is data-driven, so group membership is a question about ROWS; needs a seeded database
+- **`ANA-002`** — LEFT: clause (f). OWNER: **OWNER** — merchant-dashboard and Flutter parity, carrying `CLAUDE.md` §2's public-API escalation
+- **`ANA-003`** — LEFT: (c) server-side export for the 24 report screens; (e) the admin API. OWNER: **ENGINEERING** for (c), unblocked and merely large; **OWNER** for (e)
+- **`ANA-004`** — LEFT: the third dimension (conversion BY device or channel). OWNER: **STRUCTURALLY BLOCKED** — no table links a page view to an order; `D-N33` is the owner decision that would change it
+- **`ANA-005`** — LEFT: `GAP-223(b)`, the operator with no store shown store 1's order value; and `NetFinancialReceipts` reaching no surface. OWNER: **OWNER** for `GAP-223(b)`; `GAP-543`/`P05-22` carry the second
+- **`ANA-006`** — LEFT: clause (c), the VARIANT `cost_price` write path. OWNER: **ENGINEERING**, and not this lane's — a money field on the product form
+- **`ANA-007`** — LEFT: clause (f)'s CLIENT half only. OWNER: **`StoreSyria_app98`** — every server-side limb is delivered; the status flip is the integrator's, because five documents are tied to this row
+- **`ANA-008`** — LEFT: (d) a merchant-rendered source statement; (h) six definition sections plus the census extension. OWNER: **ENGINEERING**
+- **`ANA-009`** — LEFT: trend, anomaly and forecast detection; and delivery, deliberately unwired. OWNER: **OWNER** — each needs a baseline or seasonality rule, i.e. business policy
+- **`ANA-010`** — LEFT: a human reading. OWNER: **HUMAN ACCEPTANCE** — a prohibition that is machine-verified and deliberately not counted as verified
+
+**`MKT-009`(b) RE-MEASURED 2026-12-13, AND THE ANSWER IS THAT ITS COUNTERPARTY CANNOT SEND.** The
+clause reads *"there is NO RUNTIME guard between the first-party shopper-messaging path and Lynomia,
+and neither side can see the other"*. Both of its greps were re-run and both still return **zero**:
+no first-party nudge symbol (`NudgeLedger`, `NudgeGate`, `MarketingNudgeSend`, `MarketingSendGate`,
+`ConsentLedger`, `AbandonedMessageDispatch`, `NudgeThrottle`, `marketing_nudge_sends`) appears
+anywhere under `packages/workdo/LynomiaChat/`, and `lynomia` appears nowhere in
+`app/Services/Marketing/`, `app/Support/Marketing/`, `AbandonedMessageDispatch`,
+`RecoveryQueueController` or `DetectRecoveryCandidates`. Both competing routes still resolve
+(`routes/web.php` declares `wishlist.message.send` and `carts.messagesend`). **So the clause is
+accurate — and building the guard now would guard a channel that cannot carry a message.** Three
+measured reasons, in order. (1) Lynomia's outbound leg is `AgentApiClient::sendMessage()`, an HTTP
+call to a Lynomia installation, so the message leaves THEIR infrastructure and not this product's: a
+guard in this repository cannot stop it, only decline to add to it. (2) `config/lynomia.php` states
+in terms that `enabled` is the engineering kill switch and *"nothing in this module performs a remote
+call while false"*, and it ships `false` pending the owner's resolution of the APP_KEY
+secret-exposure prerequisite — which is `MKT-009`(c), already classified **GENUINELY BLOCKED** in
+this same cell. (3) The module's own commerce-automation screen declares Store Syria's abandoned
+baskets pre-UAT and renders that trigger **disabled with its reason**, so the one event both systems
+would act on is refused on the Lynomia side as well. The id's recovered text is *"Lynomia
+integration **when ready**, without duplication"*, and *when ready* is the owner's gate, not an
+engineering one. **WHAT IS RECORDED RATHER THAN BUILT, so the next lane does not re-derive it:** the
+first-party nudge path already has the one door — `NudgeGate::reserve()` serialises cadence then
+duplicate across all four nudge endpoints and releases a claim whose message never left — so the
+seam a cross-system guard would attach to EXISTS and is named. What it would need is the other
+system agreeing to reserve through it, which is a change on the Lynomia side and therefore part of
+the integration the owner has not authorised.
+
+**`MKT-003`'s CITATION RESIDUAL IS DISCHARGED HERE, since this cell asked for it by name.** That
+cell classifies its own remainder as *"a documentation fix (re-point to `Cart::cart_list_cookie()`
+and `ApiController:971`, and say the gate expression is not a call-site count)"*. The canonical
+citations were MEASURED here rather than copied from that cell, and the cell's own second one is
+wrong: `productPricingApply` has exactly two first-party call sites, and they are inside
+**`Cart::cart_list_cookie()`** and **`Api\ApiController::cart_list()`** — *not*
+`place_order()`, which is where a reader would expect a pricing call and where there is none.
+`productPricingApply` itself lives in the vendored
+`packages/workdo/ProductPricing/src/app/Models/ProductPricingRule.php`. **Every line number
+either document carries for this is now stale, in both directions**, which is the whole argument
+for the method key: the cell's `Cart.php:716` call site is at `:893` today and its
+`ApiController.php:971` is at `:1191`, both moved by work in between, while the row's ORIGINAL
+`app/Models/Cart.php:594` still points at a closing brace. **AND THE GATE EXPRESSION IS NOT A COUNT OF
+CALL SITES:** `empty($cart_value->variant_id) && $cart_value->variant_id == 0` occurs ten times in
+`Cart.php`, nine of them other branches of the same method and none a rule-engine invocation, so a
+reader who greps it sizes the work at ten sites and a reader who opens `:594` concludes the row is
+stale. Both readings are wrong and the row's substance is right. The line numbers are deliberately
+NOT re-pointed to new line numbers: `CLAUDE.md` records that *"a re-pointing tool is the wrong answer
+anyway: it keeps the key"*. No status label and no counter is touched by this paragraph.
+
+
 - **Gap:** eighteen requirements with a measured status and no owner acceptance. **Two outrank
   the rest and are not actionable without an owner decision.** `MKT-008`: four message senders
   (`CouponEmail` ×3, `ReviewReminder`, the newsletter list, the back-in-stock push) consult no
