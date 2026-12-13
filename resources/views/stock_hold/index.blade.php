@@ -252,7 +252,17 @@
                                                     @csrf
                                                     <button type="submit" class="ss-btn ss-btn--secondary ss-btn--sm">
                                                         <i class="ti ti-lock-open" aria-hidden="true"></i>
-                                                        <span>{{ __('Release') }}</span>
+                                                        {{-- NOT `__('Release')`: THAT KEY IS SHARED WITH THE PLATFORM
+                                                             RELEASE-NOTES TABLE, where its Arabic is "الإصدار" -- a software
+                                                             VERSION. On this button, which FREES reserved units, an
+                                                             Arabic-reading merchant was shown the word for "the version".
+                                                             Measured: `__('Release')` occurs exactly twice in this
+                                                             repository, here and at `platform/release_notes.blade.php`,
+                                                             with two different meanings, so one key cannot be right for
+                                                             both. The admin app prints the same phrase from its own
+                                                             `release_reservation` key so the phone and the browser agree
+                                                             in both languages. --}}
+                                                        <span>{{ __('Release the units') }}</span>
                                                     </button>
                                                 </form>
                                             </td>

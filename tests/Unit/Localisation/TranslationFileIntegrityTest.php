@@ -634,6 +634,15 @@ class TranslationFileIntegrityTest extends TestCase
                 'view order'          => ['عرض الطلب', '"ترتيب الرؤية" = "the ARRANGEMENT of VISION"'],
                 'Accept Request'      => ['قبول الطلب', '"إرفاق الطلب" = "ATTACH the request"'],
                 'Exit Admin Login'    => ['إنهاء تسجيل الدخول كمسؤول', '"إغلاق إدخال المستخدم" = "close the user DATA ENTRY"'],
+                // `INV-002`. NOT A CORRECTED VALUE BUT A SPLIT KEY, and it is here because the
+                // failure mode is identical: `Release` is rendered in two places with two
+                // meanings -- the platform release-notes column (a software VERSION, for which
+                // "الإصدار" is right) and the stock screen's button that FREES reserved units,
+                // where it read as "the version". Measured: exactly two `__('Release')` sites in
+                // the repository. The stock button now renders this key instead, and the admin
+                // app prints the same phrase from its own `release_reservation` entry, so the
+                // phone and the browser agree in both languages.
+                'Release the units'   => ['إلغاء الحجز', '"الإصدار" = "the VERSION / the issue" -- on a button that frees reserved stock'],
             ],
             'da' => [
                 'pay'      => ['betal', '"løn" = "wage / salary"'],
