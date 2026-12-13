@@ -155,15 +155,23 @@ final class RecordedRedemptionAmount
             }
         }
 
-        /* NO `is_finite` LIMB HERE, DELIBERATELY, AND THE RESIDUAL IS REPORTED RATHER THAN CLOSED.
-           This method belongs to the 2026-12-13 integration, which added the limb on the SERVER arm
-           with a fall-through this file's own note explains. The PAYLOAD arm below still casts
-           request bytes with no finiteness check, so `forHistoryRow(null, '1e999')` answers INF for
-           every writer that passes `coupon_info` as the fallback. Measured and handed to the
-           integrator rather than changed here: this arm is theirs, a second definition of it would
-           be the duplicate-seam mistake this class exists to avoid, and
-           {@see self::forLegacyDiscountColumn()} shows the shape if they want it. */
-        return max(0.0, (float) $recorded);
+        /* THE PAYLOAD ARM IS FLOORED THROUGH THE ONE DEFINITION, NOT A SECOND ONE. Handed back at
+           the 2026-12-13 integration as the residual of the limb above: this arm casts REQUEST
+           BYTES, so `forHistoryRow(null, '1e999')` answered INF for every writer that passes
+           `coupon_info` as the fallback -- which, on the integrated tree, is all but the two
+           `whatsapp()` sites. That is `user_coupons.amount`, the column every redemption cap
+           counts, and `'strict' => false` on the `mysql` connection stores a warned or clamped
+           write rather than failing.
+
+           WHY `self::floor()` AND NOT A LIMB WRITTEN HERE: the finiteness rule already exists once
+           in this class and is documented once, so calling it is the opposite of the duplicate
+           seam -- the hazard was a second DEFINITION, not a second caller. And why this arm answers
+           0.0 where the server arm falls through: there is nothing left to fall through TO. The
+           caller's own bytes are the last figure, so "not established" and "no figure" are the same
+           state here, which is the sibling's case exactly. 0.0 is not an invented historical value;
+           INF is not a value at all, and the floor already maps the other caller-impossible input
+           (a negative) the same way. */
+        return self::floor($recorded);
     }
 
     /**
