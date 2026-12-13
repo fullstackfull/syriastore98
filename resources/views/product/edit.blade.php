@@ -210,17 +210,26 @@ $low_stock_threshold = \App\Models\Utility::GetValueByName('low_stock_threshold'
                             </div>
                         </div>
                  
-                              <div class="col-md-6 col-12 product-weight">
+                 {{-- ANA-006(c). THIS COLUMN IS NOT `product-weight`, AND THAT IS THE WHOLE UI
+                      HALF OF THE FIX. Variant mode hides every `product-weight` column, which is
+                      right for price and sale price -- a variant product's money lives per
+                      variant -- and was wrong for cost, which lives once on the parent row and is
+                      what the inventory valuation reads for every variant. The field was hidden
+                      from exactly the merchants whose cost it records. The required marker and
+                      the `required` attribute are dropped by the variant toggle, because the rule
+                      on that branch is `nullable`: see ProductController::update(). --}}
+                              <div class="col-md-6 col-12 product-cost">
     {!! Form::label('cost_price', __('Cost Price'), ['class' => 'form-label']) !!}
-    <span class="ss-text-danger">*</span>
+    <span class="ss-text-danger cost-price-required">*</span>
     {!! Form::number('cost_price', null, [
         'class' => 'form-control',
+        'id' => 'cost_price',
         'min' => '0',
         'step' => '0.01',
         'required' => true,
         'aria-describedby' => 'cost_price-help',
     ]) !!}
-    <x-ss.field-help for="cost_price">{{ __('What the item costs you. Required, cannot exceed the price, and never shown to customers.') }}</x-ss.field-help>
+    <x-ss.field-help for="cost_price">{{ __('What the item costs you, and never shown to customers. On a product with variants it applies to every variant.') }}</x-ss.field-help>
 </div>
                  
                  
@@ -872,6 +881,22 @@ $low_stock_threshold = \App\Models\Utility::GetValueByName('low_stock_threshold'
                 $('.product-price-div').hide();
                 $('.product-stock-div').hide();
                 $('.product-weight').hide();
+                // ANA-006(c). The cost field STAYS; only its `required` marker goes, because
+                // the variant rule is `nullable` and an asterisk here would promise a refusal the
+                // server does not make. This runs on load because an existing variant product
+                // opens with the switch already on.
+                //
+                // THE BACKTICKS AROUND `required` ARE LOAD-BEARING, AND SO IS EVERY OTHER PAIR IN
+                // THIS PARAGRAPH. `RequiredFieldMarkerTest` scans this file for the bare word
+                // followed by whitespace, and strips Blade and HTML comments only -- not
+                // JavaScript ones. An earlier draft of this note wrote the word as prose twice,
+                // and that alone put the repeater-delete block at the foot of this file into that
+                // census as a field owing a marker: a red ratchet naming `__('Delete')`, nowhere
+                // near this line and nothing to do with the cost control. CLAUDE.md records that
+                // family in four syntaxes; a `//` comment inside a Blade <script> is a fifth, and
+                // the paragraph that warned about it was the thing that tripped it.
+                $('.cost-price-required').hide();
+                $('#cost_price').removeAttr('required');
             }
 
             // tag
@@ -1042,6 +1067,8 @@ $low_stock_threshold = \App\Models\Utility::GetValueByName('low_stock_threshold'
         // display variant hide show
         $(document).on("change", "#enable_product_variant", function() {
             $('.product-weight').show();
+            $('.cost-price-required').show();                 // ANA-006(c)
+            $('#cost_price').attr('required', 'required');     // ANA-006(c)
             $('.product-stock-div').show();
             $('#Product_Variant_Select').hide();
             $('.Product_Variant_atttt').hide();
@@ -1051,6 +1078,8 @@ $low_stock_threshold = \App\Models\Utility::GetValueByName('low_stock_threshold'
                 $('.product-price-div').hide();
                 $('.product-stock-div').hide();
                 $('.product-weight').hide();
+                $('.cost-price-required').hide();                 // ANA-006(c)
+                $('#cost_price').removeAttr('required');          // ANA-006(c)
                 $('#Product_Variant_Select').show();
                 $('.Product_Variant_atttt').show();
                 $(".use_for_variation").removeClass("d-none");

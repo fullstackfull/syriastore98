@@ -38,13 +38,22 @@
     an <a href="#"> whose handler posts a hand-built FormData by AJAX, so the
     editor has NO native submit path and native constraint validation never
     runs on it: `form.checkValidity()` is already false on page load, because
-    `cost_price` is `required` and empty, and Save works anyway. The editor
-    also ALREADY hides a `required` control with `display:none` -- `cost_price`
-    sits in a `.product-weight` column, which variant mode hides -- and
-    `display:none` and a closed <details> have identical effects on constraint
-    validation. So the failure above would already be firing if it could. The
-    rule is kept because it costs nothing and because the day somebody wires a
-    real submit, it is already satisfied. `tag_id[]` carries `required` in the
+    `cost_price` is `required` and empty, and Save works anyway.
+
+    THE SECOND DEMONSTRATION THIS PARAGRAPH USED TO CARRY IS GONE, AND SAYING
+    SO IS THE HONEST VERSION. It read: "The editor also ALREADY hides a
+    `required` control with `display:none` -- `cost_price` sits in a
+    `.product-weight` column, which variant mode hides -- and `display:none`
+    and a closed <details> have identical effects on constraint validation. So
+    the failure above would already be firing if it could." That was a correct
+    measurement when it was written and ANA-006(c) removed its subject: the
+    cost field now sits in its own `.product-cost` column, which variant mode
+    leaves visible, and the variant toggle drops its `required` attribute
+    because the server rule on that branch is `nullable`. No `required`
+    control in this editor is hidden any more. The first reason above is
+    unaffected and carries the argument on its own -- there is still no native
+    submit path -- and the rule is kept because it costs nothing and because
+    the day somebody wires a real submit, it is already satisfied. `tag_id[]` carries `required` in the
     markup and therefore stays outside.
 
     `inventory-product-fields.cjs` diffs the validation attributes, so a
