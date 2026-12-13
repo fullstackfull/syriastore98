@@ -68,8 +68,21 @@ namespace App\Support\Commerce;
  *
  * The remaining exposure — a caller posting a positive figure larger than the discount the server
  * actually granted — is recorded rather than forced, for the reason above: capping it needs a
- * figure only a pricing engine could supply on these branches. It is `GAP-1417`'s neighbour and is
- * stated on `P04-P2-03`'s row.
+ * figure only a pricing engine could supply on these branches. It is `GAP-1417`'s neighbour.
+ *
+ * THE ROW THAT OWNS THIS TERRITORY IS **`PRICE-007`** in
+ * `docs/development/MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` -- *04-E. Final calculation on the
+ * server; store the original price detail in the order* -- whose *Next action* carries `P4-F120`'s
+ * ruling and the landing this class is part of.
+ *
+ * An earlier draft of this note sent the reader to `P04-P2-03` — *Pricing semantics* — instead, and
+ * the mis-pointer was PLAUSIBLE rather than arbitrary, which is why it is worth recording: that row
+ * quotes `P4-F120` in its own requirement wording and names these columns twice, so it reads like
+ * the right place. What it does not carry is this residual or any of the three landings. And
+ * nothing could have caught it: the id RESOLVES, and `CitedGapIdsAreRegisteredTest`
+ * (`test_every_gap_id_cited_in_first_party_code_has_a_register_row`) asks whether a cited id is
+ * REGISTERED, never whether it is the right one -- the same hazard `PRICE-007` records against
+ * itself for `GAP-1402`, where a citation named a registered id belonging to another subject.
  */
 final class RecordedRedemptionAmount
 {
