@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            95,
+            97,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -177,6 +177,25 @@ class FlutterEndpointManifestTest extends TestCase
              * api-contract-manifests-2026-12-06/README.md` in repo B records the lane that
              * measured the drift, could not write this repository, and handed over these two
              * values. They are the ones measured here.
+             *
+             * 95 -> 97 on 2026-12-13 [P02-K8 / lane K], and a REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/admiring-goldberg-74e7u4`.
+             *
+             * THE DELTA, two additions, both POSTs:
+             *     addProductBrandUrl   /addproductbrand   (multipart: `logo` is required)
+             *     addProductLabelUrl   /addproductlable   (the server's spelling, not a typo here)
+             *
+             * CREATING a brand or a label from the product form. Repo A declared NINE brand/label
+             * routes inside `Route::prefix('admin')` and this app could reach only the two LIST
+             * ones, so a store with no brands showed an empty picker and the merchant had to open
+             * the web admin mid-task. These are the two the form needs; rename, delete and the
+             * status/popular toggles stay unreachable on purpose, which is a scope decision and
+             * not an omission. No route was added on the server side -- the doors already
+             * existed, which is why `server-api-routes.json` does NOT move with this one.
+             *
+             * Repo B's own contract moved in the same pass (`endpoint_contract_test.dart`
+             * 94 -> 96, and `client-endpoints.json` with it), so neither side can drift alone.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -197,7 +216,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            'c81c1355599543d8963afbb7e3f7a6066d3beecb9fcfcef8eff9ecd4cd4018d9',
+            'bbffd4c26fda5438f188cd66fde1f4ee7854735cded985a4f6a5768f3d399440',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"

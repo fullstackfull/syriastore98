@@ -38,7 +38,7 @@ it is better than the web panel.
 
 ## 2. The shared API surface
 
-**95 endpoint fields** are declared in `lib/utils/base_api.dart` — **94 the app calls and 1
+**97 endpoint fields** are declared in `lib/utils/base_api.dart` — **96 the app calls and 1
 commented out** — all under `routes/api.php`'s single `Route::prefix('admin')->as('admin.')->group(...)`
 declaration. The storefront API (`api/{slug}/...`)
 is called by **no client in either repository**.
@@ -51,6 +51,11 @@ this project has retired: CLAUDE.md's own routing bullet carried `182-436` for t
 `ClaudeConfigurationTest::test_claude_md_cites_the_admin_route_group_rather_than_a_line_range`
 guards the instruction file; nothing guarded this document, so it rotted for three weeks in the
 section a reader opens to learn what the contract IS.
+
+**95 -> 97 later the same day**, by the two brand/label CREATE constants this lane added to the app
+(`addProductBrandUrl`, `addProductLabelUrl`). No server route was added for them — the nine
+brand/label doors were already declared inside the admin group and only the two list ones were
+reachable from the app — so `server-api-routes.json` does not move with that change.
 
 **The authority for the figure is the generated manifest, not this sentence.**
 `tests/Support/ApiContract/manifests/flutter-endpoints.json` is produced by
@@ -89,6 +94,7 @@ Legend — **Web**: the merchant panel. **Flutter**: the app. *parity* = both ca
 | Manual order entry | yes | `/createOrderViaApi` | **parity** | |
 | Assign order to a delivery boy | yes | `/assignOrders` | **parity** | |
 | Products CRUD | yes | `/productlist`, `/addproduct`, `/updateproduct`, `/deleteproduct`, `/viewproduct` | **parity** | |
+| Product brands / labels | yes, full CRUD | `/productbrandlist`, `/productlabellist` (read) + `/addproductbrand`, `/addproductlable` (create, 2026-12-13) | **parity for the form, web-only beyond it** | The server declares NINE brand/label routes inside the admin group; the app reaches the two list ones and the two create ones. **Rename, delete and the status/popular toggles stay web-only ON PURPOSE** — the app surface is the product form's picker, not a taxonomy manager, and a half-built manager is worse than an honest absence. Creating is the one act a merchant cannot defer: before this a store with no brands showed an empty picker and sent them to the web admin mid-task. The create doors gate on `Create Product Brand` / `Create Product Label`, which are NOT the list permissions, so the dialog renders the server's own refusal rather than a retry. |
 | Product search | yes | `/searchproduct`, `/searchProductsByName` | **parity** | |
 | Categories | yes | `/categorylist`, `/addcategory`, `/updatecategory`, `/deletecategory` | **parity** | |
 | Customers | yes | `/customerlist`, `/AddCustomer`, `/update-customer`, `/destroyCustomer` | **parity** | |
