@@ -89,11 +89,36 @@ return [
     | error and no log line — which is why that pairing is a ratchet
     | (`KycDocumentKindsDecisionTest`) and not a convention.
     |
-    | THE LIST IS AN ALLOWLIST OF WHAT MAY BE COLLECTED, NOT A CHECKLIST OF
-    | WHAT IS REQUIRED. `KycDocumentStore::refusalFor()` refuses any kind absent
-    | from the cell, and the mechanism has no required/optional axis — "every
-    | merchant must supply X" is not expressible here and would be separate
-    | engineering. So a kind below is PERMITTED, not thereby mandatory.
+    | THE LIST IS BOTH, AND THIS PARAGRAPH SAID IT WAS ONLY THE FIRST UNTIL
+    | 2026-12-13. It read: *"THE LIST IS AN ALLOWLIST OF WHAT MAY BE COLLECTED,
+    | NOT A CHECKLIST OF WHAT IS REQUIRED […] the mechanism has no
+    | required/optional axis — 'every merchant must supply X' is not expressible
+    | here and would be separate engineering. So a kind below is PERMITTED, not
+    | thereby mandatory."* The first half is true of the UPLOAD door:
+    | `KycDocumentStore::refusalFor()` refuses any kind absent from the cell.
+    | **The second half is false at the APPROVAL door**, which is where the list
+    | decides whether a merchant is ever verified:
+    | `KycReview::decideVerification()` calls `missingKinds()` before an approval
+    | and refuses while ANY configured kind lacks a current approved document. So
+    | every kind below IS mandatory for an approval, and "every merchant must
+    | supply X" is not only expressible here — it is what this file already says.
+    |
+    | THE SHARP EDGE, MEASURED AND NOT ARGUED
+    | (`tests/Feature/Kyc/TheShippedDocumentPolicyAdmitsASubmissionTest`): the
+    | `individual` cell names `national_id` AND `passport`, and the note below it
+    | explains the order as *"the passport is the alternative for a non-national"*
+    | — an either/or. Under `missingKinds()` it is an AND, so **a national
+    | without a passport can never be approved for Store Syria verification.**
+    |
+    | NOTHING WAS CHANGED IN THE CODE TO RESOLVE THAT, AND THAT IS DELIBERATE.
+    | Which documents are mandatory, and whether two of them are alternatives, is
+    | `J31`'s own question — the one the owner answered with a list. Reading the
+    | list as merely permitted would let a record be approved with NO documents at
+    | all, which is strictly worse; inventing an either/or set would be inventing
+    | the half of the answer the owner did not give. So the stale half of the
+    | contradiction — this comment — is corrected, the behaviour is pinned by a
+    | test that says in its own message not to relax it, and the question goes
+    | back as a `J31` follow-up. See `GAP-194`.
     |
     | The ORDER is the owner's and is what a merchant reads down their upload
     | form: `national_id` before `passport` because the passport is the

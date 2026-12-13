@@ -237,6 +237,39 @@ allowlist of what MAY be collected. It has no required/optional dimension, so "e
 supply X before selling" is not expressible there and remains unbuilt. The owner has approved which
 papers may be collected, not that any of them is mandatory.
 
+**CORRECTION, 2026-12-13 — THE PARAGRAPH ABOVE IS WRONG, AND IT IS WHAT THE OWNER WAS TOLD BEFORE
+ANSWERING.** It is true of the UPLOAD door and false of the APPROVAL door, which is the one that
+decides whether a merchant is ever verified. `KycReview::decideVerification()` calls
+`missingKinds()` before an approval and refuses while **any** configured kind lacks a current
+approved document, so **every kind on the list the owner supplied is mandatory for an approval.**
+The mechanism does have a required dimension; it is the list itself. Measured, not argued, by
+`tests/Feature/Kyc/TheShippedDocumentPolicyAdmitsASubmissionTest` — which exists because until that
+date **no test had ever driven the shipped list**: every KYC case replaces it with a one-element
+fixture, so the suite would pass byte-identically if the cells were empty.
+
+**THE EDGE THIS PUTS BACK TO THE OWNER, AND IT IS NARROW.** The `individual` list is
+`national_id, passport, selfie_with_id, proof_of_address`, and `config/kyc.php`'s own note explains
+the order as *"`national_id` before `passport` because the passport is the alternative for a
+non-national"* — an either/or. The code reads it as an **and**, so **a Syrian national who holds no
+passport can never be approved for Store Syria verification.** Two questions follow, and engineering
+has deliberately answered neither, because both are halves of `J31` that the owner's answer did not
+cover:
+
+1. **Is the list a checklist?** If every paper is required, the current behaviour is correct and
+   this correction is only to the prose. If it is not, the mechanism needs a required/optional axis,
+   which is real engineering and not a config edit — and the fallback of reading the list as merely
+   permitted is worse than either, because it would let a record be approved with **no documents at
+   all**.
+2. **Are `national_id` and `passport` alternatives?** If they are, an individual needs one of the
+   two rather than both, and nothing in the mechanism can express "one of" today.
+
+Engineering's own position, for the owner to accept or refuse: **treat the company list as a
+checklist (all five are plausibly required of a registered business) and make the two identity
+papers an either/or for an individual.** Nothing was changed on that view. Until it is answered the
+behaviour stands and is pinned by a test whose failure message says not to relax it; the merchant
+and operator screens say nothing false, because they list what is outstanding rather than claiming
+what is optional.
+
 ### DECIDED 2026-11-30 (batch five) — `J39` is NOT COMPLETE, and four rulings on completing it
 
 **The independent financial review the owner required on `J39` found that the requirement was not
