@@ -121,14 +121,40 @@ class CartController extends Controller
              * and the three summaries cannot drift apart.
              *
              * THE SHIPPING FIGURE IS THE ONE THAT WENT INTO THE PAYABLE, not a second reading of
-             * it. `ApiController::cart_list()` and `Cart::cart_list_cookie()` both take
-             * `$shipping_price = (int) $request['shipping_final_price']`, so the `(int)` is
-             * mirrored here rather than corrected: a row carrying 15.75 against a payable built
+             * it, and it is read with the SAME cast both basket readers use:
+             * `ApiController::cart_list()` (`$shipping_price = (float) ($request['shipping_final_price'] ?? 0)`)
+             * and `Cart::cart_list_cookie()` (`(float) $shipping_price_1`, from an uncast
+             * `$data['shipping_final_price'] ?? 0`). A row carrying 15.75 against a payable built
              * from 15 would make the breakdown fail to reconcile and withdraw itself, which is the
              * right behaviour for a real disagreement and the wrong behaviour for one this line
-             * introduced. `$request['shipping_final_price']` is the SERVER's own resolution --
-             * the block above replaces any posted value with the cost of a store-scoped
-             * `ShippingMethod` row, or 0.
+             * introduced.
+             *
+             * THIS LINE CARRIED `(float) (int)` UNTIL 2026-12-13, ON A COMMENT THAT WAS FALSE WHEN
+             * IT WAS WRITTEN. It said both readers take `(int)` and that the cast was therefore
+             * "mirrored rather than corrected". Both readers are `(float)`: the `#137` audit
+             * REMOVED the `(int)` from them, and its account still sits 30 lines above one of them
+             * (`app/Models/Cart.php`: *"`(int)` TRUNCATED THE CARRIAGE"*, measured on `cost =
+             * '8.50'`). So the cast mirrored nothing and introduced the exact disagreement the
+             * paragraph above says to avoid -- on a store with a fractional delivery charge the
+             * payable kept the fraction, the shipping row lost it, `settle()` found a >= 0.005
+             * disagreement and `unavailable()` fired, so ALL THREE cart panels rendered nothing.
+             * Found by an independent review of this slice; nothing asserted it, because every
+             * shipping fixture in its tests was a whole number and called the service directly.
+             * `ShopperPriceBreakdownRendersTest::test_a_fractional_delivery_charge_still_gets_a_panel()`
+             * now drives this line.
+             *
+             * AND THE SECOND CLAIM IN THAT COMMENT WAS WRONG TOO, so it is not restated: it said
+             * `$request['shipping_final_price']` is "the SERVER's own resolution -- the block above
+             * replaces any posted value". Only the FIRST branch of that block does
+             * (`$shipping->shipping_cost` from a store-scoped row, floored). The second is
+             * `$request['shipping_final_price'] = $request->shipping_price ?? 0;` -- verbatim
+             * passthrough -- and it is the branch `get_cartlist()` takes whenever the page already
+             * holds a shipping figure. That is not a hole: this path only DISPLAYS, to the poster's
+             * own screen, the displayed total carried the same posted figure before this slice, and
+             * `place_order` re-resolves and zeroes the field (`P01-SEC-14` F5). But a future reader
+             * deciding whether to trust that input must not be told "server" where the code says
+             * "caller" -- `get_shipping_method`'s two panel call sites ARE server-derived and the
+             * distinction is theirs to keep.
              *
              * NULL WHERE THE PLAN HAS NO SHIPPING, which makes the service state that delivery is
              * calculated at checkout instead of printing a 0.00 shipping row on a store that will
@@ -142,7 +168,7 @@ class CartController extends Controller
                 $response->data,
                 $store,
                 (isset($plan) && $plan->shipping_method == 'on')
-                    ? (float) (int) ($request['shipping_final_price'] ?? 0)
+                    ? (float) ($request['shipping_final_price'] ?? 0)
                     : null
             );
 

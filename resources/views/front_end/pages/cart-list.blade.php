@@ -192,7 +192,11 @@ $is_checkout_login_required = \App\Models\Utility::GetValueByName('is_checkout_l
                          *
                          * `total_sub_price` IS the server's payable: the checkout summary already
                          * prints it, `place_order` prices from it, and both basket readers publish
-                         * it. `CartTotalMatchesTheCheckoutChargeTest` asserts the three agree.
+                         * it. `ShopperPriceBreakdownRendersTest::test_the_cart_total_is_the_amount_the_checkout_will_charge()`
+                         * asserts the three agree. (This cited a
+                         * `CartTotalMatchesTheCheckoutCharge` test until 2026-12-13; no such
+                         * class has ever existed, so a reader who greppped it would have found
+                         * nothing and concluded the cart total was unguarded.)
                          */
                         $final = $response->data->total_sub_price ?? 0;
                     @endphp

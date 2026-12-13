@@ -511,4 +511,65 @@ final class ShopperPriceBreakdownRendersTest extends SecurityTestCase
             'control: a reconciled breakdown DOES render, so the empty case above is the refusal '
             . 'and not a broken partial.');
     }
+
+    /**
+     * A FRACTIONAL DELIVERY CHARGE STILL GETS A PANEL -- the case the slice's own fixtures could
+     * not see.
+     *
+     * `CartController::cart_list_sidebar()` carried `(float) (int) ($request['shipping_final_price']
+     * ?? 0)` when PRICE-006 landed, on a comment claiming both basket readers take `(int)` and that
+     * the cast was therefore mirrored rather than introduced. Both readers are `(float)`
+     * (`ApiController::cart_list()` and `Cart::cart_list_cookie()`), because the `#137` audit
+     * removed the `(int)` from them -- so the cast mirrored nothing. On a store charging 25.50 the
+     * payable kept the 0.50 and the shipping row lost it, `settle()` found a >= 0.005 disagreement
+     * and `unavailable()` fired: ALL THREE cart panels rendered NOTHING. A shopper on a
+     * fractional-carriage store never saw the feature at all.
+     *
+     * WHY NOTHING CAUGHT IT, which is the part worth carrying. Every shipping fixture in this file
+     * was a whole number, and the service-level cases call `forBasket()` directly with a float they
+     * choose, so the `(int)` sat on a line no test executed. The defect is invisible to any test
+     * that does not post a FRACTION through the HANDLER.
+     *
+     * The assertion is deliberately two-sided: the panel renders AND the carriage figure is
+     * 25.50 rather than 25. Asserting only that something rendered would pass again the day the
+     * row silently truncated while still reconciling against a truncated payable.
+     */
+    #[Test]
+    public function test_a_fractional_delivery_charge_still_gets_a_panel(): void
+    {
+        [$merchant, $store] = $this->tenant('on');
+        $product = $this->product($store);
+        $shopper = $this->shopper($store);
+        $this->basket($store, $shopper, $product, 2);
+
+        $this->actingAs($shopper, 'customers');
+
+        $response = $this->post('/' . $store->slug . '/cart-list-sidebar', [
+            'shipping_price' => '25.50',
+        ]);
+
+        $this->assertSame(200, $response->status(),
+            'premise: the cart surfaces answered 200. Body: ' . substr($response->getContent(), 0, 300));
+
+        $json = (array) $response->json();
+
+        $this->assertSame(1, (int) ($json['status'] ?? 0),
+            'premise: the basket read succeeded.');
+
+        foreach (['html', 'checkout_html', 'checkout_html_2'] as $key) {
+            $html = (string) ($json[$key] ?? '');
+
+            $this->assertStringContainsString('ss-pricebreak', $html, sprintf(
+                'A fractional delivery charge withdrew the whole breakdown on %s. That is the '
+                . '(float)(int) divergence: the payable keeps the fraction and the shipping row '
+                . 'loses it, so settle() refuses its own figure.', $key));
+
+            $this->assertStringContainsString('25.50', $html, sprintf(
+                'The panel on %s rendered but the carriage figure was truncated. The row must '
+                . 'carry the same fraction the payable was built from.', $key));
+
+            $this->assertStringNotContainsString('breakdown_unavailable', $html, sprintf(
+                'The withdrawal note reached a shopper on %s.', $key));
+        }
+    }
 }
