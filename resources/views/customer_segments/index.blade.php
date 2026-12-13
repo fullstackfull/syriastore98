@@ -249,6 +249,16 @@
                         <p class="ss-stat__hint">
                             {{ __('Shoppers never see the segment name you typed above, its kind or its rules — only the name and sentence you write here.') }}
                         </p>
+
+                        {{-- SAYS WHERE THE TIER IS CHANGED LATER. This form is an upsert on the
+                             segment NAME, and it no longer writes the tier columns for a segment
+                             that already exists -- its fields are always blank, so doing so
+                             un-published tiers nobody meant to touch. A merchant who cannot find
+                             where to edit a published tier would reasonably retype the name here,
+                             which is exactly the path that used to clear it. --}}
+                        <p class="ss-stat__hint">
+                            {{ __('These apply when the segment is created. Open the segment to change or hide its tier later.') }}
+                        </p>
                     </fieldset>
 
                 </form>

@@ -46,9 +46,11 @@ class CustomerSegmentController extends Controller
     /**
      * The three principals, in the order that works here.
      *
-     * A SEPARATE METHOD because `index`, the two writes and the member actions must not diverge:
-     * five copies of an ordering this codebase gets wrong by default is five chances to get it
-     * wrong once.
+     * A SEPARATE METHOD because `index`, `show`, the writes (`store`, `updateTier`, `destroy`) and
+     * the member actions must not diverge: a copy of an ordering this codebase gets wrong by default
+     * is another chance to get it wrong once. `updateTier` was the seventh caller and needed no new
+     * reasoning precisely because this is one method — publishing a tier is reading and writing the
+     * same customers, so it takes the same `Manage Customer` and introduces no new permission name.
      */
     private function permits(): bool
     {
@@ -216,20 +218,31 @@ class CustomerSegmentController extends Controller
         $segment->definition = $definition->toStored();
 
         /*
-         * MKT-005 / GAP-191 — THE SHOPPER-FACING IDENTITY, SET FROM THE MERCHANT'S OWN WORDS.
+         * MKT-005 / GAP-191 — THE SHOPPER-FACING IDENTITY, ON CREATION ONLY.
          *
          * Assigned explicitly rather than mass-filled, so this handler states exactly which four
          * columns a posted form may move; `store_id` and `created_by` are still never among them.
          *
-         * PUBLICATION IS AN EXPLICIT ACT EVERY TIME. An unchecked checkbox posts nothing at all, so
-         * `boolean()` reading absent-as-false is what lets a merchant UNPUBLISH a tier by saving the
-         * form with the box clear. The public name and the benefit are kept whatever the switch says,
-         * so turning a tier off and on again does not lose the wording the merchant wrote.
+         * AND ONLY WHEN THE SEGMENT IS NEW, WHICH IS A CORRECTION RATHER THAN A LIMITATION. This
+         * handler is an UPSERT -- re-posting a name updates that segment, which is the contract the
+         * unique index enforces -- and the create form's tier inputs are always BLANK, because it is
+         * a create form and has no segment to prefill from. Writing them on that path meant a
+         * merchant who re-saved a segment's RULE silently un-published its tier and erased the
+         * benefit sentence they had written: the shopper's page went from "Gold members" to "this
+         * shop does not run a membership programme", with a `Segment updated.` flash and nothing to
+         * say a storefront label had just been taken down. Measured and pinned by
+         * `test_re_saving_a_segments_rule_does_not_silently_unpublish_its_tier`.
+         *
+         * So an EXISTING segment's tier is edited where it is SHOWN, on its own page, by
+         * {@see self::updateTier()} -- the only screen that can display the current wording and
+         * therefore the only one where a blank field means "clear this" rather than "I was not asked".
          */
-        $segment->tier_published = $request->boolean('tier_published');
-        $segment->tier_public_name = $this->trimmedOrNull($request->input('tier_public_name'));
-        $segment->tier_benefit = $this->trimmedOrNull($request->input('tier_benefit'));
-        $segment->tier_rank = (int) $request->input('tier_rank', 0);
+        if (! $segment->exists) {
+            $segment->tier_published = $request->boolean('tier_published');
+            $segment->tier_public_name = $this->trimmedOrNull($request->input('tier_public_name'));
+            $segment->tier_benefit = $this->trimmedOrNull($request->input('tier_benefit'));
+            $segment->tier_rank = (int) $request->input('tier_rank', 0);
+        }
 
         /*
          * OWNERSHIP SET AS PROPERTIES, never filled. Neither is in `$fillable`, so no mass
@@ -405,6 +418,76 @@ class CustomerSegmentController extends Controller
      * addresses, so it is not a weaker door than `/customer`: `Manage Customer` is what that screen
      * requires too.
      */
+    /**
+     * MKT-005 / GAP-191 — CHANGE, OR TAKE DOWN, THE TIER A SEGMENT SHOWS ITS SHOPPERS.
+     *
+     * WHY THIS EXISTS SEPARATELY FROM `store()`. A merchant who publishes a tier must be able to
+     * rename it, reword what it gives, re-order the ladder and -- above all -- STOP SHOWING IT.
+     * Before this handler the only way to take a published tier off the storefront was to DELETE the
+     * segment, which also destroys its static members and its rule. "Publishing is reversible" is
+     * not a feature that can be left to a delete button.
+     *
+     * IT MOVES THE FOUR TIER COLUMNS AND NOTHING ELSE. The segment's name, kind and rule are
+     * `MKT-004`'s and are edited through the create form's upsert; a handler that could move both
+     * would let the tier form silently rewrite a rule it never displayed. Same authorization, same
+     * store resolution and the same `required_if` refusal as `store()`, because publishing is the
+     * same act whichever screen it is done from.
+     *
+     * AN UNCHECKED BOX POSTS NOTHING, so `boolean()` reading absent-as-false is what makes "save
+     * with the box clear" the unpublish action. The wording is KEPT when a tier is switched off, so
+     * turning it off and on again does not lose what the merchant wrote -- here that is safe in the
+     * way it was not in `store()`, because this form is rendered with the current values in it.
+     */
+    public function updateTier(Request $request, $id)
+    {
+        $resolved = $this->resolveStore();
+
+        if (! is_int($resolved)) {
+            return $resolved;
+        }
+
+        $segment = CustomerSegment::forStore($resolved)->where('id', (int) $id)->first();
+
+        if ($segment === null) {
+            return redirect()->route('customer-segments.index')->with('error', __('Segment not found.'));
+        }
+
+        $validator = \Validator::make($request->all(), [
+            'tier_published' => 'nullable|boolean',
+            'tier_public_name' => 'nullable|string|max:60|required_if:tier_published,1,true,on',
+            'tier_benefit' => 'nullable|string|max:255',
+            'tier_rank' => 'nullable|integer|min:0|max:65535',
+        ], [
+            'tier_public_name.required_if' => __('A tier shoppers can see needs a name written for them.'),
+        ]);
+
+        if ($validator->fails()) {
+            return redirect()->route('customer-segments.show', $segment->id)
+                ->with('error', $validator->getMessageBag()->first());
+        }
+
+        $wasPublished = (bool) $segment->tier_published;
+
+        $segment->tier_published = $request->boolean('tier_published');
+        $segment->tier_public_name = $this->trimmedOrNull($request->input('tier_public_name'));
+        $segment->tier_benefit = $this->trimmedOrNull($request->input('tier_benefit'));
+        $segment->tier_rank = (int) $request->input('tier_rank', 0);
+        $segment->save();
+
+        /*
+         * THE FLASH SAYS WHICH WAY IT WENT. "Saved" is true of all three transitions and tells a
+         * merchant nothing about whether a label is now live on their storefront, which is the one
+         * thing they came to this form to change.
+         */
+        if ($segment->tier_published) {
+            $message = $wasPublished ? __('The tier shoppers see has been updated.') : __('The tier is now shown to the shoppers in it.');
+        } else {
+            $message = $wasPublished ? __('The tier is no longer shown to shoppers.') : __('Saved. This tier is not shown to shoppers.');
+        }
+
+        return redirect()->route('customer-segments.show', $segment->id)->with('success', $message);
+    }
+
     public function show(Request $request, $id)
     {
         $resolved = $this->resolveStore();

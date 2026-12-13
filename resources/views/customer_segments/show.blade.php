@@ -51,6 +51,64 @@
                     <p class="ss-stat__hint">{{ __('Not shown to shoppers') }}</p>
                 @endif
 
+                {{--
+                    MKT-005 / GAP-191 — THE TIER IS EDITED WHERE IT IS SHOWN, and this form is the
+                    only way a published tier comes back OFF a storefront. Before it existed the only
+                    way to stop showing a tier was to delete the segment, which also destroys its
+                    members and its rule: "publishing is reversible" cannot be left to a delete
+                    button. The create form's upsert deliberately no longer writes these columns,
+                    because its inputs are always blank and re-saving a rule silently cleared them.
+
+                    THE FIELDS ARE PREFILLED FROM THE ROW, which is what makes a blank field mean
+                    "clear this" here and not "I was not asked". That is the whole difference between
+                    this form and the one on the create screen.
+                --}}
+                <form method="POST" action="{{ route('customer-segments.tier.update', $segment->id) }}"
+                      class="mt-3">
+                    @csrf
+
+                    <fieldset>
+                        <legend class="ss-field__label">{{ __('Membership tier (optional)') }}</legend>
+
+                        <div class="row g-2">
+                            <div class="col-sm-4">
+                                <label class="ss-field__label" for="tier_public_name">{{ __('Name shoppers see') }}</label>
+                                <input class="form-control" type="text" id="tier_public_name" name="tier_public_name"
+                                       maxlength="60" placeholder="{{ __('e.g. Gold members') }}"
+                                       value="{{ old('tier_public_name', $segment->tier_public_name) }}">
+                            </div>
+
+                            <div class="col-sm-5">
+                                <label class="ss-field__label" for="tier_benefit">{{ __('What this tier gives') }}</label>
+                                <input class="form-control" type="text" id="tier_benefit" name="tier_benefit"
+                                       maxlength="255" placeholder="{{ __('e.g. Free delivery on every order.') }}"
+                                       value="{{ old('tier_benefit', $segment->tier_benefit) }}">
+                            </div>
+
+                            <div class="col-sm-3">
+                                <label class="ss-field__label" for="tier_rank">{{ __('Order in the ladder') }}</label>
+                                <input class="form-control ss-num" type="number" id="tier_rank" name="tier_rank"
+                                       min="0" step="1" placeholder="{{ __('Higher wins') }}"
+                                       value="{{ old('tier_rank', (int) $segment->tier_rank) }}">
+                            </div>
+                        </div>
+
+                        <div class="form-check mt-2">
+                            <input class="form-check-input" type="checkbox" value="1" name="tier_published"
+                                   id="tier_published" @checked(old('tier_published', $segment->tier_published))>
+                            <label class="form-check-label" for="tier_published">
+                                {{ __('Show this tier to the shoppers in it') }}
+                            </label>
+                        </div>
+
+                        <p class="ss-stat__hint">
+                            {{ __('Clear the box and save to stop showing this tier. The wording you wrote is kept.') }}
+                        </p>
+
+                        <button type="submit" class="ss-btn ss-btn--secondary mt-2">{{ __('Save tier') }}</button>
+                    </fieldset>
+                </form>
+
                 @if ($segment->isDynamic())
                     {{-- `rule()`, NOT `definition()`. There is no `definition()` method: the model
                          declares `rule()`, and the column is `definition`. Eloquent forwards an

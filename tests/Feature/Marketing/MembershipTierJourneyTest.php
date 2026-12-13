@@ -112,6 +112,19 @@ final class MembershipTierJourneyTest extends SecurityTestCase
      */
     private function asTheShopper(Customer $customer): self
     {
+        /*
+         * THE MERCHANT IS SIGNED OUT FIRST, and this is not housekeeping. Several cases below act as
+         * the merchant (publishing a tier through the panel) and then read the shopper's page in the
+         * same request cycle, which left the `web` guard holding that merchant — so `auth()->user()`
+         * answered with a MERCHANT on a storefront request and `getCurrentStore()` would have
+         * resolved THEIR store, which is the exact confusion CLAUDE.md names under Authentication.
+         * The premise below caught it rather than letting the cases pass against a fixture no shopper
+         * ever has.
+         */
+        if (auth('web')->check()) {
+            auth('web')->logout();
+        }
+
         $this->actingAs($customer, 'customers');
         $this->app['auth']->shouldUse('web');
 
@@ -191,6 +204,178 @@ final class MembershipTierJourneyTest extends SecurityTestCase
             CustomerSegment::forStore((int) $store->id)->where('name', 'Internal high spenders')->first(),
             'A tier with no shopper-facing name must not be stored at all, published or otherwise.'
         );
+    }
+
+    // =================================================================================
+    // CHANGING AND WITHDRAWING A PUBLISHED TIER
+    // =================================================================================
+
+    /**
+     * THE DEFECT THIS CASE WAS WRITTEN FOR, AND IT WAS LIVE IN THIS SLICE'S OWN FIRST FORM.
+     *
+     * `store()` is an UPSERT: re-posting a segment's name updates that segment, which is the contract
+     * `MKT-004` built and the unique index enforces. The create form's tier inputs are always BLANK,
+     * because it is a create form with no segment to prefill from — so re-saving a segment's RULE
+     * posted four empty tier fields and an unchecked box, and silently un-published the tier and
+     * erased the benefit sentence. The shopper's page went from "Gold members" to "this shop does not
+     * run a membership programme", with a `Segment updated.` flash and nothing to say that a label had
+     * just been taken off a storefront. Taking a tier down must be something a merchant DID.
+     */
+    public function test_re_saving_a_segments_rule_does_not_silently_unpublish_its_tier(): void
+    {
+        [$merchant, $store] = $this->merchantWithStore();
+        $shopper = $this->shopperIn($store);
+        $this->orderFor($store, $shopper);
+
+        $this->tier($store, $merchant, [
+            'name' => 'Repeat buyers',
+            'tier_published' => 1,
+            'tier_public_name' => 'Gold members',
+            'tier_benefit' => 'Free delivery on every order.',
+            'tier_rank' => 7,
+        ]);
+
+        // The merchant comes back to the create form and re-saves the SAME segment with a new rule.
+        $this->actingAs($merchant)->post(route('customer-segments.store'), [
+            'name' => 'Repeat buyers',
+            'kind' => CustomerSegment::KIND_DYNAMIC,
+            'rules' => ['min_orders' => 2],
+        ])->assertRedirect(route('customer-segments.index'));
+
+        $segment = CustomerSegment::withoutGlobalScopes()
+            ->where('store_id', $store->id)->where('name', 'Repeat buyers')->firstOrFail();
+
+        $this->assertSame(2, (int) ($segment->rule()->rules()['min_orders'] ?? 0), 'premise: the rule really was re-saved');
+        $this->assertTrue((bool) $segment->tier_published, 'the tier was un-published by a rule edit');
+        $this->assertSame('Gold members', $segment->tier_public_name);
+        $this->assertSame('Free delivery on every order.', $segment->tier_benefit);
+        $this->assertSame(7, (int) $segment->tier_rank);
+    }
+
+    public function test_a_merchant_renames_the_tier_from_the_segments_own_page(): void
+    {
+        [$merchant, $store] = $this->merchantWithStore();
+        $shopper = $this->shopperIn($store);
+        $this->orderFor($store, $shopper);
+
+        $segment = $this->tier($store, $merchant, [
+            'tier_published' => 1,
+            'tier_public_name' => 'Gold members',
+            'tier_benefit' => 'Free delivery on every order.',
+        ]);
+
+        $this->actingAs($merchant)->post(route('customer-segments.tier.update', $segment->id), [
+            'tier_published' => '1',
+            'tier_public_name' => 'Gold tier',
+            'tier_benefit' => 'Free delivery and early access.',
+            'tier_rank' => '3',
+        ])->assertRedirect(route('customer-segments.show', $segment->id))
+          ->assertSessionHas('success', __('The tier shoppers see has been updated.'));
+
+        $this->asTheShopper($shopper)->get('/'.$store->slug.'/membership')
+            ->assertStatus(200)
+            ->assertSee('Gold tier')
+            ->assertSee('Free delivery and early access.')
+            ->assertDontSee('Gold members');
+    }
+
+    /**
+     * WITHDRAWING A TIER IS THE POINT OF THAT ENDPOINT. Before it, the only way to stop showing a
+     * published tier was to DELETE the segment, which also destroys its static members and its rule.
+     * The wording is kept, so switching it back on does not mean retyping it.
+     */
+    public function test_a_merchant_takes_a_published_tier_back_off_the_storefront(): void
+    {
+        [$merchant, $store] = $this->merchantWithStore();
+        $shopper = $this->shopperIn($store);
+        $this->orderFor($store, $shopper);
+
+        $segment = $this->tier($store, $merchant, [
+            'tier_published' => 1,
+            'tier_public_name' => 'Gold members',
+            'tier_benefit' => 'Free delivery on every order.',
+        ]);
+
+        $this->asTheShopper($shopper)->get('/'.$store->slug.'/membership')->assertSee('Gold members');
+
+        // An unchecked box posts NOTHING at all, which is what makes saving the form the unpublish.
+        $this->actingAs($merchant)->post(route('customer-segments.tier.update', $segment->id), [
+            'tier_public_name' => 'Gold members',
+            'tier_benefit' => 'Free delivery on every order.',
+            'tier_rank' => '0',
+        ])->assertSessionHas('success', __('The tier is no longer shown to shoppers.'));
+
+        $this->asTheShopper($shopper)->get('/'.$store->slug.'/membership')
+            ->assertStatus(200)
+            ->assertDontSee('Gold members')
+            ->assertSee(__('This shop does not run a membership programme.'));
+
+        $segment->refresh();
+        $this->assertFalse((bool) $segment->tier_published);
+        $this->assertSame('Gold members', $segment->tier_public_name,
+            'the wording a merchant wrote is kept, so switching the tier back on does not mean retyping it');
+    }
+
+    public function test_publishing_from_the_segment_page_without_a_name_is_refused_with_its_reason(): void
+    {
+        [$merchant, $store] = $this->merchantWithStore();
+
+        $segment = $this->tier($store, $merchant, ['tier_published' => 0, 'tier_public_name' => null]);
+
+        $this->actingAs($merchant)->post(route('customer-segments.tier.update', $segment->id), [
+            'tier_published' => '1',
+            'tier_public_name' => '',
+        ])->assertSessionHas('error', __('A tier shoppers can see needs a name written for them.'));
+
+        $this->assertFalse((bool) $segment->fresh()->tier_published);
+    }
+
+    /** The tier form may not move another store's segment, and the refusal names its reason. */
+    public function test_the_tier_endpoint_refuses_another_stores_segment(): void
+    {
+        [$merchantA] = $this->merchantWithStore();
+        [$merchantB, $storeB] = $this->merchantWithStore();
+
+        $segment = $this->tier($storeB, $merchantB, [
+            'tier_published' => 1,
+            'tier_public_name' => 'Store B platinum',
+        ]);
+
+        $this->actingAs($merchantA)->post(route('customer-segments.tier.update', $segment->id), [
+            'tier_published' => '1',
+            'tier_public_name' => 'TAKEN-OVER',
+        ])->assertSessionHas('error', __('Segment not found.'));
+
+        $this->assertSame('Store B platinum', $segment->fresh()->tier_public_name);
+    }
+
+    /** The form a merchant actually uses carries the current wording, or a blank field means nothing. */
+    public function test_the_segment_page_prefills_the_tier_form_with_what_is_published(): void
+    {
+        [$merchant, $store] = $this->merchantWithStore();
+
+        $segment = $this->tier($store, $merchant, [
+            'tier_published' => 1,
+            'tier_public_name' => 'Gold members',
+            'tier_benefit' => 'Free delivery on every order.',
+            'tier_rank' => 4,
+        ]);
+
+        $response = $this->actingAs($merchant)->get(route('customer-segments.show', $segment->id));
+
+        $response->assertStatus(200);
+        $response->assertSee('value="Gold members"', false);
+        $response->assertSee('value="Free delivery on every order."', false);
+        $response->assertSee('value="4"', false);
+        /*
+         * THE ATTRIBUTE ON THIS INPUT, not the word anywhere. `@checked()` compiles to `echo
+         * 'checked'` — the BARE attribute, not `checked="checked"`, which is what the first version
+         * of this line asserted and why it failed against a correctly ticked box. And `checked`
+         * alone would be satisfied by `form-check-input` nowhere but would be satisfied by any other
+         * input on the page, so the id is part of the needle.
+         */
+        $response->assertSee('id="tier_published" checked', false);
+        $response->assertSee(route('customer-segments.tier.update', $segment->id), false);
     }
 
     public function test_a_segment_created_without_tier_fields_is_private(): void

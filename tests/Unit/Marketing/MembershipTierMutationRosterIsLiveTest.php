@@ -24,6 +24,13 @@ use PHPUnit\Framework\TestCase;
  * (`test_the_public_payload_never_falls_back_to_the_internal_name`), and M3 is now CAUGHT. A dead
  * anchor on that entry would quietly return the slice to the state the run found.
  *
+ * **AND IT HAS ALREADY EARNED ITS KEEP A SECOND TIME, INSIDE THE SLICE THAT ADDED IT.** When the tier
+ * edit endpoint was written it re-stated the same four validation rules — that is what it is for —
+ * and `M8`'s anchor stopped being unique the moment it existed. `check()` answered *"anchor appears 2
+ * times ... this mutation proves NOTHING"* before any test ran, so the entry was re-pointed at a line
+ * only `store()` has and the refusal it used to drive is now driven at the tier endpoint by `M11`.
+ * Without this file that mutation would have printed `SURVIVED` at the next human run, months later.
+ *
  * WHY NOT THE FULL `run()`: it applies every mutation and runs a test case for each, so it is minutes
  * and it writes to the working tree. `check()` reads files and runs nothing.
  *
@@ -91,16 +98,19 @@ PY;
         }
 
         $this->assertGreaterThanOrEqual(
-            9,
+            12,
             (int) $size[1],
-            'the membership-tier roster has shrunk to ' . $size[1] . ' mutations. It covered nine '
-            . 'when it was written: the published filter dropped (the revert), the empty-public-name '
-            . 'filter dropped, the internal segment name published to the shopper, the store taken '
-            . 'from the slug instead of the shopper, the ladder inverted, the empty state written in '
-            . 'English instead of through __(), the account-area link offered by a shop with no '
-            . 'published tier, publication accepted with no shopper-facing name, and the declared '
-            . "survivor that re-states the store predicate in holds(). The third of those is the "
-            . "owner's disclosure ruling and survived its first run.\n" . $output
+            'the membership-tier roster has shrunk to ' . $size[1] . ' mutations. It covered twelve: '
+            . 'the published filter dropped (the revert), the empty-public-name filter dropped, the '
+            . 'internal segment name published to the shopper, the store taken from the slug instead '
+            . 'of the shopper, the ladder inverted, the empty state written in English instead of '
+            . 'through __(), the account-area link offered by a shop with no published tier, the '
+            . 'create form no longer validating the segment kind, the create form writing the tier on '
+            . 'the UPSERT path (the regression this slice shipped and fixed), the tier endpoint no '
+            . 'longer requiring a shopper-facing name, the tier form no longer carrying the stored '
+            . 'wording back, and the declared survivor that re-states the store predicate in holds(). '
+            . "The third is the owner's disclosure ruling and survived its first run; the eighth was "
+            . "re-pointed because `updateTier()` made its original anchor non-unique.\n" . $output
         );
 
         $this->assertSame(

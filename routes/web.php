@@ -2560,6 +2560,14 @@ Route::get(
         ->name('customer-segments.show');
     Route::delete('customer-segments/{id}', [\App\Http\Controllers\CustomerSegmentController::class, 'destroy'])
         ->name('customer-segments.destroy');
+    /*
+     * MKT-005 / GAP-191 — the tier a segment shows its shoppers, edited where it is DISPLAYED.
+     * POST and not PUT because this is a plain Blade form on the segment's own page, like the
+     * member controls beside it; `store()`'s upsert deliberately no longer touches these columns,
+     * so this is the only path that can take a published tier back off a storefront.
+     */
+    Route::post('customer-segments/{id}/tier', [\App\Http\Controllers\CustomerSegmentController::class, 'updateTier'])
+        ->name('customer-segments.tier.update');
     Route::post('customer-segments/{id}/members', [\App\Http\Controllers\CustomerSegmentController::class, 'addMember'])
         ->name('customer-segments.members.add');
     Route::delete('customer-segments/{id}/members', [\App\Http\Controllers\CustomerSegmentController::class, 'removeMember'])

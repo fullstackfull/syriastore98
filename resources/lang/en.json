@@ -8213,5 +8213,12 @@
     "No benefit sentence is set, so shoppers see the tier name alone.": "No benefit sentence is set, so shoppers see the tier name alone.",
     "A tier shoppers can see needs a name written for them.": "A tier shoppers can see needs a name written for them.",
     "e.g. Gold members": "e.g. Gold members",
-    "e.g. Free delivery on every order.": "e.g. Free delivery on every order."
+    "e.g. Free delivery on every order.": "e.g. Free delivery on every order.",
+    "The tier shoppers see has been updated.": "The tier shoppers see has been updated.",
+    "The tier is now shown to the shoppers in it.": "The tier is now shown to the shoppers in it.",
+    "The tier is no longer shown to shoppers.": "The tier is no longer shown to shoppers.",
+    "Saved. This tier is not shown to shoppers.": "Saved. This tier is not shown to shoppers.",
+    "Clear the box and save to stop showing this tier. The wording you wrote is kept.": "Clear the box and save to stop showing this tier. The wording you wrote is kept.",
+    "Save tier": "Save tier",
+    "These apply when the segment is created. Open the segment to change or hide its tier later.": "These apply when the segment is created. Open the segment to change or hide its tier later."
 }

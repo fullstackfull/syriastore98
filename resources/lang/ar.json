@@ -8178,5 +8178,12 @@
     "No benefit sentence is set, so shoppers see the tier name alone.": "لم تُضبَط جملة الميزة، لذلك يرى المتسوّقون اسم الفئة وحده.",
     "A tier shoppers can see needs a name written for them.": "الفئة التي يراها المتسوّقون تحتاج إلى اسم مكتوب لهم.",
     "e.g. Gold members": "مثال: أعضاء الفئة الذهبية",
-    "e.g. Free delivery on every order.": "مثال: توصيل مجاني على كل طلب."
+    "e.g. Free delivery on every order.": "مثال: توصيل مجاني على كل طلب.",
+    "The tier shoppers see has been updated.": "تم تحديث الفئة التي يراها المتسوّقون.",
+    "The tier is now shown to the shoppers in it.": "أصبحت الفئة ظاهرة للمتسوّقين المنتمين إليها.",
+    "The tier is no longer shown to shoppers.": "لم تعد الفئة ظاهرة للمتسوّقين.",
+    "Saved. This tier is not shown to shoppers.": "تم الحفظ. هذه الفئة غير ظاهرة للمتسوّقين.",
+    "Clear the box and save to stop showing this tier. The wording you wrote is kept.": "أزِل علامة المربّع ثم احفظ لإيقاف إظهار هذه الفئة. تُحفَظ الصياغة التي كتبتها.",
+    "Save tier": "حفظ الفئة",
+    "These apply when the segment is created. Open the segment to change or hide its tier later.": "تُطبَّق هذه الحقول عند إنشاء الشريحة. افتح الشريحة لتغيير فئتها أو إخفائها لاحقًا."
 }
