@@ -356,11 +356,22 @@ hierarchy missing a level, which is a wrong claim rather than a smaller one.
    are indistinguishable on every row the product can write, because all three writers of
    `stores.slug` emit lower case — `User::slugs()` on the mint path, `Str::slug()` in
    `Api\DashboardController`'s store-settings endpoint, and `regex:/^[a-z0-9-]+$/` in
-   `AppSettingController::store()`. So the script inserts one row whose slug holds upper case
+   `AppSettingController::ThemeSettings()` (the method is ThemeSettings, not store -- six citations
+   across the repository named the wrong one). So the script inserts one row whose slug holds upper case
    DIRECTLY, as a probe and not as a claim that a merchant can create one. Measured: deleting
    `StorefrontSeo::urlWithoutLocale()`'s `$parameters['storeSlug'] = $this->store->slug;` fails 10
    of the 21 checks; replacing it with `strtolower()` of the requested slug fails **exactly that
    one**.
+
+   **THE PREMISE OF THAT PROBE CHANGED ON 2026-12-13, AND IT MAKES D3 STRONGER RATHER THAN WEAKER.**
+   The `P1-SEC-99` writer census measured a FOURTH writer of `stores.slug` — the vendored Marketing
+   business-card save, `Workdo\Marketing\app\Http\Controllers\StoreController::updatedata()` — which
+   assigned `$request->slug` with no
+   character rule of any kind. So "a row whose slug holds upper case is not something a merchant can
+   create" is false: it is reachable through a merchant screen. The host-side rule added for that
+   finding refuses a reserved slug, one that is not a single path segment, and an absent or empty
+   one, and deliberately NOT a character grammar — that decides the public identity space and is
+   P1-SEC-99's open limb. The writer set is listed once, on `Store::RESERVED_SLUGS`' docblock.
 
    **AND IT MEASURED A BOUND IT DOES NOT CLOSE (check D4).** `stores.slug` has no unique index, and
    under this collation two rows whose slugs differ only in case BOTH satisfy one

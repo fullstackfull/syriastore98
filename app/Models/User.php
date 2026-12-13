@@ -182,13 +182,14 @@ class User extends Authenticatable implements LaratrustUser, MustVerifyEmail, \L
            they chose is taken -- because nobody is watching a registration form's slug derivation
            and failing it would block the sign-up.
 
-           THE CALLER INVENTORY, CORRECTED AFTER AN INDEPENDENT REVIEW OF M5. An earlier version of
-           this comment called this "the ONE place store slugs are minted (StoreController :134,
-           :283 and :563)". Both halves were wrong. It is not the only writer of `stores.slug` --
-           `AppSettingController::store()` and the Flutter store-settings endpoint in
-           `Api\DashboardController` each assign one straight from request input, which is why the
-           reserved list is on the model and those two consult it as a VALIDATION rule. And the
-           inventory was incomplete: `Auth\RegisteredUserController` calls this at :137 and :273
+           THE CALLER INVENTORY, CORRECTED AFTER AN INDEPENDENT REVIEW OF M5 AND AGAIN BY THE
+           P1-SEC-99 WRITER CENSUS. An earlier version of this comment called this "the ONE place
+           store slugs are minted (StoreController :134, :283 and :563)". Both halves were wrong,
+           and the correction was then wrong too: it named two other writers of `stores.slug` and
+           there are THREE. The set is listed once, on `Store::RESERVED_SLUGS`' docblock -- the
+           model that owns the column -- and is deliberately not restated here, because this
+           comment has already carried a stale count twice. And the inventory of THIS method's own
+           callers was incomplete: `Auth\RegisteredUserController` calls this at :137 and :273
            for merchant self-registration. (`ShopifyProductController` :252 and :537 also call it,
            but for a `ProductAttribute` slug, not a store's -- the suffix is cosmetic there because
            `product_attributes.slug` is not routed.)

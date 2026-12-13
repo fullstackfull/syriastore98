@@ -9,7 +9,14 @@ use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 /**
- * PHASE 03 M5/M6 — `platform` MAY NOT BE A STORE'S SLUG, BY ANY OF THE THREE WRITERS.
+ * PHASE 03 M5/M6 — `platform` MAY NOT BE A STORE'S SLUG, BY ANY OF THE THREE HOST WRITERS.
+ *
+ * THERE IS A FOURTH WRITER AND IT IS NOT HERE, which this file's own title asserted away until the
+ * `P1-SEC-99` writer census measured it (2026-12-13): the vendored Marketing business-card save
+ * consulted no reserved list at all, and a merchant took `platform` through it. The writer set is
+ * listed once, on `Store::RESERVED_SLUGS`' docblock; the fourth door is driven by
+ * `tests/Feature/Security/MarketingStoreSlugWriteRuleTest`, which needs the module harness this
+ * file deliberately does not load.
  * =================================================================================================
  *
  * WHY IT MATTERS. `routes/web.php` declares the platform's own pages under `/platform/...` before it
@@ -28,9 +35,10 @@ use Tests\TestCase;
  *   `AppSettingController::ThemeSettings()`           `$store->slug = $request->store_slug;`
  *   `Api\DashboardController` store-settings update   `$store->slug = Str::slug($validated[...]);`
  *
- * So this suite drives ALL THREE. A fix that covers one writer and leaves the other two is the
- * exact failure that review found, and a test that only checked the mint path would have called it
- * fixed.
+ * So this suite drives ALL THREE HOST WRITERS. A fix that covers one writer and leaves the others
+ * is the exact failure that review found, and a test that only checked the mint path would have
+ * called it fixed -- which is also how the fourth door survived this file: a suite that drives
+ * "all" of a set it has itself enumerated cannot see the member nobody enumerated.
  *
  * THE MINT PATH SUFFIXES; THE RENAME PATHS REFUSE. Deliberate, and asserted as such: nobody is
  * watching a registration form derive a slug, so failing it there would block a sign-up for no

@@ -125,6 +125,25 @@ class ModuleAdministrativeRouteGuardTest extends SecurityTestCase
             $body += [explode(':', $rule, 2)[1] => self::slugNobodyOwns()];
         }
 
+        /*
+         * A ROUTE THAT WRITES `stores.slug` CARRIES ONE, FOR THE SAME REASON THE RULE ABOVE DOES.
+         *
+         * `ModuleRouteManifest::STORE_SLUG_WRITERS` (P1-SEC-99, writer limb) judges the value the
+         * handler will assign BEFORE the operator bypass, because the caller owns the store whose
+         * slug they are writing and no ownership rule can close that. So a probe that sends no
+         * `slug` is refused for everybody -- which is what six keys of this provider measured the
+         * moment the limb landed, and the fix is to send a usable value, not to exempt the rule
+         * (the same reasoning as the `store-row:stores:` segment above).
+         *
+         * `slugNobodyOwns()` is right here too: a single path segment and not reserved, so it
+         * passes the write limb, while naming no row keeps every ownership question unchanged.
+         */
+        $slugWriterKey = ModuleRouteManifest::storeSlugWriterKey($method, $uri);
+
+        if ($slugWriterKey !== null) {
+            $body += [$slugWriterKey => self::slugNobodyOwns()];
+        }
+
         return $this->call($method, rtrim($this->path($uri, $segment), '/') ?: '/', $body);
     }
 
