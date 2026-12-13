@@ -57,11 +57,9 @@ instructs the next lane to INVERT it rather than amend it. Proved to bite by add
 `market_id` column to the migration (1 failed), then restored.
 
 **WHY THAT FILE AND NOT A NEW ONE, because the first attempt made the other choice.** This started
-as a standalone `Price002MarketAxisResidual` file -- named here apart from the `<Name>Test`
-citation shape on purpose, because the class does NOT exist: it was folded in on the day it was
-written, and `CitedTestClassesExistTest` reads the shape rather than the prose around it, so a
-citation would send a reader to a file that was deliberately never kept. It was folded in because:
-that file's neighbour
+as a standalone file of its own — added by `86678f21a`, folded in by `00fadb155` on the same day it
+was written, and not named here in a `<Name>Test` citation shape because the class no longer exists
+and `CitedTestClassesExistTest` refuses a citation that names nothing. The host file's neighbour
 `test_PRICE_002_has_no_market_channel_or_customer_group_price_mechanism_at_all` already asserts the
 market absence over the whole comment-stripped schema, so two files would have asserted one claim —
 the duplication hazard this project records for a duplicated figure. **The fold also fixed the
