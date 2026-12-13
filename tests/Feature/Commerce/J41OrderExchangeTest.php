@@ -665,18 +665,24 @@ class J41OrderExchangeTest extends SecurityTestCase
      * WHEN `P04-P6-05` REGISTERED THE FIRST REFUND DRIVER.** The old premise read *"the refund rail
      * must be empty, or this case is measuring a configured driver"*, which is the right instinct
      * and the wrong assertion to leave standing: it names a condition of the whole product where it
-     * meant a condition of this ORDER. It is now asserted as what it is — the production registry
-     * has exactly two rails, `stripe` and `braintree` (the second added 2026-12-06) — and the
-     * claim below is UNCHANGED and stronger for it, because the fixture's order is a stripe order
-     * with **no capture reference recorded**, which is the state eight of the ten contract-bearing
-     * gateways are still in. A driver existing is not evidence that it can be called.
+     * meant a condition of this ORDER. It is now asserted as what it is — the SET the production
+     * registry holds, read from the registry itself — and the claim below is UNCHANGED and stronger
+     * for it, because the fixture's order is a stripe order with **no capture reference recorded**,
+     * which is the state most contract-bearing gateways' orders are still in. A driver existing is
+     * not evidence that it can be called.
+     *
+     * **THE SENTENCE HERE NAMED A COUNT AND WENT STALE FOUR TIMES** — it read *"exactly two rails,
+     * `stripe` and `braintree`"* while the array beside it held six, because every rail after the
+     * second re-pointed the array and left the prose. The count is gone deliberately: the array IS
+     * the statement, and `RefundIntegrityService::gatewayRequirements()` makes the same point about
+     * its own note ("which is why no count of rails is written in this sentence").
      */
     public function test_a_refund_due_records_the_rails_own_reason_and_never_a_settlement(): void
     {
         $f = $this->delivered();
 
         $this->assertSame(
-            ['stripe', 'braintree', 'mollie', 'xendit', 'authorizenet', 'midtrans'],
+            ['stripe', 'braintree', 'mollie', 'xendit', 'authorizenet', 'midtrans', 'iyzipay'],
             app(RefundDriverRegistry::class)->paymentTypes(),
             'premise: the PRODUCTION registry has exactly these rails. If this grows, the '
             . 'gateway a new rail serves needs its own case here — and if it shrinks to [], the '

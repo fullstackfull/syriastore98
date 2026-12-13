@@ -82,7 +82,7 @@ class MidtransGatewayRefundTest extends SecurityTestCase
         $registry = app(RefundDriverRegistry::class);
 
         $this->assertSame(
-            ['stripe', 'braintree', 'mollie', 'xendit', 'authorizenet', 'midtrans'],
+            ['stripe', 'braintree', 'mollie', 'xendit', 'authorizenet', 'midtrans', 'iyzipay'],
             $registry->paymentTypes()
         );
         $this->assertInstanceOf(MidtransRefundDriver::class, $registry->for('midtrans'));

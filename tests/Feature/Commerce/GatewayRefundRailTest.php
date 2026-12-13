@@ -456,7 +456,18 @@ class GatewayRefundRailTest extends TestCase
                 . 'here is that rail silently taking the no-rail path.');
         }
 
-        $this->assertSame(['stripe', 'braintree', 'mollie', 'xendit', 'authorizenet', 'midtrans'], app(RefundDriverRegistry::class)->paymentTypes(),
+        /* AND IYZIPAY, the seventh rail (2026-12-13). Lower case -- `PaymentService`'s `case` label
+           is `iyzipay` -- asserted in every spelling anyway, for the same reason as the five above:
+           the lookup's normalisation is what makes a `case` label's casing unable to hide a rail,
+           and a false negative here is a merchant's refund silently taking the no-rail path. */
+        foreach (['iyzipay', 'IYZIPAY', 'Iyzipay', ' iyzipay '] as $spelling) {
+            $this->assertTrue($service->hasGatewayRefundDriver($spelling),
+                var_export($spelling, true) . ': iyzipay has a refund rail since P04-P6-05 '
+                . '(2026-12-13). It refunds by resolving the checkout-form token this server kept '
+                . 'at initiation into the payment transaction iyzico refunds against.');
+        }
+
+        $this->assertSame(['stripe', 'braintree', 'mollie', 'xendit', 'authorizenet', 'midtrans', 'iyzipay'], app(RefundDriverRegistry::class)->paymentTypes(),
             'the registry holds exactly these drivers, in this order. When THIS stops being '
             . 'true, every case in this file that asserts "no rail" for a particular gateway is '
             . 'stating something else and must be re-read rather than resynced -- which is what '
@@ -636,16 +647,31 @@ class GatewayRefundRailTest extends TestCase
          * never read is indistinguishable from one never minted, from inside
          * `order_gateway_references`, which is the measurement this cause is made from. The
          * remaining members of this loop have not been checked for that third shape either.
+         *
+         * `iyzipay` LEFT IT ON 2026-12-13 AS THE SEVENTH RAIL, AND IT IS A FOURTH WAY THIS CAUSE
+         * CAN READ TRUE — the one the three shapes above do not cover. Its reference WAS reachable
+         * at initiation (`CheckoutFormInitialize::getToken()`, dropped in favour of
+         * `getpaymentPageUrl()`), so it was Stripe's shape on that axis; but it is the wrong KIND
+         * of identifier, because iyzico refunds a `paymentTransactionId` that exists only inside
+         * the payment. So the cause read true of `order_gateway_references` AND the obvious remedy
+         * — record what you were handed — would have recorded something the provider's own refund
+         * contract cannot accept. The rail keeps the token and resolves it with one provider call
+         * at refund time; {@see \App\Services\Payments\Refunds\IyzipayCaptureHandoff} carries the
+         * measurement, and the positive statement that iyzipay is now SUPPORTED is below.
+         *
+         * ONE MEMBER REMAINS AND IT IS NOT A GAP, which is why the loop is kept rather than
+         * replaced by a bare assertion: `yookassa`'s cause is still the measured one, and a
+         * single-member loop that later gains a member needs no re-shaping.
          */
-        foreach (['iyzipay', 'yookassa'] as $type) {
+        foreach (['yookassa'] as $type) {
             $this->assertSame(
                 RefundDriverRegistry::NO_CAPTURE_REFERENCE,
                 $registry->unsupportedReason($type),
                 $type . ': the provider SDK is a composer dependency, so a driver could be written '
                 . 'against the provider\'s own contract -- and it would have nothing to pass as the '
-                . 'original captured payment. iyzipay is the one NOT re-measured for any of the '
-                . 'three shapes, which is why it keeps this cause: it is the honest statement, not '
-                . 'a softer one. yookassa is retired by the owner and must not be given a rail.'
+                . 'original captured payment. yookassa is retired by the owner '
+                . '(App\\Payments\\RetiredGateways) and must not be given a rail, so this is a '
+                . 'finding about the list rather than a gap in it.'
             );
         }
 
@@ -731,7 +757,7 @@ class GatewayRefundRailTest extends TestCase
            screen saying "unsupported" over a refund that worked -- which is why
            `unsupportedReason()` answers null for a supported type and why `unsupportedMatrix()`
            leaves it out. */
-        foreach (['stripe', 'Braintree', 'mollie', 'Xendit', 'AuthorizeNet', 'midtrans'] as $supported) {
+        foreach (['stripe', 'Braintree', 'mollie', 'Xendit', 'AuthorizeNet', 'midtrans', 'iyzipay'] as $supported) {
             $this->assertNull($registry->unsupportedReason($supported),
                 $supported . ' is supported since P04-P6-05, so there is no cause to name.');
             $this->assertArrayNotHasKey($supported, $registry->unsupportedMatrix(),
@@ -932,6 +958,7 @@ class GatewayRefundRailTest extends TestCase
             'Braintree' => \Braintree\Gateway::class,
             'midtrans' => \Midtrans\Transaction::class,
             'AuthorizeNet' => \net\authorize\api\contract\v1\CreateTransactionRequest::class,
+            'iyzipay' => \Iyzipay\Model\Refund::class,
         ];
 
         foreach ($classes as $gateway => $class) {
