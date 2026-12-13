@@ -5237,12 +5237,14 @@ public function handlePaymeraTrigger00($orderId)
                 $OrderCouponDetail->coupon_discount_type = $Coupon->coupon_type ?? 'percentage';
                 $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
                 $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0; // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
-                /* `P01-C2`: see `$ssCouponFinalAmount` above. The fallback is what this line said
-                   before, so a path that establishes nothing keeps its own figure -- which on the
-                   cash-on-delivery writers is the 0.00 this column has always held. */
-                $OrderCouponDetail->coupon_final_amount = isset($ssCouponFinalAmount)
-                    ? max(0.0, $ssCouponFinalAmount)
-                    : ($coupon_data['coupon_final_amount'] ?? 0);
+                /* `PRICE-007` residual, owner ruling 2026-12-13: the server's figure wherever this
+                   handler established one, and 0.00 -- the value the honest paths already store -- where
+                   it did not. The fallback this replaced read `coupon_info.coupon_final_amount`, which
+                   `apply_coupon()` publishes as a HARD-WIRED 0.00 (measured) and the caller supplies on
+                   the no-stored-state branches. {@see \App\Support\Commerce\RecordedCouponTotal} */
+                $OrderCouponDetail->coupon_final_amount = \App\Support\Commerce\RecordedCouponTotal::fromServerFigure(
+                    $ssCouponFinalAmount ?? null
+                );
                 /* `GAP-1401` / `P01-C2`: the money this handler really took off, when it derived it
                    itself. `isset` and not `?? 0`: NULL means "not established" and leaves every
                    existing figure alone, and the two writers whose `$coupon_price` can come from
@@ -5265,16 +5267,18 @@ public function handlePaymeraTrigger00($orderId)
                     $UserCoupon->coupon_id = $Coupon?->id;
                     /* `P01-C2`: the money the server really gave away, when this handler derived it
                        itself -- the same figure as the `order_coupon_details` writer beside this one, for
-                       the reasons in {@see \App\Support\Commerce\AppliedCouponDiscount}. The fallback is
-                       what this line said before, so a path that establishes nothing keeps its own figure.
-                       NOTE THE FALLBACK HERE IS `coupon_final_amount`, THE TOTAL LEFT TO PAY, which is a
-                       subtotal and not a discount -- one of only two sites that read it into this column.
-                       It is left alone rather than swapped for the sibling key, because on the web path
-                       that key holds the coupon's configured RATE and both are wrong; the right figure is
-                       the one above, and the fallback stays as it was so nothing moves unmeasured. */
-                    $UserCoupon->amount = isset($ssAppliedCouponDiscount)
-                        ? max(0.0, (float) $ssAppliedCouponDiscount)
-                        : ($coupon_data['coupon_final_amount'] ?? 0);
+                       the reasons in {@see \App\Support\Commerce\AppliedCouponDiscount}.
+                       `PRICE-007` residual, owner ruling 2026-12-13: THE FALLBACK HERE WAS
+                       `coupon_final_amount`, THE TOTAL LEFT TO PAY -- a subtotal standing in for a discount,
+                       at one of only two sites that read it into this column. It is now 0.00 when this
+                       handler established nothing, which is what that key already carries on every honest
+                       path (`apply_coupon()` publishes a hard-wired 0.00 for it; measured). It is NOT
+                       swapped for the sibling `coupon_discount_amount` the other fifteen read: that one
+                       carries a real server figure, so aligning them would MOVE an honest record, which the
+                       ruling reserves. {@see \App\Support\Commerce\RecordedCouponTotal} */
+                    $UserCoupon->amount = \App\Support\Commerce\RecordedCouponTotal::fromServerFigure(
+                        isset($ssAppliedCouponDiscount) ? (float) $ssAppliedCouponDiscount : null
+                    );
                     $UserCoupon->order_id = $order->id;
                     $UserCoupon->date_used = now();
                 
@@ -5330,12 +5334,14 @@ public function handlePaymeraTrigger00($orderId)
                     $OrderCouponDetail->coupon_discount_type = $Coupon->coupon_type ?? 'percentage';
                     $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
                     $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0; // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
-                    /* `P01-C2`: see `$ssCouponFinalAmount` above. The fallback is what this line said
-                       before, so a path that establishes nothing keeps its own figure -- which on the
-                       cash-on-delivery writers is the 0.00 this column has always held. */
-                    $OrderCouponDetail->coupon_final_amount = isset($ssCouponFinalAmount)
-                        ? max(0.0, $ssCouponFinalAmount)
-                        : ($coupon_data['coupon_final_amount'] ?? 0);
+                    /* `PRICE-007` residual, owner ruling 2026-12-13: the server's figure wherever this
+                       handler established one, and 0.00 -- the value the honest paths already store -- where
+                       it did not. The fallback this replaced read `coupon_info.coupon_final_amount`, which
+                       `apply_coupon()` publishes as a HARD-WIRED 0.00 (measured) and the caller supplies on
+                       the no-stored-state branches. {@see \App\Support\Commerce\RecordedCouponTotal} */
+                    $OrderCouponDetail->coupon_final_amount = \App\Support\Commerce\RecordedCouponTotal::fromServerFigure(
+                        $ssCouponFinalAmount ?? null
+                    );
                     /* `GAP-1401` / `P01-C2`: the money this handler really took off, when it derived it
                        itself. `isset` and not `?? 0`: NULL means "not established" and leaves every
                        existing figure alone, and the two writers whose `$coupon_price` can come from
@@ -6989,12 +6995,14 @@ $result = app(\App\Services\StoreNotificationService::class)
             $OrderCouponDetail->coupon_discount_type = $Coupon->coupon_type ?? 'percentage';
             $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
             $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0; // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
-            /* `P01-C2`: see `$ssCouponFinalAmount` above. The fallback is what this line said
-               before, so a path that establishes nothing keeps its own figure -- which on the
-               cash-on-delivery writers is the 0.00 this column has always held. */
-            $OrderCouponDetail->coupon_final_amount = isset($ssCouponFinalAmount)
-                ? max(0.0, $ssCouponFinalAmount)
-                : ($coupon_data['coupon_final_amount'] ?? 0);
+            /* `PRICE-007` residual, owner ruling 2026-12-13: the server's figure wherever this
+               handler established one, and 0.00 -- the value the honest paths already store -- where
+               it did not. The fallback this replaced read `coupon_info.coupon_final_amount`, which
+               `apply_coupon()` publishes as a HARD-WIRED 0.00 (measured) and the caller supplies on
+               the no-stored-state branches. {@see \App\Support\Commerce\RecordedCouponTotal} */
+            $OrderCouponDetail->coupon_final_amount = \App\Support\Commerce\RecordedCouponTotal::fromServerFigure(
+                $ssCouponFinalAmount ?? null
+            );
             /* `GAP-1401` / `P01-C2`: the money this handler really took off, when it derived it
                itself. `isset` and not `?? 0`: NULL means "not established" and leaves every
                existing figure alone, and the two writers whose `$coupon_price` can come from
@@ -7076,12 +7084,14 @@ $result = app(\App\Services\StoreNotificationService::class)
                 $OrderCouponDetail->coupon_discount_type = $Coupon->coupon_type ?? 'percentage';
                 $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
                 $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0; // GAP-410: reachable with a partial `coupon_info` now that a foreign id resolves to null.
-                /* `P01-C2`: see `$ssCouponFinalAmount` above. The fallback is what this line said
-                   before, so a path that establishes nothing keeps its own figure -- which on the
-                   cash-on-delivery writers is the 0.00 this column has always held. */
-                $OrderCouponDetail->coupon_final_amount = isset($ssCouponFinalAmount)
-                    ? max(0.0, $ssCouponFinalAmount)
-                    : ($coupon_data['coupon_final_amount'] ?? 0);
+                /* `PRICE-007` residual, owner ruling 2026-12-13: the server's figure wherever this
+                   handler established one, and 0.00 -- the value the honest paths already store -- where
+                   it did not. The fallback this replaced read `coupon_info.coupon_final_amount`, which
+                   `apply_coupon()` publishes as a HARD-WIRED 0.00 (measured) and the caller supplies on
+                   the no-stored-state branches. {@see \App\Support\Commerce\RecordedCouponTotal} */
+                $OrderCouponDetail->coupon_final_amount = \App\Support\Commerce\RecordedCouponTotal::fromServerFigure(
+                    $ssCouponFinalAmount ?? null
+                );
                 /* `GAP-1401` / `P01-C2`: the money this handler really took off, when it derived it
                    itself. `isset` and not `?? 0`: NULL means "not established" and leaves every
                    existing figure alone, and the two writers whose `$coupon_price` can come from
