@@ -72,8 +72,14 @@
                                  name twice. An empty alt on a decorative image is the rule the
                                  design system's own guidance gives. --}}
                             <a href="{{ url($store->slug . '/product/' . $ssSuggestedProduct->slug) }}" tabindex="-1" aria-hidden="true">
+                                <picture>
+                                {{-- GAP-274 second half: the <img> is UNCHANGED; the <source> offers
+                                     narrower WebP copies when they exist and is an empty string when
+                                     they do not. --}}
+                                {!! storefront_webp_source($ssSuggestedProduct->cover_image_path ?? null, \App\Support\Storefront\StorefrontImageSizes::COMPLEMENT_THUMBNAIL, $store->id ?? null) !!}
                                 <img loading="lazy" decoding="async" src="{{ storefront_image($ssSuggestedProduct->cover_image_path ?? null) }}" alt=""
                                      class="h-full w-full object-contain rounded-md">
+                                </picture>
                             </a>
                         </div>
 

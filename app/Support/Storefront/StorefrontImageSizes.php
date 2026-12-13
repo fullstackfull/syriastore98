@@ -54,4 +54,106 @@ final class StorefrontImageSizes
 
     /** The product card's cover image, on every listing and slider that renders `<x-product-card>`. */
     public const PRODUCT_CARD = '(min-width: 1536px) 352px, (min-width: 1280px) 288px, (min-width: 1024px) 355px, (min-width: 768px) 358px, 92vw';
+
+    /*
+     |---------------------------------------------------------------------------------------------
+     | THE FIXED-WIDTH THUMBNAILS.   `P03-A-03` / `GAP-274` second half, 2026-12-13
+     |---------------------------------------------------------------------------------------------
+     |
+     | DERIVED FROM THE DECLARED WIDTH, NOT MEASURED IN A BROWSER -- and that is a different claim
+     | from the three above, which is why it is said here rather than left to be assumed.
+     |
+     | `StorefrontPictureSourceTest`'s docblock records why the remaining storefront images were
+     | left alone: *"a `sizes` attribute is a claim about a box that has been measured ... an
+     | invented one is worse than none"*. That reasoning is about a RESPONSIVE box, whose width is a
+     | fraction of a viewport and really is unknowable without loading the page -- the three
+     | constants above each carry four breakpoints and a `vw` tail for exactly that reason, and two
+     | of their columns are NON-MONOTONIC, which no amount of reading the classes would have
+     | predicted.
+     |
+     | These five boxes are not responsive. Each declares ONE Tailwind width that holds at every
+     | breakpoint, so there is no second state to measure and the figure is read off the markup
+     | with certainty rather than estimated:
+     |
+     |     cart-list / checkout-cart-list / wish_list / order_list_filter
+     |         `h-20 w-20 ... border`                    -> 5rem box, 5rem - 2px of content
+     |     cart-list-sidebar (the slide-out drawer)
+     |         `w-20 h-24 ... border p-3`                -> 5rem - 1.5rem of padding = 3.5rem
+     |     partials/complement-rail
+     |         `h-16 w-16 ... border`                    -> 4rem box
+     |
+     | STATED IN `rem`, NOT PIXELS, deliberately. Tailwind's `w-20` IS `5rem`, so a rem figure is
+     | the same expression the box is built from and cannot drift from it; a `80px` figure would be
+     | right only while the root font-size is 16px, which is an assumption about every theme and
+     | about any merchant stylesheet. Tailwind's preflight sets `box-sizing: border-box`, so the
+     | padding and border come OUT of the declared width -- which is why the drawer's figure is
+     | smaller than its `w-20` and not equal to it.
+     |
+     | ROUNDED UP where a border eats a pixel, never down: an under-declared box makes the browser
+     | choose a candidate narrower than the space and the picture is soft, which is a visible defect
+     | rather than a weight one.
+     |
+     | WHY THIS IS WORTH ANYTHING AT ALL, measured rather than argued: `ImageVariants::WIDTHS`
+     | starts at 160, so every one of these boxes is served by the SMALLEST rung on every display
+     | density -- against today's behaviour, which hands the browser the merchant's original upload,
+     | whatever its dimensions, to paint an 80px square on every line of the basket. The variants
+     | these read already exist: `ProductImageVariantObserver` generates them for
+     | `products.cover_image_path` and `product_images.image_path`, which is exactly what a cart
+     | line, a wishlist line, an order line and the complement rail each render. No new generation
+     | point, and no new upload path.
+     */
+
+    /** A cart, checkout, wishlist or order line's product thumbnail: a `w-20` square. */
+    public const LINE_THUMBNAIL = '5rem';
+
+    /** The slide-out cart drawer's thumbnail: `w-20` less its `p-3`, so narrower than the others. */
+    public const DRAWER_THUMBNAIL = '3.5rem';
+
+    /** The complement rail's suggestion tile on the product page: a `w-16` square. */
+    public const COMPLEMENT_THUMBNAIL = '4rem';
+
+    /*
+     |---------------------------------------------------------------------------------------------
+     | THE CATEGORY ICONS, BRAND LOGOS AND REVIEWER AVATARS.   `P03-A-03`, 2026-12-13
+     |---------------------------------------------------------------------------------------------
+     |
+     | Read off the markup for the same reason and with the same confidence as the three above: one
+     | declared Tailwind width per box, holding at every breakpoint -- or, where the box has a `md:`
+     | arm, TWO such widths and a breakpoint Tailwind documents and the three measured constants
+     | above already use (`md` = 768px). A two-state fixed box is still not a viewport fraction.
+     |
+     |     greentic category icon      `md:w-14 md:h-14 h-10 w-10`          -> 3.5rem / 2.5rem
+     |     techzonix category icon     `h-16 w-16 ... p-3`                  -> 4rem - 1.5rem = 2.5rem
+     |     greentic brand logo         `md:h-20 md:w-20 h-12 w-12 mx-auto`  -> 5rem / 3rem
+     |     greentic + stylique avatar  `w-12 h-12`                          -> 3rem
+     |     techzonix avatar            `w-16 h-16`                          -> 4rem
+     |
+     | A BOUND WORTH STATING RATHER THAN LEAVING TO BE DISCOVERED: `ImageVariants::WIDTHS` starts at
+     | **160**, so a 2.5rem box is served by a candidate about four times wider than it needs at 1x
+     | and twice at 2x. That is still far less than it costs today -- the merchant's original upload,
+     | whatever its dimensions -- so the wrap is a large improvement and not the right one. A
+     | narrower rung would make it the right one, and that is a change to the LADDER, pinned by
+     | `ImageVariantPathTest::test_the_ladder_is_the_measured_one_and_is_ascending` and shared with
+     | every other surface, so it is not taken here on this slice's authority.
+     |
+     | NOT WRAPPED, for the same arithmetic taken one step further: stylique's header category icon
+     | declares `width="18" height="18"` and nothing else, so the smallest rung is NINE times its
+     | box. A `<source>` there would buy a browser nothing it does not already have, and `18px` is
+     | recorded here only so the next reader does not have to measure it again.
+     */
+
+    /** greentic's home-page category icon: `w-10`, `w-14` from `md` up. */
+    public const CATEGORY_ICON = '(min-width: 768px) 3.5rem, 2.5rem';
+
+    /** techzonix's home-page category icon: a `w-16` circle whose `p-3` comes out of the box. */
+    public const CATEGORY_ICON_INSET = '2.5rem';
+
+    /** greentic's brand strip: `w-12`, `w-20` from `md` up. */
+    public const BRAND_LOGO = '(min-width: 768px) 5rem, 3rem';
+
+    /** A reviewer's avatar in greentic and stylique: a `w-12` circle. */
+    public const REVIEWER_AVATAR = '3rem';
+
+    /** A reviewer's avatar in techzonix: a `w-16` circle. */
+    public const REVIEWER_AVATAR_LARGE = '4rem';
 }

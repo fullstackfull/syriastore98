@@ -49,8 +49,14 @@ $is_checkout_login_required = \App\Models\Utility::GetValueByName('is_checkout_l
                                         </svg>
                                     </button>
                                     <div class="h-20 w-20 flex-shrink-0 border bg-gray-100 rounded-lg">
+                                        <picture>
+                                        {{-- GAP-274 second half: the <img> is UNCHANGED; the <source>
+                                             offers narrower WebP copies when they exist and is an
+                                             empty string when they do not. --}}
+                                        {!! storefront_webp_source($product->image, \App\Support\Storefront\StorefrontImageSizes::LINE_THUMBNAIL, $store->id ?? null) !!}
                                         <img loading="lazy" decoding="async" src="{{ storefront_image($product->image) }}" alt="cart-image"
                                             class="h-full w-full object-contain rounded-lg" />
+                                        </picture>
                                     </div>
                                     <div>
                                         <h3 class="font-medium mb-1">

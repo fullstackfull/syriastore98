@@ -424,6 +424,23 @@ class AppServiceProvider extends ServiceProvider
         ProductImage::observe(ProductImageVariantObserver::class);
 
         /*
+         | P03-A-03, 2026-12-13 -- THE SAME HOOK FOR THE OTHER FOUR TABLES A STOREFRONT PICTURE IS
+         | STORED IN. A category tile, a category icon, a brand logo, a blog cover and a reviewer's
+         | avatar had no variant to offer whatever the markup asked for, because only the two product
+         | columns were ever hooked. `StorefrontImageVariantObserver::COLUMNS` carries which column
+         | belongs to which model, so a model registered here without an entry there fails a test
+         | rather than silently generating nothing.
+         */
+        /* FULLY QUALIFIED, and no `use` statement added: four documents cite this file at lines
+           19, 29-35, 39-45 and 54-61, and an import inserted at the top would move every one
+           of them. CLAUDE.md's rule about a line-keyed citation, applied to the file being
+           edited rather than to the one being cited. */
+        \App\Models\Category::observe(\App\Observers\StorefrontImageVariantObserver::class);
+        \App\Models\ProductBrand::observe(\App\Observers\StorefrontImageVariantObserver::class);
+        \App\Models\Blog::observe(\App\Observers\StorefrontImageVariantObserver::class);
+        \App\Models\Testimonial::observe(\App\Observers\StorefrontImageVariantObserver::class);
+
+        /*
          | CUST-003 / GAP-190 / J38 -- THE ARABIC FOLD OF A PRODUCT NAME IS STORED WHERE THE NAME IS.
          |
          | `products.name` is assigned at fifteen sites in seven files and SIX of those sites are

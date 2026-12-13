@@ -411,11 +411,15 @@
 
                                         <!-- Reviewer Info -->
                                         <div class="flex items-center gap-4">
+                                            <picture>
+                                            {{-- GAP-274: the img is UNCHANGED; the source offers narrower WebP copies when they exist, and is an empty string when they do not. --}}
+                                            {!! storefront_webp_source($review->avatar, \App\Support\Storefront\StorefrontImageSizes::REVIEWER_AVATAR, $review->store_id ?? null) !!}
                                             <img
                                             src="{{ storefront_image($review->avatar, 'images/avatar-placeholder.svg') }}"
                                                 alt="Customer"
                                                 class="w-12 h-12 rounded-full object-cover"
                                             />
+                                            </picture>
                                             <div>
                                                 <h4 class="font-medium">
                                                     {{ $review->username ?? 'User' }}

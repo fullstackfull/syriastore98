@@ -16,8 +16,14 @@
                 <td class="py-4 px-4">
                     <div class="flex items-center gap-4">
                         <div class="h-20 w-20 flex-shrink-0 border bg-gray-100 rounded-lg">
+                            <picture>
+                            {{-- GAP-274 second half: the <img> is UNCHANGED; the <source> offers
+                                 narrower WebP copies when they exist and is an empty string when
+                                 they do not. --}}
+                            {!! storefront_webp_source($wishlist->ProductData->cover_image_path ?? null, \App\Support\Storefront\StorefrontImageSizes::LINE_THUMBNAIL, $store->id ?? null) !!}
                             <img loading="lazy" decoding="async" src="{{ storefront_image($wishlist->ProductData->cover_image_path ?? null) }}" alt="wishlist-image"
                                 class="h-full w-full object-contain rounded-md" />
+                            </picture>
                         </div>
                         <div>
                             <h3 class="font-medium mb-1">

@@ -123,8 +123,12 @@
                         class="p-6 flex flex-col items-center justify-center text-center h-full">
                             <div class="h-16 w-16 rounded-full bg-primary/10 flex items-center justify-center mb-4 p-3">
                                 @if($category->icon_path)
+                                    <picture>
+                                    {{-- GAP-274: the img is UNCHANGED; the source offers narrower WebP copies when they exist, and is an empty string when they do not. --}}
+                                    {!! storefront_webp_source($category->icon_path, \App\Support\Storefront\StorefrontImageSizes::CATEGORY_ICON_INSET, $category->store_id ?? null) !!}
                                     <img src="{{ storefront_image($category->icon_path) }}" alt="{{ $category->name }}"
-                                        class="h-full w-full object-contain">                            
+                                        class="h-full w-full object-contain">
+                                    </picture>                            
                                 @endif
                             </div>
                             <h3 class="font-medium text-gray-900 text-base">{{ $category->name }}</h3>
@@ -306,9 +310,13 @@
 
                                 <div class="flex items-center mb-4">
                                   
+                                    <picture>
+                                    {{-- GAP-274: the img is UNCHANGED; the source offers narrower WebP copies when they exist, and is an empty string when they do not. --}}
+                                    {!! storefront_webp_source($testimonial->avatar, \App\Support\Storefront\StorefrontImageSizes::REVIEWER_AVATAR_LARGE, $testimonial->store_id ?? null) !!}
                                     <img src="{{ storefront_image($testimonial->avatar, 'images/avatar-placeholder.svg') }}"
                                         alt="User Avatar"
                                         class="w-16 h-16 rounded-full object-cover border-4 border-primary/10">
+                                    </picture>
 
                                     <div class="ltr:ml-4 rtl:mr-4 flex-1">
                                         <h4 class="font-bold text-gray-800 mb-1">
