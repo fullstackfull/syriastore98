@@ -702,6 +702,19 @@ class ProductController extends Controller
                         'brand_id' => 'nullable',
                         'label_id' => 'nullable',
                         'product_weight' => 'nullable|numeric|min:0',   // F70, as in update()
+                        /* ANA-006(c), the create twin of update()'s variant rule, and the same
+                         * reasoning: no `lte:price`, because the parent row's price is 0 by
+                         * construction on this branch, and `nullable`, because a merchant who
+                         * does not track cost must still be able to create a variant product.
+                         * `store()` HAS TWO `new Product()` BLOCKS, one per branch, and the
+                         * variant one assigned no cost at all -- so a variant product created
+                         * through the web form carried the column's 0.00 default for ever,
+                         * whatever the merchant typed. The write is added in that block and is
+                         * coalesced there, because this rule is `nullable`: on an INSERT 0 is the
+                         * column's own default and there is no recorded figure to destroy, which
+                         * is why the same coalesce is right there and wrong in `update()`.
+                         */
+                        'cost_price' => 'nullable|numeric|min:0',
                     ];
                 }
 
@@ -967,7 +980,16 @@ class ProductController extends Controller
                         // On this INSERT path an explicit NULL is ER_BAD_NULL_ERROR on MySQL
                         // whatever the sql_mode. 0 is the column's own default.
                         $Product->sale_price = $request->sale_price ?? 0;
-$Product->cost_price = $request->cost_price;
+                        /* ANA-006(c). THIS IS THE SIMPLE BRANCH'S WRITE AND IT NEEDS NO COALESCE:
+                         * the rule above is `required` here, so an empty cost cannot reach this
+                         * line, and defaulting it to 0 would record "they sent nothing" as a
+                         * meaningful cost. `store()` HAS TWO `new Product()` BLOCKS -- the
+                         * variant branch builds its own further down and assigns `cost_price`
+                         * there, coalesced, because its rule is `nullable`. A note on this line
+                         * previously said one creation path served both branches; it does not,
+                         * and a test that posted a variant cost through `store()` is what
+                         * measured the difference. */
+                        $Product->cost_price = $request->cost_price;
                         // F61, and this is the INSERT twin of the update() case. `stock_status`
                         // is `string NOT NULL DEFAULT '0'` and is in NEITHER rule set, so a
                         // request without it wrote NULL -- a hard error here rather than the
@@ -1338,6 +1360,24 @@ $Product->cost_price = $request->cost_price;
                         $product->shipping_id = \App\Support\Commerce\ShippingClassOwnership::keepOwned($request->shipping_id, getCurrentStore(), null);
                         $product->store_id = getCurrentStore();
                         $product->created_by = \Auth::user()->id;
+                        /* ANA-006(c). THE VARIANT CREATION BLOCK NEVER ASSIGNED A COST, so every
+                         * variant product created through the web form carried
+                         * `cost_price`'s 0.00 default for ever -- `update()`'s variant branch did
+                         * not write one either, so there was no later repair. The valuation's
+                         * variant leg reads `products.cost_price` as the unit cost of every
+                         * variant, so that zero was a figure, not an absence.
+                         *
+                         * COALESCED, UNLIKE THE SIMPLE BRANCH ABOVE, because the variant rule is
+                         * `nullable` rather than `required`: an omitted or empty cost would reach
+                         * a `decimal(15,2) NOT NULL` column -- a silent coercion on a lax
+                         * sql_mode, ER_TRUNCATED_WRONG_VALUE on a strict one, a constraint
+                         * violation on SQLite. The row is NEW and 0.00 is the column's own
+                         * default, so there is nothing here to overwrite; in `update()` the same
+                         * coalesce would destroy a recorded cost, which is why that one is
+                         * guarded on presence instead. */
+                        $product->cost_price = ($request->cost_price === null || $request->cost_price === '')
+                            ? 0
+                            : $request->cost_price;
                         if ($request->custom_field_status == '1') {
                             $product->custom_field_status = '1';
                             $product->custom_field = json_encode($request->custom_field_repeater_basic);
@@ -2286,6 +2326,34 @@ $Product->cost_price = $request->cost_price;
                      * instead of being stored verbatim in a column the reporting path
                      * reads as a number. */
                     'product_weight' => 'nullable|numeric|min:0',
+                    /*
+                     * ANA-006(c). THE VARIANT BRANCH HAD NO COST RULE AND NO COST WRITE, so a
+                     * variant product's cost stayed at the column default of 0 for ever, whatever
+                     * the merchant typed into the form. That is not cosmetic: the variant leg of
+                     * `StoreInventoryValuation` reads `products.cost_price` as the unit cost of
+                     * EVERY variant, so one cost per product, carried on the parent row, is
+                     * already the shape the system models -- and leaving it at 0 reported the
+                     * whole variant catalogue as valueless, and every order of it as uncosted on
+                     * the four finance surfaces that count missing costs.
+                     *
+                     * `lte:price` IS DELIBERATELY ABSENT, and copying the simple branch's rule
+                     * would have been the defect wearing a validation rule's costume. A variant
+                     * product's PARENT row carries `price = 0` -- the create form hides the price
+                     * column in variant mode, so it posts empty and the column takes 0, and the
+                     * edit form then renders and re-posts that 0 -- so `lte:price` would refuse
+                     * every real cost a merchant can enter. Cost is per product; price is per
+                     * variant. There is nothing on this branch to compare against.
+                     *
+                     * `nullable`, NOT `required`, and that is a decision rather than a copy. An
+                     * absent cost means "not submitted" and must leave a recorded cost alone;
+                     * writing 0 over it would destroy the figure the valuation reads. Several
+                     * callers of this route post no cost at all (the variant-removal, taxonomy
+                     * and permission harnesses among them), and refusing them would be a new
+                     * failure on a path that has nothing to do with cost. A posted 0 IS saved,
+                     * because 0 is a meaningful cost; the write below is guarded on presence and
+                     * not on truthiness for exactly that reason.
+                     */
+                    'cost_price' => 'nullable|numeric|min:0',
                 ];
             }
 
@@ -2729,10 +2797,20 @@ $Product->cost_price = $request->cost_price;
                  * would be worse than failing, because 0 is a MEANINGFUL cost ("this costs me
                  * nothing") and must not be how "they sent nothing" is recorded.
                  *
-                 * THE VARIANT BRANCH IS DELIBERATELY NOT TOUCHED. `cost_price` appears in neither
-                 * the variant rule set nor `store()`'s variant path; a variant product's parent
-                 * row carries `price = 0` because the money lives per variant. Giving the parent
-                 * a cost there would invent a figure. Recorded on `GAP-228`, not assumed.
+                 * THE VARIANT BRANCH IS NOW WRITTEN TOO, AND THE PARAGRAPH THAT STOOD HERE WAS
+                 * WRONG ON ITS CONCLUSION (ANA-006(c)). It read: "THE VARIANT BRANCH IS
+                 * DELIBERATELY NOT TOUCHED. `cost_price` appears in neither the variant rule set
+                 * nor `store()`'s variant path; a variant product's parent row carries
+                 * `price = 0` because the money lives per variant. Giving the parent a cost there
+                 * would invent a figure. Recorded on `GAP-228`, not assumed." The measurement in
+                 * its first two sentences was exact and is what this change fixes; the conclusion
+                 * is refuted by `StoreInventoryValuation`, whose variant leg reads
+                 * `products.cost_price` as the unit cost of every variant. The parent row is
+                 * already where the system expects one cost per product to live, so leaving it at
+                 * 0 INVENTED a figure -- zero -- rather than declining to invent one. What was
+                 * being conflated is PRICE, which really is per variant, with COST, which is per
+                 * product. Both write paths and both variant rule sets now carry it, WITHOUT
+                 * `lte:price`; the rule set above says why.
                  */
                 $product->cost_price = $request->cost_price;
 
@@ -3012,6 +3090,30 @@ $Product->cost_price = $request->cost_price;
                 } else {
                     $product->custom_field = NULL;
                 }
+
+                /*
+                 * ANA-006(c). THE COST WRITE THIS BRANCH NEVER HAD. The rule set above says why
+                 * there is no `lte:price` and why the rule is `nullable` rather than `required`.
+                 *
+                 * PRESENCE, NOT TRUTHINESS, and `$request->filled()` would have been the wrong
+                 * helper: it is false for '0', and 0 is a meaningful cost ("this costs me
+                 * nothing") that must be saved rather than skipped. An absent key or an empty
+                 * string means "not submitted" and leaves the stored figure alone, because
+                 * overwriting a recorded cost with 0 would destroy the number the inventory
+                 * valuation and the four finance surfaces read.
+                 *
+                 * PRICE-006: `cost_price` IS A MERCHANT COST. It is written here and read by the
+                 * merchant's own finance surfaces. This change adds it to NO response and to no
+                 * shopper-facing surface; the storefront's existing disclosure of the column is
+                 * `GAP-244`, pinned `known_bad` by `Gap244StorefrontProductPayloadTest` and
+                 * reserved to the owner, so what this write changes there is that a variant
+                 * product's already-served cost becomes the merchant's real figure instead of a
+                 * constant 0. That consequence is reported, not absorbed.
+                 */
+                if ($request->cost_price !== null && $request->cost_price !== '') {
+                    $product->cost_price = $request->cost_price;
+                }
+
                 $product->save();
 
                 $options = [];

@@ -200,17 +200,26 @@
                     {!! Form::number('sale_price', null, ['class' => 'form-control', 'min' => '0', 'step' => '0.01', 'aria-describedby' => 'sale_price-help']) !!}
                     <x-ss.field-help for="sale_price">{{ __('The discounted price customers pay. It must be lower than the price.') }}</x-ss.field-help>
                   </div>
-                <div class="col-md-6 col-12 product-weight">
+                 {{-- ANA-006(c). THIS COLUMN IS NOT `product-weight`, AND THAT IS THE WHOLE UI
+                      HALF OF THE FIX. Variant mode hides every `product-weight` column, which is
+                      right for price and sale price -- a variant product's money lives per
+                      variant -- and was wrong for cost, which lives once on the parent row and is
+                      what the inventory valuation reads for every variant. The field was hidden
+                      from exactly the merchants whose cost it records. The required marker and
+                      the `required` attribute are dropped by the variant toggle, because the rule
+                      on that branch is `nullable`: see ProductController::update(). --}}
+                <div class="col-md-6 col-12 product-cost">
     {!! Form::label('cost_price', __('Cost Price'), ['class' => 'form-label']) !!}
-    <span class="ss-text-danger">*</span>
+    <span class="ss-text-danger cost-price-required">*</span>
     {!! Form::number('cost_price', null, [
         'class' => 'form-control',
+        'id' => 'cost_price',
         'min' => '0',
         'step' => '0.01',
         'required' => true,
         'aria-describedby' => 'cost_price-help',
     ]) !!}
-    <x-ss.field-help for="cost_price">{{ __('What the item costs you. Required, cannot exceed the price, and never shown to customers.') }}</x-ss.field-help>
+    <x-ss.field-help for="cost_price">{{ __('What the item costs you, and never shown to customers. On a product with variants it applies to every variant.') }}</x-ss.field-help>
 </div>
                 
                 
@@ -852,6 +861,8 @@
       $('.product-price-div').show();
       $('.product-stock-div').show();
       $('.product-weight').show();
+      $('.cost-price-required').show();                 // ANA-006(c)
+      $('#cost_price').attr('required', 'required');     // ANA-006(c)
       $('#use_for_variation').addClass("d-none");
       $('.product_price input').prop('readOnly', false);
       $('.product_discount_amount input').prop('readOnly', false);
@@ -862,6 +873,10 @@
         $('.product-price-div').hide();
         $('.product-stock-div').hide();
         $('.product-weight').hide();
+        // ANA-006(c). The cost column is `product-cost` and stays visible; only the asterisk and
+        // the `required` attribute go, because the variant rule is `nullable`.
+        $('.cost-price-required').hide();
+        $('#cost_price').removeAttr('required');
         $("#use_for_variation").removeClass("d-none");
         $('.product_price input').prop('readOnly', true);
         $('.product_discount_amount input').prop('readOnly', true);

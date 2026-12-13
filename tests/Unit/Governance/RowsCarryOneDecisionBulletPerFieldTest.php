@@ -6,8 +6,9 @@ use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 /**
- * A ROW MUST CARRY ONE `Gap`, ONE `Responsible` AND ONE `Next action` — BECAUSE A SECOND ONE IS READ
- * BY WHICHEVER READER GETS THERE FIRST, AND BOTH CAN BE STALE.
+ * A ROW'S REPEATED `Gap`, `Responsible` AND `Next action` BULLETS MUST BE ORDERABLE BY A READER —
+ * BECAUSE AN UNORDERED SECOND ONE IS READ BY WHICHEVER READER GETS THERE FIRST, AND BOTH CAN BE
+ * STALE.
  * =================================================================================================
  *
  * WHAT THIS MEASURES, AND IT COST TWO DISPATCHES OF COMPLETED WORK. On 2026-12-13 a lane working
@@ -48,16 +49,18 @@ use Tests\TestCase;
  * ------------------------------------------------------------------------------------------------
  *
  * A row carries ten bullet kinds. Three of them DISPATCH OR ASSIGN WORK (`Gap`, `Responsible`,
- * `Next action`); the rest describe or evidence it. Measured over all 392 rows on 2026-12-13:
+ * `Next action`); the rest describe or evidence it. RE-MEASURED over all 392 rows on 2026-12-13
+ * with the qualifier-aware matcher (the figures in brackets are what the narrow one reported, and
+ * the gap between the two columns is the hole this file was handed):
  *
- *   | field                 | rows carrying it | rows carrying MORE THAN ONE |
- *   |-----------------------|------------------|-----------------------------|
- *   | `Implementation`      | 293              | **4**                       |
- *   | `Evidence`            | 336              | **6**                       |
- *   | `Gap`                 | 287              | 0 (was 2 before this change)  |
- *   | `Responsible`         | 390              | 0 (was 2 before this change)  |
- *   | `Next action`         | 389              | 2, both declared below        |
- *   | the other five        | 244-392          | 0                           |
+ *   | field                 | rows carrying it | rows carrying MORE THAN ONE          |
+ *   |-----------------------|------------------|--------------------------------------|
+ *   | `Implementation`      | 294 (293)        | **5** (4)                             |
+ *   | `Evidence`            | 354 (336)        | **11** (6)                            |
+ *   | `Gap`                 | 291 (287)        | 5, all chained and marked (0)         |
+ *   | `Responsible`         | 391 (390)        | 0 (0)                                 |
+ *   | `Next action`         | 392 (389)        | 11, two of them declared below (2)     |
+ *   | the other five        | 244-392          | 0                                     |
  *
  * **`Implementation` and `Evidence` repeat ON PURPOSE** -- a row that was built in two slices lists
  * each slice's files and each slice's proof, and `P03-B-02`, `P03-E-01`, `P2.5-E-03` and `P2.5-E-07`
@@ -66,6 +69,37 @@ use Tests\TestCase;
  * where a duplicate is a CONTRADICTION rather than a list, and
  * {@see test_premise_the_house_style_fields_really_do_repeat_in_this_population()} pins that
  * measurement so a later reader tightening the gate meets the reason first.
+ *
+ * ------------------------------------------------------------------------------------------------
+ *  THE MATCHER WAS BLIND TO THE DOCUMENT'S OWN HOUSE STYLE, AND THE FLOORS HID IT
+ * ------------------------------------------------------------------------------------------------
+ *
+ * The first version of this census keyed a bullet on `- **<Field>:**` — a colon straight after the
+ * name. The document also writes `- **Next action (superseded 2026-12-06):**`,
+ * `- **Responsible (restated 2026-12-06):**`, `- **Gap, RE-MEASURED 2026-11-30 (...):**` and
+ * `- **Next action, UPDATED 2026-12-13 — ...**`. Every one of those was invisible, and the census
+ * reported a clean population while **seventeen row/field pairs repeated a decision bullet** and it
+ * could see two. Found by an independent re-measurement that replicated this parser in another
+ * language before trusting anything it said; the hole is not visible from inside the census,
+ * because a matcher that matches nothing reports nothing.
+ *
+ * THE FLOORS ARE THE SECOND HALF OF THE STORY AND THE MORE USEFUL LESSON. `MIN_ROWS_CARRYING` sat
+ * at 240 / 330 / 330 against a real 287 / 390 / 389 — slack of about sixty on two of three — and
+ * that slack is exactly why three BROKEN markers (rows re-headed `- **Next action — SUPERSEDED…**`
+ * with no colon at all) passed unnoticed on the day they were written. A floor whose job is to
+ * catch a parse that has stopped reading cannot do it if it is sixty below the truth: the parse can
+ * lose sixty rows and still clear it. They were raised WITH the widening and not before it —
+ * tightening them while the matcher was narrow would have pinned a figure wrong by fifteen rows.
+ *
+ * WHAT WIDENING REVEALED WAS MOSTLY HOUSE STYLE, AND THAT CHANGED THE RULE RATHER THAN THE SAFE
+ * SET. Of the fifteen rows that repeat a decision field, thirteen are a CHAIN: an original bullet
+ * plus one or more later ones, each marked with its date, its lane, or the word that says it
+ * restates or re-measures the first. Collapsing those would destroy the record of a measurement
+ * changing — the very reason `P05-17` and `P05-19` were declared rather than consolidated. So the
+ * rule is now about whether a reader can ORDER the bullets, not about how many there are; see
+ * {@see duplicatesIn()} for the two shapes that remain findings and for `PRD-005`, which was in the
+ * second of them. Declaring thirteen house-style rows by hand would have been thirteen verbatim
+ * quotes to maintain, and a quote is a key that rots.
  *
  * ------------------------------------------------------------------------------------------------
  *  THE ROW'S SCOPE ENDS AT **ANY** HEADING, AND GETTING THAT WRONG INVENTS FINDINGS
@@ -148,18 +182,26 @@ class RowsCarryOneDecisionBulletPerFieldTest extends TestCase
     private const DECISION_FIELDS = ['Gap', 'Responsible', 'Next action'];
 
     /**
-     * FLOORS, NOT FIGURES. Measured 2026-12-13: 392 rows, `Gap` on 287, `Responsible` on 390,
-     * `Next action` on 389. Each floor sits well below its measurement because the job of these is
-     * to catch a parse that has STOPPED READING, not to restate a count that moves with every
-     * merge — CLAUDE.md records suite totals drifting by 139, 6 and 156 inside one session.
+     * FLOORS, NOT FIGURES. Re-measured 2026-12-13 with the qualifier-aware matcher: 392 rows,
+     * `Gap` on 291, `Responsible` on 391, `Next action` on 392 — against 287 / 390 / 389 under the
+     * narrow one. Each floor sits below its measurement because the job of these is to catch a
+     * parse that has STOPPED READING, not to restate a count that moves with every merge —
+     * CLAUDE.md records suite totals drifting by 139, 6 and 156 inside one session.
+     *
+     * THEY WERE RAISED WITH THE MATCHER AND NOT BEFORE IT, which was the whole of the second
+     * finding handed to this file. At 240 / 330 / 330 the slack was about sixty on two of three,
+     * and that slack is why three BROKEN field markers — rows re-headed `- **Next action —
+     * SUPERSEDED…**` instead of `- **Next action:** …` — were invisible while this census passed.
+     * Tightening them while the matcher was still narrow would have pinned a figure wrong by
+     * fifteen rows, so the order mattered: widen, re-measure, then raise.
      */
     private const MIN_ROWS = 340;
 
     /** @var array<string,int> */
     private const MIN_ROWS_CARRYING = [
-        'Gap' => 240,
-        'Responsible' => 330,
-        'Next action' => 330,
+        'Gap' => 280,
+        'Responsible' => 380,
+        'Next action' => 380,
     ];
 
     /**
@@ -186,7 +228,7 @@ class RowsCarryOneDecisionBulletPerFieldTest extends TestCase
          */
         'P05-17' => ['Next action' => [
             'quote' => 'THIS is the governing bullet',
-            'reason' => 'the earlier bullet is kept as the record of the 2026-12-01 DEPENDENCY classification; the later one discharges it and says, in those words, that it governs',
+            'reason' => 'the earlier bullet is kept as the record of the 2026-12-01 DEPENDENCY classification; the later one discharges it and says, in those words, that it governs. A THIRD, dated bullet was added since (lane ANA-B, 2026-12-01) and refutes residual (1) of the governing one by measurement; it is distinguished by its own marker and amends rather than replaces, so the declared pair is still the two plain bullets',
         ]],
 
         /*
@@ -205,7 +247,7 @@ class RowsCarryOneDecisionBulletPerFieldTest extends TestCase
          */
         'P05-19' => ['Next action' => [
             'quote' => '**(2) is DONE and ratcheted.**',
-            'reason' => 'the earlier bullet is kept as the record of the three-kind classification; the later one discharges its item (2) by name, which is how it supersedes',
+            'reason' => 'the earlier bullet is kept as the record of the three-kind classification; the later one discharges its item (2) by name, which is how it supersedes. Its THIRD bullet (lane ANA-B, 2026-12-01) opens by saying the bullet above HOLDS at that head and adds an execution record, so it confirms the governing bullet rather than displacing it',
         ]],
     ];
 
@@ -281,11 +323,51 @@ class RowsCarryOneDecisionBulletPerFieldTest extends TestCase
     }
 
     /**
-     * Every `- **<field>:**` bullet of one row, each spanning to the next bullet.
+     * WHAT MAY FOLLOW A FIELD NAME INSIDE ITS MARKER -- MEASURED, NOT GUESSED.
+     *
+     * The first version of this census keyed on `- **<Field>:**`, a colon straight after the name,
+     * AND THAT MADE IT BLIND TO THE DOCUMENT'S OWN HOUSE STYLE IN BOTH DIRECTIONS. Measured over
+     * every bolded line-opening marker in the document (482 distinct), the three fields are written
+     * four ways: `Gap:` (289), `Gap (restated 2026-12-06):` and eight more parenthetical variants,
+     * `Gap, RE-MEASURED 2026-11-30 (...):` and `Next action, UPDATED 2026-12-13 — ...`.
+     *
+     * The ZERO direction: `PRD-002`, `PRD-005` and `PRICE-007` read as carrying NO `Next action`
+     * at all, and `PRD-005` and `SAAS-004` as carrying no `Responsible`. Every one of them does.
+     * The DUPLICATE direction is the one that matters: fifteen rows carry more than one bullet of
+     * one field that the narrow matcher never saw.
+     *
+     * So the continuation is a SAFE SET read off the document: a colon, a comma, a full stop or a
+     * semicolon immediately after the name, or -- after optional space -- an opening parenthesis or
+     * a dash. A letter may NOT follow, which is what keeps a hypothetical `- **Gap analysis:**`
+     * from being read as a `Gap` bullet; a dangerous-spellings list would have let it through.
+     */
+    private const FIELD_QUALIFIER = '(?:[:,.;]|\s*[—(\-])';
+
+    /**
+     * Every bullet of one field in one row, each spanning to the next bullet.
      *
      * @return list<string>
      */
     private static function bulletsOf(string $body, string $field): array
+    {
+        preg_match_all(
+            '{^- \*\*' . preg_quote($field, '}') . self::FIELD_QUALIFIER . '[^*\n]*\*\*.*?(?=^- \*\*|\z)}ms',
+            $body,
+            $m
+        );
+
+        return $m[0];
+    }
+
+    /**
+     * THE ORIGINAL NARROW MATCHER, kept for one premise test and used nowhere else.
+     *
+     * Deleted, the widening above becomes an unfalsifiable claim: nothing would show that a plain
+     * colon is not enough. The same reason `rowsIn()` keeps its `$endAtAnyHeading` parameter.
+     *
+     * @return list<string>
+     */
+    private static function narrowBulletsOf(string $body, string $field): array
     {
         preg_match_all(
             '{^- \*\*' . preg_quote($field, '}') . ':\*\*.*?(?=^- \*\*|\z)}ms',
@@ -296,11 +378,84 @@ class RowsCarryOneDecisionBulletPerFieldTest extends TestCase
         return $m[0];
     }
 
+    /** The bolded marker of one bullet, field name and qualifier together. */
+    private static function markerOf(string $bullet): string
+    {
+        return preg_match('{^- \*\*([^*\n]*)\*\*}', $bullet, $m) === 1 ? $m[1] : '';
+    }
+
     /**
-     * row => field => count, for every row carrying more than one bullet of a decision field.
+     * THE WORDS A QUALIFIER MAY EARN ITS PLACE WITH, read off the document's own markers.
+     *
+     * A qualifier distinguishes one bullet from another only if it says WHEN or WHY it was written.
+     * Every qualified marker in the document carries an ISO date, or one of these words, or both.
+     * Anything else -- `- **Gap (see below):**` -- is not a distinction a reader can act on and is
+     * reported, which is the safe-set default rather than a guessed blacklist.
+     *
+     * @var list<string>
+     */
+    private const QUALIFIER_WORDS = [
+        'RESTATED', 'RE-MEASURED', 'SUPERSEDED', 'CORRECTED',
+        'NARROWED', 'EARLIER', 'UPDATED', 'RECONCILED', 'LANE',
+    ];
+
+    /** Does this marker's qualifier say when or why it was written? */
+    private static function qualifierDistinguishes(string $marker, string $field): bool
+    {
+        $tail = substr($marker, strlen($field));
+
+        if (trim($tail, ": \t") === '') {
+            return false;   // a plain `- **Field:**`, indistinguishable from the next one
+        }
+
+        if (preg_match('/\d{4}-\d{2}-\d{2}/', $tail) === 1) {
+            return true;
+        }
+
+        foreach (self::QUALIFIER_WORDS as $word) {
+            if (stripos($tail, $word) !== false) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Does this marker announce the bullet as the superseded one? */
+    private static function saysSuperseded(string $marker): bool
+    {
+        return stripos($marker, 'supersed') !== false || stripos($marker, 'earlier') !== false;
+    }
+
+    /**
+     * row => field => why it is a finding, for every row whose repeated decision bullets a reader
+     * cannot order.
+     *
+     * TWO RULES, AND THE SECOND IS WHY THIS IS NOT A COUNT. Reading all fifteen rows that repeat a
+     * decision field under the widened matcher showed thirteen of them are a CHAIN: one original
+     * bullet and one or more later ones, each marked with its date, its lane, or the word that says
+     * it restates or re-measures the first. That is how this document records a measurement
+     * changing, and collapsing it would destroy the record -- which is the same reason `P05-17` and
+     * `P05-19` were declared rather than consolidated when this file was written. What makes a
+     * repeat DANGEROUS is not that it exists; it is that a reader cannot tell which bullet to act
+     * on. So:
+     *
+     *   (a) UNDISTINGUISHED -- two bullets whose markers are identical, or more than one carrying a
+     *       bare `- **Field:**`. This is the `CUST-005` shape exactly: two `Gap` bullets, each
+     *       stale in the half the other had fixed, both dispatched as live work on 2026-12-13.
+     *
+     *   (b) SUPERSEDED LAST -- the final bullet of the field announces itself as the superseded
+     *       one. The project's standing convention is last-wins
+     *       ({@see DischargedNextActionsStayDischargedTest::nextAction()} calls `end()`), so a row
+     *       in that order hands every mechanical reader the bullet its own marker disowns.
+     *       `PRD-005` was in exactly that state when this rule was written: a governing
+     *       `Next action (2026-12-06)` FIRST and `Next action (earlier, superseded in part)` LAST,
+     *       with eleven lines of evidence bullet between them so the inversion did not read as one.
+     *       Fixed by moving the superseded bullet above the governing one, which is the order every
+     *       other chained row in the document already uses.
      *
      * @param  array<string, string>  $rows
-     * @return array<string, array<string, int>>
+     * @return array<string, array<string, string>>
      */
     private static function duplicatesIn(array $rows): array
     {
@@ -308,10 +463,36 @@ class RowsCarryOneDecisionBulletPerFieldTest extends TestCase
 
         foreach ($rows as $id => $body) {
             foreach (self::DECISION_FIELDS as $field) {
-                $count = count(self::bulletsOf($body, $field));
+                $bullets = self::bulletsOf($body, $field);
 
-                if ($count > 1) {
-                    $found[$id][$field] = $count;
+                if (count($bullets) < 2) {
+                    continue;
+                }
+
+                $markers = array_map(static fn (string $b): string => self::markerOf($b), $bullets);
+                $plain = array_filter(
+                    $markers,
+                    static fn (string $m): bool => ! self::qualifierDistinguishes($m, $field)
+                );
+
+                if (count($plain) > 1 || count(array_unique($markers)) !== count($markers)) {
+                    $found[$id][$field] = sprintf(
+                        '%d bullets, %d of them written `- **%s:**` with nothing to tell them apart',
+                        count($bullets),
+                        count($plain),
+                        $field
+                    );
+
+                    continue;
+                }
+
+                if (self::saysSuperseded((string) end($markers))) {
+                    $found[$id][$field] = sprintf(
+                        'the LAST of %d bullets is the one marked superseded (`%s`), and every '
+                        . 'mechanical reader of this document takes the last',
+                        count($bullets),
+                        end($markers)
+                    );
                 }
             }
         }
@@ -357,9 +538,9 @@ class RowsCarryOneDecisionBulletPerFieldTest extends TestCase
         $offenders = [];
 
         foreach (self::duplicatesIn(self::rowsIn(self::document())) as $id => $fields) {
-            foreach ($fields as $field => $count) {
+            foreach ($fields as $field => $why) {
                 if (! isset(self::DECLARED[$id][$field])) {
-                    $offenders[] = sprintf('`%s` carries %d `%s` bullets', $id, $count, $field);
+                    $offenders[] = sprintf('`%s` / %s — %s', $id, $field, $why);
                 }
             }
         }
@@ -373,10 +554,15 @@ class RowsCarryOneDecisionBulletPerFieldTest extends TestCase
             . "the other had fixed, and both were dispatched as live work on 2026-12-13; `CUST-003` "
             . "carried a later `Gap` calling `GAP-356` an OPEN live defect three clauses after the "
             . "earlier one recorded it CLOSED 2026-11-30.\n\n"
-            . "CONSOLIDATE THE ROW — fold the live clauses into one bullet, keep superseded wording "
-            . "verbatim where it still records something, and say in the surviving bullet what the "
-            . "removed one claimed. Add to DECLARED only if the earlier bullet is a deliberate "
-            . "record AND the later one says which bullet governs.",
+            . "TWO SHAPES, TWO REMEDIES — read the reason beside each row.\n"
+            . "  * `with nothing to tell them apart` — CONSOLIDATE: fold the live clauses into one "
+            . "bullet, keep superseded wording verbatim where it still records something, and say "
+            . "in the surviving bullet what the removed one claimed, as `CUST-003` and `CUST-005` "
+            . "were. Add to DECLARED only if the earlier bullet is a deliberate record AND the "
+            . "later one says which bullet governs.\n"
+            . "  * `marked superseded` — REORDER: move the superseded bullet ABOVE the governing "
+            . "one, which is the order every other chained row already uses. Do not rewrite either "
+            . "bullet; the texts are both wanted, in the other order.",
             implode("\n  ", $offenders)
         ));
     }
@@ -415,6 +601,30 @@ class RowsCarryOneDecisionBulletPerFieldTest extends TestCase
 
                 $this->assertGreaterThan(1, count($bullets), sprintf(
                     'PREMISE: `%s` does not carry more than one `%s` bullet.', $id, $field
+                ));
+
+                /*
+                 * THE LAST *PLAIN* BULLET, NOT THE LAST BULLET, and the distinction was forced by a
+                 * measurement rather than chosen. Both declared rows have since grown a THIRD
+                 * `Next action`, dated and lane-attributed, which the narrow matcher could not see:
+                 * `P05-17`'s refutes residual (1) of the governing bullet, and `P05-19`'s opens
+                 * "THE BULLET ABOVE HOLDS AT THIS HEAD" and adds an execution record. Neither
+                 * replaces the bullet this entry declares, and both are distinguished by their own
+                 * markers, so the pair this exemption is about is still the two plain ones. Asking
+                 * for the quote in the last bullet OVERALL would have failed both declarations and
+                 * invited exactly the wrong repair — re-pointing a quote at whatever the newest
+                 * bullet happens to say.
+                 */
+                $bullets = array_values(array_filter(
+                    $bullets,
+                    static fn (string $b): bool => ! self::qualifierDistinguishes(self::markerOf($b), $field)
+                ));
+
+                $this->assertGreaterThan(1, count($bullets), sprintf(
+                    'PREMISE: `%s` no longer carries more than one PLAIN `%s` bullet, so the '
+                    . 'exemption is about a repeat that no longer exists in that form.',
+                    $id,
+                    $field
                 ));
 
                 $governing = (string) array_pop($bullets);
@@ -499,6 +709,112 @@ class RowsCarryOneDecisionBulletPerFieldTest extends TestCase
             'The loose scope rule reports a set other than the two declared rows plus the two it '
             . 'fabricates. ' . implode(', ', $loose)
         );
+    }
+
+    /**
+     * THE QUALIFIER-AWARE MATCHER IS LOAD-BEARING, IN BOTH DIRECTIONS, ON THE REAL DOCUMENT.
+     *
+     * The narrow pattern is kept here and nowhere else, driven to prove what it could not see. If
+     * the document is ever rewritten so every marker is a plain `- **Field:**` again, this test
+     * fails and asks for the matcher to be re-derived rather than leaving a widening nobody can
+     * justify — the same discipline as the loose scope rule two tests up.
+     */
+    #[Test]
+    public function test_premise_the_qualifier_aware_matcher_sees_what_the_narrow_one_could_not(): void
+    {
+        $rows = self::rowsIn(self::document());
+
+        /* (1) THE ZERO DIRECTION, by name. Each of these rows DOES carry the field; the narrow
+           matcher reported it as carrying none, which is a census reading a row as silent on the
+           very question it exists to ask. */
+        $invisible = [
+            'Gap' => ['P04-P7-01', 'P05-16', 'OPS-003', 'SUPPORT-001'],
+            'Responsible' => ['PRD-005'],
+            'Next action' => ['PRD-002', 'PRD-005', 'PRICE-007'],
+        ];
+
+        foreach ($invisible as $field => $ids) {
+            foreach ($ids as $id) {
+                $this->assertArrayHasKey($id, $rows, sprintf('`%s` is no longer a row.', $id));
+
+                $this->assertNotSame([], self::bulletsOf($rows[$id], $field), sprintf(
+                    'PREMISE: `%s` does not carry a `%s` bullet even to the widened matcher.',
+                    $id,
+                    $field
+                ));
+
+                $this->assertSame([], self::narrowBulletsOf($rows[$id], $field), sprintf(
+                    '`%s` / %s is no longer invisible to the NARROW matcher. This list is the '
+                    . 'evidence that the widening was necessary; if the row was rewritten to a plain '
+                    . '`- **%s:**` marker, re-measure the list rather than deleting the entry.',
+                    $id,
+                    $field,
+                    $field
+                ));
+            }
+        }
+
+        /* (2) THE DUPLICATE DIRECTION: the repeats the narrow matcher could not see at all. Fifteen
+           rows carry more than one bullet of one decision field under the widened matcher; two did
+           under the narrow one. The floor is deliberately well below fifteen — the count moves with
+           every merge — but it must not fall to the two the narrow matcher found. */
+        $repeating = 0;
+
+        foreach ($rows as $body) {
+            foreach (self::DECISION_FIELDS as $field) {
+                if (count(self::bulletsOf($body, $field)) > 1) {
+                    $repeating++;
+                }
+            }
+        }
+
+        $this->assertGreaterThanOrEqual(8, $repeating, sprintf(
+            'Only %d row/field pairs repeat a decision bullet. Measured 2026-12-13: seventeen, of '
+            . 'which the narrow matcher saw two. If the document really has been consolidated that '
+            . 'far, re-measure this floor; if the matcher has stopped matching, every clean run '
+            . 'above is vacuous.',
+            $repeating
+        ));
+    }
+
+    /**
+     * THE SUPERSEDED-LAST RULE FIRES, AND THE REAL DOCUMENT IS CLEAN OF IT.
+     *
+     * `PRD-005` was the row that produced this rule: a governing `Next action (2026-12-06)` first
+     * and `Next action (earlier, superseded in part)` last, eleven lines apart, so every reader
+     * applying the project's last-wins convention took the bullet its own marker disowns. The fix
+     * was to put the superseded one above the governing one. This injects the inversion back into a
+     * COPY and requires it to be reported — otherwise the clean run on the fixed document would be
+     * evidence of nothing.
+     */
+    #[Test]
+    public function test_the_superseded_last_rule_fires_on_an_injected_inversion(): void
+    {
+        $rows = self::rowsIn(self::document());
+
+        $this->assertArrayHasKey('PRD-005', $rows, '`PRD-005` is no longer a row.');
+
+        $bullets = self::bulletsOf($rows['PRD-005'], 'Next action');
+
+        $this->assertCount(2, $bullets, 'PREMISE: `PRD-005` no longer carries exactly the two '
+            . '`Next action` bullets this control inverts. Re-read the row.');
+
+        $this->assertTrue(self::saysSuperseded(self::markerOf($bullets[0])),
+            'PREMISE: `PRD-005`\'s FIRST `Next action` is no longer the superseded one, so there is '
+            . 'nothing here to invert and the rule below is being proved against the wrong row.');
+
+        $inverted = ['PRD-005' => $bullets[1] . "\n" . $bullets[0]];
+        $found = self::duplicatesIn($inverted);
+
+        $this->assertArrayHasKey('PRD-005', $found,
+            'With the superseded bullet put back LAST, the census did not report the row. The rule '
+            . 'is inert, so its clean run on the real document means nothing.');
+
+        $this->assertStringContainsString('marked superseded', (string) $found['PRD-005']['Next action'],
+            'The inversion was reported for a different reason than the one this rule exists for.');
+
+        /* The other half of the control: in the real order the row is clean. */
+        $this->assertArrayNotHasKey('PRD-005', self::duplicatesIn($rows));
     }
 
     /**
@@ -593,7 +909,15 @@ class RowsCarryOneDecisionBulletPerFieldTest extends TestCase
             'A second `Gap` bullet was injected into every row of a copy of the document and the '
             . 'census did not report `CUST-005`. The detector is blind, so its clean run on the real '
             . 'document means nothing.');
-        $this->assertSame(2, $found['CUST-005']['Gap'] ?? 0);
+        /* THE REASON, NOT A COUNT: the finding now says WHY, and the injected pair is the
+           undistinguished shape — two bare `- **Gap:**` markers — which is the one that did the
+           real damage. Asserting the text keeps this control honest about which rule fired; a
+           count would pass just as well if the superseded-last rule had fired by accident. */
+        $this->assertStringContainsString(
+            'with nothing to tell them apart',
+            (string) ($found['CUST-005']['Gap'] ?? ''),
+            'The injected pair was reported for the wrong reason.'
+        );
 
         /* And the real document is clean at the same row, which is the other half of the control. */
         $this->assertArrayNotHasKey('CUST-005', self::duplicatesIn($rows));

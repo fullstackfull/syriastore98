@@ -171,7 +171,7 @@ class ContextualFieldHelpTest extends SecurityTestCase
         $keys = [
             "Part of the product's web address. Leave it blank and it is generated from the name.",
             'The discounted price customers pay. It must be lower than the price.',
-            'What the item costs you. Required, cannot exceed the price, and never shown to customers.',
+            'What the item costs you, and never shown to customers. On a product with variants it applies to every variant.',
             'Used to work out shipping. Leave blank if your shipping does not depend on weight.',
             'The product list shows Low stock at or below this number. Leave 0 to use the store default.',
         ];
