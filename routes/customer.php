@@ -51,6 +51,7 @@ use App\Http\Controllers\ProductController;
 use App\Http\Controllers\SettingController;
 use App\Http\Controllers\Marketing\UnsubscribeController;
 use App\Http\Controllers\Marketing\CommunicationPreferencesController;
+use App\Http\Controllers\Marketing\MembershipController;
 
 Route::middleware([ActiveTheme::class, 'themelanguage'])->group(function () {
 
@@ -609,6 +610,25 @@ Route::post(
             ->name('marketing.preferences.show');
         Route::post('{storeSlug}/communication-preferences', [CommunicationPreferencesController::class, 'update'])
             ->name('marketing.preferences.update');
+
+        /*
+         * MKT-005 / GAP-191 — THE SHOPPER'S MEMBERSHIP PAGE.
+         *
+         * BEHIND THE CUSTOMER SESSION, because the answer is about one named person: which tier they
+         * are in and how many points they hold. There is nothing here a visitor may read.
+         *
+         * `{storeSlug}` IS REQUIRED, NOT OPTIONAL, for the reason its neighbour above records: with
+         * `{storeSlug?}` the bare path is a valid URL and the one `route()` generates with no
+         * arguments, and `EnsureCustomerAuthenticated` then has no slug to build a customer-login URL
+         * from — so a signed-out shopper is sent to `/login`, which `routes/auth.php` claims first and
+         * which is the MERCHANT login.
+         *
+         * The slug decides nothing server-side: the controller takes the store from
+         * `$customer->store_id`. It is on the URL so the shopper stays inside the store they were
+         * browsing.
+         */
+        Route::get('{storeSlug}/membership', [MembershipController::class, 'show'])
+            ->name('marketing.membership.show');
 
         Route::get('{storeSlug?}/adress-form/{id?}', [AccountProfileController::class, 'addressForm'])->name('address-form');
         Route::post('{storeSlug?}/save-address', [AccountProfileController::class, 'saveAddress'])->name('save-address');

@@ -20,6 +20,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
+use App\Rules\UsablePhoneNumber;
 use App\Http\Controllers\Api\ApiController;
 use App\Models\Newsletter;
 use App\Models\Order;
@@ -202,6 +203,13 @@ class AccountProfileController extends Controller
                     ->where(fn ($query) => $query->where('store_id', $customer->store_id))
                     ->ignore($customer->id),
             ],
+            /*
+             * `GAP-215` (i) — THE MOBILE NUMBER IS VALIDATED. It had no rule of any kind, so this
+             * handler wrote whatever was posted. `nullable` is load-bearing: the form posts the field
+             * on every submission, so refusing a blank would stop a shopper who has given no number
+             * from saving their own name. See the rule for why it asks the consent normaliser.
+             */
+            'mobile' => ['nullable', 'string', new UsablePhoneNumber],
         ];
 
         // REQUIRED WHENEVER A NEW PASSWORD IS ASKED FOR, not merely when the caller chose to send
@@ -311,6 +319,9 @@ class AccountProfileController extends Controller
                 ->where(fn ($query) => $query->where('store_id', $customer->store_id))
                 ->ignore($customer->id),
         ];
+        // `GAP-215` (i), the same rule as store() above and for the same reason: this handler wrote
+        // `$request->mobile` with no format check at all.
+        $rule['mobile'] = ['nullable', 'string', new UsablePhoneNumber];
 
         $validator = \Validator::make($request->all(), $rule);
         if ($validator->fails()) {

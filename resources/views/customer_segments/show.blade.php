@@ -30,6 +30,27 @@
 
                 <p class="ss-muted">{{ __($kinds[$segment->kind] ?? $segment->kind) }}</p>
 
+                {{--
+                    MKT-005 / GAP-191 — WHAT THE SHOPPERS IN THIS SEGMENT ARE TOLD, on the screen that
+                    shows what the segment IS. The two names are deliberately different: the heading
+                    above is the merchant's own and never leaves the panel, and the one below is the
+                    only thing a shopper reads. Printing them side by side is how a merchant can check
+                    that, rather than having to remember which is which.
+                --}}
+                @if ($segment->tier_published && trim((string) $segment->tier_public_name) !== '')
+                    <p>
+                        <span class="ss-badge ss-badge--success">{{ __('Shown to shoppers as') }}: {{ $segment->tier_public_name }}</span>
+                    </p>
+
+                    @if (trim((string) $segment->tier_benefit) !== '')
+                        <p class="ss-stat__hint">{{ __('They are told') }}: {{ $segment->tier_benefit }}</p>
+                    @else
+                        <p class="ss-stat__hint">{{ __('No benefit sentence is set, so shoppers see the tier name alone.') }}</p>
+                    @endif
+                @else
+                    <p class="ss-stat__hint">{{ __('Not shown to shoppers') }}</p>
+                @endif
+
                 @if ($segment->isDynamic())
                     {{-- `rule()`, NOT `definition()`. There is no `definition()` method: the model
                          declares `rule()`, and the column is `definition`. Eloquent forwards an

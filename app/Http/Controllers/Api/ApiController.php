@@ -7844,6 +7844,29 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
             }
         }
 
+        /*
+         * `GAP-215` (i) — THE TELEPHONE NUMBER IS VALIDATED, HERE TOO. This handler wrote
+         * `$user->mobile = $request->telephone` with no format check, so a rule on the two web
+         * handlers alone would have left this endpoint as the way in.
+         *
+         * REFUSED THROUGH `error()`, which answers HTTP **200** with `status: 0` — never a 401. The
+         * shipped app forces a logout on any 401 (CLAUDE.md, Authentication), so a new 401 on a path a
+         * client calls is a user-visible regression; this is a field-level refusal, not an auth one.
+         *
+         * An EMPTY value is not refused: the writer below is already `if (!empty(...))`, so omitting
+         * the field leaves the stored number alone, which is what a partial profile update means here.
+         */
+        if (! empty($request->telephone)
+            && \App\Support\Marketing\ContactAddress::normalise(
+                \App\Support\Marketing\Channel::Sms,
+                is_string($request->telephone) ? $request->telephone : null
+            ) === null) {
+            return $this->error(
+                ['message' => __('Enter a mobile number using 7 to 15 digits.')],
+                __('Enter a mobile number using 7 to 15 digits.')
+            );
+        }
+
         // `customer_id` from the request is deliberately ignored.
         $user = $customer;
 

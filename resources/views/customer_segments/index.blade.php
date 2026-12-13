@@ -46,6 +46,12 @@
                                     <th scope="col">{{ __('Name') }}</th>
                                     <th scope="col">{{ __('Kind') }}</th>
                                     <th scope="col">{{ __('Customers') }}</th>
+                                    {{-- MKT-005: WHICH SEGMENTS SHOPPERS CAN SEE, on the list rather
+                                         than one click in. A merchant must be able to tell at a glance
+                                         which of their own labels is being shown to customers and
+                                         under what name, because the two names are deliberately
+                                         different and only one of them is public. --}}
+                                    <th scope="col">{{ __('Shown to shoppers as') }}</th>
                                     <th scope="col">{{ __('Action') }}</th>
                                 </tr>
                             </thead>
@@ -65,6 +71,17 @@
                                                      version knows, so a row written by a later version, restored from a
                                                      dump or edited by hand can arrive with nothing left. --}}
                                                 <span class="ss-stat__hint">{{ __('No rule is set, so this segment is empty.') }}</span>
+                                            @endif
+                                        </td>
+                                        <td>
+                                            @if ($segment->tier_published && trim((string) $segment->tier_public_name) !== '')
+                                                <span class="ss-badge ss-badge--success">{{ $segment->tier_public_name }}</span>
+                                            @else
+                                                {{-- NOT PUBLISHED IS THE DEFAULT AND IS SAID PLAINLY.
+                                                     An empty cell would read as "not configured yet"
+                                                     on a screen where the honest answer is that this
+                                                     segment is private, which is the safe state. --}}
+                                                <span class="ss-stat__hint">{{ __('Not shown to shoppers') }}</span>
                                             @endif
                                         </td>
                                         <td>
@@ -189,6 +206,50 @@
                     <p class="ss-stat__hint">
                         {{ __('Orders are counted in this store only, and baskets bought as a guest are not counted towards a customer.') }}
                     </p>
+
+                    {{--
+                        MKT-005 / GAP-191 — THE MEMBERSHIP TIER. A segment becomes a tier a shopper can
+                        see only when the merchant deliberately writes a name FOR SHOPPERS and switches
+                        it on; the name above is the merchant's own and is never published, because the
+                        owner has ruled that a shopper-facing surface must not disclose segment
+                        definitions. The benefit sentence is the merchant's own words and is never
+                        derived from a price list, which would disclose the pricing arrangement and,
+                        on a shared screen, another customer's price.
+                    --}}
+                    <fieldset class="mt-3">
+                        <legend class="ss-field__label">{{ __('Membership tier (optional)') }}</legend>
+
+                        <div class="row g-2">
+                            <div class="col-sm-4">
+                                <label class="ss-field__label" for="tier_public_name">{{ __('Name shoppers see') }}</label>
+                                <input class="form-control" type="text" id="tier_public_name" name="tier_public_name"
+                                       maxlength="60" placeholder="{{ __('e.g. Gold members') }}">
+                            </div>
+
+                            <div class="col-sm-5">
+                                <label class="ss-field__label" for="tier_benefit">{{ __('What this tier gives') }}</label>
+                                <input class="form-control" type="text" id="tier_benefit" name="tier_benefit"
+                                       maxlength="255" placeholder="{{ __('e.g. Free delivery on every order.') }}">
+                            </div>
+
+                            <div class="col-sm-3">
+                                <label class="ss-field__label" for="tier_rank">{{ __('Order in the ladder') }}</label>
+                                <input class="form-control ss-num" type="number" id="tier_rank" name="tier_rank"
+                                       min="0" step="1" placeholder="{{ __('Higher wins') }}">
+                            </div>
+                        </div>
+
+                        <div class="form-check mt-2">
+                            <input class="form-check-input" type="checkbox" value="1" name="tier_published" id="tier_published">
+                            <label class="form-check-label" for="tier_published">
+                                {{ __('Show this tier to the shoppers in it') }}
+                            </label>
+                        </div>
+
+                        <p class="ss-stat__hint">
+                            {{ __('Shoppers never see the segment name you typed above, its kind or its rules — only the name and sentence you write here.') }}
+                        </p>
+                    </fieldset>
 
                 </form>
             </div>

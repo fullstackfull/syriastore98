@@ -141,6 +141,30 @@
                 </a>
             </li>
             @endif
+            {{--
+                MKT-005 / GAP-191 -- THE MEMBERSHIP PAGE'S ENTRANCE, the same seam and the same shape
+                as the preference-centre entry above it (one file for every theme: no theme overrides
+                this partial, which is why that entry is here and not in four copies of the layout).
+
+                SHOWN ONLY WHERE THE SHOP RUNS A PROGRAMME. `storeHasPublishedTiers()` is asked of the
+                SIGNED-IN SHOPPER'S OWN store, never the slug, and a store that publishes no tier gets
+                no link rather than a link to a page that can only say "there is no programme". It is
+                NOT behind an `account_tab_<x>_status` theme flag, for the reason the entry above
+                records: no store has such a row for a new item, so every existing store would read it
+                as off and the link would be unreachable for all of them.
+            --}}
+            @if (auth('customers')->user()
+                && \App\Support\Segments\ProgrammeTier::storeHasPublishedTiers((int) auth('customers')->user()->store_id))
+            <li>
+                <a href="{{ route('marketing.membership.show', $store->slug) }}"
+                    class="block py-2 px-3 rounded-md hover:bg-primary/10 transition-all duration-300">
+                    <div class="flex items-center gap-3">
+                        <i class="fas fa-award text-gray-500"></i>
+                        <span>{{ __('Your membership') }}</span>
+                    </div>
+                </a>
+            </li>
+            @endif
             @if (isset($themeSettings['account_tab_logout_status']) && $themeSettings['account_tab_logout_status'] == '1' && auth('customers')->user())
             <li>
                 <form method="POST" action="{{ route('customer.logout',$slug) }}" id="form_logout">

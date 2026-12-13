@@ -36,7 +36,30 @@ class CustomerSegment extends Model
      * `store_id` is one mass-assignment away from a merchant placing a segment in another tenant,
      * which CLAUDE.md names as this codebase's most productive defect class.
      */
-    protected $fillable = ['name', 'kind', 'definition'];
+    protected $fillable = [
+        'name', 'kind', 'definition',
+        /*
+         * MKT-005 / GAP-191 — THE SHOPPER-FACING IDENTITY, and it is deliberately NOT `name`.
+         *
+         * `name` is the merchant's own label and may say anything ("Whales", "High refund rate");
+         * the owner has ruled that a shopper-facing surface must not disclose segment definitions,
+         * so a tier a shopper can see carries a name AUTHORED FOR SHOPPERS and a sentence saying
+         * what it gives. `tier_published` ships `0`, so every row that predates the feature, and
+         * every segment created without these fields, is private.
+         *
+         * Fillable, unlike `store_id` and `created_by`: these are the merchant's own words about
+         * their own segment, and the controller has already resolved which store that is.
+         * {@see \App\Support\Segments\ProgrammeTier} is the only thing that decides what reaches a
+         * shopper from this row.
+         */
+        'tier_published', 'tier_public_name', 'tier_benefit', 'tier_rank',
+    ];
+
+    /** Cast so a view and a payload compare a real boolean rather than `"0"`, which is truthy. */
+    protected $casts = [
+        'tier_published' => 'boolean',
+        'tier_rank' => 'integer',
+    ];
 
     public static function kinds(): array
     {
