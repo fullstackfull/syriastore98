@@ -45,9 +45,24 @@ backlog and must not be re-dispatched to a lane.
 | `P05-08` repoint | would change a live saved segment's membership **and** a public API key the shipped Flutter app reads. Resolved **additively** instead — `collected` and `retained` ship beside the order-value figure on five surfaces and the Flutter model parses all eight ledger keys. Do not repoint. |
 | `J24` | the `FLOAT_PRECISION` caveat withdrawal. Its stated basis is measured-refuted (`$table->float()` emits a MySQL `double`; `2500000.49` round-trips exactly), and a caveat that overstates is its own trustworthiness defect — but it changes what a financial report claims about itself, so it belongs in the financial review pack (H2), not in a lane commit. |
 
-### 2.1 The nine that are still `OWNER DECISION REQUIRED`, and what each needs
+### 2.1 The eight that are still `OWNER DECISION REQUIRED`, and what each needs
 
-Fourteen on 2026-12-13 morning, **nine** by the evening. Five were resolved under the owner's
+**Nine until `P01-LEDGER-OWN-05` closed later on 2026-12-13.** Its limb (b), `pint`, was the only
+one left, and it was decided under the delegation against adoption: a repo-wide reformat moves
+nearly every line in `app/` at once, the citation census measured 147 hard-stale citations in 104
+test files and 1,364 in 112 documents *before* anybody reformatted, several ratchets are still keyed
+on a line inside a REQUIRED CI job, and the whitespace would cost the human security reviewer their
+signal. What would change the decision is written into the row so it is not re-argued from scratch.
+
+**`J24` is NOT one of the eight and must not be dispatched to a lane, which is a correction to an
+earlier reading of it, including mine.** The `MetricCaveat::FLOAT_PRECISION` wording looks like an
+owner taste question and is not: the row's own *"what would settle it outright"* is
+`SHOW CREATE TABLE orders` **on production**. If that column is a real `FLOAT` there, the error is
+the control's (`999999.99` -> `1000000`) and a re-wording written today to the measured magnitude
+would UNDERSTATE on the very column it describes. So the sentence stays byte-identical, in the
+conservative direction, and the blocker is production access — §2's kind of boundary, not §2.1's.
+
+Fourteen on 2026-12-13 morning, **nine** by the evening, eight after that. Five were resolved under the owner's
 delegation and their rows say how: `P05-01` (`D-N43` answered and built), `P2.5-C-03` (the brand-hue
 disposition ratified), `P06-04` and `P06-05` (re-termed, because their own measured fields already
 said nothing waited on the owner) and `P04-P9-01` (re-cast by the fallback its own Next action
@@ -95,6 +110,20 @@ authorized to push.
 | J Support / marketplace / IAM / compliance | `wt/j-support` | `P06-03` against `SUPPORT-001`…`005`, `GAP-197` fourth clause, `GAP-196` `MARKET-003` submission portal, `GAP-194` |
 | K Laravel–Flutter parity | `wt/k-parity`, `StoreSyria_app98` | admin API parity, additively only; the Contract suite is blocking |
 
+**Second batches, dispatched 2026-12-13 as each lane reported.** A lane that reports is resumed with
+its context rather than replaced, so it keeps what it measured:
+
+| lane | second batch |
+|---|---|
+| C | the Phase 06 OPERATOR surfaces it measured as the remaining design-system debt (`plans/*`, `marketplace/pricing`, `store/index`, `superadmin/dashboard`) plus `P06-01`, `P06-02`, `P06-06`. Phase 2.5 is **exhausted for merchant scope**, measured: the one merchant-scope candidate left, `product/list`'s `card-header-right`, is not dead markup — 38 CSS declarations across three stylesheets |
+| D | the thirteen remaining Phase 03 rows: `P03-A-03`, `A-04`, `B-06`, `C-01`, `C-02`, `C-03`, `C-05`, `D-03`, `D-04`, `D-07`, `E-02`, `M0-01`, `MP-01` |
+| I | `SAAS-001`, `SAAS-002`, `SAAS-007`, `OPS-001`. Its parked items stay parked and were right to be: `CTRL-003`/`J44` would invent the owner's five policy texts, `OPS-003`'s `D2` forbids picking a value |
+
+**The Flutter repository is deliberately one merge behind.** Lane C's `4598467` is not merged, because
+lane K holds `/home/user/StoreSyria_app98` with uncommitted work and `claude/admiring-goldberg-74e7u4`
+is checked out there. Merging into a checkout a lane is working in is the corruption CLAUDE.md §3
+records. It merges once lane K reports; the Flutter branch is otherwise exactly `origin/main`.
+
 Added to the lanes after the first dispatch, each because nothing else would have found it: Lane B
 the Phase 02 browser-suite fixture (`P01-LEDGER-OWN-05`); Lane H `P05-10`'s coupon-redemption
 report, now unblocked by the owner's pricing ruling, and `D-N35`'s five surface-less metrics; Lane D
@@ -140,3 +169,14 @@ Not advice — each is a measured defect, and the long form is in `CLAUDE.md` §
   Cite the **method**, never the line.
 - This container **has** outbound egress. A fabricated bearer token has really reached a live payment
   provider from here.
+- A worktree's `vendor/` can stop being its own. Measured in the MAIN checkout on 2026-12-13: a lane
+  had run `composer dump-autoload` against a shared `vendor/`, and `ReflectionClass` then resolved a
+  first-party class into `wt/d-storefront`, so a new method read as *"Call to undefined method"*.
+  Re-measured across all twelve trees afterwards: each boots with its own `basePath()` and resolves
+  `App\` to its own `app/`, so no lane result needed re-measuring. A lane reported the opposite
+  later the same day; **check it rather than believing or dismissing it**, in either direction.
+- **A reconciliation guard that withdraws a figure hides the bug that made it disagree.** PRICE-006's
+  breakdown withdraws itself past 0.005 against the server's charge, which is right — and a stray
+  `(int)` on the carriage made it withdraw on every fractional-delivery store, i.e. the feature was
+  absent rather than wrong, with no error anywhere. Drive a FRACTION through the HANDLER; a
+  service-level case that chooses its own float never executes the cast.
