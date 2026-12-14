@@ -23,9 +23,19 @@ namespace App\Support\Commerce;
  * a store-scoped resolution by `GAP-410`, so a forgery naming nothing records nothing) and a
  * `coupon_discount_amount` of 99999: `order_coupon_details.coupon_discount_amount` **99999** and
  * `user_coupons.amount` **99999**, for a coupon the store configured at 10.00 — on both the
- * top-level and the `cartlist`-nested arm. The charge is unaffected, because this handler never
- * subtracts the coupon from `final_price` at all; what it wrote was a falsified financial record and
- * a falsified redemption, which is the same thing `P01-C2` closed on the other rails.
+ * top-level and the `cartlist`-nested arm. The charge was unaffected, so what it wrote was a
+ * falsified financial record and a falsified redemption, which is the same thing `P01-C2` closed on
+ * the other rails.
+ *
+ * **THE REASON THE CHARGE WAS UNAFFECTED WAS *"this handler never subtracts the coupon from
+ * `final_price` at all"*, AND THAT IS NO LONGER TRUE (`GAP-485`, 2026-12-14).** `whatsapp()` now
+ * records `final_price` with its own server-derived `$coupon_price` taken off — the row stated a
+ * discount it never gave. **Nothing in this class changes with it**, and the sentence is corrected
+ * rather than deleted because it is the kind of claim a reader checks when deciding whether a
+ * figure here can move money: the columns this class feeds are a LEDGER and a refund cap, the
+ * charge is decided before `$order->save()` from `$coupon_price`, and this class never reads or
+ * writes that variable. The relay legs still move no money of their own — WhatsApp and Telegram are
+ * settled off-platform (`PaymentVerificationService::OFFLINE_PAYMENT_TYPES`).
  *
  * -------------------------------------------------------------------------------------------------
  * **THE RULE: THE FIGURE COMES FROM THE SAME RESOLVED COUPON ROW AS THE IDENTITY FIELDS, OR FROM A

@@ -298,7 +298,7 @@ of it is a financial sign-off, and none of these was released on an assistant's 
       against figure 22.00, divergence 12.00** and reddens if either side moves: re-pointing the
       producer fails two cases, correcting the hint fails one.
 
-- [ ] **`GAP-485` — the relay order row states a coupon it does not subtract.** Measured 2026-12-13
+- [x] **`GAP-485` — the relay order row states a coupon it does not subtract. DECIDED AND FIXED 2026-12-14.** Measured 2026-12-13
       on `POST {slug}/whatsapp` and `POST {slug}/telegram`: `orders.coupon_price` is 10.00, the
       printed figure is 10.00 — so the requirement's own sentence holds and is now asserted — but
       `orders.final_price` is **120.00, the full basket**. The handler never deducts the coupon from
@@ -310,6 +310,22 @@ of it is a financial sign-off, and none of these was released on an assistant's 
       means**, because correcting either changes a historical figure. Deliberately not fixed under
       the owner's *"no invented historical financial values"* and *"preserve historical records"*
       rulings. Filed as `GAP-485` against `PRICE-007`, `P01-C2` and `P4-F120`.
+      **THE OWNER ANSWERED IT AND IT IS LANDED (2026-12-14), SO THE QUESTION THIS ITEM ASKED — *"which
+      of the two columns the business means"* — IS SETTLED IN FAVOUR OF `final_price`.** The decision:
+      *"correct WhatsApp and Telegram order discount arithmetic for future orders"*, *"preserve legacy
+      API compatibility and historical records"*, *"actual server-calculated monetary discounts are
+      authoritative"*. `PaymentController::whatsapp()` — the one method both `user.whatsapp` and
+      `user.telegram` reach — now takes the server's own `apply_coupon()` figure off the recorded total:
+      `final_price` 120.00 -> **110.00** on both legs, `coupon_price` and the printed figure unchanged at
+      10.00, `orders.product_price` 130.00 -> 120.00 (it is derived from the total, so an unreduced total
+      had put 130.00 of merchandise on a 120.00 basket), and the relay reply's key set unchanged — it
+      publishes no money figure and still does not. **No backfill and no migration: future orders only**,
+      so *"no invented historical financial values"* is honoured and no stored row is read or rewritten.
+      Evidence: `tests/Feature/Commerce/RelayCouponChargedTotalTest` (4 cases — each leg, a coupon-free
+      control that pins the whole 120.00, and the legacy reply shape), red before the fix on both legs and
+      red again when the fix is reverted. The ledger columns stay pinned by
+      `tests/Feature/Commerce/RelayCouponPrintedFigureTest`, whose docblock gave *"it never subtracts the
+      coupon from `final_price` at all"* as its reason and is corrected in the same change.
 
 - [ ] **`D-28` — what `order_coupon_details.coupon_discount_amount` MEANS, which two measurements
       answer differently and which decides a live fallback.** This is the one item in this pack that

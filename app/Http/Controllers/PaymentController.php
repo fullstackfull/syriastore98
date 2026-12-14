@@ -6317,9 +6317,14 @@ $result = app(\App\Services\StoreNotificationService::class)
                    recorded. A figure that is too small lowers the cap, and a lower cap RAISES a
                    refund entitlement ceiling -- the one direction `AppliedCouponDiscount` must
                    never be moved in. Found by an independent review, which also measured that the
-                   residue is conservative on this handler because it never subtracts the coupon
-                   from `final_price` at all; the column stays NULL there regardless, which is what
-                   every pre-`GAP-1401` row already is. */
+                   residue is conservative on this handler; the column stays NULL there regardless,
+                   which is what every pre-`GAP-1401` row already is. **THE REVIEW'S REASON FOR
+                   CALLING IT CONSERVATIVE WAS *"it never subtracts the coupon from `final_price` at
+                   all"*, AND THAT STOPPED BEING TRUE ON 2026-12-14 (`GAP-485`)**: the total now
+                   carries the server's own `$coupon_price` -- see the note above
+                   `$ssCouponedBasket`. The residue is still conservative, for a different reason:
+                   the figure this NULL withholds is a refund-entitlement CAP, and the pairing the
+                   sentences above describe is refused whether or not the total moved. */
                 $ssAppliedCouponDiscount = $hasStoredState ? (float) $apply_coupon['amount'] : null;
                 /* `P01-C2`: and the total the coupon LEFT TO PAY, from the same answer, for the writer
                    below -- `coupon_final_amount` was written from a cart key this path does not set, so
@@ -6370,9 +6375,14 @@ $result = app(\App\Services\StoreNotificationService::class)
                    recorded. A figure that is too small lowers the cap, and a lower cap RAISES a
                    refund entitlement ceiling -- the one direction `AppliedCouponDiscount` must
                    never be moved in. Found by an independent review, which also measured that the
-                   residue is conservative on this handler because it never subtracts the coupon
-                   from `final_price` at all; the column stays NULL there regardless, which is what
-                   every pre-`GAP-1401` row already is. */
+                   residue is conservative on this handler; the column stays NULL there regardless,
+                   which is what every pre-`GAP-1401` row already is. **THE REVIEW'S REASON FOR
+                   CALLING IT CONSERVATIVE WAS *"it never subtracts the coupon from `final_price` at
+                   all"*, AND THAT STOPPED BEING TRUE ON 2026-12-14 (`GAP-485`)**: the total now
+                   carries the server's own `$coupon_price` -- see the note above
+                   `$ssCouponedBasket`. The residue is still conservative, for a different reason:
+                   the figure this NULL withholds is a refund-entitlement CAP, and the pairing the
+                   sentences above describe is refused whether or not the total moved. */
                 $ssAppliedCouponDiscount = $hasStoredState ? (float) $apply_coupon['amount'] : null;
                 /* `P01-C2`: and the total the coupon LEFT TO PAY, from the same answer, for the writer
                    below -- `coupon_final_amount` was written from a cart key this path does not set, so
@@ -6739,6 +6749,51 @@ $result = app(\App\Services\StoreNotificationService::class)
         $order->coupon_price = $coupon_price;
         $order->delivery_price = $delivery_price;
         $order->tax_price = $tax_price;
+        /*
+         * `GAP-485`, OWNER DECISION: *"Correct WhatsApp and Telegram order discount arithmetic for
+         * future orders"*, *"preserve legacy API compatibility and historical records"*, *"actual
+         * server-calculated monetary discounts are authoritative"*.
+         *
+         * THE MERCHANDISE THIS BASKET IS OWED FOR, WITH THE SERVER'S OWN COUPON TAKEN OFF. Until
+         * 2026-12-14 the four `final_price` branches below took `$final_price` -- the cart's
+         * PRE-COUPON subtotal (`total_final_price`, which both cart builders publish as
+         * `$cart_final_price` before any coupon pass) -- and subtracted nothing, while
+         * `$order->coupon_price` above recorded the discount. Measured on `POST {slug}/whatsapp`
+         * and `POST {slug}/telegram`: 120.00 of goods, a flat 10.00 coupon of the store's own,
+         * `coupon_price` 10.00 and `final_price` 120.00. **The row recorded a discount it never
+         * gave**, so every total derived from it was the discount too high, and
+         * `OrderPriceComponents::productPriceFor()`'s identity
+         * (`product_price = owed - tax - delivery + coupon`) then recovered 130.00 of merchandise
+         * from a 120.00 basket. Nothing on these two legs charges a card -- WhatsApp and Telegram
+         * are settled off-platform (`PaymentVerificationService::OFFLINE_PAYMENT_TYPES`) -- so this
+         * was a falsified record that favoured the merchant, not a shopper overcharge, and it is
+         * reported as that.
+         *
+         * THE FIGURE IS THE SERVER'S, NOT THE CALLER'S, and on this handler that distinction is the
+         * whole point: `$requests_data` falls back to `$request->all()` when no checkout state was
+         * stored, so `coupon_info` can be caller bytes. `$coupon_price` is assigned ONLY from
+         * `$apply_coupon['amount']` -- this method's own `ApiController::apply_coupon()` call,
+         * priced over the server's own cart through `couponSpendBaseline()` and capped by
+         * `CouponBasketAllocator::basketDiscountFor()` so it can never exceed the basket. It is the
+         * same figure `$order->coupon_price` records, which is what makes the row reconcile by
+         * identity rather than by two sources agreeing. The caller's own
+         * `coupon_info.coupon_discount_amount` is not read here (`P01-C2` took it out of the printed
+         * columns for the same reason).
+         *
+         * SO THE RECORDED COUPON AND THE RECORDED TOTAL NOW MOVE TOGETHER, and neither the printed
+         * figure (`order_coupon_details`, `user_coupons` -- `P01-C2`) nor the reply's shape changes:
+         * this payload publishes no money figure at all. **FUTURE ORDERS ONLY** -- nothing here
+         * reads or rewrites a stored row, per the second clause of the decision.
+         *
+         * A SEPARATE LOCAL RATHER THAN A REASSIGNMENT OF `$final_price`, deliberately: that variable
+         * is also the reward gate's VALUE TESTED a few lines below, where it must stay the
+         * pre-coupon subtotal the Blade control compared (see D6 STAGE 1's note) -- reassigning it
+         * would move a gate the shopper was shown while fixing a total.
+         *
+         * FLOORED AT ZERO for `J18` (*"the payable amount cannot become negative"*), the same floor
+         * the sibling writers carry (`Api\ApiController`'s `max(0, $final_price - $coupon_price)`).
+         */
+        $ssCouponedBasket = max(0.0, (float) $final_price - (float) $coupon_price);
         /* GAP-1394 / GAP-1395: the total owed for the BASKET, which is `final_price` on every arm
            where that IS the amount owed, and the arm's own pre-reduction figure on the reward and
            partial-payment arms, where it is not. Null means "final_price is the basket total".
@@ -6746,9 +6801,9 @@ $result = app(\App\Services\StoreNotificationService::class)
         $basketTotalOwed = null;
         if (!auth('customers')->user()) {
             if ($planShippingMethod == "on") {
-                $order->final_price = $final_price + $delivery_price;
+                $order->final_price = $ssCouponedBasket + $delivery_price;   // GAP-485
             } else {
-                $order->final_price = $final_price;
+                $order->final_price = $ssCouponedBasket;                     // GAP-485
             }
 
         } else {
@@ -6795,22 +6850,30 @@ $result = app(\App\Services\StoreNotificationService::class)
                        owed for the BASKET is this arm's pre-discount figure, and `product_price` must come
                        from that or the stored merchandise (and the vendored reward accrual that reads it)
                        shrinks by the discount. See OrderPriceComponents' docblock. */
-                    $basketTotalOwed = $final_price + $delivery_price;
-                    $order->final_price = RewardPointDiscount::applyTo($final_price + $delivery_price, $saveRewardPrice);
+                    /* `GAP-485`: the coupon comes off the basket BEFORE the reward discount does --
+                       see the note above `$ssCouponedBasket`. `$basketTotalOwed` is still this arm's
+                       pre-REWARD figure, which is what `OrderPriceComponents` needs; the reward is
+                       the reduction recorded in no component, and the coupon is recorded in one. */
+                    $basketTotalOwed = $ssCouponedBasket + $delivery_price;
+                    $order->final_price = RewardPointDiscount::applyTo($ssCouponedBasket + $delivery_price, $saveRewardPrice);
                 } else {
                     /* GAP-1394: the reward discount is taken off `final_price` and recorded in NO order
                        component -- `orders.reward_discount` is written by nothing in `app/`. So the total
                        owed for the BASKET is this arm's pre-discount figure, and `product_price` must come
                        from that or the stored merchandise (and the vendored reward accrual that reads it)
                        shrinks by the discount. See OrderPriceComponents' docblock. */
-                    $basketTotalOwed = $final_price;
-                    $order->final_price = RewardPointDiscount::applyTo($final_price, $saveRewardPrice);
+                    /* `GAP-485`: the coupon comes off the basket BEFORE the reward discount does --
+                       see the note above `$ssCouponedBasket`. `$basketTotalOwed` is still this arm's
+                       pre-REWARD figure, which is what `OrderPriceComponents` needs; the reward is
+                       the reduction recorded in no component, and the coupon is recorded in one. */
+                    $basketTotalOwed = $ssCouponedBasket;
+                    $order->final_price = RewardPointDiscount::applyTo($ssCouponedBasket, $saveRewardPrice);
                 }
             } else {
                 if ($planShippingMethod == "on") {
-                    $order->final_price = $final_price + $delivery_price;
+                    $order->final_price = $ssCouponedBasket + $delivery_price;   // GAP-485
                 } else {
-                    $order->final_price = $final_price;
+                    $order->final_price = $ssCouponedBasket;                     // GAP-485
                 }
             }
         }

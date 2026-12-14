@@ -37,10 +37,18 @@ use Tests\Feature\Security\SecurityTestCase;
  * file asserts it, in both directions, with the identity fields as the control that the writer is
  * still reached.
  *
- * THE CHARGE IS NOT AFFECTED and this is not stated as a theft: `whatsapp()` never subtracts the
- * coupon from `final_price` at all. What it closes is the same falsified financial record and
- * falsified redemption `P01-C2` closed on the gateway and cash-on-delivery rails — and
- * `user_coupons.amount` is what a spend cap counts.
+ * THE CHARGE IS NOT AFFECTED and this is not stated as a theft. What it closes is the same falsified
+ * financial record and falsified redemption `P01-C2` closed on the gateway and cash-on-delivery
+ * rails — and `user_coupons.amount` is what a spend cap counts.
+ *
+ * **THE REASON GIVEN HERE WAS *"`whatsapp()` never subtracts the coupon from `final_price` at all"*,
+ * AND THAT IS NO LONGER TRUE (`GAP-485`, 2026-12-14)** — the relay row stated a discount it never
+ * gave, and it now records the basket less the server's own figure. The conclusion is unchanged on
+ * both halves: these two legs still move no money (WhatsApp and Telegram are settled off-platform,
+ * `PaymentVerificationService::OFFLINE_PAYMENT_TYPES`), and everything this file asserts is a
+ * LEDGER column, which `GAP-485` deliberately did not touch —
+ * {@see RelayCouponChargedTotalTest}, which asserts that the printed figures below stay exactly
+ * where this file puts them while the total moves.
  */
 final class RelayCouponPrintedFigureTest extends SecurityTestCase
 {
