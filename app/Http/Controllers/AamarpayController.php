@@ -244,7 +244,7 @@ class AamarpayController extends Controller
             $order->plan_id = $plan->id;
             $order->price = $getAmount;
             $order->price_currency = !empty($currency) ? $currency : 'USD';
-            $order->payment_type = __('Aamarpay');
+            $order->payment_type = 'Aamarpay';
             $order->payment_status = 'success';
             $order->txn_id = '';
             $order->receipt = '';

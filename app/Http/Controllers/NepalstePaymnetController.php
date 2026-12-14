@@ -156,7 +156,7 @@ class NepalstePaymnetController extends Controller
         $order->price = $getAmount;
         $order->price_currency = $currency;
         $order->txn_id = time();
-        $order->payment_type = __('Nepalste');
+        $order->payment_type = 'Nepalste';
         $order->payment_status = 'success';
         $order->txn_id = '';
         $order->receipt = '';

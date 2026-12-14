@@ -177,7 +177,7 @@ class PaypalPaymentController extends Controller
                     optional(PlanCoupon::find($request->coupon_id))->code
                 );
                 $order->price_currency = $currency;
-                $order->payment_type = __('PAYPAL');
+                $order->payment_type = 'PAYPAL';
                 $order->payment_status = $statuses;
                 $order->txn_id = '';
                 $order->receipt = '';

@@ -149,7 +149,7 @@ class PayFastController extends Controller
             $order->price = $data['plan_amount'];
             $order->price_currency = 'USD';
             $order->txn_id = $data['order_id'];
-            $order->payment_type = __('PayFast');
+            $order->payment_type = 'PayFast';
             $order->payment_status = 'success';
             $order->txn_id = '';
             $order->receipt = '';

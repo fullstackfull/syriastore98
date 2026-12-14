@@ -1504,7 +1504,7 @@ foreach ($defaultCurrencies as $currency) {
                         'price' => $plan->price,
                         'price_currency' => Utility::GetValueByName('CURRENCY_NAME'),
                         'txn_id' => '',
-                        'payment_type' => __('Manually'),
+                        'payment_type' => 'Manually',
                         'payment_status' => 'succeeded',
                         'receipt' => null,
                         'user_id' => $user->id,

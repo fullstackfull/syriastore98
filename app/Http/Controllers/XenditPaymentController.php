@@ -343,7 +343,7 @@ class XenditPaymentController extends Controller
              * buckets on a different axis from the one this slice is closing.
              */
             $order->txn_id         = (string) $xenditReference;
-            $order->payment_type   = __('Xendit');
+            $order->payment_type   = 'Xendit';
             $order->payment_status = 'succeeded';
             $order->receipt        = null;
             $order->user_id        = $user->id;

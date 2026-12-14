@@ -691,7 +691,7 @@ class PaytmPaymentController extends Controller
                     // away from the looked-up one. See the structural assertion in
                     // PlanActivationReplayGuardTest.
                     $order->txn_id         = (string) $paytmReference;
-                    $order->payment_type   = __('paytm');
+                    $order->payment_type   = 'paytm';
                     $order->payment_status = 'success';
                     $order->receipt        = '';
                     $order->user_id        = $user->id;

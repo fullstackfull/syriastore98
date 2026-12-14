@@ -144,7 +144,7 @@ class IyziPayController extends Controller
         $order->price = $price;
         $order->price_currency = 'USD';
         $order->txn_id = time();
-        $order->payment_type = __('Iyzipay');
+        $order->payment_type = 'Iyzipay';
         $order->payment_status = 'success';
         $order->txn_id = '';
         $order->receipt = '';

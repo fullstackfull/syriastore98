@@ -146,7 +146,7 @@ class SofortController extends Controller
         $order->price          = $serverPrice;
         $order->price_currency = $admin_payment_setting['CURRENCY_NAME'];
         $order->txn_id         = '';
-        $order->payment_type   = __('Sofort');
+        $order->payment_type   = 'Sofort';
         $order->payment_status = 'success';
         $order->receipt        = '';
         $order->user_id        = $user->id;

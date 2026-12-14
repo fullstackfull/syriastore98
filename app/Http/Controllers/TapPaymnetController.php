@@ -846,7 +846,7 @@ class TapPaymnetController extends Controller
             $order->plan_id = $plan->id ?? '';
             $order->price = $getAmount;
             $order->price_currency = $currency;
-            $order->payment_type = __('Tap');
+            $order->payment_type = 'Tap';
             $order->payment_status = 'success';
             /*
              * THE CHARGE ID, RECORDED. This was `$order->txn_id = time()` and then

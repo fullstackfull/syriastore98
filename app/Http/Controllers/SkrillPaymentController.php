@@ -116,7 +116,7 @@ class SkrillPaymentController extends Controller
                             'price' => $price == null ? 0 : $price,
                             'price_currency' => !empty($currency) ? $currency : 'USD',
                             'txn_id' => '',
-                            'payment_type' => __('Skrill'),
+                            'payment_type' => 'Skrill',
                             'payment_status' => 'succeeded',
                             'receipt' => null,
                             'user_id' => $authuser->id,
@@ -245,7 +245,7 @@ class SkrillPaymentController extends Controller
                     $order->price          = isset($get_data['amount']) ? $get_data['amount'] : 0;
                     $order->price_currency = $currency;
                     $order->txn_id         = isset($request->transaction_id) ? $request->transaction_id : '';
-                    $order->payment_type   = __('Skrill');
+                    $order->payment_type   = 'Skrill';
                     $order->payment_status = 'success';
                     $order->receipt        = '';
                     $order->user_id        = $user->id;

@@ -144,7 +144,7 @@ class PayUPaymentController extends Controller
                     $order->price = !empty($session->amount) ? $session->amount : 0;
                     $order->price_currency = $currency;
                     $order->txn_id = time();
-                    $order->payment_type = __('PayU');
+                    $order->payment_type = 'PayU';
                     $order->payment_status = 'Succeeded';
                     $order->txn_id = '';
                     $order->receipt = '';

@@ -130,7 +130,7 @@ class PhonePePaymentController extends Controller
         $order->price = $getAmount;
         $order->price_currency = $currency;
         $order->txn_id = time();
-        $order->payment_type = __('Phone Pe');
+        $order->payment_type = 'Phone Pe';
         $order->payment_status = 'success';
         $order->txn_id = '';
         $order->receipt = '';

@@ -127,7 +127,7 @@ class PaymentWallPaymentController extends Controller
                             'price' => $price,
                             'price_currency' => !empty($this->currancy) ? $this->currancy : 'usd',
                             'txn_id' => '',
-                            'payment_type' => __('Manually'),
+                            'payment_type' => 'Manually',
                             'payment_status' => 'succeeded',
                             'receipt' => null,
                             'user_id' => $user->id,

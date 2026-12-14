@@ -243,7 +243,7 @@ class PaytrController extends Controller
                     $order->plan_id = $plan->id;
                     $order->price = $getAmount;
                     $order->price_currency = isset($payment_setting['CURRENCY_NAME']) ? $payment_setting['CURRENCY_NAME'] : 'USD';
-                    $order->payment_type = __('PayTR');
+                    $order->payment_type = 'PayTR';
                     $order->payment_status = 'succeeded';
                     $order->txn_id = '';
                     $order->receipt = '';

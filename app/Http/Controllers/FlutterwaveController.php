@@ -118,7 +118,7 @@ class FlutterwaveController extends Controller
                             'price' => $price == null ? 0 : $price,
                             'price_currency' => $CURRENCY,
                             'txn_id' => '',
-                            'payment_type' => __('Flutterwave'),
+                            'payment_type' => 'Flutterwave',
                             'payment_status' => 'succeeded',
                             'receipt' => null,
                             'user_id' => $authuser->id,
@@ -235,7 +235,7 @@ class FlutterwaveController extends Controller
                     $order->price          = isset($paydata['amount']) ? $paydata['amount'] : 0;
                     $order->price_currency = $this->currancy;
                     $order->txn_id         = isset($paydata['txid']) ? $paydata['txid'] : $pay_id;
-                    $order->payment_type   = __('Flutterwave');
+                    $order->payment_type   = 'Flutterwave';
                     $order->payment_status = 'Succeeded';
                     $order->receipt        = '';
                     $order->user_id        = $user->id;
