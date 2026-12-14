@@ -568,37 +568,81 @@ counted without moving the start, and another store's unrecorded redemptions not
 `MerchantAnalyticsFiguresTest::test_coupon_discounts_show_no_number_when_a_redemption_is_missing` —
 that the merchant-facing tile withholds the number rather than printing one under the caveat.
 
-### 9.3 The reports screen answers the same question differently, and the divergence is recorded rather than fixed (`P05-10`(5), 2026-12-13)
+### 9.3 The reports screen answered the same question differently; the owner ruled, and the two surfaces now agree (`P05-10`(5) · `P04-P2-03`, 2026-12-14)
 
-**Two surfaces in this product answer "how much did coupons take off".** §9 is one of them. The
-other is `reports/_sales_stats`'s **`Coupon value applied`** tile, rendered by
-`ReportController::order_reports_chart()` and its four sibling period arms from a running sum of
-**`orders.coupon_price`** — which `P4-F120` measured to be a **line-level component**, not the
-applied total. On one order with one coupon they disagree, and the tile reports the smaller number.
+*(Superseded heading, kept per this document's convention: "9.3 The reports screen answers the same
+question differently, and the divergence is recorded rather than fixed (`P05-10`(5), 2026-12-13)".)*
 
-**The tile also states the reading `P4-F120` disputes, in the product's own voice.**
-`ReportFigureNote::couponValueApplied()` is *"The amount discounted by coupons, already deducted
-from order value."* — so the divergence is not two figures with two names, which would merely be
-ambiguous; it is a figure asserting it is the applied total while reporting a component of it.
+**THE OWNER RULED, AND THIS SECTION'S OWN LAST PROMISE IS WHAT CAME TRUE: the record went red and
+named what to update.** The ruling is *"actual server-calculated monetary discounts are authoritative
+across orders, reports and customer-facing surfaces"*, with *"preserve legacy API compatibility and
+historical records"* beside it. So the divergence below is closed by **re-pointing the reports
+surface onto §9's basis**, not by writing a second definition for the same question.
 
-**Nothing here changes either number or either sentence, and that is a boundary rather than a
-shortfall.** Re-pointing the tile changes what a merchant's reports screen says about money;
+**Two surfaces in this product answer "how much did coupons take off", and they now answer it off one
+expression.** §9 is one of them. The other is `reports/_sales_stats`'s **`Coupon value applied`**
+tile, rendered by `ReportController::order_reports_chart()`, `::order_reports_chart_data()` and
+their period arms. Both now read
+`COALESCE(order_coupon_details.applied_discount_amount, order_coupon_details.coupon_discount_amount)`
+— §9 through `App\Support\Metrics\CouponRedemption` as a window total, the reports screen through
+`App\Support\Reports\AppliedCouponDiscountPerOrder` **per order**, because its arms bucket money by
+day or by month and narrow it per order by currency. The COALESCE is replicated *exactly*: any
+departure from §9's own SQL would be a fresh divergence, which is the defect being closed.
+
+*(Superseded: "…rendered by `ReportController::order_reports_chart()` and its four sibling period
+arms from a running sum of **`orders.coupon_price`** — which `P4-F120` measured to be a **line-level
+component**, not the applied total. On one order with one coupon they disagree, and the tile reports
+the smaller number.")* That measurement is why the re-point was needed and is kept for it.
+
+**The hint moved with the figure, which is the half of a re-point that is easiest to leave behind.**
+`ReportFigureNote::couponValueApplied()` now reads *"The money coupons actually took off these
+orders, as the server calculated it for each order, not the configured coupon rate. It is already
+deducted from order value."* The clause `already deducted from order value` is **kept** and is still
+true of the new figure: the whole applied discount is reflected in `orders.final_price`.
+*(Superseded: "**The tile also states the reading `P4-F120` disputes, in the product's own voice.**
+`ReportFigureNote::couponValueApplied()` is *The amount discounted by coupons, already deducted from
+order value.* — so the divergence is not two figures with two names, which would merely be ambiguous;
+it is a figure asserting it is the applied total while reporting a component of it.")*
+
+*(Superseded: "**Nothing here changes either number or either sentence, and that is a boundary rather
+than a shortfall.** Re-pointing the tile changes what a merchant's reports screen says about money;
 correcting the sentence settles `P4-F120`'s reading by editing a string. Both are the owner's, and
-`P05-10`'s own point (5) lodges the sentence on `P04-P2-03`.
+`P05-10`'s own point (5) lodges the sentence on `P04-P2-03`.")* Both were the owner's; the owner has
+now decided, and `P04-P2-03` is exactly where point (5) lodged it.
 
-**What engineering did instead: made the disagreement impossible to lose.**
-`tests/Feature/Analytics/CouponValueAppliedDivergenceRecordTest` (5 cases) drives the real handler
-over HTTP, reads the tile out of the `html` key of its JSON body — the exact bytes the merchant's
-browser is handed — and records the delta against §9's figure on the same fixture: **one order,
-`coupon_price` 10.00, applied discount 22.00, divergence 12.00**. A prose delta is a duplicated
-figure with nothing checking it (CLAUDE.md §4); worse, it cannot fail, so a silent re-point in
-either direction would leave every written number intact.
+**THE PER-PERIOD SERIES WAS RE-POINTED WITH THE TILE, deliberately — re-pointing the tile alone would
+have been the worse defect.** Tile and series are accumulated from one shared operand, this card has
+already had a round in which a figure disagreed with the bars beneath it, and the CSV export writes
+the series as a column. So all **18** sites that read the operand moved together: 10 tile
+accumulations and 8 chart-series ones.
 
-**The ratchet is keyed on BEHAVIOUR, deliberately.** The rendered tile value and the hint sentence
-as the merchant reads it — not a line number and not a source fragment. A re-point reddens it
-(measured: `+= (float) $order['coupon_price'] * 2` in the `year` arm fails two cases), a re-wording
-reddens it (measured: the corrected sentence fails the hint case), and an insertion above either
-does not. When the owner rules, this record goes red and names what to update.
+**WHAT DID NOT CHANGE, because the ruling's second clause forbids it.** No API response key and no
+key's meaning — `order_coupon_details.coupon_discount_amount` still returns what it returned
+(`D-28` / `P4-F150`), and `coupon_applied_amount`, the additive money key that ruling asked for,
+**already existed** in `ApiController::apply_coupon()` at two sites and was left byte-identical. No
+migration, no backfill and no historical row rewritten: a row written before
+`applied_discount_amount` existed still answers from `coupon_discount_amount` through the COALESCE,
+on **both** surfaces.
+
+**The record that made the divergence impossible to lose is now the record that makes the agreement
+impossible to lose.** `tests/Feature/Analytics/CouponValueAppliedDivergenceRecordTest` (8 cases, up
+from 5) drives the real handler over HTTP and reads the tile out of the `html` key of its JSON body —
+the exact bytes the merchant's browser is handed. On the fixture it has always used — **one order,
+`coupon_price` 10.00, applied discount 22.00** — it now asserts that both surfaces read **22.00** and
+that the difference between them is **0.00**, and it keeps the recorded delta of **12.00** by
+recomputing the old basis live. The deleted ratchet was not replaced by a paragraph; it was
+re-pointed, and it still fails in every direction that matters:
+
+* either producer re-pointed off the authoritative basis → the agreement case is red;
+* the tile re-pointed back to `orders.coupon_price` → the delta case reads 0.00 and is red;
+* the per-day series re-pointed away from the tile → the series case is red;
+* an `applied_discount_amount`-NULL row stops answering from the legacy column → the historical case
+  is red (15.00 expected on both surfaces against the 4.00 in `coupon_price`);
+* the hint re-worded away from what the figure now means → the hint case is red.
+
+**The ratchet is still keyed on BEHAVIOUR, deliberately.** The rendered tile value, the per-day series
+beside it and the hint sentence as the merchant reads it — not a line number and not a source
+fragment. A re-point reddens it, a re-wording reddens it, and an insertion above either does not.
 
 **One measurement taken on the way, stated as a measurement and not as a defect.** With no
 `chart_data` and no `Date` the handler falls to its custom-range arm, whose both edges are
@@ -2560,7 +2604,7 @@ which is why there is one card to define and not two.
 | `Order value, including shipping and tax` | the sum of `orders.final_price` — what customers were asked to pay, after coupons |
 | `Order value` | the same sum less `orders.delivery_price` and `orders.tax_price` |
 | `Shipping charged` | the sum of `orders.delivery_price` |
-| `Coupon value applied` | the sum of `orders.coupon_price`, already deducted from order value |
+| `Coupon value applied` | the server-calculated applied discount, summed over the same orders — `COALESCE(order_coupon_details.applied_discount_amount, order_coupon_details.coupon_discount_amount)` per order, the same basis as §9 — already deducted from order value. *(Superseded 2026-12-14 by `P04-P2-03`: "the sum of `orders.coupon_price`, already deducted from order value"; see §9.3.)* |
 | `Orders` | how many orders — **a count, in no currency** |
 | `Items ordered` | the units named by `orders.product_json`, `qty` or `quantity` — **a count** |
 

@@ -3247,7 +3247,7 @@
     "The full amount the orders came to: after coupons, and including shipping and tax. This is what customers were asked to pay, not what they paid, and not profit.": "The full amount the orders came to: after coupons, and including shipping and tax. This is what customers were asked to pay, not what they paid, and not profit.",
     "Shipping charged": "Shipping charged",
     "Coupon value applied": "Coupon value applied",
-    "The amount discounted by coupons, already deducted from order value.": "The amount discounted by coupons, already deducted from order value.",
+    "The money coupons actually took off these orders, as the server calculated it for each order, not the configured coupon rate. It is already deducted from order value.": "The money coupons actually took off these orders, as the server calculated it for each order, not the configured coupon rate. It is already deducted from order value.",
     "Order value before and after discounts": "Order value before and after discounts",
     "Orders placed against units ordered, day by day.": "Orders placed against units ordered, day by day.",
     "Order value before and after discounts, day by day.": "Order value before and after discounts, day by day.",

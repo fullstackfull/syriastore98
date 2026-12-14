@@ -14,6 +14,7 @@ use App\Models\Customer;
 use App\Models\ProductBrand;
 use App\Models\Utility;
 use App\Support\Metrics\FinanceLedgerFigures;
+use App\Support\Reports\AppliedCouponDiscountPerOrder;
 use App\Support\Reports\CalendarPeriod;
 use App\Support\Tenancy\OperatorStoreSelection;
 use App\Support\Metrics\MetricWindow;
@@ -1035,6 +1036,19 @@ class ReportController extends Controller
          * name it, and only one of the five period arms below runs.
          */
         $reportMoney = ReportCurrencyNarrowing::forStore(OperatorStoreSelection::reportStoreId());
+        /*
+         * `P04-P2-03` / `P4-F120`. THE COUPON FIGURE'S BASIS, RESOLVED ONCE FOR THE WHOLE REQUEST.
+         *
+         * OWNER RULING: *"Actual server-calculated monetary discounts are authoritative across
+         * orders, reports and customer-facing surfaces."* `orders.coupon_price` is the LINE-LEVEL
+         * COMPONENT of the recorded total, not the discount given, so the tile and the series below
+         * read `AppliedCouponDiscountPerOrder` -- the same
+         * `COALESCE(applied_discount_amount, coupon_discount_amount)` basis `/analytics`' *Coupon
+         * discounts given* sums through `App\Support\Metrics\CouponRedemption`. One instance for
+         * the whole request, like `$reportMoney` above, because only one period arm runs and the
+         * redemption rows are then loaded once per hydrated collection rather than per order.
+         */
+        $appliedCoupon = AppliedCouponDiscountPerOrder::make();
         if ($request->chart_data == 'last-month') {
             $data = 'last-month';
             // GAP-223(a): one derivation. `$lastMonth = Carbon::now()->subMonth()` stood here and was
@@ -1057,6 +1071,7 @@ class ReportController extends Controller
             $orders = Order::newSales();
             $orders->whereDate('order_date', '>=', date('Y-m-01', $start))->whereDate('order_date', '<=', date('Y-m-t', $end))->where('store_id', OperatorStoreSelection::reportStoreId());
             $orders = $orders->get();
+            $appliedCoupon->prime($orders);
             $TotalOrder = $orders->count();
 
             $totalDuePurchaseorder = 0;
@@ -1090,7 +1105,7 @@ class ReportController extends Controller
                 if ($inStoreCurrency) {
                     $netSaleTotalArray[$day][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
                     $grossSaleTotalArray[$day][] = (float) $order->final_price;
-                    $CouponTotalArray[$day][] = (float) $order['coupon_price'];
+                    $CouponTotalArray[$day][] = $appliedCoupon->of((int) $order->id);
                     $ShippingTotalArray[$day][] = (float) $order->delivery_price;
                 }
 
@@ -1107,7 +1122,7 @@ class ReportController extends Controller
                 if ($inStoreCurrency) {
                     $TotalgrossSale += (float) $order->final_price;
                     $TotalNetSale += (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $TotalCouponAmount += (float) $order['coupon_price'];
+                    $TotalCouponAmount += $appliedCoupon->of((int) $order->id);
                     $TotalShippingCharge += (float) $order->delivery_price;
                 }
             }
@@ -1138,6 +1153,7 @@ class ReportController extends Controller
             $orders = Order::newSales();
             $orders->whereDate('order_date', '>=', date('Y-m-01', $start))->whereDate('order_date', '<=', date('Y-m-t', $end))->where('store_id', OperatorStoreSelection::reportStoreId());
             $orders = $orders->get();
+            $appliedCoupon->prime($orders);
             $TotalOrder = $orders->count();
 
             $totalDuePurchaseorder = 0;
@@ -1173,7 +1189,7 @@ class ReportController extends Controller
                 if ($inStoreCurrency) {
                     $netSaleTotalArray[$day][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
                     $grossSaleTotalArray[$day][] = (float) $order->final_price;
-                    $CouponTotalArray[$day][] = (float) $order['coupon_price'];
+                    $CouponTotalArray[$day][] = $appliedCoupon->of((int) $order->id);
                     $ShippingTotalArray[$day][] = (float) $order->delivery_price;
                 }
 
@@ -1190,7 +1206,7 @@ class ReportController extends Controller
                 if ($inStoreCurrency) {
                     $TotalgrossSale += (float) $order->final_price;
                     $TotalNetSale += (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $TotalCouponAmount += (float) $order['coupon_price'];
+                    $TotalCouponAmount += $appliedCoupon->of((int) $order->id);
                     $TotalShippingCharge += (float) $order->delivery_price;
                 }
             }
@@ -1243,6 +1259,7 @@ class ReportController extends Controller
                 $ordersForDate = Order::newSales()->whereDate('order_date', $date)
                     ->where('store_id', OperatorStoreSelection::reportStoreId())
                     ->get();
+                $appliedCoupon->prime($ordersForDate);
                 $TotalOrder += $ordersForDate->count();
                 $totalPurchasedItemsForDate = 0;
 
@@ -1292,7 +1309,7 @@ class ReportController extends Controller
                     $denominatedOrdersForDate++;
                     $grossForDate += (float) $order->final_price;
                     $netForDate += (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $couponForDate += (float) $order['coupon_price'];
+                    $couponForDate += $appliedCoupon->of((int) $order->id);
                     $shippingForDate += (float) $order->delivery_price;
                 }
                 $PurchasedItemTotal[] = $totalPurchasedItemsForDate;
@@ -1339,6 +1356,7 @@ class ReportController extends Controller
             $end = strtotime(date('Y-12'));
             $orders->whereDate('order_date', '>=', date('Y-m-01', $start))->whereDate('order_date', '<=', date('Y-m-t', $end))->where('store_id', OperatorStoreSelection::reportStoreId());
             $orders = $orders->get();
+            $appliedCoupon->prime($orders);
             $order = Order::newSales()->where('store_id', OperatorStoreSelection::reportStoreId())
                 ->whereYear('order_date', date('Y'))
                 ->get()->count();
@@ -1372,7 +1390,7 @@ class ReportController extends Controller
                 if ($inStoreCurrency) {
                     $netSaleTotalArray[self::monthOf($order->order_date)][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
                     $grossSaleTotalArray[self::monthOf($order->order_date)][] = (float) $order->final_price;
-                    $CouponTotalArray[self::monthOf($order->order_date)][] = (float) $order['coupon_price'];
+                    $CouponTotalArray[self::monthOf($order->order_date)][] = $appliedCoupon->of((int) $order->id);
                     $ShippingTotalArray[self::monthOf($order->order_date)][] = (float) $order->delivery_price;
                 }
 
@@ -1389,7 +1407,7 @@ class ReportController extends Controller
                 if ($inStoreCurrency) {
                     $TotalgrossSale += (float) $order->final_price;
                     $TotalNetSale += (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $TotalCouponAmount += (float) $order['coupon_price'];
+                    $TotalCouponAmount += $appliedCoupon->of((int) $order->id);
                     $TotalShippingCharge += (float) $order->delivery_price;
                 }
             }
@@ -1430,6 +1448,7 @@ class ReportController extends Controller
             $orders = Order::newSales();
             $orders->whereDate('order_date', '>=', $form_date)->whereDate('order_date', '<=', $to_date)->where('store_id', OperatorStoreSelection::reportStoreId());
             $orders = $orders->get();
+            $appliedCoupon->prime($orders);
             $TotalOrder = $orders->count();
 
             $totalDuePurchaseorder = 0;
@@ -1486,7 +1505,7 @@ class ReportController extends Controller
                 if ($inStoreCurrency) {
                     $netSaleTotalArray[$day][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
                     $grossSaleTotalArray[$day][] = (float) $order->final_price;
-                    $CouponTotalArray[$day][] = (float) $order['coupon_price'];
+                    $CouponTotalArray[$day][] = $appliedCoupon->of((int) $order->id);
                     $ShippingTotalArray[$day][] = (float) $order->delivery_price;
                 }
 
@@ -1503,7 +1522,7 @@ class ReportController extends Controller
                 if ($inStoreCurrency) {
                     $TotalgrossSale += (float) $order->final_price;
                     $TotalNetSale += (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $TotalCouponAmount += (float) $order['coupon_price'];
+                    $TotalCouponAmount += $appliedCoupon->of((int) $order->id);
                     $TotalShippingCharge += (float) $order->delivery_price;
                 }
             }
@@ -1809,6 +1828,19 @@ class ReportController extends Controller
          * name it, and only one of the five period arms below runs.
          */
         $reportMoney = ReportCurrencyNarrowing::forStore(OperatorStoreSelection::reportStoreId());
+        /*
+         * `P04-P2-03` / `P4-F120`. THE COUPON FIGURE'S BASIS, RESOLVED ONCE FOR THE WHOLE REQUEST.
+         *
+         * OWNER RULING: *"Actual server-calculated monetary discounts are authoritative across
+         * orders, reports and customer-facing surfaces."* `orders.coupon_price` is the LINE-LEVEL
+         * COMPONENT of the recorded total, not the discount given, so the tile and the series below
+         * read `AppliedCouponDiscountPerOrder` -- the same
+         * `COALESCE(applied_discount_amount, coupon_discount_amount)` basis `/analytics`' *Coupon
+         * discounts given* sums through `App\Support\Metrics\CouponRedemption`. One instance for
+         * the whole request, like `$reportMoney` above, because only one period arm runs and the
+         * redemption rows are then loaded once per hydrated collection rather than per order.
+         */
+        $appliedCoupon = AppliedCouponDiscountPerOrder::make();
         if ($request->chart_data == 'last-month') {
             $data = 'last-month';
             /*
@@ -1842,6 +1874,7 @@ class ReportController extends Controller
             $orders = Order::newSales();
             $orders->whereDate('order_date', '>=', date('Y-m-01', $start))->whereDate('order_date', '<=', date('Y-m-t', $end))->where('store_id', OperatorStoreSelection::reportStoreId());
             $orders = $orders->get();
+            $appliedCoupon->prime($orders);
             $TotalOrder = $orders->count();
             /*
              * ONE SET, COUNTED ONCE. `TotalOrderCount` is the "Total Order" figure this screen shows
@@ -1884,7 +1917,7 @@ class ReportController extends Controller
                 if ($inStoreCurrency) {
                     $netSaleTotalArray[$day][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
                     $grossSaleTotalArray[$day][] = (float) $order->final_price;
-                    $CouponTotalArray[$day][] = (float) $order['coupon_price'];
+                    $CouponTotalArray[$day][] = $appliedCoupon->of((int) $order->id);
                     $ShippingTotalArray[$day][] = (float) $order->delivery_price;
                 }
 
@@ -1899,7 +1932,7 @@ class ReportController extends Controller
                 if ($inStoreCurrency) {
                     $TotalgrossSale += (float) $order->final_price;
                     $TotalNetSale += (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $TotalCouponAmount += (float) $order['coupon_price'];
+                    $TotalCouponAmount += $appliedCoupon->of((int) $order->id);
                     $TotalShippingCharge += (float) $order->delivery_price;
                 }
             }
@@ -1932,6 +1965,7 @@ class ReportController extends Controller
             $orders = Order::newSales();
             $orders->whereDate('order_date', '>=', date('Y-m-01', $start))->whereDate('order_date', '<=', date('Y-m-t', $end))->where('store_id', OperatorStoreSelection::reportStoreId());
             $orders = $orders->get();
+            $appliedCoupon->prime($orders);
             $TotalOrder = $orders->count();
 
             /*
@@ -1981,7 +2015,7 @@ class ReportController extends Controller
                 if ($inStoreCurrency) {
                     $netSaleTotalArray[$day][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
                     $grossSaleTotalArray[$day][] = (float) $order->final_price;
-                    $CouponTotalArray[$day][] = (float) $order['coupon_price'];
+                    $CouponTotalArray[$day][] = $appliedCoupon->of((int) $order->id);
                     $ShippingTotalArray[$day][] = (float) $order->delivery_price;
                 }
 
@@ -1996,7 +2030,7 @@ class ReportController extends Controller
                 if ($inStoreCurrency) {
                     $TotalgrossSale += (float) $order->final_price;
                     $TotalNetSale += (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $TotalCouponAmount += (float) $order['coupon_price'];
+                    $TotalCouponAmount += $appliedCoupon->of((int) $order->id);
                     $TotalShippingCharge += (float) $order->delivery_price;
                 }
             }
@@ -2059,6 +2093,7 @@ class ReportController extends Controller
                 $ordersForDate = Order::newSales()->whereDate('order_date', $date)                    
                     ->where('store_id', OperatorStoreSelection::reportStoreId())
                     ->get();
+                $appliedCoupon->prime($ordersForDate);
                 $TotalOrder += $ordersForDate->count();
 
                 $totalPurchasedItemsForDate = 0;
@@ -2106,7 +2141,7 @@ class ReportController extends Controller
                     $denominatedOrdersForDate++;
                     $grossForDate += (float) $order->final_price;
                     $netForDate += (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $couponForDate += (float) $order['coupon_price'];
+                    $couponForDate += $appliedCoupon->of((int) $order->id);
                     $shippingForDate += (float) $order->delivery_price;
                 }
 
@@ -2144,6 +2179,7 @@ class ReportController extends Controller
             $end = strtotime(date('Y-12'));
             $orders->whereDate('order_date', '>=', date('Y-m-01', $start))->whereDate('order_date', '<=', date('Y-m-t', $end))->where('store_id', OperatorStoreSelection::reportStoreId());
             $orders = $orders->get();
+            $appliedCoupon->prime($orders);
             /*
              * ONE SET, COUNTED ONCE. `TotalOrderCount` is the "Total Order" figure this screen shows
              * beside `PurchasedItemTotal`, and every other figure this branch returns is accumulated
@@ -2184,7 +2220,7 @@ class ReportController extends Controller
                 if ($inStoreCurrency) {
                     $netSaleTotalArray[self::monthOf($order->order_date)][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
                     $grossSaleTotalArray[self::monthOf($order->order_date)][] = (float) $order->final_price;
-                    $CouponTotalArray[self::monthOf($order->order_date)][] = (float) $order['coupon_price'];
+                    $CouponTotalArray[self::monthOf($order->order_date)][] = $appliedCoupon->of((int) $order->id);
                     $ShippingTotalArray[self::monthOf($order->order_date)][] = (float) $order->delivery_price;
                 }
 
@@ -2199,7 +2235,7 @@ class ReportController extends Controller
                 if ($inStoreCurrency) {
                     $TotalgrossSale += (float) $order->final_price;
                     $TotalNetSale += (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $TotalCouponAmount += (float) $order['coupon_price'];
+                    $TotalCouponAmount += $appliedCoupon->of((int) $order->id);
                     $TotalShippingCharge += (float) $order->delivery_price;
                 }
             }
@@ -2238,6 +2274,7 @@ class ReportController extends Controller
             $orders = Order::newSales();
             $orders->whereDate('order_date', '>=', $form_date)->whereDate('order_date', '<=', $to_date)->where('store_id', OperatorStoreSelection::reportStoreId());
             $orders = $orders->get();
+            $appliedCoupon->prime($orders);
             $TotalOrder = $orders->count();
 
             /* `$guests` stood here: assigned, never read, and the fourth un-narrowed query in
@@ -2320,7 +2357,7 @@ class ReportController extends Controller
                 if ($inStoreCurrency) {
                     $netSaleTotalArray[$day][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
                     $grossSaleTotalArray[$day][] = (float) $order->final_price;
-                    $CouponTotalArray[$day][] = (float) $order['coupon_price'];
+                    $CouponTotalArray[$day][] = $appliedCoupon->of((int) $order->id);
                     $ShippingTotalArray[$day][] = (float) $order->delivery_price;
                 }
 
@@ -2334,7 +2371,7 @@ class ReportController extends Controller
                 if ($inStoreCurrency) {
                     $TotalgrossSale += (float) $order->final_price;
                     $TotalNetSale += (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $TotalCouponAmount += (float) $order['coupon_price'];
+                    $TotalCouponAmount += $appliedCoupon->of((int) $order->id);
                     $TotalShippingCharge += (float) $order->delivery_price;
                 }
             }

@@ -103,7 +103,28 @@ final class ReportSurfaceRawPredicateCensusTest extends SecurityTestCase
            an omitted `reward_point` writing 0 over the merchant's points rate with a success
            message. Both are fixed and pinned by `MailAndLoyaltySettingsWriteTest`. `DB::insert`
            now appears in `Api\DashboardController` zero times. */
-        'none' => 5,
+        /* 5 -> 6 [2026-12-14, `P04-P2-03` / `P4-F120`, lane h-analytics]: ONE ADDED, and it is the
+           direction this verdict is not supposed to move, so the reason is given in full rather
+           than by reference. `App\Support\Reports\AppliedCouponDiscountPerOrder::load()` reads
+           `DB::table('order_coupon_details')->whereIn('order_id', $chunk)` for the merchant
+           reports screen's `Coupon value applied` tile and its per-period series, which the owner's
+           ruling moved off `orders.coupon_price` onto the server-calculated applied discount.
+
+           THE PREDICATE IS THE `order_id` SET AND THERE IS NO OTHER ONE TO WRITE. This table has no
+           `store_id` column -- measured, in
+           `2024_02_07_090758_create_order_coupon_details_table.php`, and
+           `CouponRedemption`'s own docblock records the same -- so a predicate on the table itself
+           would not compile. The ids come from a collection the chart handler has already narrowed
+           with `where('store_id', OperatorStoreSelection::reportStoreId())`, i.e. the tenancy is
+           settled one link up, which is the shape `SalesDownloadableProductDataTable`'s own `none`
+           disposition below argues for the product/variant pair.
+
+           WHY NOT A JOIN ONTO `orders`, which is what the four `parameter` coupon sites do and
+           would have scored `parameter` here: the caller needs the figure PER ORDER so it can be
+           bucketed per day and per month for the chart beside the tile, and a joined window
+           aggregate cannot be split back into those buckets. Dispositioned below, VOUCHED, with
+           the cases that drive it. */
+        'none' => 6,
     ];
 
     /* 39 -> 40 [2026-12-05, lane P-MKT2 / `MKT-001` (d)]: the per-coupon redemption count. This
@@ -118,8 +139,10 @@ final class ReportSurfaceRawPredicateCensusTest extends SecurityTestCase
        the money lane's -5 are BOTH present on the merged tree; this figure was RE-MEASURED there by
        `test_the_verdict_totals_are_exactly_these`, not summed.
        36 -> 37 [2026-12-07, `D-32` masked-secret read]: `GetStripePayment()`'s `stripe_secret_set`
-       read is a new `ownership_checked` site, dispositioned above. DERIVED from TOTALS. */
-    private const TOTAL_SITES = 37;
+       read is a new `ownership_checked` site, dispositioned above. DERIVED from TOTALS.
+       37 -> 38 [2026-12-14, `P04-P2-03` / `P4-F120`]: `AppliedCouponDiscountPerOrder`'s
+       per-order read is a new `none` site, dispositioned above and below. DERIVED from TOTALS. */
+    private const TOTAL_SITES = 38;
 
     /**
      * EVERY SITE SHAPE THAT IS NOT `principal`, WITH ITS COUNT AND ITS REASON.
@@ -261,6 +284,28 @@ final class ReportSurfaceRawPredicateCensusTest extends SecurityTestCase
 
         'app/Support/Metrics/WalletEntitlementFigure.php|store_wallets|parameter' => [1,
             'the same metric-layer entry parameter and the same MetricLayerTest coverage.'],
+
+        'app/Support/Reports/AppliedCouponDiscountPerOrder.php|order_coupon_details|none' => [1,
+            '`P04-P2-03` / `P4-F120`. The report screens\' per-order read of the authoritative '
+            . 'applied coupon discount, after the owner ruled that actual server-calculated '
+            . 'monetary discounts are authoritative across reports. `none` IS THE ONLY VERDICT '
+            . 'AVAILABLE AND IS NOT A GAP: `order_coupon_details` has no `store_id` column '
+            . '(measured in its own migration; `CouponRedemption` records it too), so there is no '
+            . 'predicate on the table for this instrument -- or any other -- to read. The tenancy '
+            . 'is settled one link up, exactly as `SalesDownloadableProductDataTable`\'s variant '
+            . 'read argues above: the `order_id` set is `prime()`d from a collection the chart '
+            . 'handler built with `where(\'store_id\', OperatorStoreSelection::reportStoreId())`, '
+            . 'and `of()`\'s single-id fallback can only ask about an id a caller already holds. A '
+            . 'JOIN ONTO `orders` WOULD HAVE SCORED `parameter` AND WAS REFUSED ON THE MERITS: the '
+            . 'tile and the per-day chart series are built from the SAME per-order figure, so a '
+            . 'windowed join aggregate cannot serve them -- and re-pointing the tile without the '
+            . 'series is the "money in the tile that no bar accounted for" defect '
+            . '`order_reports_chart()`\'s docblock records having already fixed once. VOUCHED FOR '
+            . 'BY CASES: `CouponValueAppliedDivergenceRecordTest` drives the tile, the series and '
+            . 'the `/analytics` figure over HTTP on one fixture and asserts all three agree, and '
+            . '`OrderReportChartsCurrencyTest` seeds a second store as a decoy on every period arm '
+            . 'of both handlers -- a figure reaching another tenant\'s redemption rows would print '
+            . 'the decoy\'s money and redden both.'],
 
         'app/Support/Reports/CustomReportRun.php|orders|parameter' => [1,
             '`ANA-003`(b). `DB::table(\'orders\')->where(\'orders.store_id\', $storeId)` -- the '
@@ -769,7 +814,11 @@ final class ReportSurfaceRawPredicateCensusTest extends SecurityTestCase
            23 -> 24 [2026-12-07, `D-32`]: `GetStripePayment()`'s `stripe_secret_set` ownership_checked
            read is VOUCHED (its disposition names the resolveOwnedStore ownership check); the
            unvouched figure stays 2 -- the new site is not one of the two. */
-        $this->assertSame(24, $vouched, 'the vouched-for count moved');
+        /* 24 -> 25 [2026-12-14, `P04-P2-03`]: the per-order applied-discount read is VOUCHED --
+           its disposition names the agreement cases that drive the tile, the series and the
+           `/analytics` figure together, and the currency suite's second-store decoy on all ten
+           period arms. The unvouched figure stays 2, which is the half that must not grow. */
+        $this->assertSame(25, $vouched, 'the vouched-for count moved');
         $this->assertSame(2, $declared, 'the declared-but-unvouched count moved');
         $this->assertSame(
             self::TOTAL_SITES - self::TOTALS['principal'],

@@ -420,6 +420,7 @@ try {
         float $delivery,
         float $tax,
         float $coupon,
+        float $appliedDiscount,
         string $ledgerState,
         float $paidAmount,
         int $units
@@ -467,6 +468,44 @@ try {
                 "OrderObserver wrote no ledger row for order {$created->id}; the fixture measures nothing"
             );
         }
+
+        /*
+         * THE REDEMPTION RECORD, WHICH IS WHERE THE COUPON MONEY COMES FROM AS OF `P04-P2-03`.
+         *
+         * OWNER RULING: *"Actual server-calculated monetary discounts are authoritative across
+         * orders, reports and customer-facing surfaces."* So the `Coupon value applied` tile and the
+         * `CouponTotal` series are read through `App\Support\Reports\AppliedCouponDiscountPerOrder`
+         * -- `COALESCE(order_coupon_details.applied_discount_amount, coupon_discount_amount)` per
+         * order -- instead of summing `orders.coupon_price`, which `P4-F120` measured to be a
+         * LINE-LEVEL COMPONENT.
+         *
+         * WITHOUT THIS ROW THE HARNESS WOULD STILL PASS AND MEASURE NOTHING. An order with no
+         * redemption contributes 0.00 to the new basis, so the coupon check would read
+         * `0.00 === 0.00` on every branch: green, and blind to a re-point in either direction. Same
+         * hazard, and the same remedy, as `OrderReportChartsCurrencyTest::orderOn()`.
+         *
+         * THE THREE AMOUNTS ARE DELIBERATELY ALL DIFFERENT, so no surface can produce the expected
+         * figure off the wrong column by accident: `orders.coupon_price` holds `$coupon`, the legacy
+         * `coupon_discount_amount` holds a third value, and only `applied_discount_amount` holds
+         * `$appliedDiscount`, the figure the checks below expect.
+         */
+        if ($appliedDiscount > 0) {
+            DB::table('order_coupon_details')->insert([
+                'order_id' => $created->id,
+                'product_order_id' => $created->product_order_id,
+                'coupon_id' => 1,
+                'coupon_name' => 'P0502',
+                'coupon_code' => 'P0502-' . $sequence,
+                'coupon_discount_type' => 'percentage',
+                'coupon_discount_number' => 20.0,
+                /* The legacy column: a THIRD value, never the expected figure. */
+                'coupon_discount_amount' => 7.00,
+                'applied_discount_amount' => $appliedDiscount,
+                'coupon_final_amount' => 0.0,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
     };
 
     /*
@@ -494,23 +533,31 @@ try {
         $today = Carbon::now()->startOfDay();
     }
 
-    /* paid:      500.00, of which 50 delivery and 25 tax, 10 coupon, 2 units */
-    $order(2, $today, 500.00, 50.00, 25.00, 10.00, 'paid', 500.00, 2);
+    /* paid:      500.00, of which 50 delivery and 25 tax, 2 units; coupon_price 10.00 against an
+       APPLIED discount of 22.00 -- `P4-F120`'s split, the pair `P04-P2-03` re-pointed the tile on */
+    $order(2, $today, 500.00, 50.00, 25.00, 10.00, 22.00, 'paid', 500.00, 2);
     /* unpaid:    200.00 -- money that never arrived */
-    $order(2, $today, 200.00, 0.0, 0.0, 0.0, 'unpaid', 0.0, 1);
+    $order(2, $today, 200.00, 0.0, 0.0, 0.0, 0.0, 'unpaid', 0.0, 1);
     /* cancelled: 300.00 -- never captured, reversed before any payment */
-    $order(2, $today, 300.00, 0.0, 0.0, 0.0, 'cancelled', 0.0, 1);
+    $order(2, $today, 300.00, 0.0, 0.0, 0.0, 0.0, 'cancelled', 0.0, 1);
     /* refunded:  100.00 captured and then given back; `paid_amount` is preserved by P4-F124 */
-    $order(2, $today, 100.00, 0.0, 0.0, 0.0, 'refunded', 100.00, 1);
+    $order(2, $today, 100.00, 0.0, 0.0, 0.0, 0.0, 'refunded', 100.00, 1);
 
-    /* THE DECOY, in the same window, with an amount no other figure can produce. */
-    $order(1, $today, 31337.31, 0.0, 0.0, 0.0, 'paid', 31337.31, 7);
+    /*
+     * THE DECOY, in the same window, with amounts no other figure can produce -- and as of
+     * `P04-P2-03` it carries a COUPON too, which is the half that is new and load-bearing.
+     * `order_coupon_details` has NO `store_id` column (the table is reached through the order it
+     * belongs to), so the new basis is tenant-safe only while the ORDER-ID SET it is primed with is
+     * narrowed. 4,242.42 can reach a figure by exactly one route: that narrowing failing.
+     */
+    $order(1, $today, 31337.31, 0.0, 0.0, 100.00, 4242.42, 'paid', 31337.31, 7);
 
     $expected = [
         'gross' => 1100.00,                      // SUM(final_price)
         'net' => 1100.00 - 50.00 - 25.00,        // SUM(final_price - delivery_price - tax_price)
         'shipping' => 50.00,
-        'coupon' => 10.00,
+        // P04-P2-03: the APPLIED discount, not SUM(coupon_price), which is 10.00 on this fixture
+        'coupon' => 22.00,
         'orders' => 4,
         'units' => 5,
         'collected' => 600.00,                   // §2: paid 500 + refunded-but-captured 100
@@ -584,6 +631,13 @@ try {
                 check(
                     'the decoy tenant is absent from last month too',
                     ! str_contains(plain($answer['html']), '31,337.31')
+                        && ! str_contains(plain($answer['html']), '4,242.42')
+                );
+
+                check(
+                    'chart_data=last-month reports no coupon money either (control)',
+                    $couponSeries === 0.0,
+                    "coupon series {$couponSeries}"
                 );
 
                 continue;
@@ -606,8 +660,17 @@ try {
                 abs($shippingSeries - $expected['shipping']) < 0.005,
                 "series {$shippingSeries} vs expected {$expected['shipping']}"
             );
+            /*
+             * `P04-P2-03`. THE BASIS THIS NAMES IS THE POINT OF THE CHECK. It read
+             * "sums to SUM(coupon_price)" until the owner ruled that the server-calculated monetary
+             * discount is authoritative; the series now sums
+             * `COALESCE(applied_discount_amount, coupon_discount_amount)` per order, which is
+             * 22.00 here against 10.00 for the old basis and 7.00 for the legacy column -- so this
+             * single assertion separates all three.
+             */
             check(
-                "{$branch}: the coupon series sums to SUM(coupon_price)",
+                "{$branch}: the coupon series sums to the APPLIED discount per order_coupon_details"
+                . ' (not SUM(coupon_price), which is 10.00 on this fixture)',
                 abs($couponSeries - $expected['coupon']) < 0.005,
                 "series {$couponSeries} vs expected {$expected['coupon']}"
             );
@@ -680,6 +743,18 @@ try {
                 "{$branch}: the decoy tenant's 7 units are not in the purchased-item series",
                 (int) $unitSeries === $expected['units'],
                 "series {$unitSeries}"
+            );
+            /*
+             * `P04-P2-03`. THE NEW BASIS READS A TABLE WITH NO `store_id`, so this is the check that
+             * the order-id narrowing holds. The decoy's applied discount is 4,242.42 and its
+             * `coupon_price` is 100.00: a leak through the new basis moves the series to 4,264.42,
+             * a leak through the old one to 122.00, and neither is 22.00.
+             */
+            check(
+                "{$branch}: the decoy tenant's coupon money is in no coupon figure and nowhere on the card",
+                abs($couponSeries - $expected['coupon']) < 0.005
+                    && ! str_contains(plain($answer['html']), '4,242.42'),
+                "coupon series {$couponSeries} vs expected {$expected['coupon']}"
             );
         }
     }

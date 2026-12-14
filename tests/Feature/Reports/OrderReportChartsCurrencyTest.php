@@ -8,6 +8,7 @@ use App\Models\Store;
 use App\Support\Money\CurrencySymbol;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Tests\Feature\Security\SecurityTestCase;
 
 /**
@@ -105,6 +106,18 @@ final class OrderReportChartsCurrencyTest extends SecurityTestCase
      * hook stamps `OrderCurrencyStamp::codeFor()` whenever the attribute is `empty()`, so an
      * omitted code comes back as the STORE's own and the foreign arm of this fixture would silently
      * not exist — the figures would then be right for the wrong reason.
+     *
+     * A COUPON NOW WRITES ITS REDEMPTION ROW TOO (`P04-P2-03` / `P4-F120`, 2026-12-14), AND WITHOUT
+     * IT THIS FILE WOULD HAVE STOPPED MEASURING WHAT IT IS ABOUT. The owner ruled that *"actual
+     * server-calculated monetary discounts are authoritative across orders, reports and
+     * customer-facing surfaces"*, so the coupon tile and series read
+     * `App\Support\Reports\AppliedCouponDiscountPerOrder` — `order_coupon_details`, the basis
+     * `/analytics` sums — instead of `orders.coupon_price`. An order carrying `coupon_price` with no
+     * redemption row therefore contributes 0.00 to the coupon figure, which is correct (that is
+     * `P4-F134`, a redemption never recorded) and which would have turned every coupon expectation
+     * in this file into `0.00 === 0.00`: green, and blind to the EUR order it exists to exclude.
+     * The money goes in `applied_discount_amount`, the column no request can reach, so the figures
+     * below are unchanged and this file keeps testing CURRENCY rather than the coupon basis.
      */
     private function orderOn(
         Store $store,
@@ -116,7 +129,7 @@ final class OrderReportChartsCurrencyTest extends SecurityTestCase
         float $coupon = 0.0,
         int $units = 1
     ): Order {
-        return Order::create([
+        $order = Order::create([
             'product_order_id' => 'CUR-'.strtoupper($this->uniqueFixtureRef()),
             'order_date' => $when,
             'customer_id' => 0,
@@ -135,6 +148,25 @@ final class OrderReportChartsCurrencyTest extends SecurityTestCase
             'store_id' => $store->id,
             'created_by' => $store->created_by,
         ]);
+
+        if ($coupon > 0.0) {
+            DB::table('order_coupon_details')->insert([
+                'order_id' => $order->id,
+                'product_order_id' => $order->product_order_id,
+                'coupon_id' => 1,
+                'coupon_name' => 'CUR',
+                'coupon_code' => 'CUR',
+                'coupon_discount_type' => 'flat',
+                'coupon_discount_number' => $coupon,
+                'coupon_discount_amount' => $coupon,
+                'applied_discount_amount' => $coupon,
+                'coupon_final_amount' => 0.0,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        return $order;
     }
 
     /** The window both handlers answer for, named explicitly so no figure depends on today. */

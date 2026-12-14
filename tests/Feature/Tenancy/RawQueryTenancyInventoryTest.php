@@ -1799,7 +1799,22 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            j-support's +1 each and the iyzico read moves none of them, `GatewayReference::TABLE`
            being a constant rather than a quoted literal. */
         /* 573 -> 574 in app/ on 2026-12-13 [`MKT-005`/`ORD-008`, lane m-parity]: ONE literal-table statement, `App\Support\Api\AdminApiStore::forPrincipal()`'s `DB::table('stores')` -- the OWNERSHIP query the three new `api/admin` doors resolve their store through, which is what makes a caller-sent `store_id` able only to SELECT among the principal's own stores. MEASURED, NOT INCREMENTED, and the measurement mattered: lane m-parity's files hold SIX raw sites, but `App\Support\Orders\{PickList,PackingSlip}`'s four predate it -- the lane added the API door that REUSES the web pick-list, not the builder -- so `git diff df063b1d0..HEAD -- app/` (that commit set 573) names exactly two additions, both in `AdminApiStore`, and only this one is a literal table. The other is the `whereRaw('1 = 0')` counted in the builder-raw figure. */
-        $this->assertSame(['app' => 574, 'packages' => 45], $perDir,
+        /* 574 -> 575 in app/ on 2026-12-14 [`P04-P2-03` / `P4-F120`, lane h-analytics]: ONE
+           literal-table statement, `App\Support\Reports\AppliedCouponDiscountPerOrder::load()`'s
+           `DB::table('order_coupon_details')`. The owner ruled that *"actual server-calculated
+           monetary discounts are authoritative across orders, reports and customer-facing
+           surfaces"*, so the merchant reports screen's `Coupon value applied` tile and its
+           per-period series stopped summing `orders.coupon_price` and now read the redemption the
+           server recorded -- the same basis `/analytics` sums through `Metric::sumByCurrency()`.
+           IT CARRIES NO `store_id` PREDICATE AND CANNOT: this table has no such column (measured;
+           see the per-table note below and `CouponRedemption`'s own docblock), so the tenant
+           predicate is the `order_id` set, taken from orders the caller has already narrowed by
+           `where('store_id', OperatorStoreSelection::reportStoreId())`. RAW AND NOT ELOQUENT FOR A
+           REASON: the fixture writers and `CouponRedemption` both reach this table with a plain
+           builder, and an Eloquent read here would serve a pre-write row under `CACHE_STORE=array`
+           (CLAUDE.md's model-caching note) -- a test asserting the tile would then pass or fail for
+           the wrong reason. MEASURED on this tree, not incremented. */
+        $this->assertSame(['app' => 575, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -2138,8 +2153,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // 615 AND 617 -> 618 [2026-12-13, INTEGRATION, lane L]: derived, 618 = 573 + 45. Both branch
         // figures were right about their own tree. See the per-directory note.
         /* 618 -> 619 on 2026-12-13: app 574 + packages 45, the `AdminApiStore` ownership
-           read itemised above carried into the cross-check. */
-        $this->assertSame(619, array_sum($perDir));
+           read itemised above carried into the cross-check.
+           619 -> 620 on 2026-12-14: app 575 + packages 45, the
+           `AppliedCouponDiscountPerOrder` read itemised above carried into the cross-check. */
+        $this->assertSame(620, array_sum($perDir));
     }
 
     /**
@@ -2410,7 +2427,15 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                predicate on it is available to write and its unscoped count can only ever equal its
                total minus whatever joins `orders` to borrow one. That is why the sibling assertion
                below does not list it: it is not a tenant-discriminated table. */
-            'order_coupon_details' => [5, 3],
+            /* 5 -> 6, unscoped 3 -> 4 [2026-12-14, `P04-P2-03` / `P4-F120`, lane h-analytics].
+               `AppliedCouponDiscountPerOrder::load()`, the report screens' per-order read of the
+               authoritative applied discount. UNSCOPED, like three of its five siblings and for
+               the same measured reason stated above: there is no `store_id` column on this table
+               to write a predicate against. Its `order_id` set comes from orders the chart
+               handler has already narrowed to one store, which is the only tenant predicate this
+               table admits short of joining `orders` -- and a join is not available here, because
+               the caller needs the figure PER ORDER to bucket it per day for the chart. */
+            'order_coupon_details' => [6, 4],
             'order_partial_payments' => [1, 0],
             'order_refund_settings' => [2, 0],    // GAP-140 / P4-F086: RefundPolicy::allows() -- one site, and it carries an explicit store_id predicate, so the unscoped half is zero
             /* 2 -> 4 ON 2026-12-02 AT INTEGRATION, AND THE UNSCOPED COLUMN DOES NOT MOVE (stays 2).
@@ -3344,8 +3369,12 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // attributable `SupportAccessConsole` sites (`orders` 25 -> 26, `products` 26 -> 27,
         // `customers` 10 -> 11). The unscoped-sum assertion below is unaffected: all three name
         // `store_id`, so every unscoped half stands still.
-        /* 373 -> 374 on 2026-12-13: the `stores` row's 37 -> 38, itemised in that row. */
-        $this->assertSame(374, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        /* 373 -> 374 on 2026-12-13: the `stores` row's 37 -> 38, itemised in that row.
+           374 -> 375 on 2026-12-14 [`P04-P2-03`]: the `order_coupon_details` row's 5 -> 6,
+           itemised in that row. The unscoped-sum assertion below DOES move with it, which is
+           unusual for an addition here and is the honest reading: that table has no `store_id`
+           column, so its site can carry no predicate for this census to read. */
+        $this->assertSame(375, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '
@@ -3639,7 +3668,14 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // the predicate it carries is `created_by` from `UserPolicy::merchantTenantRoot()`, so a
         // caller-sent `store_id` can only select among the principal's own stores. Not a
         // cross-tenant read.
-        $this->assertSame(167, array_sum(array_map(fn ($r) => $r[1], $actual)));
+        // 2026-12-14 (`P04-P2-03` / `P4-F120`, lane h-analytics): RE-MEASURED 167 -> 168.
+        // `AppliedCouponDiscountPerOrder`'s per-order read of the applied coupon discount
+        // carries no `store_id` predicate because `order_coupon_details` HAS NO SUCH COLUMN --
+        // measured in its own migration, and it is already on the not-discriminated list below
+        // for that reason. Its `order_id` set comes from orders the chart handler narrowed to
+        // one store, so it is not a cross-tenant read; the three siblings already in this
+        // table's unscoped half are there on the same ground.
+        $this->assertSame(168, array_sum(array_map(fn ($r) => $r[1], $actual)));
     }
 
     /**
