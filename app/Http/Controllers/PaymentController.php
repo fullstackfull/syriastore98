@@ -653,7 +653,7 @@ public function handlePaymeraCallback(Request $request, string $orderId)
     if (!$pending) {
         return redirect()
             ->route('checkout', '')
-            ->with('error', 'انتهت صلاحية جلسة الدفع');
+            ->with('error', __('The payment session has expired.'));
     }
 
     /*
@@ -752,7 +752,7 @@ public function handlePaymeraCallback(Request $request, string $orderId)
     if (!$lock->get()) {
         return redirect()
             ->route('checkout', $pending['slug'])
-            ->with('error', 'الطلب قيد المعالجة');
+            ->with('error', __('The order is being processed.'));
     }
 
     try {
@@ -1110,7 +1110,7 @@ public function handlePaymeraCallback_backup($orderId)
     $pending = Cache::get('paymera_pending_' . $orderId);
 
     if (!$pending) {
-        return redirect()->route('checkout', $pending['slug'] ?? '')->with('error', 'انتهت صلاحية جلسة الدفع');
+        return redirect()->route('checkout', $pending['slug'] ?? '')->with('error', __('The payment session has expired.'));
     }
 
     if ($pending['status'] === 'A') {
@@ -1930,7 +1930,7 @@ public function handlePaymeraCallback00($orderId)
     $pending = Cache::get('paymera_pending_' . $orderId);
 
     if (!$pending) {
-        return redirect()->route('checkout', $pending['slug'] ?? '')->with('error', 'انتهت صلاحية جلسة الدفع');
+        return redirect()->route('checkout', $pending['slug'] ?? '')->with('error', __('The payment session has expired.'));
     }
 
     // Idempotency: إذا سبق وتفعّل عبر الـ trigger، ما نكرر

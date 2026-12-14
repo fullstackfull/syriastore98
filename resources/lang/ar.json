@@ -8298,5 +8298,10 @@
     "Verification documents for your store": "مستندات توثيق متجرك",
     "This return cannot be completed because the order's recorded amounts do not add up.": "لا يمكن إتمام هذا الإرجاع لأن المبالغ المسجّلة على الطلب غير متطابقة.",
     "PayPal payments are not available on this store right now, so you have not been charged. Please choose another payment method.": "مدفوعات PayPal غير متاحة في هذا المتجر حاليًا، ولم يتم خصم أي مبلغ منك. يُرجى اختيار طريقة دفع أخرى.",
-    "We could not confirm your PayPal payment, so no order was placed. Please contact the store before paying again, so you are not charged twice.": "تعذّر علينا تأكيد عملية الدفع عبر PayPal، ولم يتم إنشاء أي طلب. يُرجى التواصل مع المتجر قبل الدفع مرة أخرى حتى لا يتم خصم المبلغ مرتين."
+    "We could not confirm your PayPal payment, so no order was placed. Please contact the store before paying again, so you are not charged twice.": "تعذّر علينا تأكيد عملية الدفع عبر PayPal، ولم يتم إنشاء أي طلب. يُرجى التواصل مع المتجر قبل الدفع مرة أخرى حتى لا يتم خصم المبلغ مرتين.",
+    "The payment session has expired.": "انتهت صلاحية جلسة الدفع",
+    "The order is being processed.": "الطلب قيد المعالجة",
+    "Payment Failed.": "فشلت عملية الدفع.",
+    "Something went wrong, Please try again": "حدث خطأ ما، يرجى المحاولة مرة أخرى",
+    "Failed to initiate Skrill payment. Please try again.": "تعذر بدء عملية الدفع عبر Skrill. يرجى المحاولة مرة أخرى."
 }

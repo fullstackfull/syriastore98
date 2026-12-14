@@ -8333,5 +8333,10 @@
     "Verification documents for your store": "Verification documents for your store",
     "This return cannot be completed because the order's recorded amounts do not add up.": "This return cannot be completed because the order's recorded amounts do not add up.",
     "PayPal payments are not available on this store right now, so you have not been charged. Please choose another payment method.": "PayPal payments are not available on this store right now, so you have not been charged. Please choose another payment method.",
-    "We could not confirm your PayPal payment, so no order was placed. Please contact the store before paying again, so you are not charged twice.": "We could not confirm your PayPal payment, so no order was placed. Please contact the store before paying again, so you are not charged twice."
+    "We could not confirm your PayPal payment, so no order was placed. Please contact the store before paying again, so you are not charged twice.": "We could not confirm your PayPal payment, so no order was placed. Please contact the store before paying again, so you are not charged twice.",
+    "The payment session has expired.": "The payment session has expired.",
+    "The order is being processed.": "The order is being processed.",
+    "Payment Failed.": "Payment Failed.",
+    "Something went wrong, Please try again": "Something went wrong, Please try again",
+    "Failed to initiate Skrill payment. Please try again.": "Failed to initiate Skrill payment. Please try again."
 }

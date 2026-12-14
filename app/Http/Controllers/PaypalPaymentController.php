@@ -116,7 +116,7 @@ class PaypalPaymentController extends Controller
                     }
                     return redirect()
                         ->route('plan.index')
-                        ->with('error', 'Something went wrong.');
+                        ->with('error', __('Something went wrong.'));
                 } else {
                     return redirect()
                         ->route('plan.index')

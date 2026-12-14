@@ -415,7 +415,7 @@ class CashfreeController extends Controller
                     return redirect()->route('plan.index')->with('error', __('Your Transaction is fail please try again'));
                 }
             } else {
-                return redirect()->route('plan.index')->with('error', 'Payment Failed.');
+                return redirect()->route('plan.index')->with('error', __('Payment Failed.'));
             }
             return redirect()->route('plan.index')->with('success', __('Plan activated Successfully.'));
         } catch (\Exception $e) {

@@ -1135,7 +1135,7 @@ private function processPaymera00000($request, $slug)
         } else {
             // Handle the error if SID is not found in the response
             \Log::error('Skrill response did not contain a valid redirect URL. Response: ' . $sidResponse);
-            return redirect()->back()->with('error', 'Failed to initiate Skrill payment. Please try again.');
+            return redirect()->back()->with('error', __('Failed to initiate Skrill payment. Please try again.'));
         }
 
         // If it's needed to store additional request data
@@ -1274,7 +1274,7 @@ private function processPaymera00000($request, $slug)
 
                 return redirect()
                     ->route('checkout', $slug)
-                    ->with('error', 'Something went wrong.');
+                    ->with('error', __('Something went wrong.'));
             } else {
                 return redirect()
                     ->route('checkout', $slug)
@@ -1755,7 +1755,7 @@ private function processPaymera00000($request, $slug)
         $paytabs_region = \App\Models\Utility::GetValueByName('paytabs_region', $store->id);
         $CURRENCY_NAME = \App\Models\Utility::GetValueByName('CURRENCY_NAME', $store->id);
         if ($CURRENCY_NAME != 'INR') {
-            return redirect()->back()->with('error', 'Currency Not Supported.Contact To Your Site Admin');
+            return redirect()->back()->with('error', __('Currency Not Supported.Contact To Your Site Admin'));
         } else {
 
             config(
@@ -1920,7 +1920,7 @@ private function processPaymera00000($request, $slug)
         if ($checkoutFormInitialize->getpaymentPageUrl() != null) {
             return $checkoutFormInitialize->getpaymentPageUrl();
         } else {
-            return redirect()->route('checkout', $slug)->with('error', 'Something went wrong, Please try again');
+            return redirect()->route('checkout', $slug)->with('error', __('Something went wrong, Please try again'));
         }
         return $checkoutFormInitialize->getpaymentPageUrl();
 
@@ -2163,7 +2163,7 @@ private function processPaymera00000($request, $slug)
                 'provider_body' => (string) $e->getResponse()?->getBody(),
             ]);
 
-            return redirect()->back()->with('error', 'Currency Not Supported.Contact To Your Site Admin');
+            return redirect()->back()->with('error', __('Currency Not Supported.Contact To Your Site Admin'));
         } catch (\GuzzleHttp\Exception\ServerException $e) {
             Log::error('Benefit charge failed inside the provider', [
                 'store_id' => $store->id,
@@ -2181,7 +2181,7 @@ private function processPaymera00000($request, $slug)
                 'message' => $th->getMessage(),
             ]);
 
-            return redirect()->back()->with('error', 'Currency Not Supported.Contact To Your Site Admin');
+            return redirect()->back()->with('error', __('Currency Not Supported.Contact To Your Site Admin'));
         }
     }
 
@@ -2250,7 +2250,7 @@ private function processPaymera00000($request, $slug)
             $redirect_url = json_decode($resp)->payment_link;
             return $redirect_url;
         } catch (\Throwable $th) {
-            return redirect()->route('checkout', $slug)->with('error', 'Currency Not Supported.Contact To Your Site Admin');
+            return redirect()->route('checkout', $slug)->with('error', __('Currency Not Supported.Contact To Your Site Admin'));
         }
 
     }
@@ -2577,7 +2577,7 @@ private function processPaymera00000($request, $slug)
                 if ($payment['confirmation']['confirmation_url'] != null) {
                     return $payment['confirmation']['confirmation_url'];
                 } else {
-                    return redirect()->route('checkout', $slug)->with('error', 'Something went wrong, Please try again');
+                    return redirect()->route('checkout', $slug)->with('error', __('Something went wrong, Please try again'));
                 }
             } else {
                 return redirect()->back()->with('error', 'Please Enter  Valid Shop Id Key');

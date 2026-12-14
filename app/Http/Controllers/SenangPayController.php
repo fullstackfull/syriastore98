@@ -318,10 +318,10 @@ class SenangPayController extends Controller
 
                 return redirect()->route('store.payment.status',$slug);
             }else{
-                return redirect()->back()->with('error', 'Oops something went wrong.');
+                return redirect()->back()->with('error', __('Oops something went wrong.'));
             }
         } else {
-            return redirect()->back()->with('error', 'Transaction has been failed.');
+            return redirect()->back()->with('error', __('Transaction has been failed.'));
         }
     }
 

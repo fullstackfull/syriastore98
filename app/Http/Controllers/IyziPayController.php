@@ -114,7 +114,7 @@ class IyziPayController extends Controller
             {
                 return redirect()->to($checkoutFormInitialize->getpaymentPageUrl());
             }else{
-                return redirect()->route('plan.index')->with('error', 'Something went wrong, Please try again');
+                return redirect()->route('plan.index')->with('error', __('Something went wrong, Please try again'));
             }
             return redirect()->to($checkoutFormInitialize->getpaymentPageUrl());
         } catch (\Exception $e) {

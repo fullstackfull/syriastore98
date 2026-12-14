@@ -125,7 +125,7 @@ class PaytabsController extends Controller
         $payment_setting = getSuperAdminAllSetting();
         $currency = !empty($payment_setting['CURRENCY_NAME']) ? $payment_setting['CURRENCY_NAME'] : 'USD';
         if ($currency != 'INR') {
-            return redirect()->back()->with('error', 'Currency Not Supported.Contact To Your Site Admin');
+            return redirect()->back()->with('error', __('Currency Not Supported.Contact To Your Site Admin'));
         } else {
             
             if (!empty($request->coupon)) {

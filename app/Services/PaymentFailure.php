@@ -156,10 +156,23 @@ final class PaymentFailure
              * on a payer-facing payment path for the sake of one punctuation mark, in a product
              * whose Arabic is maintained.
              *
-             * WORTH KNOWING AND NOT THIS SLICE'S TO FIX: the generic sentence beside it is in NO
-             * lang file, so it renders English for an Arabic shopper. That predates `J63` -- the
-             * sentence is `P1-SEC-22 (b)`'s -- and adding a key to sixteen locale files is a
-             * localisation change, not a payments one. Reported rather than taken.
+             * `GAP-843` -- THE GENERIC SENTENCE BESIDE IT IS NOW TRANSLATED, AND THIS NOTE USED TO
+             * SAY OTHERWISE. It read *"the generic sentence beside it is in NO lang file, so it
+             * renders English for an Arabic shopper"*, which was true when it was written and was
+             * the whole of `GAP-843`. It is not true now: the sentence is a key in both
+             * `resources/lang/en.json` and `ar.json`, and `__()` resolves it to
+             * `لم يتسنَّ بدء عملية الدفع. الرجاء المحاولة مرة أخرى أو اختيار طريقة دفع أخرى.`
+             * (measured in both locales, 2026-12-14). Leaving the old wording here would send the
+             * next reader hunting a closed defect, which CLAUDE.md §3 records as worse than a
+             * wrong claim -- they verify a correct statement in the wrong place and conclude the
+             * statement is wrong.
+             *
+             * WHAT THE MEASUREMENT TURNED UP INSTEAD was the same defect running the other way on
+             * the same gateway: `PaymentController::handlePaymeraCallback()`, the routed Paymera
+             * arm, flashed two payer-facing sentences as hardcoded ARABIC literals that were keys
+             * in no file at all -- so an ENGLISH shopper read Arabic and no locale could change
+             * it. Fixed in the same change;
+             * `Tests\Unit\Localisation\PaymentRefusalIsLocalisedTest` holds both halves.
              */
             . ' ' . __('Reference') . ': ' . $reference
         );

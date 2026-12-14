@@ -85,7 +85,7 @@ class CampaignsBenefitCallbackOverride extends CampaignsPaymentService
         try {
             $response = $this->sendBenefitCharge((string) $responseData, $benefit_secret_key);
         } catch (\Throwable $th) {
-            return redirect()->back()->with('error', 'Currency Not Supported.Contact To Your Site Admin');
+            return redirect()->back()->with('error', __('Currency Not Supported.Contact To Your Site Admin'));
         }
 
         $data = $response->getBody();
