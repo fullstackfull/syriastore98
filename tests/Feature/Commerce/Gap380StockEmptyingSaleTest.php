@@ -105,21 +105,35 @@ use Tests\Support\StripsSourceComments;
  *
  * Remaining entrances in the same window, post-fix, measured by that review: any driver-level
  * failure (lost connection, deadlock, lock-wait timeout) on `User::find($store->created_by)` or
- * on hydrating the order; a **TypeError** from `in_array(..., json_decode($settings['notification']
- * ?? '[]'))` when a merchant has stored a value that decodes to a non-empty non-array (see the
- * residual below); and `event(new AddAdditionalFields(...))`, which is the broadest, because any
- * listener in any active module throwing lands here.
+ * on hydrating the order; and `event(new AddAdditionalFields(...))`, which is the broadest, because
+ * any listener in any active module throwing lands here. **THE THIRD ENTRANCE THIS LIST USED TO NAME
+ * IS CLOSED FOR THIS WRITER** -- a TypeError from the hand-rolled decode when a merchant had stored
+ * a value decoding to a non-empty non-array. `GAP-387` validated that shape at the writer and put
+ * the decode on `App\Support\Settings\StockNotificationSettings`, so this entrance is gone from
+ * `PaymentService`, `PaymentController` and `Api/ApiController` and remains open only in the seven
+ * gateway controllers `Gap387StockNotificationShapeTest` enumerates. `GAP-386` still owns the
+ * window itself, which is untouched: the decrement is still before `DB::beginTransaction()`.
  *
- * **A SECOND RESIDUAL, PRE-EXISTING AND NOT ADDRESSED HERE: the guard answers ABSENCE, not
- * SHAPE.** `SettingController::StockSettings()` stores `json_encode($request->input('notification'))`
- * under only a `required` rule, so a `Manage Setting` holder who posts `notification=abc` stores
- * `'"abc"'`. Then `json_decode('"abc"')` is `'abc'`, `!empty('abc')` is true, and
- * `in_array('enable_low_stock', 'abc')` is a **TypeError** that no `catch (\Exception)` on this
- * path catches — producing an end state identical to `GAP-380`'s. A merchant can still 500 their
- * own checkout and lose the unit, on the same line. `'{}'` and `'5'` do it too. All ten files
- * carrying this construct have the same shape, so it is not introduced here, and it is not a
- * cross-tenant issue — a merchant harms only their own store. Recorded as the residual it is,
- * rather than fixed inside a change the owner scoped to one guard.
+ * **A SECOND RESIDUAL, RECORDED HERE AND SINCE CLOSED FOR THE THREE LIVE WRITERS — `GAP-387`.**
+ * This paragraph used to end *"recorded as the residual it is"* and must not be read that way any
+ * more; `CLAUDE.md` §3 records what a paragraph describing a FIXED defect costs a reader who then
+ * goes hunting for it. What it said, and still describes correctly for the seven gateway
+ * controllers: the guard answers ABSENCE, not SHAPE.
+ * `SettingController::StockSettings()` stored `json_encode($request->input('notification'))` under
+ * only a `required` rule, so a `Manage Setting` holder who posted `notification=abc` stored
+ * `'"abc"'` — a row that IS present, so `?? '[]'` never fired. The decode then returned a string,
+ * `in_array()` raised a **TypeError** that no `catch (\Exception)` on this path catches, and the
+ * end state was identical to `GAP-380`'s: HTTP 500, no order, the unit gone, the basket intact.
+ * `'{}'` and `'5'` did it too.
+ *
+ * **WHAT CHANGED.** `StockSettings()` now validates the SHAPE (a list of strings, which is all its
+ * two `notification[]` checkboxes can post), and `PaymentService`, `PaymentController` and
+ * `Api/ApiController` decode the key through `App\Support\Settings\StockNotificationSettings`,
+ * which reads an unusable shape as the platform's own declared `[]` — so a store that ALREADY
+ * holds a bad value keeps selling and nobody's stored row is rewritten.
+ * `Gap387StockNotificationShapeTest` owns that record and names the seven gateway controllers that
+ * are still exposed to an already-stored bad shape. It is still not a cross-tenant issue: a
+ * merchant harms only their own store.
  */
 class Gap380StockEmptyingSaleTest extends SecurityTestCase
 {
@@ -558,11 +572,23 @@ class Gap380StockEmptyingSaleTest extends SecurityTestCase
          * happened to look at.* Including them costs nothing -- they already pass -- and it makes
          * this the ratchet its header claims to be.
          *
-         * **THE TENTH, `ApiController::place_order()`, IS DELIBERATELY EXCLUDED.** Its reads are
-         * unguarded and safe for a DIFFERENT reason: the feed is `Utility::Setting()`, which merges
-         * the default. It is pinned by its own case below rather than guarded here, because the
-         * owner's decision named two files and extending a guard to a third on my own reading is
-         * how a rule gets invented. Its safety is asserted, not assumed.
+         * **THE TENTH, `ApiController::place_order()`, WAS DELIBERATELY EXCLUDED AND IS NOW IN THE
+         * LIST.** Its reads were unguarded and safe for a DIFFERENT reason -- the feed is
+         * `Utility::Setting()`, which merges the default -- so it was pinned by a case of its own
+         * rather than guarded here, the owner's decision having named two files. `GAP-387` then put
+         * that method's decode on `App\Support\Settings\StockNotificationSettings`, which answers
+         * the SHAPE question the merged default never did, so the unguarded read is gone and the
+         * case that asserted its existence went red and was deleted -- on its own instruction,
+         * which was to add the file here instead of leaving an assertion that cannot fail.
+         *
+         * **THREE OF THE TEN NOW CARRY NO READ OF THIS KEY AT ALL** -- `PaymentService`,
+         * `PaymentController` and `Api/ApiController`, all on the accessor (`GAP-387`/`GAP-388`).
+         * They stay listed so that a reintroduction in any of them is a finding. The `$guarded > 0`
+         * assertion below is satisfied by the seven gateway controllers that remain; if a later
+         * package converts those too it will read as "the pattern has been renamed or removed",
+         * which would be the WRONG reading, so re-derive it then rather than deleting it.
+         * `Gap387StockNotificationShapeTest::test_the_unconverted_population_is_exactly_the_declared_gateway_controllers`
+         * is the census that names which seven, and converting one requires editing it.
          *
          * HALF AN INVERSION, AND SAYING WHICH HALF. This whitelists the safe shape for the GUARD
          * (anything not followed by `??` is a finding), but it still hunts the READ by one fixed
@@ -575,6 +601,7 @@ class Gap380StockEmptyingSaleTest extends SecurityTestCase
         $files = [
             'app/Services/PaymentService.php',
             'app/Http/Controllers/PaymentController.php',
+            'app/Http/Controllers/Api/ApiController.php',
             'app/Http/Controllers/PayUPaymentController.php',
             'app/Http/Controllers/AuthorizeNetPaymnetController.php',
             'app/Http/Controllers/CinetPayController.php',
@@ -612,51 +639,6 @@ class Gap380StockEmptyingSaleTest extends SecurityTestCase
             'the census found no guarded read at all, which means the pattern it measures has been '
             . 'renamed or removed. Re-derive it rather than deleting this assertion -- a census '
             . 'that matches nothing passes for the wrong reason.');
-    }
-
-    #[Test]
-    public function test_the_api_place_order_reads_are_safe_because_their_feed_merges_the_default(): void
-    {
-        /*
-         * THE ONE EXCEPTION, TURNED FROM AN ASSUMPTION INTO A CHECK.
-         *
-         * `ApiController::place_order()` reads `$settings['notification']` with NO `??` and is
-         * nevertheless safe -- but only because its `$settings` is `Utility::Setting($storeId)`,
-         * which merges `'notification' => '[]'`. That is action at a distance: the assignment sits
-         * hundreds of lines above the reads, and anyone inserting a raw pluck between them would
-         * reintroduce GAP-380 in a method this suite would not otherwise flag.
-         *
-         * The owner's decision named `PaymentService` and `PayUPaymentController`, so this method
-         * is deliberately NOT guarded here. Instead its premise is asserted: the LAST `$settings`
-         * assignment before the first unguarded read must be a `Utility::Setting(` call. If that
-         * ever stops being true, this reddens and names the method -- which is the outcome a
-         * silent extra guard would have hidden.
-         */
-        $source = $this->sourceWithoutComments(base_path('app/Http/Controllers/Api/ApiController.php'));
-
-        $readAt = null;
-        if (preg_match('/\$settings\s*\[\s*([\'"])notification\\1\s*\](?!\s*\?\?)/', $source, $m, PREG_OFFSET_CAPTURE)) {
-            $readAt = $m[0][1];
-        }
-
-        $this->assertNotNull($readAt,
-            'no unguarded $settings[\'notification\'] read remains in ApiController. If every '
-            . 'read there now carries `??`, this case has nothing left to protect: delete it and '
-            . 'add the file to the census above, rather than leaving an assertion that cannot fail.');
-
-        preg_match_all('/\$settings\s*=\s*([^;]+);/', substr($source, 0, $readAt), $assignments, PREG_OFFSET_CAPTURE);
-
-        $this->assertNotEmpty($assignments[1],
-            'no $settings assignment precedes the unguarded read, so the variable arrives from '
-            . 'somewhere this test cannot see -- re-derive the premise by hand.');
-
-        $nearest = trim(end($assignments[1])[0]);
-
-        $this->assertStringContainsString('Utility::Setting(', $nearest,
-            'THE PREMISE HAS BROKEN. The $settings assignment nearest to ApiController\'s '
-            . 'unguarded notification read is no longer a Utility::Setting() call, so the defaults '
-            . 'merge that makes those reads safe is gone and GAP-380 is live again in '
-            . 'ApiController::place_order(). Nearest assignment reads: ' . $nearest);
     }
 
     #[Test]

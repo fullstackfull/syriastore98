@@ -48,9 +48,15 @@ MUTANTS = [
      "        if (self::inAudience(self::OPERATOR, $user) || self::inAudience(self::MERCHANT, $user)) {\n            return false;\n        }",
      "        if (false) {\n            return false;\n        }", BEHAVIOUR),
 
+    # ANCHORED ON THE GATE PLUS THE LINE IT GUARDS, NOT ON THE RULE'S VALUE. The rule used to be
+    # the string 'required'; GAP-387 made it a shape rule (a list of strings, because a bare
+    # `required` stored values that later raised a TypeError inside every order writer's stock
+    # loop). The old anchor quoted that value, so it matched ZERO times afterwards -- and this
+    # script PRINTS "ANCHOR AMBIGUOUS (0)" and moves on rather than failing, which is how a
+    # mutation stops asserting anything without anybody noticing.
     ('StockSettings() requires the notification set of everyone again', CTRL,
-     "        if ($showsNotification) {\n            $rules['notification'] = 'required';\n        }",
-     "        if (true) {\n            $rules['notification'] = 'required';\n        }", BEHAVIOUR),
+     "        if ($showsNotification) {\n            $rules['notification'] = [",
+     "        if (true) {\n            $rules['notification'] = [", BEHAVIOUR),
 
     ('StockSettings() stops asking before it writes the notification set', CTRL,
      "        if ($showsNotification) {\n            $post['notification'] = json_encode($request->input('notification'));\n        }",

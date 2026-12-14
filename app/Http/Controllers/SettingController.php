@@ -1353,8 +1353,58 @@ $u->save();
             'low_stock_threshold' => 'required',
             'out_of_stock_threshold' => 'required',
         ];
+        /*
+         * GAP-387 -- THE SHAPE, NOT MERELY THE PRESENCE.
+         *
+         * This rule was a bare `required`, which answers "did they send something" and nothing
+         * about WHAT. `json_encode($request->input('notification'))` below then stored whatever
+         * arrived: `notification=abc` became the string `'"abc"'`, a row that IS present, so
+         * `GAP-380`'s `?? '[]'` guard at the ten readers never fired. Each reader then ran
+         * `in_array('enable_low_stock', json_decode('"abc"'))` -- `json_decode` hands back the
+         * string `'abc'`, `in_array()` raises a **TypeError**, and a TypeError is an `Error`,
+         * not an `Exception`, so no `catch (\Exception)` on the order path catches it. Measured
+         * through this endpoint and a real COD sale: **HTTP 500, 0 `orders` rows, the unit gone
+         * from `product_stock`, the basket still in the browser** -- a merchant 500ing their own
+         * checkout and losing the stock, exactly `GAP-380`'s end state, inside `GAP-386`'s
+         * uncompensated window. `'{}'` and `'5'` did it too.
+         *
+         * `required|array` ALONE IS NOT ENOUGH, and that is measured rather than reasoned:
+         * `notification[a]=x` IS an array, and `json_encode(['a' => 'x'])` is `'{"a":"x"}'`,
+         * which decodes to a `stdClass` -- `!empty($object)` is true and the TypeError is back.
+         * So the predicate asks for a LIST OF STRINGS, which is the only thing the two
+         * `notification[]` checkboxes of `setting/stock_setting.blade.php` can post.
+         *
+         * IT IS A SHAPE RULE AND DELIBERATELY NOT A VOCABULARY RULE. No `in:enable_low_stock,
+         * enable_out_of_stock`: the readers are correct for any list of strings, `GAP-387`'s own
+         * remedy says the writer is what needs fixing, and narrowing which tokens a merchant may
+         * store would be a new policy rather than this defect's repair.
+         *
+         * THE PREDICATE LIVES WITH THE READERS, NOT HERE. `StockNotificationSettings` is the one
+         * accessor the order writers now decode this key through, so the shape this panel
+         * accepts and the shape they can use are the same statement rather than two that have to
+         * be kept in step -- `CLAUDE.md` §3 on what a second copy of a defensive read costs, and
+         * `GAP-388` is that cost already paid on the neighbouring key.
+         *
+         * Stores that already hold a bad shape are NOT rewritten: this rule cannot reach them,
+         * and the accessor reads an unusable shape as the platform's own declared `[]` instead.
+         */
+        /* The authority gate below is GAP-289's and is mutated by
+           tests/Support/bin/mutate-gap289-panel-switch-authority.py, whose anchor is this
+           line plus the one after it -- which is why the note above sits OUTSIDE the `if`
+           rather than inside it. A 40-line docblock between them took that anchor to zero
+           matches, and the harness SKIPS an anchor it cannot find rather than failing, so
+           the mutation would have gone on reporting nothing. CLAUDE.md 3 records four
+           harnesses that were on a roster and asserting nothing for exactly this reason. */
         if ($showsNotification) {
-            $rules['notification'] = 'required';
+            $rules['notification'] = [
+                'required',
+                'array',
+                function ($attribute, $value, $fail) {
+                    if (! \App\Support\Settings\StockNotificationSettings::isStorableNotificationShape($value)) {
+                        $fail(__('The notification field must be a list of notification names.'));
+                    }
+                },
+            ];
         }
 
         $validator = \Validator::make($request->all(), $rules);

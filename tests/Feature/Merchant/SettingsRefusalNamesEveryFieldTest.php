@@ -534,10 +534,18 @@ class SettingsRefusalNamesEveryFieldTest extends SecurityTestCase
         // The three rules are low_stock_threshold, out_of_stock_threshold and `notification`,
         // read from the validator rather than guessed -- my first attempt invented a third field
         // and the control failed because the POST was genuinely refused.
+        //
+        // `notification` WAS `'on'` HERE AND THAT WAS NEVER A SHAPE THE PANEL POSTS. GAP-387 gave
+        // this key a shape rule -- a list of strings, which is all its two `notification[]`
+        // checkboxes can send -- and a bare scalar is now refused, because stored as `'"on"'` it
+        // made every later reader of the key raise a TypeError inside the order writers' stock
+        // loop: HTTP 500, no order, the unit gone from `product_stock`. So the fixture is corrected
+        // to the shape `setting/stock_setting.blade.php` actually submits. The control's CLAIM is
+        // unchanged: a valid post is still accepted and still writes its rows.
         $response = $this->actingAs($this->merchant)->post(route('stock.settings'), [
             'low_stock_threshold' => '5',
             'out_of_stock_threshold' => '0',
-            'notification' => 'on',
+            'notification' => ['enable_low_stock'],
         ]);
 
         $response->assertRedirect();
