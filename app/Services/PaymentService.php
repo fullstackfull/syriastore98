@@ -4290,9 +4290,28 @@ if ($selectedMethodId) {
         ->where('store_id', $store->id)
         ->first();
 
+    /*
+     * `GAP-262` — A DECLARED IDENTITY ALSO DISPATCHES, **IN ADDITION TO** THE NAME TEST.
+     *
+     * `CartController::get_shipping_method()` now prices the weight-based arm from
+     * `shipping_methods.method_type`, so a merchant may legitimately hold a `delivery_syria` method
+     * under a name of their own — in Arabic, say. Without this limb that method would be PRICED as
+     * carriage and no parcel would ever be created: a state this slice would have introduced.
+     *
+     * **ADDITIVE ON PURPOSE.** The existing `trim()`-ed name test is kept exactly as it is, so every
+     * row that dispatches today still dispatches — including one named `' Delivery Syria'`, which
+     * `ShippingMethodKind`'s byte-exact legacy map would NOT resolve. Replacing the test with the
+     * identity would have silently stopped dispatching for such a row, which is a fulfilment
+     * regression wearing a refactor's clothes. Only a row that DECLARES the kind is newly admitted,
+     * and no such row exists until a merchant creates one.
+     */
     if (
-        $selectedShippingMethod &&
-        trim((string) $selectedShippingMethod->method_name) === 'Delivery Syria'
+        $selectedShippingMethod && (
+            trim((string) $selectedShippingMethod->method_name) === 'Delivery Syria'
+            || \App\Support\Shipping\ShippingMethodKind::fromDeclaredType(
+                $selectedShippingMethod->method_type
+            ) === \App\Support\Shipping\ShippingMethodKind::DELIVERY_SYRIA
+        )
     ) {
         $deliverySyriaResult = $this->webhook(
             $order,

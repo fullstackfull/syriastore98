@@ -96,15 +96,33 @@ public function saveDeliverySyria(Request $request)
 
     // 2. تحديث التكلفة (سواء كانت موجودة أو تم إنشاؤها للتو)
     // نستخدم updateOrCreate للتأكد من تعديل السعر فقط إذا وجدت الطريقة
+    /*
+     * `GAP-262` — THE PLATFORM RECORDS THE KIND OF THE METHOD IT CREATES.
+     *
+     * This is the one place the application itself writes a `shipping_methods` row, and it has
+     * always written the English literal `'Delivery Syria'` as the name. The storefront used to
+     * price by comparing that name, which is why a merchant who renamed it — or whose own methods
+     * were named in Arabic — lost the weight-based arm (`GAP-262`).
+     *
+     * `identityFor()` returns `[]` when the identity column is absent, so this `updateOrCreate()`
+     * is unchanged against a database that has not run the migration. The LOOKUP keys are
+     * deliberately untouched: keying on the identity instead would match a differently-named row
+     * and start overwriting its cost, which is a write to a merchant's live configuration.
+     */
     ShippingMethod::updateOrCreate(
         [
             'zone_id'     => $shippingZone->id,
             'store_id'    => $storeId,
             'method_name' => 'Delivery Syria'
         ],
-        [
-            'cost' => $t['base_cost'], // دائماً يتم تحديث السعر بناءً على الريكويست
-        ]
+        array_merge(
+            [
+                'cost' => $t['base_cost'], // دائماً يتم تحديث السعر بناءً على الريكويست
+            ],
+            \App\Support\Shipping\ShippingMethodKind::identityFor(
+                \App\Support\Shipping\ShippingMethodKind::DELIVERY_SYRIA
+            )
+        )
     );
 }
 
