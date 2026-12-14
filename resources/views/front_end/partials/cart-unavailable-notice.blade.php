@@ -46,6 +46,30 @@
     built through `__()`; there is no separate heading key. A second key would have to be
     translated in both files or the panel would print an English title above an Arabic sentence,
     and the Arabic case asserts that the English wording is ABSENT.
+
+    ---------------------------------------------------------------------------------------------
+    AND EACH LINE CARRIES ITS OWN REMOVE CONTROL — GAP-280 (C).
+
+    The ruling for a line this store does not sell is that it is "reported to the shopper as an
+    unavailable line THEY CAN REMOVE". The line is excluded from `product_list`, so the cart table
+    below renders no row for it and the table's own remove button is therefore not reachable for it:
+    without a control here the shopper is told a line is unavailable and given nothing to act on,
+    which is the dead end GAP-280 is filed under wearing different clothes.
+
+    IT REUSES THE TABLE'S OWN MECHANISM RATHER THAN ADDING ONE. Same `remove_item_from_cart` class
+    and the same `data-id` / `data-product-id` / `data-variant-id` attributes the row button
+    carries, so `front-theme.js`'s existing delegated handler drives it with no new JavaScript and
+    no second code path to keep in step. `cart_qty`'s `remove` branch dereferences neither the
+    product nor the variant -- read, not assumed -- so it removes a line whose product is another
+    store's or has been deleted outright.
+
+    IT HELPS THE DELETED CASE TOO, which is why it is here and not in a GAP-280-only partial: a
+    delisted product's row also survives in `carts` and also renders no table row, so until now that
+    shopper had nothing to click either.
+
+    `ss-btn ss-btn--secondary ss-btn--sm` and not an amber utility pair, for the reason recorded
+    above; `ss-btn--sm` is 32px high and `.ss-alert` provides the inline padding, so no
+    physical-direction utility appears here either.
 --}}
 @php
     $ssUnavailableLines = $response->data->unavailable_products ?? [];
@@ -72,6 +96,22 @@
         </svg>
         <div class="ss-alert__content">
             <p class="ss-alert__body">{{ $ssUnavailableText }}</p>
+            @if (collect($ssUnavailableLines)->contains(fn ($ssLine) => !empty(data_get($ssLine, 'cart_id'))))
+                <ul class="mt-3">
+                    @foreach ($ssUnavailableLines as $ssLine)
+                        @continue(empty(data_get($ssLine, 'cart_id')))
+                        <li class="mt-2">
+                            <button type="button"
+                                class="ss-btn ss-btn--secondary ss-btn--sm remove_item_from_cart"
+                                data-id="{{ data_get($ssLine, 'cart_id') }}"
+                                data-product-id="{{ data_get($ssLine, 'product_id') }}"
+                                data-variant-id="{{ data_get($ssLine, 'variant_id', 0) }}">
+                                {{ __('Remove item') }}@if (trim((string) data_get($ssLine, 'name')) !== ''): {{ data_get($ssLine, 'name') }}@endif
+                            </button>
+                        </li>
+                    @endforeach
+                </ul>
+            @endif
         </div>
     </div>
 @endif

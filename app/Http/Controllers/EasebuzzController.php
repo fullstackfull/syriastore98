@@ -536,6 +536,20 @@ class EasebuzzController extends Controller
                 $response = json_decode(json_encode($response));
                 $cartlist = (array)$response->data;
                 if (empty($cartlist['product_list'])) {
+                    /*
+                     * GAP-280 (A). AN EMPTY BASKET IS NOT ALWAYS AN EMPTY CART, AND "Cart is empty." IS THEN A
+                     * FALSE SENTENCE ABOUT A BASKET THE SHOPPER CAN SEE A LINE IN. The readers now EXCLUDE a line
+                     * whose product provably belongs to another store, so a basket every line of which is foreign
+                     * arrives here empty. GuardsGatewayReturn::emptyBasketForeignRefusal() carries the argument;
+                     * the rows are asked directly because the priced basket no longer holds the evidence.
+                     *
+                     * BOUNDED BY THE `empty()` ABOVE, which is the ruling itself: a MIXED basket keeps its own
+                     * lines, is priced for them and must COMPLETE, so it never reaches this branch.
+                     */
+                    if ($this->foreignCartRowsOf($store) !== []) {
+                        return $this->gatewayReturnForeignProductRefusal($request, 'easebuzz');
+                    }
+
                     return Utility::error(['message' => 'Cart is empty.']);
                 }
                 $cartlist_final_price = !empty($cartlist['final_price']) ? $cartlist['final_price'] : 0;
@@ -552,6 +566,20 @@ class EasebuzzController extends Controller
                 $cartlist_response = $cartt->cart_list($request, $slug);
                 $cartlist = (array)$cartlist_response->getData()->data;
                 if (empty($cartlist['product_list'])) {
+                    /*
+                     * GAP-280 (A). AN EMPTY BASKET IS NOT ALWAYS AN EMPTY CART, AND "Cart is empty." IS THEN A
+                     * FALSE SENTENCE ABOUT A BASKET THE SHOPPER CAN SEE A LINE IN. The readers now EXCLUDE a line
+                     * whose product provably belongs to another store, so a basket every line of which is foreign
+                     * arrives here empty. GuardsGatewayReturn::emptyBasketForeignRefusal() carries the argument;
+                     * the rows are asked directly because the priced basket no longer holds the evidence.
+                     *
+                     * BOUNDED BY THE `empty()` ABOVE, which is the ruling itself: a MIXED basket keeps its own
+                     * lines, is priced for them and must COMPLETE, so it never reaches this branch.
+                     */
+                    if ($this->foreignCartRowsOf($store) !== []) {
+                        return $this->gatewayReturnForeignProductRefusal($request, 'easebuzz');
+                    }
+
                     return Utility::error(['message' => 'Cart is empty.']);
                 }
 

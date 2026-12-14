@@ -42,6 +42,58 @@ use Illuminate\Support\Facades\Log;
 class CartLineProduct
 {
     /**
+     * IS THIS PRODUCT PROVABLY NOT THE BASKET'S? — the rule, with no query, GAP-280.
+     * ---------------------------------------------------------------------------------------------
+     *
+     * WHY A SECOND ENTRY POINT RATHER THAN A SECOND COPY. The two BASKET READS
+     * (`Api\ApiController::cart_list()` and `Cart::cart_list_cookie()`) have the product row in hand
+     * already — they loaded it to decide whether it still exists — so asking `ofStore()` would be a
+     * second query per basket line for an answer they can read off the row. Spelling the comparison
+     * inline at those two sites is what
+     * `ForeignProductCartReadFeedsTheGateTest::test_the_checkout_gate_holds_the_three_outcome_rule`
+     * warns against: it would make a FOURTH copy of a rule that already lives in three places, with
+     * no control that they still agree. So the rule is here once and both readers call it.
+     *
+     * THE THREE OUTCOMES, which that matrix pins and which no caller may tighten on its own:
+     *
+     *     this store's own id   ->  not foreign
+     *     another store's id    ->  FOREIGN
+     *     NULL                  ->  not foreign   (nullable column, legacy rows, and the web cart
+     *                                              writer admits such a product into any basket)
+     *     no product row at all ->  not this method's question; the callers drop it for being gone
+     *
+     * THIS COPIES THE CHECKOUT GATE'S SPELLING, NOT `ofStore()`'s, AND THE REASON IS AN INVARIANT
+     * RATHER THAN A PREFERENCE. The readers' output IS the gate's input:
+     * `GuardsGatewayReturn::basketHasForeignProduct()` is called with `$cartlist['product_list']` by
+     * all seven checkout writers. If a reader were LOOSER than the gate on any value it would price a
+     * line the gate then refuses — which is exactly the dead end GAP-280 records, a shopper shown a
+     * total they can never pay. So READER ⊇ GATE, and the gate's allowance is `$owner === null` and
+     * nothing else.
+     *
+     * `ofStore()` below keeps `! empty($product->store_id)`, so the two differ on exactly ONE value:
+     * `store_id = 0`, which this method calls foreign and `ofStore()` accepts. That divergence is
+     * deliberate and is NOT resolved here, because `ofStore()` is pinned to answer identically to
+     * `Api\ApiController::productOfCartLineStore()` by `CartLineProductAgreesWithTheApiQuoteTest`
+     * and changing one without the other gives one basket two shipping prices. MEASURED, so the
+     * divergence is known to be unreachable rather than merely unlikely: `products.store_id` is
+     * `unsignedBigInteger()->nullable()` with no default
+     * (the `store_id` declaration in `2023_12_26_092822_create_products_table.php`) and NO
+     * first-party writer stores 0 — an
+     * insert that omits the column gets NULL.
+     *
+     * @param  int|string|null  $productStoreId  `products.store_id`, as the row carries it
+     * @param  int|string|null  $basketStoreId   the store the basket belongs to
+     */
+    public static function provablyForeign($productStoreId, $basketStoreId): bool
+    {
+        if ($productStoreId === null || empty($basketStoreId)) {
+            return false;
+        }
+
+        return (int) $productStoreId !== (int) $basketStoreId;
+    }
+
+    /**
      * The product a basket line names, but only within the basket's own store.
      *
      * @param  int|string|null  $productId  the line's `product_id`, as the basket carries it

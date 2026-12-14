@@ -551,7 +551,47 @@ public function saveStoreFcmToken(Request $request)
             $ssLineVariantId = (int) ($value->variant_id ?? 0);
             $ssLineVariant = $ssLineVariantId > 0 ? ProductVariant::find($ssLineVariantId) : null;
 
-            if (empty($ssLineProduct) || ($ssLineVariantId > 0 && empty($ssLineVariant))) {
+            /*
+             * GAP-280. AND A LINE NAMING ANOTHER STORE'S PRODUCT IS NOT PRICED EITHER.
+             *
+             * `Product::find()` above is unscoped -- `Product` carries `StoreScope` but is NOT in
+             * `config/tenancy.php`'s `scoped_models`, so `StoreScope::isActiveFor()` short-circuits
+             * and it adds no predicate for ANY principal -- and a `carts` row CAN hold a foreign
+             * `product_id`. So this loop folded another store's price into this store's total:
+             * MEASURED at `total_final_price = 87.00` for a store-A basket holding one store-A item
+             * at 10.00 and one store-B item at 77.00. The store the predicate is built from is
+             * `$store`, which came from `getStore($slug)` -- the ROUTE -- and never from
+             * `$request->store_id` (caller input is not a tenant check) nor from
+             * `getCurrentStore()`, which reads the `web` guard and answers for a merchant.
+             *
+             * NOT A DISCLOSURE FIX, and the row says so after being driven: the same principal reads
+             * the same name, image and price through store B's own slug on `product-detail`, which
+             * is GAP-244's recorded property. This is an INTEGRITY fix with a user-visible dead end
+             * -- the basket was refused at checkout by `basketHasForeignProduct()`, so the shopper
+             * was shown a figure they could never pay, naming no line.
+             *
+             * THE DECISION, taken by the integrator under delegated product authority: EXCLUDE the
+             * line from the total and REPORT it as an unavailable line the shopper can remove, so
+             * the total is payable. It joins the stale-line structure GAP-241 built rather than
+             * getting a second mechanism -- same `unavailable_products` key, same notice partial,
+             * its own `reason`, because telling a shopper that a product they can still see on
+             * another store's page "is no longer available" is the false statement GAP-303 closed.
+             *
+             * THE ROW IS NOT DELETED. Same reasoning as GAP-241's: this read is reached by ~15 call
+             * sites, gateway callbacks among them, and deleting inside it is a destructive
+             * live-data operation. `cart_qty` with `quantity_type = remove` still clears the line
+             * -- its remove branch touches neither `$product` nor `$ProductVariant` -- and the
+             * `cart_id`, `product_id` and `variant_id` that call needs are published below.
+             *
+             * AND IT IS CHECKED BEFORE THE EXISTENCE QUESTIONS, so a foreign product whose variant
+             * has also been deleted is reported as foreign rather than as deleted: the more
+             * accurate of two true statements, and the one that does not send a merchant hunting
+             * for a deletion that never happened.
+             */
+            $ssLineIsForeign = $ssLineProduct !== null
+                && \App\Support\Commerce\CartLineProduct::provablyForeign($ssLineProduct->store_id, $store->id);
+
+            if ($ssLineIsForeign || empty($ssLineProduct) || ($ssLineVariantId > 0 && empty($ssLineVariant))) {
                 /*
                  * THE NAME IS CARRIED WHEN IT CAN BE, AND ONLY WHEN IT IS THIS STORE'S TO GIVE.
                  *
@@ -640,7 +680,11 @@ public function saveStoreFcmToken(Request $request)
                     'product_id' => (int) $value->product_id,
                     'variant_id' => $ssLineVariantId,
                     'name' => $ssNameIsOurs ? (string) ($ssLineProduct->name ?? '') : $ssSnapshotName,
-                    'reason' => empty($ssLineProduct) ? 'product_unavailable' : 'variant_unavailable',
+                    /* GAP-280's reason is FIRST, for the accuracy argument at the gate above. The
+                       existing two values are untouched, so a client reading them keeps working. */
+                    'reason' => $ssLineIsForeign
+                        ? 'not_sold_by_this_store'
+                        : (empty($ssLineProduct) ? 'product_unavailable' : 'variant_unavailable'),
                 ];
 
                 continue;
@@ -1262,16 +1306,8 @@ public function saveStoreFcmToken(Request $request)
         $cart_array['unavailable_message'] = '';
 
         if (! empty($unavailable_lines)) {
-            $ssGoneNames = array_values(array_filter(array_map(
-                static fn ($ssLine) => $ssLine['name'],
-                $unavailable_lines
-            ), static fn ($ssName) => $ssName !== ''));
-
-            $cart_array['unavailable_message'] = empty($ssGoneNames)
-                ? __('Some items are no longer available and have been removed from your cart.')
-                : __('Some items are no longer available and have been removed from your cart: :products', [
-                    'products' => implode(', ', $ssGoneNames),
-                ]);
+            $cart_array['unavailable_message'] =
+                \App\Support\Commerce\UnavailableCartLines::message($unavailable_lines);
         }
 
         /*
@@ -4181,6 +4217,18 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
             $cartlist_response = $this->cart_list($request, $slug);
             $cartlist = (array)$cartlist_response->getData()->data;
             if (empty($cartlist['product_list'])) {
+                /*
+                 * GAP-280 (A). AN EMPTY BASKET IS NOT ALWAYS AN EMPTY CART -- see
+                 * GuardsGatewayReturn::emptyBasketForeignRefusal() for why this question is asked
+                 * here and what is wrong with the answer it replaces.
+                 */
+                if ($ssWhyEmpty = $this->emptyBasketForeignRefusal($store, 'place_order')) {
+                    return $this->error(
+                        ['message' => $ssWhyEmpty['message'], 'unavailable_products' => $ssWhyEmpty['lines']],
+                        $ssWhyEmpty['message']
+                    );
+                }
+
                 return $this->error(['message' => 'Cart is empty.']);
             }
 
@@ -9043,6 +9091,18 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
 
 
             if (empty($cartlist['product_list'])) {
+                /*
+                 * GAP-280 (A). AN EMPTY BASKET IS NOT ALWAYS AN EMPTY CART -- see
+                 * GuardsGatewayReturn::emptyBasketForeignRefusal() for why this question is asked
+                 * here and what is wrong with the answer it replaces.
+                 */
+                if ($ssWhyEmpty = $this->emptyBasketForeignRefusal($store, 'confirm_order')) {
+                    return $this->error(
+                        ['message' => $ssWhyEmpty['message'], 'unavailable_products' => $ssWhyEmpty['lines']],
+                        $ssWhyEmpty['message']
+                    );
+                }
+
                 return $this->error(['message' => 'Cart is empty.']);
             }
 
@@ -10428,6 +10488,18 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         $cartData = (array) ($cartResponse->getData()->data ?? []);
 
         if (empty($cartData['product_list'])) {
+            /*
+             * GAP-280 (A). AN EMPTY BASKET IS NOT ALWAYS AN EMPTY CART -- see
+             * GuardsGatewayReturn::emptyBasketForeignRefusal() for why this question is asked
+             * here and what is wrong with the answer it replaces.
+             */
+            if ($ssWhyEmpty = $this->emptyBasketForeignRefusal($store, 'payment_sheet')) {
+                return $this->error(
+                    ['message' => $ssWhyEmpty['message'], 'unavailable_products' => $ssWhyEmpty['lines']],
+                    $ssWhyEmpty['message']
+                );
+            }
+
             return $this->error(['message' => __('Your cart is empty.')], __('Your cart is empty.'));
         }
 
@@ -11152,6 +11224,18 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
 
 
             if (empty($cartlist['product_list'])) {
+                /*
+                 * GAP-280 (A). AN EMPTY BASKET IS NOT ALWAYS AN EMPTY CART -- see
+                 * GuardsGatewayReturn::emptyBasketForeignRefusal() for why this question is asked
+                 * here and what is wrong with the answer it replaces.
+                 */
+                if ($ssWhyEmpty = $this->emptyBasketForeignRefusal($store, 'ordersave')) {
+                    return $this->error(
+                        ['message' => $ssWhyEmpty['message'], 'unavailable_products' => $ssWhyEmpty['lines']],
+                        $ssWhyEmpty['message']
+                    );
+                }
+
                 return $this->error(['message' => 'Cart is empty.']);
             }
 

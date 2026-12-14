@@ -9,48 +9,56 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 
 /**
- * GAP-280 — THE TWO THINGS THE MEASUREMENT FOUND UNGUARDED, PINNED.
+ * GAP-280 — THE CHECKOUT GATE'S RULE, AND THE CONTRACT THAT REPLACED ITS COUPLING.
  * =============================================================================================
  *
- * GAP-280 asked for the surviving-line foreign-product disclosure to be CLOSED on both cart
- * readers. It was implemented, measured, and NOT LANDED — the measurement is
- * `tests/Support/Security/bin/measure-foreign-product-cart-read.php` and the decision it raises is
- * the owner's. This file holds the part that is not a decision: two tripwires for the facts the
- * measurement established, both of which pass against unchanged production code.
+ * THIS FILE'S FIRST CASE WAS REPLACED, NOT WEAKENED AND NOT DELETED, AND IT ASKED TO BE.
  *
- * NEITHER CASE BELOW ASSERTS THAT THE DISCLOSURE IS DESIRABLE. The first pins a COUPLING and the
- * second pins a RULE. The disclosure itself is recorded in the script, deliberately not in a test,
- * because a test asserting current behaviour would pin the defect as correct and
- * `.github/known-test-outcomes.json` declares an EMPTY `expected_failures` set whose own README
- * forbids using it as a parking spot.
+ * It used to assert that the cart read STILL HANDS a foreign line to the checkout gate — the
+ * coupling `basketHasForeignProduct($cartlist['product_list'], $store)` creates — as a tripwire so
+ * that scoping the readers could not be done quietly. Its own failure message set the terms:
+ * *"If that is now the intended behaviour, the owner has decided it and this test should be
+ * replaced by one asserting the new contract — not deleted."* It has been, by the integrator under
+ * delegated product authority, and the replacement asserts BOTH halves rather than one:
+ *
+ *   1. the reader no longer puts a foreign line in `product_list` (the new contract), and
+ *   2. the gate still refuses one when it IS handed one (the protection did not move, it was
+ *      pre-empted) — which is strictly more than the old case, whose only claim was (1) inverted.
  *
  * ---------------------------------------------------------------------------------------------
- * WHY THE OBVIOUS FIX WAS NOT LANDED, in one paragraph, because this file is where somebody will
- * come looking.
+ * WHAT CHANGED AND WHY, since this file is where somebody will come looking.
  *
- * Scoping the readers' line lookup makes a foreign product resolve to NULL, which hands the line
- * to the stale-line guard GAP-241 installed: dropped, reported, basket recomputed. It works, and it
- * unifies the two defects into one behaviour. BUT THE READERS FEED THE CHECKOUT GATE —
- * `basketHasForeignProduct()` is called with `$cartlist['product_list']` — so dropping the line
- * empties the gate's input and the gate can no longer fire. MEASURED on
- * `POST {storeA}/get-payment-paiementpro` with a guest cookie basket: with the readers scoped, a
- * basket holding one OWN line and one FOREIGN line WROTE AN ORDER and moved the shopper's own
- * stock 50 -> 48, where today it is refused with "item this store does not sell" and writes none.
- * The cross-tenant protection held in every case — no foreign stock moved and no foreign product
- * reached an order either way — so what changes is only that a refused basket completes. That is a
- * payments behaviour change, it disarms a control `ForeignProductCartChainTest` says was "extended
- * and wired for" that leg, and the gateway arm cannot be repaired from here because it lives in
- * `PaymentController` and the gateway controllers, which this workstream must not edit.
+ * Scoping the readers' line lookup makes a foreign product fall into the stale-line structure
+ * GAP-241 installed: excluded from the priced basket, reported to the shopper through
+ * `unavailable_products`, total recomputed. It was implemented, measured and REVERTED once, because
+ * the readers FEED THE CHECKOUT GATE, so dropping the line empties the gate's input and a MIXED
+ * basket COMPLETES where it was refused. MEASURED then on
+ * `POST {storeA}/get-payment-paiementpro` with a guest cookie basket: one OWN line plus one FOREIGN
+ * line wrote an order and moved the shopper's own stock 50 -> 48, where the unchanged code refused
+ * it with "item this store does not sell" and wrote none. **That is now the INTENDED behaviour** —
+ * GAP-280's decision is that the foreign line is excluded from the total and reported as removable,
+ * and that *the total must then be payable*, so a basket whose remaining lines are all this store's
+ * must complete.
  *
- * AND THE SEVERITY IS LOWER THAN THE ROW IMPLIED, which is why waiting is affordable: section B of
- * the script shows the SAME principal reading the SAME name, price and image through store B's own
- * slug on `product-detail` (HTTP 200) — GAP-244's recorded property. So the reader reveals no field
- * that is not already served to that token holder. What it really does is fold another store's
+ * AND THE CROSS-TENANT PROTECTION NEVER RESTED ON THE GATE, which is why the change is affordable:
+ * the measurement recorded no foreign stock moved and no foreign product in an order in ANY of its
+ * four cases. The excluded line is in no `product_list`, therefore in no `orders.product_json` and
+ * no stock loop. `ForeignCartLineIsNotPricedTest` asserts that on the raw tables, and the gate stays
+ * in place for all seven checkout writers as defence in depth against a basket array assembled some
+ * other way.
+ *
+ * AND THE SEVERITY WAS LOWER THAN THE ROW IMPLIED, which is why this was never a disclosure fix:
+ * section B of `tests/Support/Security/bin/measure-foreign-product-cart-read.php` shows the SAME
+ * principal reading the SAME name, price and image through store B's own slug on `product-detail`
+ * (HTTP 200) — GAP-244's recorded property. What the reader really did was fold another store's
  * price into this store's basket total and leave the basket unpayable.
  */
 class ForeignProductCartReadFeedsTheGateTest extends SecurityTestCase
 {
     use RefreshDatabase;
+
+    /** Read from production rather than restated, so the two cannot drift. */
+    private const REASON_FOREIGN = \App\Support\Commerce\UnavailableCartLines::REASON_FOREIGN;
 
     private function tenant(): array
     {
@@ -87,22 +95,22 @@ class ForeignProductCartReadFeedsTheGateTest extends SecurityTestCase
     }
 
     /**
-     * THE READER'S OUTPUT IS THE CHECKOUT GATE'S INPUT, AND THAT COUPLING IS LOAD-BEARING.
+     * THE CONTRACT THAT REPLACED THE COUPLING — GAP-280's decision, both halves in one case.
      *
-     * `place_order()`, `payment_sheet()` and `ordersave()` all run the guard -- through
-     * `foreignBasketLines($products, $store)` since ruling (B); the boolean
-     * `basketHasForeignProduct()` now delegates to it -- where `$products` IS
-     * `$cartlist['product_list']`. So the gate can only refuse a foreign line while the reader
-     * still PUTS one there. Nothing stated that anywhere, and the obvious remedy for GAP-280 —
-     * scoping the reader — silently breaks it: measured, a mixed basket then completes and writes
-     * an order instead of being refused.
+     * THE COUPLING IS STILL REAL AND IS STILL WORTH KNOWING: `place_order()`, `payment_sheet()` and
+     * `ordersave()` all run the guard through `foreignBasketLines($products, $store)`, where
+     * `$products` IS `$cartlist['product_list']`. So the gate can only refuse a foreign line while
+     * something PUTS one there. What changed is that the reader deliberately no longer does —
+     * GAP-280 excludes the line from the priced basket and reports it, so the total is payable.
      *
-     * This case exists so that change cannot be made quietly. If a future slice scopes the readers
-     * it must either repair the gate's input or take the owner's decision to let such baskets
-     * complete; either way this test reddens and says why, instead of six security cases failing
-     * for reasons that look unrelated.
+     * SO THIS CASE ASSERTS THE PROTECTION DID NOT MOVE, which is the part a reader needs and the
+     * old case never checked. Driving the gate with the SAME foreign product, handed to it
+     * directly, proves the refusal still exists for any caller that assembles a basket array some
+     * other way — a vendored module, a future handler, a replayed gateway payload. If this ever
+     * goes red the gate itself has been disarmed, which is a different and much larger finding than
+     * a reader changing its mind.
      */
-    public function test_the_cart_read_still_hands_a_foreign_line_to_the_checkout_gate(): void
+    public function test_the_cart_read_excludes_a_foreign_line_and_the_gate_still_refuses_one(): void
     {
         [, $storeA] = $this->tenant();
         [, $storeB] = $this->tenant();
@@ -129,25 +137,49 @@ class ForeignProductCartReadFeedsTheGateTest extends SecurityTestCase
             'Authorization' => 'Bearer ' . $shopper->createToken('t')->plainTextToken,
         ])->postJson('/api/' . $storeA->slug . '/cart-list', ['customer_id' => $shopper->id]);
 
-        $served = array_map('intval', array_column((array) $response->json('data.product_list'), 'product_id'));
-
-        $this->assertContains((int) $foreign->id, $served,
-            'The cart read no longer hands the foreign line to the checkout gate. That is the '
-            . 'remedy GAP-280 proposes, and it is not a free one: `basketHasForeignProduct()` at '
-            . 'place_order() / payment_sheet() / ordersave() takes `product_list` as its '
-            . 'input, so with the line gone the gate cannot fire and a MIXED basket COMPLETES and '
-            . 'writes an order where it is refused today (measured: own stock 50 -> 48 on the '
-            . 'PaiementPro return). If that is now the intended behaviour, the owner has decided '
-            . 'it and this test should be replaced by one asserting the new contract — not '
-            . 'deleted.');
-
-        /* And the gate does in fact still refuse, on the arm this workstream owns. */
+        /* PREMISE FIRST: without a provable mismatch neither half of this case proves anything. */
         $this->assertTrue(
             Product::withoutGlobalScopes()->whereKey($foreign->id)->value('store_id') !== null
             && (int) Product::withoutGlobalScopes()->whereKey($foreign->id)->value('store_id') !== (int) $storeA->id,
             'premise: the foreign product is not provably foreign, so the gate would not fire and '
             . 'this case proves nothing'
         );
+
+        $served = array_map('intval', array_column((array) $response->json('data.product_list'), 'product_id'));
+
+        $this->assertSame([(int) $own->id], $served,
+            'The cart read is handing the foreign line to the checkout gate again, which is the '
+            . 'behaviour GAP-280 replaced: the line is priced into a total the gate then refuses, '
+            . 'so the shopper is shown a figure they can never pay. The decision is that the line '
+            . 'is EXCLUDED from the total and reported as removable — see '
+            . 'ForeignCartLineIsNotPricedTest. If the coupling is being restored deliberately, '
+            . 'that is an owner decision and this case states the contract it would reverse.');
+
+        $this->assertSame(self::REASON_FOREIGN,
+            (string) $response->json('data.unavailable_products.0.reason'),
+            'the line vanished from the basket without being reported, which is the failure the '
+            . 'notice partial exists to prevent: the shopper believes they are buying something '
+            . 'they are not');
+
+        /*
+         * AND THE GATE ITSELF STILL REFUSES THE SAME LINE when it is handed one directly. This is
+         * the half the old case did not assert, and it is the one that matters now: the reader
+         * pre-empts the gate, it does not replace it, and seven checkout writers still depend on
+         * the gate for any basket array assembled some other way.
+         */
+        $gate = new class {
+            use \App\Http\Controllers\Concerns\GuardsGatewayReturn;
+
+            public function foreign($products, $store): bool
+            {
+                return $this->basketHasForeignProduct($products, $store);
+            }
+        };
+
+        $this->assertTrue($gate->foreign([['product_id' => $foreign->id]], $storeA),
+            'the checkout gate no longer refuses a basket array holding this foreign line, so the '
+            . 'protection has been DISARMED rather than pre-empted — a much larger finding than a '
+            . 'reader changing its mind');
     }
 
     /**

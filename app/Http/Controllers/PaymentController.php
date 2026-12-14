@@ -2843,6 +2843,14 @@ public function handlePaymeraTrigger00($orderId)
             $cartlist = (array)$response->data;
             
             if (empty($cartlist['product_list'])) {
+                /*
+                 * GAP-280 (A). AN EMPTY BASKET IS NOT ALWAYS AN EMPTY CART -- see
+                 * GuardsGatewayReturn::emptyBasketForeignRefusal().
+                 */
+                if ($ssWhyEmpty = $this->emptyBasketForeignRefusal($store, 'web checkout')) {
+                    return ['error' => $ssWhyEmpty['message']];
+                }
+
                 return ['error' => 'Cart is empty.'];
             }
             
@@ -2870,6 +2878,14 @@ public function handlePaymeraTrigger00($orderId)
             $cartlist = (array)$cartResponse->getData()->data;
             
             if (empty($cartlist['product_list'])) {
+                /*
+                 * GAP-280 (A). AN EMPTY BASKET IS NOT ALWAYS AN EMPTY CART -- see
+                 * GuardsGatewayReturn::emptyBasketForeignRefusal().
+                 */
+                if ($ssWhyEmpty = $this->emptyBasketForeignRefusal($store, 'web checkout')) {
+                    return ['error' => $ssWhyEmpty['message']];
+                }
+
                 return ['error' => 'Cart is empty.'];
             }
             
@@ -4792,6 +4808,20 @@ public function handlePaymeraTrigger00($orderId)
             $response = json_decode(json_encode($response));
             $cartlist = (array) $response->data;
             if (empty($cartlist['product_list'])) {
+                /*
+                 * GAP-280 (A). AN EMPTY BASKET IS NOT ALWAYS AN EMPTY CART, AND "Cart is empty." IS THEN A
+                 * FALSE SENTENCE ABOUT A BASKET THE SHOPPER CAN SEE A LINE IN. The readers now EXCLUDE a line
+                 * whose product provably belongs to another store, so a basket every line of which is foreign
+                 * arrives here empty. GuardsGatewayReturn::emptyBasketForeignRefusal() carries the argument;
+                 * the rows are asked directly because the priced basket no longer holds the evidence.
+                 *
+                 * BOUNDED BY THE `empty()` ABOVE, which is the ruling itself: a MIXED basket keeps its own
+                 * lines, is priced for them and must COMPLETE, so it never reaches this branch.
+                 */
+                if ($this->foreignCartRowsOf($store) !== []) {
+                    return $this->gatewayReturnForeignProductRefusal($request, 'storefront-return');
+                }
+
                 return $this->error(['message' => 'Cart is empty.']);
             }
             $cartlist_final_price = !empty($cartlist['final_price']) ? $cartlist['final_price'] : 0;
@@ -4819,6 +4849,20 @@ public function handlePaymeraTrigger00($orderId)
             $cartlist_response = $cartt->cart_list($request, $slug);
             $cartlist = (array) $cartlist_response->getData()->data;
             if (empty($cartlist['product_list'])) {
+                /*
+                 * GAP-280 (A). AN EMPTY BASKET IS NOT ALWAYS AN EMPTY CART, AND "Cart is empty." IS THEN A
+                 * FALSE SENTENCE ABOUT A BASKET THE SHOPPER CAN SEE A LINE IN. The readers now EXCLUDE a line
+                 * whose product provably belongs to another store, so a basket every line of which is foreign
+                 * arrives here empty. GuardsGatewayReturn::emptyBasketForeignRefusal() carries the argument;
+                 * the rows are asked directly because the priced basket no longer holds the evidence.
+                 *
+                 * BOUNDED BY THE `empty()` ABOVE, which is the ruling itself: a MIXED basket keeps its own
+                 * lines, is priced for them and must COMPLETE, so it never reaches this branch.
+                 */
+                if ($this->foreignCartRowsOf($store) !== []) {
+                    return $this->gatewayReturnForeignProductRefusal($request, 'storefront-return');
+                }
+
                 return $this->error(['message' => 'Cart is empty.']);
             }
 
@@ -5962,6 +6006,20 @@ $result = app(\App\Services\StoreNotificationService::class)
             $cartlist = (array) $response->data;
 
             if (empty($cartlist['product_list'])) {
+                /*
+                 * GAP-280 (A). AN EMPTY BASKET IS NOT ALWAYS AN EMPTY CART, AND "Cart is empty." IS THEN A
+                 * FALSE SENTENCE ABOUT A BASKET THE SHOPPER CAN SEE A LINE IN. The readers now EXCLUDE a line
+                 * whose product provably belongs to another store, so a basket every line of which is foreign
+                 * arrives here empty. GuardsGatewayReturn::emptyBasketForeignRefusal() carries the argument;
+                 * the rows are asked directly because the priced basket no longer holds the evidence.
+                 *
+                 * BOUNDED BY THE `empty()` ABOVE, which is the ruling itself: a MIXED basket keeps its own
+                 * lines, is priced for them and must COMPLETE, so it never reaches this branch.
+                 */
+                if ($this->foreignCartRowsOf($store) !== []) {
+                    return $this->error(['message' => __('Your cart contains an item this store does not sell. Please review your cart and try again.')]);
+                }
+
                 return $this->error(['message' => 'Cart is empty.']);
             }
 
@@ -5982,6 +6040,20 @@ $result = app(\App\Services\StoreNotificationService::class)
             $cartlist = (array) $cartlist_response->getData()->data;
 
             if (empty($cartlist['product_list'])) {
+                /*
+                 * GAP-280 (A). AN EMPTY BASKET IS NOT ALWAYS AN EMPTY CART, AND "Cart is empty." IS THEN A
+                 * FALSE SENTENCE ABOUT A BASKET THE SHOPPER CAN SEE A LINE IN. The readers now EXCLUDE a line
+                 * whose product provably belongs to another store, so a basket every line of which is foreign
+                 * arrives here empty. GuardsGatewayReturn::emptyBasketForeignRefusal() carries the argument;
+                 * the rows are asked directly because the priced basket no longer holds the evidence.
+                 *
+                 * BOUNDED BY THE `empty()` ABOVE, which is the ruling itself: a MIXED basket keeps its own
+                 * lines, is priced for them and must COMPLETE, so it never reaches this branch.
+                 */
+                if ($this->foreignCartRowsOf($store) !== []) {
+                    return $this->error(['message' => __('Your cart contains an item this store does not sell. Please review your cart and try again.')]);
+                }
+
                 return Utility::error(['message' => 'Cart is empty.']);
             }
 
@@ -6562,6 +6634,20 @@ $result = app(\App\Services\StoreNotificationService::class)
             $response = json_decode(json_encode($response));
             $cartlist = (array) $response->data;
             if (empty($cartlist['product_list'])) {
+                /*
+                 * GAP-280 (A). AN EMPTY BASKET IS NOT ALWAYS AN EMPTY CART, AND "Cart is empty." IS THEN A
+                 * FALSE SENTENCE ABOUT A BASKET THE SHOPPER CAN SEE A LINE IN. The readers now EXCLUDE a line
+                 * whose product provably belongs to another store, so a basket every line of which is foreign
+                 * arrives here empty. GuardsGatewayReturn::emptyBasketForeignRefusal() carries the argument;
+                 * the rows are asked directly because the priced basket no longer holds the evidence.
+                 *
+                 * BOUNDED BY THE `empty()` ABOVE, which is the ruling itself: a MIXED basket keeps its own
+                 * lines, is priced for them and must COMPLETE, so it never reaches this branch.
+                 */
+                if ($this->foreignCartRowsOf($store) !== []) {
+                    return $this->error(['message' => __('Your cart contains an item this store does not sell. Please review your cart and try again.')]);
+                }
+
                 return $this->error(['message' => 'Cart is empty.']);
             }
             $cartlist_final_price = !empty($cartlist['final_price']) ? $cartlist['final_price'] : 0;
@@ -6589,6 +6675,20 @@ $result = app(\App\Services\StoreNotificationService::class)
             $cartlist_response = $cartt->cart_list($request, $slug);
             $cartlist = (array) $cartlist_response->getData()->data;
             if (empty($cartlist['product_list'])) {
+                /*
+                 * GAP-280 (A). AN EMPTY BASKET IS NOT ALWAYS AN EMPTY CART, AND "Cart is empty." IS THEN A
+                 * FALSE SENTENCE ABOUT A BASKET THE SHOPPER CAN SEE A LINE IN. The readers now EXCLUDE a line
+                 * whose product provably belongs to another store, so a basket every line of which is foreign
+                 * arrives here empty. GuardsGatewayReturn::emptyBasketForeignRefusal() carries the argument;
+                 * the rows are asked directly because the priced basket no longer holds the evidence.
+                 *
+                 * BOUNDED BY THE `empty()` ABOVE, which is the ruling itself: a MIXED basket keeps its own
+                 * lines, is priced for them and must COMPLETE, so it never reaches this branch.
+                 */
+                if ($this->foreignCartRowsOf($store) !== []) {
+                    return $this->error(['message' => __('Your cart contains an item this store does not sell. Please review your cart and try again.')]);
+                }
+
                 return $this->error(['message' => 'Cart is empty.']);
             }
 

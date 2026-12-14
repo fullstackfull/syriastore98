@@ -115,7 +115,18 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 453 lines
+### `warning` — 456 lines
+
+> **[2026-12-14, LANE, GAP-280] 453 -> 456, THREE LINES, TWO OF WHICH THIS LANE WROTE AND ONE OF
+> WHICH IT ONLY FOUND.** The heading is re-derived from the rows below, not adjusted by the
+> difference. The lane added a refusal in `Product::ProductPrice()` and one in
+> `GuardsGatewayReturn::emptyBasketForeignRefusal()`; the third row,
+> `RefundIntegrityService` :: *Refund entitlement stood the recorded payment in for an order with
+> no recorded total*, is **prior-lane debt** — the call is on the branch point `4ac151b9b` and this
+> document already lacked it, so `SecurityLogInventoryTest`'s source-completeness limb was ALREADY
+> red before this work, exactly as the note below records for fifteen lines at a previous
+> integration. It is documented rather than left red, and attributed rather than absorbed. Full
+> entry: *The three rows added 2026-12-14* below.
 
 > **[2026-12-07, INTEGRATION, p-h-saas] 445 -> 447, TWO LINES, RE-DERIVED BY THE INSTRUMENT.**
 > Lane p-h-saas documented two new `warning` rows (SaaS/operator surfaces). The heading is the
@@ -454,6 +465,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Concerns/ResolvesPendingPartialPayment.php` | Gateway capture not reconciled: the settled balance belongs to another store. |
 | `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: the durable reference is already recorded. |
 | `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: the payment identity is absent or unusable. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | checkout refused: every line in the basket names a product this store does not sell |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan purchase refused before any write: the provider has no usable credentials. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation refused: this provider reference has already activated a plan. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation refused: provider is disabled pending verification. |
@@ -674,6 +686,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Models/Order.php` | Order return refused: the order carries no readable product_json |
 | `app/Models/Order.php` | Order return refused: the order lines are not in a shape this workflow can return |
 | `app/Models/Order.php` | order return refused: the order carries no store_id |
+| `app/Models/Product.php` | refused to price a product that belongs to another store |
 | `app/Models/Utility.php` | New Order webhook skipped: no store could be resolved for the order |
 | `app/Models/Utility.php` | New Order webhook skipped: the resolved store does not exist |
 | `app/Observers/OrderObserver.php` | Gateway capture not bound: the order belongs to another store. |
@@ -816,6 +829,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/RefundIntegrityService.php` | Refund tax withheld: the order records tax on top of its lines but no tax-exclusive basis can be derived |
 | `app/Services/RefundIntegrityService.php` | Refund tax withheld: the order records more tax than the basis it could have been charged on |
 | `app/Services/RefundIntegrityService.php` | Refund entitlement found settled refunds on an order that records no payment |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement stood the recorded payment in for an order with no recorded total |
 | `app/Services/RefundPolicy.php` | A store refund policy could not be read; the action was refused |
 | `app/Services/RefundPolicy.php` | A store shipping-refund policy confirmation could not be read; the policy is treated as unconfirmed |
 | `app/Services/Reports/ScheduledReportRunner.php` | scheduled analytics report: stored recipient differs from the owner address; using the owner |
@@ -893,6 +907,32 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/StoreBoundFilesystem.php` | a delete outside the current store was refused |
 | `app/Support/Tenancy/OperatorStoreSelection.php` | Report refused: operator has selected no merchant store |
 <!-- counts: error=95 info=22 debug=1 -->
+
+---
+
+### The three rows added 2026-12-14 (`GAP-280`, a cart line this store does not sell) — one of which is PRIOR-LANE DEBT and is named as such
+
+`app/Models/Product.php` — *refused to price a product that belongs to another store*
+`app/Http/Controllers/Concerns/GuardsGatewayReturn.php` — *checkout refused: every line in the basket names a product this store does not sell*
+`app/Services/RefundIntegrityService.php` — *Refund entitlement stood the recorded payment in for an order with no recorded total*
+
+**THE THIRD ROW IS NOT THIS CHANGE'S, AND SAYING SO IS THE POINT.** `GAP-280`'s lane added the
+first two lines. The resync tool, run before committing, reported **two** lines in `app/` that this
+document did not hold — and one of them is in a file the lane never touched. Measured against the
+branch point (`git show 4ac151b9b:app/Services/RefundIntegrityService.php`): the call is already
+there and this document already lacked it, so `SecurityLogInventoryTest`'s source-completeness limb
+was **already red on the branch point**, exactly as the `2026-12-07` note above records happening to
+fifteen lines at a previous integration. It is documented here rather than left red, because the
+remedy is a table row and a lane that leaves a required gate red makes its own work unmeasurable;
+the attribution is stated so the next reader does not credit it to `GAP-280`.
+
+| | |
+|---|---|
+| **destination** | the application log, the same channel and retention as every other row here. No new sink, no new channel. |
+| **reader** | for the `Product.php` line: a merchant or operator asked why a basket shows a line that is not priced, and whoever audits whether a cart read ever priced another store's catalogue. It carries `slug`, `slug_store_id`, `product_store_id`, `product_id` and `variant_id` — both store ids, which is the whole content of the decision. For the refund line: the independent financial reviewer reconciling one refund against one order. |
+| **why the `Product.php` line is a `warning` and not `info`** | It marks a control refusing something. `Product::ProductPrice()` re-finds the product with an unscoped `Product::find()`, so it could price a product belonging to another store for any caller that hands it a mismatched slug and id; the line fires only when that provably happened, which on a healthy tenant is never. A basket cannot reach it through the first-party cart writer (`ForeignProductShippingQuoteTest` pins the refusal), so one firing means a `carts` row was written by something else — a vendored module writer — and that is worth a human. |
+| **it cannot become noise** | Both readers now EXCLUDE such a line before pricing it, so the engine's own refusal is reached only by a caller outside the two cart reads, and only for a provable store mismatch. A `NULL` `store_id` — the legacy and nullable case — is priced as before and logs nothing. |
+| **the second row was ALMOST invisible to this census, and that is why its message is a constant** | `GuardsGatewayReturn::emptyBasketForeignRefusal()`'s line was first written as `$where . ' refused: …'`, with the calling handler's name concatenated in front. The census matches a quote immediately after the opening parenthesis, so it saw **nothing** — a `warning` with no row here and therefore, in this document's own words, no stated destination, and no ratchet that would ever have asked. It was found by running the resync tool before committing rather than by a red test. The sentence is now a constant and the caller's label rides in the context as `where`, which the six call sites pass unchanged. The same test records 23 call sites that were invisible for the neighbouring reason — the message sat on the line below the call — and treats the invisibility as the defect rather than the formatting; this is that lesson applied one syntax over. |
 
 ---
 

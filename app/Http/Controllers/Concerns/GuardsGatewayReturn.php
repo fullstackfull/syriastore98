@@ -1629,8 +1629,54 @@ trait GuardsGatewayReturn
      */
     protected function foreignBasketLines($products, $store): array
     {
-        if (empty($products) || empty($store) || empty($store->id)) {
+        if (empty($store) || empty($store->id)) {
             return [];
+        }
+
+        /*
+         * GAP-280 (A). AN EMPTY PRICED BASKET IS NOT THE SAME AS AN EMPTY BASKET, AND READING IT
+         * THAT WAY WOULD HAVE WRITTEN AN ORDER WITH NO LINES IN IT.
+         * =========================================================================================
+         *
+         * THE PROBLEM THIS SOLVES WAS CREATED BY GAP-280's OWN FIX, which is why it is here rather
+         * than in the readers. Both cart readers now EXCLUDE a line whose product provably belongs
+         * to another store -- that is the decision, and it is what makes the shopper's total
+         * payable. But the readers' output IS this guard's input (`$cartlist['product_list']`), so
+         * for a basket whose EVERY line is foreign the priced basket comes back EMPTY and this
+         * method would find nothing to object to. Two consequences, and the second is the serious
+         * one:
+         *
+         *   1. The refusal would stop saying what is true. The shopper has a basket they can see a
+         *      line in, and the handlers' fallback sentence is "Cart is empty." -- the GAP-303 class
+         *      of defect (a refusal that tells the shopper something false) arriving by the hand of
+         *      the change that was meant to close GAP-280's dead end.
+         *
+         *   2. THE GATEWAY RETURNS WOULD WRITE AN EMPTY ORDER. `PaiementProPaymentController` and
+         *      its siblings wrap only their STOCK LOOP in `if (!empty($products))`; `new Order()`
+         *      sits OUTSIDE it. So an empty priced basket skips the loop and still reaches the order
+         *      write -- a captured payment recorded against an order with no lines. Refusing above
+         *      the loop, as this guard already does, is the placement that prevents it.
+         *
+         * SO THE QUESTION IS ASKED OF THE `carts` ROWS DIRECTLY WHEN THERE IS NOTHING PRICED, which
+         * is the SAME shape and the same justification as `basketHasMissingProductRow()` next door:
+         * that guard exists because the readers DROP a line whose row is gone, and this one exists
+         * because they now also drop a line that is somebody else's. The principal is DERIVED here
+         * and never passed in, for the reason recorded at length on that method -- `forCustomer()`
+         * accepting an id is one careless call site away from being handed `$request->customer_id`,
+         * and `CartScopesTest` refuses it.
+         *
+         * ONLY WHEN THE PRICED BASKET IS EMPTY, AND THAT BOUND IS THE DECISION ITSELF rather than a
+         * convenience. A MIXED basket -- one own line, one foreign -- must COMPLETE for its own
+         * line: that is GAP-280's ruling, "the total must then be payable". With `$products`
+         * non-empty this method behaves exactly as it did, so a mixed basket is not refused and the
+         * seven checkout writers see no change for it. What is restored is only the refusal for a
+         * basket that has nothing payable left, and the accurate sentence that goes with it.
+         *
+         * THE COST IS ONE QUERY ON AN ALREADY-FAILING CHECKOUT. A basket with something to charge
+         * never reaches this branch.
+         */
+        if (empty($products)) {
+            return $this->foreignCartRowsOf($store);
         }
 
         $offending = [];
@@ -1723,6 +1769,140 @@ trait GuardsGatewayReturn
         }
 
         return $offending;
+    }
+
+    /**
+     * The shopper's own `carts` rows that name a product belonging to another store — GAP-280 (A).
+     *
+     * ASKED OF THE TABLE, NOT OF A BASKET ARRAY, and only from {@see foreignBasketLines()} when the
+     * priced basket is empty; the reasoning for both is in that method's own comment. The shape is
+     * copied from `basketHasMissingProductRow()` deliberately rather than invented: same principal
+     * derivation, same `withoutGlobalScopes()` on a store predicate built from the resolved store,
+     * same fail-closed scopes.
+     *
+     * THE RETURNED LINES CARRY NO NAME, AND THAT IS NOT AN OVERSIGHT. `carts` holds no product name,
+     * and reading one from the foreign `products` row would put another store's catalogue text in a
+     * refusal shown to this store's shopper — the disclosure gate GAP-241 installed in both readers
+     * and which this change must not route around. `cart_id` IS carried, because the decision
+     * requires the shopper to be able to REMOVE the line and `cart_qty`'s remove branch keys on the
+     * identifiers published here.
+     *
+     * IT ASKS THE PRODUCT HALF AND NOT THE VARIANT HALF, and the omission is reasoned rather than
+     * forgotten. {@see foreignBasketLines()} asks both, because a line can offend by its product or
+     * by a variant belonging to another product. This method is reached ONLY when the priced basket
+     * is empty, i.e. only for lines the readers EXCLUDED, and they exclude exactly three shapes: a
+     * provably foreign product (this method's question), a product row that is gone, and a variant
+     * row that is gone. The last two are `basketHasMissingProductRow()`'s question and it already
+     * consults the same table for them. A line whose variant exists but belongs to another product
+     * is PRICED by the readers, so `$products` is non-empty and the normal path above runs its
+     * variant half as before. There is no fourth shape, so there is no gap -- and if a reader ever
+     * learns to exclude one, it belongs in this list and in a case beside the others.
+     *
+     * `withoutGlobalScopes()` on `Cart` because `Cart` IS in `config/tenancy.php`'s `scoped_models`
+     * and DOES filter: left to the scope, this query would answer against whichever tenant happens
+     * to be resolved rather than against the store the checkout is for. The explicit
+     * `where('store_id', $store->id)` is the whole control, and `$store` came from the route.
+     *
+     * @return array<int, array{cart_id: int, product_id: int, variant_id: int, name: string, reason: string}>
+     */
+    protected function foreignCartRowsOf($store): array
+    {
+        if (empty($store) || empty($store->id)) {
+            return [];
+        }
+
+        $customerId = auth('customers')->id();
+        $guestCookie = \Cookie::get('cart');
+
+        $query = \App\Models\Cart::withoutGlobalScopes()->where('store_id', $store->id);
+
+        $query = $customerId
+            ? $query->forCustomer(auth('customers')->id())
+            : $query->forGuestCookie(is_string($guestCookie) ? $guestCookie : '');
+
+        $offending = [];
+
+        foreach ($query->get(['id', 'product_id', 'variant_id']) as $row) {
+            if (empty($row->product_id) || ! is_numeric($row->product_id)) {
+                continue;
+            }
+
+            $owner = \App\Models\Product::withoutGlobalScopes()
+                ->whereKey($row->product_id)
+                ->value('store_id');
+
+            if (! \App\Support\Commerce\CartLineProduct::provablyForeign($owner, $store->id)) {
+                continue;
+            }
+
+            $offending[] = [
+                'cart_id' => (int) $row->id,
+                'product_id' => (int) $row->product_id,
+                'variant_id' => (int) ($row->variant_id ?? 0),
+                'name' => '',
+                'reason' => 'not_sold_by_this_store',
+            ];
+        }
+
+        return $offending;
+    }
+
+    /**
+     * WHY A BASKET IS EMPTY, WHEN IT IS EMPTY BECAUSE THIS STORE SELLS NONE OF IT — GAP-280 (A).
+     *
+     * EVERY CHECKOUT ENTRY POINT REFUSES AN EMPTY BASKET BEFORE IT ASKS ANYTHING ELSE, and until
+     * GAP-280 that order of questions was free: a basket naming another store's product came back
+     * from the cart reader WITH that line in it, so `empty($cartlist['product_list'])` was false and
+     * the ownership gate below got its turn. The ruling changes the premise -- the readers now
+     * EXCLUDE such a line -- so for a basket whose EVERY line is foreign the reader answers with an
+     * empty `product_list` and the handler refuses with "Cart is empty." about a basket the shopper
+     * is looking at a line in.
+     *
+     * THAT SENTENCE IS FALSE, AND A FALSE REFUSAL IS THE DEFECT GAP-280 IS FILED UNDER. The whole
+     * finding is a user-visible dead end: a total the shopper could not pay, refused with "Product
+     * not found ." about a product that exists, naming no line. Replacing one false sentence with
+     * another would close the arithmetic and leave the dead end exactly where it was -- the shopper
+     * is now told their cart is empty while they can see what is in it, which is, if anything,
+     * harder to act on. GAP-303 is the register's name for that class.
+     *
+     * SO THE EMPTY-BASKET REFUSAL ASKS THE `carts` ROWS WHY. Returns null when the basket really is
+     * empty, so the caller keeps its own wording; otherwise the accurate refusal and the lines to
+     * put in `unavailable_products`, which is what lets the shopper find and remove them. The log
+     * line is written here so the five call sites cannot drift in what they record, which is the
+     * same reason {@see foreignBasketRefusal()} exists.
+     *
+     * @return array{message: string, lines: array<int, array<string, mixed>>}|null
+     */
+    protected function emptyBasketForeignRefusal($store, string $where): ?array
+    {
+        $lines = $this->foreignCartRowsOf($store);
+
+        if ($lines === []) {
+            return null;
+        }
+
+        /*
+         * THE MESSAGE IS A CONSTANT AND `$where` IS CONTEXT, which is not a style choice.
+         * `SecurityLogInventoryTest`'s census matches a quote immediately after the opening
+         * parenthesis, so `$where . ' refused: ...'` is a `warning` the ratchet structurally
+         * CANNOT see -- a log line with no row in `docs/security/P01-OBSERVABILITY-INVENTORY.md`
+         * and therefore, in that document's own words, no stated destination. The same test
+         * records 23 call sites that were invisible for the neighbouring reason (the message sat
+         * on the next line) and treats that as the defect rather than the formatting. So the
+         * sentence is static and the caller's label rides in the context, where a reader filtering
+         * the log can still get it.
+         */
+        \Illuminate\Support\Facades\Log::warning(
+            'checkout refused: every line in the basket names a product this store does not sell',
+            [
+                'where' => $where,
+                'store_id' => $store->id ?? null,
+                'customer_id' => auth('customers')->id(),
+                'lines' => count($lines),
+            ]
+        );
+
+        return ['message' => $this->foreignBasketRefusal($lines), 'lines' => $lines];
     }
 
     /**

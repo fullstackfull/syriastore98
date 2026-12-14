@@ -388,7 +388,34 @@ class Cart extends Model
                 $ssLineVariantId = (int) ($cart_value->variant_id ?? 0);
                 $ssLineVariant = $ssLineVariantId > 0 ? ProductVariant::find($ssLineVariantId) : null;
 
-                if (empty($ssLineProduct) || ($ssLineVariantId > 0 && empty($ssLineVariant))) {
+                /*
+                 * GAP-280, THE GUEST TWIN -- and the register calls this the WIDER half, because it
+                 * is the arm a shopper actually browses.
+                 *
+                 * Identical rule, identical outcome, one shared predicate: the `Product::find()`
+                 * above is unscoped (`Product` carries `StoreScope` and is NOT in
+                 * `config/tenancy.php`'s `scoped_models`, so the scope is inert for every
+                 * principal), and a guest `carts` row can name a foreign product exactly as a
+                 * signed-in one can. Such a line's price was folded into this store's total and the
+                 * basket was then refused at checkout -- the dead end GAP-280 records.
+                 *
+                 * THE STORE IS `$store_id`, WHICH IS THIS ARM'S ROUTE-DERIVED TENANT and the same
+                 * value `Cart::forGuestCookie($Carts)->where('store_id', $store_id)` already filtered
+                 * the ROWS by. It is `$store->id ?? getCurrentStore()`, and `getCurrentStore()` reads
+                 * the DEFAULT (`web`) guard, so for a guest on a `Store::find('')` miss it is null --
+                 * `provablyForeign()` then answers FALSE for every line, which is the pre-existing
+                 * behaviour unchanged rather than a new refusal. Fail-open here is correct and not
+                 * convenient: with no store resolved the row filter above has already matched
+                 * nothing, so there is no basket for this question to be asked of.
+                 *
+                 * `CartLineProduct::provablyForeign()` rather than a fourth inline copy of the rule;
+                 * its docblock states the three outcomes and why it copies the checkout gate's
+                 * spelling.
+                 */
+                $ssLineIsForeign = $ssLineProduct !== null
+                    && \App\Support\Commerce\CartLineProduct::provablyForeign($ssLineProduct->store_id, $store_id);
+
+                if ($ssLineIsForeign || empty($ssLineProduct) || ($ssLineVariantId > 0 && empty($ssLineVariant))) {
                     /*
                      * THE NAME IS CARRIED ONLY WHEN IT IS THIS STORE'S TO GIVE, and the test is a
                      * PROVABLE MISMATCH rather than equality.
@@ -471,7 +498,11 @@ class Cart extends Model
                         'product_id' => (int) $cart_value->product_id,
                         'variant_id' => $ssLineVariantId,
                         'name' => $ssNameIsOurs ? (string) ($ssLineProduct->name ?? '') : $ssSnapshotName,
-                        'reason' => empty($ssLineProduct) ? 'product_unavailable' : 'variant_unavailable',
+                        /* GAP-280's reason is FIRST, for the accuracy argument at the gate above.
+                           The existing two values are untouched. */
+                        'reason' => $ssLineIsForeign
+                            ? 'not_sold_by_this_store'
+                            : (empty($ssLineProduct) ? 'product_unavailable' : 'variant_unavailable'),
                     ];
 
                     continue;
@@ -972,16 +1003,8 @@ class Cart extends Model
         $cart_array['unavailable_message'] = '';
 
         if (! empty($unavailable_lines)) {
-            $ssGoneNames = array_values(array_filter(array_map(
-                static fn ($ssLine) => $ssLine['name'],
-                $unavailable_lines
-            ), static fn ($ssName) => $ssName !== ''));
-
-            $cart_array['unavailable_message'] = empty($ssGoneNames)
-                ? __('Some items are no longer available and have been removed from your cart.')
-                : __('Some items are no longer available and have been removed from your cart: :products', [
-                    'products' => implode(', ', $ssGoneNames),
-                ]);
+            $cart_array['unavailable_message'] =
+                \App\Support\Commerce\UnavailableCartLines::message($unavailable_lines);
         }
 
         /*

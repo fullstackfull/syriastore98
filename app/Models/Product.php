@@ -488,6 +488,58 @@ protected $appends = ["in_cart", "in_whishlist", "final_price", "category_name"]
         $product = Product::find($productId);
 
         /*
+         * GAP-280, THE SECOND SITE -- AND A PREDICATE AT THE CALLER ALONE DOES NOT CLOSE IT.
+         * =========================================================================================
+         *
+         * WHY ONE WAS NOT ENOUGH, which is the thing to read before deleting this. GAP-280's
+         * remediation names the two cart readers, and scoping them is most of the fix -- but this
+         * method RE-FINDS THE PRODUCT ITSELF, one line up, with a bare `Product::find()`. `Product`
+         * carries `StoreScope` and is absent from `config/tenancy.php`'s `scoped_models`, so
+         * `StoreScope::isActiveFor()` short-circuits and that lookup reaches every tenant's
+         * catalogue for every principal, shopper and operator alike. A caller therefore only has to
+         * hand this method one store's slug and another store's product id to get a price back --
+         * and SEVENTEEN call sites do exactly that shape today (3 in `Api\ApiController::cart_list()`,
+         * 14 in `Cart::cart_list_cookie()`), with nothing stopping an eighteenth arriving after the
+         * readers are scoped. A guard at the callers is a guard on the callers that exist.
+         *
+         * WHAT WAS WRONG WITH THE ANSWER, precisely, because "it leaked a price" is NOT the finding:
+         * the price is public through store B's own slug (GAP-244), so this is an INTEGRITY defect.
+         * Everything below -- `TaxOption`, `TaxMethod`, `activeFlashSaleFor()`, `PriceListReader`,
+         * `DiscountStackPolicy` -- is read for `$store`, i.e. the SLUG's store, while `$price`
+         * starts from the FOREIGN product's own base. The figure returned was therefore store A's
+         * tax, currency and campaigns applied to store B's price: a number that belongs to neither
+         * store and that no merchant set. Measured through the signed-in reader at
+         * `total_final_price = 87.00` on a basket whose honest total is 10.00.
+         *
+         * `0` RATHER THAN NULL OR AN EXCEPTION, and each alternative was considered. `max($price, 0)`
+         * below already makes 0 this method's floor, so 0 is in-contract for every one of its ~25
+         * callers: none of them has to learn a new shape, and none can print "" or warn on a null in
+         * a Blade or a currency formatter. An exception would turn a read into HTTP 500 on paths
+         * including the storefront product page and the POS till. 0 cannot become a free sale: the
+         * two cart readers now EXCLUDE such a line from `product_list` entirely, so it reaches no
+         * order write and no stock loop, and `GuardsGatewayReturn::basketHasForeignProduct()` still
+         * refuses any basket array that does hold one.
+         *
+         * NOT A NEW RULE: `CartLineProduct::provablyForeign()` is the same three-outcome predicate
+         * the checkout gate and both cart readers ask, so a NULL `store_id` (nullable column, legacy
+         * rows) is still priced and only a PROVABLE mismatch is refused. An unresolvable slug leaves
+         * `$store` null, `provablyForeign()` answers false, and this method behaves exactly as it did
+         * -- this change adds no new failure mode to a path that works today.
+         */
+        if ($product !== null
+            && \App\Support\Commerce\CartLineProduct::provablyForeign($product->store_id, $store->id ?? null)) {
+            \Illuminate\Support\Facades\Log::warning('refused to price a product that belongs to another store', [
+                'slug' => $slug,
+                'slug_store_id' => $store->id ?? null,
+                'product_store_id' => $product->store_id,
+                'product_id' => $productId,
+                'variant_id' => $variantId,
+            ]);
+
+            return 0;
+        }
+
+        /*
          * `PRICE-002` / `GAP-186` — THE FIRST-PARTY PRICE LIST, A LAYER OF THIS ONE ENGINE
          * (`App\Support\Commerce\DiscountStackPolicy::LAYER_PRICE_LIST`, priority 1).
          *

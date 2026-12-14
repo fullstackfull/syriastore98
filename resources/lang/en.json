@@ -8340,5 +8340,7 @@
     "Payment Failed.": "Payment Failed.",
     "Something went wrong, Please try again": "Something went wrong, Please try again",
     "Failed to initiate Skrill payment. Please try again.": "Failed to initiate Skrill payment. Please try again.",
-    "The notification field must be a list of notification names.": "The notification field must be a list of notification names."
+    "The notification field must be a list of notification names.": "The notification field must be a list of notification names.",
+    "Some items in your cart are not sold by this store, so they are not included in your total. Remove them to continue.": "Some items in your cart are not sold by this store, so they are not included in your total. Remove them to continue.",
+    "Some items in your cart are not sold by this store, so they are not included in your total. Remove them to continue: :products": "Some items in your cart are not sold by this store, so they are not included in your total. Remove them to continue: :products"
 }
