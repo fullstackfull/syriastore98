@@ -46,7 +46,7 @@ None. Every confirmed finding is named by a test, the traceability matrix or the
 | `P4-F034` | order-lifecycle | test | 1 file: `tests/Feature/Commerce/MerchantCancelRestockTest.php` |
 | `P4-F037` | order-lifecycle | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F044` | payments-core | test | 2 files: `tests/Feature/Commerce/GatewayCancelReturnWritesNoOrderTest.php`, `tests/Support/bin/mutate-p4f144-aamarpay-cancel-leg.py` |
-| `P4-F046` | payments-core | test | 1 file: `tests/Feature/Commerce/GatewayCallbackDestinationTest.php` |
+| `P4-F046` | payments-core | test | 2 files: `tests/Feature/Commerce/GatewayCallbackDestinationTest.php`, `tests/Unit/Payments/StorefrontBenefitLogCarriesNoProviderBodyTest.php` |
 | `P4-F056` | inventory-stock | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F062` | pricing-discounts | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F063` | pricing-discounts | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |

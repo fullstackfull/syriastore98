@@ -493,41 +493,72 @@ final class PosCustomerAddressTenancyTest extends SecurityTestCase
     }
 
     // =============================================================================================
-    //  A FOURTH FINDING, FOUND WHILE DRIVING THE OTHER THREE: `printView()` HAS NO PERMISSION GATE
+    //  A FOURTH FINDING, FOUND WHILE DRIVING THE OTHER THREE: `printView()`'s PERMISSION GATE
     // =============================================================================================
 
     /**
-     * PINNED, NOT FIXED, AND THE PIN IS THE WRONG WAY ROUND ON PURPOSE -- INVERT IT WHEN THE GATE
-     * IS ADDED, DO NOT DELETE IT.
+     * THE PIN, INVERTED -- `GAP-397` IS CLOSED AND THIS IS WHAT STOPS THE GATE BEING REVERTED
+     * SILENTLY. The previous single case asserted the DEFECT behind a premise, and its own failure
+     * message said to INVERT it rather than delete it when the gate landed. This is that inversion:
+     * three refusal cases (over HTTP, by direct call, and for a principal that is not a `User`) and
+     * three admission controls (the store's own owner, a permitted staff member, the platform
+     * operator), replacing it.
      *
-     * `PosController` has three permission checks: `index()` on `Manage Pos`, `create()` and
-     * `store()` on `Create Pos`. **`printView()` has none.** Measured on one fixture, four requests:
+     * THREE MUTANTS, THREE KILLS, EACH BY THE CASE WRITTEN FOR IT -- run against this file before
+     * committing, because a group of six cases can look thorough while measuring one thing:
      *
-     *             route                      store owner, no role   staff of the store, no role
-     *   `pos/create`      (gated)            "Permission denied."   "Permission denied."
-     *   `printview/pos`   (UNGATED)          200 + the address      200 + the address
+     *   gate neutralised (`if (false)`)      -> the 3 refusal cases red, the 3 controls green
+     *   operator limb dropped                -> ONLY the operator control red
+     *   `instanceof` dropped                 -> ONLY the non-`User` case red
      *
-     * So a member of the store holding **no permission at all** prints a POS receipt carrying the
-     * customer's name, phone, street address and postcode -- on a door whose two siblings refuse
-     * them. That is the same shape as the admin-API rows `P4-F106` and `P4-F110` (one resource,
-     * gated on one door and not another), and it is a PII surface rather than a money one.
+     * The second and third are the ones that matter: without them, a gate that locks the platform
+     * operator out or fatals on a non-`User` principal passes everything else here.
      *
-     * NOT ANONYMOUS, measured rather than assumed: the route sits in `routes/web.php`'s
-     * `Route::middleware(['web'])` group with no `auth` of its own, which looks open -- and an
-     * anonymous GET answers **302 to `/login`**, so something in the `web` stack authenticates it.
-     * The finding is therefore bounded to authenticated panel users of the store, which is what
-     * makes it a permission-parity gap and not an exposure.
+     * WHAT WAS MEASURED, BEFORE AND AFTER, on this fixture:
      *
-     * WHY THIS FILE PINS IT INSTEAD OF FIXING IT. Adding a gate changes who can open a live screen,
-     * and this project has already produced that exact regression once -- the `P4-F107` family
-     * shipped a gate that refused the store's own owner, and the known-outcome gate caught it. The
-     * fix is one `if` with the operator limb first (`CLAUDE.md`: `isAbleTo()` alone refuses the
-     * platform operator), but which permission it should name -- `Create Pos`, `Manage Pos`, or
-     * either -- decides whether a merchant who can print today stops being able to. Raised as
-     * `GAP-397` with this measurement attached.
+     *             route                    staff of the store, no role     after the gate
+     *   `pos/create`      (gated)          "Permission denied."            unchanged
+     *   `printview/pos`   (WAS UNGATED)    200 + the customer's street     "Permission denied."
+     *
+     * So a member of the store holding no permission at all printed a POS receipt carrying that
+     * customer's name, phone, street address and postcode -- on a door whose two siblings refused
+     * them. `GAP-397` carries the original four-request measurement.
+     *
+     * WHICH PERMISSION THE GATE NAMES, AND WHY THAT IS EVIDENCE RATHER THAN A PREFERENCE.
+     * `Create Pos`, because every legitimate caller of this route already holds it, by two
+     * independent constructions: the only first-party link to `printview/pos` is the
+     * `.payment-done-btn` in `resources/views/pos/create.blade.php`, a view `create()` renders ONLY
+     * to a `Create Pos` holder; and the button that opens that view is itself inside
+     * `@permission('Create Pos')` in `pos/index.blade.php`. Both existing tests that print a
+     * receipt grant exactly that name (`PosSaleIdempotencyTest::tillReady()`,
+     * `PanelListStoredXssTest`). `Manage Pos` would have admitted a principal who cannot obtain the
+     * button and whom `pos/create` refuses the very same address -- this row's parity gap,
+     * re-opened one permission narrower.
+     *
+     * THE OPERATOR LIMB IS FIRST AND THE OPERATOR CONTROL IS WHAT PINS THAT ORDER (named, not
+     * numbered: an ordinal goes stale the moment a case is added). `CLAUDE.md`: there is
+     * no super-admin bypass, so `isAbleTo()` alone REFUSES the platform operator and a
+     * permission-first gate is a lockout rather than a tightening. Reverse the two limbs and
+     * `test_the_receipt_door_still_prints_for_the_platform_operator_who_holds_no_permission` goes
+     * red; nothing else in this file would.
+     *
+     * A DELIBERATE, NAMED ASYMMETRY WITH THE SIBLINGS, so nobody reads it as an oversight:
+     * `index()`, `create()` and `store()` have NO operator limb, so a platform operator holding no
+     * permission is refused by all three -- which is why
+     * `test_the_operator_till_composes_this_stores_shopper_not_another_stores` above has to grant
+     * the operator `Create Pos` explicitly. That is a pre-existing latent lockout of the same
+     * family as this row and is NOT repaired here: `store()` is a sale door, and widening it is not
+     * what `GAP-397` authorises.
+     *
+     * THE REFUSAL IS ASSERTED ON ITS REASON AND NEVER ON A STATUS, which is load-bearing twice
+     * over: this handler answers HTTP 200 for every outcome it has (`{html, success, message}`),
+     * and its "Cart is empty!" branch answers `success => false` as well -- so `success` alone
+     * cannot tell a gate refusal from an empty basket, which is exactly the "refusal asserted
+     * without its reason" trap. Every refusal case below names `Permission denied.`, and every
+     * admission case asserts that the receipt really rendered.
      */
     #[Test]
-    public function test_pinned_the_receipt_door_carries_no_permission_check_while_its_siblings_do(): void
+    public function test_the_receipt_door_refuses_a_store_member_holding_no_permission(): void
     {
         [$merchantA, $storeA, , $ownName, , , $cart] = $this->tillAndAForeignShopper();
 
@@ -546,16 +577,253 @@ final class PosCustomerAddressTenancyTest extends SecurityTestCase
             ->withSession(['pos_' . $storeA->id => $cart])
             ->get(route('pos.printview', ['vc_name' => $ownName, 'store_id' => $storeA->id]));
 
-        $this->assertSame(200, $printed->status(),
-            'premise: the receipt door answered. A non-200 here means the gap may be closed -- see '
-            . 'the assertion below.');
+        $this->assertSame(__('Permission denied.'), (string) $printed->json('message'), sprintf(
+            'THE RECEIPT DOOR ADMITTED A MEMBER OF THE STORE HOLDING NO PERMISSION AT ALL, on a '
+            . 'door whose two siblings refuse them (`GAP-397`). Keyed on the reason and not on the '
+            . 'status because this handler answers 200 for every outcome, and on the reason rather '
+            . 'than on `success` because its "Cart is empty!" branch is also `success => false`. '
+            . 'Saw status %d and message "%s".',
+            $printed->status(), (string) $printed->json('message')
+        ));
 
+        $this->assertStringNotContainsString(self::OWN_STREET, $this->panelMarkup($printed),
+            "the refusal still composed the customer's street into the receipt markup, which is "
+            . 'the field this gate exists to withhold.');
+
+        $this->assertStringNotContainsString((string) self::OWN_POSTCODE, $this->panelMarkup($printed),
+            "the refusal still composed the customer's postcode into the receipt markup.");
+    }
+
+    /**
+     * THE FIRST ADMISSION CONTROL, AND IT IS THE REGRESSION THIS PROJECT HAS ALREADY SHIPPED ONCE.
+     * The `P4-F107` family gated a route in a way that refused the store's OWN OWNER, and the
+     * known-outcome gate caught it. `$merchantA` is that owner -- `type = 'admin'`, the root of
+     * their own tenant -- holding `Create Pos` through a real Laratrust role.
+     *
+     * THE FINDING ID STAYS IN THIS DOCBLOCK AND OUT OF THE ASSERTION MESSAGE BELOW, deliberately,
+     * and the reason is measured: `docs/development/phase-4/tools/render-findings-dispositions.php`
+     * derives each finding's disposition from where its id is NAMED, reading test sources with
+     * comments stripped -- so an id in a comment is prose and an id in a string literal is counted
+     * as "driven by a test". Writing `P4-F107` into the message flipped that finding's disposition
+     * from `matrix` to `test` and turned `Phase04FindingDispositionsAreGeneratedTest` red, which
+     * would have credited this file with covering a finding it only takes the SHAPE of. The
+     * census-reads-prose trap with the polarity reversed: here the live string is the hazard.
+     */
+    #[Test]
+    public function test_the_receipt_door_still_prints_for_the_stores_own_owner_holding_create_pos(): void
+    {
+        [$merchantA, $storeA, , $ownName, , , $cart] = $this->tillAndAForeignShopper();
+
+        $owner = User::find($merchantA->id);
+        $this->assertSame('admin', (string) $owner->type,
+            'premise: this principal is meant to be the tenant root, not staff.');
+        $this->assertTrue($owner->isAbleTo('Create Pos'),
+            'premise: the fixture no longer grants `Create Pos`, so an admission assertion below '
+            . 'would be measuring the gate it is supposed to be exempt from.');
+
+        $printed = $this->actingAs($owner)
+            ->withSession(['pos_' . $storeA->id => $cart])
+            ->get(route('pos.printview', ['vc_name' => $ownName, 'store_id' => $storeA->id]));
+
+        $this->assertNotSame(__('Permission denied.'), (string) $printed->json('message'), sprintf(
+            "THE GATE REFUSED THE STORE'S OWN OWNER HOLDING `Create Pos`, which is a lockout and "
+            . 'not a tightening -- the shape this case\'s docblock names. Saw status %d.',
+            $printed->status()
+        ));
+        $this->assertTrue((bool) $printed->json('success'),
+            'the receipt did not render for a permitted owner, so this control cannot tell an '
+            . 'admission from a refusal. Message: ' . (string) $printed->json('message'));
         $this->assertStringContainsString(self::OWN_STREET, $this->panelMarkup($printed),
-            'THE RECEIPT DOOR IS NOW GATED, WHICH IS THE FIX THIS CASE ASKS FOR -- so INVERT this '
-            . 'case rather than deleting it: assert that a staff member holding no role is refused, '
-            . 'and that the platform operator and a `Create Pos` holder are still admitted. '
-            . '`GAP-397` carries the measurement this pin was built from. Do not simply remove the '
-            . 'case: an inverted pin is what stops the gate being reverted silently.');
+            'premise: the admitted owner really does get the receipt this gate withholds from '
+            . 'everybody else -- without this the refusal case could pass against a door that is '
+            . 'broken for all principals.');
+    }
+
+    /**
+     * THE THIRD ADMISSION CONTROL: A PERMITTED STAFF MEMBER, which `GAP-397`'s own remedy asks for
+     * by name ("drive the owner, the operator and a permitted staff member before committing").
+     *
+     * It is a different principal from the owner in every way the gate could accidentally key on:
+     * `type = 'staff'`, `created_by` the owner, `creatorId()` resolving to the owner rather than to
+     * itself. The same staff row with no role is the refusal case above, so this pair isolates the
+     * PERMISSION as the thing that decides -- not the type, not the tenant root, not the session.
+     */
+    #[Test]
+    public function test_the_receipt_door_still_prints_for_a_staff_member_holding_create_pos(): void
+    {
+        [$merchantA, $storeA, , $ownName, , , $cart] = $this->tillAndAForeignShopper();
+
+        $staff = $this->makeStaff($merchantA, ['current_store' => $storeA->id]);
+        $this->grantPermission($staff, 'Create Pos');
+
+        $staff = User::find($staff->id);
+        $this->assertSame('staff', (string) $staff->type,
+            'premise: this principal is meant to be staff, not the tenant root.');
+        $this->assertTrue($staff->isAbleTo('Create Pos'),
+            'premise: the grant did not take, so an admission assertion below would be measuring '
+            . 'the gate rather than the exemption from it.');
+
+        $printed = $this->actingAs($staff)
+            ->withSession(['pos_' . $storeA->id => $cart])
+            ->get(route('pos.printview', ['vc_name' => $ownName, 'store_id' => $storeA->id]));
+
+        $this->assertNotSame(__('Permission denied.'), (string) $printed->json('message'), sprintf(
+            'THE GATE REFUSED A STAFF MEMBER HOLDING `Create Pos` -- the principal the till is for. '
+            . 'Saw status %d.', $printed->status()
+        ));
+        $this->assertTrue((bool) $printed->json('success'),
+            'the receipt did not render for permitted staff. Message: '
+            . (string) $printed->json('message'));
+        $this->assertStringContainsString(self::OWN_STREET, $this->panelMarkup($printed),
+            'premise: the admitted staff member really does get the receipt.');
+    }
+    /**
+     * THE SECOND ADMISSION CONTROL, AND THE ONE THAT PINS THE LIMB ORDER.
+     *
+     * A platform operator with NO role and therefore NO permission -- `makePlatformAdmin()` alone,
+     * which `SecurityTestCase` documents as the honest fixture for a database with no `super admin`
+     * role row. `isAbleTo('Create Pos')` is false for them, asserted as a premise, so a
+     * permission-first gate refuses them and this case is red. That is the whole content of
+     * `CLAUDE.md`'s operator rule, expressed as a test rather than as a sentence.
+     */
+    #[Test]
+    public function test_the_receipt_door_still_prints_for_the_platform_operator_who_holds_no_permission(): void
+    {
+        [, $storeA, , $ownName, , , $cart] = $this->tillAndAForeignShopper();
+
+        $operator = $this->makePlatformAdmin(['current_store' => $storeA->id]);
+
+        $this->assertFalse($operator->isAbleTo('Create Pos'), sprintf(
+            'premise: this operator fixture now HOLDS `Create Pos`, so it can no longer tell a '
+            . 'gate whose operator limb comes first from one whose does not -- which is the only '
+            . 'thing this case measures. See `SecurityTestCase::grantOperatorGlobalRole()` for the '
+            . 'fixture that grants, and do not use it here.'
+        ));
+
+        $this->actingAs($operator, 'web');
+        $this->assertSame((int) $storeA->id, (int) getCurrentStore(),
+            'premise: the operator must be working IN store A, or the handler answers for another '
+            . 'store and this case measures something else.');
+
+        $printed = $this->actingAs($operator, 'web')
+            ->withSession(['pos_' . $storeA->id => $cart])
+            ->get(route('pos.printview', ['vc_name' => $ownName, 'store_id' => $storeA->id]));
+
+        $this->assertNotSame(__('Permission denied.'), (string) $printed->json('message'), sprintf(
+            'THE GATE REFUSED THE PLATFORM OPERATOR. There is no super-admin bypass in this '
+            . 'codebase: `isAbleTo()` alone refuses them, so the operator limb '
+            . '(`strtolower(trim((string) $user->type)) === "super admin"`) must be tested FIRST. '
+            . 'A permission-first gate here is a lockout, not a tightening. Saw status %d.',
+            $printed->status()
+        ));
+        $this->assertTrue((bool) $printed->json('success'),
+            'the receipt did not render for the operator. Message: '
+            . (string) $printed->json('message'));
+        $this->assertStringContainsString(self::OWN_STREET, $this->panelMarkup($printed),
+            'premise: the admitted operator really does get the receipt.');
+    }
+
+    /**
+     * AND THE HALF AN HTTP TEST CANNOT SEE.
+     *
+     * `CLAUDE.md`: a handler-level check behind an `abort()`ing middleware is invisible to an HTTP
+     * test -- the middleware answers and the handler is never reached, so the route refuses whether
+     * or not the handler checks anything. `GAP-307` is that defect twice over. The three cases
+     * above are HTTP requests and the premise assertion in the first one shows the stack DOES
+     * reach this handler today (`pos/create` answers with the handler's own flash), but "today" is
+     * the operative word: this route sits in a `web` group with no `auth` of its own, and a later
+     * re-declaration of the same method+URI silently replaces its middleware.
+     *
+     * So the handler is called DIRECTLY, with nothing in the path, and must refuse on its own.
+     * Keyed on the reason for the reason the file header gives: the empty-basket branch answers
+     * `success => false` too, so the basket is put in the session first and asserted present --
+     * an ungated handler would render the receipt, not say "Cart is empty!".
+     */
+    #[Test]
+    public function test_the_receipt_handler_refuses_on_its_own_with_no_middleware_in_the_path(): void
+    {
+        [$merchantA, $storeA, , $ownName, , , $cart] = $this->tillAndAForeignShopper();
+
+        $staff = $this->makeStaff($merchantA, ['current_store' => $storeA->id]);
+
+        $this->actingAs($staff, 'web');
+        $this->assertSame((int) $storeA->id, (int) getCurrentStore(),
+            'premise: the handler reads its session key and its store from `getCurrentStore()`, so '
+            . 'this principal must resolve store A or the call measures a null store.');
+
+        session()->put('pos_' . $storeA->id, $cart);
+        $this->assertNotEmpty(session('pos_' . $storeA->id),
+            'premise: the basket must be in the session, or the handler answers "Cart is empty!" '
+            . 'and the refusal below is not the gate\'s.');
+
+        $response = (new \App\Http\Controllers\PosController())->printView(
+            \Illuminate\Http\Request::create('/printview/pos', 'GET', ['vc_name' => $ownName])
+        );
+
+        $payload = json_decode((string) $response->getContent(), true);
+
+        $this->assertSame(__('Permission denied.'), (string) ($payload['message'] ?? ''), sprintf(
+            'the receipt handler admitted a member of the store holding no permission when called '
+            . 'with no middleware in the path, so its gate is either absent or supplied by the '
+            . 'stack. Saw: %s', substr((string) $response->getContent(), 0, 300)
+        ));
+
+        $this->assertStringNotContainsString(self::OWN_STREET, (string) ($payload['html'] ?? ''),
+            "the direct refusal still composed the customer's street.");
+
+        $this->assertNotEmpty(session('pos_' . $storeA->id),
+            'the refusal consumed the basket, so the gate is running AFTER the session is read and '
+            . 'forgotten rather than before it. The check belongs at the top of the handler.');
+    }
+
+    /**
+     * DEFAULT-DENY ON THE PRINCIPAL'S CLASS, which is the one thing this gate does that its
+     * siblings do not.
+     *
+     * `Customer` does not use Laratrust (`App\Models\Customer` implements
+     * `CanResetPasswordContract` and nothing else of the kind), so `$principal->isAbleTo(...)` --
+     * the siblings' first statement -- is `Call to undefined method` for such a principal rather
+     * than a refusal. `GAP-307` measured handlers admitting a non-`User` principal once the
+     * middleware was out of the path, and a route re-declaration for the same method+URI drops
+     * middleware silently.
+     *
+     * HONEST ABOUT WHAT THIS IS AND IS NOT. It is not a claim that a `Customer` can reach this
+     * route in production: `CustomAuth` logs a token's owner into the guard that matches its
+     * tokenable class, so a `Customer` goes to `customers` and never to `web`. And the check closes
+     * no disclosure -- it turns a crash into a refusal. MEASURED, by removing only the two
+     * `instanceof` tokens from the gate and running this case: `BadMethodCallException: Call to
+     * undefined method App\Models\Customer::isAbleTo()`. With no gate at all the crash is the
+     * null-store one the case above pins (`getCurrentStore()` is null for a `Customer`, and
+     * `$store->address` on the null store raises) -- a different 500, which is why the mechanism is
+     * quoted from the run rather than reasoned about. It is asserted because the gate's docblock
+     * claims it, and a claim in a comment that nothing measures is this project's costliest habit.
+     */
+    #[Test]
+    public function test_the_receipt_handler_refuses_a_principal_that_is_not_a_user(): void
+    {
+        [, $storeA, , $ownName, , $ownCustomerId, $cart] = $this->tillAndAForeignShopper();
+
+        $impostor = \App\Models\Customer::withoutGlobalScopes()->find($ownCustomerId);
+        $this->assertNotNull($impostor, 'premise: the fixture shopper row was not readable.');
+        $this->assertFalse(method_exists($impostor, 'isAbleTo'),
+            'premise: `Customer` has acquired Laratrust, so `isAbleTo()` would no longer be a '
+            . 'fatal error for this principal and this case is measuring something else.');
+
+        /* The DEFAULT guard, which is what the handler reads -- the `GAP-307` impostor shape. */
+        $this->actingAs($impostor);
+
+        session()->put('pos_' . $storeA->id, $cart);
+
+        $response = (new \App\Http\Controllers\PosController())->printView(
+            \Illuminate\Http\Request::create('/printview/pos', 'GET', ['vc_name' => $ownName])
+        );
+
+        $payload = json_decode((string) $response->getContent(), true);
+
+        $this->assertSame(__('Permission denied.'), (string) ($payload['message'] ?? ''), sprintf(
+            'the receipt handler did not refuse a principal that is not an `App\\Models\\User` on '
+            . 'its own. Saw: %s', substr((string) $response->getContent(), 0, 200)
+        ));
     }
 
     // =============================================================================================
