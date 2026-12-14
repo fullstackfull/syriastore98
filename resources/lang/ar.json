@@ -8295,5 +8295,6 @@
     "Source: the `device` recorded on each row of the storefront visit log (`shetabit_visits`), for this store and this period, grouped and then folded into families.": "المصدر: قيمة `device` المسجَّلة في كل صف من سجل زيارات المتجر (`shetabit_visits`)، لهذا المتجر وهذه الفترة، مجمَّعة ثم مدمجة في عائلات.",
     "Source: the `referer` recorded on each row of the storefront visit log (`shetabit_visits`), for this store and this period, folded to the referring site. Query-string values that could carry a private token are stripped before anything is stored or shown.": "المصدر: قيمة `referer` المسجَّلة في كل صف من سجل زيارات المتجر (`shetabit_visits`)، لهذا المتجر وهذه الفترة، مطوية إلى الموقع المُحيل. تُجرَّد قيم سلسلة الاستعلام التي قد تحمل رمزاً خاصاً قبل أي تخزين أو عرض.",
     "Source: the `order_source` recorded on each of your `orders` when it was created — storefront, point of sale or manual — dated by `order_date`, for this store only. It is recorded by whatever created the order and never guessed afterwards.": "المصدر: قيمة `order_source` المسجَّلة على كل طلب من `orders` لحظة إنشائه — المتجر الإلكتروني أو نقطة البيع أو إدخال يدوي — مؤرَّخة بـ `order_date`، لهذا المتجر وحده. تُسجَّل بواسطة ما أنشأ الطلب ولا تُستنتج لاحقاً أبداً.",
-    "Verification documents for your store": "مستندات توثيق متجرك"
+    "Verification documents for your store": "مستندات توثيق متجرك",
+    "This return cannot be completed because the order's recorded amounts do not add up.": "لا يمكن إتمام هذا الإرجاع لأن المبالغ المسجّلة على الطلب غير متطابقة."
 }

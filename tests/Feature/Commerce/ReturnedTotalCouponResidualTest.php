@@ -57,24 +57,35 @@ use Tests\TestCase;
  * `product_json` are gross while `orders.final_price` is already net of a coupon no line records.
  *
  * -------------------------------------------------------------------------------------------------
- * WHY THIS FILE DOES NOT FIX IT
+ * CLOSED 2026-12-14 BY AN OWNER DECISION, AND THIS FILE IS THE INVERTED PIN
  * -------------------------------------------------------------------------------------------------
  *
- * Flooring `final_price` here would HIDE the disagreement rather than resolve it -- the register's
- * own reason, and the same reason the tax column in that method is left alone instead of guessed
- * at. Resolving it means deciding how a flat coupon apportions across the lines of a partly
- * returned order, which is a pricing rule: `OrderRefundController`'s settlement already records
- * that *prorating a flat coupon across returned lines is a revenue-reporting decision rather than
- * something to guess at*. CLAUDE.md §2 puts a material change to a price rule in the
- * escalate-to-owner set, and the discount-stacking rule is an OPEN owner decision. So this is
- * measured and reported, not chosen.
+ * This section read *"WHY THIS FILE DOES NOT FIX IT"* and gave the reason as an OPEN owner
+ * decision: *"Resolving it means deciding how a flat coupon apportions across the lines of a partly
+ * returned order, which is a pricing rule."* **That decision has been taken** (2026-12-14):
+ * *"Refunds and returns must never produce negative payable totals. Prorate actual applied
+ * discounts fairly across returned items. Preserve legacy API compatibility and historical
+ * records."* So the measurement below is inverted rather than deleted, exactly as the case's own
+ * message required -- the figures are kept in this docblock because they are the input to that
+ * decision and the before-and-after of the change that answered it.
  *
- * THE ASSERTIONS RECORD THE PRESENT BEHAVIOUR AND SAY SO IN THEIR MESSAGES. `test_MEASURED_*` is
- * this repository's own naming for that, and the convention is that such a pin is INVERTED by the
- * change that closes the defect rather than deleted -- so whoever implements the owner's decision
- * finds this file red and has the figures in front of them. It must not be read as approval of a
- * negative total.
+ * FLOORING IS STILL NOT THE FIX, and the register row says so in its own words -- *"flooring
+ * `final_price` here would hide it rather than fix it"*. `App\Support\Commerce\ProratedReturnDiscount`
+ * apportions the order's APPLIED discount across the lines by value, so the arithmetic cannot go
+ * negative in the first place; `ProratedReturnDiscountTest` drives this exact fixture with the
+ * applied figure recorded and lands on 9.23 after the first line and 0.00 after both.
  *
+ * WHAT THIS FILE NOW MEASURES IS THE OTHER HALF: the fixture's `order_coupon_details` row records
+ * NO applied figure (`applied_discount_amount` NULL), which is every row written before
+ * `2026_12_04_000100_add_applied_discount_amount_to_order_coupon_details` and is the owner's
+ * "preserve historical records" arm. There is nothing to prorate, so the non-negativity rule
+ * governs on its own and `Order::product_return()` REFUSES -- loudly, with the whole workflow
+ * rolled back and the order left exactly as it was -- instead of writing -60.00 into the cash a
+ * driver collects. That is a disclosed consequence of the decision, not a repair of the
+ * disagreement, which still needs a production read.
+ *
+ * @see \App\Support\Commerce\ProratedReturnDiscount
+ * @see \App\Support\Orders\NegativePayableTotal
  * @see \App\Models\Order::product_return()
  */
 class ReturnedTotalCouponResidualTest extends TestCase
@@ -207,38 +218,54 @@ class ReturnedTotalCouponResidualTest extends TestCase
     // =============================================================================================
 
     /**
-     * MEASURED, NOT APPROVED: a recorded coupon the detail row does not carry drives
-     * `orders.final_price` NEGATIVE, and already after the FIRST line.
+     * INVERTED 2026-12-14 BY THE OWNER DECISION *"refunds and returns must never produce negative
+     * payable totals"*. It used to be `test_MEASURED_a_recorded_coupon_the_detail_row_does_not_carry_drives_the_total_negative`
+     * and asserted `[-60.00, 90.00]` then `[-100.00, 130.00]`; it now asserts that neither figure
+     * is written and that the order is left untouched instead.
      *
-     * Invert this case when the owner settles how a flat coupon apportions across returned lines.
-     * Do not delete it: the figures are the input to that decision.
+     * THE FIXTURE RECORDS NO APPLIED DISCOUNT, so there is nothing to prorate and the
+     * non-negativity rule governs alone. The same fixture WITH the figure recorded is driven by
+     * `ProratedReturnDiscountTest`, which lands on 9.23 and then 0.00 -- that file is where the
+     * positive half of this decision is measured, and the two together are what closes GAP-261.
+     *
+     * KEYED ON THE REASON. An "error" status is also what a missing order, an undelivered order and
+     * a line that names nothing in the order answer, so the assertion is the invariant's own
+     * sentence; the control below proves the fixture is otherwise returnable.
      */
-    public function test_MEASURED_a_recorded_coupon_the_detail_row_does_not_carry_drives_the_total_negative(): void
+    public function test_a_recorded_coupon_the_detail_row_does_not_carry_is_refused_not_written_negative(): void
     {
         $order = $this->orderWithDisagreeingCoupon(0.00);
 
         $this->assertSame([self::ORDER_TOTAL, 0.0], $this->money($order->id), 'premise: the starting figures');
 
-        Order::product_return(['order_id' => $order->id, 'product_id' => 201, 'variant_id' => 0]);
+        $first = Order::product_return(['order_id' => $order->id, 'product_id' => 201, 'variant_id' => 0]);
 
-        $this->assertSame([-60.00, 90.00], $this->money($order->id),
-            'MEASURED RESIDUAL, first line: `orders.final_price` is already NEGATIVE after ONE '
-            . 'return -- 30.00 - 90.00 -- because the line figure is gross while the order total '
-            . 'is net of a 100.00 coupon no line records. The register\'s note gives only the '
-            . 'end-state figure; the harm starts here. On a cod order this is the cash a driver '
-            . 'collects at the door.');
+        $this->assertSame('error', $first['status'] ?? null,
+            'the return was accepted and wrote 30.00 - 90.00 = -60.00. The line figure is gross '
+            . 'while the order total is net of a 100.00 coupon no line records, and nothing in '
+            . 'this fixture records what was applied, so the only honest answers are a refusal or '
+            . 'a guess.');
+        $this->assertSame(
+            __('This return cannot be completed because the order\'s recorded amounts do not add up.'),
+            $first['message'] ?? null,
+            'the refusal did not come from the non-negativity invariant, so this case would pass '
+            . 'while the negative total was still being written by a path it never reached.'
+        );
 
-        Order::product_return(['order_id' => $order->id, 'product_id' => 202, 'variant_id' => 0]);
+        $this->assertSame([self::ORDER_TOTAL, 0.0], $this->money($order->id),
+            'GAP-261, first line, INVERTED: `orders.final_price` used to be -60.00 after ONE '
+            . 'return. The invariant throws from inside product_return()\'s transaction precisely '
+            . 'so the restock, the line flag and the money all roll back and the order is left as '
+            . 'it was -- a half-applied return is worse than a refused one. On a cod order the old '
+            . 'figure was the cash a driver collects at the door.');
 
-        $this->assertSame([-100.00, 130.00], $this->money($order->id),
-            'MEASURED RESIDUAL, both lines: `final_price` -100.00 with `return_price` 130.00 -- the '
-            . 'figure GAP-261 recorded, reproduced to the cent on the REAL migrated schema rather '
-            . 'than the hand-built one that recorded it. The GAP-261 clamp is in place and does '
-            . 'not catch this, because it floors a NEGATIVE returned total and this one is '
-            . 'positive. NOT A FIX TARGET FOR ENGINEERING: resolving it means deciding how a flat '
-            . 'coupon apportions across the lines of a partly returned order, which is a pricing '
-            . 'rule and an open owner decision. Flooring `final_price` here would hide the '
-            . 'disagreement rather than fix it.');
+        $second = Order::product_return(['order_id' => $order->id, 'product_id' => 202, 'variant_id' => 0]);
+
+        $this->assertSame('error', $second['status'] ?? null, 'the second line was accepted');
+        $this->assertSame([self::ORDER_TOTAL, 0.0], $this->money($order->id),
+            'GAP-261, both lines, INVERTED: `final_price` -100.00 with `return_price` 130.00 was '
+            . 'the figure the register recorded and this file reproduced to the cent on the real '
+            . 'migrated schema. Neither column moves now.');
     }
 
     /**
