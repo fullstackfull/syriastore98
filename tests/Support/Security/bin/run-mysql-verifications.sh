@@ -2052,6 +2052,26 @@ run_one verify-storefront-canonical-case-folding-on-mysql \
   "CANONICAL_MYSQL_DATABASE=canonical_case_verify" "CANONICAL_MYSQL_USERNAME=${USER_NAME}" \
   "CANONICAL_MYSQL_PASSWORD=${PASS}"
 
+# GAP-527 -- the WhatsApp toggle's `notification_id` guard, and the row that said it could not be
+# proved here.
+#
+# `GAP-526` gave `SettingController::whatsapp_notification()` a `ctype_digit()` guard, and `GAP-527`
+# was raised in the same breath to record that the guard is a SURVIVING MUTANT: delete it and all 14
+# cases of `WhatsappNotificationToggleTest` stay green, because SQLite's `where('id', '5abc')`
+# matches nothing while MySQL casts the string and matches row 5. The row's whole residual was the
+# missing instrument, and it closed with "NO MYSQL IS AVAILABLE IN THIS CONTAINER" -- the premise
+# CLAUDE.md §3 records as having been wrong in both directions, and which this script refutes by
+# running.
+#
+# It keeps the pre-GAP-526 handler body as a PERMANENT CONTROL, the way the coupon verifier keeps
+# both of its broken shapes: that arm toggles a row the caller did not name, so if this engine ever
+# stops coercing the control goes red and says so instead of the script passing because the hazard
+# quietly left.
+run_one verify-notification-id-coercion-on-mysql \
+  "GAP527_MYSQL_SOCKET=${SOCK}" "GAP527_MYSQL_HOST=${HOST}" "GAP527_MYSQL_PORT=${PORT}" \
+  "GAP527_MYSQL_DATABASE=gap527_verify" "GAP527_MYSQL_USERNAME=${USER_NAME}" \
+  "GAP527_MYSQL_PASSWORD=${PASS}"
+
 
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"
