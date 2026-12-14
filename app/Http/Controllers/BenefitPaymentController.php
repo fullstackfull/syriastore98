@@ -212,10 +212,21 @@ class BenefitPaymentController extends Controller
                      * both language files, naming no provider payload. It is now composed where the
                      * reference is composed, which is the only place it can be composed WITH one.
                      */
+                    /*
+                     * `GAP-1189` -- `[$secret_key]` WHERE THIS PASSED `[]`.
+                     *
+                     * The empty list was not a measurement that this handler holds no credential:
+                     * it holds the platform's `benefit_secret_key` and sends it as the Bearer
+                     * token in the request just above. A `ClientException` from Tap is a 4xx whose
+                     * message, composed by Guzzle, carries the request URI and 120 characters of
+                     * the response body; the body half is now dropped structurally by the funnel
+                     * (`PaymentFailure::allowlistedMessage()`), and this list is the other half --
+                     * the key itself, if Tap ever echoes it.
+                     */
                     return \App\Services\PaymentFailure::redirectBack(
                         $th,
                         'benefit',
-                        [],
+                        [$secret_key],
                         $th instanceof \GuzzleHttp\Exception\ClientException
                             ? __('Currency Not Supported.Contact To Your Site Admin')
                             : null
@@ -228,7 +239,12 @@ class BenefitPaymentController extends Controller
                 return redirect($res->transaction->url);
             } catch (Exception $e) {
         
-                return \App\Services\PaymentFailure::redirectBack($e, 'benefit');
+                /*
+                 * `GAP-1189` -- the same credential as the arm above, for the same reason: this
+                 * catch answers anything thrown outside the Tap request, and `$secret_key` is read
+                 * at the top of this method and so is in scope for every one of them.
+                 */
+                return \App\Services\PaymentFailure::redirectBack($e, 'benefit', [$secret_key]);
             }
         } else {
             return redirect()->route('plan.index')->with('error', __('Plan is deleted.'));

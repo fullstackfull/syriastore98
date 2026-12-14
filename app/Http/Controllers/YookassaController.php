@@ -187,7 +187,20 @@ class YookassaController extends Controller
                 }
             } catch (\Exception $e) {
 
-                return \App\Services\PaymentFailure::redirectBack($e, 'yookassa');
+                /*
+                 * `GAP-1189` -- THE CREDENTIALS THIS HANDLER IS HOLDING.
+                 *
+                 * `$client->setAuth()` above sends the shop id as the HTTP Basic user and the
+                 * secret key as the password, so both are this rail's credential. `?? ''` because
+                 * `getSuperAdminAllSetting()` has no row for an unconfigured platform and the
+                 * funnel drops an empty string rather than treating it as a wildcard.
+                 *
+                 * NOTE ON WHAT THIS CANNOT REACH, measured rather than assumed: the YooKassa SDK's
+                 * own exceptions do not come here at all -- the inner `catch (\Exception $e)`
+                 * around `createPayment()` answers them with the currency sentence. What reaches
+                 * this catch is thrown outside that block.
+                 */
+                return \App\Services\PaymentFailure::redirectBack($e, 'yookassa', [$payment_setting['yookassa_secret_key'] ?? '', $payment_setting['yookassa_shop_id_key'] ?? '']);
             }
 
         } else {

@@ -2350,7 +2350,13 @@ private function processPaymera00000($request, $slug)
             curl_close($ch);
             $this->redirect_to_merchant($url_forward);
         } catch (\Exception $e) {
-            return \App\Services\PaymentFailure::redirectBack($e, 'processAamarPay');
+            /*
+             * `GAP-1189` -- THE CREDENTIALS THIS HANDLER IS HOLDING. The storefront twin of
+             * `AamarpayController::paywithaamarpay()`, and the same pair, except that these are
+             * read per STORE (`Utility::GetValueByName(..., $store->id)`) rather than from the
+             * platform settings -- so the value redacted here is the merchant's own.
+             */
+            return \App\Services\PaymentFailure::redirectBack($e, 'processAamarPay', [$aamarpay_signature_key, $aamarpay_store_id]);
         }
 
     }
@@ -2522,7 +2528,17 @@ private function processPaymera00000($request, $slug)
             }
             return view('payment.pay_tr', compact('token'));
         } catch (\Throwable $e) {
-            return \App\Services\PaymentFailure::redirectBack($e, 'processPayTr');
+            /*
+             * `GAP-1189` -- THE CREDENTIALS THIS HANDLER IS HOLDING.
+             *
+             * `$paytr_merchant_key` and `$paytr_salt_key` are the store's PayTR secrets and
+             * `$paytr_merchant_id` its identifier at the provider; all three are read before the
+             * `try` and so are in scope however this method fails. `$paytr_token` is the base64
+             * HMAC computed FROM the first two and posted as a field, so it is a credential for
+             * this one transaction -- `?? ''` because the throw can happen before it is assigned,
+             * and an empty string is dropped by the funnel rather than blanking the message.
+             */
+            return \App\Services\PaymentFailure::redirectBack($e, 'processPayTr', [$paytr_merchant_key, $paytr_salt_key, $paytr_merchant_id, $paytr_token ?? '']);
         }
 
     }
@@ -2739,7 +2755,34 @@ private function processPaymera00000($request, $slug)
             ];
             return view('midtras.order_payment', compact('data'));
         } catch (\Exception $e) {
-            return \App\Services\PaymentFailure::redirectBack($e, 'processMidtrans');
+            /*
+             * `GAP-1189` -- THE CREDENTIAL THIS HANDLER IS HOLDING, and a stated residual beside
+             * it, because a silent one is worse than an open one.
+             *
+             * `$midtrans_secret_key` is assigned to `\Midtrans\Config::$serverKey` above and is
+             * the whole of this rail's credential, so it is passed and removed by equality.
+             *
+             * WHAT THAT DOES NOT REACH: `\Midtrans\ApiRequestor::remoteCall()` throws a plain
+             * `\Exception` whose MESSAGE embeds the provider's response body as prose --
+             * `'Midtrans API is returning API error. HTTP status code: ' . $code . ' API response:
+             * ' . $result` -- at BOTH of its reachable arms, the `status_code >= 401` one and the
+             * `$httpCode >= 400` one. There is no PSR-7 response object on it, so the funnel's
+             * structural path cannot see the body and only a pattern over that vendored sentence
+             * could find it. A pattern would fail SILENTLY on an SDK upgrade, which is the hazard
+             * `GAP-402` bounded, so it is REPORTED for an owner decision rather than guessed at
+             * here. The body Midtrans returns to a Snap token request is its own field-validation
+             * report on the `$params` this method sent, which includes the shopper's name and
+             * email.
+             *
+             * TWO ARMS AND NOT THREE, WHICH IS A CORRECTION TO THIS COMMENT'S OWN FIRST FORM. The
+             * SDK has a third body-carrying throw, `'API Request Error unable to json_decode API
+             * response: ' . $result . ' | Request url: ' . $url`, and it is NOT reachable: it sits
+             * in a `catch (Exception)` around `json_decode($result)`, which returns `null` rather
+             * than throwing unless `JSON_THROW_ON_ERROR` is passed, and it is not. Counting it
+             * would have overstated the residual by one site -- and it is the only one of the
+             * three that also carries the request URL.
+             */
+            return \App\Services\PaymentFailure::redirectBack($e, 'processMidtrans', [$midtrans_secret_key]);
         }
     }
 

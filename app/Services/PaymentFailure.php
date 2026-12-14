@@ -5,6 +5,11 @@ namespace App\Services;
 use App\Support\Payments\PaymentCorrelation;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Log;
+use Psr\Http\Client\NetworkExceptionInterface;
+use Psr\Http\Client\RequestExceptionInterface;
+use Psr\Http\Message\RequestInterface;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\UriInterface;
 
 /**
  * P1-SEC-22 (b). The answer to a payment that could not be started.
@@ -126,7 +131,7 @@ final class PaymentFailure
             'gateway' => $gateway,
             'exception' => get_class($e),
             'reference' => $reference,
-            'message' => self::diagnostic($e->getMessage(), $redact),
+            'message' => self::diagnostic($e, $redact),
         ]);
 
         /*
@@ -166,15 +171,20 @@ final class PaymentFailure
     }
 
     /**
-     * The provider's message, with the caller's own secrets taken out, then cut to the limit.
+     * The failure's own words, with the caller's secrets taken out, then cut to the limit.
      *
      * Longest secret first, so a credential that CONTAINS another one (a terminal id that is a
      * prefix of the username, say) cannot be partly replaced and leave the rest readable.
      *
+     * TAKES THE THROWABLE AND NOT ITS MESSAGE, SINCE `GAP-1189`. The exception's TYPE is what
+     * decides whether its message may be logged at all; see `allowlistedMessage()`.
+     *
      * @param  array<int, mixed>  $redact
      */
-    private static function diagnostic(string $message, #[\SensitiveParameter] array $redact): string
+    private static function diagnostic(\Throwable $e, #[\SensitiveParameter] array $redact): string
     {
+        $message = self::allowlistedMessage($e);
+
         $secrets = [];
 
         foreach ($redact as $secret) {
@@ -215,5 +225,180 @@ final class PaymentFailure
          * message the log keeps".
          */
         return mb_substr($message, 0, self::MESSAGE_LIMIT);
+    }
+
+    /**
+     * OWNER DECISION 2026-12-14 (`GAP-1189`) — WHAT THE OPERATOR LOG MAY KEEP OF AN HTTP FAILURE.
+     * =============================================================================================
+     *
+     * > *"Use safe, bounded, allowlisted API logging without sensitive response bodies."*
+     *
+     * `J63` gave this class `$redact` and `GAP-1189` found that eight of its ten call sites passed
+     * nothing, so for those eight "removed by equality" removed nothing. Those eight now pass the
+     * credentials their handlers hold. **That closes one of two channels and cannot close the
+     * other**, and the difference is the reason this method exists: a credential is a value the
+     * HANDLER has, so the handler can name it; a provider's RESPONSE BODY is whatever the provider
+     * chose to write, which nobody here holds and no `$redact` list can ever contain.
+     *
+     * AND THE BODY REALLY IS IN THE MESSAGE. `GuzzleHttp\Exception\RequestException::create()`
+     * composes
+     *
+     *     sprintf('%s: `%s %s` resulted in a `%s %s` response', $label, $method, $uri, $code, $reason)
+     *
+     * and then appends `":\n{$summary}\n"`, where `$summary` is `BodySummarizer::summarize()` —
+     * i.e. `GuzzleHttp\Psr7\Message::bodySummary()`, whose default `$truncateAt` is **120
+     * characters of the response body**. `Illuminate\Http\Client\RequestException::prepareMessage()`
+     * does the same, and with `$truncateAt === false` it appends `Message::toString()`, the whole
+     * response, HEADERS INCLUDED. The `$uri` is the request's full one: `Utils::redactUserInfo()`
+     * removes `user:pass@` from the authority and **nothing from the query string**, so a gateway
+     * called with its key as a query parameter put that key there too.
+     *
+     * WHY THIS IS NOT THE PATTERN `GAP-402` FORBIDS. `redirectBack()`'s docblock above is emphatic
+     * that redaction is by value because *the gateway's own error text* cannot be established from
+     * this repository. **That bound is about the gateway's text, not about the envelope carrying
+     * it.** The envelope is composed by `vendor/guzzlehttp/guzzle` and `vendor/laravel/framework`,
+     * both of which ARE in this repository and both of which hand the parts out as STRUCTURE —
+     * `getRequest()`, `getResponse()`, `$e->response`. So nothing here matches prose: the status
+     * code, reason phrase, method and URI are read from the accessors and a line is composed from
+     * them. **The body is omitted because it is never asked for**, which is the allowlist shape
+     * CLAUDE.md §3 requires (enumerate the safe set; a list of dangerous spellings is always short
+     * by the one nobody thought of) and the same inversion `e9022ef89` applied to the `api/admin`
+     * log in the other half of this ruling.
+     *
+     * WHAT IS KEPT, AND WHY EACH PART IS SAFE AND NEEDED. The request METHOD and the URI's scheme,
+     * host and PATH — which name the endpoint the operator has to go and look at — then the
+     * response STATUS and REASON PHRASE. `J63` keeps the gateway's diagnostic, and for an HTTP
+     * failure the status line IS it: 401 is a wrong key, 403 a disabled account, 429 a rate limit,
+     * 400 a malformed body, 5xx the provider. QUERY, FRAGMENT and USERINFO are dropped, because
+     * those are where a credential rides. The composed line is handed to the caller's `$redact`
+     * list afterwards all the same, so a credential carried in the PATH is still removed.
+     *
+     * HOW MANY OF THE TEN SITES THIS PATH IS LIVE AT TODAY: **ONE**, and saying so is the
+     * difference between a correct report and an overclaim. Only
+     * `BenefitPaymentController::initiatePayment()` reaches a provider through
+     * `GuzzleHttp\Client`, so only its `ClientException` arm can hand this method a PSR-7
+     * response. `aamarpay`, `cashfree`, `processAamarPay` and `processPayTr` use raw
+     * `curl_exec()`, which returns `false` and throws nothing; both Paymera arms use
+     * `Http::post()` WITHOUT `->throw()`, which `GAP-402` already measured; and `yookassa` and
+     * `processMidtrans` go through SDKs whose exceptions carry no PSR-7 object. So for nine of the
+     * ten this is a guard against the SHAPE rather than a fix to a live leak — the live half at
+     * those nine is `$redact`, which they now all pass. A reader who takes "the response body is
+     * closed" as "nine leaks were fixed" has the wrong figure, and the one that matters for
+     * triage is the one above.
+     *
+     * AN EXCEPTION THAT CARRIES NO PSR-7 REQUEST OR RESPONSE IS NOT TOUCHED. Its message is this
+     * application's own (`'Paymera API Error: ' . $responseData['ErrorMessage']`) or a non-HTTP
+     * SDK's, and `J63` says those words stay. Rewriting them all would destroy the diagnostic the
+     * ruling protects, so the type test is the whole switch and
+     * `PaymentFailureProviderPayloadTest::test_an_application_authored_message_is_not_rewritten`
+     * is the assertion in that direction.
+     *
+     * TWO MEASURED RESIDUALS, STATED BECAUSE A SILENT ONE IS WORSE THAN AN OPEN ONE.
+     *
+     *   * **`\Midtrans\ApiRequestor::remoteCall()` throws a plain `\Exception` whose MESSAGE
+     *     embeds the response body as prose** — `'… API response: ' . $result`, at both of its
+     *     reachable arms. There is no object to read: the body is a substring and nothing but a
+     *     pattern over that vendored sentence could find it. A pattern would fail SILENTLY on an
+     *     SDK upgrade, so it is reported for an owner decision rather than guessed at;
+     *     `processMidtrans` passes its server key, which is the part that CAN be removed by value.
+     *     Its third body-carrying throw is unreachable and is NOT counted — see the comment at
+     *     `PaymentService::processMidtrans()` for why, since a residual stated one site too large
+     *     is as misleading as one stated too small.
+     *   * `YooKassa`'s SDK does **not** have this shape, measured:
+     *     `Common\Exceptions\ApiException::createMessageFromError()` parses the body and keeps only
+     *     the error's description, code and parameter, so what reaches here is the same class of
+     *     provider-authored prose as Paymera's `ErrorMessage` field — covered by `$redact`.
+     */
+    private static function allowlistedMessage(\Throwable $e): string
+    {
+        $request = self::requestOf($e);
+        $response = self::responseOf($e);
+
+        if ($request === null && $response === null) {
+            return $e->getMessage();
+        }
+
+        $parts = [];
+
+        if ($request !== null) {
+            $parts[] = $request->getMethod();
+            $parts[] = self::structuralUri($request->getUri());
+        }
+
+        if ($response !== null) {
+            $parts[] = 'responded ' . $response->getStatusCode() . ' ' . trim($response->getReasonPhrase());
+
+            return trim(implode(' ', array_filter($parts)));
+        }
+
+        /*
+         * NO RESPONSE: the transfer never completed. libcurl's own errno is the diagnostic and it
+         * is a machine-generated integer, so it is on the allowlist; its accompanying prose is not,
+         * because libcurl's error strings are not enumerable from here and would be a denylist by
+         * another name. `exception` in the log line beside this one already names the class.
+         */
+        $errno = null;
+
+        if ($e instanceof \GuzzleHttp\Exception\ConnectException || $e instanceof \GuzzleHttp\Exception\RequestException) {
+            $context = $e->getHandlerContext();
+            $errno = isset($context['errno']) && is_int($context['errno']) ? $context['errno'] : null;
+        }
+
+        $parts[] = $errno === null ? 'did not respond' : 'did not respond (errno ' . $errno . ')';
+
+        return trim(implode(' ', array_filter($parts)));
+    }
+
+    /**
+     * The PSR-7 request a failure was carrying, if it was carrying one.
+     *
+     * The two PSR-18 interfaces rather than Guzzle's class names: `RequestExceptionInterface` is
+     * what `GuzzleHttp\Exception\RequestException` implements and `NetworkExceptionInterface` is
+     * what `ConnectException` implements — **and `ConnectException` does NOT extend
+     * `RequestException`** (measured: it extends `TransferException` directly), so a single Guzzle
+     * class test would have missed every connect failure while reading as though it covered them.
+     */
+    private static function requestOf(\Throwable $e): ?RequestInterface
+    {
+        if ($e instanceof RequestExceptionInterface || $e instanceof NetworkExceptionInterface) {
+            return $e->getRequest();
+        }
+
+        return null;
+    }
+
+    /** The PSR-7 response a failure was carrying, if it was carrying one. */
+    private static function responseOf(\Throwable $e): ?ResponseInterface
+    {
+        if ($e instanceof \GuzzleHttp\Exception\RequestException && $e->hasResponse()) {
+            return $e->getResponse();
+        }
+
+        if ($e instanceof \Illuminate\Http\Client\RequestException && $e->response !== null) {
+            return $e->response->toPsrResponse();
+        }
+
+        return null;
+    }
+
+    /**
+     * An endpoint, with everything a credential can ride in taken off it.
+     *
+     * Scheme, host, port and path are kept — they name the endpoint and an operator needs them.
+     * Query, fragment and user info are dropped: `withUserInfo('')` as well as Guzzle's own
+     * `redactUserInfo()`, because this method is reached from `Illuminate\Http\Client` too and
+     * must not depend on which client happened to build the URI.
+     *
+     * `#[\SensitiveParameter]` ON THE URI, FOR THE SAME REASON IT IS ON `$redact` ABOVE, and found
+     * by reviewing this change against `.claude/agents/tenant-authz-reviewer.md`'s defect shape 5.
+     * The URI arrives here **before** its query string is taken off, so it is a credential-bearing
+     * value passed as an ARGUMENT — and PHP records arguments in a stack trace while locals go
+     * unrecorded. A throw anywhere inside this call (the PSR-7 `with*()` chain, the string cast)
+     * would put the un-stripped URI into `getTrace()`, which is the exact channel this class's own
+     * docblock says `J63` opened and closed. The attribute makes PHP replace the value.
+     */
+    private static function structuralUri(#[\SensitiveParameter] UriInterface $uri): string
+    {
+        return (string) $uri->withQuery('')->withFragment('')->withUserInfo('');
     }
 }

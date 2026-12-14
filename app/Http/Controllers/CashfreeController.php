@@ -218,7 +218,17 @@ class CashfreeController extends Controller
 
                 } catch (\Exception $e) {
 
-                    return \App\Services\PaymentFailure::redirectBack($e, 'cashfree');
+                    /*
+                     * `GAP-1189` -- THE CREDENTIALS THIS HANDLER IS HOLDING.
+                     *
+                     * Both travel in the `x-client-id` / `x-client-secret` request headers built
+                     * above, so either can be echoed back by cashfree. They are read through
+                     * `config()` rather than from `$payment_setting` because `paymentConfig()` is
+                     * what put them there and that is the pair actually on the wire; a null (no
+                     * `\Auth::check()`, so `paymentConfig()` set nothing) is dropped by the
+                     * funnel's own `is_scalar` guard rather than blanking the message.
+                     */
+                    return \App\Services\PaymentFailure::redirectBack($e, 'cashfree', [config('services.cashfree.secret'), config('services.cashfree.key')]);
                 }
 
         } else {

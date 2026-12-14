@@ -161,7 +161,21 @@ class AamarpayController extends Controller
 
                 $this->redirect_to_merchant($url_forward);
             } catch (\Exception $e) {
-                return \App\Services\PaymentFailure::redirectBack($e, 'aamarpay');
+                /*
+                 * `GAP-1189` -- THE CREDENTIALS THIS HANDLER IS HOLDING, named so the funnel can
+                 * remove them from the logged message by equality.
+                 *
+                 * Both are sent to aamarpay in `$fields` above, so either can come back inside
+                 * whatever aamarpay writes into its own error field: `signature_key` is the shared
+                 * secret and `store_id` is the platform's merchant identifier at the provider --
+                 * the same class of value as the Paymera terminal id `J63` already redacts.
+                 *
+                 * `$aamarpay_description` is deliberately NOT passed. It is the merchant's own
+                 * order description, which is not a secret, and redacting it would cost a
+                 * diagnostic for nothing -- `J63`'s own rule that blanking a message destroys the
+                 * one thing the operator can act on.
+                 */
+                return \App\Services\PaymentFailure::redirectBack($e, 'aamarpay', [$aamarpay_signature_key, $aamarpay_store_id]);
             }
         } else {
             return redirect()->route('plan.index')->with('error', __('Plan is deleted.'));
