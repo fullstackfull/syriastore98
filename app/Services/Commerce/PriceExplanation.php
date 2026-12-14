@@ -168,6 +168,48 @@ final class PriceExplanation
         $ssStoreId = empty($slugStore) ? null : (int) $slugStore->id;
 
         /*
+         * `GAP-280` RESIDUAL, FOUND BY CI AND NOT BY THE LANE OR THE INTEGRATOR -- THE BREAKDOWN
+         * STOPPED RECONCILING WITH THE CHARGE ON A FOREIGN PRODUCT.
+         * =========================================================================================
+         *
+         * `GAP-280` made `Product::ProductPrice()` REFUSE a product belonging to another store and
+         * return its contractual floor of 0. This method asks that engine for `$unitCharged` and
+         * then accounts for the answer from the product's own columns -- which are still store B's
+         * 80.00 base, store A's tax bands and whatever else resolves -- so the components went on
+         * explaining a price nobody is charged. Measured on the merged tree: charge 0.00,
+         * components 80.00, `residual -80`, `reconciled => false`. That is the one thing the class
+         * docblock says this service must never do, and it is worse here than a wrong number: the
+         * refusal IS the correct charge, so an unreconciled breakdown reports a working control as
+         * a broken explanation.
+         *
+         * THE SHAPE IS THE PRICE-LIST BRANCH'S, deliberately: return EARLY naming the one thing
+         * that applied, rather than letting the layers below accumulate against a charge they
+         * cannot account for. The component is 0.00, so the breakdown reconciles against the
+         * engine's 0.00 and the merchant is told WHY rather than shown an empty table.
+         *
+         * THE PREDICATE IS ASKED WITH THE SAME TWO INPUTS THE ENGINE ASKS IT WITH -- the slug's
+         * store id and the product's `store_id`, through the shared
+         * `CartLineProduct::provablyForeign()` -- because an explanation that resolved the store
+         * differently from the charge could disagree with it about whether the refusal fired at
+         * all, which is this defect again one layer out. A NULL `store_id` (nullable column,
+         * legacy rows) and an unresolvable slug are both still priced and still explained, exactly
+         * as before.
+         *
+         * NO NEW LOG LINE. `ProductPrice()` already logs the refusal with the same five fields; a
+         * second one here would add an observability-inventory row saying nothing new and would
+         * fire on every render of a page the engine has already reported.
+         */
+        if (\App\Support\Commerce\CartLineProduct::provablyForeign($product->store_id, $ssStoreId)) {
+            $components[] = self::component('foreign_product_refused', __('Not sold by this store'), 0.00,
+                __('This product belongs to another store, so this store\'s pricing engine refuses to price it. Nothing is charged, and none of this store\'s discounts, campaigns or tax bands apply to it.'));
+
+            $notes[] = 'foreign_product_refused';
+
+            return self::reconcile(self::ENGINE_PRODUCT_PRICE, $product->id, $variantId, $qty,
+                $unitCharged, $components, $notes);
+        }
+
+        /*
          * `PRICE-002` / `GAP-186` — THE FIRST-PARTY PRICE LIST, EXPLAINED BEFORE THE OTHER LAYERS
          * BECAUSE IT REPLACES THEM.
          * =========================================================================================
@@ -747,6 +789,7 @@ final class PriceExplanation
             'price_list_fallback_uses_the_product_price' => __('No price-list tier matches this quantity, so the price list does not govern this line. The product\'s own price is used — its sale price when it has one, otherwise its list price — and a flash sale on the product then applies to it.'),
             'blank_sale_price_is_absent' => __('This product has no sale price, so it is charged at its list price. A sale price of 0.00 means "no sale price" and does not make the product free; to give a product away, set its price to 0.00 and leave the sale price blank.'),
             'breakdown_does_not_reconcile' => __('This breakdown does not add up to the price the system will actually charge, so it is incomplete. Do not rely on it.'),
+            'foreign_product_refused' => __('This product belongs to another store. This store\'s pricing engine refuses to price a product it does not sell, so the charge is 0.00 and none of this store\'s discounts, campaigns or tax bands are applied to it. It is also left out of any basket on this store, so it cannot be ordered here.'),
             'product_not_found' => __('No such product.'),
             'store_not_found' => __('No such store.'),
             'price_list_engine_returned_no_price' => __('The price-list module did not return a price for this product and quantity. On the shopper-facing paths that becomes a charge of 0.00.'),

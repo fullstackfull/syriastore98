@@ -8308,5 +8308,8 @@
     "The notification field must be a list of notification names.": "يجب أن يكون حقل الإشعارات قائمة بأسماء الإشعارات.",
     "This order names a payment provider this store has not configured, so a refund cannot be sent to it.": "يذكر هذا الطلب مزوّد دفع لم يُعدّ هذا المتجر إعداده، لذلك لا يمكن إرسال مبلغ مسترد إليه.",
     "Some items in your cart are not sold by this store, so they are not included in your total. Remove them to continue.": "بعض العناصر في سلتك لا يبيعها هذا المتجر، لذلك لم تُحتسب ضمن الإجمالي. أزِلها للمتابعة.",
-    "Some items in your cart are not sold by this store, so they are not included in your total. Remove them to continue: :products": "بعض العناصر في سلتك لا يبيعها هذا المتجر، لذلك لم تُحتسب ضمن الإجمالي. أزِلها للمتابعة: :products"
+    "Some items in your cart are not sold by this store, so they are not included in your total. Remove them to continue: :products": "بعض العناصر في سلتك لا يبيعها هذا المتجر، لذلك لم تُحتسب ضمن الإجمالي. أزِلها للمتابعة: :products",
+    "Not sold by this store": "لا يُباع في هذا المتجر",
+    "This product belongs to another store, so this store's pricing engine refuses to price it. Nothing is charged, and none of this store's discounts, campaigns or tax bands apply to it.": "هذا المنتج يخص متجرًا آخر، لذلك يرفض محرك التسعير في هذا المتجر تسعيره. لا يتم فرض أي رسوم، ولا تنطبق عليه أي من خصومات هذا المتجر أو حملاته أو شرائحه الضريبية.",
+    "This product belongs to another store. This store's pricing engine refuses to price a product it does not sell, so the charge is 0.00 and none of this store's discounts, campaigns or tax bands are applied to it. It is also left out of any basket on this store, so it cannot be ordered here.": "هذا المنتج يخص متجرًا آخر. يرفض محرك التسعير في هذا المتجر تسعير منتج لا يبيعه، لذلك تكون القيمة 0.00 ولا تنطبق عليه أي من خصومات هذا المتجر أو حملاته أو شرائحه الضريبية. كما أنه يُستبعد من أي سلة في هذا المتجر، فلا يمكن طلبه من هنا."
 }

@@ -45,6 +45,13 @@ class FlashSaleBadgeMatchesTheChargeTest extends SecurityTestCase
     private const SALE_PRICE = 80.00;
 
     /**
+     * `Product::ProductPrice()`'s contractual floor, which `GAP-280` also made its refusal for a
+     * product belonging to another store. Named rather than written as a bare 0.00 so that a
+     * reader of the assertion below can tell a refusal from an arithmetic zero.
+     */
+    private const FOREIGN_REFUSED = 0.00;
+
+    /**
      * THE ORDINARY CASE, which is also the premise for the two below: with a live campaign the
      * badge appears AND the price falls. If this stops holding, the other cases' zero answers
      * stop meaning "suppressed" and start meaning "nothing was configured".
@@ -141,6 +148,37 @@ class FlashSaleBadgeMatchesTheChargeTest extends SecurityTestCase
      *
      * The three money readers are asserted together because they are three separate copies of the
      * same call and a fix to one proves nothing about the others.
+     *
+     * =============================================================================================
+     * SUPERSEDED IN PART BY `GAP-280`, 2026-12-14 -- AND THE SUPERSESSION IS STRICTLY STRONGER.
+     * =============================================================================================
+     *
+     * This case originally asserted that `ProductPrice($storeA->slug, $productB->id)` answers
+     * **80.00**: store B's own price, with store A's campaign not applied. That closed the campaign
+     * layer and nothing else. `GAP-280` then measured what the REST of the method does to a foreign
+     * pair -- store A's tax bands, currency, price list and stacking rule applied to store B's base,
+     * *"a number that belongs to neither store and that no merchant set"*, driven at
+     * `total_final_price = 87.00` on a basket whose honest total is 10.00 -- and made the method
+     * refuse the pair outright, returning its contractual floor of 0.
+     *
+     * So the expected figure here moved from 80.00 to 0.00 while this case's PURPOSE did not: store
+     * A's 10% must not reach store B's product, and a refusal proves that more strongly than B's own
+     * price did. The premise above (store A's own product still priced at 72.00) is what keeps the
+     * 0.00 discriminating -- without it a method that answered 0 for everything would pass -- and
+     * `assertNotSame(72.00, ...)` keeps the leak itself named, because the refusal now answers
+     * BEFORE the campaign layer is reached and a future narrowing of the refusal must not take the
+     * campaign assertion with it.
+     *
+     * HOW THIS WAS FOUND, because it is the useful part: by the REQUIRED `Tests` job, as the one
+     * undeclared failure in 22,374 -- not by the lane that wrote `GAP-280` (whose per-slice set is
+     * `tests/Feature/Security` and `tests/Feature/Commerce`) and not by the integrator's own merge
+     * battery (the same two, plus the Unit directories and Contract). `tests/Feature/Storefront` is
+     * in neither, which is the shape CLAUDE.md already records for `tests/Feature/Tenancy`.
+     * Behind it sat a second failure the first one hid: `PriceExplanation` went on accounting for
+     * store B's 80.00 against a charge of 0.00 -- `residual -80`, `reconciled => false` -- so a
+     * working control read as a broken explanation. That is fixed in
+     * `PriceExplanation::explainProductPrice()`, and the two assertions at the end of this case are
+     * what say so.
      */
     public function test_a_campaign_cannot_price_a_product_of_another_store(): void
     {
@@ -165,11 +203,22 @@ class FlashSaleBadgeMatchesTheChargeTest extends SecurityTestCase
             . 'the charge below a DISAGREEMENT rather than a consistent mistake.');
 
         $this->assertSame(
-            self::SALE_PRICE,
+            self::FOREIGN_REFUSED,
             round((float) Product::ProductPrice($storeA->slug, $productB->id), 2),
             'store A\'s flash sale was taken off store B\'s product in the CHARGE while the badge '
-            . 'for the same pair is suppressed. 72.00 is the discounted figure; 80.00 is the '
-            . 'product\'s own sale price, which is what a store with no campaign of its own charges.'
+            . 'for the same pair is suppressed. 72.00 is the discounted figure; 0.00 is GAP-280\'s '
+            . 'refusal, which SUPERSEDED this case\'s original expectation of 80.00 -- see the '
+            . 'docblock. 80.00 here now means the foreign-product refusal has been removed from '
+            . '`Product::ProductPrice()`, which is a wider regression than the campaign leak this '
+            . 'case was written for.'
+        );
+
+        $this->assertNotSame(
+            72.00,
+            round((float) Product::ProductPrice($storeA->slug, $productB->id), 2),
+            'the campaign leak this case exists for is back: store A\'s 10% came off store B\'s '
+            . 'product. Asserted separately from the figure above so that the leak is still named '
+            . 'even though the refusal now answers before the campaign layer is reached.'
         );
 
         $this->assertSame(
@@ -193,6 +242,50 @@ class FlashSaleBadgeMatchesTheChargeTest extends SecurityTestCase
             'the breakdown no longer accounts for the charge on a foreign product. Residual %s.',
             (string) $explanation['residual']
         ));
+    }
+
+    /**
+     * AND THE RECONCILED BREAKDOWN MUST SAY *WHY*, NOT JUST ADD UP.
+     *
+     * `reconciled => true` is cheap to satisfy wrongly: a breakdown with NO components at all
+     * reconciles against a charge of 0.00 by arithmetic, and the merchant is then shown an empty
+     * table for a price the engine deliberately refused. That is the failure the case above cannot
+     * see, so it is asserted here -- the refusal must be a NAMED component, and the engine must
+     * still be the product-price engine rather than the `unexplainable()` shape, which reports
+     * `reconciled => false` and is the wrong answer for a charge that is correct.
+     */
+    public function test_the_breakdown_names_the_refusal_rather_than_reconciling_on_an_empty_table(): void
+    {
+        [, $storeA, $productA] = $this->catalogue();
+        [, $storeB, $productB] = $this->catalogue();
+
+        $this->flashSale($storeA, $productB, 'percentage', 10.0);
+
+        $foreign = \App\Services\Commerce\PriceExplanation::forProduct($storeA->slug, $productB->id);
+
+        $this->assertSame(\App\Services\Commerce\PriceExplanation::ENGINE_PRODUCT_PRICE, $foreign['engine'],
+            'the foreign pair was reported through the wrong engine.');
+
+        $this->assertSame(self::FOREIGN_REFUSED, round((float) $foreign['unit_charged'], 2),
+            'premise: the engine refused, so the breakdown below is being checked against a refusal '
+            . 'and not against a real price.');
+
+        $this->assertContains('foreign_product_refused', array_column($foreign['components'], 'code'),
+            'the breakdown reconciles against a charge of 0.00 without naming WHY it is 0.00, so a '
+            . 'merchant reading it is shown an empty table for a deliberate refusal.');
+
+        $this->assertContains('foreign_product_refused', $foreign['notes'],
+            'the refusal is not in the notes, which is what a client reads when it does not render '
+            . 'the component table.');
+
+        $this->assertTrue($foreign['reconciled'],
+            'premise: the named refusal still reconciles.');
+
+        $own = \App\Services\Commerce\PriceExplanation::forProduct($storeA->slug, $productA->id);
+
+        $this->assertNotContains('foreign_product_refused', array_column($own['components'], 'code'),
+            'premise: the store\'s OWN product is not reported as foreign, so the assertions above '
+            . 'are the predicate firing and not this component being pushed unconditionally.');
     }
 
     /**
