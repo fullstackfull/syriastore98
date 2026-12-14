@@ -8,6 +8,74 @@
 > - **NEXT EXECUTABLE ACTION:** a human must (1) add the standalone PR-body line `SECURITY-DIFF-REVIEW: completed` on #144 and (2) perform the independent financial review (pricing engine, midtrans rail, loyalty spend); then execute the authorized **merge-commit of #144 → `main`** (CI green + both human gates). Fix-forward any required check that regresses — never force-push, never self-attest a human gate. After the main merge, apply the requirement-matrix promotions the merge supports (the matrix records **218 of 394 verified** as of 2026-12-13, test-asserted — this line said **209 of 406** until then, stale in BOTH figures and in the first sentence a transferred session reads; do NOT bump without per-row evidence) and deliver the final closure. Production-only items (midtrans go-live J261, SUPPORT-004 enforcement flip, `price_lists` production migration, APP_KEY rotation / incident #120) stay owner/production. **The 2026-12-13 block immediately below supersedes this bullet's
 > description of WHAT IS MERGED: #144's head is not the delivered work.**
 >
+> ### NEXT EXECUTABLE ACTION (2026-12-14, THE FIVE OWNER-DECISION LANES ARE IN — read THIS block first)
+>
+> **Integration head: `claude/admiring-goldberg-74e7u4` @ `395c06a68`, pushed, local == remote.**
+> Flutter: `claude/admiring-goldberg-74e7u4` @ `49024ae67`, **5 commits ahead of `main`**
+> (`611b44234`), clean, pushed. **This supersedes the `ea16511b5` head in the block below**; that
+> block's reasoning about #153 and the two human gates still stands unchanged.
+>
+> **0. WHAT THE OWNER'S SEVEN FINAL DECISIONS BOUGHT.** Five lanes, each merged and verified here:
+>
+> | item | what landed | commit |
+> |---|---|---|
+> | `GAP-261` | returns prorate the ACTUAL applied discount; a negative payable total is arithmetically impossible, not floored | `a6221724a` |
+> | `GAP-485` | the relay legs deduct the server's own coupon figure from the recorded total; future orders only | `87ad567ec` |
+> | §3.23 | API logging is a key ALLOWLIST with three bounds; an unknown key is omitted by default | `e9022ef89` |
+> | `GAP-483` | the storefront PayPal capture is taken IN SANDBOX ONLY; production stays disabled | `f45ceca69` |
+> | `P04-P2-03` | the reports coupon tile and its series read the authoritative applied discount | `5954cb78b` |
+>
+> **1. MEASURED ON THIS HEAD, one worktree, nothing merging into it.**
+> `tests/Unit/{Governance,Ci,Metrics,Ui,Reports,Localisation}` + `tests/Feature/{Reports,Analytics,Tenancy,Operations}`
+> — **4,832 passed / 236,452 assertions / 445 suites / 0 failed / 698s**. That set is not arbitrary:
+> it covers every census the five lanes moved, including the raw-query and tenancy inventories.
+> **Six of the seven repository guards: exit 0.** `scan-secrets` was STOPPED rather than finished and
+> that is a deliberate call — CI's own blocking `Secret scan` runs on this exact head and is the
+> authority, so a 20-minute local duplicate of it buys nothing. **AND THE GUARDS TAKE TWO DIFFERENT
+> ARGUMENT SHAPES, which has now cost two sessions:** `guard-no-workdo-changes` and
+> `guard-no-new-root-uploads` take a BASE REF (`origin/main`), the other four take a bare repo root
+> (`.`), and `scan-secrets` takes both (`origin/main .`). Handed the wrong one they FAIL-CLOSE with
+> messages that read like findings — *"a guard that cannot see the diff must not report success"* —
+> which is correct behaviour and not a defect.
+>
+> **2. A RED THAT NO LANE'S PER-SLICE SET COULD SEE, AND IT IS THE SECOND TIME.** The `paypal` arm
+> added a SIXTH `recordVerification()` call site. One copy of that figure is asserted and the lane
+> moved it; `tests/Feature/Operations/IntegrationFailureRailsTest` asserts it AGAIN per rail —
+> *"Failed asserting that 6 is identical to 5"* — and `tests/Feature/Operations` is in no lane's
+> slice, so it landed on the integrator. Three further unasserted copies were DELETED rather than
+> updated, per `ClaudeConfigurationTest`'s rule. **Add `tests/Feature/Operations` to the per-slice
+> list in `REMAINING-ACTION-REGISTER.md` beside `Security`, `Tenancy` and `Governance`.**
+>
+> **3. `D-28` IS ANSWERED AND THE ANSWER CHANGES NO CODE.** Decisions 2 and 3 make
+> `order_coupon_details.coupon_discount_amount` money while leaving the API response alone — which is
+> `P4-F150`'s own pair of clauses. The inference to refuse is *"so stop the fallback writing a rate
+> into it"*: that is the implementation the owner REJECTED, recording 0.00 there is the MEASURED
+> regression that printed `"( -0 USD)"`, and `applied_discount_amount` already carries the authority.
+> Recorded in `RecordedCouponFigure`'s docblock and in the financial pack.
+>
+> **4. BOTH REVIEW PACKS WERE RE-POINTED, AND ONE CORRECTION MATTERS MORE THAN THE REST.** Both named
+> a stale candidate (`ef39f95bb` / PR #144, an ANCESTOR of this head) and **both stated that the
+> Flutter app was already merged and needed no decision**. It is five commits ahead and those five
+> are in scope. Both attestation blocks now ask for the head to be read FROM THE PULL REQUEST at
+> sign-off, because a sha written in a document goes stale on the next fix.
+>
+> **5. THE TWO HUMAN GATES ARE STILL THE ONLY BLOCKERS AND NEITHER MAY BE SELF-ATTESTED.** The
+> `Security-sensitive diff: human checklist` check is red on this head BY DESIGN and no push can
+> clear it; it was explained once in a comment on #153 and needs no second one. The financial review
+> is 16 unticked items in `FINAL-FINANCIAL-REVIEW-EVIDENCE.md` (19 before this round closed three);
+> the security checklist is 23 inspection items. **One behaviour change is disclosed for the
+> financial reviewer rather than buried: a return against an order written before the `GAP-1401`
+> migration is now REFUSED**, because such an order records no `applied_discount_amount` to prorate.
+>
+> **6. WHAT IS STILL RUNNING OR OWED.** `GAP-1417` — the last request-writable money column
+> (`orders.coupon_price` on two `PaymentService::getProductStatus()` arms) — is with a lane briefed to
+> MEASURE FIRST and to REFUSE the fix if re-sourcing would move `product_price` on honest orders,
+> because `P4-F120` rules what that column means. The **Feature gate** is deliberately held until
+> that lane reports, so the ~90-minute run measures a head that will not move under it; believe only
+> its exit marker, since a harness cap kills such a run at ~97% with every case green and no summary
+> line. `GAP-483`'s three residuals are the owner's: production capture, `J261`, and persisting the
+> capture id (which is what a `paypal` refund rail needs).
+>
 > ### NEXT EXECUTABLE ACTION (2026-12-13, TWELVE LANES INTEGRATED — read THIS block first)
 >
 > **Integration head: `claude/admiring-goldberg-74e7u4` @ `ea16511b5`.** Flutter:

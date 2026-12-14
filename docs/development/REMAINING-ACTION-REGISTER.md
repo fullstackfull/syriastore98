@@ -487,8 +487,16 @@ Not advice — each is a measured defect, and the long form is in `CLAUDE.md` §
   - **DO NOT "REPAIR" A CITATION A BLINDED CENSUS REPORTS** — `AutoloaderResolvesThisWorktreeTest`'s
     docblock forbids it, and the repair would make a correct citation wrong. Check with
     `find vendor -maxdepth 1 -type l | wc -l`, not with `ls -ld vendor`.
-- **`tests/Feature/Security`, `tests/Feature/Tenancy` and `tests/Unit/Governance` belong in every
-  lane's per-slice set.** They are in nobody's today, which is how two operator routes reached
+- **`tests/Feature/Security`, `tests/Feature/Tenancy`, `tests/Feature/Operations` and
+  `tests/Unit/Governance` belong in every lane's per-slice set.** **`tests/Feature/Operations` was
+  added 2026-12-14 on the same kind of evidence as `tests/Feature/Tenancy` below:**
+  `IntegrationFailureRailsTest::test_each_rail_is_one_funnel_serving_its_declared_call_sites` pins a
+  CALL-SITE COUNT per rail, and its own docblock says *"The counts are asserted below so the claim
+  cannot decay."* The `GAP-483` lane added a sixth `recordVerification()` call site, ran
+  `tests/Feature/Commerce` and four Unit directories, and the red — *"Failed asserting that 6 is
+  identical to 5"* — landed on the integrator two merges later. A lane that adds a CALL SITE to a
+  funnelled rail (mail, SMS, OTP, payment verification) should expect to move a count that lives
+  here, exactly as a lane that adds a ROUTE moves the censuses below. They are in nobody's today, which is how two operator routes reached
   `PlatformOperatorOnly` unmapped on one axis eight days apart, and how a citation to a method that
   does not exist survived two green confirmation runs of 3,168 and 2,770 tests. Both are cheap; the
   gates they hold are not. **`tests/Feature/Tenancy` was added to this rule on 2026-12-13, and the
