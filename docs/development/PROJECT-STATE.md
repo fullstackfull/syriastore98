@@ -75,14 +75,47 @@
 > financial reviewer rather than buried: a return against an order written before the `GAP-1401`
 > migration is now REFUSED**, because such an order records no `applied_discount_amount` to prorate.
 >
-> **6. WHAT IS STILL RUNNING OR OWED.** `GAP-1417` — the last request-writable money column
-> (`orders.coupon_price` on two `PaymentService::getProductStatus()` arms) — is with a lane briefed to
-> MEASURE FIRST and to REFUSE the fix if re-sourcing would move `product_price` on honest orders,
-> because `P4-F120` rules what that column means. The **Feature gate** is deliberately held until
-> that lane reports, so the ~90-minute run measures a head that will not move under it; believe only
-> its exit marker, since a harness cap kills such a run at ~97% with every case green and no summary
-> line. `GAP-483`'s three residuals are the owner's: production capture, `J261`, and persisting the
-> capture id (which is what a `paypal` refund rail needs).
+> **6. `GAP-1417` IS MEASURED AND THE FIX IS REFUSED ON THE MEASUREMENT — AND MY OWN FRAMING OF IT
+> WAS WRONG.** This block first called it *"the last request-writable money column"*. **It is not
+> request-writable at all**, measured in both directions by the lane: `processCoupon()` substitutes
+> the server's own `coupon_info` and `prepareFinalRequestData()` substitutes the whole `cartlist`,
+> so neither arm reads caller bytes. The nested arm is additionally **UNREACHABLE**, for two
+> independent reasons — `prepareFinalRequestData()` copies the posted `coupon_code` into the
+> server-built payload, so the `elseif`'s gate holds the same value the preceding `if` already
+> tested, and `Cart::cart_list_cookie()` publishes no `coupon_info` key at all. **So this is a
+> REPRESENTATION question, not a security defect**, and calling it one would have sent a reader
+> hunting a hole that is not there.
+>
+> The measurement the row said nobody had taken: on the top-level arm a **percentage** coupon has the
+> server answer **22.00** while the column records **10.00**, the configured RATE — divergence
+> **12.00**; a **flat** coupon diverges by **0.00**. On the nested arm the applied discount moves
+> 22.00 → 26.40 across two lines while the recorded key stays at **198.00** — because
+> `coupon_final_amount` is ONE LINE's price after its own share, a `cart_list()` loop variable never
+> reassigned before publication. The candidate fix was then **applied, measured and reverted**:
+> `product_price` 190.00 → 202.00 on the percentage order and 376.00 → 200.00 on the nested one,
+> with `final_price` unmoved in every case. So re-sourcing re-bases a recorded column on HONEST
+> orders, which is the material price change `CLAUDE.md` §2 reserves to the owner, and which
+> `P4-F120` — *"`orders.coupon_price` is the line-level component, not the total"* — refuses.
+> `app/` carries **zero** changes; the evidence is
+> `tests/Feature/Commerce/CouponPriceSourceDivergenceTest` (7 cases, keyed on the SOURCE rather than
+> on a figure: three go red under the candidate re-source, and two reachability cases go red if
+> anything ever fills `cartlist.coupon_code` independently).
+>
+> **THE OWNER'S DECISION, NOW PRICED RATHER THAN ABSTRACT:** re-sourcing raises `product_price` by
+> the measured divergence on every honest percentage-coupon cash-on-delivery and bank-transfer
+> order, and that column is read by merchant reports, by the vendored reward accrual and by the
+> shipped Flutter client. *"Server-calculated monetary discounts are authoritative"* points AT the
+> re-source; `P4-F120` refuses the re-basing it causes. If it is ever authorised, reuse
+> `RecordedCouponTotal` / `RecordedCouponFigure` and do NOT re-source from the coupon row —
+> `PRICE-007`'s rejected implementation. `GAP-1401` is not precedent: it moved a REPORT's reader,
+> not an order column.
+>
+> **SO THERE IS NO REMAINING ACTIONABLE ENGINEERING DEFECT.** `GAP-483`'s three residuals are the
+> owner's (production capture, `J261`, and persisting the capture id, which is what a `paypal` refund
+> rail needs), §3.23's second half is the owner's (log retention and access), and `GAP-1417` is the
+> owner's. Everything else this round is landed and verified. The **Feature gate** is the last
+> engineering step; believe only its exit marker, since a harness cap kills such a run at ~97% with
+> every case green and no summary line.
 >
 > ### NEXT EXECUTABLE ACTION (2026-12-13, TWELVE LANES INTEGRATED — read THIS block first)
 >
