@@ -466,6 +466,41 @@ of it is a financial sign-off, and none of these was released on an assistant's 
       carries the configured number by design**, so the authority a reader needs is beside it either
       way. The apply-coupon **response** is untouched, which `D-28` governs directly.
 
+### The money item added by the 2026-12-14 integration
+
+- [ ] **`GAP-1423` — `ApiController::place_order()` records no carrier, so every order that door
+      writes pays a driver 0.00 commission. DECIDE IT WITH `GAP-1421`, NOT ALONE.** The handler
+      reads `$requests_data['method_id'] ?? 0` from a variable that, comment-stripped, occurs
+      exactly once in the whole 12,000-line class and is never assigned anywhere in it, so
+      `OrderShippingMethod::idForStore()` is always called with `0` and returns `NO_CARRIER`.
+      Driven over `POST api/{slug}/place-order`, a shopper posting `method_id = 1` got
+      `{"status": 1}` and a raw `orders.delivery_id` of `0`, and nothing was logged because that
+      method's `$methodId <= 0` guard returns above its `Log::warning`. **What you are NOT being
+      asked to approve: the shopper's charge.** Delivery is priced from a separate, correct read of
+      `$request->method_id` through `CartController::get_shipping_method()` — measured at
+      `final_price` 100.00 for 2 x 50.00 — so this is a records defect and a correction cannot move
+      what anyone was charged. **What you ARE being asked to decide:** `orders.delivery_id` is the
+      whole input to the driver-commission gate in `OrderController::order_assign()` and
+      `Api\DashboardController::assignOrder()`, which write
+      `delivery_price * commission_percentage / 100` into `delivery_earnings` only when the
+      resolved method is named `local pickup`. Recording the real carrier makes that branch
+      reachable, which changes what those two doors pay from the day it lands. The correction is
+      one token (`$requests_data` -> `$request`) on one line, in place; applied temporarily it
+      turned 3 of 5 cases of `Tests\Feature\Commerce\PlaceOrderRecordsTheChosenCarrierTest` red
+      with the stated messages while the cross-tenant case stayed green, and `ApiController.php`
+      was restored byte-identical (md5 `382986c57f6e0b562f5b6ba1197f97e4`), so tenant isolation is
+      measured rather than argued. **Read it beside `GAP-1421`, which is the other input to the
+      same gate** — that row asks which spelling of `method_name` is authoritative for commission,
+      this asks whether the carrier is recorded at all, and deciding either alone leaves the
+      product able to charge for a method it does not pay commission on. Two bounds on reach, both
+      measured: `place-order` and `place-order-guest` are declared before the
+      `Route::prefix('admin')` group, i.e. on the storefront API that no shipped client calls (the
+      Flutter admin app uses `ordersave()`, which reads the request correctly); and orders already
+      written carry `delivery_id = 0` with no record of the carrier the shopper chose, so whether
+      past commission can be reconstructed is a live-data question that fixing the code forward
+      does not answer. Engineering has pinned the defect and withheld the fix; it has NOT decided
+      it, and nothing here is an attestation.
+
 ## 4. What the engineering reviews discharge, and what they do not
 `AUDIT-137-FINDINGS-REGISTER.md` §2.1 lists the money bugs fixed; §2.2/§2.3 the open ones and the
 owner-ruling ones. Those adversarial engineering reviews are **engineering evidence only**. The money
