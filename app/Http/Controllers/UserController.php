@@ -586,7 +586,8 @@ AuditLog::record('user_created', $user, [], [
             $messages = $validator->getMessageBag();
 
             // P2.5: toast KEPT (five security tests read it), bag and old input ADDED, both
-            // inside fails(). Never bare withInput(): see CredentialSinksTest:260. Full reasoning
+            // inside fails(). Never bare withInput(): see
+            // CredentialSinksTest::test_the_bare_with_input_census_is_what_the_middleware_was_written_for(). Full reasoning
             // in tests/Feature/Merchant/ProfileValidationFeedbackTest.php.
             //
             // `type` IS EXCLUDED HERE FOR THE SAME REASON AS password_update BELOW, and the two
