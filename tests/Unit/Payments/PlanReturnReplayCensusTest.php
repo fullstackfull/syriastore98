@@ -44,11 +44,16 @@ use Tests\TestCase;
  * plan return is exactly the thing `P01-D2` forbids, on a population that census does not look at.
  *
  * THIS FILE DOES NOT FIX ANYTHING, AND MUST NOT BE READ AS CLAIMING THE POPULATION IS SAFE.
- * `GAP-326` records one member of the unguarded family (`TapPaymnetController::planGetTapStatus`)
- * and states that its fix waits on owner question `B1` — whether `assignPlan()` should accumulate
- * expiry rather than reset it — because a refusal on that door touches `B1` before it touches the
- * defect. `GAP-440` widens that row from one rail to the **five** this census measures. Adopting the
- * guards is three calls per rail and is **not** done here.
+ * **CORRECTED 2026-12-14, AND THE STALENESS IS ITSELF THE LESSON.** This paragraph said `GAP-326`
+ * records one member of the unguarded family and that its fix waits on owner question `B1`. Both
+ * halves are now false: `TapPaymnetController::planGetTapStatus` was guarded on 2026-12-01/02 and
+ * `B1` was discharged by `J28`, so `GAP-326` is CLOSED — while
+ * `test_the_unguarded_replayable_family_is_now_empty` below, in this same file, has recorded
+ * `THREE -> ZERO ON 2026-12-02` the whole time. **A green assertion and a docblock in one file
+ * disagreed for twelve days, which is why a docblock is not evidence and the case is.** `GAP-440`
+ * still widens the question from one rail to the **five** this census measures, and `GAP-1418`
+ * records ten further rails counted BY SHAPE rather than driven — a shortlist, not a defect count.
+ * Adopting the guards is three calls per rail and is **not** done here.
  *
  * **AND THE FIRST READING SAID SEVEN. THREE RAILS CAME OUT OF THE FAMILY WHEN THEY WERE MEASURED
  * RATHER THAN CLASSIFIED, WHICH IS THE MOST USEFUL THING IN THIS FILE.** Asking "does the method

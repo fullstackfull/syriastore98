@@ -33,11 +33,13 @@ this review gates.
   section is the proof, and a sha quoted for #153 was removed on 2026-12-13 for the same reason.
   `gh api repos/fullstackfull/syriastore98/pulls/153 --jq .head.sha` answers it.
 - Flutter admin app: `fullstackfull/StoreSyria_app98` · **`claude/admiring-goldberg-74e7u4`** @
-  **`49024ae67`**, which is **5 commits ahead of `main`** (`611b44234`) and clean. PRs #11 and #12
-  ARE merged — that part was true — but they are not these five, which carry the premium merchant
+  **`dfca164`**, which is **6 commits ahead of `main`** (`611b44234`) and clean. PRs #11 and #12
+  ARE merged — that part was true — but they are not these six, which carry the premium merchant
   UI integration, the reserved-stock ledger doors, the membership tiers and warehouse wave, the
-  empty-brand-picker fix and the emulator job. **A decision IS needed.**
-  **MEASURED 2026-12-14 ON `49024ae67` WITH THE PINNED TOOLCHAIN**, which is the evidence this row previously had none of: Flutter **3.47.7 stable** / Dart 3.13.5; `flutter pub get --enforce-lockfile` **exit 0** with `pubspec.lock` **byte-identical** (checked with `git status`, not a hash I computed); `flutter analyze` **0 errors / 0 warnings / 248 infos**, the documented ceiling -- **it exits 1, because `analyze` exits non-zero on ANY issue including infos, so that exit is the ceiling rather than a regression**; `flutter test` **3,275 passed / 80 skipped / 0 failed / exit 0** (`CLAUDE.md` deliberately quotes no pass count here because it drifted several hundred; this is a re-measurement, not a restatement).
+  empty-brand-picker fix, the emulator job, and the wallet transaction status badge and card
+  contrast work (`GAP-269`–`GAP-272`). **A decision IS needed.** **RE-POINTED 2026-12-14: this
+  entry was anchored on `49024ae67` at five commits.**
+  **MEASURED 2026-12-14 ON `49024ae67` WITH THE PINNED TOOLCHAIN**, which is the evidence this row previously had none of: Flutter **3.47.7 stable** / Dart 3.13.5; `flutter pub get --enforce-lockfile` **exit 0** with `pubspec.lock` **byte-identical** (checked with `git status`, not a hash I computed); `flutter analyze` **0 errors / 0 warnings / 248 infos**, the documented ceiling -- **it exits 1, because `analyze` exits non-zero on ANY issue including infos, so that exit is the ceiling rather than a regression**; `flutter test` **3,304 passed / 80 skipped / 0 failed / exit 0** (re-measured 2026-12-14 on `dfca164`; it read 3,275 on `49024ae67`, and the +29 is exactly that commit's 29 new cases) (`CLAUDE.md` deliberately quotes no pass count here because it drifted several hundred; this is a re-measurement, not a restatement).
 - **The whole project is now on Laravel 12** (`laravel/framework v12.75.0`). The money paths below
   run on a different framework major than when most of the engineering evidence under §3 was
   written. The `composer audit` advisory gate is **green** on this lock — that is the reason the
@@ -491,7 +493,7 @@ date:
 candidate (Laravel):   fullstackfull/syriastore98  PR #153  head sha:
                        (read it from the PR at sign-off; a sha written here goes stale)
 candidate (Flutter):   StoreSyria_app98  claude/admiring-goldberg-74e7u4  head sha:
-                       (5 commits ahead of main@611b44234 — these ARE in scope)
+                       (6 commits ahead of main@611b44234 — these ARE in scope)
 new money surfaces reviewed: PRICE-002 price lists · Midtrans refund rail (J261, inert) · MKT-005 spend tier
 money owner-decisions acknowledged (§3/§4):
 ```
