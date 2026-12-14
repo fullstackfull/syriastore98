@@ -55,6 +55,16 @@ use Tests\TestCase;
  * process and reports 1,464 module routes against 1,594 host ones — if this count collapses toward
  * zero, the premise test below fails rather than the census silently passing on an empty set.
  *
+ * AND SINCE 2026-12-14 THAT HALF IS RATCHETED TOO, which changes what "deliberately does not cover"
+ * means here: it is a division of labour, not a blind spot. That same census now computes an
+ * `action_exists` field per row, in its own process, with THIS file's predicate -- including its
+ * `__call` correction -- and `Tests\Feature\Security\RouteCensusGateTest` asserts the resulting set in
+ * both directions across all 70 modules. 60 vendored actions that were in no ratchet at all are now
+ * declared there, one of them a payment route whose missing method is the only thing standing in front
+ * of an anonymous POST. The eight below are NOT copied into it: that gate reads `KNOWN_BROKEN` from this
+ * class by reflection and asserts the two sets are disjoint, so the figure lives in one place and a
+ * drift in either file is a red test rather than a quiet disagreement.
+ *
  * Closures, invokable controllers and framework-registered actions are skipped explicitly, each
  * for a stated reason, rather than being swept up by a `try`.
  */
@@ -130,7 +140,7 @@ class EveryRouteActionExistsTest extends TestCase
      *   loads it in `$staticAddons`, which is why the probe above wins. So the rule is sound for
      *   the modules it was written about and must not be applied to this one.
      *
-     * Note that these 9 are measured against the HOST route table, which is what this file can
+     * Note that these 8 are measured against the HOST route table, which is what this file can
      * see. The LandingPage eight are visible because that module's provider is reachable without
      * an `add_on_managers` row; the other 69 WorkDo modules are not, and their route files are not
      * covered here -- see WHAT THIS DELIBERATELY DOES NOT COVER above.

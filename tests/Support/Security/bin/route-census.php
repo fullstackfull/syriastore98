@@ -23,7 +23,8 @@
  *
  * Row: method, uri, action, module (null for a host route -- derived from the ACTION namespace, so a route whose handler is a CLOSURE
  * reads as a host route), action_file (where a closure handler is DEFINED, relative to the repository root; null for every other
- * handler, and the only way to tell which module declared a closure route), middleware (class names / aliases as resolved),
+ * handler, and the only way to tell which module declared a closure route), action_exists (whether the controller method exists -- null
+ * for a closure or for a class that declares its own __call; derived above the loop), middleware (class names / aliases as resolved),
  * authenticated (a route-level authentication middleware is present), name.
  */
 
@@ -88,6 +89,46 @@ $authMiddleware = static function (string $name): bool {
         || str_ends_with($name, '\\EnsureCustomerAuthenticated');
 };
 
+/*
+ * DOES THE ROUTE'S CONTROLLER METHOD EXIST? `GAP-268`.
+ *
+ * A NEW FIELD rather than a change to any existing one, for the reason `action_file` above states: every current consumer's figures stay
+ * where they are and the one gate that needs this reads it (`Tests\Feature\Security\RouteCensusGateTest`).
+ *
+ * WHY IT IS COMPUTED HERE AND NOWHERE ELSE. `tests/Unit/Routing/EveryRouteActionExistsTest` asks this question of the HOST table and says so
+ * in its own docblock: the 69 dynamically-loaded WorkDo modules are not in a test run's route table, and loading them in-process pollutes the
+ * process-global Composer ClassLoader for every later test. This process HAS loaded all 70 through the production loader, so it is the only
+ * place where `method_exists()` can be asked about a module controller at all. Asking it here keeps ONE census of the route table rather than
+ * two, which is the hazard CLAUDE.md §3 records.
+ *
+ * THE PREDICATE IS `EveryRouteActionExistsTest`'S, DELIBERATELY UNCHANGED, INCLUDING ITS CORRECTION. `__call` is examined by who DECLARES it,
+ * never by `method_exists($class, '__call')`: `Illuminate\Routing\Controller` declares one, EVERY controller inherits it, and the first
+ * version of that test skipped all 1,500 routes on exactly that reading -- green, including on the route it was written for. Laravel's base
+ * `__call()` exists precisely to THROW `BadMethodCallException` on a missing controller method, so inheriting it is the opposite of
+ * "answers anything". A class with its OWN handler is genuinely unanswerable from here and reads `null`.
+ *
+ * true  = the method exists.  false = the class or the method does not (an HTTP 500 for any request that reaches it).
+ * null  = not applicable: a closure handler, or a class that declares its own `__call`.
+ */
+$actionExists = static function (string $action): ?bool {
+    if ($action === 'Closure' || ! str_contains($action, '@')) {
+        return null;
+    }
+
+    [$class, $method] = explode('@', $action, 2);
+
+    if (! class_exists($class)) {
+        return false;
+    }
+
+    if (method_exists($class, '__call')
+        && (new ReflectionMethod($class, '__call'))->getDeclaringClass()->getName() !== Illuminate\Routing\Controller::class) {
+        return null;
+    }
+
+    return method_exists($class, $method);
+};
+
 $rows = [];
 
 foreach (Illuminate\Support\Facades\Route::getRoutes() as $route) {
@@ -126,6 +167,7 @@ foreach (Illuminate\Support\Facades\Route::getRoutes() as $route) {
             'uri' => $route->uri(),
             'action' => $action,
             'action_file' => $actionFile,
+            'action_exists' => $actionExists($action),
             'module' => $module,
             'name' => $route->getName(),
             'authenticated' => count(array_filter($middleware, $authMiddleware)) > 0,
