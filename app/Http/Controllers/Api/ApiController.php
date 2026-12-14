@@ -7949,7 +7949,10 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
             $user_array['address'] = !empty($DeliveryAddress->address) ? $DeliveryAddress->address : '';
             $user_array['postcode'] = !empty($DeliveryAddress->postcode) ? $DeliveryAddress->postcode : '';
 
-            Log::channel('API_log')->info(json_encode($this->scrub($request->all())));
+            // ALLOWLISTED, not merely credential-scrubbed (§3.23). This handler's own payload is the
+            // address book: first_name, address, postcode, mobile. A key-name denylist logged every
+            // one of them, because none of them is spelled like a credential.
+            Log::channel('API_log')->info($this->boundedLogJson($this->logSafeFields($request->all())));
             return $this->success($user_array, __('User address updated successfully.'));
         } else {
             Log::channel('API_log')->info('User not found.');

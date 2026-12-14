@@ -347,6 +347,29 @@ gate covers and no engineer should close on the owner's behalf.
       integer and the detail door deliberately omits the web screen's customer rows — so the known
       `api-*.log` credential problem is not widened by this round.
 
+      **ANSWERED 2026-12-14, IN THE CODE, BY THE OWNER'S RULING: *"use safe, bounded, allowlisted
+      API logging without sensitive response bodies"*.** The redaction list IS now a key allowlist,
+      which is the first of the two questions this item put. `RedactsApiLogFields::logSafeFields()`
+      logs a value only when its key is on `LOGGABLE_NUMERIC` or `LOGGABLE_TEXT` -- machine-generated
+      structural tokens, nothing a human typed -- and an unknown key is omitted BY DEFAULT, which is
+      the property a denylist cannot have. The credential denial stays ON TOP of it, so a credential
+      key is still named `[REDACTED]` rather than silently dropped as unknown. Three bounds now
+      exist where there were none: 4096 bytes per log line with the truncation stated in the line,
+      5 described members per collection with the TRUE size reported (`[+20 more of 25]`), and no
+      decoding at all above 256KB. Both legs are narrowed, not only the response: the same material
+      travels on the REQUEST of every create and update door on this surface. **THE EMISSION IS NOT
+      TOUCHED** -- `.github/SECURITY-DIFF-REVIEW.md` questions 4 and 5 -- and in fact the record is
+      now stronger than it was: route, method, HTTP status, the envelope's own status and message,
+      the authenticated principal's guard and row (never an email or a token, which the log did not
+      carry at all before), the duration, and the size of every collection served. Measured in
+      `tests/Feature/Security/ApiLogPayloadBoundaryTest`, both directions, including the 25
+      segment names and the wave's SKUs this item names.
+
+      **STILL FOR THE HUMAN, AND THE BOX STAYS UNTICKED FOR IT:** the second question --
+      whether `storage/logs/api-*.log` has a retention and access story at all. The channel's
+      15-day `days` setting is a retention *mechanism*, not a decision about who may read the
+      file on the server, and no engineering change can supply that.
+
 ## 4. What went red, and what will still be red when the pull request is opened
 
 Disclosed here rather than discovered on the PR.

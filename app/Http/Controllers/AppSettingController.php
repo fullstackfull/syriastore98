@@ -629,7 +629,7 @@ $oldCustomDomainEnabled = ($settings['enable_domain'] ?? 'off') === 'on';
                 // and the old input are added so the @error('store_slug') block already
                 // written into resources/views/AppSetting/index.blade.php:161 stops being
                 // dead markup. Never bare ->withInput(): see
-                // tests/Feature/Security/CredentialSinksTest.php:260.
+                // CredentialSinksTest::test_the_bare_with_input_census_is_what_the_middleware_was_written_for().
                 return redirect()->back()
                     ->with('error', $validator->errors()->first())
                     ->withErrors($validator)

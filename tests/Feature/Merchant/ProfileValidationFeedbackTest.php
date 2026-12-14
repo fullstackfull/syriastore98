@@ -223,7 +223,8 @@ class ProfileValidationFeedbackTest extends SecurityTestCase
 
     /**
      * NEGATIVE CONTROL for the credential census at
-     * tests/Feature/Security/CredentialSinksTest.php:260 -- an exact-equality census over
+     * CredentialSinksTest::test_the_bare_with_input_census_is_what_the_middleware_was_written_for()
+     * -- an exact-equality census over
      * every .php file in app/ and packages/ matching /->withInput\(\s*\)/, whose allowed set
      * is exactly five files, none of them UserController. A bare ->withInput() here would
      * flash $request->input() WHOLESALE into the session payload
@@ -258,7 +259,8 @@ class ProfileValidationFeedbackTest extends SecurityTestCase
             json_encode($old),
             'A credential typed into the change-password card must not be written to the '
             . 'session payload. Use ->withInput($request->except([...])), never bare '
-            . '->withInput() -- CredentialSinksTest.php:260 is an exact-equality census of '
+            . '->withInput() -- CredentialSinksTest::test_the_bare_with_input_census_is_what_the_middleware_was_written_for()'
+            . ' is an exact-equality census of '
             . 'the bare construct and its allowed set names five files, none of them this one.'
         );
 
