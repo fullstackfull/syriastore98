@@ -16,17 +16,27 @@ their accounting sound and their risks acceptable to merge (to a non-production 
 **not** attesting to production readiness, visual/UX acceptance, security-diff acceptance (a separate
 human item), original-requirement coverage, or anything entangled with incident `#120`.
 
-## 1. The frozen candidate
+## 1. The candidate
 
-**Re-measured 2026-12-12 for the L12 consolidation.**
+**RE-POINTED 2026-12-14, AND BOTH LINES WERE WRONG IN THE DIRECTION THAT COSTS A REVIEWER THEIR
+TIME.** This section named `ef39f95bb` on `claude/affectionate-mendel-298yrd` and said the Flutter
+app was *"ALREADY MERGED, no decision needed"*. Neither holds: the candidate moved to a later branch
+with 200+ further commits, and the Flutter app has **five unmerged commits** that are part of what
+this review gates.
 
-- Laravel: `fullstackfull/syriastore98` · `claude/affectionate-mendel-298yrd` · **`ef39f95bb`** ·
-  PR #144 → `main` (open, `merged=false`). The **product code** is frozen at **`12f65c659`**:
-  `ef39f95bb` adds three documentation files and nothing else, so every money figure here is a
-  figure about `12f65c659`.
-- Flutter admin app: `fullstackfull/StoreSyria_app98` · `main` · **`611b44234`** —
-  **ALREADY MERGED, no decision needed.** PRs #11 and #12 are both merged. The previous version of
-  this line listed "#11 → `main`" as pending; that was stale.
+- Laravel: `fullstackfull/syriastore98` · **`claude/admiring-goldberg-74e7u4`** ·
+  **PR #153 → `main`** (open). `ef39f95bb` / PR #144 is an ANCESTOR of this candidate, not a
+  competitor to it — #153 contains #144's head — so the evidence written against `12f65c659` is
+  still evidence about code that is in here, and §2.1 of the security pack lists what arrived after.
+- **READ THE HEAD FROM THE PULL REQUEST, NOT FROM THIS LINE.** A pull request's head tracks its
+  branch tip, so any sha written into a document goes stale the next time a fix lands — this very
+  section is the proof, and a sha quoted for #153 was removed on 2026-12-13 for the same reason.
+  `gh api repos/fullstackfull/syriastore98/pulls/153 --jq .head.sha` answers it.
+- Flutter admin app: `fullstackfull/StoreSyria_app98` · **`claude/admiring-goldberg-74e7u4`** @
+  **`49024ae67`**, which is **5 commits ahead of `main`** (`611b44234`) and clean. PRs #11 and #12
+  ARE merged — that part was true — but they are not these five, which carry the premium merchant
+  UI integration, the reserved-stock ledger doors, the membership tiers and warehouse wave, the
+  empty-brand-picker fix and the emulator job. **A decision IS needed.**
 - **The whole project is now on Laravel 12** (`laravel/framework v12.75.0`). The money paths below
   run on a different framework major than when most of the engineering evidence under §3 was
   written. The `composer audit` advisory gate is **green** on this lock — that is the reason the
@@ -295,17 +305,65 @@ of it is a financial sign-off, and none of these was released on an assistant's 
       the payload read fails `test_every_recorded_redemption_amount_goes_through_a_named_seam`) and
       the driven negative case was RED first on the pre-fix tree.
 
-- [ ] **`P04-P6-04` / `GAP-261` — a return can drive an order total NEGATIVE, measured twice
-      independently.** `product_return()` deducts the detail row's **configured**
+- [x] **`P04-P6-04` / `GAP-261` — a return could drive an order total NEGATIVE, measured twice
+      independently. DECIDED AND FIXED 2026-12-14.** `product_return()` deducted the detail row's **configured**
       `coupon_discount_number` from the per-line sum, while `orders.final_price` has already been
       reduced by **`orders.coupon_price`**. With `coupon_price` 100.00 and a detail row configured
       0.00, goods of 90 + 40 leave `final_price` at **−100.00**, and a partial return of one line at
       **−60.00** — so it is not only the full-return case. On COD that negative is the cash a driver
-      collects. **Not fixed, and flooring is ruled out by the row itself because flooring hides it.**
-      Two owner decisions stand between the measurement and a fix: (i) `orders.coupon_price`'s basis,
-      which is `GAP-1417` / `P4-F120`, and (ii) how a flat coupon prorates across returned lines,
-      which `OrderRefundController` already records as a revenue-reporting decision rather than
-      something to guess at. Two lanes reached the same figures from different directions this round.
+      collects. Two lanes reached the same figures from different directions this round.
+
+      **THE OWNER ANSWERED BOTH DECISIONS THIS ITEM WAS WAITING ON (2026-12-14):** *"Refunds and
+      returns must never produce negative payable totals. Prorate actual applied discounts fairly
+      across returned items."* So the two questions — `orders.coupon_price`'s basis, and how a flat
+      coupon prorates across returned lines — are settled, and the fix is landed. The rule, applied
+      per return:
+
+      ```
+      deduction = min(applied, goods) x (returned / goods)
+      credited  = returned x (1 - min(applied, goods) / goods)
+      ```
+
+      **THE BASIS IS THE SERVER-DERIVED FIGURE, NEVER THE CONFIGURED RATE.** It is
+      `order_coupon_details.applied_discount_amount`, read through the existing
+      `App\Support\Commerce\AppliedCouponDiscount::capFor()` — the same authority `/analytics`
+      sums — so this implements *"actual server-calculated monetary discounts are authoritative"*
+      rather than inventing a second source. `coupon_discount_number`, the configured number this
+      defect deducted, is read nowhere in the new path.
+
+      **NON-NEGATIVITY IS ARITHMETIC, NOT A FLOOR — which is what this row itself demanded**, having
+      ruled flooring out *because flooring hides it*. `min(D, G) <= G` puts the proration factor in
+      `[0, 1]` by construction, so the deduction can never exceed the goods it is taken from and no
+      clamp is reached for. Where the recorded amounts genuinely do not add up the return is
+      **REFUSED, loudly** — `App\Support\Orders\NegativePayableTotal` throws, the transaction rolls
+      back restock, line flag and money together, and `product_return()` answers
+      `['status' => 'error']` with a translated sentence (EN + AR) and a PII-free `Log::error`. It
+      is caught rather than thrown because all three callers — one of them vendored in
+      `packages/workdo/LotteryPrizes` — read `['status']`, so an uncaught throw would be a 500 for
+      the Flutter app.
+
+      **THE ROOT CAUSE, because it explains why nothing caught this:** the `product_json` line
+      `final_price` values are **gross** — `Api\ApiController::cart_list()` sets them before the
+      coupon-allocation loop, which only mutates a parallel array — while `orders.final_price` is
+      **net**. The old code subtracted a gross line from a net total, which is why a coupon of any
+      size could invert the remainder.
+
+      **ONE BEHAVIOUR CHANGE TO WEIGH, AND IT IS WHY THIS ITEM IS STILL WORTH YOUR TIME.** An order
+      written *before* the `GAP-1401` migration records no `applied_discount_amount` at all. The
+      basis for such an order is therefore absent, and a return against it is now **refused** —
+      visibly, with the money rolled back and the reason logged — where it would previously have
+      computed a figure from the configured rate and, on a flat coupon, could have gone negative.
+      Refusing is the conservative outcome and no stored row is read or rewritten, but **it is a
+      change to what a merchant can do with a historical order**, and whether that population needs
+      an operator path is a judgement for this review rather than engineering's.
+
+      Evidence: `tests/Feature/Commerce/ProratedReturnDiscountTest` (new), the rewritten
+      `AppliedCouponDiscountCapTest::test_the_recorded_applied_figure_is_the_deduction_and_is_bounded`
+      over the same 90-cell grid, and two pins **inverted rather than deleted** and keyed on the
+      refusal REASON (`ReturnedTotalCouponResidualTest`, `ZeroValueReturnCouponTest`). Verified in
+      the integrator tree: 769 passed / 15,004 assertions / 0 failed. **Not executed and disclosed:**
+      `tests/Support/Security/bin/verify-refund-entitlement-cap-on-mysql.php`, which calls
+      `originalRecordedTotalFor()` — no new SQL, column or locking read was introduced.
 
 - [ ] **`P04-P2-03` — two coupon figures disagree, and the disagreement is now executable.**
       `/analytics`'s *Coupon discounts given* sums the authoritative `applied_discount_amount`;
@@ -323,13 +381,15 @@ of it is a financial sign-off, and none of these was released on an assistant's 
       `final_price`, so the order row records a discount it never gave. **The inconsistency favours
       the merchant, so it is NOT a shopper overcharge**: nothing in these two legs charges a card,
       and the row is the record of an order taken over a messaging app. What it does mean is that
-      every total derived from `final_price` on such an order is 10.00 too high while the coupon
-      column says otherwise, and **a reviewer should decide which of the two columns the business
-      means**, because correcting either changes a historical figure. Deliberately not fixed under
-      the owner's *"no invented historical financial values"* and *"preserve historical records"*
-      rulings. Filed as `GAP-485` against `PRICE-007`, `P01-C2` and `P4-F120`.
-      **THE OWNER ANSWERED IT AND IT IS LANDED (2026-12-14), SO THE QUESTION THIS ITEM ASKED — *"which
-      of the two columns the business means"* — IS SETTLED IN FAVOUR OF `final_price`.** The decision:
+      every total derived from `final_price` on such an order was 10.00 too high while the coupon
+      column said otherwise. Filed as `GAP-485` against `PRICE-007`, `P01-C2` and `P4-F120`.
+
+      **TWO SENTENCES WERE DELETED FROM THIS ITEM ON 2026-12-14 RATHER THAN LEFT TO BE READ PAST.**
+      They asked you to *"decide which of the two columns the business means"* and said the defect
+      was *"deliberately not fixed"* under the historical-records rulings. The owner has since
+      decided it and the fix is landed, so both sentences now instruct a reviewer to deliberate over
+      a settled question and to expect code that is no longer there. **THE OWNER'S ANSWER SETTLES IT
+      IN FAVOUR OF `final_price`.** The decision:
       *"correct WhatsApp and Telegram order discount arithmetic for future orders"*, *"preserve legacy
       API compatibility and historical records"*, *"actual server-calculated monetary discounts are
       authoritative"*. `PaymentController::whatsapp()` — the one method both `user.whatsapp` and
@@ -345,9 +405,28 @@ of it is a financial sign-off, and none of these was released on an assistant's 
       `tests/Feature/Commerce/RelayCouponPrintedFigureTest`, whose docblock gave *"it never subtracts the
       coupon from `final_price` at all"* as its reason and is corrected in the same change.
 
-- [ ] **`D-28` — what `order_coupon_details.coupon_discount_amount` MEANS, which two measurements
-      answer differently and which decides a live fallback.** This is the one item in this pack that
-      is a **question**, not a change, and it is here because an assistant must not settle it. Lane A
+- [x] **`D-28` — what `order_coupon_details.coupon_discount_amount` MEANS. ANSWERED BY THE OWNER
+      2026-12-14; NO MONEY SEMANTICS MOVED.** This was the one item in this pack that was a
+      **question** rather than a change, held open because an assistant must not settle it.
+
+      **THE ANSWER, FROM TWO OF THE OWNER'S FINAL DECISIONS.** *"Actual server-calculated monetary
+      discounts are authoritative across orders, reports and customer-facing surfaces"* makes the
+      column **money**, which is what `P4-F150` / `D-28` already documented; *"preserve legacy API
+      compatibility and historical records"* keeps the API response exactly as it is, which is the
+      other half of that same ruling — *"add `coupon_applied_amount` carrying the money. Do not
+      change what `coupon_discount_amount` returns."*
+
+      **AND THE CORRECT CONSEQUENCE IS THAT NOTHING IN THE CODE MOVES, WHICH IS WORTH STATING
+      PLAINLY BECAUSE THE OBVIOUS READING IS THE OPPOSITE ONE.** "The column is money" invites
+      re-sourcing or zeroing the fallback that writes the configured number into it. That is
+      precisely the implementation the owner **rejected**, under the standing ruling *"do not revive
+      the rejected implementation"*;
+      `App\Support\Commerce\RecordedRedemptionAmount::forLegacyDiscountColumn()`'s docblock states
+      the boundary it was built to respect — *"Nothing here re-sources, derives or zeroes it"* — and
+      the server-derived authority already exists beside it as `applied_discount_amount`, which is
+      what `/analytics` sums and what `GAP-261`'s proration now takes as its basis. So the answer is
+      recorded, the authority is already in place, and the legacy column keeps legacy behaviour.
+      **What remains for this review is to confirm that reading, not to approve a change.** Lane A
       measured **seventeen display sites printing that column with a `%` sign**, i.e. as a *rate*,
       which is why `RecordedCouponFigure`'s fallback writes the coupon's configured number into it.
       Lane E found owner ruling `P4-F150` / **`D-28`** (2026-12-06) documenting the same column as
@@ -357,12 +436,17 @@ of it is a financial sign-off, and none of these was released on an assistant's 
       rate on **two of seven** producers and as money on **five**, so it may not be consistently
       either, and reading one writer cannot answer it. **Both readings are recorded verbatim in
       `App\Support\Commerce\RecordedCouponFigure`'s docblock with their evidence quoted from
-      source, and the fallback is UNCHANGED pending this answer.** The consequence of each answer is
-      stated so the decision is not abstract: if the column is money, that fallback writes a rate
-      into a money column on the two `whatsapp()`/`telegram()` sites; if it is a rate, the fifteen
-      floored sites are flooring a rate and the floor is harmless but misnamed. Nothing was changed
-      on either reading, and the apply-coupon **response** is untouched either way — `D-28` governs
-      the response, and a floor on a database write is not a change to a response.
+      source, and the fallback is UNCHANGED — now because the answer says so, not pending it.** The
+      consequence named here before the answer was that *"if the column is money, that fallback
+      writes a rate into a money column on the two `whatsapp()`/`telegram()` sites"*, and that is
+      the state of affairs the answer leaves standing on purpose: the alternative is the rejected
+      re-sourcing. Two facts bound how far it reaches, both measured rather than argued. **First,
+      the fallback is only reached when the priced answer does not belong to the resolved coupon** —
+      `PaymentController::whatsapp()` assigns `$ssPricedCouponAnswer` unconditionally in both of its
+      coupon arms, so on an honest path the server's own figure is what gets recorded and the
+      fallback never fires. **Second, the sibling `coupon_discount_number` on the same row already
+      carries the configured number by design**, so the authority a reader needs is beside it either
+      way. The apply-coupon **response** is untouched, which `D-28` governs directly.
 
 ## 4. What the engineering reviews discharge, and what they do not
 `AUDIT-137-FINDINGS-REGISTER.md` §2.1 lists the money bugs fixed; §2.2/§2.3 the open ones and the
@@ -388,8 +472,10 @@ pull request body: that marker means the *security* review and satisfying it doe
 FINANCIAL-REVIEW:
 reviewer:
 date:
-candidate (Laravel):   fullstackfull/syriastore98@ef39f95bb   (product code 12f65c659, Laravel 12)
-candidate (Flutter):   ALREADY MERGED — StoreSyria_app98@611b44234 (PR #11 + #12). No decision needed.
+candidate (Laravel):   fullstackfull/syriastore98  PR #153  head sha:
+                       (read it from the PR at sign-off; a sha written here goes stale)
+candidate (Flutter):   StoreSyria_app98  claude/admiring-goldberg-74e7u4  head sha:
+                       (5 commits ahead of main@611b44234 — these ARE in scope)
 new money surfaces reviewed: PRICE-002 price lists · Midtrans refund rail (J261, inert) · MKT-005 spend tier
 money owner-decisions acknowledged (§3/§4):
 ```

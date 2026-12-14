@@ -465,6 +465,28 @@ Not advice — each is a measured defect, and the long form is in `CLAUDE.md` §
 - **A worktree's `vendor/` must be a real directory or a hardlink tree, never a symlink to the
   shared one** — PHP then resolves `App\*` and `Tests\*` from whichever tree last dumped the
   autoloader, which is somebody else's. `cp -al <main>/vendor <worktree>/vendor`.
+- **AND `ls -ld vendor` IS NOT A SUFFICIENT CHECK OF THAT RULE — MEASURED 2026-12-14, AFTER THE
+  REGISTER ALREADY CLAIMED "every worktree now carries a real directory (checked, all eleven)".**
+  A worktree's `vendor/` can be a REAL DIRECTORY that *contains* a farm of symlinked package
+  directories. Measured across the eleven: `syriastore98`, `e-catalogue`, `j-support` and
+  `f-payments` hold **0** symlinks, while **`g-marketing` and `h-analytics` hold 118 symlinks and
+  only 3 real directories** (`composer`, `phpunit`, `bin`). `ls -ld vendor` answers "directory" for
+  all six, so the check that was run could not see the difference.
+  - **WHAT IT BREAKS IS THE INSTRUMENT, NOT THE RUN.** `RecursiveDirectoryIterator` does not descend
+    a symlinked directory without `FOLLOW_SYMLINKS`, so any census that WALKS `vendor/` silently
+    builds an EMPTY safe set and then reports CORRECT citations as missing. Two lanes reported
+    `CitedMethodsExistTest` red with ~15 citations and called it pre-existing; measured in a tree
+    with a real `vendor/` the same test is **8 passed / 53 assertions / exit 0**. This is the
+    enumerate-the-safe-set hazard arriving through the filesystem rather than through a regex.
+  - **THE FUNCTIONAL HALF IS FINE AND THAT MATTERS FOR TRIAGE**, because the obvious conclusion from
+    "118 symlinks" is that the lane's results cannot be trusted. Verified: `vendor/composer` and
+    `vendor/autoload.php` are REAL in those trees and `autoload_psr4.php` maps
+    `'App\\' => $baseDir . '/app'` with `$baseDir = dirname($vendorDir)`, so first-party `App\*`
+    and `Tests\*` resolve to the lane's OWN tree. Their functional results stand; only
+    vendor-walking censuses were blinded.
+  - **DO NOT "REPAIR" A CITATION A BLINDED CENSUS REPORTS** — `AutoloaderResolvesThisWorktreeTest`'s
+    docblock forbids it, and the repair would make a correct citation wrong. Check with
+    `find vendor -maxdepth 1 -type l | wc -l`, not with `ls -ld vendor`.
 - **`tests/Feature/Security`, `tests/Feature/Tenancy` and `tests/Unit/Governance` belong in every
   lane's per-slice set.** They are in nobody's today, which is how two operator routes reached
   `PlatformOperatorOnly` unmapped on one axis eight days apart, and how a citation to a method that

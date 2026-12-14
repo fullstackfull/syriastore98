@@ -58,6 +58,36 @@ namespace App\Support\Commerce;
  * because that column is a total-left-to-pay and 0.00 is what it has always held on every path that
  * establishes nothing; inventing one would state a total no handler computed.
  *
+ * -------------------------------------------------------------------------------------------------
+ * **`D-28` IS ANSWERED (owner, 2026-12-14) AND THE ANSWER CHANGES NOTHING HERE — READ THIS BEFORE
+ * "FIXING" THE FALLBACK ABOVE.**
+ *
+ * The question was what `order_coupon_details.coupon_discount_amount` MEANS, with seventeen display
+ * sites printing it as a RATE and owner ruling `P4-F150` documenting it as MONEY. Two of the
+ * owner's final decisions settle it: *"actual server-calculated monetary discounts are authoritative
+ * across orders, reports and customer-facing surfaces"* makes it **money**, and *"preserve legacy
+ * API compatibility and historical records"* keeps the apply-coupon response exactly as it is —
+ * which is `P4-F150`'s own second clause, *"add `coupon_applied_amount` carrying the money. Do not
+ * change what `coupon_discount_amount` returns."*
+ *
+ * **THE INFERENCE TO REFUSE: "the column is money, so the fallback must stop writing a rate into
+ * it."** Three independent reasons, each already paid for:
+ *
+ *   1. **It is the implementation the owner REJECTED.** Re-sourcing this column from the coupon row
+ *      was refused with *"do not revive the rejected implementation"* (`PRICE-007`), and
+ *      {@see \App\Support\Commerce\RecordedRedemptionAmount::forLegacyDiscountColumn()} states the
+ *      boundary it was built to respect: *"Nothing here re-sources, derives or zeroes it."*
+ *   2. **Recording 0.00 here is a MEASURED regression**, not a hypothetical one — it is how
+ *      `Order::order_detail()` came to print `"( -0 USD)"`, which the paragraph above records.
+ *   3. **The server-derived authority already exists beside it.** `applied_discount_amount` is what
+ *      `/analytics` sums and what `GAP-261`'s proration takes as its basis, so nothing a reader
+ *      needs depends on re-sourcing this one.
+ *
+ * And the reach is bounded by a measurement rather than by argument: this fallback fires only when
+ * the priced answer does not belong to the resolved coupon, and `PaymentController::whatsapp()` —
+ * the one method both relay routes reach — assigns `$ssPricedCouponAnswer` unconditionally in BOTH
+ * of its coupon arms, so on an honest path the server's own figure is what gets recorded.
+ *
  * **WHAT IS LEFT ALONE, DELIBERATELY, AND IT IS NOT AN OVERSIGHT.** `whatsapp()`'s own success
  * payload still echoes `$coupon_data['coupon_final_amount']` into `$order_array['coupon']['price']`
  * and the caller's figure into its `discount_string`. That array is the JSON returned to the CALLER

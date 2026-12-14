@@ -40,9 +40,9 @@ diff and found it acceptable to merge. You are **not** attesting to:
 
 | | |
 |---|---|
-| Laravel | `fullstackfull/syriastore98` · `claude/affectionate-mendel-298yrd` · **`ef39f95bb`** · **PR #144 → `main`** (open, `merged=false`) |
+| Laravel | `fullstackfull/syriastore98` · **`claude/admiring-goldberg-74e7u4`** · **PR #153 → `main`** (open). **RE-POINTED 2026-12-14 from `claude/affectionate-mendel-298yrd` / `ef39f95bb` / PR #144, which is an ANCESTOR of this candidate rather than a competitor — #153 contains #144's head.** Read the head sha from the PR, never from this table: a PR's head tracks its branch tip and a sha written in a document goes stale on the next fix. |
 | Laravel product code | **`12f65c659`**. `ef39f95bb` is `12f65c659` plus **three documentation files only** (`CLAUDE.md`, `PROJECT-STATE.md`, `handover/CONTINUATION-POINT-2026-12-12.md`) — verified with `git diff --name-only 12f65c659 ef39f95bb`, which returns those three and nothing else. **So every code figure in this pack is a figure about `12f65c659`,** which is also the SHA the full green CI run below belongs to. |
-| Flutter | `fullstackfull/StoreSyria_app98` · `main` · **`611b44234`**. **ALREADY MERGED — nothing pending.** PR #11 (`256ab434e`) and PR #12 (`e4ca3f145`) are both `closed`/`merged=true` into `main`. The previous freeze of this pack listed "#11 → `main`" as an open candidate; that is stale and **Flutter needs no decision from you**. |
+| Flutter | `fullstackfull/StoreSyria_app98` · **`claude/admiring-goldberg-74e7u4`** @ **`49024ae67`**, **5 commits ahead of `main`** (`611b44234`), working tree clean. **CORRECTED 2026-12-14: this row said *"ALREADY MERGED — nothing pending"* and *"Flutter needs no decision from you"*, and both are false.** PR #11 (`256ab434e`) and PR #12 (`e4ca3f145`) are indeed merged — that part was true — but they are not these five commits, which carry the premium merchant UI integration, the reserved-stock ledger doors, the membership tiers and warehouse wave, the empty-brand-picker fix and the emulator job. **A decision IS needed from you.** |
 | Laravel base | `main` (`4e878b8df`). The merge-base of the candidate and `main` **is `main` itself**, so `main` is a strict ancestor and the merge is a clean fast-forward superset. |
 | PR topology | **A single consolidated PR per repository** (#144, #11) — not the earlier `main ← #138 ← #139 ← #140 ← #141` chain, which this candidate supersedes. |
 
@@ -339,7 +339,10 @@ gate covers and no engineer should close on the owner's behalf.
       against this round:** internal segment names are exactly the examples `ProgrammeTier`'s own
       docblock gives of what must not be disclosed — *"Whales"*, *"High refund rate"*, *"Chase in
       January"* — and the owner's PRICE-006 disclosure ruling is written about **shopper-facing
-      surfaces**, which a log is not. Nobody has ruled on logs. **What to challenge:** this is the
+      surfaces**, which a log is not. Nobody had ruled on logs when this item was written; **the
+      owner has since ruled on the CONTENT half and it is implemented — see the ANSWERED block
+      below — while the RETENTION AND ACCESS half is still yours and is why the box stays
+      unticked.** **What to challenge:** this is the
       behaviour of all 200-odd routes carrying that middleware, not of these three, so the question
       is whether the redaction list should become a key ALLOWLIST rather than a denylist, and whether
       `storage/logs/api-*.log` has a retention and access story at all. **What is NOT at stake:** no
@@ -374,8 +377,12 @@ gate covers and no engineer should close on the owner's behalf.
 
 Disclosed here rather than discovered on the PR.
 
-**RE-MEASURED 2026-12-12 AND THE RED SET HAS SHRUNK TO ONE.** On the product-code SHA `12f65c659`,
-**every automated check on PR #144 is green** — both required Tests jobs (real suites: PayHere-excluded
+**RE-MEASURED 2026-12-12 AND THE RED SET HAS SHRUNK TO ONE — AND RE-POINTED 2026-12-14 TO #153,
+WHERE IT WAS RE-MEASURED AND HOLDS: 13 check runs, 12 green, the human checklist the only red.**
+**THE SENTENCE BELOW IS AN ANCHORED MEASUREMENT, NOT A STANDING FACT** — `CLAUDE.md`'s own header
+records a head on which a BLOCKING `Secret scan` was red while a sentence of this shape said
+otherwise, so read the current head's check runs rather than this paragraph. On the product-code SHA
+`12f65c659`, **every automated check on PR #144 was green** — both required Tests jobs (real suites: PayHere-excluded
 and clean-install-from-lock), Dependency advisories (`composer audit`), the Merge-base regression gate,
 MySQL verifications (the real-engine roster), Static checks, **Secret scan**, Browser checks, the
 Capture-assertion gate, and the two security push/approval reports. The **only** red check is
@@ -517,16 +524,23 @@ Two separate human acts are outstanding, and **this file prepares only the first
    spend arithmetic §3.14). This is a **different person's different act** and is recorded in
    `docs/development/FINAL-FINANCIAL-REVIEW-EVIDENCE.md`. A security sign-off does not satisfy it.
 
-Only then is the merge of #144 → `main` unblocked.
+Only then is the merge of **#153** → `main` unblocked (#144 is an ancestor of it, so this one
+attestation covers both).
 
 ```
 SECURITY-DIFF-REVIEW:
 reviewer:
 date:
-candidate (Laravel):   fullstackfull/syriastore98@ef39f95bb   (product code 12f65c659)
-candidate (Flutter):   ALREADY MERGED — StoreSyria_app98@611b44234 (PR #11 + #12). No decision needed.
+candidate (Laravel):   fullstackfull/syriastore98  PR #153  head sha:
+                       (read it from the PR at sign-off; a sha written here goes stale)
+candidate (Flutter):   StoreSyria_app98  claude/admiring-goldberg-74e7u4  head sha:
+                       (5 commits ahead of main@611b44234 — these ARE in scope)
 sensitive slice:       1,440 files (regenerate: .github/scripts/flag-sensitive-diff.sh origin/main /dev/null report)
 new since last freeze: §2.1 — 70 sensitive files incl. PRICE-002, Midtrans, MKT-005 (items §3.12–§3.18)
 root uploads (§4.2):   D11 resolved under owner authorization 2026-12-08 (confirm, not decide)
-automated gates:       all green on 12f65c659; this checklist is the only red
+automated gates:       12 of 13 check runs green on #153 (both REQUIRED Tests jobs, Secret scan,
+                       Static checks, Browser checks, Capture-assertion, Merge-base regression,
+                       Dependency advisories, MySQL verifications); THIS CHECKLIST IS THE ONLY RED,
+                       by design, and no push can clear it. Re-read the current head's check runs
+                       rather than this line.
 ```
