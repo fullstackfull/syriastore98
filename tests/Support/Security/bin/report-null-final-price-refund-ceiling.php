@@ -18,17 +18,32 @@
  * case the ruling is free and affects no live order.
  *
  * WHAT THE SHIPPED BEHAVIOUR ALREADY IS, so this is an input to a decision and not a blocker for
- * one. The platform **fails closed and says why**: `RefundIntegrityService::refundEntitlementLimit()`
- * coerces an unreadable total to 0.00, `taxActuallyPaid()` withholds the tax arm with
- * `TAX_WITHHELD_NO_RECORDED_TOTAL`, `Order::originalRecordedTotalFor()` reconstructs nothing for a
- * non-numeric total, and `OrderRefundController::RefundAmonut()` answers HTTP 422 with *"This order
- * has no recorded total, so a refund cannot be checked against it. The order total has to be
- * recorded before a refund amount can be entered."* -- a sentence that is deliberately DIFFERENT
- * from the one a genuinely-zero order gets. All four are pinned
- * (`RefundRefusalNamesTheCauseTest`, `ReturnFlagWholeOrderEntitlementTest`).
+ * one. The platform **fails closed and says why** for an order it holds no authoritative payment
+ * figure for: `RefundIntegrityService::refundEntitlementLimit()` coerces an unreadable total to
+ * 0.00, `taxActuallyPaid()` withholds the tax arm with `TAX_WITHHELD_NO_RECORDED_TOTAL`,
+ * `Order::originalRecordedTotalFor()` reconstructs nothing for a non-numeric total, and
+ * `OrderRefundController::RefundAmonut()` answers HTTP 422 with *"This order has no recorded total,
+ * so a refund cannot be checked against it. The order total has to be recorded before a refund
+ * amount can be entered."* -- a sentence that is deliberately DIFFERENT from the one a
+ * genuinely-zero order gets. All four are pinned (`RefundRefusalNamesTheCauseTest`,
+ * `ReturnFlagWholeOrderEntitlementTest`).
+ *
+ * **AND WHERE IT DOES HOLD ONE, THE REFUND IS NOW PAYABLE -- `GAP-294`, which is the ruling's own
+ * second sentence read the other way round.** *"Do not automatically settle an amount that cannot
+ * be justified by authoritative payment evidence"* leaves an amount that CAN be so justified
+ * settleable, and the platform already settled one: on an order with a NULL total whose lines
+ * record what came back, the COMPUTED ceiling is the returned goods bounded by
+ * `store_order_financials.paid_amount`. The null-permissive FALLBACK arm -- for an order whose
+ * lines record nothing -- was the one that did not, because its stand-in is the order's own total
+ * and there is none; measured at 0.00 / HTTP 422 beside the computed arm's 520.00 / HTTP 200 **on
+ * identical payment evidence**. It now stands that same `paid_amount` in, net of refunds already
+ * settled, and nothing without such a figure became payable. `NullRecordedTotalRefundCeilingTest`
+ * pins the arm and the five guards on it; the ceiling is not reconstructed from the order's
+ * components, which is what `PRICE-007` and the ruling's first clause refuse.
  *
  * So no order is over-refunded today. What the count decides is whether any merchant is sitting on
- * a **silent dead end**, and how many.
+ * a **silent dead end**, and how many -- and column 3 below is now the column that says which of
+ * them are NOT, because the ceiling resolves for exactly those rows.
  *
  * WHY A SCRIPT AND NOT A TEST. A conditionally-skipped test would break the declared outcome set in
  * `.github/known-test-outcomes.json`, which is CLAUDE.md's standing rule for evidence that cannot
@@ -61,8 +76,11 @@
  *      a dead end for anybody;
  *   3. how many have a `store_order_financials` row with a positive `paid_amount` -- i.e. how many
  *      have **authoritative payment evidence** that could justify a ceiling without the order's own
- *      total. This is the column that could make the ruling unnecessary: for those rows the bound
- *      already exists and the entitlement's components, not the total, are what refuse them.
+ *      total. **These rows are no longer a dead end** (`GAP-294`): the entitlement stands that
+ *      figure in for the absent total on both of its arms, so their refunds resolve and are
+ *      bounded by it. The count is still worth having -- it says how much of the population the
+ *      remaining refusal does NOT apply to, which is the first thing to subtract before weighing
+ *      anything.
  *   4. how many already carry a refund request, which is the population that has actually met the
  *      dead end rather than merely being able to;
  *   5. the breakdown by `payment_type`, because an offline type settles by hand and a gateway type
@@ -203,5 +221,8 @@ printf(
 echo "\nNothing was modified. WHAT A NULL MEANS, AND WHAT CEILING SUCH AN ORDER SHOULD HAVE, IS THE\n"
    . "OWNER'S: engineering choosing would invent refund policy, and the two obvious defaults are\n"
    . "wrong in opposite directions -- zero refuses a legitimate refund, unbounded uncaps one.\n"
-   . "Column 3 is the one to read first: for rows with authoritative payment evidence a bound\n"
-   . "already exists and no new rule is needed.\n";
+   . "Column 3 is the one to read first, and SUBTRACT it from column 2: those rows carry the\n"
+   . "authoritative payment evidence J7 names, so since GAP-294 their ceiling resolves from it and\n"
+   . "their refunds are payable, bounded by it. What is left -- delivered rows with NO positive\n"
+   . "paid_amount -- is the population still refused, and what to do about THOSE orders (reconcile\n"
+   . "each one's real total, or rule that something else may stand in) is the owner's decision.\n";
