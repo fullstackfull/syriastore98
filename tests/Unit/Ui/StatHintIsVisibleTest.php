@@ -30,6 +30,11 @@ use Tests\TestCase;
  *     reports/_sales_stats.blade.php:32  "How many units were ordered, not how many were
  *                                         delivered or paid for."
  *     reports/_sales_stats.blade.php:41  "The amount discounted by coupons, already deducted..."
+ *                                         -- superseded 2026-12-14 by `P04-P2-03`, which re-pointed
+ *                                         that tile's figure onto the applied discount and re-stated
+ *                                         its sentence; `ReportFigureNote::couponValueApplied()` is
+ *                                         the source, so the quotation above is HISTORICAL and a
+ *                                         grep for it now finds nothing in the product.
  *     reports/order_brand_chart.blade.php:22      "...not payments received, and not profit."
  *     reports/order_category_chart.blade.php:22   the same sentence
  *     reports/order_product_chart.blade.php:36    the same sentence

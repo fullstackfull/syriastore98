@@ -94,6 +94,17 @@ class OrderReportChartsCoverOneOrderSetTest extends SecurityTestCase
 
     private const CHART_DATA = '/order-reports-chart-data';
 
+    /**
+     * HOW A STATIC CALL ON THE `Order` MODEL IS RECOGNISED, DEFINED ONCE.
+     *
+     * Two cases read it -- the census itself and the premise case that proves what it does and does
+     * not match -- and a second copy of a pattern is the same hazard as a second copy of a figure:
+     * the premise would then vouch for a regex the census does not use. The reasoning for the
+     * look-behind is at the call site in
+     * {@see test_neither_chart_handler_contains_an_unnarrowed_order_query()}.
+     */
+    private const ORDER_ENTRY_POINT = '/(?<![A-Za-z0-9_])Order::(\w+)\(/';
+
     /** @return array{0: \App\Models\User, 1: Store} */
     private function merchantWhoMayRead(): array
     {
@@ -353,8 +364,24 @@ class OrderReportChartsCoverOneOrderSetTest extends SecurityTestCase
              * `Order::find(` and `(new Order)->newQuery()` would all have passed too. So collect
              * every static entry point instead and require each to be the narrowed one. An
              * unthought-of spelling now FAILS by default rather than passing by omission.
+             *
+             * AND THE RECOGNITION AXIS IS THE OTHER HALF, WHICH THIS GOT WRONG UNTIL 2026-12-14.
+             * CLAUDE.md §3: *"A SAFE-SET CENSUS HAS TWO AXES AND INVERTING ONLY THE FIRST IS NOT
+             * ENOUGH: what counts as SAFE, and how the thing is RECOGNISED."* The safe set was
+             * inverted correctly and `Order::` was then matched as a bare substring, so ANY class
+             * whose name ends in `Order` was read as the model: `P04-P2-03` introduced
+             * `AppliedCouponDiscountPerOrder::make()` into both handlers and this census reported
+             * `make` as an un-narrowed entry point on the `orders` table. A FALSE POSITIVE on a
+             * figure nobody had touched, which is the costlier direction for a census that names
+             * a money defect in its own failure message.
+             *
+             * THE LOOK-BEHIND EXCLUDES AN IDENTIFIER CHARACTER AND DELIBERATELY NOT A BACKSLASH.
+             * `\App\Models\Order::query(` is a real way to reach the model and must still match, so
+             * only `[A-Za-z0-9_]` is refused before the name -- which is exactly the set that makes
+             * `Order` the tail of a longer class name. Measured in both directions by
+             * {@see test_premise_the_order_census_tells_the_model_from_a_class_named_after_it()}.
              */
-            preg_match_all('/Order::(\w+)\(/', $bodies[$method], $entries);
+            preg_match_all(self::ORDER_ENTRY_POINT, $bodies[$method], $entries);
 
             $this->assertSame(['newSales'], array_values(array_unique($entries[1])),
                 $method.'() reaches the orders table by an entry point other than `newSales()`: '
@@ -367,6 +394,39 @@ class OrderReportChartsCoverOneOrderSetTest extends SecurityTestCase
                 .'satisfied by two empty arrays -- the shape CLAUDE.md records as silently '
                 .'emptying a set comparison');
         }
+    }
+
+    /**
+     * THE CENSUS ABOVE TELLS THE `Order` MODEL FROM A CLASS MERELY NAMED AFTER IT — BOTH DIRECTIONS.
+     *
+     * Added with the correction it guards (`P04-P2-03`, 2026-12-14). A recognition rule that is
+     * only ever exercised by the source it happens to be scanning is a rule nobody has measured:
+     * this one was wrong for months and said so only when a class ending in `Order` arrived in the
+     * handler. So the two halves are asserted directly, on text this test owns.
+     *
+     * The NEGATIVE half is the one that fired. The POSITIVE half is the one a careless tightening
+     * would break: refusing a backslash as well would silently stop matching
+     * `\App\Models\Order::query(`, which is a real way to reach the model, and the census would
+     * then be green over exactly the query it exists to forbid.
+     */
+    public function test_premise_the_order_census_tells_the_model_from_a_class_named_after_it(): void
+    {
+        $matches = static function (string $code): array {
+            preg_match_all(self::ORDER_ENTRY_POINT, $code, $found);
+
+            return array_values(array_unique($found[1]));
+        };
+
+        /* MATCHED: every spelling that really reaches the model. */
+        $this->assertSame(['newSales'], $matches('$orders = Order::newSales();'));
+        $this->assertSame(['query'], $matches('$q = \App\Models\Order::query();'));
+        $this->assertSame(['where'], $matches("Order::where('order_date', '>=', \$d);"));
+        $this->assertSame(['find'], $matches('return Order::find($id);'));
+
+        /* REFUSED: a different class whose name merely ends in `Order`. */
+        $this->assertSame([], $matches('$c = AppliedCouponDiscountPerOrder::make();'));
+        $this->assertSame([], $matches('ReplacementOrder::first();'));
+        $this->assertSame([], $matches('$x = Some_Order::query();'));
     }
 
     /**

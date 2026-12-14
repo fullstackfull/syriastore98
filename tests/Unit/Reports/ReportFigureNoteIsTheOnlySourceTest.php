@@ -80,8 +80,18 @@ final class ReportFigureNoteIsTheOnlySourceTest extends TestCase
                 'What customers were charged for delivery on these orders, whatever their payment '
                 . 'status. Where the plan charges shipping, it is already part of order value '
                 . 'including shipping and tax.',
+            /*
+             * `P04-P2-03` / `P4-F120`, 2026-12-14. THE SENTENCE MOVED WITH THE FIGURE: the tile was
+             * re-pointed off `orders.coupon_price` (the line-level component) onto the
+             * authoritative applied discount, so its definition now names that basis instead of
+             * only saying the discount is already deducted. Matched from `as the server calculated
+             * it` onward -- the clause the re-point added, and the one a reversion would drop --
+             * so the census string carries no comma-heavy prefix that a re-wording of the opening
+             * would make fail for the wrong reason.
+             */
             'the Coupon value applied definition' =>
-                'The amount discounted by coupons, already deducted from order value.',
+                'as the server calculated it for each order, not the configured coupon rate. It is '
+                . 'already deducted from order value.',
 
             /*
              * P5-R7-B, added on the independent review's note that the new sentence was outside

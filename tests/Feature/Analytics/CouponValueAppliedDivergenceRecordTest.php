@@ -14,44 +14,68 @@ use Illuminate\Support\Facades\DB;
 use Tests\Feature\Security\SecurityTestCase;
 
 /**
- * P05-10 (5) / P4-F120 — TWO SURFACES ANSWER "HOW MUCH DID COUPONS TAKE OFF" AND THEY DISAGREE.
+ * P05-10 (5) / P4-F120 / P04-P2-03 — THE TWO SURFACES THAT ANSWERED "HOW MUCH DID COUPONS TAKE OFF"
+ * DIFFERENTLY NOW AGREE, AND THIS IS THE RECORD OF THE DELTA THAT CLOSED IT.
  * =================================================================================================
  *
- * THIS FILE CHANGES NO FIGURE AND NO SENTENCE. It records a divergence that is live in the product
- * today, as a measurement, because the correction belongs to the owner and is lodged on
- * `P04-P2-03`: the reports screen's tile is not merely computed from a different column, it carries
- * a HINT asserting the reading that `P4-F120` disputes. Changing the number would change what a
- * merchant's reports screen says about money; changing the sentence would settle `P4-F120`'s
- * reading by editing a string. Neither is engineering's to do, so what engineering can do — and
- * what this file is — is make the disagreement impossible to lose.
+ * THE FILE KEEPS ITS NAME ON PURPOSE. It was written as a record of a live divergence that
+ * engineering was not authorised to correct, and `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`,
+ * `MASTER-PLAN-GAP-REGISTER.md` (`GAP-542`), `PHASE-05-METRIC-DEFINITIONS.md` §9.3 and
+ * `FINAL-FINANCIAL-REVIEW-EVIDENCE.md` all cite it by that name. Renaming it would make four
+ * documentary citations stale to say nothing new — the key-rots-not-the-entry failure CLAUDE.md
+ * records for line citations, arriving through a filename. So the name still names its subject:
+ * this IS the record of that divergence, now carrying its resolution.
+ *
+ * THE OWNER RULING THAT CLOSED IT (`P04-P2-03`, on `P4-F118`/`P4-F120`), verbatim in two parts:
+ *
+ *   1. *"Actual server-calculated monetary discounts are authoritative across orders, reports and
+ *      customer-facing surfaces."*
+ *   2. *"Preserve legacy API compatibility and historical records."*
  *
  * WHAT THE TWO SURFACES ARE:
  *
  *   1. `reports/_sales_stats`'s `Coupon value applied` tile, rendered by
- *      `ReportController::order_reports_chart()` (and by its four sibling period arms), whose
- *      `$TotalCouponAmount` is a running sum of `orders.coupon_price`.
+ *      `ReportController::order_reports_chart()` (and by its four sibling period arms and by
+ *      `order_reports_chart_data()`'s five). Its `$TotalCouponAmount` WAS a running sum of
+ *      `orders.coupon_price`; it is now the authoritative applied discount, resolved per order by
+ *      `App\Support\Reports\AppliedCouponDiscountPerOrder`.
  *   2. `/analytics`'s `Coupon discounts given`, which is `App\Support\Metrics\CouponRedemption` and
  *      sums `COALESCE(order_coupon_details.applied_discount_amount,
- *      order_coupon_details.coupon_discount_amount)` — the owner's 2026-12-13 ruling that the
- *      authoritative financial meaning of an applied discount is the MONEY DEDUCTED.
+ *      order_coupon_details.coupon_discount_amount)`.
  *
- * WHY THEY DISAGREE, AND IT IS NOT A ROUNDING DIFFERENCE. `P4-F120` measured `orders.coupon_price`
- * to be a LINE-LEVEL COMPONENT rather than the applied total, so on an order whose discount spans
- * more than one line the tile reports a fraction of the money the customer actually saved. The
- * fixture below is that order: one order, one redemption, `coupon_price` 10.00 against an applied
- * discount of 22.00 — and the tile reads 10.00 where the analytics screen reads 22.00.
+ * WHY THEY DISAGREED, AND IT WAS NOT A ROUNDING DIFFERENCE. `P4-F120` measured
+ * `orders.coupon_price` to be a LINE-LEVEL COMPONENT rather than the applied total, so on an order
+ * whose discount spans more than one line the tile reported a fraction of the money the customer
+ * actually saved. The fixture below is that order: one order, one redemption, `coupon_price` 10.00
+ * against an applied discount of 22.00 — the tile read 10.00 where the analytics screen read 22.00.
  *
- * WHY A TEST AND NOT A PARAGRAPH, which is `RepointedSurfaceDeltaRecordTest`'s argument and applies
- * here with one addition. A prose delta is a duplicated figure with nothing checking it
- * (CLAUDE.md §4). The addition is that this divergence is expected to be RESOLVED: when the owner
- * rules — either by re-pointing the tile or by correcting its sentence — this file goes RED and
- * names what must be updated, which a paragraph would not. So the ratchet is deliberately keyed on
- * BEHAVIOUR (the rendered tile value, and the hint sentence as the merchant reads it) and not on a
- * line number or a source fragment: a re-point and a re-wording each redden it, and an insertion
- * above either does not.
+ * THE RECORDED PAIR, WHICH THIS FILE STILL HOLDS AND WHICH IS NOW A BEFORE/AFTER RATHER THAN A
+ * DISAGREEMENT:  before 10.00  ·  after 22.00  ·  delta 12.00.
+ *
+ * ------------------------------------------------------------------------------------------------
+ *  HOW THIS STILL CATCHES A FUTURE DIVERGENCE, which is the whole reason it was not replaced by a
+ *  paragraph when the ruling landed
+ * ------------------------------------------------------------------------------------------------
+ * A prose delta is a duplicated figure with nothing checking it (CLAUDE.md §4) and, worse, it
+ * cannot fail: a surface re-pointed BACK to `orders.coupon_price` would leave every written number
+ * intact. So the ratchet is keyed on BEHAVIOUR — the rendered tile value, the chart series beside
+ * it, and the hint sentence as the merchant reads it — and it fails in each of these directions:
+ *
+ *   * either producer re-pointed off the authoritative basis        → the agreement case is red;
+ *   * the tile re-pointed BACK to `orders.coupon_price`             → the delta case reads 0.00
+ *                                                                     instead of 12.00 and is red;
+ *   * the per-day chart series left behind by a change to the tile   → the series case is red;
+ *   * the hint reworded away from what the figure now means          → the sentence case is red;
+ *   * a historical row (NULL `applied_discount_amount`) stops
+ *     falling back to the legacy column on either surface            → the history case is red.
+ *
+ * THE BEFORE FIGURE IS RECOMPUTED FROM THE LEGACY FORMULA ON EVERY RUN rather than written down,
+ * which is `RepointedSurfaceDeltaRecordTest`'s discipline: `orders.coupon_price` is still a live
+ * column on the fixture row, so the delta is a measurement of this tree and not an archaeology of
+ * a commit.
  *
  * THE PREMISE CASE IS LOAD-BEARING. If the fixture wrote the same number into both columns the
- * divergence would be vacuous and every later case would pass by accident, which is this
+ * agreement would be vacuous and every later case would pass by accident, which is this
  * repository's most frequent way for a test to be green and prove nothing.
  */
 final class CouponValueAppliedDivergenceRecordTest extends SecurityTestCase
@@ -66,8 +90,14 @@ final class CouponValueAppliedDivergenceRecordTest extends SecurityTestCase
     /** What the customer's order was really reduced by, per `order_coupon_details`. */
     private const MONEY_ACTUALLY_DEDUCTED = 22.00;
 
-    /** The recorded divergence. Stated, not derived, so a change to either side names itself. */
-    private const DIVERGENCE = 12.00;
+    /** The delta the re-point moved the tile by. Stated, not derived, so a change names itself. */
+    private const RECORDED_DELTA = 12.00;
+
+    /**
+     * A row written before `applied_discount_amount` existed: the legacy column is all there is,
+     * and both surfaces must keep answering it. The owner's second clause as a number.
+     */
+    private const HISTORICAL_LEGACY_AMOUNT = 15.00;
 
     /**
      * THE PERIOD ARM THE SCREEN REALLY REQUESTS ON FIRST LOAD, named rather than left to the
@@ -82,9 +112,9 @@ final class CouponValueAppliedDivergenceRecordTest extends SecurityTestCase
      * `chart_data` and no `Date` the handler falls to its custom-range arm and windows
      * `date('Y-m-d', strtotime($request->Date))` on both edges -- a null `Date` gives
      * `strtotime('')`, i.e. `false`, i.e. **1970-01-01 to 1970-01-01** -- so every money figure
-     * reads 0.00 and a divergence measured there would be measured against an empty window rather
-     * than against the two definitions. No product caller reaches that arm (the screen always sends
-     * `chart_data`), so this is stated as a measurement and not as a defect.
+     * reads 0.00 and an agreement measured there would be an agreement between two empty windows
+     * rather than between two definitions. No product caller reaches that arm (the screen always
+     * sends `chart_data`), so this is stated as a measurement and not as a defect.
      */
     private const PERIOD_ARM = ['chart_data' => 'year'];
 
@@ -112,11 +142,19 @@ final class CouponValueAppliedDivergenceRecordTest extends SecurityTestCase
      *
      * `currency_code` is the default primary (`OrderCurrencyStamp::DEFAULT_CODE`), so
      * `ReportCurrencyNarrowing::accepts()` admits it on its primary branch and the tile is not
-     * narrowed away — a narrowed order would make the tile read 0.00 and the divergence would be
-     * measured against the wrong cause.
+     * narrowed away — a narrowed order would make the tile read 0.00 and the agreement would be
+     * an agreement about the wrong cause.
+     *
+     * @param  float|null  $applied  NULL writes a row of the shape every order placed before
+     *                               `2026_12_04_000100_add_applied_discount_amount_to_order_coupon_details`
+     *                               carries, which is how the historical case is built.
      */
-    private function orderWithACouponOn(Store $store): Order
-    {
+    private function orderWithACouponOn(
+        Store $store,
+        float $couponPrice = self::LINE_LEVEL_COMPONENT,
+        ?float $applied = self::MONEY_ACTUALLY_DEDUCTED,
+        float $legacy = 20.0,
+    ): Order {
         $order = Order::create([
             'product_order_id' => 'CPN-'.strtoupper($this->uniqueFixtureRef()),
             /* `order_date`, not `created_at`: every series on this screen windows `order_date`. */
@@ -126,7 +164,7 @@ final class CouponValueAppliedDivergenceRecordTest extends SecurityTestCase
             'product_json' => json_encode([['id' => 1, 'qty' => 1, 'price' => 100.0]]),
             'product_id' => '1',
             'product_price' => 100.0,
-            'coupon_price' => self::LINE_LEVEL_COMPONENT,
+            'coupon_price' => $couponPrice,
             'delivery_price' => 0,
             'tax_price' => 0,
             'final_price' => 78.0,
@@ -148,8 +186,8 @@ final class CouponValueAppliedDivergenceRecordTest extends SecurityTestCase
             'coupon_code' => 'SPLIT',
             'coupon_discount_type' => 'percentage',
             'coupon_discount_number' => 20.0,
-            'coupon_discount_amount' => 20.0,
-            'applied_discount_amount' => self::MONEY_ACTUALLY_DEDUCTED,
+            'coupon_discount_amount' => $legacy,
+            'applied_discount_amount' => $applied,
             'coupon_final_amount' => 0.0,
             'created_at' => now(),
             'updated_at' => now(),
@@ -183,12 +221,40 @@ final class CouponValueAppliedDivergenceRecordTest extends SecurityTestCase
         return trim(str_replace(self::ISOLATES, '', strip_tags($m[1])));
     }
 
+    private function chart(\App\Models\User $merchant): \Illuminate\Testing\TestResponse
+    {
+        return $this->actingAs($merchant->fresh())
+            ->get('/order-reports-chart?'.http_build_query(self::PERIOD_ARM));
+    }
+
+    /** The `Coupon value applied` tile as a number, read off the rendered markup. */
+    private function couponTile(\App\Models\User $merchant): float
+    {
+        $response = $this->chart($merchant);
+        $response->assertOk();
+
+        $value = $this->tileValue($response, 'Coupon value applied');
+
+        $this->assertNotNull($value, 'The `Coupon value applied` tile is not on the screen at all.');
+
+        return (float) preg_replace('/[^0-9.\-]/', '', $value);
+    }
+
     private function analyticsFigure(int $storeId): float
     {
         return (new CouponRedemption())->for(
             MetricScope::store($storeId),
             MetricWindow::allTime()
         )->total();
+    }
+
+    /**
+     * THE FIGURE THE TILE USED TO PRINT, RECOMPUTED FROM THE LEGACY FORMULA RATHER THAN WRITTEN
+     * DOWN -- `SUM(orders.coupon_price)` over the rows the arm sums, which is still a live column.
+     */
+    private function legacyBasis(int $storeId): float
+    {
+        return round((float) DB::table('orders')->where('store_id', $storeId)->sum('coupon_price'), 2);
     }
 
     // ------------------------------------------------------------------ the premise
@@ -207,30 +273,23 @@ final class CouponValueAppliedDivergenceRecordTest extends SecurityTestCase
         $this->assertNotSame(
             $couponPrice,
             $applied,
-            'The divergence this file records would be vacuous if the fixture wrote one number twice.'
+            'The agreement this file records would be vacuous if the fixture wrote one number twice.'
         );
     }
 
     // ------------------------------------------------------------------ surface 1: the tile
 
-    public function test_the_reports_tile_reports_the_line_level_component(): void
+    public function test_the_reports_tile_reports_the_money_actually_deducted(): void
     {
         [$merchant, $store] = $this->merchantWhoMayReadReports();
         $this->orderWithACouponOn($store);
 
-        $response = $this->actingAs($merchant->fresh())
-            ->get('/order-reports-chart?'.http_build_query(self::PERIOD_ARM));
-        $response->assertOk();
-
-        $value = $this->tileValue($response, 'Coupon value applied');
-
-        $this->assertNotNull($value, 'The `Coupon value applied` tile is not on the screen at all.');
         $this->assertSame(
-            self::LINE_LEVEL_COMPONENT,
-            (float) preg_replace('/[^0-9.\-]/', '', $value),
-            'The reports tile is expected to still sum `orders.coupon_price`. If this is red because '
-            .'the tile was re-pointed at the authoritative figure, that is the owner ruling lodged '
-            .'on `P04-P2-03` arriving: update this record rather than this assertion.'
+            self::MONEY_ACTUALLY_DEDUCTED,
+            $this->couponTile($merchant),
+            'The reports tile is expected to sum the authoritative applied discount, which is the '
+            .'owner ruling lodged on `P04-P2-03`. If this is red because the tile was re-pointed '
+            .'back at `orders.coupon_price`, that is a regression and not a record to update.'
         );
     }
 
@@ -244,43 +303,130 @@ final class CouponValueAppliedDivergenceRecordTest extends SecurityTestCase
         $this->assertSame(self::MONEY_ACTUALLY_DEDUCTED, $this->analyticsFigure($store->id));
     }
 
-    // ------------------------------------------------------------------ the record itself
+    // ------------------------------------------------------------- the record itself: AGREEMENT
 
-    public function test_the_divergence_between_the_two_surfaces_is_the_recorded_amount(): void
+    public function test_the_two_surfaces_agree_on_the_same_fixture(): void
     {
         [$merchant, $store] = $this->merchantWhoMayReadReports();
         $this->orderWithACouponOn($store);
 
-        $tile = (float) preg_replace(
-            '/[^0-9.\-]/',
-            '',
-            (string) $this->tileValue(
-                $this->actingAs($merchant->fresh())
-                    ->get('/order-reports-chart?'.http_build_query(self::PERIOD_ARM)),
-                'Coupon value applied'
-            )
+        $tile = $this->couponTile($merchant);
+        $figure = $this->analyticsFigure($store->id);
+
+        $this->assertSame(
+            0.00,
+            round($figure - $tile, 2),
+            'One order, one coupon, two screens — and they no longer give two answers. A non-zero '
+            .'difference here means one of the two producers has been re-pointed off the '
+            .'authoritative basis, which is the defect `P04-P2-03` closed.'
+        );
+
+        /* AND NOT BY BOTH READING ZERO, which is the way an agreement assertion passes for the
+           wrong reason: two empty windows agree perfectly. */
+        $this->assertSame(self::MONEY_ACTUALLY_DEDUCTED, $tile);
+        $this->assertSame(self::MONEY_ACTUALLY_DEDUCTED, $figure);
+    }
+
+    // ---------------------------------------------------- the before/after the requirement asks for
+
+    public function test_the_recorded_delta_between_the_old_and_new_basis(): void
+    {
+        [$merchant, $store] = $this->merchantWhoMayReadReports();
+        $this->orderWithACouponOn($store);
+
+        $this->assertSame(
+            self::LINE_LEVEL_COMPONENT,
+            $this->legacyBasis($store->id),
+            'PREMISE: the legacy basis is still computable from live data, so the delta below is a '
+            .'measurement of this tree rather than a figure copied out of a commit message.'
         );
 
         $this->assertSame(
-            self::DIVERGENCE,
-            round($this->analyticsFigure($store->id) - $tile, 2),
-            'One order, one coupon, two screens, two answers — this is the number a merchant who '
-            .'compares the reports screen with the analytics screen is left to explain.'
+            self::RECORDED_DELTA,
+            round($this->couponTile($merchant) - $this->legacyBasis($store->id), 2),
+            'The `P5-3` requirement is a before/after figure recorded for each re-pointed surface. '
+            .'A delta of 0.00 here means the tile is back on `orders.coupon_price`.'
         );
+    }
+
+    // ------------------------------------- the chart beside the tile was not left on the old basis
+
+    public function test_the_per_day_coupon_series_agrees_with_the_tile(): void
+    {
+        /*
+         * THE DEFECT THIS EXISTS TO PREVENT IS THE ONE `order_reports_chart()`'s OWN DOCBLOCK
+         * DESCRIBES HAVING FIXED ONCE: "Money in the tile that no bar accounted for, in a screen a
+         * merchant reconciles against." The tile and the per-period series are fed from one
+         * per-order figure, and the CSV export writes that series as a column, so re-pointing the
+         * tile alone would put a different number in the download from the one on the screen.
+         */
+        [$merchant, $store] = $this->merchantWhoMayReadReports();
+        $this->orderWithACouponOn($store);
+
+        $response = $this->chart($merchant);
+        $response->assertOk();
+
+        $series = (array) $response->json('CouponTotal');
+
+        $this->assertNotSame([], $series, 'The chart no longer returns a coupon series at all.');
+        $this->assertSame(
+            self::MONEY_ACTUALLY_DEDUCTED,
+            round((float) array_sum(array_map('floatval', array_values($series))), 2),
+            'The per-period coupon series does not add up to the tile above it.'
+        );
+    }
+
+    // ------------------------------------------------- the owner's second clause: history preserved
+
+    public function test_a_historical_row_still_answers_from_the_legacy_column_on_both_surfaces(): void
+    {
+        /*
+         * *"Preserve legacy API compatibility and historical records."* Every row written before
+         * `applied_discount_amount` existed has NULL in it, no backfill is authorised, and the
+         * authoritative basis is a COALESCE precisely so those rows keep answering what they have
+         * always answered. If either surface stopped falling back, a store's whole pre-`GAP-1401`
+         * history would silently read 0.00 -- which is a bigger money error than the one this
+         * change fixed.
+         */
+        [$merchant, $store] = $this->merchantWhoMayReadReports();
+        $this->orderWithACouponOn(
+            $store,
+            couponPrice: 4.00,
+            applied: null,
+            legacy: self::HISTORICAL_LEGACY_AMOUNT,
+        );
+
+        $this->assertNull(
+            DB::table('order_coupon_details')->where('order_id', Order::withoutGlobalScopes()
+                ->where('store_id', $store->id)->value('id'))->value('applied_discount_amount'),
+            'PREMISE: the historical row really has no applied figure.'
+        );
+
+        $this->assertSame(self::HISTORICAL_LEGACY_AMOUNT, $this->couponTile($merchant));
+        $this->assertSame(self::HISTORICAL_LEGACY_AMOUNT, $this->analyticsFigure($store->id));
     }
 
     // ------------------------------------------------------------------ what the tile CLAIMS
 
-    public function test_the_reports_tile_still_claims_to_be_the_applied_total(): void
+    public function test_the_reports_tile_states_what_its_figure_now_means(): void
     {
         /*
-         * THIS IS WHY THE DIVERGENCE IS A DEFECT AND NOT TWO DIFFERENT FIGURES WITH TWO NAMES. A
-         * tile reading a line-level component under a label a reader takes to mean the applied
-         * total would be ambiguous; one that SAYS "already deducted from order value" states the
-         * reading `P4-F120` disputes, in the product's own voice, beside the smaller number.
+         * THE SENTENCE HAD TO MOVE WITH THE FIGURE. The old hint said only "The amount discounted
+         * by coupons, already deducted from order value" -- true of the applied total and false of
+         * the line-level component it sat beside, which is what made the divergence a defect rather
+         * than two figures with two names. Now that the figure IS the applied total the sentence
+         * must say which basis it is on, because the same card carries figures accumulated straight
+         * off `orders` and a merchant reconciling them needs to know this one is not.
+         *
+         * `already deducted from order value` is KEPT and is still true: the whole applied discount
+         * is reflected in `final_price` (245.00 charged without the coupon, 223.00 with it, per
+         * `AppliedCouponDiscount`'s measured arithmetic), which is what the gross tile beside it
+         * means by "after coupons". `SalesSummaryLabelTruthTest` holds the card to agreeing with
+         * itself on exactly that pair.
          */
         $hint = ReportFigureNote::couponValueApplied();
 
+        $this->assertStringContainsString('as the server calculated it', $hint);
         $this->assertStringContainsString('already deducted from order value', $hint);
 
         [$merchant, $store] = $this->merchantWhoMayReadReports();
@@ -288,9 +434,8 @@ final class CouponValueAppliedDivergenceRecordTest extends SecurityTestCase
 
         /* And the sentence really reaches the screen, so this is a claim about the product rather
            than about a method nothing calls. */
-        $this->actingAs($merchant->fresh())
-            ->get('/order-reports-chart?'.http_build_query(self::PERIOD_ARM))
+        $this->chart($merchant)
             ->assertOk()
-            ->assertSee('already deducted from order value', false);
+            ->assertSee('as the server calculated it', false);
     }
 }

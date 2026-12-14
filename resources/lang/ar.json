@@ -2992,7 +2992,7 @@
     "That page is not available to you.": "هذه الصفحة غير متاحة لك.",
     "The admin has not set the payment method.": "المدير لم يحدد طريقة الدفع",
     "The amount contains an invalid value.": "المبلغ يحتوي على قيمة غير صالحة.",
-    "The amount discounted by coupons, already deducted from order value.": "المبلغ المخصوم بالقسائم، وهو مخصوم أصلاً من قيمة الطلبات.",
+    "The money coupons actually took off these orders, as the server calculated it for each order, not the configured coupon rate. It is already deducted from order value.": "المبلغ الذي خصمته القسائم فعلياً من هذه الطلبات، كما احتسبه الخادم لكل طلب، وليست النسبة المهيأة للقسيمة. وهو مخصوم أصلاً من قيمة الطلبات.",
     "The amount will be returned to the store available balance.": "سيُعاد المبلغ إلى الرصيد المتاح للمتجر.",
     "The company has subscribed to this plan, so it cannot be deleted.": "الشركة قد قامت بالتوقيع على هذه الخطة، لذا لا يمكن حذفها.",
     "The company has subscribed to this plan, so it cannot be disabled.": "الشركة قد اشتركت في هذه الخطة، لذلك لا يمكن تعطيل.",

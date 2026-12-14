@@ -802,7 +802,25 @@ class BuilderRawQueryVisibilityTest extends TestCase
             // here before. Neither addition is builder-raw, so the blind-spot `builder` figure
             // below still does not move.
             /* 573 -> 574 in app/ on 2026-12-13 [`MKT-005`/`ORD-008`, lane m-parity]: ONE literal-table statement, `App\Support\Api\AdminApiStore::forPrincipal()`'s `DB::table('stores')` -- the OWNERSHIP query the three new `api/admin` doors resolve their store through, which is what makes a caller-sent `store_id` able only to SELECT among the principal's own stores. MEASURED, NOT INCREMENTED, and the measurement mattered: lane m-parity's files hold SIX raw sites, but `App\Support\Orders\{PickList,PackingSlip}`'s four predate it -- the lane added the API door that REUSES the web pick-list, not the builder -- so `git diff df063b1d0..HEAD -- app/` (that commit set 573) names exactly two additions, both in `AdminApiStore`, and only this one is a literal table. The other is the `whereRaw('1 = 0')` counted in the builder-raw figure. */
-            ['app' => 574, 'packages' => 45],
+            /* 574 -> 575 in app/ on 2026-12-14 [`P04-P2-03` / `P4-F120`, lane h-analytics]: ONE
+               literal-table statement, `App\Support\Reports\AppliedCouponDiscountPerOrder::load()`'s
+               `DB::table('order_coupon_details')` -- the report screens' per-order read of the
+               authoritative applied coupon discount, after the owner ruled the server-calculated
+               monetary discount authoritative across reports. The attribution, and why this table
+               has no `store_id` column for the statement to name, are recorded against
+               `RawQueryTenancyInventoryTest`'s own per-directory assertion rather than restated
+               here -- this file's premise exists to AGREE with that census, and a second copy of
+               the reasoning is a second thing to go stale.
+               RELEVANT TO THIS FILE'S OWN SUBJECT: it is NOT builder-raw. It is
+               `whereIn`/`get` with bound parameters over two named columns, and the class holds no
+               `DB::raw`, `selectRaw`, `whereRaw`, `havingRaw` or `orderByRaw` anywhere --
+               deliberately, and that is the one decision worth reading here: the SQL
+               `COALESCE(applied_discount_amount, coupon_discount_amount)` the equivalent metric
+               sums is taken in PHP instead, because a second raw copy of that expression would
+               move the `projection` figure below AND be refused by `Metric::AMOUNT_EXPRESSIONS`'
+               closed allowlist, which exists to stop exactly that copy. So the blind-spot
+               `builder` figure does not move and no new dynamic fragment needs declaring. */
+            ['app' => 575, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

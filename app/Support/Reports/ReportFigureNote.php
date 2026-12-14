@@ -434,10 +434,40 @@ final class ReportFigureNote
         return self::couponValueAppliedFigure(null, '')->hint();
     }
 
-    /** The coupon tile's existing definition, kept verbatim so both language files keep resolving it. */
+    /**
+     * `P04-P2-03` / `P4-F120`. WHAT THE COUPON TILE'S FIGURE MEANS, RE-STATED WHEN THE FIGURE MOVED.
+     *
+     * OWNER RULING: *"Actual server-calculated monetary discounts are authoritative across orders,
+     * reports and customer-facing surfaces."* The tile summed `orders.coupon_price` until that
+     * ruling, and `P4-F120` measured that column to be the LINE-LEVEL COMPONENT of the recorded
+     * total rather than the discount given -- so on an order whose discount spans more than one
+     * line the tile printed a fraction of what the customer saved. It now sums the authoritative
+     * applied discount, the same basis `/analytics`' *Coupon discounts given* reports
+     * ({@see \App\Support\Reports\AppliedCouponDiscountPerOrder}).
+     *
+     * SO THE SENTENCE HAD TO MOVE WITH IT, and that is the whole reason this is not still the old
+     * literal. The previous wording -- *"The amount discounted by coupons, already deducted from
+     * order value"* -- was TRUE of the applied total and FALSE of the component it actually sat
+     * beside, which is what made the divergence a defect rather than two figures with two names.
+     * Keeping it unchanged now would be true but silent: every other money tile on this card is
+     * accumulated straight off `orders`, and a merchant reconciling them needs to know this one is
+     * read from the redemption the server recorded.
+     *
+     * `already deducted from order value` IS KEPT, AND IS STILL TRUE OF THE NEW FIGURE. The WHOLE
+     * applied discount is reflected in `final_price` -- 245.00 charged without the coupon, 223.00
+     * with it, on {@see \App\Support\Commerce\AppliedCouponDiscount}'s measured fixture -- which is
+     * exactly what the gross tile beside it means by *"after coupons"*.
+     * `SalesSummaryLabelTruthTest::test_the_card_does_not_contradict_itself_about_the_coupon()`
+     * holds the card to agreeing with itself on that pair, so dropping the clause would redden it.
+     *
+     * A NEW TRANSLATION KEY, DELIBERATELY, and both catalogues carry it. The old literal is an
+     * existing key in `en.json` and `ar.json`; rewording in place would have left the Arabic
+     * describing the OLD basis while the English described the new one, which is the quietest way
+     * for a bilingual surface to state two different things about one number.
+     */
     public static function couponValueApplied(): string
     {
-        return __('The amount discounted by coupons, already deducted from order value.');
+        return __('The money coupons actually took off these orders, as the server calculated it for each order, not the configured coupon rate. It is already deducted from order value.');
     }
 
     /**

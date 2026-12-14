@@ -289,14 +289,29 @@ of it is a financial sign-off, and none of these was released on an assistant's 
       which `OrderRefundController` already records as a revenue-reporting decision rather than
       something to guess at. Two lanes reached the same figures from different directions this round.
 
-- [ ] **`P04-P2-03` — two coupon figures disagree, and the disagreement is now executable.**
-      `/analytics`'s *Coupon discounts given* sums the authoritative `applied_discount_amount`;
-      `reports/_sales_stats`'s *Coupon value applied* tile sums `orders.coupon_price`, which
-      `P4-F120` measured to be a **line-level component**, and the tile's hint ("already deducted
-      from order value") asserts the reading `P4-F120` disputes, beside the smaller number. **No
-      figure and no sentence was changed** — both are the owner's. A test now records **tile 10.00
-      against figure 22.00, divergence 12.00** and reddens if either side moves: re-pointing the
-      producer fails two cases, correcting the hint fails one.
+- [x] **`P04-P2-03` — two coupon figures disagreed; the owner ruled, and they now agree.**
+      *(Superseded 2026-12-14, kept because it is the measurement the ruling answers: "two coupon
+      figures disagree, and the disagreement is now executable. `/analytics`'s Coupon discounts given
+      sums the authoritative `applied_discount_amount`; `reports/_sales_stats`'s Coupon value applied
+      tile sums `orders.coupon_price`, which `P4-F120` measured to be a line-level component, and the
+      tile's hint ('already deducted from order value') asserts the reading `P4-F120` disputes,
+      beside the smaller number. **No figure and no sentence was changed** — both are the owner's.")*
+      The ruling: *"actual server-calculated monetary discounts are authoritative across orders,
+      reports and customer-facing surfaces"*, with *"preserve legacy API compatibility and historical
+      records"*. The tile and its per-period series were re-pointed onto
+      `COALESCE(order_coupon_details.applied_discount_amount, coupon_discount_amount)` per order, the
+      same basis `/analytics` uses, and the hint was re-stated to say what the figure now means while
+      keeping *already deducted from order value*, which is still true of it. **Recorded pair: before
+      10.00 · after 22.00 · delta 12.00.** Clause (2) cost nothing: no response key or meaning
+      changed, `coupon_applied_amount` already existed in `ApiController::apply_coupon()`, and no row
+      was rewritten — an `applied_discount_amount`-NULL row still answers from the legacy column on
+      both surfaces. The ratchet was reshaped rather than deleted: 8 cases asserting agreement, one
+      of which recomputes the old basis live so a re-point back is red.
+
+- [ ] **`P4-F118` and the rest of `P04-P2-03` are NOT discharged by that ruling.** The owner's
+      decision names which figure is the money on reports and customer-facing surfaces. It does not
+      answer `GAP-261`'s proration question above, and it does not perform the `P4-F134`/`P4-F135`
+      review `P05-10` is held on — `CLAUDE.md` §4.1: an engineering report is not an owner decision.
 
 - [ ] **`GAP-485` — the relay order row states a coupon it does not subtract.** Measured 2026-12-13
       on `POST {slug}/whatsapp` and `POST {slug}/telegram`: `orders.coupon_price` is 10.00, the
