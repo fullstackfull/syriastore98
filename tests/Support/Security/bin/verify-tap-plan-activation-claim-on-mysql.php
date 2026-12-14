@@ -172,6 +172,27 @@ const CHARGE = 'chg_TS0_RACED_CAPTURE';
 const PRICE = '499.0000';
 const CURRENCY = 'USD';
 
+/*
+ * HOW MANY TIMES A NEGATIVE CONTROL MAY BE DRIVEN BEFORE ITS SILENCE IS THE VERDICT.
+ *
+ * The three arms below assert "MORE THAN ONE", and that claim is EXISTENTIAL: there exists an
+ * interleaving in which the unguarded shape admits a duplicate. A run in which the window never
+ * opens does not refute it -- it fails to put the question. CI measured exactly that on
+ * `5d4cc81ae`: arm A wrote 8 of a logical 1 and arm D wrote 8, so the race WAS produced on that
+ * machine, while arm B happened to serialise and wrote 1, and the job went red against correct
+ * code. A single drive of an existential claim is an instrument defect, not a finding.
+ *
+ * So each of RACE_DEPENDENT is driven until it over-writes, up to RACE_ATTEMPTS times, and EVERY
+ * attempt's count is printed. This does not weaken the assertion: one over-write is the whole
+ * claim, and if no attempt over-writes the check still FAILS -- with a message saying that the
+ * decision window never opened on this machine, which is a fact about scheduling and not evidence
+ * that the lookup has become safe. The arms that assert "EXACTLY ONE" (C, F, G) are driven ONCE
+ * and their `=== 1` stays hard: a retry there would hide a duplicate behind a luckier run, which
+ * is the opposite of what these arms are for.
+ */
+const RACE_ATTEMPTS = 6;
+const RACE_DEPENDENT = ['unguarded', 'lookup_only', 'read_then_lock'];
+
 $socket = getenv('TAPCLAIM_MYSQL_SOCKET') ?: (getenv('SEC13_MYSQL_SOCKET') ?: '');
 $host = getenv('TAPCLAIM_MYSQL_HOST') ?: (getenv('SEC13_MYSQL_HOST') ?: '127.0.0.1');
 $port = getenv('TAPCLAIM_MYSQL_PORT') ?: (getenv('SEC13_MYSQL_PORT') ?: '3306');
@@ -482,6 +503,8 @@ echo "@@GLOBAL.sql_mode : {$globalMode}\n";
 echo "@@SESSION.sql_mode: {$sessionMode}   <- `strict => false`, the production setting\n";
 echo "isolation (global): {$isolation}\n";
 echo "children per race : ".CHILDREN."\n";
+echo "negative controls : ".implode(', ', RACE_DEPENDENT)."  (driven until one over-writes, "
+    .RACE_ATTEMPTS." attempts max)\n";
 echo str_repeat('-', 99)."\n";
 
 $migrateExit = 1;
@@ -733,30 +756,88 @@ foreach ([
     'guarded_amount' => 'F  the shipped sequence, verifyAndConsume()',
     'guarded_noamount' => 'G  the shipped sequence, consumeForPlanBinding()',
 ] as $role => $label) {
-    $reset();
-    $answers = $race($role, substr($role, 0, 6));
-    $rows = (int) DB::connection(CONN)->table('plan_orders')->where('txn_id', CHARGE)->count();
-    $intentStatus = (string) DB::connection(CONN)->table('plan_purchase_intents')
-        ->where('reference', CHARGE)->value('status');
-    $activated = count(array_filter($answers, static fn ($a) => $a === 'activated'));
+    $raceDependent = in_array($role, RACE_DEPENDENT, true);
+    $attempts = [];
 
-    $arms[$role] = ['rows' => $rows, 'activated' => $activated, 'intent' => $intentStatus, 'answers' => $answers];
+    for ($attempt = 1; $attempt <= ($raceDependent ? RACE_ATTEMPTS : 1); $attempt++) {
+        $reset();
+        $answers = $race($role, substr($role, 0, 6));
+        $rows = (int) DB::connection(CONN)->table('plan_orders')->where('txn_id', CHARGE)->count();
+        $intentStatus = (string) DB::connection(CONN)->table('plan_purchase_intents')
+            ->where('reference', CHARGE)->value('status');
+        $activated = count(array_filter($answers, static fn ($a) => $a === 'activated'));
+        $attempts[] = $rows;
+
+        // The LAST attempt is the one every assertion below reads, so a retried arm is judged on
+        // the drive that answered -- and `attempts` keeps the ones that did not, for the reader.
+        $arms[$role] = [
+            'rows' => $rows, 'activated' => $activated, 'intent' => $intentStatus,
+            'answers' => $answers, 'attempts' => $attempts,
+        ];
+
+        if (! $raceDependent || $rows > 1) {
+            break;
+        }
+    }
 
     printf("  %s\n      answers        : %s\n      plan_orders    : %d\n      intent status  : %s\n",
-        $label, implode(' ', $answers), $rows, $intentStatus);
+        $label, implode(' ', $arms[$role]['answers']), $arms[$role]['rows'], $arms[$role]['intent']);
+
+    if (count($attempts) > 1) {
+        printf("      attempts       : %s   <- the window stayed shut on %d drive(s); the count that\n"
+            ."                       answered is the last\n",
+            implode(', ', $attempts), count($attempts) - 1);
+    }
 }
 
 echo "\n";
+
+/*
+ * EVERY "MORE THAN ONE" ASSERTION GOES THROUGH THIS ONE CLOSURE, so the set that is RETRIED and the
+ * set that is ASSERTED THAT WAY cannot drift apart. An arm asserted here but absent from
+ * RACE_DEPENDENT is driven once, and would come back months later as an intermittent red in a
+ * required CI job -- exactly how this harness failed on `5d4cc81ae`. So that mismatch fails the
+ * check ITSELF, naming the omission, rather than waiting for a scheduler to expose it.
+ */
+$overWrites = function (string $role, string $what) use (&$arms): void {
+    if (! in_array($role, RACE_DEPENDENT, true)) {
+        check($what, false, 'arm `'.$role.'` asserts that it OVER-WRITES but is not in RACE_DEPENDENT, '
+            .'so it was driven once. Add it to that list; a single drive of an existential claim is '
+            .'an instrument defect.');
+
+        return;
+    }
+
+    $arm = $arms[$role];
+    $overWrote = $arm['rows'] > 1;
+
+    /*
+     * THE DIAGNOSIS IS PRINTED ONLY WHEN THE CHECK FAILS, and the first draft of this closure got
+     * that wrong in the direction that teaches a falsehood: `check()` prints its detail on PASS
+     * too, so a arm that over-wrote 8 of a logical 1 announced "THE DECISION WINDOW NEVER OPENED".
+     * A passing control states the measurement and nothing else.
+     */
+    $detail = 'plan_orders rows: '.$arm['rows'].' of a logical 1, over '.count($arm['attempts'])
+        .' attempt(s): '.implode(', ', $arm['attempts']);
+
+    if (! $overWrote) {
+        $detail .= '. NOT ONE OF THEM OVER-WROTE, so THE DECISION WINDOW NEVER OPENED ON THIS '
+            .'MACHINE -- that is a fact about this run\'s scheduling, NOT evidence that the shape '
+            .'is safe. Re-run it; and do not read a green arm C, F or G from THIS run as proof of '
+            .'anything, because they were raced through the same shut window.';
+    }
+
+    check($what, $overWrote, $detail);
+};
 
 /*
  * THE NEGATIVE CONTROL FIRST. If arm A does not over-write, no race was produced and every other
  * arm's "exactly one" is a statement about an empty experiment -- the dead-harness class CLAUDE.md
  * §3 records, where a script prints a clean run while measuring nothing.
  */
-check('A: the unguarded shape writes MORE THAN ONE plan order for one charge -- so the race IS being '
-    .'produced and every arm below means something',
-    $arms['unguarded']['rows'] > 1,
-    'plan_orders rows: '.$arms['unguarded']['rows'].' of a logical 1');
+$overWrites('unguarded',
+    'A: the unguarded shape writes MORE THAN ONE plan order for one charge -- so the race IS being '
+    .'produced and every arm below means something');
 
 check('A: the unguarded shape writes one plan order PER ARRIVAL',
     $arms['unguarded']['rows'] === CHILDREN,
@@ -767,15 +848,18 @@ check('A: the unguarded shape writes one plan order PER ARRIVAL',
  * news. Arm A proves the children RAN; only B proves the DECISION WINDOW was open, i.e. that the
  * racers reached their lookup before the winner's INSERT committed. Measured between 3 and all 8 of
  * a logical 1 across runs of one commit -- the figure varies with scheduling, which is why the
- * assertion is an inequality and no count is quoted as the expected one. If B ever writes exactly 1, the race was
- * not produced on that run and arms C to G prove nothing: re-run it, do not conclude the lookup has
- * become safe.
+ * assertion is an inequality and no count is quoted as the expected one.
+ *
+ * AND B IS THE NARROWEST WINDOW OF THE THREE, WHICH COST A REQUIRED CI JOB A RED RUN AGAINST
+ * CORRECT CODE. Its window shuts the moment the first writer commits, where A writes
+ * unconditionally and D's waiters each wake holding a stale snapshot -- so A and D over-wrote 8 of
+ * a logical 1 on the very CI run where B serialised to 1. The drift was DOCUMENTED here and the arm
+ * was still driven once; the gap was in the instrument, not in the engine. B is now driven until it
+ * over-writes (see RACE_ATTEMPTS) and still fails if no attempt does.
  */
-check('B: THE `plan_orders` REPLAY LOOKUP ALONE DOES NOT SURVIVE A RACE -- a plain read answers what '
-    .'is committed when it runs, so racers that read before the first writer commits all proceed',
-    $arms['lookup_only']['rows'] > 1,
-    'plan_orders rows: '.$arms['lookup_only']['rows'].' of a logical 1. A 1 here means THE RACE WAS '
-    .'NOT PRODUCED on this run, not that the lookup is safe -- re-run before concluding anything.');
+$overWrites('lookup_only',
+    'B: THE `plan_orders` REPLAY LOOKUP ALONE DOES NOT SURVIVE A RACE -- a plain read answers what '
+    .'is committed when it runs, so racers that read before the first writer commits all proceed');
 
 check('C: THE INTENT\'S CONDITIONAL UPDATE ALONE DOES -- exactly one plan order with no lookup in '
     .'front of it. With B this ATTRIBUTES the race\'s outcome to the claim rather than inferring it',
@@ -788,11 +872,10 @@ check('C: and every loser is refused by the intent',
         static fn ($a) => str_starts_with($a, 'refused-by-intent'))) === CHILDREN - 1,
     'answers: '.implode(' ', $arms['intent_only']['answers']));
 
-check('D: READ-THEN-LOCK-THEN-PLAIN-COUNT IS NOT THE CORRECTION -- the plain read pins the '
+$overWrites('read_then_lock',
+    'D: READ-THEN-LOCK-THEN-PLAIN-COUNT IS NOT THE CORRECTION -- the plain read pins the '
     .'transaction\'s REPEATABLE READ view, every waiter wakes holding a pre-queue snapshot, and the '
-    .'lookup answers "no prior row" however long it waited',
-    $arms['read_then_lock']['rows'] > 1,
-    'plan_orders rows: '.$arms['read_then_lock']['rows'].' of a logical 1');
+    .'lookup answers "no prior row" however long it waited');
 
 /*
  * E IS REPORTED, NOT ASSERTED EITHER WAY, AND THE REASON IS THE FINDING. Locking FIRST happens to
