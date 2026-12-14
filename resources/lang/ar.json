@@ -8305,5 +8305,6 @@
     "Payment Failed.": "فشلت عملية الدفع.",
     "Something went wrong, Please try again": "حدث خطأ ما، يرجى المحاولة مرة أخرى",
     "Failed to initiate Skrill payment. Please try again.": "تعذر بدء عملية الدفع عبر Skrill. يرجى المحاولة مرة أخرى.",
-    "The notification field must be a list of notification names.": "يجب أن يكون حقل الإشعارات قائمة بأسماء الإشعارات."
+    "The notification field must be a list of notification names.": "يجب أن يكون حقل الإشعارات قائمة بأسماء الإشعارات.",
+    "This order names a payment provider this store has not configured, so a refund cannot be sent to it.": "يذكر هذا الطلب مزوّد دفع لم يُعدّ هذا المتجر إعداده، لذلك لا يمكن إرسال مبلغ مسترد إليه."
 }

@@ -8340,5 +8340,6 @@
     "Payment Failed.": "Payment Failed.",
     "Something went wrong, Please try again": "Something went wrong, Please try again",
     "Failed to initiate Skrill payment. Please try again.": "Failed to initiate Skrill payment. Please try again.",
-    "The notification field must be a list of notification names.": "The notification field must be a list of notification names."
+    "The notification field must be a list of notification names.": "The notification field must be a list of notification names.",
+    "This order names a payment provider this store has not configured, so a refund cannot be sent to it.": "This order names a payment provider this store has not configured, so a refund cannot be sent to it."
 }

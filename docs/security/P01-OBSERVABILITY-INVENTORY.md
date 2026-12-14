@@ -115,7 +115,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 455 lines
+### `warning` — 456 lines
 
 > **[2026-12-07, INTEGRATION, p-h-saas] 445 -> 447, TWO LINES, RE-DERIVED BY THE INSTRUMENT.**
 > Lane p-h-saas documented two new `warning` rows (SaaS/operator surfaces). The heading is the
@@ -695,6 +695,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/GatewayReference.php` | gateway capture replayed (23000): the reference is already recorded |
 | `app/Services/GatewayReference.php` | Gateway capture not reconciled against a settled balance. |
 | `app/Services/Payments/Refunds/GatewayRefundExecutor.php` | Gateway refund not attempted: no provider capture reference is recorded for this order |
+| `app/Services/Payments/Refunds/GatewayRefundExecutor.php` | Gateway refund not attempted: the store has not configured the provider this order names |
 | `app/Services/Payments/Refunds/GatewayRefundExecutor.php` | A gateway refund the provider acted on could not be recorded against its order |
 | `app/Services/Payments/Refunds/CaptureHandoff.php` | Gateway capture reference not bound: it does not belong to this order |
 | `app/Services/Payments/Refunds/CaptureHandoff.php` | Gateway capture reference was not recorded against the order |
