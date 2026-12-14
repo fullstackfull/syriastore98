@@ -57,7 +57,15 @@
 > a stale candidate (`ef39f95bb` / PR #144, an ANCESTOR of this head) and **both stated that the
 > Flutter app was already merged and needed no decision**. It is five commits ahead and those five
 > are in scope. Both attestation blocks now ask for the head to be read FROM THE PULL REQUEST at
-> sign-off, because a sha written in a document goes stale on the next fix.
+> sign-off, because a sha written in a document goes stale on the next fix. **AND THE FLUTTER HALF
+> NOW HAS ITS OWN MEASUREMENT, taken 2026-12-14 on `49024ae67` with the pinned 3.47.7:**
+> `pub get --enforce-lockfile` exit 0 with `pubspec.lock` byte-identical, `analyze` **0 errors / 0
+> warnings / 248 infos** (it exits **1** because `analyze` exits non-zero on any issue, infos
+> included -- that exit is the documented ceiling, not a regression, and "analyze passed" is the
+> wrong way to say it), `flutter test` **3,275 passed / 80 skipped / 0 failed / exit 0**. The SDK is
+> installable here: 1.5 GB download, 2.5 GB extracted, which needed **10 GB freed first** by removing
+> composer's `vcs/` clone cache -- 240 git clones left by the documented `--prefer-source` fallback,
+> 11 GB, with the 3.2 MB dist cache kept (disk 2.0 GB free -> 12 GB).
 >
 > **5. THE TWO HUMAN GATES ARE STILL THE ONLY BLOCKERS AND NEITHER MAY BE SELF-ATTESTED.** The
 > `Security-sensitive diff: human checklist` check is red on this head BY DESIGN and no push can

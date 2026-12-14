@@ -37,6 +37,7 @@ this review gates.
   ARE merged — that part was true — but they are not these five, which carry the premium merchant
   UI integration, the reserved-stock ledger doors, the membership tiers and warehouse wave, the
   empty-brand-picker fix and the emulator job. **A decision IS needed.**
+  **MEASURED 2026-12-14 ON `49024ae67` WITH THE PINNED TOOLCHAIN**, which is the evidence this row previously had none of: Flutter **3.47.7 stable** / Dart 3.13.5; `flutter pub get --enforce-lockfile` **exit 0** with `pubspec.lock` **byte-identical** (checked with `git status`, not a hash I computed); `flutter analyze` **0 errors / 0 warnings / 248 infos**, the documented ceiling -- **it exits 1, because `analyze` exits non-zero on ANY issue including infos, so that exit is the ceiling rather than a regression**; `flutter test` **3,275 passed / 80 skipped / 0 failed / exit 0** (`CLAUDE.md` deliberately quotes no pass count here because it drifted several hundred; this is a re-measurement, not a restatement).
 - **The whole project is now on Laravel 12** (`laravel/framework v12.75.0`). The money paths below
   run on a different framework major than when most of the engineering evidence under §3 was
   written. The `composer audit` advisory gate is **green** on this lock — that is the reason the
