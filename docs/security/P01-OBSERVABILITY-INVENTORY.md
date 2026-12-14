@@ -115,7 +115,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 453 lines
+### `warning` — 454 lines
 
 > **[2026-12-07, INTEGRATION, p-h-saas] 445 -> 447, TWO LINES, RE-DERIVED BY THE INSTRUMENT.**
 > Lane p-h-saas documented two new `warning` rows (SaaS/operator surfaces). The heading is the
@@ -816,6 +816,22 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/RefundIntegrityService.php` | Refund tax withheld: the order records tax on top of its lines but no tax-exclusive basis can be derived |
 | `app/Services/RefundIntegrityService.php` | Refund tax withheld: the order records more tax than the basis it could have been charged on |
 | `app/Services/RefundIntegrityService.php` | Refund entitlement found settled refunds on an order that records no payment |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement stood the recorded payment in for an order with no recorded total |
+> **[2026-12-14] 453 -> 454. ONE LINE, FROM `GAP-294`, AND IT IS THE ONLY STATEMENT THAT A REFUND
+> CEILING CAME FROM THE LEDGER RATHER THAN FROM THE ORDER.** `orders.final_price` is nullable, and
+> the entitlement's no-counter fallback arm — the one kept so that no legacy refund becomes
+> unpayable — stands the order's own recorded total in as the ceiling. For an order whose total was
+> never written that stand-in is `0.00`, so the arm that exists to keep a legacy refund payable
+> refused every one of them. The fix substitutes what `store_order_financials` records as collected,
+> and only where that record is the authoritative payment in the order's own currency; nothing is
+> reconstructed from the order's components and the figure still cannot exceed what was paid. The
+> substitution is a money decision taken on evidence the order itself does not carry, and this line
+> is the only place it is stated. It names the site, the order, the store, the bound's source and
+> its amount, and the stored total through `var_export` — so `null` and `"0.00"` are
+> distinguishable in the log, which is the distinction the whole arm turns on. The reader is
+> whoever reconciles a refund against the ledger: the same operator as the three `bounded by the
+> order total` rows above, reading here for the opposite case — a ceiling that was substituted,
+> where those three say one was not.
 | `app/Services/RefundPolicy.php` | A store refund policy could not be read; the action was refused |
 | `app/Services/RefundPolicy.php` | A store shipping-refund policy confirmation could not be read; the policy is treated as unconfirmed |
 | `app/Services/Reports/ScheduledReportRunner.php` | scheduled analytics report: stored recipient differs from the owner address; using the owner |
