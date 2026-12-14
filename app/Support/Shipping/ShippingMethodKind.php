@@ -70,8 +70,9 @@ use Illuminate\Support\Facades\Schema;
  *
  * The instinct is to `trim()` and case-fold the legacy name — the column is `varchar(255)` under
  * `utf8mb4_unicode_ci` (verified with `SHOW CREATE TABLE` on MariaDB 10.11, not read off the
- * migration), so the ENGINE folds case and accents while PHP does not, and
- * `OrderShippingMethod::methodForStore()`'s commission gate already folds for exactly that reason.
+ * migration), so the ENGINE folds case and accents while PHP does not, and the driver-commission
+ * gates folded for exactly that reason — which is why {@see ofForDriverCommission()} exists and why
+ * it is a SECOND entry point rather than a loosening of this one.
  *
  * **It is not done here, and a first draft of this class got it wrong.** The two pricing doors
  * compare with PHP's `==` on two strings, which is a BYTE comparison: no trim, no fold. So today a
@@ -105,7 +106,7 @@ use Illuminate\Support\Facades\Schema;
  * `PaymentService`'s Delivery Syria dispatch, which accepts a declared identity **in addition to**
  * its own name test rather than instead of it.
  *
- * **ELEVEN SITES IN `app/` STILL COMPARE `method_name` TO A LITERAL (1 + 2 + 8 below), and they are
+ * **NINE SITES IN `app/` STILL COMPARE `method_name` TO A LITERAL (1 + 8 below), and they are
  * listed because a half-swept family is how this project's defects survive** (P4-F013(b),
  * F-SEC-09: the fix goes to the handler under review and the siblings are not looked at). Counted
  * with a tokenizer over
@@ -117,13 +118,12 @@ use Illuminate\Support\Facades\Schema;
  *   * `PaymentService`'s Delivery Syria dispatch (1) — **handled**, additively: it accepts a
  *     declared identity as well as its own `trim()`-ed name test, so no row that dispatches today
  *     stops and a declared method is not priced as carriage with no parcel created.
- *   * The DRIVER COMMISSION gate (2): `OrderController::order_assign()` and
- *     `Api\DashboardController::assignOrder()`, both folding `=== 'local pickup'`. **Reported, not
- *     converted.** It decides a payment to a delivery boy, carries its own exact-minor-unit pins
- *     (`DeliveryCommissionMethodIsTheOrdersOwnTest`) and sits in files holding live `<file>:<line>`
- *     citations that an inserted line moves. Converting it is byte-neutral for every row that
- *     exists — their identity derives from the same names — but a driver-payment gate deserves its
- *     own slice and its own review.
+ *   * The DRIVER COMMISSION gate (0) — **CONVERTED, `GAP-1421`, 2026-12-14, under owner
+ *     authorisation.** `OrderController::order_assign()` and `Api\DashboardController::assignOrder()`
+ *     now ask {@see ofForDriverCommission()} instead of folding `=== 'local pickup'` themselves, so
+ *     the identity a driver is paid on is this class's, not a string literal's. Read that method's
+ *     docblock before touching either gate: the conversion is NOT byte-neutral and the earlier note
+ *     here, which said it was, was WRONG in the direction that costs a driver money.
  *   * `CartController::get_shipping_data()`'s eight `== "Free shipping"` checks (8), which decide
  *     which methods the shopper is OFFERED and whether the free-shipping condition applies.
  *     **Reported, not converted**, and the reason is a measurement rather than a preference: for the
@@ -229,6 +229,114 @@ final class ShippingMethodKind
         }
 
         return self::fromLegacyName(self::attribute($method, 'method_name')) ?? self::UNKNOWN;
+    }
+
+    /**
+     * The kind as the DRIVER-COMMISSION doors resolve it: the declared identity first, then a legacy
+     * name matched **leniently**. Deliberately not {@see of()}, and never to be called by a door
+     * that prices anything.
+     *
+     * `GAP-1421`, authorised by the owner on 2026-12-14: *"Use a consistent shipping-method identity
+     * and the existing authorized commission policy across all relevant order paths. Preserve
+     * legitimate driver earnings and customer charges."* Those two sentences are in tension, and
+     * this method is where the tension is resolved rather than guessed.
+     *
+     * WHY A SECOND ENTRY POINT, AND NOT A LOOSER {@see of()}.
+     *
+     * `OrderController::order_assign()` and `Api\DashboardController::assignOrder()` decided the
+     * commission with `strtolower(trim($m->method_name)) === 'local pickup'`. That accepts
+     * `'Local Pickup'`, `'LOCAL PICKUP'` and `' local pickup '`; {@see LEGACY_NAMES} is byte-exact
+     * and accepts only `'Local pickup'`. So the obvious conversion — ask {@see of()} — would have
+     * STOPPED paying commission on every method whose name is a case or padding variant, which is a
+     * cut in a driver's earnings arriving as a side effect of a refactor.
+     *
+     * **That is not hypothetical, and the suite itself is the evidence.** Every commission fixture in
+     * this repository names its method `'Local Pickup'`, with a capital P:
+     * `DeliveryCommissionMethodIsTheOrdersOwnTest` (six cases),
+     * `Security\DeliveryCommissionIdempotencyTest` and `Security\AdminApiAssignOrderPermissionTest`.
+     * A byte-exact conversion turns all three files red, and each red case is a driver who was being
+     * paid and would stop being paid. So the lenient name match is PRESERVED here, exactly as the
+     * gates spelled it — `strtolower(trim(...))`, the same two functions in the same order, over the
+     * same four keys — and {@see of()} is left byte-exact so that not one shopper-facing price moves.
+     * The pricing doors (`CartController::get_shipping_method()`,
+     * `Api\ApiController::delivery_charge()`) call {@see of()} and are untouched by this method's
+     * existence; that separation is the whole point of there being two.
+     *
+     * THE ONE BEHAVIOUR CHANGE, STATED PLAINLY BECAUSE IT IS A PAYMENT.
+     *
+     * A row that DECLARES `method_type = 'local_pickup'` and carries a name the gates never matched
+     * — an Arabic name, say — pays the commission from now on, where it paid nothing before. That is
+     * the inconsistency `GAP-1421` records, and it has a victim rather than being a tidiness
+     * argument: the two pricing doors already read the declared column, so such a store's shopper
+     * **is charged** the pickup cost today while its driver is paid **0.00** on the same order. This
+     * method makes the driver's identity the same identity the shopper was charged under, which is
+     * the existing authorised commission policy applied to the authoritative identity — not a new
+     * policy and not an invented commission.
+     *
+     * It is FORWARD-ONLY. Both gates compute at assignment time and write a fresh `delivery_earnings`
+     * row; no historical row is read, rewritten or backfilled by this change, and none may be.
+     *
+     * NOTHING ELSE MOVES. The other three kinds resolve leniently here too, and that is
+     * behaviour-neutral by construction: the gates pay on {@see LOCAL_PICKUP} alone, so a method
+     * resolving to `FLAT_RATE` under either spelling pays nothing either way.
+     *
+     * @param  mixed  $method  the shape {@see of()} accepts.
+     */
+    public static function ofForDriverCommission($method): string
+    {
+        if ($method === null) {
+            return self::UNKNOWN;
+        }
+
+        $declared = self::attribute($method, self::COLUMN);
+        $kind = self::fromDeclaredType($declared);
+
+        if ($kind !== null) {
+            return $kind;
+        }
+
+        /* The same rule as of(): a stored identity this application does not recognise is a FACT
+           about the row, not a reason to fall back to free text. */
+        if ($declared !== null && trim((string) $declared) !== '') {
+            return self::UNKNOWN;
+        }
+
+        $name = self::attribute($method, 'method_name');
+
+        return self::fromLegacyName($name)
+            ?? self::fromLegacyNameLeniently($name)
+            ?? self::UNKNOWN;
+    }
+
+    /**
+     * A legacy name matched the way the two commission gates have always matched one.
+     *
+     * `strtolower(trim($name))` — byte for byte the expression those gates carried, deliberately
+     * `strtolower` and not `mb_strtolower`, so the accepted set is exactly what it was rather than
+     * exactly what it was plus whatever multibyte folding would add. Private, because the lenience
+     * belongs to one door's history and must not become a general answer about shipping identity.
+     *
+     * @param  mixed  $name
+     */
+    private static function fromLegacyNameLeniently($name): ?string
+    {
+        if (! is_string($name)) {
+            return null;
+        }
+
+        $folded = strtolower(trim($name));
+
+        if ($folded === '') {
+            return null;
+        }
+
+        foreach (self::LEGACY_NAMES as $legacy => $kind) {
+            if (strtolower(trim($legacy)) === $folded) {
+                return $kind;
+            }
+        }
+
+        return null;
     }
 
     /** A stored `method_type`, validated against the known kinds. Null when it names none. */

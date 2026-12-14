@@ -15,10 +15,14 @@ writing `plan_orders`. M1-M8 attack the conversion and the census that ratchets 
 the consequence (`plans/receipt.blade.php`'s Stripe arm, the third of three comparisons that F153
 corrected two of) and the measurement that keeps a general read-side map off the table.
 
-SLICE 2 -- `ApiController::place_order()` discards the carrier the shopper chose, and that is
-PINNED rather than corrected because the correction moves a figure in `delivery_earnings`. M11
-applies the correction and requires the pin to go RED: without it the pin could rot into a test
-that passes because nothing can move it.
+SLICE 2 -- `ApiController::place_order()` discarded the carrier the shopper chose. **CORRECTED
+2026-12-14 under owner authorisation (`GAP-1423`), so M11 WAS INVERTED RATHER THAN DELETED.** It
+used to APPLY the correction and require the pin to go red; the correction is now the baseline, so
+mutating to it proved nothing and the roster said so -- `anchor appears 0 times`, which is the fifth
+way a mutation run lies, caught by `StoredPaymentTypeMutationRosterIsLiveTest` in the required Unit
+suite rather than by anyone reading the diff. M11 now REVERTS the correction and requires the drive
+case to go red, which is the same control pointing the other way: without it the drive could rot
+into a test that passes because nothing can move it.
 
 =================================================================================================
 NOTHING HERE IS DECLARED `survives`, AND TWO ENTRIES ONCE WERE -- WRONGLY
@@ -150,12 +154,14 @@ MUTATIONS = [
     ),
     # ---------------------------------------------------------------- slice 2: the carrier pin
     Mutation(
-        name='M11 the carrier correction is applied, and the pin must go RED and say so',
+        name='M11 the carrier correction is reverted, and the drive must go RED and say so',
         path='app/Http/Controllers/Api/ApiController.php',
-        old="idForStore($requests_data['method_id'] ?? 0, $store->id ?? 0, 'ApiController::place_order')",
-        new="idForStore($request['method_id'] ?? 0, $store->id ?? 0, 'ApiController::place_order')",
+        old="idForStore($request['method_id'] ?? 0, $store->id ?? 0, 'ApiController::place_order')",
+        new="idForStore($requests_data['method_id'] ?? 0, $store->id ?? 0, 'ApiController::place_order')",
         test_file=CARRIER_TEST,
-        filter='test_the_order_records_no_carrier_and_is_still_priced',
+        filter='test_the_order_records_the_posted_carrier_and_is_still_priced',
+        # INVERTED 2026-12-14 when `GAP-1423` landed. The `old` string is unique because
+        # `ordersave()`'s twin carries its own method name in the third argument.
     ),
     Mutation(
         name='M12 the ownership guard in idForStore() always answers owned',

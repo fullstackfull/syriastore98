@@ -116,6 +116,117 @@ final class ShippingMethodKindTest extends TestCase
         }
     }
 
+    // --------------------------------------------- GAP-1421: the DRIVER-COMMISSION door's identity
+
+    /**
+     * THE EARNINGS-PRESERVATION ASSERTION, and the reason `ofForDriverCommission()` exists at all.
+     *
+     * Every commission fixture in this repository names its method `'Local Pickup'` — capital P —
+     * so a byte-exact conversion of the two gates would have turned three test files red, and each
+     * red case is a driver who is paid today. The accepted set is pinned here as exactly what
+     * `strtolower(trim($name))` accepts: the gates' own expression, so "preserved" is measured
+     * rather than argued.
+     */
+    public function test_the_commission_door_keeps_every_spelling_the_gates_paid_on(): void
+    {
+        foreach (['Local pickup', 'Local Pickup', 'LOCAL PICKUP', '  local pickup  ', 'local pickup'] as $paid) {
+            $this->assertSame(
+                ShippingMethodKind::LOCAL_PICKUP,
+                ShippingMethodKind::ofForDriverCommission((object) ['method_type' => null, 'method_name' => $paid]),
+                sprintf(
+                    '%s is paid a commission today — strtolower(trim()) matched it in both gates. '
+                    . 'Refusing it here CUTS a real driver\'s earnings, which is the one thing the '
+                    . 'authorisation for GAP-1421 forbids.',
+                    var_export($paid, true)
+                )
+            );
+        }
+    }
+
+    /**
+     * AND NOT ONE SPELLING MORE. `trim()` strips the ends, never the middle, so a doubled internal
+     * space is unpaid today and stays unpaid — the boundary that distinguishes "preserve the gates'
+     * acceptance set" from "be generally lenient about names".
+     */
+    public function test_the_commission_door_widens_nothing_beyond_that_set(): void
+    {
+        foreach (['Local  pickup', 'Localpickup', 'local-pickup', 'pickup', 'استلام من المتجر'] as $unpaid) {
+            $this->assertSame(
+                ShippingMethodKind::UNKNOWN,
+                ShippingMethodKind::ofForDriverCommission((object) ['method_type' => null, 'method_name' => $unpaid]),
+                sprintf(
+                    '%s pays NOTHING today. Resolving it here STARTS a commission on a row nobody '
+                    . 'looked at, which is the direction GAP-1421 and owner decision I13 both '
+                    . 'reserve. A merchant who wants it paid declares method_type.',
+                    var_export($unpaid, true)
+                )
+            );
+        }
+    }
+
+    /**
+     * THE ONE BEHAVIOUR CHANGE, ASSERTED RATHER THAN BURIED IN A DOCBLOCK.
+     *
+     * A row that DECLARES itself a local pickup is paid from now on whatever it is called. The two
+     * pricing doors already read that column, so this store's shopper IS charged the pickup cost
+     * today while its driver is paid 0.00 on the same order — the inconsistency with a victim, not
+     * a tidiness argument. Forward-only: both gates compute at assignment time.
+     */
+    public function test_a_declared_pickup_is_paid_whatever_language_it_is_named_in(): void
+    {
+        $arabicDeclaredPickup = (object) [
+            'method_type' => ShippingMethodKind::LOCAL_PICKUP,
+            'method_name' => 'استلام من المتجر',
+        ];
+
+        $this->assertSame(
+            ShippingMethodKind::LOCAL_PICKUP,
+            ShippingMethodKind::ofForDriverCommission($arabicDeclaredPickup),
+            'a declared pickup must pay the driver — this is the authorised commission policy '
+            . 'applied to the identity the shopper was actually charged under'
+        );
+
+        $this->assertSame(
+            ShippingMethodKind::of($arabicDeclaredPickup),
+            ShippingMethodKind::ofForDriverCommission($arabicDeclaredPickup),
+            'and it must be the SAME identity the pricing doors read. That agreement is the whole '
+            . 'of what GAP-1421 asked for; if these two ever disagree on a DECLARED row, the '
+            . 'shopper is charged under one identity and the driver paid under another.'
+        );
+    }
+
+    /**
+     * THE TWO ENTRY POINTS DISAGREE ON A CASE VARIANT, DELIBERATELY — pinned so that nobody
+     * "simplifies" one into the other.
+     *
+     * Collapsing them in either direction moves money: `of()` becoming lenient starts CHARGING
+     * shoppers on rows that ship free (owner decision I13, unanswered), and
+     * `ofForDriverCommission()` becoming byte-exact stops PAYING drivers who are paid today.
+     */
+    public function test_the_pricing_identity_and_the_commission_identity_deliberately_disagree(): void
+    {
+        $caseVariant = (object) ['method_type' => null, 'method_name' => 'Local Pickup'];
+
+        $this->assertSame(ShippingMethodKind::UNKNOWN, ShippingMethodKind::of($caseVariant),
+            'the PRICING identity is byte-exact and must stay so: resolving this charges a shopper');
+
+        $this->assertSame(ShippingMethodKind::LOCAL_PICKUP, ShippingMethodKind::ofForDriverCommission($caseVariant),
+            'the COMMISSION identity is lenient and must stay so: refusing this unpays a driver');
+    }
+
+    /** An unrecognised declared identity is a fact about the row at this door too, not a hint. */
+    public function test_the_commission_door_does_not_fall_back_to_the_name_of_a_declared_row(): void
+    {
+        $this->assertSame(
+            ShippingMethodKind::UNKNOWN,
+            ShippingMethodKind::ofForDriverCommission(
+                (object) ['method_type' => 'courier_whatever', 'method_name' => 'Local Pickup']
+            ),
+            'a row carrying an identity this application does not know must not be re-read as free '
+            . 'text — that reintroduces GAP-262 for exactly the rows that tried to avoid it'
+        );
+    }
+
     /** A `stdClass` decoded from JSON may simply not carry the property, and that is not a warning. */
     public function test_a_payload_missing_both_keys_is_unknown_rather_than_an_error(): void
     {
@@ -290,18 +401,19 @@ final class ShippingMethodKindTest extends TestCase
         ksort($found);
 
         $this->assertSame([
-            'app/Http/Controllers/Api/DashboardController.php' => 1,
             'app/Http/Controllers/CartController.php' => 8,
-            'app/Http/Controllers/OrderController.php' => 1,
             'app/Services/PaymentService.php' => 1,
         ], $found, "the set of sites still deciding something from a shipping method's NAME has "
             . "changed. If one was removed, update ShippingMethodKind's residual paragraph with it. "
             . 'If one was ADDED, it is a new copy of GAP-262 — route it through '
-            . 'ShippingMethodKind::of() instead, and read that paragraph on why the two in the '
-            . 'commission gate and the eight in get_shipping_data() were left.');
+            . 'ShippingMethodKind::of() instead, and read that paragraph on why the eight in '
+            . 'get_shipping_data() were left. THE TWO DRIVER-COMMISSION GATES WERE CONVERTED under '
+            . 'GAP-1421 on 2026-12-14 and must not come back: they ask '
+            . 'ShippingMethodKind::ofForDriverCommission() now, and a name literal reappearing in '
+            . 'either file is a driver-payment regression.');
 
-        $this->assertSame(11, array_sum($found),
-            'and the total the class docblock states is eleven');
+        $this->assertSame(9, array_sum($found),
+            'and the total the class docblock states is nine');
     }
 
     /** Every first-party PHP file under `app/`. */

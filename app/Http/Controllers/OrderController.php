@@ -4106,7 +4106,7 @@ public function store(Request $request)
         if (
             $shippingMethod &&
             $deliveryBoy &&
-            strtolower(trim($shippingMethod->method_name)) === 'local pickup' &&
+            \App\Support\Shipping\ShippingMethodKind::ofForDriverCommission($shippingMethod) === \App\Support\Shipping\ShippingMethodKind::LOCAL_PICKUP && // GAP-1421: the identity the two PRICING doors already read, with the lenient legacy name this gate has always accepted preserved -- see ShippingMethodKind::ofForDriverCommission() for why that lenience is kept and what the one behaviour change is. Kept to ONE LINE so no `OrderController.php:<n>` citation moves.
             $deliveryBoy->is_commission_enabled == 1
         ) {
             $commissionPercentage = (float) ($deliveryBoy->commission_percentage ?? 0);

@@ -12,53 +12,70 @@ use Tests\Feature\Security\SecurityTestCase;
 use Tests\Support\StripsSourceComments;
 
 /**
- * `ApiController::place_order()` DISCARDS THE CARRIER THE SHOPPER CHOSE, and this file PINS that
- * rather than correcting it — because correcting it moves a figure in a money record.
+ * `GAP-1423` — `ApiController::place_order()` NOW RECORDS THE CARRIER THE SHOPPER CHOSE.
  * =================================================================================================
  *
- * THE DEFECT, MEASURED THROUGH THE REAL DOOR (2026-12-14). Comment-stripped with
- * `StripsSourceComments`, the identifier `requests_data` occurs **exactly once** in this
- * 12,000-line file: a READ, inside `place_order()`, of that array's `method_id` offset, defaulted
- * with `?? 0`. The class never assigns it. PHP evaluates an undefined variable's array offset to
- * null, `?? 0` folds that to `0`, and `OrderShippingMethod::idForStore(0, …)` returns `NO_CARRIER`
- * from its `$methodId <= 0` guard — which sits **above** the log line, so nothing is recorded
- * anywhere. Driven over HTTP with a shipping method the store owns:
+ * **CORRECTED 2026-12-14 UNDER OWNER AUTHORISATION.** This file pinned the defect for one day and
+ * now guards the fix. The history is kept because the measurement is the reason the correction was
+ * safe, and because the next person to read `place_order()` should know what it used to do.
  *
- *     POST api/{slug}/place-order   method_id = 1  ->  orders.delivery_id = 0   (raw DB::table read)
+ * THE DEFECT, AS MEASURED THROUGH THE REAL DOOR. Comment-stripped with `StripsSourceComments`, the
+ * identifier `requests_data` occurred **exactly once** in this 12,000-line file: a READ, inside
+ * `place_order()`, of that array's `method_id` offset, defaulted with `?? 0`. The class never
+ * assigned it. PHP evaluates an undefined variable's array offset to null, `?? 0` folds that to
+ * `0`, and `OrderShippingMethod::idForStore(0, …)` returns `NO_CARRIER` from its `$methodId <= 0`
+ * guard — which sits **above** the log line, so nothing was recorded anywhere. Driven over HTTP
+ * with a shipping method the store owns:
  *
- * `ordersave()`, the sibling order writer further down the same class, reads the request for the
- * same value and is correct. That is the shape any correction should take: the neighbouring
- * method's, not a new mechanism.
+ *     POST api/{slug}/place-order   method_id = 1  ->  orders.delivery_id = 0   (BEFORE)
+ *     POST api/{slug}/place-order   method_id = 1  ->  orders.delivery_id = 1   (AFTER)
+ *
+ * THE CORRECTION was the one token the earlier docblock named: `$requests_data` -> `$request`, in
+ * place, **zero line delta**, making the line a byte-for-byte twin of `ordersave()`'s — the
+ * sibling order writer further down the same class, which always read the request correctly. No new
+ * mechanism, and none of the 276 distinct `ApiController.php:<n>` citations in this repository
+ * moved.
  *
  * =================================================================================================
- * WHY THIS IS PINNED AND NOT FIXED — the money question, measured in both directions
+ * WHAT MOVED AND WHAT DID NOT — the money question, measured in both directions
  * =================================================================================================
  *
- * **THE SHOPPER'S CHARGE DOES NOT MOVE.** The shipping a shopper pays is priced from
- * `$request->method_id` — `place_order()` hands `$request` to `CartController::get_shipping_method()`
- * and takes `total_final_price` from the answer — and that figure is what reaches
- * `orders.delivery_price` and `final_price`. The broken read is an independent SECOND read of the
- * same choice, consumed only by `orders.delivery_id`. So the recorded carrier diverges from the
- * priced carrier; the price itself is correct and a correction cannot change it.
- * `test_the_charge_is_priced_from_the_request_not_from_the_broken_read` asserts that separation
- * from source, and `test_the_order_records_no_carrier_and_is_still_priced` from the written row.
+ * **THE SHOPPER'S CHARGE DID NOT MOVE, AND COULD NOT HAVE.** The shipping a shopper pays is priced
+ * from `$request->method_id` — `place_order()` hands `$request` to
+ * `CartController::get_shipping_method()` and takes `total_final_price` from the answer — and that
+ * figure is what reaches `orders.delivery_price` and `final_price`. The broken read was an
+ * independent SECOND read of the same choice, consumed only by `orders.delivery_id`. So the
+ * recorded carrier diverged from the priced carrier, and the correction brought the record back to
+ * the carrier the charge was already computed from.
+ * {@see test_the_charge_is_priced_from_the_request_and_always_was} holds that premise from source.
  *
- * **A FIGURE IN A MONEY RECORD WOULD MOVE, DOWNSTREAM.** `orders.delivery_id` is the whole input to
- * the driver-commission gate in `OrderController::order_assign()` and
+ * **WHAT DID MOVE IS DOWNSTREAM, AND IT IS A DRIVER'S PAY.** `orders.delivery_id` is the whole input
+ * to the driver-commission gate in `OrderController::order_assign()` and
  * `Api\DashboardController::assignOrder()`. Both compute
  * `delivery_price * delivery_boys.commission_percentage / 100` and write it into
- * `delivery_earnings`, and both do so **only when** `methodForStore($order->delivery_id, …)`
- * resolves a row named `local pickup`. With `delivery_id = 0` nothing resolves, so every order this
- * door has written pays **0.00**. Recording the real carrier makes that branch reachable, which
- * changes what those two doors write. `DeliveryCommissionMethodIsTheOrdersOwnTest` owns that
- * arithmetic and its figures; this file does not restate them.
+ * `delivery_earnings`, and both do so only when the resolved method is a local pickup. With
+ * `delivery_id = 0` nothing resolved, so **every order this door wrote paid 0.00**. Recording the
+ * real carrier makes that branch reachable. That is exactly why `GAP-1423` and `GAP-1421` were
+ * authorised and landed TOGETHER: the gate's identity had to be consistent before the gate's input
+ * became real. `DeliveryCommissionMethodIsTheOrdersOwnTest` owns that arithmetic and
+ * `Tests\Unit\Commerce\ShippingMethodKindTest` owns the identity; this file restates neither.
  *
- * That is material financial semantics, so the one-token correction is withheld for owner review.
- * **The correction, when it is authorised, is to read the request on that single line exactly as
- * `ordersave()` does — an in-place edit with zero line delta, so none of the 276 distinct
- * `ApiController.php:<n>` citations in this repository moves.** When it lands, the two pinning
- * cases below go RED and name themselves; that is the intended signal, not a regression. Delete
- * them then — do not relax them.
+ * **FORWARD-ONLY.** No historical order was read, rewritten or backfilled, and no commission was
+ * invented for one. Orders this door wrote before today still carry `delivery_id = 0` and still pay
+ * 0.00, which is what they have always done.
+ *
+ * =================================================================================================
+ * WHY THE SOURCE-LEVEL CASE WAS INVERTED RATHER THAN DELETED
+ * =================================================================================================
+ *
+ * The earlier docblock instructed whoever landed the fix to DELETE the two pinning cases and not to
+ * relax them. {@see test_the_order_records_the_posted_carrier_and_is_still_priced} is the drive, so
+ * it was simply inverted to assert the real id. But
+ * {@see test_the_handler_never_reads_an_array_it_does_not_assign} was kept and inverted instead of
+ * deleted, deliberately: asserting the identifier is GONE is a strictly stronger permanent guard
+ * than having no case at all, it costs one `preg_match_all` over already-loaded source, and the
+ * standing rule against weakening test coverage outranks a disposal note this file wrote about
+ * itself. "Do not relax them" is honoured — the assertion got tighter, not looser.
  *
  * MITIGATION WORTH KNOWING BEFORE READING THE SEVERITY. `place-order` and `place-order-guest` are
  * declared in `routes/api.php` **before** its single `Route::prefix('admin')->as('admin.')` group,
@@ -75,73 +92,78 @@ class PlaceOrderRecordsTheChosenCarrierTest extends SecurityTestCase
     // ------------------------------------------------------------------ the defect, from source
 
     /**
-     * THE MEASUREMENT: one read, no assignment.
+     * THE GUARD, INVERTED: the never-assigned array is GONE and must not come back.
      *
      * Over comment-stripped source, because the raw file (and this very docblock) contains prose
      * naming the identifier — the census-reads-comments trap CLAUDE.md records eight instances of.
-     * Both directions are asserted: a count of reads AND a count of assignments, so "somebody
-     * assigned it" and "somebody deleted the read" are distinguishable failures.
+     * Both directions are still asserted, so "the read came back" and "somebody assigned it to make
+     * a read legal" are distinguishable failures.
      */
-    public function test_the_handler_reads_an_array_variable_this_class_never_assigns(): void
+    public function test_the_handler_never_reads_an_array_it_does_not_assign(): void
     {
         $code = $this->sourceWithoutComments('app/Http/Controllers/Api/ApiController.php');
 
         $this->assertSame(
-            1,
+            0,
             preg_match_all('/\$requests_data\s*\[/', $code),
-            'The number of READS of the never-assigned array changed. One is the measured defect; '
-            . 'zero means it was corrected (good — delete these two pinning cases and read the '
-            . 'docblock); more than one means the defect spread.'
+            'The never-assigned array is being READ again in ApiController. Every such read folds '
+            . 'to 0 through `?? 0`, which is how GAP-1423 silently discarded the carrier a shopper '
+            . 'chose on every order this door wrote. Read this file\'s docblock.'
         );
 
         $this->assertSame(
             0,
             preg_match_all('/\$requests_data\s*=[^=]/', $code),
-            'The array is now ASSIGNED somewhere in ApiController, so the read above is no longer '
-            . 'constant-folding to 0 and every figure in this file\'s docblock must be re-measured.'
+            'The array is now ASSIGNED in ApiController. That makes a read of it legal rather than '
+            . 'constant-folded, which is a different handler shape from the corrected one — '
+            . 're-measure before believing any figure in this file.'
         );
     }
 
     /**
-     * THE CHARGE IS PRICED FROM THE REQUEST. This is the assertion that keeps the defect a RECORDS
-     * defect: if the price ever came from the same broken read, the severity changes completely.
+     * THE CHARGE IS PRICED FROM THE REQUEST, AND ALWAYS WAS. This is the assertion that kept
+     * `GAP-1423` a RECORDS defect rather than a pricing one, and it is why the correction could not
+     * move a shopper's money in either direction. If the price ever starts coming from
+     * `orders.delivery_id` instead, that reasoning no longer holds and this file must be re-read.
      */
-    public function test_the_charge_is_priced_from_the_request_not_from_the_broken_read(): void
+    public function test_the_charge_is_priced_from_the_request_and_always_was(): void
     {
         $code = $this->sourceWithoutComments('app/Http/Controllers/Api/ApiController.php');
 
         $this->assertStringContainsString(
             '$delivery_charge = $del_charge->get_shipping_method($request, $slug);',
             $code,
-            'PREMISE: place_order() no longer prices the carrier from $request. The claim that the '
-            . 'shopper\'s charge is unaffected by the discarded carrier rests on this line.'
+            'PREMISE: place_order() no longer prices the carrier from $request. The claim that '
+            . 'GAP-1423\'s correction did not move the shopper\'s charge rests on this line.'
         );
     }
 
-    /** `ordersave()`, the correct sibling, reads the request. */
-    public function test_the_sibling_order_writer_reads_the_request_for_the_same_value(): void
+    /** BOTH order writers now read the request for this value, in the same shape. */
+    public function test_both_order_writers_read_the_request_for_the_same_value(): void
     {
         $code = $this->sourceWithoutComments('app/Http/Controllers/Api/ApiController.php');
 
         $this->assertSame(
-            1,
+            2,
             preg_match_all("/idForStore\(\\\$request\['method_id'\] \?\? 0/", $code),
-            'ordersave() is the shape a correction to place_order() should copy. If this is 2, the '
-            . 'correction has landed and the two pinning cases above and below are now the red '
-            . 'tests that say so.'
+            'place_order() and ordersave() must both read the posted method_id in the SAME shape. '
+            . 'One means GAP-1423 has been reverted in place_order(); more than two means a third '
+            . 'order writer appeared and needs its own ownership test.'
         );
     }
 
     // ------------------------------------------------------------------ the defect, driven
 
     /**
-     * THE DOOR, DRIVEN. The order is written, it is priced, and it records no carrier at all.
+     * THE DOOR, DRIVEN. The order is written, it is priced, and it records THE CARRIER POSTED.
      *
-     * The premise assertions matter more than usual here: a `delivery_id = 0` reading is also what
-     * a refused request, a 404 route and an empty basket produce, and `ApiResponser::error()`
-     * answers HTTP 200 for every one of them.
+     * The premise assertions matter more than usual here, and they are what make this case evidence
+     * of the fix rather than of a coincidence: a `delivery_id = 0` reading is also what a refused
+     * request, a 404 route and an empty basket produce, and `ApiResponser::error()` answers HTTP 200
+     * for every one of them. So the order is proved to exist, to be priced, and to have posted a
+     * carrier this store really owns before the recorded id is read at all.
      */
-    public function test_the_order_records_no_carrier_and_is_still_priced(): void
+    public function test_the_order_records_the_posted_carrier_and_is_still_priced(): void
     {
         [$store, $customer, , $methodId] = $this->checkoutWithACarrier();
 
@@ -165,12 +187,11 @@ class PlaceOrderRecordsTheChosenCarrierTest extends SecurityTestCase
         );
 
         $this->assertSame(
-            0,
+            $methodId,
             (int) $order->delivery_id,
-            'The carrier is now recorded. If this is the posted id, the correction described in '
-            . 'this file\'s docblock has landed: delete this case, keep '
-            . 'test_a_carrier_belonging_to_another_store_must_still_be_refused, and re-read the '
-            . 'driver-commission consequence before shipping.'
+            'The carrier the shopper chose was DISCARDED — that is GAP-1423 returning. Every order '
+            . 'this door writes then records no carrier at all, and the driver-commission gate '
+            . 'downstream resolves nothing and pays 0.00 on all of them.'
         );
 
         $this->assertEquals(

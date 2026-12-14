@@ -468,8 +468,12 @@ of it is a financial sign-off, and none of these was released on an assistant's 
 
 ### The money item added by the 2026-12-14 integration
 
-- [ ] **`GAP-1423` — `ApiController::place_order()` records no carrier, so every order that door
-      writes pays a driver 0.00 commission. DECIDE IT WITH `GAP-1421`, NOT ALONE.** The handler
+- [ ] **`GAP-1423` + `GAP-1421` — the carrier a shopper chose was not recorded, and the
+      commission gate's identity disagreed with the pricing doors'. BOTH WERE AUTHORISED BY THE
+      OWNER AND IMPLEMENTED ON 2026-12-14; WHAT IS LEFT ON THIS ITEM IS INDEPENDENT VERIFICATION OF
+      WHAT LANDED, NOT A DECISION ABOUT WHETHER IT SHOULD.** The measurement below is kept in the
+      present tense of the defect, because it is the evidence a reviewer needs; what was done with
+      it is at the end. The handler
       reads `$requests_data['method_id'] ?? 0` from a variable that, comment-stripped, occurs
       exactly once in the whole 12,000-line class and is never assigned anywhere in it, so
       `OrderShippingMethod::idForStore()` is always called with `0` and returns `NO_CARRIER`.
@@ -498,8 +502,50 @@ of it is a financial sign-off, and none of these was released on an assistant's 
       Flutter admin app uses `ordersave()`, which reads the request correctly); and orders already
       written carry `delivery_id = 0` with no record of the carrier the shopper chose, so whether
       past commission can be reconstructed is a live-data question that fixing the code forward
-      does not answer. Engineering has pinned the defect and withheld the fix; it has NOT decided
-      it, and nothing here is an attestation.
+      does not answer.
+
+      **WHAT LANDED, 2026-12-14, AND WHAT A REVIEWER SHOULD CHECK.** The owner authorised both rows
+      together: *"Record the actual selected, store-authorized shipping method. Use a consistent
+      shipping-method identity and the existing authorized commission policy across all relevant
+      order paths. Preserve legitimate driver earnings and customer charges. Do not invent
+      historical commissions or apply retroactive changes."* Three things were done, and each is
+      worth checking against that sentence rather than against this paragraph.
+
+      (1) **`GAP-1423`:** the one-token correction, in place, zero line delta. `place_order()` is
+      now a byte-for-byte twin of `ordersave()` on that line. Driven: `method_id = 1` now records
+      `orders.delivery_id = 1` where it recorded 0, with `final_price` still 100.00.
+
+      (2) **`GAP-1421`:** both commission gates stopped comparing `method_name` to a literal and now
+      ask `ShippingMethodKind::ofForDriverCommission()`. That is a **second** entry point, not a
+      loosening of the shared `of()` — which is left byte-exact, so no shopper-facing price moves
+      and owner decision `I13` stays open. It reads the declared `method_type` first (the column the
+      pricing doors already read: that is the consistency the owner asked for) and falls back to a
+      legacy name matched with `strtolower(trim())`, **byte for byte the expression both gates
+      already carried**, so the set of spellings that pays a driver is exactly the set that paid one
+      yesterday. That last point is the "preserve legitimate driver earnings" clause, and it is
+      measured, not asserted: every commission fixture in this repository names its method `'Local
+      Pickup'` with a capital P, which the byte-exact map does not match, so the obvious conversion
+      would have turned three test files red and cut real drivers' pay.
+
+      (3) **THE ONE BEHAVIOUR CHANGE, WHICH IS THE PART THAT ACTUALLY NEEDS A SECOND PAIR OF EYES.**
+      A method whose store DECLARED it a local pickup but named it in Arabic paid 0.00 and now pays
+      `delivery_price * commission_percentage / 100`. Engineering's reading is that this is the
+      existing authorised policy applied to the authoritative identity rather than a new policy,
+      because the two pricing doors have read `method_type` since `GAP-262` — so such a store's
+      shopper **is already charged** the pickup cost on exactly those orders while its driver was
+      paid nothing. **If you disagree with that reading, this is the line to say so on**, and
+      reverting it is one branch in one method. Driven through both doors
+      (`DeliveryCommissionMethodIsTheOrdersOwnTest`, three new cases, 2.00 on a 20.00 carriage at
+      10%), and revert-verified: with the gates put back, those two drives go red and the
+      "undeclared Arabic name is still paid nothing" boundary case stays green.
+
+      **NO RETROACTIVE CHANGE WAS MADE, AND THE LIVE-DATA QUESTION ABOVE IS ANSWERED BY INSTRUCTION
+      RATHER THAN BY ENGINEERING.** No `UPDATE`, no backfill, no reconstructed commission. Orders
+      written before today keep `delivery_id = 0` and keep paying 0.00. Both gates compute at
+      assignment time only.
+
+      Engineering implemented an authorised change and has recorded what moved. **Nothing here is an
+      attestation, and this box is not engineering's to tick.**
 
 ## 4. What the engineering reviews discharge, and what they do not
 `AUDIT-137-FINDINGS-REGISTER.md` §2.1 lists the money bugs fixed; §2.2/§2.3 the open ones and the

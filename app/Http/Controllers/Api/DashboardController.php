@@ -14786,7 +14786,7 @@ public function searchCustomerByName(Request $request)
             if (
                 $shippingMethod &&
                 $deliveryBoy->is_commission_enabled == 1 &&
-                strtolower(trim($shippingMethod->method_name)) === 'local pickup'
+                \App\Support\Shipping\ShippingMethodKind::ofForDriverCommission($shippingMethod) === \App\Support\Shipping\ShippingMethodKind::LOCAL_PICKUP // GAP-1421: the same conversion as `OrderController::order_assign()`, in the handler the Flutter admin app calls. See ShippingMethodKind::ofForDriverCommission(). ONE LINE so no `DashboardController.php:<n>` citation moves.
             ) {
                 $commissionPercentage = (float) ($deliveryBoy->commission_percentage ?? 0);
                 $shippingCost = (float) ($order->delivery_price ?? 0);

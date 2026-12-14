@@ -91,8 +91,13 @@ class DeliveryCommissionMethodIsTheOrdersOwnTest extends SecurityTestCase
      */
     private const UNRELATED_ZONE_OWNER = 999999;
 
-    /** @return int the `shipping_methods.id` */
-    private function method(string $name, ?int $storeId): int
+    /**
+     * @param  string|null  $kind  a declared `ShippingMethodKind`, for the `GAP-1421` cases. Null —
+     *                             the default, and what every other case here uses — is the shape of
+     *                             every row that exists in production: no declared identity at all.
+     * @return int the `shipping_methods.id`
+     */
+    private function method(string $name, ?int $storeId, ?string $kind = null): int
     {
         $zoneId = DB::table('shipping_zones')->insertGetId([
             'zone_name' => 'commission-scope-zone-' . uniqid(),
@@ -104,6 +109,7 @@ class DeliveryCommissionMethodIsTheOrdersOwnTest extends SecurityTestCase
 
         return (int) DB::table('shipping_methods')->insertGetId([
             'method_name' => $name,
+            'method_type' => $kind,
             'zone_id' => $zoneId,
             'store_id' => $storeId,
             'created_at' => now(),
@@ -395,6 +401,100 @@ class DeliveryCommissionMethodIsTheOrdersOwnTest extends SecurityTestCase
         $this->assertNull(
             \App\Support\Shipping\OrderShippingMethod::methodForStore(null, 1),
             'a null delivery_id resolved a method'
+        );
+    }
+
+    /**
+     * `GAP-1421` — THE ONE BEHAVIOUR CHANGE, DRIVEN THROUGH THE WEB DOOR.
+     * =============================================================================================
+     *
+     * A method this store DECLARES to be a local pickup (`shipping_methods.method_type =
+     * 'local_pickup'`) but names in Arabic used to pay the driver **nothing**, because both gates
+     * decided the commission by folding `method_name` against the English literal `'local pickup'`.
+     * The two PRICING doors have read the declared column since `GAP-262`, so such a store's shopper
+     * **is charged** the pickup cost on exactly these orders while its driver was paid 0.00 on them.
+     *
+     * That is the inconsistency `GAP-1421` recorded, and it is why it had to be resolved together
+     * with `GAP-1423`: this gate's INPUT (`orders.delivery_id`) and this gate's IDENTITY had to
+     * become real in the same change, or the second would have had nothing to act on.
+     *
+     * The policy itself is unchanged — `delivery_price * commission_percentage / 100`, paid only to
+     * a commission-enabled driver on a local pickup. What changed is which rows the word "pickup"
+     * covers, and it now covers the same rows the shopper was charged under. **Forward-only**: this
+     * is computed at assignment time and no historical row is touched.
+     */
+    public function test_a_declared_pickup_named_in_arabic_now_pays_the_driver_on_the_web(): void
+    {
+        [$merchant, , $order, $driver] = $this->scenario(
+            'scope-web-declared-ar@example.test',
+            fn (int $storeId) => $this->method('استلام من المتجر', $storeId, 'local_pickup')
+        );
+
+        $this->assignOnTheWeb($merchant, (int) $order->id, (int) $driver->id);
+
+        $this->assertSame(
+            1,
+            $this->earnings((int) $order->id)->count(),
+            'A DECLARED local pickup paid the driver nothing. The shopper was charged the pickup '
+            . 'cost on this order — the pricing doors read method_type — so paying 0.00 here is the '
+            . 'GAP-1421 inconsistency returning, and it costs a real driver real money.'
+        );
+
+        $this->assertEquals(
+            (self::DELIVERY_PRICE * self::PERCENTAGE) / 100,
+            (float) $this->earnings((int) $order->id)->sum('commission_amount'),
+            'and the amount is the EXISTING authorised policy, unchanged: 20.00 * 10 / 100 = 2.00. '
+            . 'A different figure means the arithmetic moved, which GAP-1421 did not authorise.'
+        );
+    }
+
+    /**
+     * THE SAME CHANGE THROUGH THE FLUTTER ADMIN DOOR, which is the one a real merchant uses.
+     *
+     * Asserted separately rather than trusted: `Api\DashboardController::assignOrder()` is a
+     * SEPARATE copy of this gate, and this project's defects survive precisely by a fix going to the
+     * handler under review while its sibling is not looked at (P4-F013(b), F-SEC-09).
+     */
+    public function test_a_declared_pickup_named_in_arabic_now_pays_the_driver_through_the_admin_api(): void
+    {
+        [$merchant, $store, $order, $driver] = $this->scenario(
+            'scope-api-declared-ar@example.test',
+            fn (int $storeId) => $this->method('استلام من المتجر', $storeId, 'local_pickup')
+        );
+
+        $this->assignThroughTheAdminApi($merchant, (int) $store->id, (int) $order->id, (int) $driver->id);
+
+        $this->assertEquals(
+            (self::DELIVERY_PRICE * self::PERCENTAGE) / 100,
+            (float) $this->earnings((int) $order->id)->sum('commission_amount'),
+            'the Flutter admin door must resolve the identical identity as the web door. If these '
+            . 'two ever disagree, the same order pays differently depending on which screen the '
+            . 'merchant assigned the driver from.'
+        );
+    }
+
+    /**
+     * AND A ROW THAT DECLARES NOTHING AND IS NAMED IN ARABIC IS STILL PAID NOTHING.
+     *
+     * The boundary that keeps the change above from being "guess the merchant's intent from the
+     * words they typed", which is the defect `ShippingMethodKind` exists to remove. Every row in
+     * production declares nothing, so this is the shape almost all of them have.
+     */
+    public function test_an_undeclared_method_named_in_arabic_is_still_paid_nothing(): void
+    {
+        [$merchant, , $order, $driver] = $this->scenario(
+            'scope-web-undeclared-ar@example.test',
+            fn (int $storeId) => $this->method('استلام من المتجر', $storeId)
+        );
+
+        $this->assignOnTheWeb($merchant, (int) $order->id, (int) $driver->id);
+
+        $this->assertSame(
+            0,
+            $this->earnings((int) $order->id)->count(),
+            'A commission was invented from a NAME. Nothing about this row says it is a pickup: the '
+            . 'merchant declared no identity, so the platform does not know what they meant and must '
+            . 'not start paying on a guess. This is owner decision I13 and it is unanswered.'
         );
     }
 
