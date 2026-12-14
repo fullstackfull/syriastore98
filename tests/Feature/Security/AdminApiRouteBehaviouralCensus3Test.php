@@ -736,12 +736,20 @@ class AdminApiRouteBehaviouralCensus3Test extends SecurityTestCase
     // ║  6. addreview — GATED 2026-11-25; the FABRICATED AUTHOR is a second, still-open finding      ║
     // ╚══════════════════════════════════════════════════════════════════════════════════════════════╝
 
-    private function addReview(User $u, int $storeId, int $productId, int $customerId, string $title): TestResponse
+    /**
+     * `$authorId` IS A `users` ID AND THIS ARGUMENT WAS NAMED `$customerId` UNTIL 2026-12-14.
+     *
+     * The name was the claim, and the claim was wrong -- see `test_GATED_addreview`'s docblock. The
+     * rename is not cosmetic: `GAP-335` added a predicate that judges this value against `users`,
+     * so a `customers` id passed here is now refused, and a test whose argument says "customer"
+     * invites exactly that.
+     */
+    private function addReview(User $u, int $storeId, int $productId, int $authorId, string $title): TestResponse
     {
         return $this->as($u)->postJson('/api/admin/addreview', [
             'store_id' => $storeId,
             'product_id' => $productId,
-            'user_id' => $customerId,
+            'user_id' => $authorId,
             'rating' => 5,
             'title' => $title,
             'description' => 'census',
@@ -756,20 +764,36 @@ class AdminApiRouteBehaviouralCensus3Test extends SecurityTestCase
      * `Testimonial` model.
      *
      * WHAT THIS PINNED BEFORE, AND WHY IT WAS WORSE THAN A CATALOGUE WRITE: `user_id` is taken
-     * STRAIGHT FROM REQUEST INPUT and is a `customers.id`, so an unpermissioned staff member
-     * published a live, 5-star, `status = 1` review ATTRIBUTED TO A REAL SHOPPER of that store, and
-     * `Testimonial::AvregeRating()` folded it into the product's displayed `average_rating`.
+     * STRAIGHT FROM REQUEST INPUT, so an unpermissioned staff member published a live, 5-star,
+     * `status = 1` review ATTRIBUTED TO SOMEONE ELSE, and `Testimonial::AvregeRating()` folded it
+     * into the product's displayed `average_rating`.
      *
-     * THE ATTRIBUTION HALF IS NOT FIXED BY THIS GATE and keeps its own case below: a PERMITTED
-     * caller can still name any `user_id`, including another tenant's customer or none at all. A
-     * permission gate is not a validation rule and must not be reported as one.
+     * **THIS DOCBLOCK SAID THE COLUMN IS A `customers.id` AND THAT WAS WRONG FOR THIS DOOR**
+     * (corrected 2026-12-14 by `GAP-335`, which had to decide the question to close the column).
+     * For the two ADMIN-API writers it is a `users` id, and three measurements say so, none of them
+     * prose: `Api\DashboardController::CreateReview()` -- the door that feeds this very form -- hands
+     * back `User::where('current_store', $store->id)`; `Testimonial::UserData()` is
+     * `hasOne(User::class, 'id', 'user_id')`, which is what `ApiController::product_detail()` serves
+     * as `user_name`/`user_email`; and the shipped admin app posts `Prefs.getUserID()`, the
+     * signed-in principal's own `users.id`, with nothing in the app ever assigning anything else.
+     * The storefront writers are the ones that store a `customers` id. The fixture below therefore
+     * names a real author of this store; the permission assertions are unchanged, which is this
+     * case's actual subject.
+     *
+     * THE ATTRIBUTION HALF IS NOT FIXED BY THIS GATE, and the case below -- which pinned it open --
+     * is now the case that pins it CLOSED. A permission gate was never a validation rule and must
+     * not be reported as one.
      */
     public function test_GATED_addreview(): void
     {
         $productId = $this->seedProduct($this->store);
-        $customerId = $this->seedCustomer($this->store);
 
-        $response = $this->addReview($this->staff, $this->store->id, $productId, $customerId, 'CENSUS-STAFF-REVIEW');
+        /* A LEGITIMATE AUTHOR: the store's own owner, which `GAP-335`'s predicate admits by id.
+           `seedCustomer()` used to be called here and its id passed as `user_id`, which the
+           corrected docblock above explains. */
+        $authorId = (int) $this->merchant->id;
+
+        $response = $this->addReview($this->staff, $this->store->id, $productId, $authorId, 'CENSUS-STAFF-REVIEW');
 
         $this->assertSame(403, $response->status(),
             'addreview admitted unpermissioned staff: ' . $this->body($response));
@@ -785,7 +809,7 @@ class AdminApiRouteBehaviouralCensus3Test extends SecurityTestCase
             $this->staffIn($this->merchant, $this->store, 'Create Testimonial'),
             $this->store->id,
             $permittedProduct,
-            $customerId,
+            $authorId,
             'CENSUS-PERMITTED-REVIEW'
         );
         $this->assertSame(1, $this->envelope($permitted),
@@ -795,74 +819,101 @@ class AdminApiRouteBehaviouralCensus3Test extends SecurityTestCase
         $this->assertNotNull($row,
             'the permitted caller was admitted and no review landed, so the refusal above measures '
             . 'nothing');
-        $this->assertSame($customerId, (int) $row->user_id);
+        $this->assertSame($authorId, (int) $row->user_id,
+            'the attribution really landed, which is what makes the refusal above a gate rather '
+            . 'than a handler that refuses everyone.');
         $this->assertSame(1, (int) $row->status, 'the review was published live, not held for moderation');
 
         $ownerProduct = $this->seedProduct($this->store);
-        $owner = $this->addReview($this->merchant, $this->store->id, $ownerProduct, $customerId, 'CENSUS-OWNER-REVIEW');
+        $owner = $this->addReview($this->merchant, $this->store->id, $ownerProduct, $authorId, 'CENSUS-OWNER-REVIEW');
         $this->assertSame(1, $this->envelope($owner), 'the owner was refused: ' . $this->body($owner));
         $this->assertSame(1, DB::table('testimonials')->where('title', 'CENSUS-OWNER-REVIEW')->count());
 
         $outsiderProduct = $this->seedProduct($this->store);
-        $outsider = $this->addReview($this->outsider, $this->store->id, $outsiderProduct, $customerId, 'CENSUS-OUTSIDER-REVIEW');
+        $outsider = $this->addReview($this->outsider, $this->store->id, $outsiderProduct, $authorId, 'CENSUS-OUTSIDER-REVIEW');
         $this->assertSame(0, $this->envelope($outsider), 'another tenant reviewed into this store');
         $this->assertSame(0, DB::table('testimonials')->where('title', 'CENSUS-OUTSIDER-REVIEW')->count());
     }
 
     /**
-     * AND `user_id` IS STILL NOT CHECKED AGAINST ANYTHING AT ALL — a second finding on the same
-     * handler, separated out so that the permission gate above cannot be mistaken for a fix for
-     * this. STILL OPEN after 2026-11-25.
+     * **CLOSED 2026-12-14 BY `GAP-335`, AND THIS CASE IS THE INVERSION OF THE ONE THAT PINNED IT
+     * OPEN.** It read *"AND `user_id` IS STILL NOT CHECKED AGAINST ANYTHING AT ALL"* and that was
+     * true for three weeks; the finding it recorded is the one `GAP-335` measured end to end -- a
+     * review attributed to the platform operator, read straight back as `user_email` off
+     * `ApiController::product_detail()`.
      *
-     * `AddReview` validates `user_id` as `required` and nothing more: no `exists:customers,id`, and
-     * no `store_id` predicate against the customer. The PRODUCT is checked
-     * (`where('store_id', $store->id)`) and the duplicate test is store-scoped, so the tenancy
-     * control on the SUBJECT of the review is real — but the ATTRIBUTED AUTHOR is free text.
+     * It stays a SEPARATE case from the permission gate above, for the reason it always gave: the
+     * missing validation was a property of the handler for EVERY caller it admits, so it is driven
+     * by a PERMITTED principal. A case driven by the unpermissioned staff member would be satisfied
+     * by the gate and would say nothing about the column.
      *
-     * DRIVEN BY A PERMITTED PRINCIPAL NOW, and that rewrite is the point rather than a convenience:
-     * this case used to drive the unpermissioned staff member, so the gate made it red. A case that
-     * merely asserted "it is now refused" would have lost the finding — the missing validation is a
-     * property of the handler for EVERY caller it admits, so the holder of `Create Testimonial` is
-     * the principal that still demonstrates it.
+     * **WHAT THIS CASE USED TO CALL "ANOTHER TENANT'S CUSTOMER" IS ACTUALLY JUDGED AGAINST `users`
+     * NOW**, because the per-writer decision `GAP-335` had to take is that the admin API's
+     * `user_id` is a `users` id -- `CreateReview()` feeds this form from `users`, `UserData()`
+     * resolves it against `users`, and the shipped app posts its own `users.id`. So the hostile
+     * values below are a foreign MERCHANT and an id with no row at all, and both are refused by the
+     * reason this guard alone gives. The foreign-customer shape is kept as a third value, because a
+     * `customers` id is exactly what a hand-crafted request used to put in this column.
      *
-     * Why it matters beyond tidiness: `testimonials.user_id` is what a storefront joins on to print
-     * the reviewer, and `Customer` IS a `scoped_models` member — so the row written here is one the
-     * owning store can neither see nor moderate, pointing at a person who is not their customer.
+     * THE REFUSAL IS KEYED ON ITS REASON, not on the envelope: `addreview` answers `{status: 0}`
+     * for a foreign store, for a missing product and now for a foreign author, so the envelope
+     * alone cannot say which arm answered.
      */
-    public function test_addreview_still_accepts_a_user_id_from_another_tenant(): void
+    public function test_addreview_refuses_a_user_id_from_outside_the_stores_tenant(): void
     {
         $author = $this->staffIn($this->merchant, $this->store, 'Create Testimonial');
-        $productId = $this->seedProduct($this->store);
+        $refusal = __('The selected reviewer is not a user of this store.');
+
+        /* A FOREIGN MERCHANT'S OWN `users` ROW -- the cross-tenant half, and the row whose address
+           `product_detail()` would have served on this store's product page. */
+        $foreignUserId = (int) $this->outsider->id;
+
+        /* An id with no `users` row at all, and a FOREIGN CUSTOMER's id, which is what a
+           hand-crafted request used to put in this column. */
+        $absent = 987654321;
         $foreignCustomerId = $this->seedCustomer($this->outsiderStore);
 
-        $response = $this->addReview($author, $this->store->id, $productId, $foreignCustomerId, 'CENSUS-FOREIGN-AUTHOR');
+        $this->assertSame(0, DB::table('users')->where('id', $absent)->count(), 'fixture: that id exists');
 
-        $this->assertSame(1, $this->envelope($response),
-            'addreview now refuses either the holder of `Create Testimonial` or the foreign '
-            . 'user_id. The first would be a LOCKOUT; the second is the fix this row is waiting '
-            . 'for. Body: ' . $this->body($response));
+        $cases = [
+            'CENSUS-FOREIGN-AUTHOR' => $foreignUserId,
+            'CENSUS-GHOST-AUTHOR' => $absent,
+            'CENSUS-FOREIGN-CUSTOMER-AUTHOR' => $foreignCustomerId,
+        ];
 
-        $row = DB::table('testimonials')->where('title', 'CENSUS-FOREIGN-AUTHOR')->first();
-        $this->assertNotNull($row, 'the success envelope is not matched by a row');
-        $this->assertSame($foreignCustomerId, (int) $row->user_id,
-            'addreview attributed the review to ANOTHER TENANT\'S CUSTOMER id — `user_id` carries no '
-            . 'exists: rule and no store predicate');
+        foreach ($cases as $title => $posted) {
+            $response = $this->addReview($author, $this->store->id, $this->seedProduct($this->store), $posted, $title);
+
+            $this->assertSame(0, $this->envelope($response),
+                $title . ': the write must be refused. Body: ' . $this->body($response));
+
+            $this->assertSame($refusal, (string) $response->json('data.message'),
+                $title . ': refused for the WRONG reason, so this case is measuring something other '
+                . 'than the author guard. Body: ' . $this->body($response));
+
+            $this->assertSame(0, DB::table('testimonials')->where('title', $title)->count(),
+                $title . ': and nothing was written.');
+        }
+
+        /* THE CONTROL, which is what keeps the three refusals above from being a lockout: the SAME
+           principal, the same door, an author of this store's own tenant. */
+        $permitted = $this->addReview(
+            $author, $this->store->id, $this->seedProduct($this->store), (int) $author->id, 'CENSUS-OWN-AUTHOR'
+        );
+
+        $this->assertSame(1, $this->envelope($permitted),
+            'control: a staff member of this tenant is a legitimate author and the write must land. '
+            . 'Body: ' . $this->body($permitted));
+
+        $row = DB::table('testimonials')->where('title', 'CENSUS-OWN-AUTHOR')->first();
+        $this->assertNotNull($row, 'control: the success envelope is not matched by a row');
+        $this->assertSame((int) $author->id, (int) $row->user_id, 'control: the attribution landed');
         $this->assertSame((int) $this->store->id, (int) $row->store_id,
-            'the row did not land in the review\'s own store, so this case measures something else');
+            'control: in the review\'s own store');
 
-        /* An id belonging to NO customer at all is accepted too — the same missing rule. */
-        $absent = 987654321;
-        $this->assertSame(0, DB::table('customers')->where('id', $absent)->count(), 'fixture: that id exists');
-
-        $second = $this->seedProduct($this->store);
-        $ghost = $this->addReview($author, $this->store->id, $second, $absent, 'CENSUS-GHOST-AUTHOR');
-        $this->assertSame(1, $this->envelope($ghost),
-            'addreview now rejects a user_id that matches no customer — the exists: rule has been added');
-        $this->assertSame($absent, (int) DB::table('testimonials')->where('title', 'CENSUS-GHOST-AUTHOR')->value('user_id'));
-
-        /* AND THE GATE ABOVE IS STILL THERE, so this case cannot be read as "the door reopened". */
+        /* AND THE PERMISSION GATE IS STILL THERE, so none of this reads as "the door reopened". */
         $this->assertSame(403,
-            $this->addReview($this->staff, $this->store->id, $this->seedProduct($this->store), $absent, 'CENSUS-UNGATED-AUTHOR')
+            $this->addReview($this->staff, $this->store->id, $this->seedProduct($this->store), (int) $author->id, 'CENSUS-UNGATED-AUTHOR')
                 ->status(),
             'an unpermissioned staff member reached this handler again');
     }
