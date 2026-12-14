@@ -102,9 +102,20 @@ class GatewayClassificationInventoryTest extends TestCase
 
     /** The tally section 4 of the document publishes. Asserted, so the prose cannot drift. */
     private const EXPECTED_TALLY = [
-        'NO VERIFICATION PATH' => 44,
+        /*
+         * 44 / 3 UNTIL 2026-12-14 -- `GAP-483`. `paypal` moved from NO VERIFICATION PATH to
+         * VERIFIED: the storefront leg created a PayPal order with `intent: CAPTURE` and never
+         * captured it, so nobody was ever charged, and the capture is now taken and recorded when
+         * the store's own `paypal_mode` is `sandbox`. The owner's ruling keeps the live half
+         * disabled -- *"Complete PayPal capture safely in sandbox; keep unverified production
+         * payment functionality disabled"* -- which is why the document states the limit in the
+         * blocker column and in its section 4.6 rather than in the term. Driven to a Paid order by
+         * `PaypalStorefrontCaptureTest::test_a_captured_order_is_recorded_paid()`, which is
+         * section 2.4's definition of VERIFIED.
+         */
+        'NO VERIFICATION PATH' => 43,
         'NO GATEWAY' => 7,
-        'VERIFIED' => 3,
+        'VERIFIED' => 4,
         'RETIRED' => 2,
         'EXTERNALLY BLOCKED' => 1,
         'GUARDED, UNVERIFIED' => 0,
@@ -146,11 +157,15 @@ class GatewayClassificationInventoryTest extends TestCase
     ];
 
     /**
-     * And the rows with no gateway-owned code on the return at all. 7 + 7 + 30 = 44, which is the
-     * arithmetic section 4.5 states; without this third figure the two above could both hold while
-     * a row quietly lost its citation and became a dash.
+     * And the rows with no gateway-owned code on the return at all. 6 + 1 + 7 + 29 = 43, which is
+     * the arithmetic section 4.5 states. **30 until 2026-12-14**, when `paypal` left this class for
+     * VERIFIED (`GAP-483`): it had no gateway-owned code on the return because the leg took no
+     * capture at all, and it now has a recorded one, so it is counted by the constant above
+     * instead. That section keeps 7 + 7 + 30 as its own recorded history. Without this third
+     * figure the two above could both hold while a row quietly lost its citation and became a
+     * dash.
      */
-    private const OWN_CHECK_ABSENT = 30;
+    private const OWN_CHECK_ABSENT = 29;
 
     /**
      * THE DERIVATION, AND ITS THREE BRANCHES, AS THE DOCUMENT NOW CITES THEM.
@@ -1097,14 +1112,20 @@ class GatewayClassificationInventoryTest extends TestCase
             . 'claiming a verification path differ. code: ' . implode(',', array_keys($paths))
             . ' / document: ' . implode(',', $claimed));
 
-        // The document's section 2.3 publishes the call-site count. Five sites, four types --
-        // Paymera has two. The distinction matters: an existing document in this repository reads
-        // the fifth site as a fifth gateway (PaiementPro) and is wrong, which section 8 records.
+        /*
+         * The document's section 2.3 publishes the call-site count. SIX sites, FIVE types --
+         * Paymera has two. The distinction matters: an existing document in this repository reads
+         * the fifth site as a fifth gateway (PaiementPro) and is wrong, which section 8 records.
+         *
+         * FIVE AND FOUR UNTIL 2026-12-14, when the storefront `paypal` arm took its sandbox-only
+         * capture (`GAP-483`) and recorded the verdict. Section 2.3's table, section 4's tally and
+         * section 4.6 all moved with it; this figure is the one that fails first.
+         */
         $siteCount = array_sum(array_map('count', $paths));
 
-        $this->assertSame(5, $siteCount,
-            'Section 2.3 of ' . self::DOC . ' publishes five recordVerification() call sites '
-            . 'naming four payment types. There are now ' . $siteCount . '.');
+        $this->assertSame(6, $siteCount,
+            'Section 2.3 of ' . self::DOC . ' publishes six recordVerification() call sites '
+            . 'naming five payment types. There are now ' . $siteCount . '.');
     }
 
     /**
@@ -1785,7 +1806,8 @@ class GatewayClassificationInventoryTest extends TestCase
 
         $this->assertGreaterThan(30, $named,
             'Only ' . $named . ' rows name a settings id; section 5 of ' . self::DOC . ' publishes '
-            . '37 rows whose blocker is a provider verify endpoint plus that gateway\'s keys.');
+            . '36 rows whose blocker is a provider verify endpoint plus that gateway\'s keys, and '
+            . '`paypal`\'s own row (sandbox-only capture, live half disabled) names its keys too.');
     }
 
     // =======================================================================================
@@ -1795,8 +1817,18 @@ class GatewayClassificationInventoryTest extends TestCase
     /** The inventory is read-only: no constant here, no app/ edit, no setting written. */
     public function test_this_inventory_writes_nothing(): void
     {
+        /*
+         * `paypal` JOINED ON 2026-12-14 AND IT WAS A BUSINESS CHANGE, NOT A FIXTURE -- `GAP-483`,
+         * under the owner's ruling *"Complete PayPal capture safely in sandbox; keep unverified
+         * production payment functionality disabled"*. The enrolment is not optional in that
+         * change: `resolveOrderPaymentStatus()`'s *"not enforced -> Paid"* branch would otherwise
+         * write the order Paid on a recorded verification WITH NO AMOUNT COMPARISON, which is the
+         * trap the `benefit` arm's docblock records. Nothing is taken away by it -- every
+         * storefront PayPal order was Pending before, so the comparison can only hold that or
+         * improve on it.
+         */
         $this->assertSame(
-            ['paymera', 'nmi', 'khalti'],
+            ['paymera', 'nmi', 'khalti', 'paypal'],
             PaymentVerificationService::ENFORCED_PAYMENT_TYPES,
             'Something in this test run changed ENFORCED_PAYMENT_TYPES. It is a constant, so this '
             . 'can only mean the source changed -- and enrolling a gateway is a business change '

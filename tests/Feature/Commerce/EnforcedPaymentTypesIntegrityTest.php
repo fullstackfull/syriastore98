@@ -147,8 +147,36 @@ class EnforcedPaymentTypesIntegrityTest extends TestCase
          * membership here is what makes the two figures be compared. Measured before enrolling:
          * on a plain checkout they agree (100.0 against 100), so the happy path is unaffected.
          */
+        /*
+         * 'paypal' JOINED 2026-12-14 WITH THE CAPTURE THAT MAKES IT MEAN ANYTHING -- `GAP-483`, and
+         * it is the second entry added to CORRECT a gap rather than to tighten a working path.
+         *
+         * THE GAP: the storefront leg created a PayPal order with `intent: CAPTURE` and NEVER
+         * CAPTURED IT, so a `paypal` order read `Pending` because nobody had been charged. The
+         * capture now runs in `PaymentController::getProductStatus()`'s `paypal` arm, gated on the
+         * store's own `paypal_mode` setting being `sandbox` -- the owner's ruling: *"Complete
+         * PayPal capture safely in sandbox; keep unverified production payment functionality
+         * disabled."*
+         *
+         * WHY THE ENTRY IS REQUIRED BY THAT CHANGE RATHER THAN OPTIONAL TO IT. The `benefit` arm's
+         * docblock in the same handler states the rule: adding a recordVerification() call for a
+         * type ABSENT from this list lands it on resolveOrderPaymentStatus()'s *"not in
+         * ENFORCED_PAYMENT_TYPES -> PAID, with no amount comparison"* branch. So the capture record
+         * alone would write Paid for whatever PayPal captured. Enrolled, the captured amount must
+         * equal the order total.
+         *
+         * MEASURED BEFORE ENROLLING, as the khalti note above demands: every storefront PayPal
+         * order is Pending today, so the comparison can only hold that outcome or improve on it --
+         * there is no happy path for it to break. `PaypalStorefrontCaptureTest` drives both halves
+         * (a matching capture is Paid, a mismatched one writes no order at all).
+         *
+         * AND THE PROVIDER CONTRACT IS SATISFIED WITHOUT CONTACTING ANY PROVIDER, which is what
+         * this message's last clause is about: the capture call is behind an overridable seam, the
+         * answer is read by `App\Support\Payments\PayPalOrderCapture` as a pure function, and no
+         * test in this repository reaches a PayPal host.
+         */
         $this->assertSame(
-            ['paymera', 'nmi', 'khalti'],
+            ['paymera', 'nmi', 'khalti', 'paypal'],
             PaymentVerificationService::ENFORCED_PAYMENT_TYPES,
             'if this list changed, the recorder invariant above must hold for the new '
                 . 'entry, and the gateway must genuinely have been verified against its '
@@ -204,8 +232,16 @@ class EnforcedPaymentTypesIntegrityTest extends TestCase
          * a real provider result, and deliberately NOT amount-enforced, because its captured
          * figure and the order's final_price have not been measured against each other the way
          * Khalti's were.
+         *
+         * 'paypal' LEFT THE SAMPLE THE SAME WAY ON 2026-12-14 (`GAP-483`), and the fixture
+         * assertion below caught it again -- the second time in this file's history that the
+         * premise check has done its job. It joined ENFORCED_PAYMENT_TYPES with the capture that
+         * makes the amount comparison meaningful; see the enrolment note above.
+         * 'Razorpay' replaces it: still accepted by getValidPaymentTypes(), still with no
+         * recordVerification() producer anywhere in `app/`, so it drives the no-record rule and
+         * not the amount comparison, which is what this sample is for.
          */
-        foreach (['stripe', 'paypal', 'authorizenet', 'CinetPay', 'payu', 'easebuzz'] as $type) {
+        foreach (['stripe', 'Razorpay', 'authorizenet', 'CinetPay', 'payu', 'easebuzz'] as $type) {
             $this->assertNotContains(
                 strtolower($type),
                 PaymentVerificationService::ENFORCED_PAYMENT_TYPES,

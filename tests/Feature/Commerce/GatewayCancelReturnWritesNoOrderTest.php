@@ -234,21 +234,98 @@ class GatewayCancelReturnWritesNoOrderTest extends SecurityTestCase
     /**
      * THE NEGATIVE CONTROL THE FIX MUST NOT BREAK.
      *
-     * A return carrying NO marker is PayPal's success leg and several other providers'. Refusing
-     * it would contradict the owner-recorded decision that an unverified return still writes a
-     * Pending order, so a shopper who may have been charged has a reconciliation path — and it is
-     * precisely what forces PayPal and Sofort to be fixed at their `cancel_url` rather than here.
+     * A return carrying NO marker is a success leg, for Stripe and for most of the twenty payment
+     * methods that land on this URL. Refusing it would contradict the owner-recorded decision that
+     * an unverified return still writes a Pending order, so a shopper who may have been charged has
+     * a reconciliation path — and it is precisely what forces PayPal and Sofort to be fixed at
+     * their `cancel_url` rather than here.
+     *
+     * **THE TYPE THIS DRIVES CHANGED FROM `paypal` TO `stripe` ON 2026-12-14 — `GAP-483` — AND THE
+     * REASON IS THE PREMISE, NOT THE CLAIM.** The claim (an unmarked return still writes its
+     * Pending order) is unchanged and is what `stripe` measures. What stopped being true is the
+     * old sentence *"that is PayPal's success leg"*: `getProductStatus()` now has a `paypal` arm
+     * that captures the PayPal order, and a return carrying no `token` **did not come from
+     * PayPal** — `processPayPal()` builds the `return_url` and puts no `token` on it, so PayPal is
+     * the only thing that can add one.
+     *
+     * **AND NO RECONCILIATION PATH IS LOST BY REFUSING IT, which is the half worth stating**, since
+     * that path is the reason this control exists. PayPal captures only when this platform asks, so
+     * an uncaptured order is one on which the shopper **cannot** have been charged — there is
+     * nothing to reconcile. Before the arm, that same return wrote a Pending order for a checkout
+     * nobody had paid for, which is how `GAP-483` stayed invisible. The paypal half is asserted in
+     * `PaypalStorefrontCaptureTest` instead, in both directions, and the second assertion below
+     * keeps the two statements from drifting apart.
      */
     public function test_a_return_with_no_marker_still_writes_its_pending_order(): void
     {
         [$store, $customer] = $this->checkout();
 
-        $this->returnTo($store, $customer, '', 'paypal');
+        $this->returnTo($store, $customer, '', 'stripe');
 
         $this->assertSame(1, $this->ordersIn($store),
-            'a return with no marker was refused. That is PayPal\'s success leg and the '
-            . 'owner-recorded reconciliation path for every unverified gateway: refusing it takes '
-            . 'those providers offline.');
+            'a return with no marker was refused. That is the success leg for most providers on '
+            . 'this URL and the owner-recorded reconciliation path for every unverified gateway: '
+            . 'refusing it takes those providers offline.');
+    }
+
+    /**
+     * AND THE ONE PAYMENT TYPE FOR WHICH THAT IS NO LONGER TRUE SAYS SO ITSELF — `GAP-483`.
+     *
+     * Kept here, beside the control it left, so a reader of either learns the other exists; the
+     * gate itself is driven in both directions by `PaypalStorefrontCaptureTest`. Keyed on the
+     * ABSENCE OF AN ORDER and on the arm's own log reason rather than on the status, because this
+     * handler answers 302 for the cancel marker, the replay claim, the relay flag and three gateway
+     * arms, and only the reason says which refused (`CLAUDE.md` §1).
+     *
+     * NOTHING OUTBOUND HAPPENS IN THIS CASE: the refusal is taken above the capture call, on the
+     * absent `token`, so the real seam is never entered and no PayPal host is addressed. That is
+     * the shape `CLAUDE.md` §3 requires of a gateway-handler probe — an input refused BEFORE the
+     * outbound call, keyed on a signature only that handler emits.
+     */
+    public function test_an_unmarked_paypal_return_is_refused_because_it_did_not_come_from_paypal(): void
+    {
+        [$store, $customer] = $this->checkout();
+
+        /* THE PREMISE THIS CASE NEEDS, AND IT IS THE INTERESTING PART OF THE FIXTURE. The arm
+           tests the configured mode BEFORE it looks for the PayPal order id, and this file's
+           `checkout()` writes no `paypal_mode` row at all — against which
+           `PayPalOrderCapture::refusalForMode()` refuses, because the srmklive SDK resolves an
+           empty mode to the LIVE host. So without this row the case would pass on
+           `CAPTURE_DISABLED_OUTSIDE_SANDBOX` and would be measuring the mode gate, which
+           `PaypalStorefrontCaptureTest` already drives in both directions, rather than the absent
+           order id this case is about. Written here and not in `checkout()` so the premise reads
+           where the claim does. */
+        DB::table('settings')->insert([
+            'name' => 'paypal_mode', 'value' => 'sandbox',
+            'created_by' => $store->created_by, 'store_id' => $store->id,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        /* `Setting` is Cachable and this is a raw builder insert, which fires no model event, so
+           an Eloquent read taken during `checkout()` would still be served under CACHE_STORE=array
+           (`CLAUDE.md` §1). */
+        (new \App\Models\Setting)->flushCache();
+
+        $reasons = [];
+        \Illuminate\Support\Facades\Log::listen(function ($message) use (&$reasons) {
+            if (str_contains((string) $message->message, 'PayPal storefront return refused')) {
+                $reasons[] = (string) ($message->context['reason'] ?? '');
+            }
+        });
+
+        $this->returnTo($store, $customer, '', 'paypal');
+
+        $this->assertSame(
+            [\App\Support\Payments\PayPalOrderCapture::NO_ORDER_TO_CAPTURE],
+            $reasons,
+            'an unmarked `paypal` return was not refused for the absent PayPal order id. Either the '
+            . 'arm is gone — in which case GAP-483 is back and nobody is charged for a completed '
+            . 'PayPal checkout — or it refused for some other reason and this case is measuring '
+            . 'something else.'
+        );
+
+        $this->assertSame(0, $this->ordersIn($store),
+            'the unmarked `paypal` return still wrote an order. Nothing was captured, so that is an '
+            . 'order for a checkout the shopper was never charged for.');
     }
 
     /**

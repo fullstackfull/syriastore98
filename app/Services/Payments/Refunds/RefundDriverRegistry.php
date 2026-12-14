@@ -300,16 +300,36 @@ class RefundDriverRegistry
      * "fix" it by adding the capture call as a side effect of building a refund rail.
      *
      * ═════════════════════════════════════════════════════════════════════════════════════════
-     * THE CONSEQUENCE IS LARGER THAN REFUNDS AND IS **NOT** CHANGED HERE — see `GAP-483`
+     * THE CONSEQUENCE WAS LARGER THAN REFUNDS, AND THAT HALF IS NOW FIXED — IN SANDBOX — `GAP-483`
      * ═════════════════════════════════════════════════════════════════════════════════════════
      *
      * An approved-and-uncaptured PayPal order is one on which **the shopper was never charged**.
-     * `PaymentVerificationService` holds no `paypal` arm, so the order is written `Pending` — the
-     * owner's approved no-unverified-`Paid` default — and nothing false is recorded anywhere, which
-     * is exactly why this has been invisible. Adding the capture call would change what a shopper
-     * is charged on a live storefront, which `CLAUDE.md` §2 reserves to the owner and this
-     * repository's own rules forbid landing quietly. It is recorded, pinned by
-     * `GatewayRefundRailTest`, and escalated.
+     * That was true of every storefront PayPal checkout until 2026-12-14, and it was invisible
+     * because `PaymentVerificationService` held no `paypal` arm, so the order was written `Pending`
+     * — the owner's approved no-unverified-`Paid` default — and nothing false was recorded anywhere.
+     *
+     * **THE CAPTURE NOW EXISTS, SANDBOX ONLY**, under the owner's ruling: *"Complete PayPal capture
+     * safely in sandbox; keep unverified production payment functionality disabled."*
+     * `PaymentController::getProductStatus()`'s `paypal` arm reads the store's own `paypal_mode`
+     * setting, captures through `PaymentController::capturePaypalOrder()` when and only when it is
+     * `sandbox`, and refuses every other configuration naming
+     * `App\Support\Payments\PayPalOrderCapture::CAPTURE_DISABLED_OUTSIDE_SANDBOX`.
+     *
+     * **THIS CAUSE IS UNCHANGED ALL THE SAME, AND THAT IS THE READING TO GET RIGHT**, because the
+     * obvious inference from *"the leg now captures"* is that it should be re-caused — which would
+     * publish a refund rail that does not exist. Two independent reasons:
+     *
+     *   1. **A merchant taking real money is in `live`, and in `live` no capture is taken at all.**
+     *      So this sentence is literally true of every store a refund could ever matter for.
+     *   2. **The capture id is still not recorded.** The arm LOGS PayPal's capture id and persists
+     *      nothing: `GuardsGatewayReturn::recordProviderCaptureReference()` is written to run after
+     *      `claimGatewayReturn()` and the arm deliberately sits above it. So both refund calls above
+     *      still have nothing to be keyed on.
+     *
+     * Re-causing `paypal` therefore needs the capture id PERSISTED, not merely taken — and that
+     * belongs with the refund rail it unblocks. Both halves are asserted by `GatewayRefundRailTest`
+     * (`::test_the_storefront_paypal_leg_captures_only_where_the_owner_authorised_it()` and
+     * `::test_the_paypal_refund_cause_is_unchanged_by_the_sandbox_capture()`).
      */
     public const NO_CAPTURE_IS_TAKEN = 'the_storefront_leg_never_captures_this_payment';
 
@@ -452,7 +472,17 @@ class RefundDriverRegistry
 
     /**
      * Payment types whose refund contract is installed here and **whose storefront leg takes no
-     * capture at all**, so there is no captured payment for any refund to act on.
+     * capture any refund could act on**.
+     *
+     * **NARROWED FROM "no capture at all" ON 2026-12-14 — `GAP-483`, and the prose above and below
+     * this list still says the old thing in several places, which is why the correction lives on
+     * the constant they all point at.** The storefront leg DOES capture now, in
+     * `PaymentController::getProductStatus()`'s `paypal` arm — but only when the store's own
+     * `paypal_mode` setting is `sandbox`, and the capture id is logged rather than persisted. So
+     * for a merchant taking real money (`live`) no capture is taken at all, and in sandbox there is
+     * still no recorded capture id for `PaymentCaptures::refundCapturedPayment(string $capture_id,
+     * …)` to be keyed on. Membership here is therefore unchanged, and re-causing `paypal` needs the
+     * id PERSISTED rather than merely taken.
      *
      * {@see NO_CAPTURE_IS_TAKEN} holds the whole measurement. Asked BEFORE
      * `CONTRACT_WITHOUT_A_CAPTURE_REFERENCE` in {@see unsupportedReason()}, because it is the more

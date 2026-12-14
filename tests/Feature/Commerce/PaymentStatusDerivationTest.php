@@ -242,7 +242,17 @@ class PaymentStatusDerivationTest extends TestCase
         // cartlist_final_price while the handler writes an order priced from a fresh cart read,
         // and the basket is mutable across the round trip. EnforcedPaymentTypesIntegrityTest
         // carries the full reasoning; this is the second pin on the same list.
-        $this->assertSame(['paymera', 'nmi', 'khalti'], PaymentVerificationService::ENFORCED_PAYMENT_TYPES);
+        //
+        // 'paypal' joined 2026-12-14 (GAP-483), and for the SAME reason khalti did -- to correct a
+        // gap rather than to tighten a working path, though a different gap: the storefront leg
+        // created a PayPal order with `intent: CAPTURE` and never captured it, so the shopper was
+        // never charged. The capture is now taken when, and only when, the store's `paypal_mode`
+        // is `sandbox` (the owner's ruling keeps the live half disabled), and the verdict is
+        // recorded -- which is exactly what makes the enrolment compulsory in the same change: a
+        // recorded verification for a type ABSENT from this constant reaches the "not enforced ->
+        // Paid" branch WITH NO AMOUNT COMPARISON. See PaypalStorefrontCaptureTest and section 4.6
+        // of PHASE-04-P5-01-GATEWAY-CLASSIFICATION.md.
+        $this->assertSame(['paymera', 'nmi', 'khalti', 'paypal'], PaymentVerificationService::ENFORCED_PAYMENT_TYPES);
     }
 
     /**

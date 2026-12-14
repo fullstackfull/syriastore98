@@ -803,7 +803,7 @@ class GatewayRefundRailTest extends TestCase
      * measures, and this file's own registry now contains several paragraphs naming
      * `capturePaymentOrder`. Every read here is comment-stripped.
      */
-    public function test_the_storefront_paypal_leg_creates_an_order_and_never_captures_it(): void
+    public function test_the_storefront_paypal_leg_captures_only_where_the_owner_authorised_it(): void
     {
         $initiation = $this->sourceWithoutComments(base_path('app/Services/PaymentService.php'));
 
@@ -811,32 +811,99 @@ class GatewayRefundRailTest extends TestCase
             'PREMISE: the storefront paypal leg really does create a PayPal order. If this has '
             . 'gone, the measurement below is about a leg that no longer exists.');
         $this->assertStringContainsString('"intent" => "CAPTURE"', $initiation,
-            'PREMISE: and it declares the order is FOR a capture, which is what makes the absence '
-            . 'of the capture call the finding rather than a design choice.');
+            'PREMISE: and it declares the order is FOR a capture, which is what makes the capture '
+            . 'call the completion of the leg rather than an addition to it.');
         $this->assertStringNotContainsString('capturePaymentOrder(', $initiation,
-            'THE FINDING: `PaymentService` never captures the PayPal order it creates. Orders v2 '
-            . '`intent: CAPTURE` states what the order is for; `POST /v2/checkout/orders/{id}/'
-            . 'capture` is what moves the money. If this assertion has gone red, somebody has added '
-            . 'the capture call — which changes what a shopper is charged and is the owner\'s '
-            . 'decision (GAP-483), not a side effect of building a refund rail.');
+            'the INITIATION must not capture: `processPayPal()` runs before the shopper has '
+            . 'approved anything at PayPal, so a capture there would be addressed to an '
+            . 'unapproved order. The capture belongs on the RETURN, which is asserted below.');
 
         $door = $this->sourceWithoutComments(
             base_path('app/Http/Controllers/PaymentController.php')
         );
 
-        $this->assertStringNotContainsString('capturePaymentOrder(', $door,
-            'nor does the storefront return, which is where a two-leg gateway takes its capture.');
+        /*
+         * THIS ASSERTION WAS INVERTED ON 2026-12-14 AND THE INVERSION IS THE POINT — `GAP-483`.
+         * =========================================================================================
+         *
+         * It used to read `assertStringNotContainsString`, pinning the ABSENCE of the capture so
+         * that *"the day it lands is a deliberate one"*. That day is this one, and this is the
+         * deliberate half: the storefront leg now takes its capture, in
+         * `PaymentController::capturePaypalOrder()`, called from `getProductStatus()`'s `paypal`
+         * arm. The defect was revenue loss — `intent: CAPTURE` creates an order and
+         * `POST /v2/checkout/orders/{id}/capture` is the only call that moves the money, so the
+         * shopper completed a checkout and **was never charged**.
+         *
+         * THE OWNER'S RULING, verbatim, and the whole reason this case still exists rather than
+         * being deleted: *"Complete PayPal capture safely in sandbox; keep unverified production
+         * payment functionality disabled."* So what is pinned now is not the capture's absence but
+         * its EXTENT — the arm reads the store's own `paypal_mode` setting and captures only for
+         * `sandbox`. `PaypalStorefrontCaptureTest` drives that gate in both directions through the
+         * real route; this case guards the source-level invariants a behavioural test cannot see,
+         * because the transport is doubled in every one of them.
+         */
+        $this->assertStringContainsString('capturePaymentOrder(', $door,
+            'THE FIX IS GONE: the storefront return no longer captures the PayPal order it sent the '
+            . 'shopper to approve, so nobody is charged for a completed PayPal checkout. That is '
+            . 'GAP-483 and it is a revenue-loss defect, not a safety.');
 
-        /* THE WHOLE OF `app/`, SO THE TWO READS ABOVE CANNOT BE SATISFIED BY THE CALL HAVING MOVED
-           ONE FILE SIDEWAYS. Exactly one occurrence, and it is the SaaS plan path. */
+        $this->assertStringContainsString('PayPalOrderCapture::refusalForMode(', $door,
+            'THE GATE IS GONE: the arm no longer asks whether the store is configured for sandbox '
+            . 'before capturing. The owner authorised the capture IN SANDBOX and withheld '
+            . 'production; without this call the leg charges real shoppers on a live store.');
+
+        /* THE WHOLE OF `app/`, SO THE READS ABOVE CANNOT BE SATISFIED BY THE CALL HAVING MOVED ONE
+           FILE SIDEWAYS. Exactly two sites: the SaaS plan path, and the storefront seam. A THIRD is
+           a capture outside the sandbox gate, which is the defect's mirror image. */
         $callers = $this->filesNamingPaypalCapture();
 
         $this->assertSame(
-            ['app/Http/Controllers/PaypalPaymentController.php'],
+            [
+                'app/Http/Controllers/PaymentController.php',
+                'app/Http/Controllers/PaypalPaymentController.php',
+            ],
             $callers,
-            'the capture call exists in this repository exactly once, on the plan-purchase path. A '
-            . 'second file here means a storefront capture has appeared; none at all means the plan '
-            . 'path has lost its own capture, and this case would then be passing vacuously.'
+            'the capture call exists in this repository exactly twice: the plan-purchase path and '
+            . 'the storefront seam. A third file means a capture has appeared somewhere the sandbox '
+            . 'gate does not cover; one means a leg has lost its capture and the shoppers on it are '
+            . 'not being charged.'
+        );
+    }
+
+    /**
+     * AND THE REFUND CAUSE DID NOT MOVE WITH IT, WHICH IS THE CLAIM THAT WOULD BE EASIEST TO GET
+     * WRONG — `GAP-483`.
+     *
+     * The obvious reading of *"the leg now captures"* is that `NO_CAPTURE_IS_TAKEN` has stopped
+     * being true and `paypal` should be re-caused. It has not, for two independent reasons, and
+     * getting this wrong would publish *"refundable"* over a gateway that is not:
+     *
+     *   1. **THE CAPTURE IS SANDBOX-ONLY.** A merchant taking real money is in `live`, and in
+     *      `live` this platform still takes no capture at all — so the cause is literally true of
+     *      every store a refund could ever matter for.
+     *   2. **NO CAPTURE REFERENCE IS RECORDED.** `PaymentCaptures::refundCapturedPayment(string
+     *      $capture_id, …)` is keyed on the capture id, and the arm logs it rather than persisting
+     *      it (the recorder, `GuardsGatewayReturn::recordProviderCaptureReference()`, runs after
+     *      `claimGatewayReturn()` and the arm sits above it). So there is still nothing to pass.
+     *
+     * Asserted rather than written down, because the registry's cause is what
+     * `RefundIntegrityService::gatewayRequirements()` publishes to an owner.
+     */
+    public function test_the_paypal_refund_cause_is_unchanged_by_the_sandbox_capture(): void
+    {
+        $registry = app(RefundDriverRegistry::class);
+
+        $this->assertSame(
+            RefundDriverRegistry::NO_CAPTURE_IS_TAKEN,
+            $registry->unsupportedReason('paypal'),
+            'the sandbox capture does not discharge this cause. In live mode no capture is taken at '
+            . 'all, and in sandbox the capture id is logged rather than persisted, so neither '
+            . 'refund call in the installed SDK has anything to be keyed on. Re-causing paypal '
+            . 'needs the capture id PERSISTED first.'
+        );
+
+        $this->assertArrayHasKey('paypal', $registry->unsupportedMatrix(),
+            'paypal left the UNSUPPORTED matrix, which every caller reads as "this gateway refunds".'
         );
     }
 

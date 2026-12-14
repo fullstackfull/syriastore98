@@ -96,6 +96,33 @@ class PaymentVerificationService
          * strtolower(trim($paymentType)) with a strict in_array, and the checkout posts 'khalti'.
          */
         'khalti',
+        /*
+         * 'paypal' JOINS 2026-12-14 WITH THE CAPTURE THAT MAKES IT MEAN ANYTHING — `GAP-483`.
+         *
+         * THE DEFECT IT ARRIVES WITH: the storefront PayPal leg created an order with
+         * `intent: CAPTURE` and NEVER CAPTURED IT, so the shopper was never charged. The capture
+         * now runs in `PaymentController::getProductStatus()`'s `paypal` arm, gated on the store's
+         * own `paypal_mode` being `sandbox` (the owner's ruling: *"Complete PayPal capture safely
+         * in sandbox; keep unverified production payment functionality disabled"*), and a verified
+         * capture is recorded through recordVerification('paypal', ...).
+         *
+         * THIS ENTRY IS WHAT THE `benefit` ARM'S DOCBLOCK DEMANDS OF THAT STEP, in its own words:
+         * adding a recordVerification() call for a type ABSENT from this list lands it on
+         * resolveOrderPaymentStatus()'s *"not in ENFORCED_PAYMENT_TYPES -> PAID, with no amount
+         * comparison"* branch. So the record alone would write Paid for whatever PayPal captured.
+         * Enrolled here, the captured amount must equal the order total or the order stays Pending.
+         *
+         * IT COSTS NOTHING THAT EXISTS TODAY, which is why it is safe to enrol in the same change
+         * rather than later: every storefront PayPal order is Pending NOW (nothing recorded a
+         * verification for this type at all), so the comparison can only hold that outcome or
+         * improve on it. The recorder invariant EnforcedPaymentTypesIntegrityTest asserts is
+         * satisfied by the arm named above.
+         *
+         * Lowercase, for the reason the two comments above give: the comparison is against
+         * strtolower(trim($paymentType)) with a strict in_array, and the checkout posts 'paypal'
+         * (PaymentController::getValidPaymentTypes, and PaymentService::process()'s `case 'paypal'`).
+         */
+        'paypal',
     ];
 
     /**
