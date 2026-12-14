@@ -215,8 +215,109 @@ the signed-in customer at return and gate with `forOrder()` there, accepting a c
 see. (c) Disable redemption on gateway flows until D4's obligation record exists. Each changes a payment path; (a) is the
 only one that does not alter an amount.
 
-## 7. Limits of this document
+## 7. Stage 2 — the principal-switch half of §6 item 1 is closed (option (a))
+
+**Decision (integrator, delegated product authority, 2026-12-14):** option **(a)** of §6 — *"At each
+return, refuse a redemption unless the signed-in customer IS the stored customer"* — **because it is
+the only one of the three that does not alter an amount on the path that works.** Options (b) and (c)
+were not taken.
+
+**What "refuse" means here.** `GuardsGatewayReturn::withdrawRedemptionFromASwitchedPrincipal()` removes
+`club_point_is_active` (and `final_amount_point`) from the state array the handler reads and the event
+is built from, and merges `'off'` onto the request. The handler's own `isset(…) && == 'on'` test then
+fails, so no discount is applied, and the vendored listener takes its **accrual** branch. It is a
+removal rather than an `'off'` because `AddRewardClubPointLis:38` reads `$flag ?? false` (the `??`
+precedence recorded in §1), which is truthy for `'off'` too — stage 1 relies on
+`NormaliseRewardRedemptionFlag` to strip that; this does not.
+
+**The predicate judges the expression the WRITE reads**, not a paraphrase of it: all eight writers
+decide the order's customer with `auth('customers')->id()` when a shopper holds that guard and with
+`! empty($request->customer_id) ? $request->customer_id : 0` when nobody does. The file bag is read
+separately (`allFiles()`), because `Request::merge()` never touches it — on Laravel 12
+`mergeFilesWithInput()` lets a file win only where the input value is BLANK, so whether a part named
+`customer_id` is visible in `all()` depends on the framework version while the file bag does not. That
+closes, for the returns, the known limit §3 item 6 reasoned and did not execute.
+
+**Where it is wired:** all **eight** return writers, immediately below `adoptStoredCheckoutState()`
+(PayU, which never adopts, takes it below its own state read). PayU is **inert** there and says so in
+place: it is unrouted and its `$requests_data` falls back to `$request->all()`, so the two values
+cannot disagree; the call is present for the reason that file's replay-claim docblock already gives.
+
+**Executed, on four rails** (`PaiementProPaymentController::getProductStatus`,
+`CinetPayController::getProductStatus`, `EasebuzzController::getProductStatus` and the generic
+`PaymentController::getProductStatus` with a `payment_type` outside its four provider-polling
+branches), end to end through the real routes, with the module loaded through `EnablesWorkdoModules`.
+A 100.00 basket, A holding 500 points, B holding 40, B signed in at the return:
+
+| | `orders.final_price` | A's balance | A's ledger | B's balance | B's ledger row |
+|---|---|---|---|---|---|
+| before | 50.00 | 500 → 500 | none | 40 → **10** | `used_points 40`, `reward_price 4.00` |
+| after | **100.00** | 500 → 500 | none | 40 → **50** | `used_points 0`, `reward_price 0` |
+
+The matching-customer control is byte-for-byte identical before and after: `final_price 50.00`,
+`product_price 100.00`, `coupon_price 0.00`, `delivery_price 0.00`, `tax_price 0.00`, balance
+500 → 10, ledger `points 10 / used_points 500 / reward_price 50.00`.
+
+**The four returns that are NOT driven here, each with its measured reason:** AuthorizeNet fatals at
+*"Undefined variable `$requestNet`"* because its SDK setup throws into an empty catch, so it never
+reaches its order writer in this environment (the same measurement `GatewayReturnTrustBoundaryTest`
+records); Khalti calls `Khalti::verifyPayment()` above its writer **and dispatches no
+`AddRewardClubPoint` at all**, so nothing is ever debited on that rail; NMI charges the card itself;
+PayU is unrouted. For those four the structural census is the control, and one mutation is aimed at
+it because no behavioural case can see the call disappear from them.
+
+### 7.1 What stage 2 does NOT do
+
+1. **It does not close the charge / total disagreement** (§6 item 2). On the refused path the gateway
+   was asked for the discounted figure at initiation and the order now records the full one, so the
+   order **under-collects by the discount**. That divergence already existed in both directions; what
+   changes is that it is now visible to the merchant (an order whose total exceeds what was
+   collected) instead of silently taking the returning customer's whole balance. Option (b) —
+   re-pricing from the signed-in customer at the return — is the alternative that would close it, and
+   it alters an amount.
+2. **The refusal is still silent to the shopper** (§6 item 9). No new user-facing sentence was added;
+   a withdrawal writes a `warning` naming both customer ids and the gateway arm, which is the
+   reconciliation trail.
+3. **It does not repair the other items of §6**: Khalti still discounts and never debits, NMI's
+   shipping-ON arm still never applies the discount, the vendored listener still replaces the whole
+   balance, there is still no lock, and D4's obligation record is still not built.
+4. **A guest return whose stored customer is who the order is written for is still allowed**, and
+   that is deliberate: the decision's own second sentence forbids moving an amount for a checkout
+   whose return customer matches the stored one, and on that path the pricing, the order and the
+   vendored debit are all the same customer. Stage 1 already stops a guest storing a flag beside a
+   victim's id.
+
+### 7.2 Evidence
+
+* `tests/Feature/Commerce/RewardRedemptionGatewayReturnGateTest` — **44 cases**, driven through the
+  real return routes plus the guard called directly (a handler-level check behind an `abort()`ing
+  middleware is invisible to an HTTP test), plus a safe-set census over every live
+  `club_point_is_active` site in `app/` and a structural census over all eight writers.
+* Mutation: `tests/Support/bin/mutate-gap214-reward-return-principal.py`, **18 entries, 16 caught and
+  2 declared equivalent**, registered in
+  `tests/Unit/Commerce/RewardReturnPrincipalMutationRosterIsLiveTest`.
+* **The roster earned its keep before it was committed.** Its first run had two genuine survivors,
+  both defects in the tests rather than in the product: (a) the `$stored === ''` half of the old
+  empty-id guard was DEAD — a guest state's `''` is refused by the identity comparison anyway, because
+  `$writes` falls back to the literal `0` — so the guard was replaced by one validated positive-id
+  test; and (b) the merchant-session case passed with the guard reading the DEFAULT guard, because
+  `users` and `customers` have separate sequences and the fixture's merchant and its first shopper
+  both had **id 1** — `GAP-335`'s own "ids that coerce to 1" lesson on a different table pair. The
+  case now seeds fillers and asserts the premise.
+* The withdrawal's `warning` is an **inventoried** line: `docs/security/P01-OBSERVABILITY-INVENTORY.md`
+  carries its row, its destination and its reader, and the level heading's figure was re-derived with
+  it. `Tests\Feature\Security\SecurityLogInventoryTest` is two-directional, so a new `warning` in
+  `app/` cannot be added without one — and its resync tool deliberately refuses to write for an ADDED
+  line, because a new row needs a stated reader, which only a person can give it.
+
+## 8. Limits of this document
 
 It does not claim D6 is complete, that any gateway-return path is safe, or that production is or is not exposed
 (whether any store has the module enabled with its settings saved is a question about the production database, which
 this environment cannot see — D3). It does not close `GAP-203`; it narrows it and opens `GAP-214`.
+
+**§7 narrows both further and closes neither outright.** Stage 2 closes the principal-switch half of §6 item 1 —
+`GAP-214`'s own subject — at all eight gateway returns, and with it the file-part trigger §3 item 6 recorded as a known
+limit for the returns. It leaves every other item of §6 exactly where it was, including `GAP-203`'s wider claim that the
+gateway returns do not ask `isRedeemable()` at all: the thresholds are still decided once, at the quote. Four of the eight
+returns are covered structurally rather than by execution and §7 names which and why.

@@ -115,7 +115,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 453 lines
+### `warning` — 454 lines
 
 > **[2026-12-07, INTEGRATION, p-h-saas] 445 -> 447, TWO LINES, RE-DERIVED BY THE INSTRUMENT.**
 > Lane p-h-saas documented two new `warning` rows (SaaS/operator surfaces). The heading is the
@@ -454,6 +454,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Concerns/ResolvesPendingPartialPayment.php` | Gateway capture not reconciled: the settled balance belongs to another store. |
 | `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: the durable reference is already recorded. |
 | `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: the payment identity is absent or unusable. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return: the reward redemption was withdrawn, the customer is not the one who initiated. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan purchase refused before any write: the provider has no usable credentials. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation refused: this provider reference has already activated a plan. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation refused: provider is disabled pending verification. |
@@ -893,6 +894,46 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/StoreBoundFilesystem.php` | a delete outside the current store was refused |
 | `app/Support/Tenancy/OperatorStoreSelection.php` | Report refused: operator has selected no merchant store |
 <!-- counts: error=95 info=22 debug=1 -->
+
+---
+
+### The row added 2026-12-14 (`GAP-214`, a reward redemption priced from a customer the order is not written for), with its destination and reader
+
+`app/Http/Controllers/Concerns/GuardsGatewayReturn.php` — *Gateway return: the reward redemption was
+withdrawn, the customer is not the one who initiated.*
+
+**Why it exists.** At a gateway return the reward-point discount was priced from the customer stored
+at initiation while the order — and therefore the vendored listener's debit — was written for
+whoever was signed in at the return. A shopper who started a checkout as customer A and completed
+the return as customer B got a discount computed from A's balance while B was debited: **A's points
+were never spent and stayed redeemable.** The delegated product decision (option (a) of
+`docs/development/phase-5/PHASE-05-D6-WIRING-MEASUREMENT.md` §6 item 1) is that such a redemption is
+**refused**, which here means the flag is withdrawn so the vendored listener takes its accrual branch
+rather than spending a balance for nothing. This line is the record that a redemption a shopper asked
+for was not applied.
+
+**What it carries, and what it does not.** The gateway label, the request path and method, the IP, the
+stored customer id and the authenticated customer id, the store, and the `get_debug_type()` of the
+stored and request-bag `customer_id` values. The types are there because two of the ways this fires
+are a non-scalar or a multipart FILE part reaching `customer_id` — `Request::all()` is
+`array_replace_recursive(input(), allFiles())` — and without the type a reader cannot tell that case
+from an ordinary switch of account. **No basket, no amount and no points balance**: the amounts are
+unchanged by this line's own path (the discount simply does not apply) and the balance is the
+listener's business.
+
+**Expected to mean a switched session, not always an attack.** The ordinary cause is a shopper who
+signed in, or signed in as somebody else, between initiation and the return — a shared device, a
+second tab, a session that expired into a different login. It also fires for a guest-to-guest return
+where no positive customer id was ever stored, which is refused because the listener would debit
+`Customer::find(0)`. `warning` rather than `info` because a shopper was shown a discount at the quote
+and is charged without it, and will ask why.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). This is read
+when a shopper disputes a gateway-paid total, alongside
+`tests/Feature/Commerce/RewardRedemptionGatewayReturnGateTest`, which drives the A-then-B scenario on
+four rails with raw ledger rows and pins the matching-customer control byte for byte.
 
 ---
 

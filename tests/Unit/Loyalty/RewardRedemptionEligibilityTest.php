@@ -299,7 +299,19 @@ class RewardRedemptionEligibilityTest extends TestCase
          * Easebuzz, PaiementPro and CinetPay controllers). They re-read the stored state in a LATER request, and
          * measured, five of them price the discount from the customer id the guest chose at initiation while the
          * vendored listener debits whoever is signed in at the return -- a divergence a threshold check does not
-         * repair. Deciding what a return handler should do about that changes a payment path and is an owner decision.
+         * repair. **FIVE WAS WHAT READING THE CODE FOUND; A SAFE-SET CENSUS FOUND EIGHT** -- those five plus
+         * `NMIPayController`, `KhaltiPaymnetController` and `PayUPaymentController`, which read the same flag and
+         * were simply not named. That is the usual direction: a list of the handlers somebody noticed is always
+         * short by the one nobody did.
+         *
+         * THAT DIVERGENCE IS NOW CLOSED AND THIS EXPECTATION IS STILL TWO, which is the part worth reading before
+         * changing it. D6 stage 2 (`GAP-214`, owner option (a)) gave all EIGHT returns
+         * `GuardsGatewayReturn::withdrawRedemptionFromASwitchedPrincipal()`, which removes the redemption when the
+         * customer the order will be written for is not the one it would be priced from. That is a COMPARISON, not a
+         * threshold, and it deliberately calls neither `isRedeemable()` nor `forOrder()` -- re-deciding the thresholds
+         * from the balance as it stands at the return is option (b), which changes what the shopper is charged against
+         * what the gateway was asked for, and the owner did not take it. So this census stays at two and
+         * `Tests\Feature\Commerce\RewardRedemptionGatewayReturnGateTest` is what pins the returns.
          * See docs/development/phase-5/PHASE-05-D6-WIRING-MEASUREMENT.md.
          */
         $roots = [dirname(__DIR__, 3).'/app', dirname(__DIR__, 3).'/packages'];
