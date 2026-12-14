@@ -8338,5 +8338,6 @@
     "The order is being processed.": "The order is being processed.",
     "Payment Failed.": "Payment Failed.",
     "Something went wrong, Please try again": "Something went wrong, Please try again",
-    "Failed to initiate Skrill payment. Please try again.": "Failed to initiate Skrill payment. Please try again."
+    "Failed to initiate Skrill payment. Please try again.": "Failed to initiate Skrill payment. Please try again.",
+    "The notification field must be a list of notification names.": "The notification field must be a list of notification names."
 }
