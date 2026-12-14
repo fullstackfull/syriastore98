@@ -981,10 +981,50 @@ class CartController extends Controller
         }
         \Session::put('shipping_method', '1');
         if (!empty($shippingMethods)) {
-            $shipp_name = $shippingMethods->method_name;
+            /*
+             * `GAP-262` / `P04-P8-02` — THE ARM IS CHOSEN BY THE METHOD'S IDENTITY, NOT BY ITS NAME.
+             * =========================================================================================
+             *
+             * This read `$shipp_name = $shippingMethods->method_name` and compared it against three
+             * hardcoded ENGLISH literals, with an `else` that set the cost to **0**. `method_name` is
+             * free text the merchant types into the zone form's tags input (no `in:` rule on
+             * `ShippingZoneController::store`), so a method the merchant named themselves SHIPPED
+             * FREE and the merchant absorbed the carrier's cost on every such order.
+             *
+             * MEASURED on one row, same `cost`, same zone, same jurisdiction, the name the only
+             * variable: `'Local pickup'` -> `shipping_final_price` **"$25.00"**;
+             * `'استلام من المتجر'` — the Arabic for the same thing — -> **"$0.00"**. On a product whose
+             * premise is bilingual operation, naming your own method in your own language IS the
+             * trigger.
+             *
+             * `ShippingMethodKind::of()` answers from `shipping_methods.method_type`, a stable
+             * non-display column, and falls back to a deterministic READ-TIME map over the four
+             * names the platform itself has ever written. So a declared method is priced correctly
+             * under ANY name, in either language, and every row that exists today — none of which
+             * carries an identity — reaches exactly the arm it reaches now.
+             *
+             * **WHAT THE DEFAULT ARM COSTS IS NOT CHANGED HERE, AND THAT IS DELIBERATE.** Charging
+             * for a method that ships free today is a live, shopper-visible price change — owner
+             * decision **I13** (`docs/development/OWNER-DECISION-PACKAGE.md`), unanswered. This is
+             * the switch I13 flips: the `default` below, and its twin in
+             * `Api\ApiController::delivery_charge()`, which charges the method's own `cost` for the
+             * same row. That divergence is pinned and unchanged.
+             *
+             * `$shipp_name` IS GONE, and its absence was measured rather than assumed. A first draft
+             * of this note said it was "kept because the payload publishes it further down"; a grep
+             * of the whole file found THREE occurrences, all inside this comment and the assignment
+             * itself, so the variable was dead. The method name this endpoint's payload does carry
+             * (`$return['shipping_method']`, in `get_shipping_data()`) is the whole ROW, assigned
+             * from its own lookup, and nothing here feeds it.
+             *
+             * Pinned by `ShippingMethodKindIdentityTest` (the identity routes every arm under an
+             * Arabic name) and by `ShippingAndTaxReconciliationTest`'s two GAP-262 cases (nothing is
+             * priced differently), which must stay green together.
+             */
+            $ssMethodKind = \App\Support\Shipping\ShippingMethodKind::of($shippingMethods);
 
 
-if ($shipp_name == 'Delivery Syria') {
+if ($ssMethodKind === \App\Support\Shipping\ShippingMethodKind::DELIVERY_SYRIA) {
     $totalWeight = 0;
 foreach ($response->data->product_list as $item) {
     /*
@@ -1035,7 +1075,7 @@ foreach ($response->data->product_list as $item) {
     
     $total_shipping_price = $shipping_final_price;
 }
-            elseif ($shipp_name == 'Flat Rate') {
+            elseif ($ssMethodKind === \App\Support\Shipping\ShippingMethodKind::FLAT_RATE) {
                 if ($shippingMethods->calculation_type == 1) {
                     $cost_totle = Cart::calculateFlatRateShippingAmount($shippingMethods, $shippingMethods->cost, $response->data->product_list, $store->id ?? null);
                     $shipping_final_price =  $cost_totle;
@@ -1045,10 +1085,22 @@ foreach ($response->data->product_list as $item) {
                     $shipping_final_price =  $cost_totle;
                     $total_shipping_price = $cost_totle;
                 }
-            } elseif ($shipp_name == 'Local pickup') {
+            } elseif ($ssMethodKind === \App\Support\Shipping\ShippingMethodKind::LOCAL_PICKUP) {
                 $cost_totle = $shipping_final_price =  $shippingMethods->cost;
                 $total_shipping_price = $shipping_final_price;
             } else {
+                /*
+                 * `GAP-262` — THE DEFAULT ARM, AND THE ONE SWITCH OWNER DECISION **I13** FLIPS.
+                 *
+                 * Reached by a method declared `free_shipping` — for which **0 is correct**, and
+                 * which is why this arm is not simply wrong — and by one whose kind is UNKNOWN: no
+                 * declared identity and a name the platform never wrote. For that second case this
+                 * zero is the defect `GAP-262` records, and changing it is a live price change the
+                 * standing rules reserve to the owner. The storefront API's twin
+                 * (`Api\ApiController::delivery_charge()`) already charges the method's own `cost`
+                 * here; the two doors' disagreement about the same row is pinned by
+                 * `ShippingAndTaxReconciliationTest::test_the_two_shipping_doors_disagree_about_an_unrecognised_method_name`.
+                 */
                 $cost_totle = $shipping_final_price =  0;
 
                 $total_shipping_price = $shipping_final_price;

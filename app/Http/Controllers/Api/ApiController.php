@@ -7426,11 +7426,41 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                         $product_price += $variant->price;
                     }
                 }
-                if ($shipping_method->method_name == 'Flat Rate' && $Product) {
+                /*
+                 * `GAP-262` / `P04-P8-02` — THE SECOND COPY OF THE NAME-BASED DECISION, AND IT
+                 * ANSWERS THE OPPOSITE WAY FROM THE WEB DOOR FOR THE SAME ROW.
+                 * =================================================================================
+                 *
+                 * These two arms compared `method_name` — free text from the merchant's own zone
+                 * form — against two hardcoded English literals, so an Arabic-named method, and
+                 * `Delivery Syria` (the web's weight arm, which this door has never known), both
+                 * fell to the `else`. The identity now chooses the arm:
+                 * `ShippingMethodKind::of()` reads `shipping_methods.method_type`, a stable
+                 * non-display column, and falls back to a deterministic read-time map over the four
+                 * names the platform itself has ever written — so every row that exists today
+                 * reaches exactly the arm it reaches now, and a DECLARED method is routed under any
+                 * name in either language.
+                 *
+                 * **THE DEFAULT ARM'S FIGURE IS UNCHANGED, AND IT IS NOT THE WEB DOOR'S.** It
+                 * charges the method's own `cost` where `CartController::get_shipping_method()`
+                 * charges nothing. Measured on ONE row with only the name changed: the web checkout
+                 * quotes 0.00 and this door quotes the configured 25.00. Converging them is owner
+                 * decision **I13** (`docs/development/OWNER-DECISION-PACKAGE.md`), unanswered, and
+                 * the divergence is pinned with an `assertNotSame` by
+                 * `ShippingAndTaxReconciliationTest::test_the_two_shipping_doors_disagree_about_an_unrecognised_method_name`
+                 * so an accidental convergence in EITHER door announces itself.
+                 *
+                 * `free_shipping` and `delivery_syria` keep falling to that default here, exactly as
+                 * they do today — this door has no arm for either, and inventing one would be a
+                 * price change wearing a refactor's clothes.
+                 */
+                $ssMethodKind = \App\Support\Shipping\ShippingMethodKind::of($shipping_method);
+
+                if ($ssMethodKind === \App\Support\Shipping\ShippingMethodKind::FLAT_RATE && $Product) {
                     $charge_amount = $this->calculateFlaterate($shipping_method, $shipping_method->cost, $Product);
 
                     $total_shipping_price = $charge_amount;
-                } elseif ($shipping_method->method_name == 'Local pickup') {
+                } elseif ($ssMethodKind === \App\Support\Shipping\ShippingMethodKind::LOCAL_PICKUP) {
                     $cost_totle =  $shipping_method->cost;
 
                     $total_shipping_price = $cost_totle;
