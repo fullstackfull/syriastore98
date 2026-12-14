@@ -1051,32 +1051,36 @@ final class Gap193ReviewPurchaseGateAndTenancyTest extends SecurityTestCase
     }
 
     /**
-     * **F-A, MEASURED: `UpdateReview`'s `user_id` is STILL UNSCOPED, and it hands back the platform
-     * operator's e-mail address.**
+     * **F-A, INVERTED 2026-12-14: `UpdateReview`'s `user_id` IS NOW SCOPED, and the platform
+     * operator's e-mail address no longer comes back.**
      *
-     * Raised by the independent review of `1b2e0eff5`. `product_id` and `category_id` are closed by
-     * the F1 guard; `user_id` is the third input-written column and is written straight from input
-     * with no `exists:` rule and no store predicate. `testimonials.user_id` is read through
+     * Raised by the independent review of `1b2e0eff5` and carried here as a known-bad for three
+     * weeks under the instruction *"INVERT this case when that decision lands; do not relax it."*
+     * `GAP-335` took the decision and this is the inversion: same fixture, same two requests, same
+     * raw-row read, opposite expectations. `product_id` and `category_id` were closed by the F1
+     * guard; `user_id` was the third input-written column and was written straight from input with
+     * no `exists:` rule and no store predicate, while `testimonials.user_id` is read through
      * `Testimonial::UserData()` -- `hasOne(User::class, 'id', 'user_id')` -- and emitted as
      * `user_email` by `ApiController::product_detail()`.
      *
-     * So the whole chain is one merchant acting entirely inside their own tenant:
+     * The chain this case used to measure, one merchant acting entirely inside their own tenant:
      *
      *     POST api/admin/updatereview {store_id: own, id: own review, user_id: 1}
      *     POST api/{own slug}/product-detail {id: own product}
      *       -> data.product_Review[].user_email == the platform operator's users.email
      *
-     * THIS DOOR IS WHERE THE PRIMITIVE IS MOST USEFUL, which is why it is pinned rather than only
-     * noted: the attacker RE-POINTS AN EXISTING ROW, so they do not need a reviewable pair, a
-     * purchase, or a shopper at all.
+     * THIS DOOR IS WHERE THE PRIMITIVE WAS MOST USEFUL, which is why the inversion is kept HERE as
+     * well as in the new file: the attacker RE-POINTS AN EXISTING ROW, so they need no reviewable
+     * pair, no purchase and no shopper at all.
      *
-     * **PINNED, NOT FIXED, AND NOT BY WIDENING THE SHARED CLASS** -- `AddReview`'s own block
-     * already gives the reason and `UpdateReview`'s block now carries it too: the column holds ids
-     * from two different tables depending on which writer created the row, so the right predicate
-     * is a decision about what the column means, not a copy of the product one. **INVERT this case
-     * when that decision lands; do not relax it.**
+     * The refusal is keyed on its REASON, not on a status: this door answers HTTP 200 `{status: 0}`
+     * for a missing row, for a foreign tenant and now for a foreign author, so a status assertion
+     * cannot tell the three apart. The predicate, the per-writer census it rests on and its two
+     * disclosed narrowings live in `ReviewTargetOwnership::authorRefusalFor()`; the full case set
+     * (both doors, both halves of the leak, the controls and the `custom.auth` trap) is
+     * `Gap335ReviewAuthorTenancyTest`.
      */
-    public function test_known_bad_the_admin_api_still_writes_an_unscoped_user_id(): void
+    public function test_the_admin_api_no_longer_writes_an_unscoped_user_id(): void
     {
         $operator = $this->makePlatformAdmin(['email' => 'g193-THE-OPERATOR@example.test']);
 
@@ -1101,13 +1105,23 @@ final class Gap193ReviewPurchaseGateAndTenancyTest extends SecurityTestCase
                 'user_id' => 1,                 // the operator, and the column's own default
             ]);
 
-        $this->assertSame(1, (int) $write->json('status'), sprintf(
-            'premise: the write was ACCEPTED -- the F1 guard does not look at `user_id`, which is '
-            . 'the finding. Body: %s', $write->getContent()
-        ));
+        $this->assertSame(200, $write->status(),
+            'never a 401 on a path the shipped app calls -- it force-clears its session on one.');
 
-        $this->assertSame(1, (int) Testimonial::withoutGlobalScopes()->findOrFail($own->id)->user_id,
-            'premise: the posted id landed in the column unscoped.');
+        $this->assertSame(
+            __('The selected reviewer is not a user of this store.'),
+            (string) $write->json('data.message'),
+            sprintf('the write must be refused, and for the AUTHOR reason rather than for a missing '
+                . 'row or a foreign store -- all three are HTTP 200 `{status: 0}` here. Body: %s',
+                $write->getContent())
+        );
+
+        $this->assertSame(
+            999999,
+            (int) \Illuminate\Support\Facades\DB::table('testimonials')->where('id', $own->id)->value('user_id'),
+            'and the RAW column is untouched. Asserted through `DB::table()` because `Testimonial` '
+            . 'is `Cachable` and an Eloquent read can serve a mutated in-memory instance.'
+        );
 
         $read = $this->withHeaders(['Authorization' => 'Bearer ' . $bearer])
             ->postJson('/api/' . $store->slug . '/product-detail', ['id' => $product->id]);
@@ -1118,11 +1132,10 @@ final class Gap193ReviewPurchaseGateAndTenancyTest extends SecurityTestCase
             (array) data_get($read->json(), 'data.product_Review', []), 'user_email'
         ));
 
-        $this->assertContains('g193-THE-OPERATOR@example.test', $emails, sprintf(
-            'F-A IS FIXED: `UpdateReview` no longer writes an unscoped `user_id`, so the operator '
-            . 'address no longer comes back. Confirm which predicate was chosen for a column that '
-            . 'holds ids from TWO tables, then INVERT this case. Emails seen: %s',
-            json_encode(array_values($emails))
+        $this->assertNotContains('g193-THE-OPERATOR@example.test', $emails, sprintf(
+            'F-A HAS REOPENED: `UpdateReview` is writing an unscoped `user_id` again, so the '
+            . 'platform operator\'s account address is being served on a merchant\'s own product '
+            . 'page. Emails seen: %s', json_encode(array_values($emails))
         ));
     }
 

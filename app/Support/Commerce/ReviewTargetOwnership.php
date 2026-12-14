@@ -4,11 +4,22 @@ namespace App\Support\Commerce;
 
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\Store;
+use App\Models\User;
+use App\Policies\UserPolicy;
 
 /**
- * DOES THIS REVIEW NAME A PRODUCT AND CATEGORY OF THE STORE IT BELONGS TO? ONE DEFINITION.
+ * DOES THIS REVIEW NAME A PRODUCT, A CATEGORY AND AN AUTHOR OF THE STORE IT BELONGS TO?
  * =================================================================================================
- * GAP-193 / `CUST-005`, and the F1 finding of its own review.
+ * GAP-193 / `CUST-005`, and the F1 finding of its own review; `GAP-335` for the author.
+ *
+ * **TWO ENTRY POINTS, NOT ONE, AND THE SPLIT IS THE DECISION RATHER THAN AN ACCIDENT OF LAYOUT.**
+ * {@see self::refusalFor()} answers the product-and-category question for all six writers of this
+ * table. {@see self::authorRefusalFor()} answers the author question for the TWO admin-API writers
+ * only, because `testimonials.user_id` holds ids from two different tables depending on which
+ * writer created the row -- so there is no one answer for all six to share, and folding it in as a
+ * third candidate would have committed them to one answer silently. Each method states the writers
+ * it serves and why.
  *
  * WHY THIS IS A SHARED CLASS AND NOT A SECOND COPY OF THE PREDICATE — THE FINDING ITSELF IS THE
  * ARGUMENT. `testimonials.product_id` has at least six writers. Five of them scope it; each does so
@@ -95,7 +106,9 @@ use App\Models\Product;
  *
  * @see \App\Http\Controllers\TestimonialController::foreignRowRefusal()
  * @see \Api\DashboardController::UpdateReview()
+ * @see \Api\DashboardController::AddReview()
  * @see \Tests\Feature\Security\Gap193ReviewPurchaseGateAndTenancyTest
+ * @see \Tests\Feature\Security\Gap335ReviewAuthorTenancyTest
  */
 final class ReviewTargetOwnership
 {
@@ -140,5 +153,176 @@ final class ReviewTargetOwnership
         }
 
         return null;
+    }
+
+    /**
+     * DOES THIS REVIEW NAME AN AUTHOR OF THE STORE IT BELONGS TO? The message to refuse with, or
+     * null when the named `users` row is inside the store's own tenant.
+     * ---------------------------------------------------------------------------------------------
+     * `GAP-335` / `CUST-005`. **A SEPARATE ENTRY POINT BESIDE `refusalFor()`, DELIBERATELY, AND THE
+     * REASON IS THE WHOLE OF WHY THIS ROW EXISTED FOR THREE WEEKS AS A SENTENCE OF DISPOSITION.**
+     * `testimonials.user_id` holds ids from **two different tables** depending on which writer
+     * created the row, so a third candidate inside `refusalFor()` would commit all six of that
+     * method's callers to one of those two answers silently. The column was therefore censused by
+     * WRITER, and the census is bounded (`Gap335ReviewAuthorTenancyTest` pins it, keyed on the
+     * table rather than on the word "review"):
+     *
+     *     Api\ApiController::product_rating()        $review->user_id = $customer->id   -> customers.id
+     *     Api\ApiController::add_review()            $Testimonial->user_id = $customer->id -> customers.id
+     *     Api\DashboardController::AddReview()       $review->user_id = $request->user_id  -> users.id
+     *     Api\DashboardController::UpdateReview()    $review->user_id = $request->user_id  -> users.id
+     *     TestimonialController::store() / ::update() never assigned     -> the migration DEFAULT of 1
+     *
+     * The two storefront writers already derive the id from the authenticated principal and need
+     * nothing; the two panel writers write `username` instead and never touch the column. **The two
+     * admin-API doors are the only writers that take it from request input, and for them it is a
+     * `users` id** -- `App\DataTables\TestimonialDataTable`'s own badge comment says so, and the
+     * sibling `CreateReview()` door exists precisely to hand the form a roster of `users` rows. So
+     * this method is the per-writer decision for that one family, and nobody else is committed by it.
+     *
+     * WHAT IT PROTECTS. `Testimonial::UserData()` is `hasOne(User::class, 'id', 'user_id')` -- the
+     * platform-wide, **unscoped** operators-and-merchants table -- and `ApiController::product_detail()`
+     * emits it as `user_email`. Measured on `4b448d561` before this guard: a merchant posting
+     * `{store_id: own, id: own review, user_id: 1}` and then reading their OWN product's detail with
+     * the SAME token got `data.product_Review[].user_email` == the platform operator's `users.email`;
+     * with `user_id: <a rival merchant's id>`, that merchant's account address, which `GAP-233`'s own
+     * block calls *"directly useful against a panel login whose registration is open"*. Raw row after
+     * the write: `"user_id":1` then `"user_id":3`, in `DB::table('testimonials')`.
+     *
+     * THE TENANT RELATION IS ASKED OF THE **NAMED ROW**, THROUGH THE ONE DEFINITION OF IT.
+     * `UserPolicy::merchantTenantRoot()` is `creatorId()` only when that id is a type-`admin` user,
+     * so a row rooted at the platform resolves to null and is refused -- which matters because
+     * **every merchant has `created_by = 1` and `created_by = 1` is NOT a tenant** (CLAUDE.md §1,
+     * where reading it as one was an account takeover). A second copy of that rule is a second thing
+     * to get wrong, which is why `UserPolicy`'s is called rather than imitated.
+     *
+     * THE STORE'S OWN CREATOR IS ADMITTED BY ID, AND THAT LIMB IS NOT REDUNDANT: it is what keeps
+     * the platform operator out of a lockout on the platform's OWN store.
+     * `PermissionTableSeeder` creates that store with `created_by = 1`, and `merchantTenantRoot()`
+     * answers null for the operator by design, so the tenant limb alone would refuse the operator
+     * every author on their own store. For a merchant store the two limbs agree.
+     *
+     * **TWO DISCLOSED NARROWINGS, because this project treats an undisclosed one as a defect in
+     * itself.** (a) The platform operator may no longer name THEMSELVES as the author of a review on
+     * a MERCHANT's store -- that is the measured attack's exact shape with a different caller, and
+     * publishing the operator's address on a merchant's product page is the hazard, not a feature.
+     * (b) A staff row the OPERATOR created, carrying `current_store = <this store>`, is refused even
+     * though `CreateReview()`'s roster would offer it: it belongs to no merchant tenant, which is
+     * P1-SEC-66's rule and the refusing direction.
+     *
+     * NOT NARROWED TO `current_store`, though the roster door spells it that way. `ownedStoreIds()`
+     * records the measured reason: a merchant with two stores legitimately acts on one while
+     * `current_store` names the other, and *"scoping those lookups by `$store->id` would have been a
+     * tighter predicate that BROKE a real merchant flow -- the failure mode this phase has already
+     * hit twice"*. Crossing between a merchant's own stores is not a tenancy violation.
+     *
+     * THE SHIPPED CLIENT IS VERIFIED, NOT ASSUMED. `AddReviewController.onInit()` sets
+     * `userId.value = Prefs.getUserID()` and **nothing else in the app ever assigns it** (`userList`
+     * is declared and the fetch that would fill it is commented out), so the admin app posts the
+     * signed-in principal's own `users.id` with `store_id` from `Prefs.getStoreID()`, which
+     * `ChangeStore()` keeps in step with `users.current_store`. Both limbs admit that pair -- the
+     * owner by id, a staff member by root -- so the app cannot trip this guard at all.
+     * `Gap335ReviewAuthorTenancyTest` drives the app's own two request bodies as controls.
+     *
+     * `filter_var` STRICTLY, for the reason `refusalFor()` gives: MySQL coerces `'1abc'` to row 1 in
+     * a `WHERE id = ?` comparison and **row 1 is the operator**, so a guard that accepts the string
+     * and a lookup that coerces it would disagree about which row was judged. Measured with PHP
+     * rather than recalled: `filter_var` refuses `'2abc'`, `'2.0'` and `'2e0'` where `(int)` yields
+     * 2 for all three and `is_numeric` agrees with neither. It DOES tolerate surrounding whitespace
+     * (`' 2'` -> 2), and that is not a gap of the same kind: the integer it yields is the integer
+     * the `integer` column stores and the integer `UserData()` then resolves, so there is no
+     * judged-one-row-store-another gap to open. The test case for this is built out of values that
+     * cast to the store's OWN owner, because `'1abc'` casting to the operator would be refused by
+     * the tenant limb anyway and a cast-based guard would pass such a case by accident.
+     *
+     * AN ABSENT OR EMPTY AUTHOR IS NOT A REFUSAL, exactly as for `product_id` above: `UpdateReview`
+     * writes the column behind `$request->has(...)` and must stay optional, and `AddReview`'s own
+     * validator already makes it `required`. **`'0'` IS INSIDE THAT "EMPTY", because `empty('0')` is
+     * true in PHP -- so a posted `0` is written as *no author*, and it is left that way on purpose.**
+     * Two methods of one class disagreeing about what `'0'` means would be worse than either answer,
+     * `product_id = '0'` has always been admitted the same way, and the guard's job is containment:
+     * `0` names nobody to contain, `UserData()` resolves no row for it, and the reader hands back an
+     * empty `user_email` -- measured, not argued
+     * (`Gap335ReviewAuthorTenancyTest::test_a_zero_author_is_no_author_and_discloses_nothing`). It
+     * is safer than the column's own migration default of 1, which is the platform operator.
+     *
+     * THE CALLERS PASS `$request->user_id`, AND `$request->input('user_id')` IS NOT THE SAME READ --
+     * both call sites spelled it `input()` until 2026-12-14, which is this codebase's named "which
+     * request key does the handler read" defect sitting inside the fix for it. `Request::__get`
+     * answers from `all()`, i.e. `array_replace_recursive(input(), allFiles())`; `input()` never sees
+     * a file part. Everything else at both doors reads `all()` -- `AddReview`'s duplicate check and
+     * its write, `UpdateReview`'s `has()` test and its write -- so a multipart part NAMED `user_id`
+     * reached the write having been judged `null` here. Measured on a real `UploadedFile`:
+     * `empty()` is false, so this method does not short-circuit; `filter_var(..., VALIDATE_INT)` is
+     * `false` with NO throw, so the aligned guard refuses it cleanly; and `(string)` yields PHP's own
+     * temp path, which matches no `users.id`. So what the asymmetry let through was a corrupt author
+     * column and never a cross-tenant read -- but a guard that judges a different expression from the
+     * one the write takes is a bypass whatever it happens to let through. The same measurement cuts
+     * once more: `(int) $uploadedFile` is **1, the platform operator**, which is a second reason the
+     * integer limb is `filter_var` rather than a cast (roster `M6`).
+     *
+     * TWO RESIDUALS, RECORDED RATHER THAN DISCOVERED LATER, both the same shape as `refusalFor()`'s.
+     *
+     *   1. `User` IS `Cachable`, so a fixture that raw-writes `users.type` or `users.created_by`
+     *      with `DB::table()` and then drives one of these doors can be judged on the PRE-write row
+     *      -- and under `CACHE_STORE=array` that stale read lives for the rest of the test. This is
+     *      a hazard for TEST AUTHORS rather than for production: there is no raw write to `users`
+     *      in production code. Write such a fixture through Eloquent, or `(new User)->flushCache()`.
+     *      `merchantTenantRoot()` performs a second such read for the ROOT row, so both the named
+     *      row and its employer are exposed to it.
+     *   2. The storefront WEB renderer resolves a review's author against `customers`
+     *      ({@see ProductReviews}, limb (b)), while this family's column is a `users` id -- the
+     *      conflation that made the per-writer split necessary in the first place, and which
+     *      `ProductReviews` already records as a named residual. This guard does not change that in
+     *      kind: it only narrows what the column may hold to this tenant, so a within-tenant
+     *      mis-attribution stays possible and a CROSS-tenant one no longer is. A hand-crafted
+     *      request could previously put a real `customers` id here and have the web renderer print
+     *      that shopper's first name; it now cannot, which is a disclosed narrowing of a capability
+     *      no shipped surface offers -- `CreateReview()`'s roster is `users` rows and the admin app
+     *      posts its own id.
+     *
+     * @param  Store|null  $store      the store the review belongs to, from `resolveOwnedStore()` --
+     *                                 the ROW rather than the id, because the tenant root is read off
+     *                                 it and a caller holding only an id has not proved ownership
+     * @param  mixed  $postedUserId    as posted
+     */
+    public static function authorRefusalFor(?Store $store, $postedUserId): ?string
+    {
+        if (empty($postedUserId)) {
+            return null;
+        }
+
+        $message = __('The selected reviewer is not a user of this store.');
+
+        $userId = filter_var($postedUserId, FILTER_VALIDATE_INT);
+
+        if ($store === null || $userId === false || $userId <= 0) {
+            return $message;
+        }
+
+        $tenantRoot = filter_var($store->created_by, FILTER_VALIDATE_INT);
+
+        /* A store whose creator cannot be read roots no tenant, so nobody is inside it. */
+        if ($tenantRoot === false || $tenantRoot <= 0) {
+            return $message;
+        }
+
+        /*
+         * `withoutGlobalScopes()` for `UserPolicy::tenantRootIsAMerchant()`'s own stated reason:
+         * `User` is absent from `config/tenancy.php`'s `scoped_models` so there is no scope to drop
+         * today, but a future one must not be able to turn this read into null and have the caller
+         * read that as "yes". A row that cannot be read at all is refused, which is fail-closed.
+         */
+        $named = User::withoutGlobalScopes()->whereKey($userId)->first();
+
+        if ($named === null) {
+            return $message;
+        }
+
+        if ((int) $named->id === $tenantRoot) {
+            return null;
+        }
+
+        return UserPolicy::merchantTenantRoot($named) === $tenantRoot ? null : $message;
     }
 }

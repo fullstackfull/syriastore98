@@ -5866,10 +5866,13 @@ public function ViewProduct(Request $request)
          * this family has already produced), and its `MerchantPermissions` limb answers the platform
          * operator the wildcard, which `isAbleTo()` alone REFUSES -- there is no super-admin bypass here.
          *
-         * THE OTHER HALF OF THAT FINDING IS NOT CLOSED HERE: `user_id` still carries no `exists:` rule and
-         * no store predicate, so a permitted caller can still attribute a review to another tenant's
-         * customer id or to none at all. That is a validation question with its own disposition; a
-         * permission gate is not a fix for it and must not be reported as one.
+         * THE OTHER HALF OF THAT FINDING IS NOW CLOSED, AND THIS BLOCK SAID IT WAS OPEN UNTIL
+         * 2026-12-14 -- which is the half a reader would have gone hunting for. `user_id` carried no
+         * `exists:` rule and no store predicate, so a permitted caller could attribute a review to
+         * the platform operator or to another tenant's `users` row; `GAP-335` measured what came
+         * back. The guard is below, beside the duplicate check that reads the same column, and the
+         * permission gate above is still not a fix for it -- the two are separate axes and neither
+         * substitutes for the other.
          */
         if (! $this->callerMayActInStore(['Create Testimonial'], $store->id)) {
             return $this->storePermissionDenied();
@@ -5900,6 +5903,33 @@ public function ViewProduct(Request $request)
                 'message' => __('Product not found.')
             ], __("Product not found."));
         }
+        /*
+         * GAP-335. THE OTHER HALF OF THE 2026-11-25 FINDING, WHICH THIS BLOCK SAID WAS STILL OPEN.
+         *
+         * `user_id` is a `users` id here and was written straight from request input with no
+         * `exists:` rule and no store predicate, so a permitted caller could attribute a review to
+         * the platform operator or to a rival merchant -- and `Testimonial::UserData()` is
+         * `hasOne(User::class, ...)`, which `ApiController::product_detail()` emits as `user_email`.
+         * Measured on `4b448d561`: the operator's and a rival merchant's `users.email` came back on
+         * the attacker's OWN product page. ABOVE the duplicate check, which reads the same column,
+         * and above every write, so a refusal changes nothing. The predicate, the per-writer census
+         * it rests on and its two disclosed narrowings are in
+         * `App\Support\Commerce\ReviewTargetOwnership::authorRefusalFor()`; `$this->error()` and
+         * never 401, the envelope this handler already uses for `Product not found.`
+         *
+         * The argument is `$request->user_id`, NOT `$request->input('user_id')`. The duplicate
+         * check immediately below and the write both read `all()`, and the two expressions are not
+         * the same read -- which is measured, with what it let through, in that method's docblock.
+         */
+        $authorRefusal = \App\Support\Commerce\ReviewTargetOwnership::authorRefusalFor(
+            $store,
+            $request->user_id
+        );
+
+        if ($authorRefusal !== null) {
+            return $this->error(['message' => $authorRefusal], $authorRefusal);
+        }
+
         $is_Review = Testimonial::where('user_id', $request->user_id)->where('product_id', $request->product_id)->where('store_id', $store->id)->exists();
 
         if ($is_Review) {
@@ -6080,22 +6110,22 @@ public function DeleteReview($id)
      * review: store B's average went 5 -> 1, HTTP 200 `{"status":1}`.
      *
      * **ALL THREE INPUT-WRITTEN COLUMNS, ACCOUNTED FOR EXPLICITLY. `product_id` CLOSED,
-     * `category_id` CLOSED, `user_id` STILL OPEN.** `user_id` is written straight from input below
-     * with no `exists:` rule and no store predicate, and `testimonials.user_id` is read through
-     * `Testimonial::UserData()` and emitted as `user_email` by `ApiController::product_detail()`.
-     * So a merchant posting `{store_id: <own>, id: <own review>, user_id: 1}` and then reading
-     * their own product's detail gets the PLATFORM OPERATOR's `users.email` back in
-     * `data.product_Review[].user_email` -- measured in
-     * `Gap193ReviewPurchaseGateAndTenancyTest`. Live and PRE-EXISTING, and this door is where the
-     * primitive is most useful, because the attacker re-points an EXISTING row instead of needing
-     * a reviewable pair.
+     * `category_id` CLOSED, AND `user_id` CLOSED SINCE 2026-12-14 BY THE GUARD BELOW** -- this
+     * block read *"`user_id` STILL OPEN"* until then, and that was true when it was written.
+     * `user_id` was written straight from input with no `exists:` rule and no store predicate, and
+     * `testimonials.user_id` is read through `Testimonial::UserData()` and emitted as `user_email`
+     * by `ApiController::product_detail()`. So a merchant posting
+     * `{store_id: <own>, id: <own review>, user_id: 1}` and then reading their own product's detail
+     * got the PLATFORM OPERATOR's `users.email` back in `data.product_Review[].user_email` --
+     * measured on `4b448d561`, raw row and all, and this door is where the primitive was most
+     * useful, because the attacker re-points an EXISTING row instead of needing a reviewable pair.
      *
-     * IT IS NAMED RATHER THAN CLOSED, AND NOT BY ADDING IT TO THE SHARED CLASS, for the reason
-     * `AddReview`'s own block already gives: the column holds ids from **two different tables**
+     * IT IS CLOSED BY A SECOND ENTRY POINT AND NOT BY ADDING A CANDIDATE TO `refusalFor()`, for the
+     * reason `AddReview`'s own block gives: the column holds ids from **two different tables**
      * depending on which writer created the row -- the storefront writers store a `customers` id,
-     * the admin writers a `users` id -- so the correct predicate is a DECISION about what that
-     * column means, not a copy of the product one. Widening `ReviewTargetOwnership` would commit
-     * to one of those two answers silently.
+     * the admin writers a `users` id -- so the predicate is a DECISION about what the column means
+     * to THIS writer family, not a copy of the product one, and widening `refusalFor()` would
+     * commit its six callers to one of those two answers silently.
      *
      * THE ENVELOPE AND THE CLIENT ARE BOTH VERIFIED, not assumed -- I raised each as a concern and
      * an independent pass settled both in the fix's favour. `$this->error()` is right: the shipped
@@ -6123,6 +6153,33 @@ public function DeleteReview($id)
 
     if ($reviewTargetRefusal !== null) {
         return $this->error(['message' => $reviewTargetRefusal], $reviewTargetRefusal);
+    }
+
+    /*
+     * GAP-335. THE THIRD INPUT-WRITTEN COLUMN, WHICH THE BLOCK ABOVE NAMED AS STILL OPEN AND
+     * `Gap193ReviewPurchaseGateAndTenancyTest` PINNED AS KNOWN-BAD. It is closed here and that case
+     * is inverted. Measured on `4b448d561` before this guard: `{store_id: own, id: own review,
+     * user_id: 1}` was accepted, the raw row carried `"user_id":1`, and reading the merchant's own
+     * product detail with the same token answered `data.product_Review[].user_email` == the platform
+     * operator's address; with a rival merchant's id, that merchant's address.
+     *
+     * NOT BY WIDENING `refusalFor()`, for the reason the block above gives -- the column holds ids
+     * from two different tables depending on the writer -- so the per-writer decision for the
+     * admin-API family, the census that bounds it to this door and `AddReview`, and its two
+     * disclosed narrowings are in `App\Support\Commerce\ReviewTargetOwnership::authorRefusalFor()`.
+     * ABOVE every write, and `$this->error()` rather than 401, exactly as the sibling guard.
+     *
+     * The argument is `$request->user_id`, NOT `$request->input('user_id')`. The `has()` test and
+     * the write immediately below both read `all()`, and the two expressions are not the same read
+     * -- which is measured, with what it let through, in that method's docblock.
+     */
+    $authorRefusal = \App\Support\Commerce\ReviewTargetOwnership::authorRefusalFor(
+        $store,
+        $request->user_id
+    );
+
+    if ($authorRefusal !== null) {
+        return $this->error(['message' => $authorRefusal], $authorRefusal);
     }
 
     if ($request->has('user_id') && $request->user_id !== null && $request->user_id !== '') {
