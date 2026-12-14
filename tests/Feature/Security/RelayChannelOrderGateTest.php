@@ -1471,31 +1471,12 @@ class RelayChannelOrderGateTest extends SecurityTestCase
     /**
      * AND THE GATE IS NOT A WIDENING OF `place-order`'s VALIDATION. A `cod` checkout on a store
      * with no payment-method rows at all is the ordinary storefront journey and must be untouched:
-     * `RelayChannel::canonicalise()` answers null for `cod`, `payu` and the other forty-nine
-     * spellings, and the rule then passes before it reads any flag.
-     *
-     * **`stripe` WAS IN THIS LOOP AND IS NOT ANY MORE, AND THE REASON IS NOT THAT IT STOPPED
-     * BEING ORDINARY — IT IS THAT A SECOND GATE NOW STANDS ON THE SAME RULE LINE.** GAP-1116 added
-     * `App\Rules\StoreOffersRefundRail` beside this one, and it judges exactly the payment types
-     * `RefundDriverRegistry` can serve — `stripe` among them — refusing one that a store does not
-     * offer. Measured on this fixture: `supports('stripe')` is TRUE and `supports('cod')`,
-     * `supports('payu')` and `supports('bank_transfer')` are all FALSE, so the three types left
-     * here are judged by NEITHER gate and still prove this one has not widened. The `stripe` case
-     * is not dropped: it moved to the method below, which pins the refusal to the OTHER gate's
-     * reason, and that is a stronger statement than its acceptance ever was — acceptance could not
-     * tell this gate from a fixture that enabled nothing, whereas the reason can.
+     * `RelayChannel::canonicalise()` answers null for `cod`, `stripe`, `payu` and the other
+     * forty-nine spellings, and the rule then passes before it reads any flag.
      */
     public function test_place_order_still_takes_an_ordinary_cod_checkout(): void
     {
-        foreach (['cod', 'payu', 'bank_transfer'] as $type) {
-            $this->assertNull(RelayChannel::canonicalise($type),
-                'this loop is only an argument about THIS gate while every type in it is one the '
-                . 'relay resolver does not name; "' . $type . '" is one it does.');
-            $this->assertFalse(app(\App\Services\Payments\Refunds\RefundDriverRegistry::class)->supports($type),
-                'this loop is only an argument about THIS gate while every type in it is one the '
-                . 'GAP-1116 refund-rail gate does not judge either; "' . $type . '" is one it does, '
-                . 'so a refusal here would not say which gate refused.');
-
+        foreach (['cod', 'stripe', 'bank_transfer'] as $type) {
             [$store, $customer, $product, $shippingId] = $this->apiCheckout();
 
             $response = $this->postPlaceOrder($store, $customer, $shippingId, $type);
@@ -1506,61 +1487,6 @@ class RelayChannelOrderGateTest extends SecurityTestCase
             $this->assertSame(1, (int) DB::table('orders')->where('store_id', $store->id)->count());
             $this->assertSame(self::OPENING_STOCK - 2, $this->stockOf($product));
         }
-    }
-
-    /**
-     * AND THE ONE TYPE THAT *IS* REFUSED HERE IS REFUSED BY THE OTHER GATE, BY ITS OWN REASON.
-     *
-     * Two rules now sit on one `payment_type` line, both answering HTTP 200 `{status: 0}` through
-     * the same validator envelope, so a status code cannot tell them apart and neither can "the
-     * request was refused". Only the message can. This case is what stops a future widening of the
-     * RELAY rule from hiding behind GAP-1116's: if `RelayChannel::CHANNEL_REFUSAL` or
-     * `DISABLED_REFUSAL` ever answers for `stripe`, this fails even though the request is refused
-     * either way.
-     *
-     * The second half is the half that keeps the new gate honest in the other direction: a store
-     * that HAS switched Stripe on takes the same checkout, so the refusal is a property of the
-     * store's offer and not of the word `stripe`. Only `is_cod_enabled` and
-     * `is_bank_transfer_enabled` are on by default (`Utility`'s defaults), which is why a fresh
-     * fixture store offers no rail at all.
-     */
-    public function test_place_order_refuses_stripe_by_the_refund_rail_reason_not_this_gates(): void
-    {
-        [$store, $customer, $product, $shippingId] = $this->apiCheckout();
-
-        $response = $this->postPlaceOrder($store, $customer, $shippingId, 'stripe');
-        $body = (string) $response->getContent();
-
-        $this->assertSame(200, $response->getStatusCode(),
-            'the refund-rail refusal must answer in the shape this file already pins: HTTP 200 '
-            . 'with {status: 0}, never a 401 the Flutter client force-logs-out on. Body: '
-            . substr($body, 0, 400));
-        $this->assertSame(0, (int) $response->json('status'), 'Body: ' . substr($body, 0, 400));
-        $this->assertStringContainsString(
-            \App\Support\Commerce\OfferedPaymentRail::NOT_OFFERED_REFUSAL,
-            $body,
-            'stripe was refused for some other reason than the GAP-1116 rail gate. Body: '
-            . substr($body, 0, 400));
-        $this->assertStringNotContainsString(RelayChannel::CHANNEL_REFUSAL, $body,
-            'THIS gate refused a payment type that names no relay channel, which is exactly the '
-            . 'widening the method above exists to refuse. Body: ' . substr($body, 0, 400));
-        $this->assertStringNotContainsString(RelayChannel::DISABLED_REFUSAL, $body,
-            'THIS gate refused a payment type that names no relay channel. Body: '
-            . substr($body, 0, 400));
-        $this->assertNothingWasSold($store, $product);
-
-        /* The same checkout on a store that offers Stripe. Written through the model so the
-           `Cachable` read in `Utility::GetValueByName()` is flushed (SecurityTestCase documents
-           why a raw insert would leave the pre-write set in place under CACHE_STORE=array). */
-        \App\Models\Setting::putForStore('is_stripe_enabled', 'on', $store->id, $store->created_by);
-
-        $again = $this->postPlaceOrder($store, $customer, $shippingId, 'stripe');
-
-        $this->assertSame(1, (int) $again->json('status'),
-            'a store that has switched Stripe on was still refused, so the gate is keyed on the '
-            . 'word rather than on the offer. Body: ' . substr((string) $again->getContent(), 0, 400));
-        $this->assertSame('stripe', (string) DB::table('orders')
-            ->where('store_id', $store->id)->value('payment_type'));
     }
 
     // ================================================================================ assertions

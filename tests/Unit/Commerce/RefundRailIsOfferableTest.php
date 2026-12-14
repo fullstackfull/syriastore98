@@ -18,17 +18,17 @@ use Tests\TestCase;
  * That branch must stay unreachable for a real shopper, and the only way it becomes reachable is a
  * driver registered for a gateway `PaymentSettingController::getPaymentGateways()` has no entry
  * for. So the eighth rail's author learns it here, in a 0.2-second Unit case, rather than from a
- * merchant whose checkout stopped working.
+ * merchant whose refund was silently withheld.
  *
  * **THE FLAG NAME IS NOT A FUNCTION OF THE PAYMENT TYPE, and that is why the catalogue is read
  * rather than a string built.** Measured over the whole catalogue: three ids carry a capital in
  * their flag (`is_Xendit_enabled`, `is_Senangpay_enabled`, `is_Paymera_enabled`) and the other
  * forty-nine do not, and `Xendit` is a REGISTERED RAIL — so `'is_' . $type . '_enabled'` would name
- * a settings row that does not exist for it and every Xendit checkout would be refused. The second
+ * a settings row that does not exist for it and every Xendit REFUND would be withheld. The second
  * case below asserts that disagreement directly, so the hazard cannot decay into folklore.
  *
  * @see \App\Support\Commerce\OfferedPaymentRail
- * @see \App\Rules\StoreOffersRefundRail
+ * @see \App\Services\Payments\Refunds\GatewayRefundExecutor::settle()
  */
 class RefundRailIsOfferableTest extends TestCase
 {
@@ -112,16 +112,19 @@ class RefundRailIsOfferableTest extends TestCase
             }
 
             $this->assertNull(
-                OfferedPaymentRail::refusalFor($id, 12345),
+                OfferedPaymentRail::railNamed($id),
                 "This gate must not judge {$id}: the registry serves no refund driver for it, so "
-                . 'it can steer none, and refusing it would be a business change nobody '
-                . 'authorised.'
+                . 'it can steer none, and withholding a refund for it would be a business change '
+                . 'nobody authorised. `GatewayRefundExecutor::settle()` has already returned '
+                . '`outcome: null` for such a type before the offer question is reached, and '
+                . 'StorefrontOrderPaymentRailNotCallerChosenTest asserts that ordering from the '
+                . 'method\'s own source; this is the same statement at the predicate.'
             );
         }
 
         foreach (['', 'not-a-payment-method', ['stripe'], null, 0] as $value) {
             $this->assertNull(
-                OfferedPaymentRail::refusalFor($value, 12345),
+                OfferedPaymentRail::railNamed($value),
                 'A value the registry serves no driver for is not this gate\'s business: '
                 . var_export($value, true)
             );

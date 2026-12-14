@@ -14,16 +14,37 @@ use App\Services\Payments\Refunds\RefundDriverRegistry;
  * PROVIDER'S API a refund is sent to. At the two storefront API order writers
  * (`Api\ApiController::place_order()` and `::ordersave()`) the column is assigned straight from the
  * request body, so the string that selects the provider was chosen by whoever placed the order.
- * This class is the server-side answer those writers use instead of trusting it outright.
  *
  * ═════════════════════════════════════════════════════════════════════════════════════════════════
- * WHY THIS IS A CONSTRAINT AND NOT A DERIVATION, SAID PLAINLY RATHER THAN DRESSED UP
+ * THE GUARD IS ON THE REFUND EXECUTION PATH, NOT ON THE ORDER WRITE — AND THE FIRST ATTEMPT WAS
+ * WRONG IN A WAY WORTH KEEPING WRITTEN DOWN
  * ═════════════════════════════════════════════════════════════════════════════════════════════════
  *
- * The owner's ruling asks for the column to be *"set from the server's own knowledge of which rail
- * actually processed the order"*. **NEITHER WRITER HAS THAT KNOWLEDGE, and that was measured rather
- * than assumed** — so this is the ruling's second branch (*"constrain the value ... and say so,
- * rather than pretending to derive it"*). The three measurements:
+ * **The column keeps taking the shopper's label.** An order row is a historical record and the
+ * owner's ruling preserves it: *"Existing orders keep their recorded `payment_type` exactly as it
+ * is ... no change to what the API accepts or answers for existing clients."* What must be refused
+ * is **sending a refund down a provider's API the store does not offer**, so the check belongs
+ * where that call is constructed: {@see \App\Services\Payments\Refunds\GatewayRefundExecutor::settle()}.
+ *
+ * **THE FIRST PLACEMENT PUT THIS ON BOTH WRITERS' `payment_type` VALIDATION RULE AND REDDENED AN
+ * EXISTING SECURITY CONTROL.** `RelayChannelOrderGateTest::
+ * test_place_order_still_takes_an_ordinary_cod_checkout` loops `['cod', 'stripe', 'bank_transfer']`
+ * against a fresh store and asserts all three complete; its docblock states the contract in so many
+ * words — *"A `cod` checkout on a store with no payment-method rows at all is the ordinary
+ * storefront journey and must be untouched: `RelayChannel::canonicalise()` answers null for `cod`,
+ * `stripe`, `payu` and the other forty-nine spellings"*. So by an existing control's own stated
+ * contract a `stripe` checkout on a settings-free store IS the ordinary journey, and a rule that
+ * refuses it is the general payment-method allowlist that `StoreOffersRelayChannel`'s docblock
+ * records as the unauthorised business change — narrowed to the subset of types that happen to have
+ * refund drivers, which does not make it a different thing. Measured both ways: that file is 44
+ * passed on the integration head without this branch, and the `stripe` arm failed with
+ * `{"status":0,...,"This store does not o..."}` with the rule on the line. **The reasoning was
+ * right and the placement was wrong.**
+ *
+ * ═════════════════════════════════════════════════════════════════════════════════════════════════
+ * WHY THE WRITERS COULD NOT HAVE DERIVED THE RAIL EITHER — measured, and still the reason this is a
+ * CONSTRAINT on the refund rather than a correction of the column
+ * ═════════════════════════════════════════════════════════════════════════════════════════════════
  *
  *   1. `place_order()` assigns the LITERAL `'Unpaid'` and consults no payment-status resolver, so
  *      no gateway is asked anything on that path. (`RelayChannelOrderGateTest::
@@ -31,19 +52,14 @@ use App\Services\Payments\Refunds\RefundDriverRegistry;
  *   2. `ordersave()` derives its status through `PaymentVerificationService::
  *      resolveOrderPaymentStatus()`, whose evidence is `consumeVerification()` — a SESSION record
  *      written only by the web gateway-return controllers. On a token-authenticated API request
- *      there is none, so a gateway `payment_type` lands `Pending`: measured, not reasoned.
+ *      there is none, so a gateway `payment_type` lands `Pending`: measured, not reasoned. **The
+ *      GAP-1116 register row says both writers set `Unpaid`; that half is wrong.**
  *   3. **THE GATEWAY LEG THAT DOES EXIST ON THIS API PERSISTS NOTHING.**
  *      `Api\ApiController::payment_sheet()` creates a real Stripe PaymentIntent and its own comment
  *      says *"the order is written later, by `place_order`"* — and it returns the `clientSecret`
  *      and keeps neither the intent id nor a session record. So on the one journey where a rail
- *      genuinely DID run, the server still cannot say so at the write.
- *
- * **MEASUREMENT 3 IS ALSO WHY A RAIL NAME CANNOT SIMPLY BE REFUSED HERE.** `payment_list()`
- * advertises the whole gateway catalogue to the storefront client, store by store, and
- * `payment_sheet()` is a Stripe checkout whose order is written by `place_order()`. A rule that
- * refused every rail-bearing `payment_type` at these two doors would refuse that shipped journey.
- * The honest line is therefore not *"no rail may be named"* but **"a rail may be named only by a
- * store that offers it"** — which is exactly the question the platform already answers.
+ *      genuinely DID run, the server still cannot say so at the write. (That dropped id is the
+ *      `REFERENCE_REACHABLE_BUT_UNRECORDED` shape for this API leg, reported separately.)
  *
  * ═════════════════════════════════════════════════════════════════════════════════════════════════
  * THE SAFE SET IS READ, NOT RESTATED — and the spelling is why that matters
@@ -62,42 +78,42 @@ use App\Services\Payments\Refunds\RefundDriverRegistry;
  *
  * **IT FAILS CLOSED, AND A RATCHET MAKES THAT UNREACHABLE.** A rail the catalogue does not name is
  * treated as not offered, because the alternative — passing a rail nobody can check — is the defect
- * this class exists to close. For that to refuse a real customer, a driver would have to be
- * registered for a gateway the platform has no settings entry for;
+ * this class exists to close. For that to withhold a real merchant's gateway refund, a driver would
+ * have to be registered for a gateway the platform has no settings entry for;
  * `Tests\Unit\Commerce\RefundRailIsOfferableTest` asserts every registered rail has one, so such a
- * driver fails CI before it can reach a shopper.
+ * driver fails CI before it can reach an order.
  *
  * ═════════════════════════════════════════════════════════════════════════════════════════════════
  * WHAT IT DELIBERATELY DOES NOT JUDGE
  * ═════════════════════════════════════════════════════════════════════════════════════════════════
  *
- * Only payment types `RefundDriverRegistry` can SERVE. `cod`, `bank_transfer`, the two relay
- * spellings and all forty-odd gateways with no refund driver pass through untouched, exactly as
- * before — because none of them can steer a driver, and widening this into a general payment-method
- * allowlist would refuse live payment methods on stores that have them switched on. That is the
- * narrowness `StoreOffersRelayChannel`'s own docblock records as the boundary of what was
- * authorised, and it is kept here for the same reason.
+ * Nothing about any checkout. No order is refused, no `payment_type` is rewritten and no API
+ * response changes: the only behaviour that moves is whether `settle()` constructs a provider call.
+ * And it is asked only for a type `RefundDriverRegistry` already served a driver for — `cod`,
+ * `bank_transfer`, the two relay spellings and the forty-odd gateways with no refund driver never
+ * reach it, because `settle()` has already returned by then with `outcome: null`, the pre-rail
+ * behaviour. That ordering is the structural reason this cannot widen, and it is asserted.
  *
  * The judgement therefore WIDENS ON ITS OWN as rails land: the eighth driver is covered by the day
  * it is registered, with no edit here.
  *
- * @see \App\Rules\StoreOffersRefundRail
+ * @see \App\Services\Payments\Refunds\GatewayRefundExecutor::settle()
  * @see \App\Services\Payments\Refunds\RefundDriverRegistry
  * @see \App\Http\Controllers\PaymentSettingController::getPaymentGateways()
  */
 class OfferedPaymentRail
 {
     /**
-     * THE REASON, AS A CONSTANT, so a test can key a refusal on this gate rather than on a status
-     * code. `ApiResponser::error()` answers HTTP **200** with `{status: 0}` and both writers' own
-     * success is HTTP 200 too, so the code separates nothing; and both handlers hold a dozen other
-     * HTTP-200 refusals a "was it refused" assertion would be satisfied by.
+     * THE REASON, AS A CONSTANT, so a test can key the refusal on this gate rather than on a state.
      *
-     * DISTINCT FROM `RelayChannel::DISABLED_REFUSAL` ON PURPOSE, although the two gates sit on the
-     * same validator line: an identical sentence would make a case unable to tell which gate
-     * answered.
+     * `RefundOutcome::unavailable()` is also what a missing capture reference answers, two lines
+     * further down the same method, so `outcome->state` separates nothing; only the sentence does.
+     *
+     * Merchant-facing, in the register of its sibling (*"This order has no payment reference from
+     * the gateway, so a refund cannot be sent to it."*), and translated in both
+     * `resources/lang/en.json` and `resources/lang/ar.json`.
      */
-    public const NOT_OFFERED_REFUSAL = 'This store does not offer that payment provider.';
+    public const REFUND_RAIL_NOT_OFFERED = 'This order names a payment provider this store does not offer, so a refund cannot be sent to it.';
 
     /**
      * The registry's own key for this value, or null when the registry serves no driver for it.
@@ -109,16 +125,13 @@ class OfferedPaymentRail
      *
      * **THE `strtolower(trim(...))` ON THIS LINE IS DEFENCE IN DEPTH AND NOT THE CONTROL, AND THAT
      * IS RECORDED RATHER THAN PAPERED OVER WITH A WEAKER MUTATION.** Replacing it with a bare
-     * `(string) $paymentType` left all 23 cases of `StorefrontOrderPaymentRailNotCallerChosenTest`
-     * and `RefundRailIsOfferableTest` GREEN — a SURVIVING MUTANT, measured — because it changes no
-     * behaviour: `supports()` normalises before the lookup and {@see enableFlagFor()} normalises
-     * before the catalogue comparison, so the raw string reaches two readers that each lower-case
-     * it. The normalisation that IS load-bearing is `enableFlagFor()`'s, and removing THAT is
-     * caught in three cases (the catalogue spells `Xendit` with a capital while the registry's key
-     * is `xendit`, so a raw comparison makes a registered rail unofferable and the gate then
-     * refuses every Xendit checkout). This line stays because it makes the method's contract
-     * *"the registry's own key"* true of its return value, which `refusalFor()` hands to
-     * `isOfferedBy()`.
+     * `(string) $paymentType` left every case of the two GAP-1116 suites GREEN — a SURVIVING
+     * MUTANT, measured — because it changes no behaviour: `supports()` normalises before the lookup
+     * and {@see enableFlagFor()} normalises before the catalogue comparison, so the raw string
+     * reaches two readers that each lower-case it. The normalisation that IS load-bearing is
+     * `enableFlagFor()`'s, and removing THAT is caught in three cases (the catalogue spells
+     * `Xendit` with a capital while the registry's key is `xendit`, so a raw comparison makes a
+     * registered rail unofferable and the gate then withholds every Xendit refund).
      */
     public static function railNamed($paymentType): ?string
     {
@@ -162,13 +175,16 @@ class OfferedPaymentRail
      * Has this store switched the payment type on?
      *
      * THE LITERAL `'on'`, like `RelayChannel::isEnabledFor()` — and for the reason that class
-     * records: `Utility::GetValueByName()` supplies no default, so `!empty()` would admit `'off'`
-     * spelled any other way, and a merchant who has never seen the screen would be treated as
-     * having switched a provider on.
+     * records: `Utility::GetValueByName()` supplies no default for a gateway flag, so `!empty()`
+     * would admit `'off'` and treat a merchant who has never seen the screen as having switched a
+     * provider on. Only `is_cod_enabled` and `is_bank_transfer_enabled` are on by default
+     * (`Utility`'s own defaults), and neither names a refund rail.
      *
      * READ BY NAME AND STORE. `getAdminAllSetting()` with no arguments resolves its user from the
-     * `web` guard, which is null for every storefront shopper, and falls through to the lowest-id
-     * merchant on the platform; `P1-SEC-21 (b)` is that exact defect on a neighbouring read.
+     * `web` guard, which is null on a queued or storefront-initiated path, and falls through to the
+     * lowest-id merchant on the platform; `P1-SEC-21 (b)` is that exact defect on a neighbouring
+     * read. The empty-store-id guard below is what keeps `Utility::GetValueByName()`'s own
+     * `getCurrentStore() ?: getRouteStoreId()` fallback out of this answer.
      */
     public static function isOfferedBy(string $paymentType, $storeId): bool
     {
@@ -182,25 +198,14 @@ class OfferedPaymentRail
     }
 
     /**
-     * THE WRITERS' GATE IN ONE ANSWER: the reason to refuse, or null.
+     * THE REFUND PATH'S GATE IN ONE ANSWER: the reason to withhold the provider call, or null.
      *
-     * Kept as one call so each order writer gains ONE expression on its EXISTING `payment_type`
-     * rule line rather than a refusal block. `app/Http/Controllers/Api/ApiController.php` is named
-     * by two of this repository's four `file:line` inventories, and the `payment_type` line of
-     * `ordersave()` carries a comment naming two observability rows keyed on line numbers in that
-     * method — read it there rather than from a copy here, because a line number repeated in a
-     * second file is a figure nothing checks and goes stale on the next insertion above it. An
-     * inserted refusal block would move those rows for no behavioural gain.
+     * `$rail` is the DRIVER'S own `paymentType()`, not the order's column — the registry has
+     * already resolved one from the other by the time this is asked, and asking about the driver's
+     * key is what makes a capitalised or padded column irrelevant here.
      */
-    public static function refusalFor($paymentType, $storeId): ?string
+    public static function refundRefusalFor(string $rail, $storeId): ?string
     {
-        $rail = self::railNamed($paymentType);
-
-        if ($rail === null) {
-            /* The registry serves no driver for this value, so it can steer none. Unchanged. */
-            return null;
-        }
-
-        return self::isOfferedBy($rail, $storeId) ? null : self::NOT_OFFERED_REFUSAL;
+        return self::isOfferedBy($rail, $storeId) ? null : self::REFUND_RAIL_NOT_OFFERED;
     }
 }

@@ -8298,5 +8298,6 @@
     "Verification documents for your store": "مستندات توثيق متجرك",
     "This return cannot be completed because the order's recorded amounts do not add up.": "لا يمكن إتمام هذا الإرجاع لأن المبالغ المسجّلة على الطلب غير متطابقة.",
     "PayPal payments are not available on this store right now, so you have not been charged. Please choose another payment method.": "مدفوعات PayPal غير متاحة في هذا المتجر حاليًا، ولم يتم خصم أي مبلغ منك. يُرجى اختيار طريقة دفع أخرى.",
-    "We could not confirm your PayPal payment, so no order was placed. Please contact the store before paying again, so you are not charged twice.": "تعذّر علينا تأكيد عملية الدفع عبر PayPal، ولم يتم إنشاء أي طلب. يُرجى التواصل مع المتجر قبل الدفع مرة أخرى حتى لا يتم خصم المبلغ مرتين."
+    "We could not confirm your PayPal payment, so no order was placed. Please contact the store before paying again, so you are not charged twice.": "تعذّر علينا تأكيد عملية الدفع عبر PayPal، ولم يتم إنشاء أي طلب. يُرجى التواصل مع المتجر قبل الدفع مرة أخرى حتى لا يتم خصم المبلغ مرتين.",
+    "This order names a payment provider this store does not offer, so a refund cannot be sent to it.": "لا يمكن إرسال مبلغ مسترد إلى مزوّد الدفع المذكور على هذا الطلب، لأن هذا المتجر لا يوفّره."
 }

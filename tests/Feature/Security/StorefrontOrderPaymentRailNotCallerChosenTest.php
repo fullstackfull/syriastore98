@@ -5,7 +5,10 @@ namespace Tests\Feature\Security;
 use App\Models\Cart;
 use App\Models\Customer;
 use App\Models\Product;
+use App\Services\Payments\Refunds\GatewayRefundExecutor;
+use App\Services\Payments\Refunds\RefundDriver;
 use App\Services\Payments\Refunds\RefundDriverRegistry;
+use App\Services\Payments\Refunds\RefundOutcome;
 use App\Support\Commerce\OfferedPaymentRail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -17,69 +20,88 @@ use Tests\Support\StripsSourceComments;
  * =================================================================================================
  *
  * `RefundDriverRegistry::for()` keys on `orders.payment_type`, and both storefront API order
- * writers assigned that column straight from the request body:
+ * writers assign that column straight from the request body:
  *
  *     Api\ApiController::place_order()   $order->payment_type = $request->payment_type;
  *     Api\ApiController::ordersave()     $order->payment_type = $request->payment_type;
  *
  * So the string that selects which provider's SDK a refund is constructed against, and which
  * gateway label `GatewayRefundExecutor` then looks a capture reference up under, was chosen by
- * whoever placed the order. CLAUDE.md §1 states the shape: *"always derive the target from the
- * authenticated principal; never from request input."*
+ * whoever placed the order.
  *
- * ------------------------------------------------------------------------------------------------
- * THE BEFORE MEASUREMENT, taken on this tree at `4b448d561` and reproduced by the cases below.
- * ------------------------------------------------------------------------------------------------
- *   POST api/{slug}/place-order   payment_type=stripe   -> stored 'stripe', status Unpaid
- *                                                          registry->for() = StripeRefundDriver
- *   POST api/{slug}/order-save    payment_type=stripe   -> stored 'stripe', status Pending
- *                                                          registry->for() = StripeRefundDriver
- *   POST api/{slug}/place-order   payment_type=MoLLiE   -> stored 'MoLLiE', status Unpaid
- *                                                          registry->for() = MollieRefundDriver
+ * ═════════════════════════════════════════════════════════════════════════════════════════════════
+ * THE COLUMN IS NOT THE DEFECT AND IS NOT CORRECTED. THE PROVIDER CALL IS.
+ * ═════════════════════════════════════════════════════════════════════════════════════════════════
  *
- * **THE THIRD LINE IS THE ONE THAT DECIDES HOW THE GUARD IS WRITTEN.** The registry lower-cases and
- * trims before looking a driver up, so a guard that compared raw strings would be walked past by a
- * capital letter. Every case here therefore asks the registry the SAME question the attack asks.
+ * **Both halves of this file are load-bearing and they pull in opposite directions**, which is why
+ * they are asserted in one place:
  *
- * **AND `payment_status` IS NOT THE SAME ON BOTH DOORS, which the `GAP-1116` row records as if it
- * were.** That row says *"both writers set `payment_status = 'Unpaid'`"*. `place_order()` does;
- * `ordersave()` DERIVES it through `PaymentVerificationService::resolveOrderPaymentStatus()` and
- * lands `Pending` on the API path, because the evidence that resolver reads is a session record no
- * token-authenticated request has. Both are "not paid", so the row's conclusion survives — but the
- * premise is half wrong and is asserted here rather than repeated.
+ *   THE ORDER DOORS ARE UNCHANGED, AND THAT IS NOW AN ASSERTED FACT RATHER THAN A DEFECT. An order
+ *   row is a historical record the owner's ruling preserves verbatim — *"Existing orders keep their
+ *   recorded `payment_type` exactly as it is ... no change to what the API accepts or answers for
+ *   existing clients"* — and `payment_list()` advertises the whole gateway catalogue to the
+ *   storefront client while `payment_sheet()` is a real Stripe initiation whose order is written by
+ *   `place_order()`. The cases below therefore assert that EVERY registered rail is still accepted
+ *   and stored verbatim at both doors, capitalisation included.
  *
- * ------------------------------------------------------------------------------------------------
- * WHY THE FIX CONSTRAINS RATHER THAN DERIVES — and why a blanket refusal would break a real journey
- * ------------------------------------------------------------------------------------------------
- * `Api\ApiController::payment_sheet()` creates a real Stripe PaymentIntent for the storefront API
- * and its own comment says *"the order is written later, by `place_order`"*. So `stripe` IS a
- * legitimate `payment_type` at that door, and `payment_list()` advertises the whole gateway
- * catalogue to the client store by store. Refusing every rail-bearing value would refuse that
- * journey. What the server CAN say is whether the store offers the provider at all, which is the
- * question {@see OfferedPaymentRail} asks, through the platform's own gateway catalogue.
+ *   THE REFUND PATH REFUSES THE PROVIDER CALL. `GatewayRefundExecutor::settle()` is the one place a
+ *   provider SDK is actually asked to give money back, and it now asks whether the store offers the
+ *   rail the driver names before it looks a capture reference up or constructs anything.
  *
- * `test_premise_the_payment_sheet_leg_writes_its_order_through_place_order` and
- * `test_a_store_that_offers_the_rail_still_takes_the_order_on_both_doors` hold that half, so a
- * later reader cannot tighten this into a blanket refusal without a red run saying what it breaks.
+ * **THE FIRST PLACEMENT WAS ON BOTH WRITERS' VALIDATION RULE AND REDDENED AN EXISTING SECURITY
+ * CONTROL**, which is recorded here because the next reader will be tempted by it too.
+ * `RelayChannelOrderGateTest::test_place_order_still_takes_an_ordinary_cod_checkout` drives
+ * `['cod', 'stripe', 'bank_transfer']` against a settings-free store and asserts all three
+ * complete, its docblock stating that a checkout on a store with no payment-method rows at all *"is
+ * the ordinary storefront journey and must be untouched"*. Measured both ways: that file is 44
+ * passed without the rule, and its `stripe` arm fails with
+ * `{"status":0,...,"This store does not offer that payment provider."}` with it. Refusing a rail
+ * name at a checkout is the general payment-method allowlist that `StoreOffersRelayChannel`'s own
+ * docblock records as the unauthorised business change; narrowing it to the types that happen to
+ * have refund drivers does not make it a different thing.
  *
- * ------------------------------------------------------------------------------------------------
- * WHAT IS ASSERTED, AND WHY IT IS NEVER A STATUS CODE
- * ------------------------------------------------------------------------------------------------
- * `ApiResponser::error()` answers HTTP **200** with `{status: 0}`, and both writers' SUCCESS is
- * HTTP 200 as well — and each holds a dozen other HTTP-200 refusals (`Store not found.`,
- * `Cart is empty.`, the duplicate-intake message, every billing field) that a bare "was it refused"
- * case would be satisfied by. So each refusal is keyed on `OfferedPaymentRail::NOT_OFFERED_REFUSAL`,
- * a constant precisely so a reworded sentence cannot make the assertion vacuous, and every case
- * also reads the ORDER TABLE and the STOCK COLUMN.
+ * ═════════════════════════════════════════════════════════════════════════════════════════════════
+ * WHAT THE REFUND MEASUREMENT ACTUALLY SHOWED — and why the capture-reference check is not enough
+ * ═════════════════════════════════════════════════════════════════════════════════════════════════
  *
- * EVERY ROW IS READ RAW. `Order`, `Product` and `Cart` are `Cachable` and the suite runs under
- * `CACHE_STORE=array`, so an Eloquent read can serve a pre-write instance. `Order`, `Store` and
- * `Product` carry no global scope at all, so a bare `find()` would reach every tenant — every query
- * here names the store.
+ * With a capture reference present for `(store, 'stripe', order)` and the store NOT offering
+ * Stripe, `settle()` reached `$driver->refund()` and constructed the provider call:
+ *
+ *     PROVIDER CALLS CONSTRUCTED: 1
+ *     payload: {"captureReference":"ch_probe_capture","amountInMinorUnits":10000,"currency":"USD"}
+ *
+ * and with the guard in place, on the same fixture:
+ *
+ *     capture reference present? false      <- the guard answers ABOVE the lookup
+ *     PROVIDER CALLS CONSTRUCTED: 0
+ *     outcome: unavailable / "This order names a payment provider this store does not offer, ..."
+ *
+ * The reference lookup is what stops a forged label on most trees, because a store that never
+ * captured through a provider has no row under that gateway. It is not enough on its own:
+ * `order_gateway_references` is ABSENT IN PRODUCTION BY OWNER DECISION, so `referenceFor()` there
+ * answers null for every order and the lookup is not a tenancy control at all — it is a
+ * capability check that happens to coincide. The offer question does not depend on that table.
+ *
+ * Measured with a SPY standing in for the provider SDK (`$this->app->instance($driverClass, $spy)`),
+ * so the assertion is *"no provider call was constructed"* rather than *"no HTTP request left the
+ * box"* — and no credential or provider host is touched by this file at all. CLAUDE.md records a
+ * lane that really did send a fabricated bearer token to `api.paystack.co` from a test, and this
+ * file is deliberately built so that cannot happen: the spy is bound BEFORE any registry resolves
+ * a driver, and `GatewayRefundExecutor` is constructed with a fresh registry so no memoised real
+ * driver can be reached.
+ *
+ * ═════════════════════════════════════════════════════════════════════════════════════════════════
+ * WHAT IS DELIBERATELY NOT JUDGED
+ * ═════════════════════════════════════════════════════════════════════════════════════════════════
+ *
+ * A payment type the registry serves no driver for never reaches the question: `settle()` has
+ * already returned `outcome: null, has_driver: false` by then, which is the pre-rail behaviour for
+ * `cod`, `bank_transfer`, both relay spellings and the forty-odd gateways with no driver. That
+ * ordering is structural rather than a list, and it is asserted from the method's own source.
  *
  * @see \App\Support\Commerce\OfferedPaymentRail
- * @see \App\Rules\StoreOffersRefundRail
- * @see \App\Services\Payments\Refunds\RefundDriverRegistry
+ * @see \App\Services\Payments\Refunds\GatewayRefundExecutor::settle()
+ * @see \Tests\Unit\Commerce\RefundRailIsOfferableTest
  */
 class StorefrontOrderPaymentRailNotCallerChosenTest extends SecurityTestCase
 {
@@ -139,8 +161,8 @@ class StorefrontOrderPaymentRailNotCallerChosenTest extends SecurityTestCase
     /**
      * THE SAFE SET CAN BE READ FOR EVERY RAIL. {@see OfferedPaymentRail} fails CLOSED for a rail the
      * platform's gateway catalogue does not name, so this is the premise that keeps that branch
-     * unreachable for a real shopper. `Tests\Unit\Commerce\RefundRailIsOfferableTest` is the
-     * cheap ratchet; this is the same statement inside the suite that drives the doors.
+     * from withholding a real merchant's refund. `Tests\Unit\Commerce\RefundRailIsOfferableTest` is
+     * the cheap ratchet; this is the same statement inside the suite that drives the path.
      */
     public function test_premise_every_registered_rail_has_an_enable_flag_in_the_platform_catalogue(): void
     {
@@ -148,7 +170,7 @@ class StorefrontOrderPaymentRailNotCallerChosenTest extends SecurityTestCase
             $this->assertNotNull(
                 OfferedPaymentRail::enableFlagFor($rail),
                 "The gateway catalogue names no enable flag for the registered rail {$rail}, so "
-                . 'every order naming it would be refused. Add the gateway to '
+                . 'every refund naming it would be withheld. Add the gateway to '
                 . 'PaymentSettingController::getPaymentGateways() in the change that registers '
                 . 'the driver.'
             );
@@ -156,7 +178,9 @@ class StorefrontOrderPaymentRailNotCallerChosenTest extends SecurityTestCase
     }
 
     /**
-     * A FRESH STORE OFFERS NO RAIL, so a refusal below is the gate and not a fixture accident.
+     * A FRESH STORE OFFERS NO RAIL, so a withheld provider call below is the gate and not a fixture
+     * accident. Only `is_cod_enabled` and `is_bank_transfer_enabled` are on by default and neither
+     * names a rail.
      */
     public function test_premise_a_fresh_store_offers_none_of_the_rails(): void
     {
@@ -171,383 +195,479 @@ class StorefrontOrderPaymentRailNotCallerChosenTest extends SecurityTestCase
     }
 
     /**
-     * THE STRIPE PAYMENT SHEET IS THIS API'S ONE REAL GATEWAY LEG AND ITS ORDER IS WRITTEN BY
-     * `place_order()` — the fact that forbids a blanket refusal of rail names at that door.
+     * THE QUESTION IS ASKED AFTER A DRIVER RESOLVED AND BEFORE ANYTHING IS CONSTRUCTED, and the
+     * order is what makes the narrowness structural instead of a list of exempt payment types.
      *
-     * Read from the handler's own source, comment-stripped for the method's PHP, because the claim
-     * is that the leg exists and creates an intent rather than that a particular line says so.
+     * Read from the method's own source, comment-stripped — this file's prose and the guard's own
+     * block both name `refundRefusalFor`, so an un-stripped search would be satisfied by a comment
+     * and would prove nothing about where the call sits. CLAUDE.md records eight instances of that
+     * exact census fault.
      */
-    public function test_premise_the_payment_sheet_leg_writes_its_order_through_place_order(): void
+    public function test_premise_the_offer_question_sits_between_the_driver_and_the_reference(): void
     {
         $source = $this->sourceWithoutComments(
-            base_path('app/Http/Controllers/Api/ApiController.php')
+            base_path('app/Services/Payments/Refunds/GatewayRefundExecutor.php')
         );
 
-        $this->assertStringContainsString(
-            '\Stripe\PaymentIntent::create(',
-            $source,
-            'payment_sheet() is the storefront API\'s Stripe initiation leg. If it is gone, the '
-            . 'reason this gate judges the store rather than refusing every rail has changed.'
-        );
+        $driverResolved = strpos($source, '$driver = $this->registry->for($type);');
+        $offerAsked = strpos($source, 'OfferedPaymentRail::refundRefusalFor(');
+        $referenceRead = strpos($source, 'GatewayReference::referenceFor(');
 
-        $this->assertTrue(
-            collect(\Illuminate\Support\Facades\Route::getRoutes())
-                ->contains(fn ($route) => $route->uri() === 'api/{slug}/payment-sheet'),
-            'The payment sheet route is the journey this gate must not refuse.'
+        $this->assertNotFalse($driverResolved, 'settle() no longer resolves a driver from the column.');
+        $this->assertNotFalse($offerAsked, 'The GAP-1116 guard is gone from the refund executor.');
+        $this->assertNotFalse($referenceRead, 'settle() no longer reads a capture reference.');
+
+        $this->assertGreaterThan(
+            $driverResolved,
+            $offerAsked,
+            'The offer question must come AFTER the driver is resolved, or it would judge payment '
+            . 'types that can steer no provider at all -- which is the widening this gate is '
+            . 'placed to avoid.'
+        );
+        $this->assertLessThan(
+            $referenceRead,
+            $offerAsked,
+            'The offer question must come BEFORE the capture-reference lookup. order_gateway_'
+            . 'references is absent in production by owner decision, so a guard that sat after the '
+            . 'lookup would be unreachable exactly where it is needed.'
         );
     }
 
     // =============================================================================================
-    //  THE DEFECT — a shopper naming a rail their store does not offer.
+    //  THE CONTRACT THAT IS PRESERVED — no checkout changes, and the column keeps the caller's word
     // =============================================================================================
 
-    public function test_place_order_refuses_a_rail_the_store_does_not_offer(): void
+    /**
+     * THE ORDER DOOR STORES THE CALLER'S LABEL. Asserted, not tolerated: the owner's ruling
+     * preserves the recorded value and the API's answer, and `payment_sheet()` is a real Stripe
+     * initiation whose order this door writes.
+     */
+    public function test_place_order_stores_the_callers_payment_type_verbatim(): void
     {
         [$store, $customer, $product, $shippingId] = $this->apiCheckout();
 
         $response = $this->postPlaceOrder($store, $customer, $shippingId, 'stripe');
 
-        $this->assertRailRefusal($response, 'place-order / stripe');
-        $this->assertNoOrderAndNoStockMovement($store, $product);
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame(1, (int) $response->json('status'),
+            'Body: ' . substr((string) $response->getContent(), 0, 400));
+        $this->assertOrderWasWritten($response, $store, $product, 'stripe');
     }
 
-    public function test_place_order_guest_uri_refuses_it_as_well(): void
+    /** The `-guest` suffix is the same handler, and it must be the same answer. */
+    public function test_place_order_guest_uri_stores_it_verbatim_too(): void
     {
         [$store, $customer, $product, $shippingId] = $this->apiCheckout();
 
-        $response = $this->postPlaceOrder(
-            $store, $customer, $shippingId, 'stripe', 'place-order-guest'
-        );
+        $response = $this->postPlaceOrder($store, $customer, $shippingId, 'stripe', 'place-order-guest');
 
-        $this->assertRailRefusal($response, 'place-order-guest / stripe');
-        $this->assertNoOrderAndNoStockMovement($store, $product);
+        $this->assertSame(1, (int) $response->json('status'),
+            'Body: ' . substr((string) $response->getContent(), 0, 400));
+        $this->assertOrderWasWritten($response, $store, $product, 'stripe');
     }
 
-    public function test_order_save_refuses_a_rail_the_store_does_not_offer(): void
+    public function test_order_save_stores_the_callers_payment_type_verbatim(): void
     {
         [$store, $customer, $product, $shippingId] = $this->apiCheckout();
 
         $response = $this->postOrderSave($store, $customer, $shippingId, 'stripe');
 
-        $this->assertRailRefusal($response, 'order-save / stripe');
-        $this->assertNoOrderAndNoStockMovement($store, $product);
+        $this->assertSame(1, (int) $response->json('status'),
+            'Body: ' . substr((string) $response->getContent(), 0, 400));
+        $this->assertOrderWasWritten($response, $store, $product, 'stripe');
     }
 
     /**
-     * CAPITALISATION AND WHITESPACE CANNOT WALK PAST IT, and the case proves the evasion was real by
-     * asserting the registry WOULD have served that exact spelling.
+     * A CAPITALISED RAIL NAME IS STORED EXACTLY AS POSTED, and the registry still resolves it.
+     *
+     * Both facts together are the reason the guard asks the DRIVER's own `paymentType()` rather
+     * than the column: the record keeps the shopper's spelling, and the rail is identified by the
+     * registry's normalisation, so no capital can separate the two.
      */
-    public function test_a_capitalised_rail_name_cannot_evade_the_gate(): void
+    public function test_a_capitalised_rail_name_is_stored_as_posted_and_still_resolves(): void
     {
-        $this->assertTrue(
-            app(RefundDriverRegistry::class)->supports(' MoLLiE '),
-            'Premise: the registry serves this spelling, so refusing it is the point.'
-        );
-
         [$store, $customer, $product, $shippingId] = $this->apiCheckout();
 
-        $response = $this->postPlaceOrder($store, $customer, $shippingId, ' MoLLiE ');
+        $response = $this->postPlaceOrder($store, $customer, $shippingId, 'MoLLiE');
 
-        $this->assertRailRefusal($response, 'place-order / " MoLLiE "');
-        $this->assertNoOrderAndNoStockMovement($store, $product);
+        $this->assertSame(1, (int) $response->json('status'),
+            'Body: ' . substr((string) $response->getContent(), 0, 400));
+        $this->assertOrderWasWritten($response, $store, $product, 'MoLLiE');
+
+        $stored = (string) DB::table('orders')->where('store_id', $store->id)->value('payment_type');
+
+        $this->assertNotNull(
+            app(RefundDriverRegistry::class)->for($stored),
+            'The registry must still resolve the stored spelling, or the historical record this '
+            . 'ruling preserves would be unreadable by the rail that reads it.'
+        );
     }
 
     /**
-     * EVERY RAIL, NOT THE ONE THAT WAS CONVENIENT — so the eighth driver is covered the day it is
-     * registered, with no edit to this file.
+     * NO REGISTERED RAIL IS REFUSED AT EITHER DOOR — the whole-set statement, and the one that
+     * fails if this guard is ever moved back onto the writers' validation.
      */
-    public function test_no_registered_rail_can_be_named_by_a_store_that_offers_none(): void
+    public function test_no_registered_rail_is_refused_at_either_door(): void
     {
+        $disposition = [];
+
         foreach (app(RefundDriverRegistry::class)->paymentTypes() as $rail) {
-            [$store, $customer, $product, $shippingId] = $this->apiCheckout();
+            foreach (['place-order', 'order-save'] as $door) {
+                [$store, $customer, , $shippingId] = $this->apiCheckout();
 
-            $response = $this->postPlaceOrder($store, $customer, $shippingId, $rail);
+                $response = $door === 'place-order'
+                    ? $this->postPlaceOrder($store, $customer, $shippingId, $rail)
+                    : $this->postOrderSave($store, $customer, $shippingId, $rail);
 
-            $this->assertRailRefusal($response, 'place-order / ' . $rail);
-            $this->assertNoOrderAndNoStockMovement($store, $product);
+                $disposition[$rail . ' @ ' . $door] = (int) $response->json('status') === 1
+                    ? 'accepted and stored: '
+                        . (string) DB::table('orders')->where('store_id', $store->id)->value('payment_type')
+                    : 'REFUSED: ' . substr((string) $response->getContent(), 0, 160);
+            }
         }
+
+        $expected = [];
+        foreach (app(RefundDriverRegistry::class)->paymentTypes() as $rail) {
+            foreach (['place-order', 'order-save'] as $door) {
+                $expected[$rail . ' @ ' . $door] = 'accepted and stored: ' . $rail;
+            }
+        }
+
+        $this->assertSame($expected, $disposition,
+            'A checkout naming a rail must be accepted and recorded exactly as before. A refusal '
+            . 'here is the payment-method allowlist this gate was deliberately moved off the '
+            . 'order writers to avoid.');
+    }
+
+    // =============================================================================================
+    //  THE DEFECT — a provider call constructed for a rail the store does not offer
+    // =============================================================================================
+
+    /**
+     * THE CASE THE WHOLE ROW IS ABOUT: a forged label, a capture reference present, and no
+     * provider call made.
+     */
+    public function test_the_refund_path_constructs_no_provider_call_for_an_unoffered_rail(): void
+    {
+        [, $store] = $this->railTenant();
+        $order = $this->refundableOrder($store, 'stripe');
+        $spy = $this->spyOnRail('stripe');
+
+        $answer = $this->freshExecutor()->settle($order, (object) ['id' => 9001], 100.00, 'Test::unoffered');
+
+        $this->assertSame([], $spy->calls,
+            'A provider refund call was constructed for a rail this store does not offer. The '
+            . 'payload the provider would have received: ' . json_encode($spy->calls));
+        $this->assertTrue($answer['has_driver'], 'The driver must still resolve; only the call is withheld.');
+        $this->assertFalse($answer['capture_reference_present'],
+            'The guard must answer above the capture-reference lookup.');
+        $this->assertSame(RefundOutcome::UNAVAILABLE, $answer['outcome']->state);
+        $this->assertSame(OfferedPaymentRail::REFUND_RAIL_NOT_OFFERED, $answer['outcome']->reason);
+    }
+
+    /** Every rail, not the one that happens to be first in the map. */
+    public function test_every_registered_rail_is_withheld_for_a_store_that_offers_none(): void
+    {
+        $disposition = [];
+
+        foreach (app(RefundDriverRegistry::class)->paymentTypes() as $rail) {
+            [, $store] = $this->railTenant();
+            $order = $this->refundableOrder($store, $rail);
+            $spy = $this->spyOnRail($rail);
+
+            $answer = $this->freshExecutor()->settle($order, (object) ['id' => 9002], 100.00, 'Test::all');
+
+            $disposition[$rail] = count($spy->calls) === 0
+                && ($answer['outcome']->reason ?? null) === OfferedPaymentRail::REFUND_RAIL_NOT_OFFERED
+                    ? 'withheld'
+                    : 'REACHED THE PROVIDER (' . count($spy->calls) . ' call(s))';
+        }
+
+        $this->assertSame(
+            array_fill_keys(app(RefundDriverRegistry::class)->paymentTypes(), 'withheld'),
+            $disposition
+        );
     }
 
     /**
-     * A FLAG THAT IS NOT THE LITERAL `on` IS NOT AN OFFER — and `'off'` is the value that makes this
-     * worth its own case rather than folklore.
-     *
-     * MEASURED AS A SURVIVING MUTANT FIRST: with the predicate written `! empty(...)` instead of
-     * `=== 'on'`, every other case in this file and its Unit sibling stayed GREEN, because a fresh
-     * store has no row at all and an absent setting is empty either way. A merchant who switched
-     * Stripe OFF has a row reading `'off'`, which is a non-empty string — so the loose spelling
-     * would have treated "switched off" as "offered". `RelayChannel::isEnabledFor()` records the
-     * same hazard on the neighbouring gate, and this is the case that keeps the strict spelling
-     * from being "simplified" back.
+     * AND THE OTHER DIRECTION, which is what stops this from being a gate on the WORD: a store that
+     * has switched the provider on reaches it.
+     */
+    public function test_a_store_that_offers_the_rail_still_reaches_the_provider(): void
+    {
+        [, $store] = $this->railTenant();
+        $order = $this->refundableOrder($store, 'stripe');
+        $this->offerRail($store, 'stripe');
+        $spy = $this->spyOnRail('stripe');
+
+        $answer = $this->freshExecutor()->settle($order, (object) ['id' => 9003], 100.00, 'Test::offered');
+
+        $this->assertCount(1, $spy->calls,
+            'A store that offers Stripe must still be able to refund through it. Outcome: '
+            . json_encode($answer['outcome']));
+        $this->assertSame('ch_gap1116_capture', $spy->calls[0]['captureReference']);
+        $this->assertTrue($answer['capture_reference_present']);
+    }
+
+    /**
+     * THE LITERAL `on`. A merchant who switched Stripe OFF has a non-empty `'off'` row, so
+     * `!empty()` here would read as an offer — the mutant this case exists for. Measured: with
+     * `=== 'on'` replaced by `!empty()` every other case in this file stayed green.
      */
     public function test_a_rail_flag_that_is_not_the_literal_on_is_not_an_offer(): void
     {
+        $disposition = [];
+
         foreach (['off', '0', 'false', 'ON', 'on '] as $value) {
-            [$store, $customer, $product, $shippingId] = $this->apiCheckout();
+            [, $store] = $this->railTenant();
+            $order = $this->refundableOrder($store, 'stripe');
             $this->offerRail($store, 'stripe', $value);
+            $spy = $this->spyOnRail('stripe');
 
-            $this->assertFalse(
-                OfferedPaymentRail::isOfferedBy('stripe', $store->id),
-                'A flag reading ' . var_export($value, true) . ' is not an offer.'
-            );
+            $this->freshExecutor()->settle($order, (object) ['id' => 9004], 100.00, 'Test::flag');
 
-            $response = $this->postPlaceOrder($store, $customer, $shippingId, 'stripe');
+            $disposition[$value] = count($spy->calls) === 0 ? 'withheld' : 'REACHED THE PROVIDER';
+        }
 
-            $this->assertRailRefusal($response, 'place-order / stripe / flag=' . $value);
-            $this->assertNoOrderAndNoStockMovement($store, $product);
+        $this->assertSame(
+            ['off' => 'withheld', '0' => 'withheld', 'false' => 'withheld', 'ON' => 'withheld', 'on ' => 'withheld'],
+            $disposition,
+            'Only the literal "on" is an offer; anything else must withhold the provider call.'
+        );
+    }
+
+    /** ONE STORE'S OFFER IS NOT ANOTHER'S — the flag is read by name AND store id. */
+    public function test_one_stores_enabled_rail_does_not_open_anothers(): void
+    {
+        [, $offering] = $this->railTenant();
+        [, $other] = $this->railTenant();
+
+        $this->offerRail($offering, 'stripe');
+
+        $order = $this->refundableOrder($other, 'stripe');
+        $spy = $this->spyOnRail('stripe');
+
+        $answer = $this->freshExecutor()->settle($order, (object) ['id' => 9005], 100.00, 'Test::tenant');
+
+        $this->assertSame([], $spy->calls,
+            'Another store having Stripe on must not open this one. Outcome: '
+            . json_encode($answer['outcome']));
+        $this->assertSame(OfferedPaymentRail::REFUND_RAIL_NOT_OFFERED, $answer['outcome']->reason);
+    }
+
+    // =============================================================================================
+    //  NARROWNESS — what the guard must never reach
+    // =============================================================================================
+
+    /**
+     * A PAYMENT TYPE WITH NO DRIVER NEVER REACHES THE QUESTION. `settle()` has already returned
+     * `outcome: null, has_driver: false` — the pre-rail behaviour for every gateway without a
+     * driver — so this is the structural reason the guard cannot widen into a payment-method
+     * allowlist even if the store offers nothing.
+     */
+    public function test_a_payment_type_with_no_driver_is_untouched_by_the_guard(): void
+    {
+        $disposition = [];
+
+        foreach (['cod', 'payu', 'bank_transfer', 'whatsapp', 'paystack'] as $type) {
+            [, $store] = $this->railTenant();
+            $order = $this->refundableOrder($store, $type);
+
+            $answer = $this->freshExecutor()->settle($order, (object) ['id' => 9006], 100.00, 'Test::nodriver');
+
+            $disposition[$type] = [
+                'has_driver' => $answer['has_driver'],
+                'outcome' => $answer['outcome'],
+            ];
+        }
+
+        foreach ($disposition as $type => $answer) {
+            $this->assertFalse($answer['has_driver'], "{$type} must resolve no refund driver.");
+            $this->assertNull($answer['outcome'],
+                "{$type} must keep the pre-rail answer (outcome null), not gain a refusal from a "
+                . 'gate that is about rails.');
         }
     }
 
     /**
-     * AND THE PREDICATE ITSELF JUDGES EVERY RAIL, WHATEVER THE SPELLING — asserted against a real
-     * store rather than only through the two doors, because the doors each exercise one spelling
-     * and the registry normalises before it looks a driver up.
-     *
-     * IT LIVES IN THE FEATURE SUITE AND NOT BESIDE ITS SIBLING RATCHET IN `tests/Unit/Commerce`
-     * FOR A MEASURED REASON: `Utility::GetValueByName()` reads the `settings` TABLE, so the same
-     * case in the Unit suite died with a `no such table: settings` QueryException rather than
-     * asserting anything. The halves of this property that need no database are over there.
+     * `UNAVAILABLE`, NOT `REJECTED`. A merchant's own refund is not newly DENIED: it stays recorded
+     * as approved and not settled, which is the answer every gateway without a rail already gets.
+     * Rejecting instead would be a new refusal of a merchant action, which was not authorised.
      */
+    public function test_the_refusal_is_unavailable_rather_than_a_rejection(): void
+    {
+        [, $store] = $this->railTenant();
+        $order = $this->refundableOrder($store, 'stripe');
+        $this->spyOnRail('stripe');
+
+        $answer = $this->freshExecutor()->settle($order, (object) ['id' => 9007], 100.00, 'Test::state');
+
+        $this->assertSame(RefundOutcome::UNAVAILABLE, $answer['outcome']->state);
+        $this->assertNotSame(RefundOutcome::REJECTED, $answer['outcome']->state);
+    }
+
+    /**
+     * THE SENTENCE IS TRANSLATED IN BOTH DIRECTIONS OF THIS BILINGUAL PRODUCT.
+     *
+     * Asserted HERE because `RefusalReasonsAreTranslatedTest` scans `app/` for STATIC `__()` keys
+     * and this one is a class constant handed to `__()`, so that census does not see it. Keyed on
+     * the constant, so renaming the sentence without translating it fails.
+     */
+    public function test_the_refusal_sentence_is_translated_in_both_locales(): void
+    {
+        $en = json_decode(file_get_contents(base_path('resources/lang/en.json')), true);
+        $ar = json_decode(file_get_contents(base_path('resources/lang/ar.json')), true);
+
+        $this->assertIsArray($en);
+        $this->assertIsArray($ar);
+
+        $key = OfferedPaymentRail::REFUND_RAIL_NOT_OFFERED;
+
+        $this->assertArrayHasKey($key, $en, 'The refusal is missing from resources/lang/en.json.');
+        $this->assertArrayHasKey($key, $ar, 'The refusal is missing from resources/lang/ar.json.');
+        $this->assertNotSame($en[$key], $ar[$key],
+            'The Arabic entry is the English sentence, so the merchant reading Arabic is shown '
+            . 'English. Both files having the key is not the same as it being translated.');
+    }
+
+    /** The predicate itself, for every rail, on a store that offers nothing. */
     public function test_the_predicate_refuses_every_rail_for_a_store_that_offers_nothing(): void
     {
         [, $store] = $this->railTenant();
 
         foreach (app(RefundDriverRegistry::class)->paymentTypes() as $rail) {
-            foreach ([$rail, strtoupper($rail), ucfirst($rail), '  ' . $rail . '  '] as $spelling) {
+            foreach ([$rail, strtoupper($rail), '  ' . $rail . '  '] as $spelling) {
                 $this->assertSame(
-                    OfferedPaymentRail::NOT_OFFERED_REFUSAL,
-                    OfferedPaymentRail::refusalFor($spelling, $store->id),
-                    'A rail must be refused for a store that offers nothing, spelled '
-                    . var_export($spelling, true)
+                    OfferedPaymentRail::REFUND_RAIL_NOT_OFFERED,
+                    OfferedPaymentRail::refundRefusalFor(
+                        (string) OfferedPaymentRail::railNamed($spelling),
+                        $store->id
+                    ),
+                    "The predicate must refuse {$rail} spelled '{$spelling}'."
                 );
             }
         }
-    }
-
-    /**
-     * ONE STORE'S ENABLED RAIL DOES NOT OPEN ANOTHER'S. The predicate is the ROUTE's store, and a
-     * tenant predicate built from the caller's own two values is not a tenant check.
-     */
-    public function test_one_stores_enabled_rail_does_not_open_anothers(): void
-    {
-        [, $otherStore] = $this->railTenant();
-        $this->offerRail($otherStore, 'stripe');
-
-        [$store, $customer, $product, $shippingId] = $this->apiCheckout();
-
-        $response = $this->postPlaceOrder(
-            $store, $customer, $shippingId, 'stripe', 'place-order', ['store_id' => $otherStore->id]
-        );
-
-        $this->assertRailRefusal($response, 'place-order / another store\'s stripe');
-        $this->assertNoOrderAndNoStockMovement($store, $product);
-    }
-
-    /**
-     * A MERCHANT'S OR A DRIVER'S TOKEN IS REFUSED BY THIS GATE TOO, AND ON `place-order` IT IS
-     * REFUSED BY **THIS** GATE RATHER THAN BY THE PRINCIPAL CHECK — which is the only reason the
-     * case is here. CLAUDE.md: *"A customer-token probe cannot test the trap"*; `CustomAuth` admits
-     * a merchant's or a driver's token with `auth('customers')` still null, so a file that drove
-     * only a shopper would be speaking for one principal.
-     *
-     * THE TWO DOORS DIFFER IN LIMB ORDER AND THE DIFFERENCE IS ASSERTED RATHER THAN SMOOTHED OVER:
-     * in `place_order()` the validator runs ABOVE `resolveStoreCustomer()`, so every principal that
-     * clears `custom.auth` meets this gate and gets the HTTP 200 refusal; in `ordersave()`
-     * `resolveStoreCustomer()` runs FIRST, so a non-customer principal still gets that handler's
-     * pre-existing 401 and this change neither adds nor removes one there.
-     */
-    public function test_a_merchant_or_driver_token_is_refused_by_this_gate_on_place_order(): void
-    {
-        [$store, , $product, $shippingId] = $this->apiCheckout();
-        $merchant = \App\Models\User::find($store->created_by);
-        $this->assertNotNull($merchant, 'Premise: the fixture store has an owner.');
-
-        $response = $this->withHeaders([
-            'Authorization' => 'Bearer ' . $merchant->createToken('gap1116-merchant')->plainTextToken,
-        ])->postJson('/api/' . $store->slug . '/place-order', [
-            'customer_id' => 1,
-            'billing_info' => $this->apiBilling(),
-            'payment_type' => 'stripe',
-            'method_id' => $shippingId,
-        ]);
-
-        $this->assertRailRefusal($response, 'place-order / merchant token / stripe');
-        $this->assertNoOrderAndNoStockMovement($store, $product);
-    }
-
-    /**
-     * THE REFUSAL IS NOT A 401 ON EITHER DOOR. The shipped admin Flutter app force-logs-out on any
-     * 401, so this is a product property rather than a detail.
-     */
-    public function test_the_refusal_is_never_a_401_on_either_door(): void
-    {
-        [$store, $customer, , $shippingId] = $this->apiCheckout();
-        $this->assertSame(200, $this->postPlaceOrder($store, $customer, $shippingId, 'stripe')->getStatusCode());
-
-        [$store2, $customer2, , $shippingId2] = $this->apiCheckout();
-        $this->assertSame(200, $this->postOrderSave($store2, $customer2, $shippingId2, 'stripe')->getStatusCode());
-    }
-
-    // =============================================================================================
-    //  NARROWNESS — what this gate must NOT touch. Green before the fix and after it.
-    // =============================================================================================
-
-    public function test_an_ordinary_cod_checkout_still_completes_on_place_order(): void
-    {
-        [$store, $customer, $product, $shippingId] = $this->apiCheckout();
-
-        $response = $this->postPlaceOrder($store, $customer, $shippingId, 'cod');
-
-        $this->assertOrderWasWritten($response, $store, $product, 'cod');
-    }
-
-    public function test_an_ordinary_cod_checkout_still_completes_on_order_save(): void
-    {
-        [$store, $customer, $product, $shippingId] = $this->apiCheckout();
-
-        $response = $this->postOrderSave($store, $customer, $shippingId, 'cod');
-
-        $this->assertOrderWasWritten($response, $store, $product, 'cod');
-    }
-
-    /**
-     * A GATEWAY WITH NO REFUND RAIL IS UNTOUCHED, on a store that offers nothing at all. This is the
-     * boundary of what was authorised: widening the gate into a general payment-method allowlist
-     * would refuse live payment methods on stores that have them switched on.
-     */
-    public function test_a_gateway_with_no_refund_rail_is_accepted_exactly_as_before(): void
-    {
-        $this->assertFalse(
-            app(RefundDriverRegistry::class)->supports('paystack'),
-            'Premise: paystack has no refund driver, so this gate must not judge it.'
-        );
-
-        [$store, $customer, $product, $shippingId] = $this->apiCheckout();
-
-        $response = $this->postPlaceOrder($store, $customer, $shippingId, 'paystack');
-
-        $this->assertOrderWasWritten($response, $store, $product, 'paystack');
-    }
-
-    /**
-     * THE SHIPPED STRIPE JOURNEY SURVIVES. A store that offers the provider still takes the order on
-     * both doors, with the same figures.
-     */
-    public function test_a_store_that_offers_the_rail_still_takes_the_order_on_both_doors(): void
-    {
-        [$store, $customer, $product, $shippingId] = $this->apiCheckout();
-        $this->offerRail($store, 'stripe');
-
-        $response = $this->postPlaceOrder($store, $customer, $shippingId, 'stripe');
-        $this->assertOrderWasWritten($response, $store, $product, 'stripe');
-
-        [$store2, $customer2, $product2, $shippingId2] = $this->apiCheckout();
-        $this->offerRail($store2, 'stripe');
-
-        $response2 = $this->postOrderSave($store2, $customer2, $shippingId2, 'stripe');
-        $this->assertOrderWasWritten($response2, $store2, $product2, 'stripe');
-    }
-
-    // =============================================================================================
-    //  THE PROPERTY, STATED ONCE: no order either writer can now write names an unoffered rail.
-    // =============================================================================================
-
-    public function test_the_stored_payment_type_never_names_a_rail_the_store_does_not_offer(): void
-    {
-        $registry = app(RefundDriverRegistry::class);
-        $disposition = [];
-
-        foreach (['stripe', 'MoLLiE', 'cod', 'paystack', 'bank_transfer'] as $posted) {
-            [$store, $customer, , $shippingId] = $this->apiCheckout();
-
-            $this->postPlaceOrder($store, $customer, $shippingId, $posted);
-
-            $row = DB::table('orders')->where('store_id', $store->id)->first();
-
-            if ($row === null) {
-                $disposition[$posted] = 'refused';
-
-                continue;
-            }
-
-            $driver = $registry->for($row->payment_type);
-
-            $disposition[$posted] = $driver === null
-                ? 'written, no driver'
-                : 'written, ' . get_class($driver);
-
-            if ($driver === null) {
-                continue;
-            }
-
-            $this->assertTrue(
-                OfferedPaymentRail::isOfferedBy($driver->paymentType(), $store->id),
-                'An order whose payment_type resolves to ' . get_class($driver)
-                . ' was written for a store that does not offer that provider; posted '
-                . var_export($posted, true) . ', stored ' . var_export($row->payment_type, true)
-            );
-        }
-
-        /*
-         * THE DISPOSITION IS THE ASSERTION, NOT A BYPRODUCT. Every arm of the loop above `continue`s
-         * when the property is trivially satisfied, so without this the case can PASS WITH NO
-         * ASSERTION AT ALL -- which PHPUnit reports as risky and a reader reports as green. Stating
-         * the whole expected set is also what makes the case fail if the gate ever starts refusing
-         * `cod`, `paystack` or `bank_transfer`, none of which it is allowed to judge.
-         */
-        $this->assertSame([
-            'stripe' => 'refused',
-            'MoLLiE' => 'refused',
-            'cod' => 'written, no driver',
-            'paystack' => 'written, no driver',
-            'bank_transfer' => 'written, no driver',
-        ], $disposition);
     }
 
     // =============================================================================================
     //  ASSERTIONS AND FIXTURE
     // =============================================================================================
 
-    private function assertRailRefusal($response, string $context): void
-    {
-        $body = (string) $response->getContent();
-
-        $this->assertSame(200, $response->getStatusCode(), "[{$context}] never a 401: " . $body);
-        $this->assertStringContainsString(
-            OfferedPaymentRail::NOT_OFFERED_REFUSAL,
-            $body,
-            "[{$context}] the refusal must name THIS gate's reason. Body: " . $body
-        );
-    }
-
-    private function assertNoOrderAndNoStockMovement($store, Product $product): void
-    {
-        $this->assertSame(
-            0,
-            DB::table('orders')->where('store_id', $store->id)->count(),
-            'A refused checkout must write no order row.'
-        );
-        $this->assertSame(
-            self::OPENING_STOCK,
-            (int) DB::table('products')->where('id', $product->id)->value('product_stock'),
-            'A refused checkout must take no stock.'
-        );
-    }
-
+    /**
+     * THE ORDER WAS WRITTEN AND THE STOCK MOVED — the checkout is unchanged, asserted on the shelf
+     * as well as on the row, because a status code proves neither.
+     */
     private function assertOrderWasWritten($response, $store, Product $product, string $expectedType): void
     {
         $body = (string) $response->getContent();
 
-        $this->assertStringNotContainsString(
-            OfferedPaymentRail::NOT_OFFERED_REFUSAL,
-            $body,
-            'This checkout must not be refused by the rail gate. Body: ' . $body
-        );
-
         $row = DB::table('orders')->where('store_id', $store->id)->first();
 
         $this->assertNotNull($row, 'The order must still be written. Body: ' . $body);
-        $this->assertSame($expectedType, (string) $row->payment_type);
+        $this->assertSame($expectedType, (string) $row->payment_type,
+            'The recorded payment_type must be exactly what the caller posted: the owner\'s ruling '
+            . 'preserves the historical record verbatim.');
+        $this->assertSame(
+            self::OPENING_STOCK - 2,
+            (int) DB::table('products')->where('id', $product->id)->value('product_stock'),
+            'The checkout must still take its stock; nothing about this journey changed.'
+        );
+    }
+
+    /**
+     * AN ORDER WITH A CAPTURE REFERENCE ALREADY RECORDED UNDER THE RAIL IT NAMES.
+     *
+     * The reference is what makes the measurement honest: without one, `settle()` refuses at the
+     * lookup and a "no provider call" assertion would pass whether or not this gate exists. With
+     * one, the unguarded method reaches `$driver->refund()` — measured.
+     *
+     * The row is written for the DRIVER's canonical key (`strtolower(trim(...))`), which is the
+     * label `GatewayRefundExecutor` looks a reference up under, while the ORDER keeps the spelling
+     * it was given.
+     */
+    private function refundableOrder($store, string $paymentType)
+    {
+        $orderId = DB::table('orders')->insertGetId([
+            'product_order_id' => 'gap1116-' . uniqid(), 'customer_id' => 0, 'is_guest' => 1,
+            'product_id' => 1, 'delivery_id' => 0, 'delivered_status' => 0, 'return_status' => 0,
+            'reward_points' => 0, 'order_date' => now(), 'payment_status' => 'Paid',
+            'final_price' => 100, 'store_id' => $store->id,
+            'payment_type' => $paymentType, 'currency_code' => 'USD',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        DB::table('order_gateway_references')->insert([
+            'store_id' => $store->id,
+            'gateway' => strtolower(trim($paymentType)),
+            'reference' => 'ch_gap1116_capture',
+            'order_id' => $orderId,
+            'capture_state' => 'captured',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        return DB::table('orders')->where('id', $orderId)->first();
+    }
+
+    /**
+     * BIND A SPY IN PLACE OF THE REAL DRIVER, so "the provider call was constructed" is observable
+     * without any provider host, credential or egress.
+     *
+     * THE REAL DRIVER'S CLASS IS LEARNED FROM A THROWAWAY REGISTRY and the spy is bound before the
+     * registry the executor uses exists. `RefundDriverRegistry::for()` memoises what it resolved,
+     * so asking the executor's own registry first would pin the REAL driver for the rest of the
+     * test and the spy would record nothing while the provider was reached — a test that passes
+     * for exactly the wrong reason. {@see freshExecutor()} is the other half of that guarantee.
+     */
+    private function spyOnRail(string $rail): object
+    {
+        $real = (new RefundDriverRegistry())->for($rail);
+
+        $this->assertNotNull($real, "No driver is registered for {$rail}; this case is vacuous.");
+
+        $spy = new class($rail) implements RefundDriver {
+            /** @var list<array<string, mixed>> */
+            public array $calls = [];
+
+            public function __construct(private string $rail)
+            {
+            }
+
+            public function paymentType(): string
+            {
+                return $this->rail;
+            }
+
+            public function supportsPartialRefund(): bool
+            {
+                return true;
+            }
+
+            public function refund(
+                string $captureReference,
+                int $amountInMinorUnits,
+                string $currencyCode,
+                string $idempotencyKey
+            ): RefundOutcome {
+                $this->calls[] = compact('captureReference', 'amountInMinorUnits', 'currencyCode');
+
+                return RefundOutcome::settled(
+                    're_gap1116_spy',
+                    $amountInMinorUnits,
+                    $currencyCode,
+                    'a spy stood in for the provider SDK; no provider was contacted'
+                );
+            }
+        };
+
+        $this->app->instance(get_class($real), $spy);
+
+        return $spy;
+    }
+
+    /** A registry with nothing memoised, so the spy bound above is the driver that resolves. */
+    private function freshExecutor(): GatewayRefundExecutor
+    {
+        return new GatewayRefundExecutor(new RefundDriverRegistry());
     }
 
     private function offerRail($store, string $rail, string $value = 'on'): void

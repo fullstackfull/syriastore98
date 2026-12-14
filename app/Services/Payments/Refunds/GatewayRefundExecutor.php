@@ -4,6 +4,7 @@ namespace App\Services\Payments\Refunds;
 
 use App\Services\GatewayReference;
 use App\Services\Payments\StripeMoney;
+use App\Support\Commerce\OfferedPaymentRail;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -183,6 +184,50 @@ class GatewayRefundExecutor
         }
 
         $answer['has_driver'] = true;
+
+        $notOffered = OfferedPaymentRail::refundRefusalFor($driver->paymentType(), $order->store_id ?? null);
+
+        if ($notOffered !== null) {
+            /*
+             * GAP-1116 — THE RAIL IS NAMED BY A COLUMN THE SHOPPER WROTE, SO IT IS CHECKED HERE.
+             *
+             * `orders.payment_type` is assigned straight from the request body at both storefront
+             * API order writers, and the registry keys on it, so the string above chose which
+             * provider's API the call under this block is addressed to. The column is NOT corrected
+             * -- an order row is a historical record the owner's ruling preserves, and no checkout
+             * changes -- but a store that does not offer a provider never had a capture there, so
+             * this platform has no business constructing a refund against it.
+             *
+             * ABOVE THE REFERENCE LOOKUP ON PURPOSE. The lookup is the control that happens to stop
+             * the forged label today, by finding no `order_gateway_references` row under that
+             * gateway; this one does not depend on a table that is ABSENT IN PRODUCTION BY OWNER
+             * DECISION (`GatewayReference::available()` is `Schema::hasTable()`), nor on a row
+             * written by a capture that may be recorded later or by another path. Measured with a
+             * reference present: before this block `settle()` reached `$driver->refund()` and
+             * constructed the provider call; after it, it does not.
+             *
+             * `UNAVAILABLE`, NOT `REJECTED`, and for the reason the block below it states: no
+             * provider was asked, so nothing is known. It leaves the refund recorded as approved
+             * and not settled, which is the pre-rail behaviour for every gateway -- rejecting
+             * instead would be a new refusal of a merchant's own refund, which is not what was
+             * authorised.
+             */
+            Log::warning('Gateway refund not attempted: the store does not offer the provider this order names', [
+                'site' => $site,
+                'order_id' => $order->id ?? null,
+                'store_id' => $order->store_id ?? null,
+                'payment_type' => strtolower(trim($type)),
+                'driver_payment_type' => $driver->paymentType(),
+                'reason' => 'GAP-1116. `orders.payment_type` is written from request input at the '
+                    . 'storefront order writers, so it cannot by itself authorise a call to a '
+                    . 'provider. The store has not switched this provider on, read from '
+                    . 'PaymentSettingController::getPaymentGateways()\'s own enable flag.',
+            ]);
+
+            $answer['outcome'] = RefundOutcome::unavailable(__($notOffered));
+
+            return $answer;
+        }
 
         $reference = GatewayReference::referenceFor(
             $order->store_id ?? null,
