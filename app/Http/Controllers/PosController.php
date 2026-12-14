@@ -818,6 +818,78 @@ class PosController extends Controller
 
     public function printView(Request $request)
     {
+        /*
+         * `GAP-397`. THE RECEIPT DOOR'S PERMISSION CHECK, AND IT IS THE FIRST STATEMENT OF THE
+         * METHOD BECAUSE EVERYTHING BELOW EITHER READS OR FORGETS SESSION STATE.
+         *
+         * WHAT WAS MEASURED. `PosController` carried exactly three permission checks -- `index()`
+         * on `Manage Pos`, `create()` and `store()` on `Create Pos` -- and this method, which
+         * composes the customer's name, phone, street address, city, country and postcode into a
+         * printable receipt, carried none. On one fixture, two principals, two doors:
+         * `pos/create` answered "Permission denied." to the store's own owner holding no role and
+         * to a staff member holding no role; `printview/pos` answered HTTP 200 with the address
+         * rendered to both. Same resource, two doors, opposite answers.
+         *
+         * BOUNDED TO AUTHENTICATED PANEL USERS, measured rather than assumed: the route sits in
+         * `routes/web.php`'s `Route::middleware(['web'])` group with no `auth` of its own, which
+         * reads as open, and an anonymous GET answers 302 to `/login` -- something in the `web`
+         * stack authenticates it. So this was a permission-parity gap on a PII surface, not an
+         * anonymous exposure, which is why it is one `if` and not a middleware.
+         *
+         * WHY `Create Pos` AND NOT `Manage Pos`. Every legitimate caller of this route already
+         * holds `Create Pos`, by two independent constructions: the only first-party link to
+         * `printview/pos` is the `.payment-done-btn` in `resources/views/pos/create.blade.php`, a
+         * view `create()` renders ONLY to a `Create Pos` holder; and the button that opens that
+         * view is itself inside `@permission('Create Pos')` in `pos/index.blade.php`. So nobody who
+         * can print a receipt today stops being able to. `Manage Pos` would have admitted a
+         * principal who cannot reach the button and whom `create()` refuses the very same address,
+         * which is this finding's own shape one permission narrower.
+         *
+         * THE OPERATOR LIMB IS FIRST AND THAT ORDER IS THE CONTROL. `CLAUDE.md`: there is no
+         * super-admin bypass in this codebase -- operator status is a string comparison on
+         * `users.type` and `isAbleTo()` ALONE REFUSES the platform operator -- so a permission-first
+         * gate here would be a lockout rather than a tightening; `FinancePermission` (middleware)
+         * records that happening once already, for six unseeded finance names.
+         *
+         * A NAMED ASYMMETRY WITH THE SIBLINGS, deliberately left: `index()`, `create()` and
+         * `store()` have no operator limb, so a platform operator holding no permission is refused
+         * by all three -- `PosCustomerAddressTenancyTest` has to grant them `Create Pos` to drive
+         * `create()` at all. That is a pre-existing latent lockout of the same family and is NOT
+         * repaired here, because `store()` is a sale door and widening one is not what this row
+         * authorises. It is recorded on `GAP-397` instead.
+         *
+         * DEFAULT-DENY ON THE PRINCIPAL'S CLASS, which the siblings do not do. `GAP-307` measured a
+         * handler admitting a principal that is not an `App\Models\User` once its middleware was
+         * out of the path, and `auth()->user()->isAbleTo(...)` -- the siblings' shape -- is a fatal
+         * error rather than a refusal for such a principal. Asking `instanceof` first makes the
+         * answer a refusal. Not reachable from the API path today (`CustomAuth` sends a `Customer`
+         * to the `customers` guard, never to `web`), which is why the siblings are left alone.
+         *
+         * THE REFUSAL'S SHAPE. `code`/`message` match the siblings' refusal so a reader sees one
+         * shape; `success => false` matches THIS handler's own contract, whose success answer is
+         * `success => true`; and `html` carries the reason because the caller is
+         * `pos/index.blade.php`'s `[data-pos-ajax-popup]` handler, which puts `data.html` into the
+         * modal body -- a bare refusal would open an empty modal. HTTP 200 for the same reason: the
+         * popup's `error` branch renders nothing at all, so a 403 would be a silent dead click.
+         * NOTE for anyone keying a test on this: `message` is NOT a discriminator by itself -- the
+         * success path answers `message => __('Cart is empty!')` too (a pre-existing copy-paste in
+         * the vendored handler, left alone because a client may read it) -- so a refusal is
+         * `message === __('Permission denied.')`, and an admission is `success === true`.
+         */
+        $user = auth()->user();
+        $isOperator = $user instanceof \App\Models\User
+            && strtolower(trim((string) $user->type)) === 'super admin';
+
+        if (! $user instanceof \App\Models\User
+            || (! $isOperator && ! $user->isAbleTo('Create Pos'))) {
+            return response()->json([
+                'code' => 404,
+                'success' => false,
+                'html' => '<p class="mb-0">' . e(__('Permission denied.')) . '</p>',
+                'message' => __('Permission denied.'),
+            ], 200);
+        }
+
         $sess = session()->get('pos_' . getCurrentStore());
 
         /*
