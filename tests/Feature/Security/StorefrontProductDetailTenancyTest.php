@@ -25,7 +25,11 @@ use Illuminate\Support\Facades\DB;
  *     Testimonial::where('product_id', $id)->get()  -> `product_Review`, with `user_name`
  *                                                      and **`user_email`**
  *
- * WHOSE E-MAIL. `Testimonial::UserData()` is `hasOne(User::class, 'id', 'user_id')` and
+ * WHOSE E-MAIL — and the field has since been NARROWED by `GAP-335-R1` (2026-12-14) to authors who
+ * resolve to a user of the review's own store, with the empty string for everyone else. The reads
+ * below are unchanged and so is everything else in the payload; only that one field's VALUE can
+ * now be withheld, and this file's fixture names an in-tenant reviewer so that it still measures
+ * the same-store payload. `Testimonial::UserData()` is `hasOne(User::class, 'id', 'user_id')` and
  * `testimonials` has NO customer column (`user_id` was added by
  * 2024_03_19_104643_add_user_id_column_in_testimonials_table.php). So the address the handler
  * emits through that relation is a **users.email** -- another MERCHANT's or their staff's account
@@ -111,12 +115,33 @@ class StorefrontProductDetailTenancyTest extends SecurityTestCase
 
         /*
          * THE REVIEWER IS A `User`, NOT A `Customer`, AND THAT IS THE WHOLE POINT OF THIS FIXTURE.
-         * `type` is deliberately NOT set: it is irrelevant to what this route discloses. The
-         * address is the finding.
+         * The address is the finding.
+         *
+         * **`created_by` AND `current_store` ARE NOW LOAD-BEARING, AND `type` NO LONGER IS.** This
+         * block read *"`type` is deliberately NOT set: it is irrelevant to what this route
+         * discloses"*, and that stopped being true on 2026-12-14: `GAP-335-R1` narrowed
+         * `user_email` to authors who resolve to a user of the REVIEW's OWN store, so a reviewer
+         * created by nobody in this tenant has their address WITHHELD and the control below ("the
+         * store's own payload is not narrowed by a tenancy fix") would fail against a correct
+         * product. Measured: two cases red, `user_email` empty, before this fixture named a tenant.
+         *
+         * So the reviewer is a staff member of THIS store's own merchant —
+         * `UserPolicy::merchantTenantRoot()` resolves them to `$store->created_by` — which keeps
+         * this file measuring the SAME-STORE payload rather than the author predicate, and keeps the
+         * cross-store direction exactly as sharp: store B's reviewer address must still appear
+         * nowhere in a response store A is served.
+         *
+         * `type` stays non-`admin` on purpose: a type-`admin` row would be admitted by the
+         * predicate's store-creator limb instead, which is the one limb a staff fixture does not
+         * exercise. {@see \Tests\Feature\Security\Gap335R1ReviewAuthorDisclosureTest} owns the
+         * predicate's own cases; this is only its premise.
          */
         $reviewer = \App\Models\User::factory()->create([
             'name' => 'GAP233 ' . $tag . ' Reviewer',
             'email' => 'gap233-' . $tag . '-reviewer@example.test',
+            'type' => 'staff',
+            'created_by' => $store->created_by,
+            'current_store' => $store->id,
         ]);
 
         Testimonial::forceCreate([
@@ -257,10 +282,16 @@ class StorefrontProductDetailTenancyTest extends SecurityTestCase
                 $path . ' dropped the store\'s own reviews for a ' . $label . ' token');
             $this->assertStringContainsString($needles['A MERCHANT USER\'S E-MAIL ADDRESS'], $body,
                 $path . ' dropped the reviewer identity from its OWN reviews. Whether an account '
-                . 'e-mail belongs in a storefront response at all is a separate product question '
-                . '(see the report\'s dispositions), and narrowing it is NOT what this slice does: '
+                . 'e-mail belongs in a storefront response at all was a separate product question '
+                . 'when this file was written, and narrowing it was NOT what the GAP-233 slice did: '
                 . 'a tenancy fix that also silently changed the same-store payload would be '
-                . 'indistinguishable from a regression.');
+                . 'indistinguishable from a regression. THAT QUESTION HAS SINCE BEEN DECIDED '
+                . '(`GAP-335-R1`, 2026-12-14): the address is served only for an author who '
+                . 'resolves to a user of the review\'s OWN store, and is the empty string '
+                . 'otherwise. This reviewer IS such a user (see `decorate()`), so the same-store '
+                . 'payload is still expected to carry it and this assertion is unchanged in '
+                . 'meaning. If it fails, read `Gap335R1ReviewAuthorDisclosureTest` before '
+                . 'relaxing it.');
 
             $this->assertSame((int) $own->id, (int) data_get($response->json(), 'data.product_info.id'),
                 $path . ' served a different product than the one asked for, to a ' . $label . ' token');

@@ -5,6 +5,7 @@ namespace App\Support\Commerce;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\Store;
+use App\Models\Testimonial;
 use App\Models\User;
 use App\Policies\UserPolicy;
 
@@ -13,13 +14,16 @@ use App\Policies\UserPolicy;
  * =================================================================================================
  * GAP-193 / `CUST-005`, and the F1 finding of its own review; `GAP-335` for the author.
  *
- * **TWO ENTRY POINTS, NOT ONE, AND THE SPLIT IS THE DECISION RATHER THAN AN ACCIDENT OF LAYOUT.**
+ * **THREE ENTRY POINTS, NOT ONE, AND THE SPLIT IS THE DECISION RATHER THAN AN ACCIDENT OF LAYOUT.**
  * {@see self::refusalFor()} answers the product-and-category question for all six writers of this
- * table. {@see self::authorRefusalFor()} answers the author question for the TWO admin-API writers
- * only, because `testimonials.user_id` holds ids from two different tables depending on which
- * writer created the row -- so there is no one answer for all six to share, and folding it in as a
- * third candidate would have committed them to one answer silently. Each method states the writers
- * it serves and why.
+ * table. {@see self::authorRefusalFor()} answers the author question for the admin-API writers that
+ * take it from request input, because `testimonials.user_id` holds ids from two different tables
+ * depending on which writer created the row -- so there is no one answer for all six to share, and
+ * folding it in as a third candidate would have committed them to one answer silently.
+ * {@see self::authorEmailFor()} is the READER's shape of that same question (`GAP-335-R1`) and
+ * **calls `authorRefusalFor()` rather than copying it**: the write primitive and the passive
+ * disclosure are one predicate asked by two kinds of caller, and a reader with its own copy would be
+ * the drift this whole class exists to prevent. Each method states the callers it serves and why.
  *
  * WHY THIS IS A SHARED CLASS AND NOT A SECOND COPY OF THE PREDICATE — THE FINDING ITSELF IS THE
  * ARGUMENT. `testimonials.product_id` has at least six writers. Five of them scope it; each does so
@@ -171,12 +175,18 @@ final class ReviewTargetOwnership
      *     Api\ApiController::add_review()            $Testimonial->user_id = $customer->id -> customers.id
      *     Api\DashboardController::AddReview()       $review->user_id = $request->user_id  -> users.id
      *     Api\DashboardController::UpdateReview()    $review->user_id = $request->user_id  -> users.id
-     *     TestimonialController::store() / ::update() never assigned     -> the migration DEFAULT of 1
+     *     TestimonialController::store()             $Testimonial->user_id = (int) \Auth::id();
+     *                                                                                    -> users.id
+     *     TestimonialController::update()            never assigned -> the row keeps what it carries
      *
      * The two storefront writers already derive the id from the authenticated principal and need
-     * nothing; the two panel writers write `username` instead and never touch the column. **The two
-     * admin-API doors are the only writers that take it from request input, and for them it is a
-     * `users` id** -- `App\DataTables\TestimonialDataTable`'s own badge comment says so, and the
+     * nothing. **`store()` ASSIGNED NOTHING UNTIL `GAP-335-R1` (2026-12-14)**, so the column kept its
+     * migration default of 1 -- the PLATFORM OPERATOR -- on every review a merchant published from
+     * the panel, and the storefront reader served that address with no attack at all; it now derives
+     * the column from the authenticated panel principal, which is an AUTH-derived writer and not an
+     * input-derived one. `update()` still assigns nothing on purpose: a legacy row keeps whatever it
+     * carries and {@see self::authorEmailFor()} is what contains it. **The two admin-API doors remain
+     * the only writers that take it from request input, and for them it is a `users` id** -- `App\DataTables\TestimonialDataTable`'s own badge comment says so, and the
      * sibling `CreateReview()` door exists precisely to hand the form a roster of `users` rows. So
      * this method is the per-writer decision for that one family, and nobody else is committed by it.
      *
@@ -324,5 +334,95 @@ final class ReviewTargetOwnership
         }
 
         return UserPolicy::merchantTenantRoot($named) === $tenantRoot ? null : $message;
+    }
+    /**
+     * WHAT ADDRESS, IF ANY, MAY THIS REVIEW PUBLISH FOR ITS AUTHOR? `''` WHEN THE ANSWER IS NONE.
+     * ---------------------------------------------------------------------------------------------
+     * `GAP-335-R1` / `CUST-005`. **THE READER HALF OF THE SAME COLUMN, AND IT NEEDED NO ATTACKER.**
+     *
+     * `GAP-335` closed the two admin-API doors that could WRITE a foreign author. It could not
+     * remove the rows already written, and it left a passive exposure that needed no request at all:
+     * `2024_03_19_104643_add_user_id_column_in_testimonials_table.php` declares
+     * `integer('user_id')->default(1)` and `TestimonialController::store()` assigned nothing, so
+     * **every review a merchant published from their own panel carried `user_id = 1` -- the PLATFORM
+     * OPERATOR** -- and both storefront product-detail doors served `UserData->email` for it.
+     * Measured before this method existed, one ordinary panel write and one ordinary read:
+     * `DB::table('testimonials')` -> `{"title":"PANEL ROW", ... ,"user_id":1}`, then
+     * `POST api/<slug>/product-detail` and `-guest` -> `"user_email":"<the operator's address>"`.
+     *
+     * THE DECISION (integrator, delegated product authority, 2026-12-14): **a review's `user_email`
+     * is disclosed ONLY when its author resolves to a user of that review's own store; otherwise the
+     * field is PRESENT and EMPTY.** Both halves were wanted -- the writer stopped creating the row
+     * AND the reader stopped disclosing -- because only the reader covers the legacy population, and
+     * a migration over live review rows is not something this row is authorised to write.
+     *
+     * **IT CALLS `authorRefusalFor()` RATHER THAN HOLDING A SECOND COPY OF THE PREDICATE, AND THAT
+     * IS THE WHOLE POINT OF THIS CLASS.** The class exists because six writers of
+     * `testimonials.product_id` each spelled the same question inline and the sixth drifted; a READER
+     * carrying its own copy of *"is this user a user of this store"* would be that same defect with a
+     * different column and a different direction. So the shared one is not WIDENED -- its signature
+     * and behaviour are untouched, because it answers for a writer holding a POSTED id and an
+     * already-ownership-checked `Store`, while this answers for a STORED row whose own `store_id`
+     * must be resolved first and whose question is *"may this be published"*, not *"may this be
+     * saved"*. A `null` refusal is read as permission. One consequence is worth having: the reader's
+     * cases notice a mutation to any limb of the writer's predicate
+     * (`tests/Support/bin/mutate-gap335r1-review-author-disclosure.py`, M3-M7).
+     *
+     * **THE STORE IS THE REVIEW'S OWN, NOT THE PAGE'S.** `product_detail()` reads reviews by
+     * `product_id` alone, resting on the product having been store-verified, so the row it is
+     * printing may carry a different `store_id` (the forged population `GAP-193` closed at the
+     * writers). Judging the author against the REVIEW's store makes the field a property of the row
+     * rather than of who asked for it, so the same row cannot answer two things at two doors. The
+     * residual that leaves is named in the test file and is strictly smaller than the one closed.
+     *
+     * **FAIL-CLOSED ON AN UNREADABLE STORE.** `testimonials.store_id` is NULLABLE and legacy rows
+     * carry NULL (`Testimonial::AvregeRating()` includes them deliberately, and its docblock records
+     * why). A review that belongs to no readable store roots no tenant, so no author is inside it;
+     * `authorRefusalFor()` already refuses a null `Store` for exactly this reason.
+     *
+     * **`''` AND NEVER `null`, AND THE KEY IS NEVER REMOVED.** Both emitters already answered
+     * `!empty($Review->UserData->email) ? $Review->UserData->email : ''`, so an empty STRING is a
+     * value every existing client has always been able to receive; a removed key or a `null` where a
+     * string was is a breaking change for the storefront API. The shipped admin app was read rather
+     * than assumed -- `StoreSyria_app98` contains no reference to `product_Review` or to a review
+     * `user_email` at all -- and the web storefront renders reviews through
+     * {@see \App\Support\Commerce\ProductReviews}, which never touches this relation.
+     *
+     * **AN EMPTY AUTHOR IS REFUSED HERE AND IS *NOT* A REFUSAL IN `authorRefusalFor()`**, which is
+     * the one place the two deliberately disagree. For the writer, an absent `user_id` means *leave
+     * the optional column alone*; for the reader it means *there is nobody to publish*. Relying on
+     * `UserData` resolving no row for `0` would get the same answer today by accident, so it is
+     * asked explicitly.
+     *
+     * @param  Testimonial|null  $review  the stored row, never a request value
+     * @return string  the author's address, or `''` -- never null
+     */
+    public static function authorEmailFor(?Testimonial $review): string
+    {
+        if ($review === null || empty($review->user_id)) {
+            return '';
+        }
+
+        $storeId = filter_var($review->store_id, FILTER_VALIDATE_INT);
+
+        /*
+         * `withoutGlobalScopes()` for the reason the `users` read inside `authorRefusalFor()` gives:
+         * `Store` is absent from `config/tenancy.php`'s `scoped_models` so there is no scope to drop
+         * today, but a future one must not be able to turn this read into null and have a caller
+         * read that as "no tenant to check against". An unreadable store refuses, which is
+         * fail-closed -- and `Store` is `Cachable`, so repeating this read down a review loop is a
+         * cache hit rather than a query per row.
+         */
+        $store = ($storeId === false || $storeId <= 0)
+            ? null
+            : Store::withoutGlobalScopes()->whereKey($storeId)->first();
+
+        if (self::authorRefusalFor($store, $review->user_id) !== null) {
+            return '';
+        }
+
+        $email = $review->UserData?->email;
+
+        return empty($email) ? '' : (string) $email;
     }
 }

@@ -63,18 +63,23 @@ use Illuminate\Support\Collection;
  *
  *     Api\ApiController::product_rating()   $review->user_id = $customer->id     -> customers.id
  *     Api\ApiController::add_review()       $Testimonial->user_id = $customer->id -> customers.id
- *     TestimonialController::store()        never assigned                        -> the migration
- *                                                                                    DEFAULT of 1
+ *     TestimonialController::store()        (int) \Auth::id()                      -> users.id
  *
- * (`2024_03_19_104643_add_user_id_column_in_testimonials_table.php` declares
- * `integer('user_id')->default(1)`, and `add_review`'s own comment records the consequence: *"every
- * review written here claimed to be from user id 1"*.)
+ * (It ASSIGNED NOTHING until `GAP-335-R1`, 2026-12-14, and
+ * `2024_03_19_104643_add_user_id_column_in_testimonials_table.php` declares
+ * `integer('user_id')->default(1)` -- so every panel review carried user id 1, the PLATFORM
+ * OPERATOR, and the admin API published that address as `user_email` with no attack at all.
+ * `add_review`'s own comment records the same consequence for the storefront writer it fixed:
+ * *"every review written here claimed to be from user id 1"*. The DEFAULT is unchanged; what
+ * changed is the writer and the reader.)
  *
  * `Testimonial::UserData()` is `hasOne(User::class, 'id', 'user_id')` — the platform-wide,
- * **unscoped** operators-and-merchants table. `Api\ApiController::product_detail()` already serves
- * `UserData->name` AND `UserData->email` off it, which is the cross-tenant PII read primitive
- * `GAP-335` names. Printing that relation on a PUBLIC product page would publish a rival merchant's
- * name to anonymous visitors, selected by nothing but a shared integer.
+ * **unscoped** operators-and-merchants table. `Api\ApiController::product_detail()` serves
+ * `UserData->name` off it, and served `UserData->email` too until `GAP-335-R1` narrowed the address
+ * to authors of the review's own store (2026-12-14) — the NAME is still unnarrowed, which is that
+ * row's named residual. That relation is the cross-tenant PII read primitive `GAP-335` names:
+ * printing it on a PUBLIC product page would publish a rival merchant's name to anonymous visitors,
+ * selected by nothing but a shared integer.
  *
  * So this class never touches that relation. It resolves the author as:
  *
@@ -90,11 +95,14 @@ use Illuminate\Support\Collection;
  * review is the thing above.
  *
  * **THE ONE RESIDUAL, NAMED RATHER THAN HIDDEN.** A merchant-panel review that carries no
- * `username` keeps the column default `user_id = 1`, so limb (b) can resolve it to `customers` row
- * 1 **of the same store** if such a row exists. That is a within-tenant mis-attribution, never a
- * cross-tenant leak (limb (b)'s store predicate forecloses that), and it cannot be told apart from
- * a genuine storefront review by customer 1 using anything the row records — the two writer
- * families share one column and only one of them fills it. Narrowing limb (b) to rows whose
+ * `username` holds a `users` id in a column limb (b) reads as a `customers` id, so limb (b) can
+ * resolve it to the `customers` row with that id **of the same store** if one exists. That is a
+ * within-tenant mis-attribution, never a cross-tenant leak (limb (b)'s store predicate forecloses
+ * that), and it cannot be told apart from a genuine storefront review by that customer using
+ * anything the row records — the two writer families share one column and mean different tables by
+ * it. **The id in question used to be 1 for every such row (the migration default); since
+ * `GAP-335-R1` it is the panel principal's own `users.id`, so the residual is unchanged in KIND and
+ * its target moved.** Narrowing limb (b) to rows whose
  * `verified_purchase` is non-null would fix it and would simultaneously lose the author of every
  * storefront review written before `GAP-312`'s migration, which is the larger population. Recorded
  * here so that a future writer-level fix (a `source` column, say) has the argument to hand.

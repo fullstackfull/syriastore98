@@ -62,17 +62,24 @@ use Tests\Support\StripsSourceComments;
  * `refusalFor()` rather than a third candidate inside it.
  *
  * -------------------------------------------------------------------------------------------------
- * WHAT IS **NOT** CLOSED, MEASURED AND REPORTED RATHER THAN LEFT TO BE NOTICED
+ * WHAT WAS **NOT** CLOSED HERE, MEASURED AND REPORTED RATHER THAN LEFT TO BE NOTICED — AND CLOSED SINCE
  * -------------------------------------------------------------------------------------------------
  *
- * {@see self::test_known_bad_a_panel_written_review_still_resolves_its_author_through_users()}.
- * `2024_03_19_104643_add_user_id_column_in_testimonials_table.php` declares
- * `integer('user_id')->default(1)`, and `TestimonialController::store()` never assigns the column —
- * so **every merchant-panel review carries `user_id = 1`** and `product_detail()` serves the
- * platform operator's address for it with no attack at all. That is a passive exposure of the same
- * read primitive, it needs either a column default (a migration) or a decision about what
- * `user_email` should say for a panel row, and neither is this row's remediation. It is pinned
- * known-bad so it cannot go stale silently.
+ * **CLOSED 2026-12-14 BY `GAP-335-R1`, AND THE HEADING ABOVE IS KEPT BECAUSE THE RESIDUAL WAS
+ * REAL FOR THREE WEEKS.** `2024_03_19_104643_add_user_id_column_in_testimonials_table.php` declares
+ * `integer('user_id')->default(1)` and `TestimonialController::store()` assigned nothing, so
+ * **every merchant-panel review carried `user_id = 1`** and `product_detail()` served the platform
+ * operator's address for it with no attack at all — a passive exposure of the same read primitive,
+ * which this row reported rather than fixed because it needed a product decision. That decision
+ * landed: a review's `user_email` is disclosed only when its author resolves to a user of that
+ * review's own store, the panel writer derives the column from the authenticated principal, and NO
+ * migration was written — the reader is what covers the rows already carrying 1.
+ * {@see self::test_a_panel_written_review_no_longer_discloses_the_platform_operator()} is the
+ * inverted pin and {@see \Tests\Feature\Security\Gap335R1ReviewAuthorDisclosureTest} the contract.
+ *
+ * WHAT IS STILL OPEN, in the same spirit: the author's NAME and PROFILE IMAGE come off the same
+ * unscoped relation and the decision named `user_email` only. Pinned, not hidden —
+ * `Gap335R1ReviewAuthorDisclosureTest::test_the_authors_name_is_still_disclosed_and_that_is_the_named_residual()`.
  *
  * @see \App\Support\Commerce\ReviewTargetOwnership::authorRefusalFor()
  * @see \Tests\Feature\Security\Gap193ReviewPurchaseGateAndTenancyTest  the case this inverts
@@ -233,12 +240,23 @@ final class Gap335ReviewAuthorTenancyTest extends SecurityTestCase
         sort($assignments);
 
         $this->assertSame(
-            ['$customer->id', '$customer->id', '$request->user_id', '$request->user_id'],
+            [
+                '$customer->id',          // Api\ApiController::product_rating()  -> customers.id
+                '$customer->id',          // Api\ApiController::add_review()      -> customers.id
+                '$request->user_id',      // Api\DashboardController::AddReview()    -> users.id, GUARDED
+                '$request->user_id',      // Api\DashboardController::UpdateReview() -> users.id, GUARDED
+                '(int) \\Auth::id()',      // TestimonialController::store()       -> users.id, GAP-335-R1
+            ],
             $assignments,
-            'the writer census that bounds GAP-335 has moved. Two writers assign the author from '
-            . 'the authenticated `customers` principal and two from request input; a new spelling '
-            . 'here is a writer whose per-writer decision nobody has taken. Seen: '
-            . json_encode($assignments)
+            'the writer census that bounds GAP-335 has moved. TWO writers still take the author '
+            . 'from REQUEST INPUT and both are the admin-API doors guarded below — that is the '
+            . 'claim this case exists for and it is unchanged. The fifth entry arrived with '
+            . '`GAP-335-R1`: the merchant-panel writer used to assign NOTHING and the column kept '
+            . 'its migration default of 1, the PLATFORM OPERATOR, which the storefront reader then '
+            . 'published as `user_email` with no attack at all. It now derives the column from the '
+            . 'authenticated panel principal, so it is a writer that takes it from AUTH and the '
+            . 'input count is still two. A new spelling here is a writer whose per-writer decision '
+            . 'nobody has taken. Seen: ' . json_encode($assignments)
         );
     }
 
@@ -846,25 +864,39 @@ final class Gap335ReviewAuthorTenancyTest extends SecurityTestCase
 
     /*
     |--------------------------------------------------------------------------
-    | 4 — what this row does NOT close, pinned so it cannot go stale
+    | 4 — what this row did NOT close, pinned so it could not go stale, and closed since
     |--------------------------------------------------------------------------
     */
 
     /**
-     * **KNOWN BAD, REPORTED RATHER THAN FIXED: a merchant-panel review carries `user_id = 1` and
-     * the storefront reader serves the platform operator's address for it, with no attack.**
+     * **THIS WAS THE KNOWN-BAD, AND IT IS CLOSED. `GAP-335-R1`, 2026-12-14.**
+     * ---------------------------------------------------------------------------------------------
+     * WHAT IT RECORDED, and why it was reported rather than fixed at the time: a merchant-panel
+     * review carried `user_id = 1` and the storefront reader served the PLATFORM OPERATOR's address
+     * for it, with no attack at all.
+     * `2024_03_19_104643_add_user_id_column_in_testimonials_table.php` declares
+     * `integer('user_id')->default(1)` and `TestimonialController::store()` assigned nothing — it
+     * wrote `username` instead — so that was the ordinary state of every review a merchant
+     * publishes from the panel. `GAP-335` closed the cross-tenant WRITE primitive at the two
+     * admin-API doors and could not close this, because it needed *"either a migration on the
+     * column default or a decision about what `user_email` should say for a panel row"* — an
+     * escalation rather than engineering. This case said: **INVERT when that decision lands.**
      *
-     * `2024_03_19_104643_add_user_id_column_in_testimonials_table.php:16` declares
-     * `integer('user_id')->default(1)` and `TestimonialController::store()` never assigns the
-     * column — it writes `username` instead — so this is the ordinary state of every review a
-     * merchant publishes from the panel.
+     * THE DECISION LANDED (integrator, delegated product authority, 2026-12-14): **a review's
+     * `user_email` is disclosed ONLY when its author resolves to a user of that review's own store;
+     * otherwise the field is present and empty.** NEITHER of the two dispositions this case
+     * anticipated was taken, and that is the part worth reading: no migration was written, because
+     * the READER is what covers the rows already carrying 1, and the panel WRITER now assigns the
+     * authenticated principal so no new row carries it either. Both halves, measured below.
      *
-     * NOT THIS ROW'S REMEDIATION, and deliberately not closed here: it needs either a migration on
-     * the column default or a decision about what `user_email` should say for a panel row, and the
-     * second changes a value the Flutter admin API already serves. Both are escalations rather than
-     * engineering. **INVERT this case when that decision lands; do not relax it.**
+     * The full contract — the legacy rows, the rival-merchant row, the two controls that keep this
+     * a NARROWING rather than a removal, the key-and-type compatibility pin, the emitter census and
+     * the residual that is still open — is
+     * {@see \Tests\Feature\Security\Gap335R1ReviewAuthorDisclosureTest}. This case stays here
+     * because this is where the claim was pinned, and it asserts the two facts that were its own
+     * premise, inverted. **Do not relax it: it is now a regression test for the fix.**
      */
-    public function test_known_bad_a_panel_written_review_still_resolves_its_author_through_users(): void
+    public function test_a_panel_written_review_no_longer_discloses_the_platform_operator(): void
     {
         $operator = $this->makePlatformAdmin(['email' => 'g335-DEFAULT-ONE@example.test']);
         $this->assertSame(1, (int) $operator->id, 'premise: the operator is user id 1.');
@@ -888,16 +920,51 @@ final class Gap335ReviewAuthorTenancyTest extends SecurityTestCase
             'premise: the panel write landed. Flashed: %s', var_export(session('error'), true)
         ));
 
-        $this->assertSame(1, (int) $written->user_id,
-            'premise: the panel writer assigns no author, so the column keeps its migration '
-            . 'default of 1 — the platform operator.');
+        $this->assertSame((int) $merchant->id, (int) $written->user_id, sprintf(
+            'HALF 2 OF THE FIX — the panel writer assigns the authenticated principal, so the '
+            . 'column no longer keeps its migration default of 1, the platform operator. This '
+            . 'assertion read `assertSame(1, ...)` while the defect was open. Raw: %s',
+            json_encode($written)
+        ));
 
-        $this->assertContains('g335-DEFAULT-ONE@example.test',
+        /*
+         * AND A ROW THAT STILL CARRIES 1, WHICH IS WHAT MAKES THE ASSERTION BELOW MEASURE THE
+         * READER AT ALL. **FOUND BY THE MUTATION ROSTER, NOT BY READING IT** (`R2c`, 2026-12-14):
+         * with only the panel row above, reverting the reader's call site to the raw relation read
+         * left this case GREEN -- because the writer half had already moved that row off id 1, so
+         * the operator's address could not come back for it whatever the reader did. The case
+         * claimed to measure both halves and measured one.
+         *
+         * The legacy population is the half that needed the reader, so it is seeded here as it
+         * exists: `forceCreate()` for `store_id`, and `flushCache()` because `Testimonial` is
+         * `Cachable`.
+         */
+        $legacy = Testimonial::forceCreate([
+            'category_id' => $category->id,
+            'product_id' => $product->id,
+            'rating_no' => 4,
+            'title' => 'Written before the fix',
+            'description' => 'A row that already carried the migration default.',
+            'status' => 1,
+            'store_id' => $store->id,
+            'user_id' => 1,
+        ]);
+
+        (new Testimonial)->flushCache();
+
+        $this->assertSame(1, $this->rawAuthor((int) $legacy->id), sprintf(
+            'premise: the legacy row really carries 1, the platform operator. No migration was '
+            . 'written for this column and none was wanted -- which is exactly why the READER had '
+            . 'to be fixed. Raw: %s', $this->rawRow((int) $legacy->id)
+        ));
+
+        $this->assertNotContains('g335-DEFAULT-ONE@example.test',
             $this->emailsOnProductDetail($merchant, $store, $product),
-            'THIS IS NOW FIXED: a panel-written review no longer resolves its author through '
-            . '`users`, so the operator\'s address no longer comes back for an ordinary review. '
-            . 'Confirm which disposition landed (a column default, or what `user_email` says for a '
-            . 'panel row) and INVERT this case.'
+            'HALF 1 OF THE FIX — the storefront reader no longer serves the platform operator\'s '
+            . 'account address for a merchant-panel review, NEW OR LEGACY. This assertion read '
+            . '`assertContains(...)` while the defect was open, which is what made it the pin. '
+            . 'It is not redundant with the writer half above: the row seeded immediately before '
+            . 'it still carries 1 and always will, so only the reader can withhold its address.'
         );
     }
 }

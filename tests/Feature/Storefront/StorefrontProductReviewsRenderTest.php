@@ -52,12 +52,15 @@ use Tests\TestCase;
  *
  * 2. **`testimonials.user_id` POINTS AT TWO DIFFERENT TABLES AND THE MODEL'S OWN RELATION PICKS THE
  *    WRONG ONE.** The storefront writers (`Api\ApiController::product_rating()` and `::add_review()`)
- *    assign a **`customers.id`**; the merchant-panel writer (`TestimonialController::store()`) never
- *    assigns the column at all, so its rows carry its migration default of **1**
- *    (`2024_03_19_104643_add_user_id_column_in_testimonials_table.php`). `Testimonial::UserData()` is
+ *    assign a **`customers.id`**; the merchant-panel writer (`TestimonialController::store()`) assigns
+ *    a **`users.id`** — the signed-in panel principal's — and until `GAP-335-R1` (2026-12-14) assigned
+ *    NOTHING, so every row it had ever written carries the column's migration default of **1**, the
+ *    platform operator (`2024_03_19_104643_add_user_id_column_in_testimonials_table.php`; the default
+ *    itself is unchanged and those rows still carry it). `Testimonial::UserData()` is
  *    `hasOne(User::class, 'id', 'user_id')` — the **platform users** table, unscoped. The admin API
- *    already serves `$Review->UserData->name` and `->email` off it, which is the cross-tenant PII
- *    read `GAP-335` names. {@see self::test_the_author_is_never_read_out_of_the_users_table} pins
+ *    serves `$Review->UserData->name` off it and served `->email` too until `GAP-335-R1` narrowed the
+ *    address to authors of the review's own store, which is the cross-tenant PII read `GAP-335`
+ *    names. {@see self::test_the_author_is_never_read_out_of_the_users_table} pins
  *    that this storefront surface does not repeat it; an author resolved through `users` would pass
  *    every other case in this file.
  *
