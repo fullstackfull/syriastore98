@@ -3737,6 +3737,145 @@ public function handlePaymeraTrigger00($orderId)
         return $TapPay->getCharge($chargeId);
     }
 
+    /**
+     * TAKE PAYPAL'S CAPTURE FOR A STOREFRONT ORDER — `GAP-483`. SANDBOX ONLY, BY CONSTRUCTION.
+     * =============================================================================================
+     *
+     * The only outbound call on the storefront PayPal leg, and the only method in this class that
+     * can open a socket to PayPal. The DECISION about whether it may be called, and the READING of
+     * whatever it returns, are both in `App\Support\Payments\PayPalOrderCapture` — see that class
+     * for the defect, the owner's ruling and the mode gate.
+     *
+     * ## IT CANNOT REACH THE LIVE HOST, AND THAT IS STRUCTURAL RATHER THAN A SECOND GUARD
+     *
+     * `GuardsGatewayReturn::recordProviderCaptureReference()` records this project's rule that
+     * *"two guards that make each other untestable are not twice as safe"* — a duplicate of the
+     * arm's mode gate written here would be invisible to every test, because a test double replaces
+     * this whole method. So there is no duplicate gate. Instead this method has **no live branch at
+     * all**: it sets only `paypal.sandbox.*` and pins `paypal.mode` to
+     * {@see PayPalOrderCapture::SANDBOX} as a literal.
+     *
+     * **MEASURED IN THE INSTALLED SDK, because this is the fact the design rests on.**
+     * `Srmklive\PayPal\Services\PayPal::setOptions()` is
+     * `$this->config['api_url'] = $this->mode === 'sandbox' ? 'https://api-m.sandbox.paypal.com' :
+     * 'https://api-m.paypal.com'`, and `PayPalRequest::setValidApiEnvironment()` is
+     * `$this->mode = ! in_array($mode, ['sandbox', 'live']) ? 'live' : $mode` with
+     * `setApiEnvironment()` defaulting to `'live'` for an EMPTY mode. **So passing the store's raw
+     * `paypal_mode` setting through would send an unset or misspelt mode to the LIVE host** — the
+     * opposite of the owner's ruling, reached by doing nothing wrong. Pinning the literal is what
+     * removes that path, and a source-level assertion in
+     * `PaypalStorefrontCaptureTest::test_the_capture_seam_can_only_ever_address_the_sandbox_host()`
+     * is what keeps it removed, since a double hides it from every behavioural case.
+     *
+     * ## IT IS NOT A SWAPPABLE TRANSPORT
+     *
+     * `GAP-1182`'s rule for its Tap sibling, for the same reason: **no property, no setter and NO
+     * production container binding**, so the only way to replace it is to subclass — what a test
+     * double does and what nothing in production does. A mutable transport on a money path would be
+     * a worse thing than the defect being fixed. It exists as a method at all because
+     * `srmklive/paypal` talks through **Guzzle**, which calls `\curl_exec($easy->handle)` **fully
+     * qualified**, so `tests/Support/Security/outbound-curl-shims.php` cannot shadow it and a test
+     * that constructed the real client would really reach PayPal from this container
+     * (`CLAUDE.md` §3; `NoTestReachesALivePaymentHostTest` names that as the biggest gap it has).
+     *
+     * ## THE CREDENTIALS ARE THE ROUTE'S STORE'S
+     *
+     * `GAP-443`, the correction already made to the two Tap-backed arms above: `processPayPal()`
+     * CREATES the order with `getStore($request->slug)`'s keys, so a capture asking a DIFFERENT
+     * PayPal account about that order id would be told it does not exist — i.e. a genuine payment
+     * refused. The caller passes `$store->id` from this handler's own `getStore($slug)`.
+     *
+     * @param  string  $paypalOrderId  PayPal's own order id, as its return URL supplies it
+     * @param  mixed  $storeId  the store whose credentials created the order
+     * @return mixed the decoded answer, as `srmklive` returns it
+     */
+    protected function capturePaypalOrder(string $paypalOrderId, $storeId)
+    {
+        config([
+            'paypal.sandbox.client_id' => (string) \App\Models\Utility::GetValueByName('paypal_client_id', $storeId),
+            'paypal.sandbox.client_secret' => (string) \App\Models\Utility::GetValueByName('paypal_secret_key', $storeId),
+            'paypal.mode' => \App\Support\Payments\PayPalOrderCapture::SANDBOX,
+        ]);
+
+        $provider = new \Srmklive\PayPal\Services\PayPal;
+        $provider->setApiCredentials(config('paypal'));
+        $provider->getAccessToken();
+
+        return $provider->capturePaymentOrder($paypalOrderId);
+    }
+
+    /**
+     * TAKE THE CAPTURE, READ IT, AND RECORD THE VERDICT — `GAP-483`.
+     * =============================================================================================
+     *
+     * The three steps that follow a permitted capture: ask PayPal (through the seam above, the only
+     * method here that can open a socket), read the answer with
+     * `PayPalOrderCapture::interpret()`, and hand the RESULT to the verifier rather than branching
+     * on it here, which is what all five pre-existing `recordVerification()` call sites do. A
+     * refused or unverifiable capture leaves an operator-visible row through
+     * `PlatformIntegrationFailureLog` (`OPS-001`) and writes nothing to the session; a verified one
+     * authorises exactly one order write.
+     *
+     * ## WHY THIS IS A MEMBER OF ITS OWN AND NOT SIX LINES INSIDE THE ARM
+     *
+     * Not style. `PHASE-04-P5-01-GATEWAY-CLASSIFICATION.md`'s *own check on the order return*
+     * column says of three rows — `phonepe`, `tap` and `toyyibpay` — that
+     * `PaymentController::getProductStatus()` asks their provider something **and records
+     * nothing**, and `GatewayClassificationInventoryTest::test_every_cited_own_check_is_in_that
+     * _member_and_records_nothing()` measures that by asserting the cited member contains no
+     * `recordVerification(` **anywhere in it**. Writing this call inside `getProductStatus()` made
+     * those three statements false about a method whose paypal arm is nothing to do with them —
+     * three red tests, measured, and the document would otherwise have had to weaken a whole-member
+     * assertion into a narrower one to accommodate an unrelated arm. Keeping the recording in its
+     * own member leaves that control exactly as strong as it was and gives this row a precise
+     * *what decides it* citation.
+     *
+     * ## THE THROW IS CAUGHT HERE AND THE CLASS, NOT THE MESSAGE, IS REPORTED
+     *
+     * `J63` / `GAP-1191`: `srmklive`'s `PayPalApiException` carries PayPal's whole error body, which
+     * on this rail can hold the payer's name and e-mail. The two Tap-backed arms record the
+     * identical correction for the identical reason.
+     *
+     * @param  string  $paypalOrderId  PayPal's own order id, as its return URL supplies it
+     * @param  mixed  $storeId  the store whose credentials created the order
+     * @param  array  $requests_data  the SERVER's stored checkout state, never request input
+     * @return array{captured: bool, reason: string|null, capture_id: string|null}
+     */
+    protected function paypalCaptureOutcome(string $paypalOrderId, $storeId, array $requests_data): array
+    {
+        try {
+            $answer = $this->capturePaypalOrder($paypalOrderId, $storeId);
+
+            $verdict = \App\Support\Payments\PayPalOrderCapture::interpret(
+                $answer,
+                $this->serverPayableAmount($requests_data)
+            );
+
+            $this->paymentVerifier()->recordVerification(
+                'paypal',
+                $verdict,
+                $this->serverPayableAmount($requests_data),
+                $this->checkoutNonceOf($requests_data)
+            );
+
+            if (! $verdict->isVerified()) {
+                return ['captured' => false, 'reason' => $verdict->reason, 'capture_id' => null];
+            }
+
+            return [
+                'captured' => true,
+                'reason' => null,
+                'capture_id' => \App\Support\Payments\PayPalOrderCapture::captureIdOf($answer),
+            ];
+        } catch (\Throwable $th) {
+            return [
+                'captured' => false,
+                'reason' => 'paypal_capture_call_failed: ' . get_class($th),
+                'capture_id' => null,
+            ];
+        }
+    }
+
     public function getProductStatus(Request $request, $slug)
     {
         /*
@@ -4151,6 +4290,158 @@ public function handlePaymeraTrigger00($orderId)
 
                 return redirect()->route('checkout', $slug)->with('error', __('Your Transaction is fail please try again.'));
             }
+        }
+
+        /*
+         * `GAP-483` — THE STOREFRONT PAYPAL LEG TAKES ITS CAPTURE. SANDBOX ONLY.
+         * =========================================================================================
+         *
+         * **THE DEFECT: THE SHOPPER WAS NEVER CHARGED.** `PaymentService::processPayPal()` creates a
+         * PayPal order with `intent: CAPTURE` and hands the shopper the `approve` link; Orders v2
+         * `intent: CAPTURE` says what an order is FOR, and `POST /v2/checkout/orders/{id}/capture`
+         * is the only call that moves the money. Until this arm the capture occurred **once in the
+         * whole of `app/`** — `PaypalPaymentController::planGetPaymentStatus()`, the SaaS *plan*
+         * path — and this handler, which is where every storefront PayPal return lands, held no
+         * `paypal` arm at all. Revenue loss, not over-charge.
+         *
+         * **WHY NOTHING EVER REPORTED IT, which is the part worth carrying:** every control on the
+         * path was working as designed. `PaymentVerificationService` held no `paypal` arm, so the
+         * order fell to `STATUS_PENDING` — the owner's no-unverified-`Paid` default — and nothing
+         * false was recorded anywhere. No wallet credited, no `Paid` row, no failing test. A
+         * merchant saw a Pending order, a shopper saw a finished checkout, and PayPal held an
+         * approved order that expired.
+         *
+         * ## THE OWNER'S RULING IS THE GATE
+         *
+         *   > *"Complete PayPal capture safely in sandbox; keep unverified production payment
+         *   > functionality disabled."*
+         *
+         * So the capture runs when, and only when, the store's own `paypal_mode` setting is
+         * `sandbox`. **THE MODE IS READ SERVER-SIDE AND A CALLER CANNOT INFLUENCE IT**: it comes
+         * from `Utility::GetValueByName('paypal_mode', $store->id)` — the merchant's `settings` row
+         * for the store THE ROUTE resolved (`$store` is this method's own `getStore($slug)`) — and
+         * nothing in the body or the query string is consulted. `CLAUDE.md` §1 records four
+         * separate defects produced by a predicate built from caller-supplied input; a mode flag a
+         * shopper could flip would be the most expensive of them. The store id is required to be
+         * non-empty before the read, so the `getCurrentStore()` fallback inside `GetValueByName()`
+         * — which answers for whichever merchant happens to hold a `web` session — can never
+         * decide this.
+         *
+         * **EVERY OTHER MODE REFUSES, AND NAMES ITS CAUSE.** The safe set is enumerated rather than
+         * the dangerous one (`CLAUDE.md` §3), so `live`, `production`, a misspelling and an ABSENT
+         * setting all refuse. That is not timidity about the edge of the feature: a capture outside
+         * sandbox charges a real shopper real money, which `CLAUDE.md` §2 reserves to the owner.
+         *
+         * ## PLACED HERE, ABOVE `claimGatewayReturn()`, AND PAYPAL IS ITS OWN REPLAY GUARD
+         *
+         * Beside the `Tap` and `benefit` arms and for their stated reason: the finality checks must
+         * run before the single-use claim, so a return that takes no money leaves the stored state
+         * intact and the shopper can come back. That does mean the capture itself is attempted
+         * above the claim, and two OVERLAPPING returns could therefore both reach it — **which
+         * PayPal settles rather than this handler**: a second capture of one order is answered
+         * `ORDER_ALREADY_CAPTURED`, which `PayPalOrderCapture::interpret()` REJECTS with its own
+         * cause, so the second return writes nothing and the operator reading that cause is told the
+         * shopper HAS paid and to find the first order. One capture can never pay for two orders.
+         *
+         * ## WHAT A SUCCESS DOES, AND WHY `paypal` IS NOW AMOUNT-ENFORCED
+         *
+         * A verified capture is recorded through `recordVerification('paypal', …)`, bound to this
+         * checkout's nonce, so the order below is written `Paid` instead of `Pending`. The
+         * `benefit` arm's own docblock states the rule that makes that safe and demands it in the
+         * same change: a type absent from `ENFORCED_PAYMENT_TYPES` reaches
+         * `resolveOrderPaymentStatus()`'s *"not enforced -> Paid"* branch **with no amount
+         * comparison**. `'paypal'` is therefore enrolled in that constant in this same change, so
+         * the captured amount must equal the order total or the order stays Pending. Enrolling
+         * costs nothing that exists today: every storefront PayPal order is Pending now, so the
+         * amount comparison can only hold that or improve on it.
+         *
+         * ## THE TWO SENTENCES THE SHOPPER MAY SEE ARE DIFFERENT ON PURPOSE
+         *
+         * A refusal taken BEFORE any capture was attempted can truthfully say the shopper has not
+         * been charged. One taken from PayPal's own answer cannot — `ORDER_ALREADY_CAPTURED` means
+         * they HAVE paid, and `paypal_refused_the_capture` means this platform does not know
+         * (`srmklive` discards the HTTP status). Telling a shopper who has paid that they have not
+         * is a false statement on a money path, so the second sentence claims neither and points
+         * them at the store. Both are 302s to checkout, never a 401: the shipped Flutter app
+         * force-logs-out on any 401.
+         */
+        if (($requests_data['payment_type'] ?? null) === 'paypal') {
+            $paypalCaptured = false;
+            $paypalAttempted = false;
+            $paypalRefusal = \App\Support\Payments\PayPalOrderCapture::NO_ORDER_TO_CAPTURE;
+            $paypalOrderId = null;
+            $paypalCaptureId = null;
+            $paypalStoreId = $store->id ?? null;
+
+            if (empty($paypalStoreId)) {
+                /* No store resolved, so there is no merchant configuration to read and
+                   `GetValueByName()` would fall back to whichever store a `web` session names. */
+                $paypalRefusal = \App\Support\Payments\PayPalOrderCapture::CAPTURE_DISABLED_OUTSIDE_SANDBOX;
+            } elseif (($paypalModeRefusal = \App\Support\Payments\PayPalOrderCapture::refusalForMode(
+                \App\Models\Utility::GetValueByName('paypal_mode', $paypalStoreId)
+            )) !== null) {
+                $paypalRefusal = $paypalModeRefusal;
+            } else {
+                /* `is_string()` AND NOT `isset()`: `?token[]=x` satisfies `isset` and an array
+                   reaching a string parameter is a TypeError, i.e. a 500 on a money path instead of
+                   a refusal — the same correction the two arms above record. */
+                $paypalOrderId = $request->query('token');
+
+                if (! is_string($paypalOrderId) || trim($paypalOrderId) === '') {
+                    $paypalRefusal = \App\Support\Payments\PayPalOrderCapture::NO_ORDER_TO_CAPTURE;
+                } else {
+                    $paypalOrderId = trim($paypalOrderId);
+                    $paypalAttempted = true;
+
+                    /* The capture, its reading and its recording are one named member —
+                       `paypalCaptureOutcome()` — and the reason is a measured one rather than
+                       tidiness: three rows of the gateway classification table state that THIS
+                       method records nothing. Its docblock carries the measurement. */
+                    $paypalOutcome = $this->paypalCaptureOutcome(
+                        $paypalOrderId,
+                        $paypalStoreId,
+                        $requests_data
+                    );
+
+                    $paypalCaptured = $paypalOutcome['captured'] === true;
+                    $paypalCaptureId = $paypalOutcome['capture_id'];
+
+                    if (! $paypalCaptured) {
+                        $paypalRefusal = (string) $paypalOutcome['reason'];
+                    }
+                }
+            }
+
+            if (! $paypalCaptured) {
+                \Log::warning('PayPal storefront return refused: the capture was not taken', [
+                    'reason' => $paypalRefusal,
+                    'paypal_order_id' => is_string($paypalOrderId) ? $paypalOrderId : null,
+                    'store_id' => $paypalStoreId,
+                    'slug' => $slug,
+                ]);
+
+                return redirect()->route('checkout', $slug)->with('error', $paypalAttempted
+                    ? __('We could not confirm your PayPal payment, so no order was placed. Please contact the store before paying again, so you are not charged twice.')
+                    : __('PayPal payments are not available on this store right now, so you have not been charged. Please choose another payment method.'));
+            }
+
+            /*
+             * THE CAPTURE ID IS LOGGED AND NOT YET PERSISTED, AND THAT RESIDUAL IS NAMED RATHER
+             * THAN LEFT. `PaymentCaptures::refundCapturedPayment(string $capture_id, …)` is what a
+             * refund rail would need, and `GuardsGatewayReturn::recordProviderCaptureReference()`
+             * is the existing non-refusing recorder for a reference parsed on a return — but it is
+             * written to run AFTER `claimGatewayReturn()`, and this arm is deliberately ABOVE it.
+             * Wiring the two together is a second change on a money path and belongs with the
+             * refund rail it unblocks, so `RefundDriverRegistry`'s cause for `paypal` is unchanged
+             * by this slice. Until then the id is in the operator's log and nowhere else.
+             */
+            \Log::info('PayPal storefront capture completed', [
+                'paypal_order_id' => $paypalOrderId,
+                'paypal_capture_id' => $paypalCaptureId,
+                'store_id' => $paypalStoreId,
+                'note' => 'GAP-483. Sandbox-only by configuration; the capture id is not yet '
+                    . 'persisted, so no refund rail exists for this gateway.',
+            ]);
         }
 
         /*

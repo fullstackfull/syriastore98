@@ -115,7 +115,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 452 lines
+### `warning` — 453 lines
 
 > **[2026-12-07, INTEGRATION, p-h-saas] 445 -> 447, TWO LINES, RE-DERIVED BY THE INSTRUMENT.**
 > Lane p-h-saas documented two new `warning` rows (SaaS/operator surfaces). The heading is the
@@ -606,6 +606,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/PaymentController.php` | Paymera pending record vanished before the order was created |
 | `app/Http/Controllers/PaymentController.php` | Paymera callback signature NOT verified and not enforced |
 | `app/Http/Controllers/PaymentController.php` | Tap storefront return refused: the capture was not established |
+| `app/Http/Controllers/PaymentController.php` | PayPal storefront return refused: the capture was not taken |
 | `app/Http/Controllers/PaystackPaymentController.php` | Paystack plan activation refused: the transaction is not a matching success. |
 | `app/Http/Controllers/PaystackPaymentController.php` | Paystack plan activation refused: the captured payment does not match the plan being activated. |
 | `app/Http/Controllers/PaytmPaymentController.php` | Paytm plan purchase refused: the purchase intent could not be recorded. |

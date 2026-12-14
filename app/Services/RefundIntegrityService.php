@@ -3187,6 +3187,30 @@ class RefundIntegrityService
                     . 'session. An identifier written and never read is indistinguishable from one '
                     . 'never minted, from inside that table. The gateways that remain have been '
                     . 're-measured on NEITHER their return legs nor for that third shape.',
+                /*
+                 * NAMED WITHOUT ITS PARENS BELOW, FOR THE REASON THE COMMENT ABOVE GIVES: a PHP
+                 * STRING IS NOT A COMMENT, and `GatewayRefundRailTest` counts the CALL form across
+                 * `app/` as its tripwire for a capture appearing outside the sandbox gate. Spelling
+                 * it with parens here would put this file into that census and turn the required
+                 * run red -- which it already did once, on 2026-12-13.
+                 */
+                'corrected_2026_12_14' => 'This row said the SDK call that takes the money occurs '
+                    . 'ONCE in the whole of app/, on the SaaS plan path, and that adding the '
+                    . 'capture call "is the owner\'s, not engineering\'s". The owner has since '
+                    . 'ruled: "Complete PayPal capture safely in sandbox; keep unverified '
+                    . 'production payment functionality disabled." So the storefront leg NOW '
+                    . 'CAPTURES -- capturePaymentOrder, without parens, occurs TWICE in app/, the '
+                    . 'second site being PaymentController::capturePaypalOrder(), reached from '
+                    . 'getProductStatus()\'s paypal arm ONLY when the store\'s own paypal_mode '
+                    . 'setting is sandbox; every other configuration, an absent setting included, '
+                    . 'is refused naming PayPalOrderCapture::CAPTURE_DISABLED_OUTSIDE_SANDBOX. The '
+                    . 'shopper-was-never-charged half of GAP-483 is therefore closed for sandbox '
+                    . 'and deliberately still open for production. THIS GATEWAY\'S REFUND CAUSE IS '
+                    . 'UNCHANGED, which is the inference to get right: a merchant taking real money '
+                    . 'is in live, where no capture is taken at all, and in sandbox the capture id '
+                    . 'is logged rather than persisted, so neither refund call above has anything '
+                    . 'to be keyed on. Re-causing paypal needs the capture id PERSISTED, not '
+                    . 'merely taken, and that belongs with the rail it unblocks.',
                 'needs' => [
                     'TAKEN 2026-12-06 for all six, and it corrected four of them -- see '
                         . 'consequence. PAYPAL WAS TAKEN 2026-12-13 and answered with a FOURTH '

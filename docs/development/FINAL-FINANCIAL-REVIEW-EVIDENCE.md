@@ -232,13 +232,31 @@ of it is a financial sign-off, and none of these was released on an assistant's 
       Evidence: `IyzipayGatewayRefundTest` 43 passed / 195 assertions; the eleven rail suites 358
       passed; mutation harness 14 mutants, 14 caught. No real provider call was made in this work.
 
-- [ ] **`GAP-483` — the storefront PayPal leg never captures, so the shopper is never charged.**
+- [ ] **`GAP-483` — the storefront PayPal leg never captured, so the shopper was never charged.
+      PARTIALLY FIXED 2026-12-14: the capture is taken IN SANDBOX ONLY; production stays disabled.**
       Measured while establishing PayPal's capture shape (a **fourth** shape): the leg creates an
-      order with `intent: CAPTURE` and never captures it. Filed with a seventh registry cause
-      `NO_CAPTURE_IS_TAKEN` and **deliberately not fixed** — taking a capture is a material change to
-      what a shopper is charged and needs `J261` plus a PayPal sandbox. For this review it is a
-      **revenue-loss** defect rather than an over-charge; what it needs from the owner first is which
-      gateways are in contractual use.
+      order with `intent: CAPTURE` and never captured it. Filed with a seventh registry cause
+      `NO_CAPTURE_IS_TAKEN`. **The owner then ruled:** *"Complete PayPal capture safely in sandbox;
+      keep unverified production payment functionality disabled."* So
+      `PaymentController::getProductStatus()` now has a `paypal` arm that reads the store's own
+      `paypal_mode` setting server-side — nothing a caller sends reaches the decision — and captures
+      through `PaymentController::capturePaypalOrder()` when and only when it is `sandbox`; every
+      other value, an **absent** one included, refuses naming
+      `PayPalOrderCapture::CAPTURE_DISABLED_OUTSIDE_SANDBOX`. A verified capture is recorded, and
+      `'paypal'` is enrolled in `ENFORCED_PAYMENT_TYPES` in the same change so the captured amount is
+      reconciled against the order total. Evidence: `PayPalOrderCaptureTest` 36 passed (the decision
+      and the reading as pure functions, including already-captured), `PaypalStorefrontCaptureTest`
+      20 passed (the gate in BOTH directions through the real route, with the transport doubled by
+      subclassing). **No provider call was made in this work and no test in this repository may reach
+      a PayPal host** — `srmklive/paypal` talks through Guzzle, whose `\curl_exec` is fully qualified
+      and therefore outside the outbound shim, which is exactly why the seam exists; that the seam
+      cannot address the live host is asserted over source rather than by driving it.
+      **STILL OPEN FOR THIS REVIEW, and all three are the owner's:** (a) production capture, which is
+      a material change to what a shopper is charged; (b) `J261`, which gateways are in contractual
+      use — if `paypal` is not one, the arm should be retired rather than the gate widened; (c) the
+      capture id is logged and **not persisted**, so `paypal` keeps `NO_CAPTURE_IS_TAKEN` and still
+      has no refund rail. Exercising the sandbox leg end to end needs a real PayPal sandbox account,
+      which this container must not be given.
 
 - [ ] **`user_coupons.amount` now floors at 0.00 on the payload arm** (the `PRICE-007` remainder,
       under the owner's "correct remaining caller-controlled monetary record fields" ruling). Before

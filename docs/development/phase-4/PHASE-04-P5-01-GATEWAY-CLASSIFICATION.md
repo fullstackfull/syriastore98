@@ -99,7 +99,7 @@ app/Services/PaymentVerificationService.php:339
 
 A gateway order is recorded `Paid` only if some code path called `recordVerification()` for that
 payment type in the same session, bound to the same checkout nonce. **Comment-stripped, `app/`
-contains exactly five `recordVerification()` call sites, naming four payment types:**
+contains exactly six `recordVerification()` call sites, naming five payment types:**
 
 | site | type |
 |---|---|
@@ -108,6 +108,15 @@ contains exactly five `recordVerification()` call sites, naming four payment typ
 | `app/Http/Controllers/NMIPayController.php:366` | `nmi` |
 | `KhaltiPaymnetController::getOrderPaymentStatus()` → `recordVerification(` | `khalti` |
 | `app/Http/Controllers/AuthorizeNetPaymnetController.php:1216` | `authorizenet` |
+| `PaymentController::paypalCaptureOutcome()` → `recordVerification(` | `paypal` (**sandbox only** — §4.6) |
+
+**THE SIXTH ARRIVED 2026-12-14 (`GAP-483`) AND IT IS THE FIRST ONE THAT IS CONDITIONAL.** The
+storefront PayPal leg created a PayPal order with `intent: CAPTURE` and never captured it, so the
+shopper was never charged; the capture is now taken, and its verdict recorded, **when and only when
+the store's own `paypal_mode` setting is `sandbox`**. A live store reaches no capture at all, which
+is the owner's ruling (*"Complete PayPal capture safely in sandbox; keep unverified production
+payment functionality disabled"*) and is why §4.6 states the row's limit in the same breath as its
+term. It is keyed by METHOD, like Khalti's and for the same reason.
 
 **ONE CELL OF THE TABLE ABOVE IS KEYED ON A METHOD AND THE OTHER FOUR ARE NOT, AND THAT IS DELIBERATE RATHER THAN SLOPPY.** `KhaltiPaymnetController.php:1065` went stale on 2026-12-02 when the plan rail in the same class took `GuardsPlanActivation`'s replay guard (`GAP-440`): the call moved to `:1125`, same file, same call, same payment type. Nothing caught it — `GatewayClassificationInventoryTest` asserts the SITE COUNT (five) and the TYPE SET, never the line numbers in this table — so it would have sent the next reader to the wrong place to verify a true statement, which `CLAUDE.md` names as worse than a wrong statement. It is CONVERTED rather than re-pointed, per that file's convention (*"cite the METHOD, not the line"*); the other four are left alone because converting a cell nobody has broken is wasted risk, and they will be converted by whoever next breaks one.
 
@@ -119,15 +128,15 @@ still written, so a charged customer has a record — which is the other half of
 
 | term | means | members |
 |---|---|---|
-| **VERIFIED** | a capture-verification path exists for this type **and** a test drives that path to a `Paid` order | 3 |
+| **VERIFIED** | a capture-verification path exists for this type **and** a test drives that path to a `Paid` order | 4 |
 | **GUARDED, UNVERIFIED** | a verification path exists, no test reaches it, and nothing external prevents one | **0** |
 | **EXTERNALLY BLOCKED** | a verification path exists but cannot be driven without a provider credential or sandbox | 1 |
 | **RETIRED** | `App\Payments\RetiredGateways` already answers for it; the provider cannot be offered | 2 |
-| **NO VERIFICATION PATH** | no `recordVerification()` path names this type, so nothing establishes that money moved | **44** |
+| **NO VERIFICATION PATH** | no `recordVerification()` path names this type, so nothing establishes that money moved | **43** |
 | **NO GATEWAY** | not a gateway at all: COD, an offline arrangement, a relay, or a stored literal | 7 |
 
-**`GUARDED, UNVERIFIED` has zero members, and that is a measurement, not an oversight.** All four
-types with a verification path are accounted for: three are driven by tests, and the fourth
+**`GUARDED, UNVERIFIED` has zero members, and that is a measurement, not an oversight.** All five
+types with a verification path are accounted for: four are driven by tests, and the fifth
 (`authorizenet`) cannot be driven as the code stands. The term is kept in the table's vocabulary and
 asserted by the ratchet precisely so that the *next* gateway to gain a verification path without a
 test lands in it visibly instead of being filed as verified.
@@ -135,7 +144,7 @@ test lands in it visibly instead of being filed as verified.
 **A sixth term was added, and this is the disclosure.** `GAP-136` names five. `NO VERIFICATION PATH`
 is literally true of `cod` — nothing verifies a capture — but it reads as "a gateway whose capture
 goes unchecked", which `cod` is not. Forcing seven non-gateway rows into that term would make the
-most important number in this document (44) wrong by seven and would describe cash in a courier's
+most important number in this document (43) wrong by seven and would describe cash in a courier's
 hand as an unverified gateway capture. `NO GATEWAY` keeps the five gateway terms exact.
 
 ---
@@ -146,7 +155,7 @@ Column notes, so nothing here is read as more than it is:
 
 - **what decides it** — the **member** that produces this row's classification, written
   ``Class::method()`` → ``the code fragment in it that carries the claim`` (a class constant is cited
-  on its own, since it IS its anchor). For the four types with a verification path the anchor is the
+  on its own, since it IS its anchor). For the five types with a verification path the anchor is the
   `recordVerification()` call; for the retired two it is the list; for every other gateway it is the
   central `$verification === null` branch, because that is genuinely where the decision is made.
   **These were `file:line` citations until 2026-12-02 and the key was changed, not corrected** —
@@ -220,7 +229,7 @@ Column notes, so nothing here is read as more than it is:
 | 32 | `paymentwall` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paymentwall` keys |
 | 33 | `paymera` | gateway | C | VERIFIED | `PaymentController::handlePaymeraCallback()` → `recordVerification(` + `PaymentController::handlePaymeraTrigger()` → `recordVerification(` | yes | `PaymentController::handlePaymeraCallback()` → `Cache::add($ssPaymeraClaim` | — | PaymentStatusDerivationTest + PaymeraCallbackVerificationTest + PaymeraStatusPollTest | GATE G(4): live signature field, algorithm, secret, captured-amount field |
 | 34 | `paynow` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | `PaynowController::storeGetPaynowStatus()` → `$this->paynowgetstatus($pay)` (provider call, answer discarded) | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
-| 35 | `paypal` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paypal` keys |
+| 35 | `paypal` | gateway | B | VERIFIED | `PaymentController::paypalCaptureOutcome()` → `recordVerification(` | yes | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | `PaypalStorefrontCaptureTest::test_a_captured_order_is_recorded_paid()` + `PaypalStorefrontCaptureTest::test_a_live_store_never_reaches_the_capture_and_says_why()` | **sandbox only by owner ruling** (§4.6): a live store takes no capture, so the live half needs owner authorisation and live `paypal` keys |
 | 36 | `paystack` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paystack` keys |
 | 37 | `paytabs` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paytabs` keys |
 | 38 | `paytm` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paytm` keys |
@@ -246,19 +255,24 @@ Column notes, so nothing here is read as more than it is:
 
 ---
 
-## 4. The tally, and the four gateways that have a verification path at all
+## 4. The tally, and the five gateways that have a verification path at all
 
 | classification | rows |
 |---|---|
-| NO VERIFICATION PATH | **44** |
+| NO VERIFICATION PATH | **43** |
 | NO GATEWAY | 7 |
-| VERIFIED | 3 |
+| VERIFIED | 4 |
 | RETIRED | 2 |
 | EXTERNALLY BLOCKED | 1 |
 | GUARDED, UNVERIFIED | 0 |
 | **total** | **57** |
 
-Of the **50 gateway** rows: 44 + 3 + 2 + 1 = 50.
+Of the **50 gateway** rows: 43 + 4 + 2 + 1 = 50.
+
+**44 / 3 UNTIL 2026-12-14**, when `paypal` moved from `NO VERIFICATION PATH` to `VERIFIED`
+(`GAP-483`, §4.6). Every figure in this document that carries the 44 moved with it, and
+`GatewayClassificationInventoryTest` is what required that: its `EXPECTED_TALLY`, its
+`OWN_CHECK_ABSENT` and its published call-site count all failed on the same change.
 
 ### 4.1 `paymera` — VERIFIED, with a live-configuration blocker that must not be read as verified
 
@@ -327,14 +341,14 @@ way `NMIService::chargeSale()` already is — `P01-ORD-13` §6 item 2, explicitl
 would move this row to `GUARDED, UNVERIFIED` and then, with a test, to `VERIFIED`, with no provider
 involved. That is first-party work in `app/`, out of scope for this artefact.
 
-### 4.5 The 44 — what "NO VERIFICATION PATH" does and does not mean here
+### 4.5 The 43 — what "NO VERIFICATION PATH" does and does not mean here
 
 It means: **nothing on the path establishes that money moved**, so the central control writes
 `Pending` and no merchant wallet is credited (`OrderObserver::created()` credits only an order
 already `Paid`). It does **not** mean a forged return mints a paid order — it cannot, and that is the
-one thing standing between these 44 and that outcome.
+one thing standing between these 43 and that outcome.
 
-Within the 44 there is a split worth acting on, and it is in the **own check** column:
+Within the 43 there is a split worth acting on, and it is in the **own check** column:
 
 - **Six rows already ask the provider and throw the answer away** — `braintree`, `cybersource`,
   `myfatoorah`, `paynow`, `powertranz` (class A), and `phonepe` (the generic writer's own
@@ -347,7 +361,7 @@ Within the 44 there is a split worth acting on, and it is in the **own check** c
   no charge id skipped it entirely and wrote the order -- measured, 1 order and the stock taken. It
   now fails closed through `App\Support\Payments\TapChargeCapture`, the `J4` predicate the other
   three Tap-backed rails already share. **It is still `NO VERIFICATION PATH`**, on the same basis as
-  the other 43: nothing records that money moved, because nothing in `app/` calls
+  the other 42: nothing records that money moved, because nothing in `app/` calls
   `recordVerification('Tap', ...)`. Whoever wires that must add `'Tap'` to `ENFORCED_PAYMENT_TYPES`
   in the same change -- `resolveOrderPaymentStatus()`'s *"not enforced -> Paid"* branch would
   otherwise make the order Paid with no amount comparison, which is the trap the sibling `benefit`
@@ -360,15 +374,60 @@ Within the 44 there is a split worth acting on, and it is in the **own check** c
   it would make cannot authenticate. P4-F048 and P4-F049 are both recorded **REFUTED as distinct
   Phase 04 packages** -- not refuted as facts -- because
   `docs/development/phase-2/E14-GATEWAY-MATRIX-2026-10-31.md` already holds them. This row is
-  `NO VERIFICATION PATH` on the same basis as the other 43: nothing establishes that money moved.
+  `NO VERIFICATION PATH` on the same basis as the other 42: nothing establishes that money moved.
 - **Seven rows judge a request field only** — `dpo`/`dpopay`, `ozow`, `payu`,
   `senagepay`/`senangpay` (class A, six rows for four providers) and `toyyibpay`, which branches on
   `$request->status_id` on the generic writer. This confers nothing: they redirect to, or are, the
   generic writer, which demands the caller's own server-stored checkout state, takes a replay claim,
   and writes `Pending`.
-- **The remaining 30 rows** have no gateway-owned code on the return at all (7 + 7 + 30 = 44). For
+- **The remaining 29 rows** have no gateway-owned code on the return at all (6 + 1 + 7 + 29 = 43).
+  **30 until 2026-12-14**: `paypal` was one of them and now has a verification path (§4.6), so this
+  figure and the 43 above it moved together — `GatewayClassificationInventoryTest`'s
+  `OWN_CHECK_ABSENT` is what required the edit rather than leaving this bullet stale. For
   these, obtaining a sandbox credential **does not by itself make the return verifiable**: there is nowhere
   to put the answer. A verification would be new first-party code *and* a credential.
+
+
+### 4.6 `paypal` — VERIFIED in sandbox, and DISABLED in live, which is one row and two facts
+
+**Added 2026-12-14 — `GAP-483`.** This row was `NO VERIFICATION PATH` and the reason was worse than
+that term says: the storefront leg created a PayPal order with `intent: CAPTURE` and **never
+captured it**, so the shopper was never charged at all and the merchant's order list filled with
+Pending orders for money that had not moved. The capture is now taken on the return
+(`PaymentController::getProductStatus()`'s `paypal` arm → `paypalCaptureOutcome()` →
+`capturePaypalOrder()`), its answer is read by `App\Support\Payments\PayPalOrderCapture`, and a
+verified capture is recorded through `recordVerification('paypal', …)`, so the order is written
+`Paid` with the captured amount compared against the server's own total (`paypal` is enrolled in
+`ENFORCED_PAYMENT_TYPES` in the same change — the `benefit` arm's docblock states why that enrolment
+is not optional).
+
+**WHY THE TERM IS `VERIFIED` AND NOT `EXTERNALLY BLOCKED`, STATED PLAINLY BECAUSE THE DISTINCTION IS
+THE WHOLE POINT OF THIS DOCUMENT.** §2.4 defines `VERIFIED` as *a capture-verification path exists
+for this type and a test drives that path to a `Paid` order*. Both halves hold:
+`PaypalStorefrontCaptureTest::test_a_captured_order_is_recorded_paid()` drives the arm to a `Paid`
+order, and that class's 20 cases cover the gate in both directions and every refusal. `EXTERNALLY BLOCKED` would be false — the path is driven
+today, which is exactly what that term denies — and `GUARDED, UNVERIFIED` would be false for the
+same reason.
+
+**AND THE LIMIT, WHICH THE BLOCKER COLUMN CARRIES RATHER THAN THE TERM.** The capture runs when, and
+only when, the store's own `paypal_mode` setting is `sandbox`. A live store reaches **no capture**:
+the arm refuses with `paypal_capture_is_disabled_outside_sandbox`, writes no order, and tells the
+shopper they have not been charged. That is the owner's ruling verbatim — *"Complete PayPal capture
+safely in sandbox; keep unverified production payment functionality disabled"* — and it means a
+reader must not take this row as *"live PayPal payments are verified"*. They are not; live PayPal
+checkout is **off** on this leg until the owner authorises it. The mode is read server-side from the
+route's store and nothing a caller sends can reach it
+(`PaypalStorefrontCaptureTest::test_a_live_store_never_reaches_the_capture_and_says_why()` plus four
+further spellings, including an ABSENT setting, which the installed SDK would otherwise resolve to
+the live host).
+
+**What is still open, named rather than left:** the capture id is logged and not persisted, so
+`RefundDriverRegistry`'s cause for `paypal` is unchanged (`the_storefront_leg_never_captures_this
+_payment` — still true of a live store, which is the configuration a refund would be asked about);
+no test of this project has ever addressed a real PayPal host, sandbox included
+(`CLAUDE.md` §3 and `NoTestReachesALivePaymentHostTest`), so the request and response shapes are
+asserted against a double and against the installed SDK's source, not against PayPal; and enabling
+the live half needs an owner decision, a PayPal account and the live `paypal` keys.
 
 ---
 
@@ -383,13 +442,16 @@ Grouped from the table's last column; the external items keep `P01-ORD-13-GATEWA
 | **E2** — Authorize.Net sandbox login id + transaction key | 1 (`authorizenet`) | owner; or **first-party**, by extracting the SDK seam |
 | **E3** — Khalti test keys and a test verify host | 1 (`khalti`) — provider half only; the writer is already driven | owner |
 | live `nmi_api_private_key` | 1 (`nmi`) — provider half only; the writer is already driven | owner |
+| **owner ruling + live `paypal` keys** — the SANDBOX half is complete and driven; the live half is deliberately disabled | 1 (`paypal`) | **owner** (§4.6). Not a test problem: a live capture charges a real shopper |
 | **first-party: the provider answer is discarded** | 7 | **nobody external.** This is engineering work in `app/` |
-| provider verify/status endpoint + that gateway's settings keys | 37 | owner (credential) **and** first-party (the integration has nowhere to put an answer) |
+| provider verify/status endpoint + that gateway's settings keys | 36 | owner (credential) **and** first-party (the integration has nowhere to put an answer) |
 | — (retired, or not a gateway) | 9 | n/a |
 
 **Nothing in the 57 is "untested" in the sense of neglected.** Every row has a test that pins its
-actual outcome; what 45 of them lack is a *provider-side capture verification*, and for 38 of those
-the first obstacle is a credential this project does not hold.
+actual outcome; what 44 of them lack is a *provider-side capture verification*, and for 37 of those
+the first obstacle is a credential this project does not hold. **45 / 38 until 2026-12-14**, when
+`paypal` gained one for its sandbox configuration (§4.6) — and 37 + 1 + 1 + 1 + 1 + 1 + 7 + 9 = 57
+still, which is the arithmetic to re-check if a row moves again.
 
 ---
 
@@ -592,10 +654,12 @@ each carries an assertion:
   uncomfortable fact the row states.
 
 **§4.5's split is ratcheted against the cells, both ways.** That section publishes 6 provider-call
-rows whose answer is discarded, 1 whose answer refuses, 7 request-field rows and 30 with no
-gateway-owned code at all (6 + 1 + 7 + 30 = 44). **It read 7 / 7 / 30 until 2026-12-02**, when
-`tap` moved out of the first class into the second; the ratchet is what required that to be a
-deliberate edit rather than a stale sentence. Those three
+rows whose answer is discarded, 1 whose answer refuses, 7 request-field rows and 29 with no
+gateway-owned code at all (6 + 1 + 7 + 29 = 43). **It read 7 / 7 / 30 until 2026-12-02**, when
+`tap` moved out of the first class into the second, and **6 / 1 / 7 / 30 = 44 until 2026-12-14**,
+when `paypal` left the fourth class for `VERIFIED` (§4.6); the ratchet is what required each of
+those to be a deliberate edit rather than a stale sentence, and the second of them went red in a
+diff that touched neither this section nor that constant. Those three
 figures are now constants in the ratchet compared with the parsed column, so a 15th own-check cell,
 a lost one, or a row re-noted from one class to the other fails CI instead of leaving the prose
 wrong. Every one of the 14 is also asserted to be `NO VERIFICATION PATH`, because an own check that
@@ -656,7 +720,10 @@ and `app/` was not touched.
    its own 70-line comment at `:280-357` explains at length that it deliberately does not, and the
    handler logs *"PaiementPro return recorded PENDING: this gateway is not provider-verified"*. The
    derived claim "43 of 48 providers write Pending orders" is therefore one short: it is **44 of
-   50 rows / 44 of 48 providers**.
+   50 rows / 44 of 48 providers**. **Both figures in this entry are AS MEASURED ON 2026-11-25 and
+   are deliberately left as they were**, because the entry is a record of another document's error
+   at that date; as of 2026-12-14 there are **six** paths naming **five** types (`paypal` joined,
+   §4.6) and the current tally is **43 of 50 rows**, which §4 carries.
 3. **The same document says "only `bank_transfer`/`whatsapp`/`telegram` are Paid on arrangement".**
    When this was written `telegram` was not, while `pos` and `lottery product` were: the constant had
    four members and the sentence named three, one of them wrong. **Half of it came true on

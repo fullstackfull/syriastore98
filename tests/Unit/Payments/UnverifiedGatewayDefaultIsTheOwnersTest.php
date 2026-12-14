@@ -10,8 +10,19 @@ use Tests\TestCase;
 
 /**
  * `Pending` WITH NO VERIFICATION RECORD IS THE OWNER'S DECISION, NOT A GAP — AND THE POPULATION
- * IT COVERS IS 44 OF 52 PAYMENT TYPES.
+ * IT COVERS IS 43 OF 52 PAYMENT TYPES.
  * =================================================================================================
+ *
+ * **THE POPULATION MOVED 44 -> 43 ON 2026-12-14, BY AN OWNER DECISION AND NOT BY AN EDIT.** `paypal`
+ * gained a `recordVerification()` producer with `GAP-483`: the storefront leg created a PayPal order
+ * with `intent: CAPTURE` and **never captured it**, so the shopper was never charged, and the
+ * capture now runs in `PaymentController::getProductStatus()` gated on the store's own `paypal_mode`
+ * being `sandbox`. The ruling, verbatim: *"Complete PayPal capture safely in sandbox; keep
+ * unverified production payment functionality disabled."* That is the decision this file's producer
+ * census demands beside any enrolment — a *completed* capture is a verified payment, which is the
+ * one thing the Phase 01 directive quoted below has never forbidden being recorded as `Paid`.
+ * Everything else about the figures is unchanged, and `phonepe` and `tap` are still in the
+ * unverified population, which is what refutes `P4-F052`'s status half.
  *
  * ONE MEASUREMENT, FOUR FINDINGS. `P4-F047`, `P4-F050`, `P4-F052` and `P4-F053` all rest on the same
  * unstated premise: that an order left `Pending` after a gateway return is a defect. `P4-F052`'s own
@@ -37,7 +48,7 @@ use Tests\TestCase;
  * a type that is ABSENT from the list and has a matching record is `Paid` at once, while a type
  * that is PRESENT has its captured amount reconciled against the order total as well. **Membership
  * makes a gateway stricter, not payable.** What makes a type payable is a `recordVerification()`
- * producer, and there are exactly four in the whole application.
+ * producer, and there are exactly five in the whole application.
  *
  * So enrolling PhonePe and Tap with no producer leaves them `Pending`, and enrolling them *with* a
  * producer would be a money change — it decides when a payment is considered received and therefore
@@ -68,12 +79,21 @@ final class UnverifiedGatewayDefaultIsTheOwnersTest extends TestCase
     use StripsSourceComments;
 
     /**
-     * THE FOUR TYPES THAT CAN BE `Paid`, each because some handler calls `recordVerification()` with
+     * THE FIVE TYPES THAT CAN BE `Paid`, each because some handler calls `recordVerification()` with
      * that literal. Enumerated so the census below can be asserted in BOTH directions: a new
      * producer fails this file, which is the point — adding one decides when money is considered
      * received, and that is not a change to make quietly.
+     *
+     * `'paypal'` JOINED 2026-12-14 WITH THE CAPTURE THAT MAKES IT TRUE — `GAP-483`, and it arrived
+     * with the decision this constant's own failure message asks for rather than as an incidental
+     * edit. Before it, the storefront leg created a PayPal order with `intent: CAPTURE` and never
+     * captured it, so a `paypal` order was `Pending` because **nobody had been charged** — not
+     * because a capture had gone unrecorded. The producer is
+     * `PaymentController::getProductStatus()`'s `paypal` arm, it only runs when the store's own
+     * `paypal_mode` setting is `sandbox`, and `'paypal'` is enrolled in `ENFORCED_PAYMENT_TYPES` in
+     * the same change so the recorded capture is reconciled against the order total.
      */
-    private const PRODUCERS = ['authorizenet', 'khalti', 'nmi', 'paymera'];
+    private const PRODUCERS = ['authorizenet', 'khalti', 'nmi', 'paymera', 'paypal'];
 
     /** Not gateways: COD has its own state machine, and these three settle off-platform. */
     private const NOT_A_GATEWAY = ['cod', 'bank_transfer', 'whatsapp', 'telegram'];
@@ -149,7 +169,7 @@ final class UnverifiedGatewayDefaultIsTheOwnersTest extends TestCase
     // =============================================================================================
 
     #[Test]
-    public function test_exactly_four_payment_types_have_a_verification_producer(): void
+    public function test_exactly_five_payment_types_have_a_verification_producer(): void
     {
         $census = $this->producerCensus();
 
@@ -180,10 +200,15 @@ final class UnverifiedGatewayDefaultIsTheOwnersTest extends TestCase
     /**
      * THE EXACT FIGURE, because `P4-F052` says "~45" and `P4-F047` says "~38" and the two cannot
      * both be right about the same population. 52 accepted types, four of which are not gateways,
-     * four of which have a producer.
+     * five of which have a producer.
+     *
+     * THE METHOD NAME MOVED WITH THE FIGURE (`forty_four` -> `forty_three`, 2026-12-14, `GAP-483`),
+     * because a name asserting one number while the body asserts another is this project's
+     * most-repeated documentary defect: `CLAUDE.md` §3 records eleven docblocks carrying a stale
+     * model-caching figure that nothing checked. Update the copy or delete it; never leave it.
      */
     #[Test]
-    public function test_forty_four_gateway_types_are_pending_by_the_owners_decision(): void
+    public function test_forty_three_gateway_types_are_pending_by_the_owners_decision(): void
     {
         $accepted = $this->acceptedPaymentTypes();
 
@@ -206,11 +231,11 @@ final class UnverifiedGatewayDefaultIsTheOwnersTest extends TestCase
             fn ($type) => in_array(strtolower(trim($type)), self::PRODUCERS, true)
         ));
 
-        $this->assertCount(4, $payable,
+        $this->assertCount(5, $payable,
             'the payable gateway set has changed; see the producer census case above.');
 
-        $this->assertSame(44, count($gateways) - count($payable),
-            'THE POPULATION FIGURE HAS MOVED. 44 of the 52 payment types this checkout accepts are '
+        $this->assertSame(43, count($gateways) - count($payable),
+            'THE POPULATION FIGURE HAS MOVED. 43 of the 52 payment types this checkout accepts are '
             . 'gateways with no verification producer, so an order paid through one of them is '
             . '`Pending` by the owner\'s Phase 01 directive — not by omission. PhonePe and Tap are '
             . 'two of the 44, which is what refutes the status half of `P4-F052`.');
