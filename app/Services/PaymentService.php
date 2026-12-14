@@ -2015,6 +2015,43 @@ private function processPaymera00000($request, $slug)
         return md5($getString);
     }
 
+    /**
+     * The allowlisted half of a provider error object: its CODE, never its description.
+     *
+     * `GAP-1189`. Tap returns `errors: [{code, description}]` both in a 4xx body and in a 200 that
+     * carries an error instead of a charge. The code is an enumerated constant that identifies the
+     * failure; the description is free text and has carried a card-holder name on this rail. The
+     * owner's 2026-12-14 ruling asks for bounded, allowlisted logging without sensitive response
+     * bodies, so this takes the code and drops everything else.
+     *
+     * It allowlists rather than denylists: anything that is not a scalar `code` on an object is
+     * discarded, so a shape nobody anticipated yields nothing instead of leaking. Bounded on both
+     * axes -- at most 10 codes, each at most 32 characters -- because a provider that returns a
+     * thousand errors should not be able to fill the log either.
+     */
+    private static function benefitErrorCodes(mixed $errors): array
+    {
+        if (! is_array($errors)) {
+            return [];
+        }
+
+        $codes = [];
+
+        foreach ($errors as $error) {
+            if (count($codes) >= 10) {
+                break;
+            }
+
+            $code = is_object($error) ? ($error->code ?? null) : null;
+
+            if (is_scalar($code) && trim((string) $code) !== '') {
+                $codes[] = mb_substr((string) $code, 0, 32);
+            }
+        }
+
+        return $codes;
+    }
+
     private function processBenefit($request, $slug, $response)
     {
 
@@ -2114,7 +2151,17 @@ private function processPaymera00000($request, $slug)
             if (! isset($res->transaction->url) || ! is_string($res->transaction->url)) {
                 Log::warning('Benefit charge returned no redirect url', [
                     'store_id' => $store->id,
-                    'provider_error' => $res->errors ?? null,
+                    /*
+                     * `GAP-1189` -- was `'provider_error' => $res->errors ?? null`, the PARSED
+                     * `errors` array of a 200-carrying-an-error body. Tap's error objects hold
+                     * `code` AND `description`, and the description is free text which on this
+                     * rail has carried the card-holder name, so logging the array whole is the
+                     * same defect as logging the body -- in the SUCCESS path, which is why
+                     * neither the funnel census nor a review of the catch arms saw it. The CODE
+                     * is an enumerated provider constant and is the half that identifies the
+                     * failure, so it is allowlisted and the description is not.
+                     */
+                    'provider_error_codes' => self::benefitErrorCodes($res->errors ?? null),
                 ]);
 
                 return redirect()->back()->with(
@@ -2146,7 +2193,9 @@ private function processPaymera00000($request, $slug)
         } catch (\GuzzleHttp\Exception\ConnectException $e) {
             Log::error('Benefit charge could not reach the provider', [
                 'store_id' => $store->id,
-                'message' => $e->getMessage(),
+                /* `GAP-1189` -- was `$e->getMessage()`, which on a connect failure is
+                   "cURL error 28: ... for <the full request URL>", query string included. */
+                'diagnostic' => \App\Services\PaymentFailure::safeDiagnostic($e, [$benefit_secret_key, $benefit_private_key]),
             ]);
 
             return redirect()->back()->with(
@@ -2160,7 +2209,18 @@ private function processPaymera00000($request, $slug)
             Log::error('Benefit charge was rejected by the provider', [
                 'store_id' => $store->id,
                 'status' => $e->getResponse()?->getStatusCode(),
-                'provider_body' => (string) $e->getResponse()?->getBody(),
+                /*
+                 * `GAP-1189` -- was `'provider_body' => (string) $e->getResponse()?->getBody()`,
+                 * the ENTIRE untruncated 4xx body, which on this rail is Tap's own JSON and can
+                 * carry the shopper's e-mail and card-holder name. The owner's 2026-12-14 ruling
+                 * asks for "safe, bounded, allowlisted API logging without sensitive response
+                 * bodies", so the body goes and the structural line replaces it. `status` above
+                 * already carries the half the comment below relies on, and that comment's promise
+                 * -- that the LOG tells the operator which failure it was -- is kept: a bad
+                 * credential and a currency rejection differ by status and reason phrase, which
+                 * the diagnostic names.
+                 */
+                'diagnostic' => \App\Services\PaymentFailure::safeDiagnostic($e, [$benefit_secret_key, $benefit_private_key]),
             ]);
 
             return redirect()->back()->with('error', __('Currency Not Supported.Contact To Your Site Admin'));
@@ -2178,7 +2238,12 @@ private function processPaymera00000($request, $slug)
             Log::error('Benefit charge failed for an unclassified reason', [
                 'store_id' => $store->id,
                 'exception' => $th::class,
-                'message' => $th->getMessage(),
+                /* `GAP-1189` -- this arm catches ANYTHING, including an SDK that embeds a response
+                   body in a plain `\Exception` message, so the raw message cannot be logged here
+                   either. An exception with no PSR-7 request or response is passed through
+                   unchanged by `allowlistedMessage()`, so an application-authored sentence still
+                   reaches the log -- bounded and with the credentials removed by value. */
+                'diagnostic' => \App\Services\PaymentFailure::safeDiagnostic($th, [$benefit_secret_key, $benefit_private_key]),
             ]);
 
             return redirect()->back()->with('error', __('Currency Not Supported.Contact To Your Site Admin'));

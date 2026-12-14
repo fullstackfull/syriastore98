@@ -194,6 +194,30 @@ final class PaymentFailure
      *
      * @param  array<int, mixed>  $redact
      */
+    /**
+     * The bounded, allowlisted diagnostic ON ITS OWN, for a log site that must NOT change the
+     * sentence its caller already shows.
+     *
+     * `redirectBack()` composes this AND returns a redirect carrying its own wording. A handler
+     * whose shopper-facing sentence is settled -- `PaymentService::processBenefit()`, whose four
+     * arms were narrowed under `P4-F046` so each says something true -- cannot adopt the funnel
+     * without changing that wording, which `IntegrationFailureRecordTest` records as a
+     * user-visible change to payment behaviour rather than observability, and which is why
+     * `J63` was an owner decision. So this exposes the COMPOSER and nothing else: the caller keeps
+     * its own `Log::` line, its own keys and its own return.
+     *
+     * It is deliberately NOT a second copy of the composition. `GAP-1189` built
+     * `allowlistedMessage()` to read `getRequest()`/`getResponse()` as STRUCTURE -- method, scheme,
+     * host, path, status, reason phrase -- so the body is omitted because it is never asked for,
+     * and the query, fragment and userinfo are dropped with it. A log site that hand-rolled its own
+     * "bounded" summary would be the duplicated-logic hazard this repository records, and it would
+     * drift the first time the envelope changed.
+     */
+    public static function safeDiagnostic(\Throwable $e, #[\SensitiveParameter] array $redact = []): string
+    {
+        return self::diagnostic($e, $redact);
+    }
+
     private static function diagnostic(\Throwable $e, #[\SensitiveParameter] array $redact): string
     {
         $message = self::allowlistedMessage($e);
