@@ -119,15 +119,34 @@ class RedactedSecretsAreNotInTraceArgumentsTest extends TestCase
     }
 
     /**
-     * THE REAL ASSERTION: the funnel's secret parameter, and its helper's, are both marked.
+     * THE REAL ASSERTION: every credential-bearing parameter of the funnel is marked.
      *
      * Reflection rather than a driven throw, because inducing a throw inside `redirectBack()` means
      * changing it, and a test that changes the thing it measures measures the change.
+     *
+     * THE THIRD ENTRY ARRIVED WITH `GAP-1189` AND IS THE REASON THIS MAP NOW CARRIES THE PARAMETER
+     * NAME. `PaymentFailure::structuralUri()` takes the PSR-7 URI **before** its query string is
+     * removed, so a gateway called with its key as a query parameter hands this method a
+     * credential-bearing argument — the same channel as `$redact`, on a parameter that is not
+     * called `redact`. The old form hard-coded that name, so a new sensitive parameter under any
+     * other name was invisible to it: measured, removing the attribute from `structuralUri()` left
+     * this file green. Keying by name instead of asserting one makes each entry state which
+     * argument it is marking.
      */
     #[Test]
     public function test_the_redaction_parameters_are_marked_sensitive(): void
     {
-        foreach (['redirectBack' => 2, 'diagnostic' => 1] as $method => $position) {
+        /* method => [position => the parameter that must be marked there] */
+        $marked = [
+            'redirectBack' => [2 => 'redact'],
+            'diagnostic' => [1 => 'redact'],
+            'structuralUri' => [0 => 'uri'],
+        ];
+
+        foreach ($marked as $method => $expected) {
+            $position = array_key_first($expected);
+            $name = $expected[$position];
+
             $reflected = new ReflectionMethod(PaymentFailure::class, $method);
             $parameters = $reflected->getParameters();
 
@@ -141,7 +160,7 @@ class RedactedSecretsAreNotInTraceArgumentsTest extends TestCase
             $parameter = $parameters[$position];
 
             $this->assertSame(
-                'redact',
+                $name,
                 $parameter->getName(),
                 PaymentFailure::class . '::' . $method . '(): position ' . $position . ' is now $'
                 . $parameter->getName() . ', so this test is marking the wrong argument'
