@@ -113,7 +113,7 @@ class OfferedPaymentRail
      * the gateway, so a refund cannot be sent to it."*), and translated in both
      * `resources/lang/en.json` and `resources/lang/ar.json`.
      */
-    public const REFUND_RAIL_NOT_OFFERED = 'This order names a payment provider this store does not offer, so a refund cannot be sent to it.';
+    public const REFUND_RAIL_NOT_OFFERED = 'This order names a payment provider this store has not configured, so a refund cannot be sent to it.';
 
     /**
      * The registry's own key for this value, or null when the registry serves no driver for it.
@@ -198,14 +198,95 @@ class OfferedPaymentRail
     }
 
     /**
+     * The provider's CREDENTIAL field names from the same catalogue entry.
+     *
+     * `fields[0]` is the enable flag and is excluded; so are the trailing `*_unfo` (the merchant's
+     * own description) and `*_mode` (test or live) entries, neither of which is a credential —
+     * `authorizenet_mode` and `braintree_mode` are set on a store that has never been configured.
+     * What is left is what the driver authenticates with: `stripe_secret_key`, `mollie_api_key`,
+     * `Xendit_api_key`, `braintree_pay_private_key` and their siblings.
+     *
+     * @return list<string>
+     */
+    public static function credentialFieldsFor(string $paymentType): array
+    {
+        $wanted = strtolower(trim($paymentType));
+
+        foreach ((new PaymentSettingController())->getPaymentGateways() as $gateway) {
+            if (strtolower(trim((string) ($gateway['id'] ?? ''))) !== $wanted) {
+                continue;
+            }
+
+            $fields = array_values(array_slice((array) ($gateway['fields'] ?? []), 1));
+
+            return array_values(array_filter($fields, static function ($field) {
+                $name = strtolower(trim((string) $field));
+
+                return $name !== ''
+                    && ! str_ends_with($name, '_unfo')
+                    && ! str_ends_with($name, '_mode');
+            }));
+        }
+
+        return [];
+    }
+
+    /** Does this store hold a credential for the provider? */
+    public static function hasCredentialFor(string $paymentType, $storeId): bool
+    {
+        if (empty($storeId)) {
+            return false;
+        }
+
+        foreach (self::credentialFieldsFor($paymentType) as $field) {
+            if (trim((string) Utility::GetValueByName($field, $storeId)) !== '') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * THE REFUND PATH'S GATE IN ONE ANSWER: the reason to withhold the provider call, or null.
      *
      * `$rail` is the DRIVER'S own `paymentType()`, not the order's column — the registry has
      * already resolved one from the other by the time this is asked, and asking about the driver's
      * key is what makes a capitalised or padded column irrelevant here.
+     *
+     * ═════════════════════════════════════════════════════════════════════════════════════════
+     * THE QUESTION IS "HAS THIS STORE CONFIGURED THE PROVIDER", NOT "IS IT SWITCHED ON NOW", AND
+     * THIRTY-ONE TESTS ARE WHY
+     * ═════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * The first version of this predicate asked `isOfferedBy()` alone — the storefront's on/off
+     * flag. The required Feature gate answered with **31 failures across all eight gateway-refund
+     * suites** (`StripeGatewayRefundTest`, `MollieGatewayRefundTest`, `BraintreeGatewayRefundTest`,
+     * `XenditGatewayRefundTest`, `MidtransGatewayRefundTest`, `IyzipayGatewayRefundTest`,
+     * `AuthorizeNetGatewayRefundTest`, `AsyncRefundDoublePayoutTest`), and the census of their
+     * fixtures is the measurement that settled it: **every one of the eight writes a CREDENTIAL
+     * row for its provider (`stripe_secret_key`, `mollie_api_key`, `Xendit_api_key`,
+     * `braintree_pay_private_key`, …) and NOT ONE writes the enable flag.**
+     *
+     * That is not a fixture shortcut, it is the product: a driver cannot authenticate without the
+     * credential, so a store that never configured a provider can never have captured through it,
+     * while a merchant who has since switched a gateway OFF still holds the credential and still
+     * has to be able to refund the captures they took through it. Keying a refund on the storefront
+     * toggle would withhold those refunds — a new denial of a merchant's own action, which is not
+     * what was authorised. Keying it on configuration refuses exactly the case this row is about:
+     * a store with NO settings of that provider at all, which is what a forged `payment_type`
+     * names.
+     *
+     * So the answer is the UNION: switched on, or holding a credential. It fails closed only for a
+     * store that has neither, and `StorefrontOrderPaymentRailNotCallerChosenTest` asserts both
+     * halves — a credential with no flag reaches the provider, and neither does not.
      */
     public static function refundRefusalFor(string $rail, $storeId): ?string
     {
-        return self::isOfferedBy($rail, $storeId) ? null : self::REFUND_RAIL_NOT_OFFERED;
+        if (self::isOfferedBy($rail, $storeId) || self::hasCredentialFor($rail, $storeId)) {
+            return null;
+        }
+
+        return self::REFUND_RAIL_NOT_OFFERED;
     }
 }

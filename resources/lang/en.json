@@ -8334,5 +8334,5 @@
     "This return cannot be completed because the order's recorded amounts do not add up.": "This return cannot be completed because the order's recorded amounts do not add up.",
     "PayPal payments are not available on this store right now, so you have not been charged. Please choose another payment method.": "PayPal payments are not available on this store right now, so you have not been charged. Please choose another payment method.",
     "We could not confirm your PayPal payment, so no order was placed. Please contact the store before paying again, so you are not charged twice.": "We could not confirm your PayPal payment, so no order was placed. Please contact the store before paying again, so you are not charged twice.",
-    "This order names a payment provider this store does not offer, so a refund cannot be sent to it.": "This order names a payment provider this store does not offer, so a refund cannot be sent to it."
+    "This order names a payment provider this store has not configured, so a refund cannot be sent to it.": "This order names a payment provider this store has not configured, so a refund cannot be sent to it."
 }

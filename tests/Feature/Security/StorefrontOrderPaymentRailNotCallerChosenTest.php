@@ -410,6 +410,93 @@ class StorefrontOrderPaymentRailNotCallerChosenTest extends SecurityTestCase
     }
 
     /**
+     * A STORE THAT HOLDS THE CREDENTIAL AND HAS THE GATEWAY SWITCHED OFF STILL REFUNDS — the case
+     * that was missing when this guard was first written, and the one the required gate found.
+     *
+     * Keying the refund on the storefront toggle made **31 cases across all eight gateway-refund
+     * suites** fail, and the census of their fixtures said why: every one writes a CREDENTIAL for
+     * its provider and not one writes the enable flag. A driver cannot authenticate without the
+     * credential, so a store holding one has configured the provider and may have captured through
+     * it; a merchant who has since switched the gateway off must still be able to give that money
+     * back. This case is that shape exactly: the credential present, the flag explicitly `'off'`.
+     */
+    public function test_a_store_with_the_credential_but_the_gateway_switched_off_still_refunds(): void
+    {
+        [, $store] = $this->railTenant();
+        $order = $this->refundableOrder($store, 'stripe');
+
+        $this->offerRail($store, 'stripe', 'off');
+        $this->writeSetting($store, 'stripe_secret_key', 'sk_test_configured_store');
+
+        $spy = $this->spyOnRail('stripe');
+
+        $answer = $this->freshExecutor()->settle($order, (object) ['id' => 9008], 100.00, 'Test::credential');
+
+        $this->assertCount(1, $spy->calls,
+            'A store that configured Stripe and later switched it off must still be able to refund '
+            . 'what it captured. Outcome: ' . json_encode($answer['outcome']));
+    }
+
+    /**
+     * EVERY RAIL, ON ITS OWN CREDENTIAL FIELD, so the union is not proved against Stripe alone —
+     * the eight suites that failed cover seven different providers and three different field
+     * shapes (`*_api_key`, `*_secret_key`, `*_pay_private_key`).
+     */
+    public function test_every_rails_own_credential_field_is_enough_on_its_own(): void
+    {
+        $disposition = [];
+
+        foreach (app(RefundDriverRegistry::class)->paymentTypes() as $rail) {
+            $fields = OfferedPaymentRail::credentialFieldsFor($rail);
+
+            $this->assertNotEmpty($fields,
+                "The catalogue names no credential field for the registered rail {$rail}, so the "
+                . 'credential half of this gate can never answer for it and a merchant who '
+                . 'switched it off could not refund.');
+
+            [, $store] = $this->railTenant();
+            $order = $this->refundableOrder($store, $rail);
+            $this->writeSetting($store, $fields[0], 'configured-' . $rail);
+            $spy = $this->spyOnRail($rail);
+
+            $this->freshExecutor()->settle($order, (object) ['id' => 9009], 100.00, 'Test::cred-all');
+
+            $disposition[$rail] = count($spy->calls) === 1 ? 'reached the provider' : 'WITHHELD';
+        }
+
+        $this->assertSame(
+            array_fill_keys(app(RefundDriverRegistry::class)->paymentTypes(), 'reached the provider'),
+            $disposition
+        );
+    }
+
+    /**
+     * AND A `_unfo` OR `_mode` ROW IS NOT A CREDENTIAL. Both are present on stores that never
+     * configured the provider (`braintree_mode`, `authorizenet_mode` default to a value, and
+     * `*_unfo` is the merchant's own description), so counting them would make the credential half
+     * answer for every store and the gate would be vacuous.
+     */
+    public function test_a_mode_or_description_row_is_not_a_credential(): void
+    {
+        [, $store] = $this->railTenant();
+        $order = $this->refundableOrder($store, 'braintree');
+
+        $this->writeSetting($store, 'braintree_mode', 'sandbox');
+        $this->writeSetting($store, 'braintree_pay_unfo', 'Pay by card');
+
+        $spy = $this->spyOnRail('braintree');
+
+        $answer = $this->freshExecutor()->settle($order, (object) ['id' => 9010], 100.00, 'Test::mode');
+
+        $this->assertSame([], $spy->calls,
+            'A mode or a description is not a credential, so it must not open the provider call. '
+            . 'Outcome: ' . json_encode($answer['outcome']));
+        $this->assertSame(OfferedPaymentRail::REFUND_RAIL_NOT_OFFERED, $answer['outcome']->reason);
+        $this->assertNotContains('braintree_mode', OfferedPaymentRail::credentialFieldsFor('braintree'));
+        $this->assertNotContains('braintree_pay_unfo', OfferedPaymentRail::credentialFieldsFor('braintree'));
+    }
+
+    /**
      * THE LITERAL `on`. A merchant who switched Stripe OFF has a non-empty `'off'` row, so
      * `!empty()` here would read as an offer — the mutant this case exists for. Measured: with
      * `=== 'on'` replaced by `!empty()` every other case in this file stayed green.
@@ -668,6 +755,19 @@ class StorefrontOrderPaymentRailNotCallerChosenTest extends SecurityTestCase
     private function freshExecutor(): GatewayRefundExecutor
     {
         return new GatewayRefundExecutor(new RefundDriverRegistry());
+    }
+
+    /**
+     * ONE SETTINGS ROW, written the way the merchant's own screen writes it. Through the model, so
+     * the `Cachable` read `Utility::GetValueByName()` performs is flushed by the write — a raw
+     * insert would leave the pre-write set in place for the rest of the test under
+     * `CACHE_STORE=array`, which CLAUDE.md records as three measured false readings.
+     */
+    private function writeSetting($store, string $name, string $value): void
+    {
+        \App\Models\Setting::putForStore($name, $value, $store->id, $store->created_by);
+        (new \App\Models\Setting)->flushCache();
+        Cache::flush();
     }
 
     private function offerRail($store, string $rail, string $value = 'on'): void
