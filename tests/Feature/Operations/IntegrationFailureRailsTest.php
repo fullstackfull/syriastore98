@@ -49,10 +49,17 @@ use Tests\Support\StripsSourceComments;
  *   * `Utility::send_twilio_msg()` — **4** call sites, one `catch`.
  *   * `OtpTransport::post()` — **4** call sites, and the class's own docblock calls itself *"the
  *     ONE place a merchant-configured OTP provider URL becomes a network request"*.
- *   * `PaymentVerificationService::recordVerification()` — **5** call sites, and its
+ *   * `PaymentVerificationService::recordVerification()` — **6** call sites, and its
  *     `! $result->isVerified()` early return is the single answer to a verification that failed.
+ *     **FIVE UNTIL 2026-12-14**, when the storefront `paypal` arm took its sandbox-only capture
+ *     (`GAP-483`) and recorded the verdict from `PaymentController::paypalCaptureOutcome()`. The
+ *     FUNNEL property is what this row claims and it is UNCHANGED: the sixth site hands the result
+ *     over rather than branching on it, so the early return still answers for all six. **The lane
+ *     that added the site ran `tests/Feature/Commerce` and four Unit directories and never this
+ *     suite, so the red landed on the integrator two merges later** — the recorded cost of a
+ *     per-slice test set, arriving in the census built to stop the claim decaying.
  *
- * So the four remaining rails are **62 call sites behind four single points**, and the reason the
+ * So the four remaining rails are **63 call sites behind four single points**, and the reason the
  * handover read otherwise is the same one `GAP-368` recorded: the shape was reasoned from the call
  * sites rather than from the funnel. The counts are asserted below so the claim cannot decay.
  *
@@ -855,7 +862,7 @@ final class IntegrationFailureRailsTest extends SecurityTestCase
             'Utility::sendEmailTemplate' => ['sites' => 49, 'writes' => 2],
             'Utility::send_twilio_msg' => ['sites' => 4, 'writes' => 1],
             'OtpTransport::post' => ['sites' => 4, 'writes' => 3],
-            '->recordVerification' => ['sites' => 5, 'writes' => 1],
+            '->recordVerification' => ['sites' => 6, 'writes' => 1],
         ];
 
         $sites = array_fill_keys(array_keys($declared), 0);

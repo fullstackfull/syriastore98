@@ -231,10 +231,19 @@ class PaymentVerificationService
      * below: the early return was the whole answer to a failed verification, and it wrote nothing
      * anywhere.
      *
-     * THIS IS THE SINGLE ANSWER, counted rather than assumed: `recordVerification()` has FIVE call
-     * sites in `app/` (`PaymentController` twice, `NMIPayController`, `KhaltiPaymnetController`,
-     * `AuthorizeNetPaymnetController`), and all five hand it the result rather than branching on
-     * it themselves, so one record here covers every post-start verification in the product.
+     * THIS IS THE SINGLE ANSWER, counted rather than assumed: every `recordVerification()` call
+     * site in `app/` hands it the RESULT rather than branching on the result itself, so one record
+     * here covers every post-start verification in the product.
+     *
+     * **THE COUNT USED TO BE RESTATED HERE AND IS GONE RATHER THAN UPDATED.** It read FIVE and
+     * named four controllers until the storefront `paypal` arm added a sixth on 2026-12-14
+     * (`GAP-483`); this copy and two others went stale in that change while the one copy something
+     * asserts moved correctly with it. Read the figure from
+     * `GatewayClassificationInventoryTest::test_a_verification_path_exists_for_exactly_the_rows_that_claim_one()`,
+     * which censuses the sites over comment-stripped source in both directions and pins the total,
+     * and from `IntegrationFailureRailsTest`'s funnel census, which pins it again per rail. The
+     * property above — one funnel, no caller branching — is what this method rests on, and it does
+     * not need a number.
      *
      * NOTHING ELSE CHANGES. The early return still returns; the session record is still written
      * only on success and still consumed exactly once. `PlatformIntegrationFailureLog::
@@ -258,7 +267,7 @@ class PaymentVerificationService
         if (!$result->isVerified()) {
             PlatformIntegrationFailureLog::recordReason(
                 /*
-                 * LOWER-CASED, as the session record below already is. All five call sites pass a
+                 * LOWER-CASED, as the session record below already is. Every call site passes a
                  * hardcoded literal, but they do not agree on case — `recordVerification('Tap',
                  * ...)` is one of them — and `Tap` and `tap` would otherwise be two providers in
                  * the screen's per-provider breakdown.

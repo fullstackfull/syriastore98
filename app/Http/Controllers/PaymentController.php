@@ -4165,15 +4165,29 @@ public function handlePaymeraTrigger00($orderId)
          * **Paid**. "Absent from both constants" therefore argues the WRONG way.
          *
          * What actually forces Pending is that `benefit` can never reach that branch: it needs a
-         * verification record whose `payment_type` is exactly `'benefit'`, and the complete set of
-         * `recordVerification()` call sites in `app/` is FIVE, each with a hardcoded lowercase
-         * literal -- `authorizenet`, `khalti`, `nmi`, `paymera` twice -- and none takes a variable.
-         * So `consumeVerification()` answers null here and the order is Pending.
+         * verification record whose `payment_type` is exactly `'benefit'`, every
+         * `recordVerification()` call site in `app/` passes a hardcoded lowercase literal, none
+         * takes a variable, and NO SITE PASSES `'benefit'`. So `consumeVerification()` answers null
+         * here and the order is Pending.
+         *
+         * THE COUNT THAT USED TO BE RESTATED HERE IS GONE RATHER THAN UPDATED. It read FIVE and
+         * listed the literals; `GAP-483`'s `paypal` arm added a sixth on 2026-12-14 and this copy
+         * was one of three that went stale while the asserted census moved correctly.
+         * `GatewayClassificationInventoryTest` pins the set and the total over comment-stripped
+         * source in both directions. What THIS argument needs is the ABSENCE of `'benefit'` and of
+         * a variable, which is a property rather than a figure -- and the property is the half that
+         * survived the sixth site unchanged.
          *
          * AND THAT IS FRAGILE IN A NAMED WAY. Adding `recordVerification('benefit', ...)` -- the
          * natural next step for this very feature -- would land `benefit` on the "not enforced ->
          * Paid" branch and make the order PAID WITHOUT COMPARING THE AMOUNT. Anyone taking that
          * step must add `'benefit'` to `ENFORCED_PAYMENT_TYPES` in the same change.
+         *
+         * THAT IS NO LONGER HYPOTHETICAL AND THE WORKED EXAMPLE IS IN THIS FILE. `GAP-483`'s
+         * `paypal` arm is exactly this step for another type: `paypalCaptureOutcome()` records a
+         * verification, and the SAME change added `'paypal'` to `ENFORCED_PAYMENT_TYPES` -- which
+         * is why a captured sandbox PayPal order has its AMOUNT compared rather than being trusted
+         * into Paid. Copy that pairing, not just the record call.
          *
          * MEASURED BEFORE THIS BLOCK EXISTED: the arm above was the ONLY charge lookup in this
          * method, and it is gated on `'Tap'`. A storefront Benefit payment reaches this same handler
