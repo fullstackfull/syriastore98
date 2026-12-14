@@ -54,10 +54,30 @@ use Tests\Support\StripsSourceComments;
  *
  * So this file PINS the measured behaviour, states the figures the decision needs, and records two
  * corrections to the remedy the row proposes — both of which make the proposed fix worse than it
- * sounds, and neither of which is visible without measuring. See the two `known_bad` cases and
+ * sounds, and neither of which is visible without measuring. See the `known_bad` cases and
  * `test_what_the_owner_decision_needs_to_know`.
  *
  * **WHEN THE OWNER DECIDES, INVERT THE `known_bad` CASES. DO NOT RELAX THEM.**
+ *
+ * -------------------------------------------------------------------------------------------------
+ * ONE OF THE THREE HAS BEEN INVERTED: `user_email` (2026-12-14, `GAP-335-R1`)
+ * -------------------------------------------------------------------------------------------------
+ * **`cost_price` and the rest of the payload are UNCHANGED and this file still pins them.** What
+ * changed is one field, by a delegated product decision rather than an engineering guess: a review's
+ * `user_email` is served only when its author resolves to a user of that review's OWN store, and is
+ * the empty STRING otherwise — the key is present and the type is unchanged, so no client breaks.
+ * It was taken because the defaulted case below needed no attacker at all: every merchant-panel
+ * review carried `user_id = 1`, the platform operator, and both doors served that address.
+ *
+ * `test_a_default_user_id_no_longer_discloses_the_platform_operators_address()` is the inverted
+ * case, and it still asserts the COLUMN DEFAULT is untouched — the fix is in the reader, which is
+ * the only half that can reach rows already written. The whole contract, the controls that keep it
+ * a narrowing rather than a removal, and the one residual still open (the author's NAME off the
+ * same relation) are in {@see \Tests\Feature\Security\Gap335R1ReviewAuthorDisclosureTest}.
+ *
+ * The OTHER `user_email` case below — the `users`/`customers` mis-join — still passes UNCHANGED,
+ * and for a reason worth knowing before reading it: the colliding `users` row it finds is that
+ * store's own merchant, so the narrowing admits it. Its own docblock now says so.
  *
  * @see \Tests\Feature\Security\StorefrontProductDetailTenancyTest  the GAP-233 tenancy slice
  */
@@ -264,6 +284,17 @@ final class Gap244StorefrontProductPayloadTest extends SecurityTestCase
      * **the shopper's own e-mail address on a public product page**, which is worse for the data
      * subject than printing a merchant's. Dropping the field is the only option of the two that
      * reduces disclosure. Recorded for the owner's decision rather than chosen here.
+     *
+     * **WHY THIS CASE STILL PASSES AFTER `GAP-335-R1` NARROWED THE FIELD (2026-12-14), WHICH IS NOT
+     * OBVIOUS AND IS WORTH ONE PARAGRAPH.** The reader now withholds `user_email` unless the author
+     * resolves to a user of the review's own store. The colliding `users` row this case finds is
+     * `users.id = 1`, and because nothing here creates a platform admin first, that row is **this
+     * store's own merchant** — admitted by the narrowing, so the mis-join is still visible exactly
+     * as measured. It would NOT be visible if a fixture ahead of it ever took id 1 (a
+     * `makePlatformAdmin()` in a future `setUp()`, say): the address would then be withheld and this
+     * case would fail with an empty list, which reads like the mis-join being fixed when it is not.
+     * If that ever happens, assert the colliding row's tenancy explicitly rather than relaxing the
+     * case — the mis-join itself is untouched and is still the thing being pinned.
      */
     public function test_known_bad_the_reviewer_email_comes_from_the_wrong_table(): void
     {
@@ -349,15 +380,32 @@ final class Gap244StorefrontProductPayloadTest extends SecurityTestCase
     }
 
     /**
-     * AND THE COLUMN DEFAULT POINTS AT USER 1, WHICH IS THE PLATFORM OPERATOR.
+     * **THE COLUMN DEFAULT STILL POINTS AT USER 1, THE PLATFORM OPERATOR — AND THE READER NO LONGER
+     * PUBLISHES THEIR ADDRESS FOR IT. INVERTED 2026-12-14 BY `GAP-335-R1`.**
      *
-     * `testimonials.user_id` is `integer('user_id')->default(1)`
+     * `testimonials.user_id` is still `integer('user_id')->default(1)`
      * (`2024_03_19_104643_add_user_id_column_in_testimonials_table.php`), so any writer that omits
-     * it -- a seeder, an importer, a partial write -- produces a review attributed to **user id 1**,
-     * and in this product user 1 is the platform operator. Measured end to end: the operator's
-     * account address is served in a public storefront payload.
+     * it -- a seeder, an importer, a partial write -- still produces a review attributed to
+     * **user id 1**, and in this product user 1 is the platform operator. THE DEFAULT IS UNCHANGED
+     * and this case still asserts that it is: no migration was written, deliberately, because a
+     * migration cannot reach the rows already written and this one would have had to.
+     *
+     * WHAT CHANGED IS THE READER. `App\Support\Commerce\ReviewTargetOwnership::authorEmailFor()`
+     * publishes `user_email` only when the author resolves to a user of the REVIEW's OWN store, and
+     * `''` otherwise -- key present, type unchanged. The platform operator is not a user of a
+     * merchant store, so a defaulted row discloses nothing. The assertion below therefore reads
+     * `assertNotContains` where it read `assertContains` while the defect was open, and the raw
+     * `user_id` premise above it is kept exactly as it was: the row is still attributed to 1, the
+     * payload just no longer says who 1 is.
+     *
+     * `GAP-244`'s own remedy menu is answered by that as well, and the answer is neither item on it:
+     * the field was not dropped and it was not sourced from `customers` (which would publish the
+     * SHOPPER's address -- see the sibling case). It is sourced from the same `users` row as before
+     * and WITHHELD when that row is outside the review's tenant.
+     *
+     * @see \Tests\Feature\Security\Gap335R1ReviewAuthorDisclosureTest  the whole contract
      */
-    public function test_known_bad_a_default_user_id_discloses_the_platform_operators_address(): void
+    public function test_a_default_user_id_no_longer_discloses_the_platform_operators_address(): void
     {
         /* FIRST, so it takes id 1 -- which is the column default and, in this product, the
            operator. Asserted rather than assumed. */
@@ -398,12 +446,30 @@ final class Gap244StorefrontProductPayloadTest extends SecurityTestCase
             (array) data_get($response->json(), 'data.product_Review', []), 'user_email'
         ));
 
-        $this->assertContains('gap244-THE-OPERATOR@example.test', $emails, sprintf(
-            'GAP-244 IS FIXED for the defaulted case: the platform operator\'s address is no '
-            . 'longer served for a review with a defaulted `user_id`. INVERT this case and record '
-            . 'what changed -- the column default, the join, or the field. Emails seen: %s',
+        $this->assertNotContains('gap244-THE-OPERATOR@example.test', $emails, sprintf(
+            'GAP-335-R1 HAS REGRESSED: the platform operator\'s account address is being served '
+            . 'again for a review with a defaulted `user_id`, which needs no attacker at all -- '
+            . 'every merchant-panel review carried that default. The reader must answer `\'\'` for '
+            . 'an author outside the review\'s own store '
+            . '(`ReviewTargetOwnership::authorEmailFor()`). Emails seen: %s',
             json_encode(array_values($emails))
         ));
+
+        /*
+         * AND THE FIELD IS STILL THERE, which is the half an absence assertion cannot see: a
+         * removed key would satisfy the line above and break every client of this API.
+         */
+        $reviews = (array) data_get($response->json(), 'data.product_Review', []);
+
+        $this->assertNotSame([], $reviews, 'premise: the reader still returns the review itself.');
+
+        foreach ($reviews as $review) {
+            $this->assertArrayHasKey('user_email', (array) $review,
+                'the key must still be present -- withheld means EMPTY, never absent.');
+
+            $this->assertSame('', $review['user_email'],
+                'and empty means the empty STRING, never null: the type this field has always had.');
+        }
     }
 
     /**

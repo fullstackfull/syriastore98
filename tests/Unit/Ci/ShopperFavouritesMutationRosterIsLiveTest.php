@@ -32,13 +32,30 @@ use Tests\TestCase;
  * data provider rather than a loop — see the docblock on
  * `ShopperCatalogueSearchWithoutJavascriptTest::test_the_mobile_search_popup_is_a_real_get_form()`.
  *
- * THE `GAP-335` ROSTER (11) ARRIVED 2026-12-14 with the review-author predicate, and it EARNED ITS
+ * THE `GAP-335` ROSTER (12) ARRIVED 2026-12-14 with the review-author predicate, and it EARNED ITS
  * KEEP BEFORE IT WAS COMMITTED: its cast mutation SURVIVED the first version of the strictness case,
  * because that case posted ids that coerce to **1, the platform operator**, whom the tenant limb
  * refuses anyway — the refusal was arriving for the right reason by accident. The case now posts
  * values that coerce to the store's own owner. Two of the eleven are aimed at the writer census and
  * the reachability assertion rather than at behaviour, because those two are the BOUND on a
  * per-writer decision and no behavioural case can see a seventh writer appear.
+ *
+ * **THAT FIGURE READ 11 AGAINST A MAP OF 12 UNTIL 2026-12-14** — the roster gained its `M10`
+ * (`input()` versus `all()`) after the paragraph was written, and nothing asserts the PROSE, only
+ * the map. Corrected by the lane that added the `GAP-335-R1` roster beside it, which is the one
+ * reader of both. CLAUDE.md §3: a duplicated figure is only safe if something checks it — so if you
+ * are about to update a number in this docblock, consider whether the sentence needs it at all.
+ *
+ * THE `GAP-335-R1` ROSTER (17) ARRIVED THE SAME DAY with the PASSIVE half of that same column: the
+ * merchant-panel writer assigned nothing, so every panel review carried `user_id = 1` — the
+ * platform operator — and both storefront product-detail doors published that address with no
+ * attacker request at all. Four of its seventeen (R6-R8, R2b/R2c aside) mutate the WRITER's
+ * predicate and name a READER case, because the reader CALLS `authorRefusalFor()` instead of
+ * copying it; if the two ever stop sharing, those entries survive and say so, and no behavioural
+ * case can see a second copy appear. R12 mutates `landingpage()`'s eager load to a BARE
+ * `with('UserData')` — the spelling that carries every `users` column into a serialised row, which
+ * no `->email` grep and no behavioural case can see — and R13 is a DECLARED SURVIVOR whose
+ * equivalence argument is written beside it.
  *
  * THE D-26 ROSTER (8) ARRIVED 2026-12-06 with the ruling that sends a scripted search to the
  * catalogue instead of the error page. THREE of its eight survived their first run and none of the
@@ -65,6 +82,7 @@ class ShopperFavouritesMutationRosterIsLiveTest extends TestCase
         'tests/Support/bin/mutate-prd006-storefront-slot.py' => 17,
         'tests/Support/bin/mutate-memo-view-finder.py' => 7,
         'tests/Support/bin/mutate-gap335-review-author-tenancy.py' => 12,
+        'tests/Support/bin/mutate-gap335r1-review-author-disclosure.py' => 17,
     ];
 
     #[Test]
