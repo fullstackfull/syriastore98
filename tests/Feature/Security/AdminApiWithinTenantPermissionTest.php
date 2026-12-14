@@ -862,18 +862,27 @@ class AdminApiWithinTenantPermissionTest extends SecurityTestCase
      * `addreview` -> `Create Testimonial` (`TestimonialController::store()`, the same
      * `Testimonial` model).
      *
-     * What this door does with no gate: publishes a live 5-star review ATTRIBUTED TO A NAMED
-     * SHOPPER of that store, because `user_id` comes straight from request input, and
-     * `Testimonial::AvregeRating()` folds it into the product's displayed rating.
+     * What this door does with no gate: publishes a live 5-star review ATTRIBUTED TO SOMEBODY ELSE,
+     * because `user_id` comes straight from request input, and `Testimonial::AvregeRating()` folds
+     * it into the product's displayed rating.
+     *
+     * **THE AUTHOR POSTED HERE WAS `customerId()` UNTIL 2026-12-14 AND THAT WAS THE WRONG TABLE.**
+     * `GAP-335` had to decide what the column means to this writer family in order to close it, and
+     * the answer is `users`: `Api\DashboardController::CreateReview()` feeds this form from
+     * `User::where('current_store', $store->id)`, `Testimonial::UserData()` resolves the column
+     * against `users`, and the shipped admin app posts `Prefs.getUserID()`. A `customers` id is now
+     * refused, so this case posts the store's own owner -- a real author -- and its subject, the
+     * PERMISSION axis, is unchanged. The author predicate has its own cases in
+     * `Gap335ReviewAuthorTenancyTest` and in `AdminApiRouteBehaviouralCensus3Test`.
      */
     public function test_addreview_is_gated_on_create_testimonial(): void
     {
-        $customer = $this->customerId();
+        $author = (int) $this->merchant->id;
 
         $call = fn (User $u, string $title) => $this->send($u, 'addreview', [
             'store_id' => $this->store->id,
             'product_id' => $this->productId(),
-            'user_id' => $customer,
+            'user_id' => $author,
             'rating' => 5,
             'title' => $title,
             'description' => 'probe',

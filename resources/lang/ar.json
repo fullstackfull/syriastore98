@@ -6174,6 +6174,7 @@
     "The product has already been returned.": "تم إرجاع المنتج بالفعل.",
     "The product's `price` column.": "عمود `price` الخاص بالمنتج.",
     "The selected category is not available in this store.": "الفئة المختارة غير متاحة في هذا المتجر.",
+    "The selected reviewer is not a user of this store.": "المقيّم المختار ليس من مستخدمي هذا المتجر.",
     "The selected product is not available in this store.": "المنتج المختار غير متاح في هذا المتجر.",
     "The variant's own price.": "سعر المتغير نفسه.",
     "This breakdown does not add up to the price the system will actually charge, so it is incomplete. Do not rely on it.": "مجموع هذا التفصيل لا يساوي السعر الذي سيُحصِّله النظام فعليًا، لذلك فهو ناقص. لا تعتمد عليه.",

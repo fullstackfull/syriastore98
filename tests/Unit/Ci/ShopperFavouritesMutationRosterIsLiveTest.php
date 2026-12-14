@@ -32,6 +32,14 @@ use Tests\TestCase;
  * data provider rather than a loop — see the docblock on
  * `ShopperCatalogueSearchWithoutJavascriptTest::test_the_mobile_search_popup_is_a_real_get_form()`.
  *
+ * THE `GAP-335` ROSTER (11) ARRIVED 2026-12-14 with the review-author predicate, and it EARNED ITS
+ * KEEP BEFORE IT WAS COMMITTED: its cast mutation SURVIVED the first version of the strictness case,
+ * because that case posted ids that coerce to **1, the platform operator**, whom the tenant limb
+ * refuses anyway — the refusal was arriving for the right reason by accident. The case now posts
+ * values that coerce to the store's own owner. Two of the eleven are aimed at the writer census and
+ * the reachability assertion rather than at behaviour, because those two are the BOUND on a
+ * per-writer decision and no behavioural case can see a seventh writer appear.
+ *
  * THE D-26 ROSTER (8) ARRIVED 2026-12-06 with the ruling that sends a scripted search to the
  * catalogue instead of the error page. THREE of its eight survived their first run and none of the
  * three was a code defect: one mutated a CALL SITE the case ran in isolation, and two were
@@ -56,6 +64,7 @@ class ShopperFavouritesMutationRosterIsLiveTest extends TestCase
         'tests/Support/bin/mutate-prd004-order-record.py' => 27,
         'tests/Support/bin/mutate-prd006-storefront-slot.py' => 17,
         'tests/Support/bin/mutate-memo-view-finder.py' => 7,
+        'tests/Support/bin/mutate-gap335-review-author-tenancy.py' => 12,
     ];
 
     #[Test]

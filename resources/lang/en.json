@@ -6225,6 +6225,7 @@
     "The product has already been returned.": "The product has already been returned.",
     "The product's `price` column.": "The product's `price` column.",
     "The selected category is not available in this store.": "The selected category is not available in this store.",
+    "The selected reviewer is not a user of this store.": "The selected reviewer is not a user of this store.",
     "The selected product is not available in this store.": "The selected product is not available in this store.",
     "The variant's own price.": "The variant's own price.",
     "This breakdown does not add up to the price the system will actually charge, so it is incomplete. Do not rely on it.": "This breakdown does not add up to the price the system will actually charge, so it is incomplete. Do not rely on it.",
