@@ -277,7 +277,7 @@ class YookassaController extends Controller
                 $order->plan_id = $plan->id;
                 $order->price = $getAmount;
                 $order->price_currency = !empty($payment_setting['CURRENCY_NAME']) ? $payment_setting['CURRENCY_NAME'] : 'USD';
-                $order->payment_type = __('yookassa');
+                $order->payment_type = 'yookassa';
                 $order->payment_status = 'success';
                 $order->txn_id = '';
                 $order->receipt = '';

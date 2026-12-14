@@ -254,7 +254,7 @@ class CyberSourceController extends Controller
                         'price'             => $this->serverOwnedPlanPrice($plan, $coupon_code),
                         'price_currency'    => $admin_currancy,
                         'txn_id'            => time(),
-                        'payment_type'      => __('Cybersource'),
+                        'payment_type'      => 'Cybersource',
                         'payment_status'    => 'Succeeded',
                         'receipt'           => null,
                         'user_id'           => $authuser->id,

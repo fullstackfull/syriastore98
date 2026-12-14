@@ -265,7 +265,7 @@ class ToyyibpayController extends Controller
                 $order->plan_id        = $plan->id;
                 $order->price          = $getAmount;
                 $order->price_currency = $currency;
-                $order->payment_type   = __('Toyyibpay');
+                $order->payment_type   = 'Toyyibpay';
                 $order->payment_status = $statuses;
                 $order->receipt        = '';
                 $order->txn_id        = (string) $toyyibpayReference;
@@ -286,7 +286,7 @@ class ToyyibpayController extends Controller
                 $order->plan_id        = $plan->id;
                 $order->price          = $getAmount;
                 $order->price_currency = $currency;
-                $order->payment_type   = __('Toyyibpay');
+                $order->payment_type   = 'Toyyibpay';
                 $order->payment_status = $statuses;
                 $order->receipt        = '';
                 $order->txn_id        = (string) $toyyibpayReference;
@@ -308,7 +308,7 @@ class ToyyibpayController extends Controller
                 // Server-owned, not the route amount (defence in depth; mirrors Xendit).
                 $order->price          = $this->serverOwnedPlanPrice($plan, $couponCode);
                 $order->price_currency = $currency;
-                $order->payment_type   = __('Toyyibpay');
+                $order->payment_type   = 'Toyyibpay';
                 $order->payment_status = $statuses;
                 $order->receipt        = '';
                 $order->txn_id        = (string) $toyyibpayReference;

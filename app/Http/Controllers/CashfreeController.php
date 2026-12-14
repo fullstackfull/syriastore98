@@ -379,7 +379,7 @@ class CashfreeController extends Controller
                     $order->plan_id = $plan->id;
                     $order->price = $getAmount;
                     $order->price_currency = !empty($payment_setting['CURRENCY_NAME']) ? $payment_setting['CURRENCY_NAME'] : 'USD';
-                    $order->payment_type = __('Cashfree');
+                    $order->payment_type = 'Cashfree';
                     $order->payment_status = 'success';
                     /*
                      * THE RECORDED REFERENCE MUST BE THE ONE THE GUARD LOOKS UP. Upstream recorded

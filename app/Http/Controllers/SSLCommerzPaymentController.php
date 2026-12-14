@@ -142,7 +142,7 @@ class SSLCommerzPaymentController extends Controller
                 'price'             => $price,
                 'price_currency'    => $currency,
                 'txn_id'            => '',
-                'payment_type'      => __('SSLCommerz'),
+                'payment_type'      => 'SSLCommerz',
                 'payment_status'    => 'Failed', 
                 'receipt'           => null,
             ]);

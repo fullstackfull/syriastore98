@@ -104,7 +104,7 @@ class BankTransferController extends Controller
                 $order->price          = isset($coupons) ? $plan->discounted_price : $plan->price;
                 $order->price_currency = $currency;
                 $order->txn_id         = isset($request->TXNID) ? $request->TXNID : '';
-                $order->payment_type   = __('Bank Transfer');
+                $order->payment_type   = 'Bank Transfer';
                 $order->payment_status = 'Pending';
                 $order->receipt        = $payment_receipt;
                 $order->user_id        = $user->id;

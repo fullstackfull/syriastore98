@@ -319,7 +319,7 @@ class PaytabsController extends Controller
                 $planorder->price = $price;
                 $planorder->price_currency = $admin_payment_setting['CURRENCY_NAME'];
                 $planorder->txn_id = '-';
-                $planorder->payment_type = __('Paytabs');
+                $planorder->payment_type = 'Paytabs';
                 $planorder->payment_status = 'success';
                 $planorder->receipt = '';
                 $planorder->user_id = $user->id;

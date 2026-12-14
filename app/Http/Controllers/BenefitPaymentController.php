@@ -372,7 +372,7 @@ class BenefitPaymentController extends Controller
                 $order->plan_id = $plan->id;
                 $order->price = $getAmount;
                 $order->price_currency = $admin_payment_setting['CURRENCY_NAME'];
-                $order->payment_type = __('Benefit');
+                $order->payment_type = 'Benefit';
                 $order->payment_status = 'success';
                 // THE SAME VARIABLE THE GUARD WAS GIVEN. Upstream recorded '' here, with the tap
                 // charge id in hand and discarded, so a replay left nothing in plan_orders to

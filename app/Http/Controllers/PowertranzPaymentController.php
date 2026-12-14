@@ -259,7 +259,7 @@ class PowertranzPaymentController extends Controller
                     $order->price = $this->serverOwnedPlanPrice($plan, $request->coupon_code);
                     $order->price_currency = $currency;
                     $order->txn_id = time();
-                    $order->payment_type = __('PowerTranz');
+                    $order->payment_type = 'PowerTranz';
                     $order->payment_status = 'Succeeded';
                     $order->txn_id = '';
                     $order->receipt = '';

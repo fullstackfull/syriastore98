@@ -417,7 +417,7 @@ class CinetPayController extends Controller
                  * that, so this line cannot be reverted quietly.
                  */
                 $order->txn_id = (string) $cinetpayReference;
-                $order->payment_type = __('CinetPay');
+                $order->payment_type = 'CinetPay';
                 $order->payment_status = 'success';
                 $order->receipt = '';
                 $order->user_id = $user->id;

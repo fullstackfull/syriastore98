@@ -252,7 +252,7 @@ class PlanRequestController extends Controller
                                 'store_id' => null,
                                 'price_currency' => !empty($setting['CURRENCY_NAME']) ? $setting['CURRENCY_NAME'] : 'usd',
                                 'txn_id' => '',
-                                'payment_type' => __('Manually'),
+                                'payment_type' => 'Manually',
                                 'payment_status' => 'succeeded',
                                 'receipt' => null,
                                 'user_id' => $user->id,

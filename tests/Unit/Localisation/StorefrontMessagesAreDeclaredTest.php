@@ -41,7 +41,11 @@ class StorefrontMessagesAreDeclaredTest extends TestCase
      * Every one is a proper noun or an identifier that must read identically in both languages.
      */
     private const UNTRANSLATED_BY_DESIGN = [
-        'Aamarpay', 'Benefit', 'Braintree', 'Cashfree', 'Coingate', 'Cybersource', 'DPO Pay',
+        // `Cybersource` removed 2026-12-14: its only storefront emission was
+        // `CyberSourceController`'s `plan_orders.payment_type` write, which now stores the
+        // canonical literal, so the key is no longer emitted and a declaration of it would be a
+        // false statement about what this storefront can say. This test is what reported it.
+        'Aamarpay', 'Benefit', 'Braintree', 'Cashfree', 'Coingate', 'DPO Pay',
         'Flutterwave', 'IyziPay', 'Mercado Pago', 'Midtrans', 'Mollie', 'MyFatoorah',
         'Nepalste', 'Ozow', 'PAYMERA_TERMINAL_ID', 'PAYMERA_USERNAME', 'Paddle', 'Paiement Pro',
         'PayFast', 'PayHere', 'PayU', 'PaymentWall', 'Paymera', 'Paystack', 'PhonePe',

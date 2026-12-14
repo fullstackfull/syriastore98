@@ -334,7 +334,7 @@ class CoingateController extends Controller
                 $planorder->price          = $price;
                 $planorder->price_currency = $admin_payment_setting['CURRENCY_NAME'];
                 $planorder->txn_id         = '-';
-                $planorder->payment_type   = __('CoinGAte');
+                $planorder->payment_type   = 'CoinGAte';
                 $planorder->payment_status = 'success';
                 $planorder->receipt        = '';
                 $planorder->user_id        = $user->id;

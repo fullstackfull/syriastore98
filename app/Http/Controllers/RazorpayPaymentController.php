@@ -185,7 +185,7 @@ class RazorpayPaymentController extends Controller
                     $order->price          =  $response->amount / 100;
                     $order->price_currency = $currency;
                     $order->txn_id         = isset($response->id) ? $response->id : $pay_id;
-                    $order->payment_type   = __('Razorpay');
+                    $order->payment_type   = 'Razorpay';
                     $order->payment_status = 'success';
                     $order->receipt        = '';
                     $order->user_id        = $user->id;

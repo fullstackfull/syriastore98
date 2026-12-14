@@ -282,7 +282,7 @@ class KhaltiPaymnetController extends Controller
              * asserts exactly that for every file calling the guard.
              */
             $order->txn_id = (string) $token;
-            $order->payment_type = __('Khalti');
+            $order->payment_type = 'Khalti';
             $order->payment_status = 'success';
             $order->receipt = '';
             $order->user_id = $user->id;

@@ -164,7 +164,7 @@ class MidtransController extends Controller
                     'price' => $price == null ? 0 : $price,
                     'price_currency' => $currency,
                     'txn_id' => '',
-                    'payment_type' => __('Midtrans'),
+                    'payment_type' => 'Midtrans',
                     'payment_status' => 'pending',
                     'receipt' => null,
                     'user_id' => $authuser->id,

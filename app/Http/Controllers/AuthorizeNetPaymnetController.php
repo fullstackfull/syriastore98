@@ -202,7 +202,7 @@ class AuthorizeNetPaymnetController extends Controller
                     $order->price = $amount;
                     $order->price_currency = $currency;
                     $order->txn_id = time();
-                    $order->payment_type = __('AuthorizeNet');
+                    $order->payment_type = 'AuthorizeNet';
                     $order->payment_status = 'success';
                     $order->txn_id = '';
                     $order->receipt = '';

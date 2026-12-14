@@ -222,7 +222,7 @@ class PayHerePaymnetController extends Controller
         $order->price = $getAmount;
         $order->price_currency = $currency;
         $order->txn_id = time();
-        $order->payment_type = __('PayHere');
+        $order->payment_type = 'PayHere';
         $order->payment_status = 'success';
         $order->txn_id = '';
         $order->receipt = '';

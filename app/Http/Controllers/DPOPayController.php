@@ -241,7 +241,7 @@ class DPOPayController extends Controller
                 $order->price = $getAmount;
                 $order->price_currency = $currency;
                 $order->txn_id = time();
-                $order->payment_type = __('DPO Pay');
+                $order->payment_type = 'DPO Pay';
                 $order->payment_status = 'success';
                 $order->txn_id = '';
                 $order->receipt = '';

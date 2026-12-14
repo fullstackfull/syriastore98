@@ -183,7 +183,7 @@ class SspayController extends Controller
                 $order->plan_id = $plan->id;
                 $order->price = $getAmount;
                 $order->price_currency = $currency;
-                $order->payment_type = __('Sspay');
+                $order->payment_type = 'Sspay';
                 $order->payment_status = $statuses;
                 $order->receipt = '';
                 $order->txn_id = $txnId;
@@ -202,7 +202,7 @@ class SspayController extends Controller
                 $order->plan_id = $plan->id;
                 $order->price = $getAmount;
                 $order->price_currency = $currency;
-                $order->payment_type = __('Sspay');
+                $order->payment_type = 'Sspay';
                 $order->payment_status = $statuses;
                 $order->receipt = '';
                 $order->txn_id = $txnId;
@@ -221,7 +221,7 @@ class SspayController extends Controller
                 $order->plan_id = $plan->id;
                 $order->price = $getAmount;
                 $order->price_currency = $currency;
-                $order->payment_type = __('Sspay');
+                $order->payment_type = 'Sspay';
                 $order->payment_status = $statuses;
                 $order->receipt = '';
                 $order->txn_id = $txnId;
