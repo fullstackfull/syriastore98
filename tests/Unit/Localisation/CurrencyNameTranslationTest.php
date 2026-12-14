@@ -73,8 +73,12 @@ class CurrencyNameTranslationTest extends TestCase
     {
         app()->setLocale('ar');
 
-        // SettingController.php:2301 appends this to a disabled gateway's own name, so it has to
-        // read as a status note sitting after a proper noun, not as a sentence.
+        // SettingController::annotateRetiredGateways() appends this to a disabled gateway's own
+        // name, so it has to read as a status note sitting after a proper noun, not as a sentence.
+        //
+        // CITED BY METHOD, NOT BY LINE (CLAUDE.md 3). This read `SettingController.php:2301`
+        // against a real 2495 -- already stale by 194 lines before the GAP-387 shape rule inserted
+        // 44 more above it -- which is the documentary half of the drift that file records.
         $resolved = __('retired - no longer available');
 
         $this->assertNotSame('retired - no longer available', $resolved,

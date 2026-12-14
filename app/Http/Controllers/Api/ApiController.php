@@ -4065,6 +4065,26 @@ public function saveStoreFcmToken(Request $request)
 $currentCurrencyCode = \App\Support\Money\OrderCurrencyStamp::codeFor($storeId);     // P5-R14: this read the `CURRENCY` setting, which is the SYMBOL (shipped as `$`), so a pound store's orders were recorded as `$`
 $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($storeId); // P5-R14: and this read a `currency_symbol` setting that nothing writes. Both are now the model hook's own answer.
     $settings = Utility::Setting($storeId); // ✅ يفضل استخدام $storeId هنا أيضاً للاتساق
+
+    /*
+     * `GAP-387` -- THE ONE READING OF THIS STORE'S STOCK-NOTIFICATION SETTINGS.
+     *
+     * THIS FEED IS THE SAFE ONE AND IT IS STILL NOT SAFE ENOUGH, which is the whole of `GAP-387`.
+     * `Utility::Setting()` merges the platform's declared defaults, so both keys are always present
+     * here and the stock block needed no `??` -- `GAP-380` correctly left it alone and said so. But
+     * a merged default only answers an ABSENT row. A merchant who stored a bare scalar through the
+     * Stock settings panel has a row that IS present, it survives the merge untouched, the
+     * hand-rolled decode below hands back a string rather than an array, and `in_array()` raises a
+     * **TypeError** -- an `Error`, not an `Exception`, so no `catch` on this path catches it.
+     * Measured on the sibling COD rail, same construct: HTTP 500, no order, the unit gone from
+     * `product_stock`, the basket intact.
+     *
+     * The threshold reading is UNCHANGED in behaviour: with this feed the key is always present, so
+     * `outOfStockThresholdOrPlatformDefault()` returns the merged value and the comparison is the
+     * same one. It was the FIFTH spelling of these two reads in `app/` -- bare subscript, single
+     * quotes, no default -- and there is now one.
+     */
+    $stockSettings = \App\Support\Settings\StockNotificationSettings::fromStoreSettings($settings);
     
     
         /*
@@ -4549,14 +4569,14 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                 $this->decrementStockOrFail($appliedStockChanges, 'variant', $ProductStock, $qtyy, false);
 
                                 if ($ProductStock->stock <= $ProductStock->low_stock_threshold) {
-                                    if (!empty(json_decode($settings['notification'])) && in_array('enable_low_stock', json_decode($settings['notification']))) {
+                                    if ($stockSettings->wants('enable_low_stock')) {
                                         if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == 'on') {
                                             Utility::variant_low_stock_threshold($product, $ProductStock, $settings);
                                         }
                                     }
                                 }
-                                if ($ProductStock->stock <= $settings['out_of_stock_threshold']) {
-                                    if (!empty(json_decode($settings['notification'])) && in_array('enable_out_of_stock', json_decode($settings['notification']))) {
+                                if ($ProductStock->stock <= $stockSettings->outOfStockThresholdOrPlatformDefault()) {
+                                    if ($stockSettings->wants('enable_out_of_stock')) {
                                         if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == 'on') {
                                             Utility::variant_out_of_stock($product, $ProductStock, $settings);
                                         }
@@ -4567,20 +4587,20 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                 // decremented through `$datas`.
                                 $this->decrementStockOrFail($appliedStockChanges, 'product', $datas, $qtyy, false);
                                 if ($datas->product_stock <= $datas->low_stock_threshold) {
-                                    if (!empty(json_decode($settings['notification'])) && in_array('enable_low_stock', json_decode($settings['notification']))) {
+                                    if ($stockSettings->wants('enable_low_stock')) {
                                         if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == 'on') {
                                             Utility::variant_low_stock_threshold($product, $datas, $settings);
                                         }
                                     }
                                 }
-                                if ($datas->product_stock <= $settings['out_of_stock_threshold']) {
-                                    if (!empty(json_decode($settings['notification'])) && in_array('enable_out_of_stock', json_decode($settings['notification']))) {
+                                if ($datas->product_stock <= $stockSettings->outOfStockThresholdOrPlatformDefault()) {
+                                    if ($stockSettings->wants('enable_out_of_stock')) {
                                         if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == 'on') {
                                             Utility::variant_out_of_stock($product, $datas, $settings);
                                         }
                                     }
                                 }
-                                if ($datas->product_stock <= $settings['out_of_stock_threshold'] && $datas->stock_order_status == 'notify_customer') {
+                                if ($datas->product_stock <= $stockSettings->outOfStockThresholdOrPlatformDefault() && $datas->stock_order_status == 'notify_customer') {
                                     //Stock Mail
                                     $order_email = $billing['email'];
                                     $owner = User::find($store->created_by);
@@ -4619,22 +4639,22 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                             // The no-variant leg.
                             $this->decrementStockOrFail($appliedStockChanges, 'product', $Product, $qtyy, false);
                             if ($Product->product_stock <= $Product->low_stock_threshold) {
-                                if (!empty(json_decode($settings['notification'])) && in_array('enable_low_stock', json_decode($settings['notification']))) {
+                                if ($stockSettings->wants('enable_low_stock')) {
                                     if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == 'on') {
                                         Utility::low_stock_threshold($Product, $settings);
                                     }
                                 }
                             }
 
-                            if ($Product->product_stock <= $settings['out_of_stock_threshold']) {
-                                if (!empty(json_decode($settings['notification'])) && in_array('enable_out_of_stock', json_decode($settings['notification']))) {
+                            if ($Product->product_stock <= $stockSettings->outOfStockThresholdOrPlatformDefault()) {
+                                if ($stockSettings->wants('enable_out_of_stock')) {
                                     if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == 'on') {
                                         Utility::out_of_stock($Product, $settings);
                                     }
                                 }
                             }
 
-                            if ($Product->product_stock <= $settings['out_of_stock_threshold'] && $Product->stock_order_status == 'notify_customer') {
+                            if ($Product->product_stock <= $stockSettings->outOfStockThresholdOrPlatformDefault() && $Product->stock_order_status == 'notify_customer') {
                                 //Stock Mail
                                 $order_email = $request['billing_info']['email'];
                                 $owner = User::find($store->created_by);
@@ -11048,6 +11068,32 @@ $currentCurrencyCode = \App\Support\Money\OrderCurrencyStamp::codeFor($storeId);
 $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($storeId); // P5-R14: and this read a `currency_symbol` setting that nothing writes. Both are now the model hook's own answer.
         $settings = Setting::where('store_id', $store->id)->pluck('value', 'name')->toArray();
 
+        /*
+         * `GAP-387` / `GAP-388` -- THE ONE READING OF THIS STORE'S STOCK-NOTIFICATION SETTINGS.
+         *
+         * `P01-SEC-14 C3` put a per-read default on the two keys this raw pluck does not merge, and
+         * its reasoning is unchanged and still load-bearing: this method is NOT switched to
+         * `Utility::Setting()`, because that would start supplying defaults for every OTHER key it
+         * reads -- `stock_management` among them -- and change stock behaviour for stores that have
+         * configured none. The accessor below defaults these two keys and nothing else, so it
+         * carries that reasoning rather than overturning it.
+         *
+         * What it adds is the SHAPE, which the per-read default never answered (`GAP-387`): a
+         * merchant who stored a bare scalar through the Stock settings panel has a row that IS
+         * present, so the default never fires, the hand-rolled decode hands back a string rather
+         * than an array, and `in_array()` raises a **TypeError** -- an `Error`, not an `Exception`,
+         * so no `catch` on this path catches it. Measured on the sibling COD rail, same construct:
+         * HTTP 500, no order, the unit gone from `product_stock`, the basket intact.
+         *
+         * On the threshold, `outOfStockThresholdOrPlatformDefault()` IS this writer's reading,
+         * preserved exactly -- the platform's own declared default for an absent row.
+         * `PaymentService::getProductStatus()` instead skips the branch entirely (`GAP-388`).
+         * **DO NOT move these call sites to `outOfStockThreshold()`**: it would stop sending a
+         * shopper the "Stock Status" e-mail this rail sends today, which `GAP-388` and `CLAUDE.md`
+         * §2 reserve to the owner.
+         */
+        $stockSettings = \App\Support\Settings\StockNotificationSettings::fromStoreSettings($settings);
+
         // AUTHZ: the guard-class trap, inverted. The else branch took
         // `$customer_id = $request->customer_id`, so a merchant's or driver's token placed an
         // order in a shopper's name -- real stock decrements, their cart cleared, and the money
@@ -11596,14 +11642,14 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                 $this->decrementStockOrFail($appliedStockChanges, 'variant', $ProductStock, $qtyy, false);
 
                                 if ($ProductStock->stock <= $ProductStock->low_stock_threshold) {
-                                    if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_low_stock", json_decode($settings['notification'] ?? '[]'))) {
+                                    if ($stockSettings->wants('enable_low_stock')) {
                                         if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                             Utility::variant_low_stock_threshold($product, $ProductStock, $settings);
                                         }
                                     }
                                 }
-                                if ($ProductStock->stock <= ($settings['out_of_stock_threshold'] ?? '0')) {
-                                    if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_out_of_stock", json_decode($settings['notification'] ?? '[]'))) {
+                                if ($ProductStock->stock <= $stockSettings->outOfStockThresholdOrPlatformDefault()) {
+                                    if ($stockSettings->wants('enable_out_of_stock')) {
                                         if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                             Utility::variant_out_of_stock($product, $ProductStock, $settings);
                                         }
@@ -11614,20 +11660,20 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                 // decremented through `$datas`.
                                 $this->decrementStockOrFail($appliedStockChanges, 'product', $datas, $qtyy, false);
                                 if ($datas->product_stock <= $datas->low_stock_threshold) {
-                                    if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_low_stock", json_decode($settings['notification'] ?? '[]'))) {
+                                    if ($stockSettings->wants('enable_low_stock')) {
                                         if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                             Utility::variant_low_stock_threshold($product, $datas, $settings);
                                         }
                                     }
                                 }
-                                if ($datas->product_stock <= ($settings['out_of_stock_threshold'] ?? '0')) {
-                                    if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_out_of_stock", json_decode($settings['notification'] ?? '[]'))) {
+                                if ($datas->product_stock <= $stockSettings->outOfStockThresholdOrPlatformDefault()) {
+                                    if ($stockSettings->wants('enable_out_of_stock')) {
                                         if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                             Utility::variant_out_of_stock($product, $datas, $settings);
                                         }
                                     }
                                 }
-                                if ($datas->product_stock <= ($settings['out_of_stock_threshold'] ?? '0') && $datas->stock_order_status == 'notify_customer') {
+                                if ($datas->product_stock <= $stockSettings->outOfStockThresholdOrPlatformDefault() && $datas->stock_order_status == 'notify_customer') {
                                     //Stock Mail
                                     $order_email = $billing['email'];
                                     $owner = User::find($store->created_by);
@@ -11666,22 +11712,22 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                             // The no-variant leg.
                             $this->decrementStockOrFail($appliedStockChanges, 'product', $Product, $qtyy, false);
                             if ($Product->product_stock <= $Product->low_stock_threshold) {
-                                if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_low_stock", json_decode($settings['notification'] ?? '[]'))) {
+                                if ($stockSettings->wants('enable_low_stock')) {
                                     if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                         Utility::low_stock_threshold($Product, $settings);
                                     }
                                 }
                             }
 
-                            if ($Product->product_stock <= ($settings['out_of_stock_threshold'] ?? '0')) {
-                                if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_out_of_stock", json_decode($settings['notification'] ?? '[]'))) {
+                            if ($Product->product_stock <= $stockSettings->outOfStockThresholdOrPlatformDefault()) {
+                                if ($stockSettings->wants('enable_out_of_stock')) {
                                     if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                         Utility::out_of_stock($Product, $settings);
                                     }
                                 }
                             }
 
-                            if ($Product->product_stock <= ($settings['out_of_stock_threshold'] ?? '0') && $Product->stock_order_status == 'notify_customer') {
+                            if ($Product->product_stock <= $stockSettings->outOfStockThresholdOrPlatformDefault() && $Product->stock_order_status == 'notify_customer') {
                                 //Stock Mail
                                 $order_email = $billing['email'];
                                 $owner = User::find($store->created_by);
@@ -11901,14 +11947,20 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         // which Laravel's handler converts to an ErrorException, so the request became a 500 inside
         // the stock-decrement loop.
         //
-        // The defaults supplied below are the platform's OWN, copied from Utility::Setting():
-        // 'out_of_stock_threshold' => '0' (Utility.php:113) and 'notification' => '[]'
-        // (Utility.php:110). They are applied per read rather than by switching this method to
-        // Utility::Setting(), because that accessor would also start supplying defaults for every
-        // OTHER key this long method reads -- `stock_management` among them -- which would change
-        // stock behaviour for stores that have configured none. That is a bigger change than a
-        // residual-corrections package should make; the accessor asymmetry is recorded as an owner
-        // item instead.
+        // THE DEFAULTS HAVE MOVED, THE REASONING HAS NOT. They were applied per read here; they
+        // now come from App\Support\Settings\StockNotificationSettings, built from this method's
+        // own pluck at the top of the stock block (GAP-387/GAP-388). They are still the platform's
+        // OWN, copied from Utility::Setting()'s declared table and asserted against it by
+        // Gap387StockNotificationShapeTest rather than restated -- CLAUDE.md 3 on duplicated
+        // figures -- and cited by SYMBOL rather than by line, because the two citations this
+        // paragraph used to carry ('Utility.php:113', 'Utility.php:110', and a pluck at 'line
+        // 7427') were all stale.
+        //
+        // This method is still NOT switched to Utility::Setting(), for exactly the reason recorded
+        // here before: that accessor would also start supplying defaults for every OTHER key this
+        // long method reads -- `stock_management` among them -- which would change stock behaviour
+        // for stores that have configured none. The accessor defaults these two keys and nothing
+        // else. The asymmetry itself remains an owner item.
         // P01-SEC-14 C3. `$order_array['coupon_info']` is initialised to null at the top of this
         // method and populated ONLY inside the coupon branch, but this line read it
         // unconditionally -- so every order placed WITHOUT a coupon raised "Trying to access array

@@ -4938,6 +4938,31 @@ public function handlePaymeraTrigger00($orderId)
 
         $settings = Setting::where('store_id', $store->id)->pluck('value', 'name')->toArray();
 
+        /*
+         * `GAP-387` / `GAP-388` -- THE ONE READING OF THIS STORE'S STOCK-NOTIFICATION SETTINGS.
+         *
+         * The stock loop below answered two questions out of this raw pluck by hand. Both are now
+         * the accessor's:
+         *
+         *   - THE NOTIFICATION SET. The hand-rolled decode already carried `GAP-380`'s default, so
+         *     this file was never the ABSENT-row defect -- it is the SHAPE one. A merchant who
+         *     stored a bare scalar through the Stock settings panel has a row that IS present, the
+         *     decode hands back a string rather than an array, and `in_array()` raises a
+         *     **TypeError** no `catch` on this path catches: HTTP 500, no order, the unit gone,
+         *     the basket intact (`GAP-387`, measured on the sibling COD rail, same construct).
+         *     `wants()` reads an unusable shape as the platform's own declared empty set.
+         *
+         *   - THE OUT-OF-STOCK THRESHOLD. This writer substitutes the platform's own declared
+         *     default for an absent row, and `PaymentService::getProductStatus()` instead skips the
+         *     branch entirely -- `GAP-388`. `outOfStockThresholdOrPlatformDefault()` IS this
+         *     writer's reading, preserved exactly. **DO NOT move these call sites to
+         *     `outOfStockThreshold()`**: it would stop sending a shopper the "Stock Status" e-mail
+         *     this rail sends today, which `GAP-388` and `CLAUDE.md` §2 reserve to the owner.
+         *     `Gap388ThresholdReadDivergenceTest` asserts the disagreement in both directions, so
+         *     aligning the rails cannot land here as a refactor.
+         */
+        $stockSettings = \App\Support\Settings\StockNotificationSettings::fromStoreSettings($settings);
+
         // P01-COMMERCE-SEC-01. A non-positive or fractional line quantity is refused BEFORE any
         // stock row moves. A negative qty makes the atomic decrement an INCREMENT -- free stock
         // minted on a return -- and processOrder's own quantity check does not cover this entry
@@ -5031,15 +5056,15 @@ public function handlePaymeraTrigger00($orderId)
                                 }
 
                                 if ($ProductStock->stock <= $ProductStock->low_stock_threshold) {
-                                    if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_low_stock", json_decode($settings['notification'] ?? '[]'))) {
+                                    if ($stockSettings->wants('enable_low_stock')) {
                                         if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                             Utility::variant_low_stock_threshold($product, $ProductStock, $settings);
                                         }
 
                                     }
                                 }
-                                if ($ProductStock->stock <= ($settings['out_of_stock_threshold'] ?? '0')) {
-                                    if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_out_of_stock", json_decode($settings['notification'] ?? '[]'))) {
+                                if ($ProductStock->stock <= $stockSettings->outOfStockThresholdOrPlatformDefault()) {
+                                    if ($stockSettings->wants('enable_out_of_stock')) {
                                         if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                             Utility::variant_out_of_stock($product, $ProductStock, $settings);
                                         }
@@ -5055,21 +5080,21 @@ public function handlePaymeraTrigger00($orderId)
                                     return $this->error($stockFailure);
                                 }
                                 if ($datas->product_stock <= $datas->low_stock_threshold) {
-                                    if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_low_stock", json_decode($settings['notification'] ?? '[]'))) {
+                                    if ($stockSettings->wants('enable_low_stock')) {
                                         if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                             Utility::variant_low_stock_threshold($product, $datas, $settings);
                                         }
 
                                     }
                                 }
-                                if ($datas->product_stock <= ($settings['out_of_stock_threshold'] ?? '0')) {
-                                    if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_out_of_stock", json_decode($settings['notification'] ?? '[]'))) {
+                                if ($datas->product_stock <= $stockSettings->outOfStockThresholdOrPlatformDefault()) {
+                                    if ($stockSettings->wants('enable_out_of_stock')) {
                                         if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                             Utility::variant_out_of_stock($product, $datas, $settings);
                                         }
                                     }
                                 }
-                                if ($datas->product_stock <= ($settings['out_of_stock_threshold'] ?? '0') && $datas->stock_order_status == 'notify_customer') {
+                                if ($datas->product_stock <= $stockSettings->outOfStockThresholdOrPlatformDefault() && $datas->stock_order_status == 'notify_customer') {
                                     //Stock Mail
                                     $order_email = $billing['email'];
                                     $owner = User::find($store->created_by);
@@ -5112,22 +5137,22 @@ public function handlePaymeraTrigger00($orderId)
                                 return $this->error($stockFailure);
                             }
                             if ($Product->product_stock <= $Product->low_stock_threshold) {
-                                if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_low_stock", json_decode($settings['notification'] ?? '[]'))) {
+                                if ($stockSettings->wants('enable_low_stock')) {
                                     if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                         Utility::low_stock_threshold($Product, $settings);
                                     }
                                 }
                             }
 
-                            if ($Product->product_stock <= ($settings['out_of_stock_threshold'] ?? '0')) {
-                                if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_out_of_stock", json_decode($settings['notification'] ?? '[]'))) {
+                            if ($Product->product_stock <= $stockSettings->outOfStockThresholdOrPlatformDefault()) {
+                                if ($stockSettings->wants('enable_out_of_stock')) {
                                     if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                         Utility::out_of_stock($Product, $settings);
                                     }
                                 }
                             }
 
-                            if ($Product->product_stock <= ($settings['out_of_stock_threshold'] ?? '0') && $Product->stock_order_status == 'notify_customer') {
+                            if ($Product->product_stock <= $stockSettings->outOfStockThresholdOrPlatformDefault() && $Product->stock_order_status == 'notify_customer') {
                                 //Stock Mail
                                 $order_email = $billing['email'];
                                 $owner = User::find($store->created_by);
@@ -6756,6 +6781,31 @@ $result = app(\App\Services\StoreNotificationService::class)
 
         $settings = Setting::where('store_id', $store->id)->pluck('value', 'name')->toArray();
 
+        /*
+         * `GAP-387` / `GAP-388` -- THE ONE READING OF THIS STORE'S STOCK-NOTIFICATION SETTINGS.
+         *
+         * The stock loop below answered two questions out of this raw pluck by hand. Both are now
+         * the accessor's:
+         *
+         *   - THE NOTIFICATION SET. The hand-rolled decode already carried `GAP-380`'s default, so
+         *     this file was never the ABSENT-row defect -- it is the SHAPE one. A merchant who
+         *     stored a bare scalar through the Stock settings panel has a row that IS present, the
+         *     decode hands back a string rather than an array, and `in_array()` raises a
+         *     **TypeError** no `catch` on this path catches: HTTP 500, no order, the unit gone,
+         *     the basket intact (`GAP-387`, measured on the sibling COD rail, same construct).
+         *     `wants()` reads an unusable shape as the platform's own declared empty set.
+         *
+         *   - THE OUT-OF-STOCK THRESHOLD. This writer substitutes the platform's own declared
+         *     default for an absent row, and `PaymentService::getProductStatus()` instead skips the
+         *     branch entirely -- `GAP-388`. `outOfStockThresholdOrPlatformDefault()` IS this
+         *     writer's reading, preserved exactly. **DO NOT move these call sites to
+         *     `outOfStockThreshold()`**: it would stop sending a shopper the "Stock Status" e-mail
+         *     this rail sends today, which `GAP-388` and `CLAUDE.md` §2 reserve to the owner.
+         *     `Gap388ThresholdReadDivergenceTest` asserts the disagreement in both directions, so
+         *     aligning the rails cannot land here as a refactor.
+         */
+        $stockSettings = \App\Support\Settings\StockNotificationSettings::fromStoreSettings($settings);
+
         // PRE-FLIGHT STOCK CHECK, and safe on THIS order-writing path because
         // no gateway has captured anything: WhatsApp is settled off-platform by
         // arrangement (PaymentVerificationService::OFFLINE_PAYMENT_TYPES lists
@@ -6843,15 +6893,15 @@ $result = app(\App\Services\StoreNotificationService::class)
                                 }
 
                                 if ($ProductStock->stock <= $ProductStock->low_stock_threshold) {
-                                    if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_low_stock", json_decode($settings['notification'] ?? '[]'))) {
+                                    if ($stockSettings->wants('enable_low_stock')) {
                                         if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                             Utility::variant_low_stock_threshold($product, $ProductStock, $settings);
                                         }
 
                                     }
                                 }
-                                if ($ProductStock->stock <= ($settings['out_of_stock_threshold'] ?? '0')) {
-                                    if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_out_of_stock", json_decode($settings['notification'] ?? '[]'))) {
+                                if ($ProductStock->stock <= $stockSettings->outOfStockThresholdOrPlatformDefault()) {
+                                    if ($stockSettings->wants('enable_out_of_stock')) {
                                         if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                             Utility::variant_out_of_stock($product, $ProductStock, $settings);
                                         }
@@ -6867,21 +6917,21 @@ $result = app(\App\Services\StoreNotificationService::class)
                                     return $this->error($stockFailure);
                                 }
                                 if ($datas->product_stock <= $datas->low_stock_threshold) {
-                                    if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_low_stock", json_decode($settings['notification'] ?? '[]'))) {
+                                    if ($stockSettings->wants('enable_low_stock')) {
                                         if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                             Utility::variant_low_stock_threshold($product, $datas, $settings);
                                         }
 
                                     }
                                 }
-                                if ($datas->product_stock <= ($settings['out_of_stock_threshold'] ?? '0')) {
-                                    if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_out_of_stock", json_decode($settings['notification'] ?? '[]'))) {
+                                if ($datas->product_stock <= $stockSettings->outOfStockThresholdOrPlatformDefault()) {
+                                    if ($stockSettings->wants('enable_out_of_stock')) {
                                         if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                             Utility::variant_out_of_stock($product, $datas, $settings);
                                         }
                                     }
                                 }
-                                if ($datas->product_stock <= ($settings['out_of_stock_threshold'] ?? '0') && $datas->stock_order_status == 'notify_customer') {
+                                if ($datas->product_stock <= $stockSettings->outOfStockThresholdOrPlatformDefault() && $datas->stock_order_status == 'notify_customer') {
                                     //Stock Mail
                                     $order_email = $billing['email'];
                                     $owner = User::find($store->created_by);
@@ -6924,22 +6974,22 @@ $result = app(\App\Services\StoreNotificationService::class)
                                 return $this->error($stockFailure);
                             }
                             if ($Product->product_stock <= $Product->low_stock_threshold) {
-                                if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_low_stock", json_decode($settings['notification'] ?? '[]'))) {
+                                if ($stockSettings->wants('enable_low_stock')) {
                                     if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                         Utility::low_stock_threshold($Product, $settings);
                                     }
                                 }
                             }
 
-                            if ($Product->product_stock <= ($settings['out_of_stock_threshold'] ?? '0')) {
-                                if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_out_of_stock", json_decode($settings['notification'] ?? '[]'))) {
+                            if ($Product->product_stock <= $stockSettings->outOfStockThresholdOrPlatformDefault()) {
+                                if ($stockSettings->wants('enable_out_of_stock')) {
                                     if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                         Utility::out_of_stock($Product, $settings);
                                     }
                                 }
                             }
 
-                            if ($Product->product_stock <= ($settings['out_of_stock_threshold'] ?? '0') && $Product->stock_order_status == 'notify_customer') {
+                            if ($Product->product_stock <= $stockSettings->outOfStockThresholdOrPlatformDefault() && $Product->stock_order_status == 'notify_customer') {
                                 //Stock Mail
                                 $order_email = $billing['email'];
                                 $owner = User::find($store->created_by);
