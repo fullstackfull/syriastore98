@@ -490,6 +490,56 @@ class TapPaymnetController extends Controller
              *
              * The guard is keyed on `plan_orders.txn_id`, so it is only as good as the reference
              * the success path records -- see the `txn_id` write below, which used to be ''.
+             *
+             * ═══════════════════════════════════════════════════════════════════════════════════
+             * "ONE CHARGE, ONE ACTIVATION" IS TRUE OF A REPLAY AND FALSE OF A RACE, AND THE
+             * SENTENCE IS CORRECTED RATHER THAN DELETED BECAUSE IT IS LOAD-BEARING -- `GAP-326`,
+             * measured 2026-12-14 on MariaDB 10.11.14.
+             * ═══════════════════════════════════════════════════════════════════════════════════
+             *
+             * This call is a plain `SELECT`. It answers whatever is COMMITTED when it runs, so when
+             * the same return arrives N times at once -- two tabs, a double-click, a retrying proxy
+             * -- every arrival that reads before the first writer commits finds no prior row and
+             * proceeds. Driven at 8 simultaneous arrivals of one captured charge by
+             * `tests/Support/Security/bin/verify-tap-plan-activation-claim-on-mysql.php`: this
+             * guard ALONE has written MORE THAN ONE `plan_orders` row on every run of one commit
+             * so far, anywhere between 3 and all 8 of a logical 1. The exact figure is scheduling,
+             * so the harness asserts the inequality and NO count here is the expected one --
+             * re-measure rather than quote one.
+             *
+             * **THE CONTROL THAT HOLDS THE RACE IS THE INTENT CONSUMPTION FURTHER DOWN**, not this
+             * one: `PlanPurchaseIntent::verifyAndConsume()` / `consumeForPlanBinding()` is a single
+             * conditional `UPDATE ... WHERE status = 'pending'`, which is atomic on the row it
+             * matches, so exactly one of N can move the intent off `pending`. Measured alone, with
+             * no lookup in front of it: **1** row, seven refusals. The shipped sequence -- both
+             * branches -- writes exactly one, with the losers split between the two controls
+             * according to timing.
+             *
+             * SO THE TWO ARE NOT REDUNDANT AND NEITHER IS REMOVABLE. This one is what answers a
+             * SEQUENTIAL replay cheaply, above the outbound call, and it still refuses the same
+             * reference after the intent row has been tidied away; the intent is what answers a
+             * CONCURRENT one. A reader who notices that `plan_purchase_intents` is a
+             * development-and-test-only table (D-31, D-15 condition 9) could reasonably read the
+             * intent as scaffolding beside a "real" replay guard. It is the opposite.
+             *
+             * **AND A ROW LOCK IS NOT AN ALTERNATIVE TO EITHER.** The same harness keeps the broken
+             * shape CLAUDE.md §1 records as a permanent control: a plain read, THEN
+             * `lockForUpdate()` on the plan row, then this plain lookup wrote **8 of 1** -- every
+             * arrival admitted, the same count the UNGUARDED arm writes, so the lock bought exactly
+             * nothing -- because the pre-lock read pins the transaction's REPEATABLE READ view and
+             * every waiter wakes holding a pre-queue snapshot. (CLAUDE.md §1 records the coupon
+             * rail measuring this shape as *worse* than no guard, 8 against 5; that is not
+             * reproduced here and is not claimed -- the unguarded arm on this rail writes
+             * unconditionally, so it has no "lose by luck" case to be worse than.) Locking FIRST happens
+             * to write one, and that is an ordering accident, not a control: one earlier plain read
+             * anywhere in the transaction re-breaks it, and no reviewer reading a handler can see
+             * which of the two a call site is.
+             *
+             * NONE OF THIS IS VISIBLE TO THE SUITE. `phpunit.xml` runs SQLite `:memory:`, a single
+             * writer on which `lockForUpdate()` compiles to nothing -- both re-measured off one
+             * builder in that script's section [2] -- so no Feature test in this repository can
+             * fail for any concurrency defect on this rail. That is why the evidence is a standalone
+             * harness on the roster and not a test.
              */
             if (is_string($tapChargeId) && $tapChargeId !== '') {
                 $tapReplay = $this->refusePlanActivationReplay('Tap', $tapChargeId, $plan, $user);

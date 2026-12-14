@@ -1906,6 +1906,38 @@ run_one verify-chan004-import-idempotence-on-mysql \
 run_one verify-coupon-redemption-cap-on-mysql \
   "COUPONCAP_MYSQL_SOCKET=${SOCK}" "COUPONCAP_MYSQL_HOST=${HOST}" "COUPONCAP_MYSQL_PORT=${PORT}" \
   "COUPONCAP_MYSQL_USERNAME=${USER_NAME}" "COUPONCAP_MYSQL_PASSWORD=${PASS}"
+
+# ---------------------------------------------------------------------------------------------
+# verify-tap-plan-activation-claim-on-mysql
+#
+# `GAP-326` -- the SaaS-plan twin of the entry above, and the half of that row no test can measure.
+# The row's claim is that one captured Tap charge can activate unlimited plans. The SEQUENTIAL half
+# is closed and heavily driven on SQLite (`PlanActivationReplayGuardTest`, `TapPlanChargeBindingTest`,
+# `TapPlanReturnWithNoChargeIdTest`); the CONCURRENT half cannot be driven there at all, because
+# SQLite is a single writer and `lockForUpdate()` compiles to nothing on it -- section [2] of the
+# script re-measures both off one builder rather than quoting CLAUDE.md for them.
+#
+# SEVEN ARMS, and the two that must KEEP over-writing are the reason it is on the roster:
+# `lookup_only` (the `plan_orders` replay lookup alone -- between 3 and all 8 plan orders of a
+# logical 1 across runs of one commit, so the harness asserts an inequality and no count is the
+# expected one) and `read_then_lock` (a plain read, THEN a row lock, then the same plain lookup --
+# every arrival admitted, the same count the unguarded arm writes, so the lock buys nothing).
+# `intent_only` is the one-variable complement that
+# ATTRIBUTES the outcome: the intent's conditional `UPDATE ... WHERE status = 'pending'` alone
+# writes exactly one with no lookup in front of it.
+#
+# `lock_first` is REPORTED AND NOT ASSERTED. It writes one, and it does so by an ordering accident
+# that `read_then_lock` refutes -- a locking read creates no REPEATABLE READ view, so the plain
+# lookup after it sees fresh data, and one earlier plain read anywhere in the transaction re-breaks
+# it. Nobody reading a handler can see which of the two a call site is, which is exactly why the
+# control a money path rests on must be the conditional UPDATE.
+#
+# It spawns children, so its database name is left unset and each run gets a fresh
+# `tapclaim_verify_<random>`; a fixed name would make two concurrent roster runs share a schema.
+# ---------------------------------------------------------------------------------------------
+run_one verify-tap-plan-activation-claim-on-mysql \
+  "TAPCLAIM_MYSQL_SOCKET=${SOCK}" "TAPCLAIM_MYSQL_HOST=${HOST}" "TAPCLAIM_MYSQL_PORT=${PORT}" \
+  "TAPCLAIM_MYSQL_USERNAME=${USER_NAME}" "TAPCLAIM_MYSQL_PASSWORD=${PASS}"
 # -------------------------------------------------------------------------------------------
 # verify-gateway-reference-uniqueness-on-mysql
 #
