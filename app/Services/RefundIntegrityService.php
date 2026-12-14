@@ -1086,6 +1086,20 @@ class RefundIntegrityService
         [$bound, $boundSource] = $this->amountActuallyPaid($order, $recordedTotal, $site);
 
         /*
+         * `GAP-294` / `J7` -- IS THE BOUND **AUTHORITATIVE PAYMENT EVIDENCE**, OR A STAND-IN?
+         *
+         * Read HERE, from the answer {@see amountActuallyPaid()} gave, because the cumulative
+         * subtraction below rewrites `$boundSource` to `BOUND_LESS_PRIOR_SETTLEMENTS` and the
+         * question *"did this figure come from the ledger's own `paid_amount`"* is then no longer
+         * answerable from it. Exactly ONE of that method's six answers is the figure the owner's
+         * ruling names: the other five are `orders.final_price` standing in for a ledger that has
+         * no row, records no amount, records a payment the ledger does not, or is denominated in
+         * another currency -- plus the nil answer for an order with nothing collected. Used by the
+         * fallback arm below; see the note there for what it is used FOR.
+         */
+        $boundIsAuthoritativePayment = $boundSource === self::BOUND_PAID_AMOUNT;
+
+        /*
          * `GAP-1103` -- THE BOUND IS CUMULATIVE ACROSS THE ORDER, AND IT WAS PER REQUEST.
          * =========================================================================================
          *
@@ -1158,9 +1172,117 @@ class RefundIntegrityService
             $order->store_id ?? null
         );
 
+        /*
+         * ═════════════════════════════════════════════════════════════════════════════════════════
+         * `GAP-294` / `J7` -- THE FALLBACK'S STAND-IN WHEN THE ORDER RECORDS NO TOTAL AT ALL.
+         * ═════════════════════════════════════════════════════════════════════════════════════════
+         *
+         * OWNER RULING `J7`, 2026-12-02, verbatim: *"A missing `final_price` is **unknown, not zero
+         * and not an unlimited refund entitlement**. Do not automatically settle an amount that
+         * cannot be justified by authoritative payment evidence."*
+         *
+         * THE FALLBACK SATISFIED THE FIRST AND THIRD CLAUSES AND BROKE THE SECOND. Its ceiling is
+         * `$orderTotal`, the pre-`J39` stand-in kept *"so no legacy refund becomes unpayable"* --
+         * and for an order whose total was never written that stand-in is 0.00, so the arm that
+         * exists to keep a legacy refund payable refused every one of them. MEASURED on `4b448d561`
+         * through `RefundAmonut()`, `pos` order, 500 goods / 20 shipping / 20 tax, one request of
+         * 500.00 each:
+         *
+         *     NULL total, line counters, ledger paid 540.00   limit 520.00   HTTP 200
+         *     NULL total, NO counters,   ledger paid 540.00   limit   0.00   HTTP 422
+         *     total 540,  NO counters,   ledger paid 540.00   limit 540.00   HTTP 200
+         *
+         * The first two carry IDENTICAL payment evidence and disagree by 520.00; the last two
+         * differ only by a column that was never written. So the defect was never *"the ceiling is
+         * `orders.final_price`"* -- `J39` stopped that being true -- but that this arm DISCARDED the
+         * authoritative figure it had already read and reported as `bound_amount`.
+         *
+         * THE SUBSTITUTION IS THE PAYMENT, NOT A RECONSTRUCTED TOTAL, and that distinction is the
+         * whole of why this is an engineering correction rather than a money rule. `PRICE-007` and
+         * `J7`'s first clause refuse re-sourcing the total: nothing here adds
+         * `product_price + delivery_price + tax_price - coupon_price`, reads the line sum, or
+         * touches {@see \App\Models\Order::originalRecordedTotalFor()}, whose own `J7` guard
+         * returns 0.00 for a non-numeric total and must keep doing so. The figure used is
+         * `store_order_financials.paid_amount` -- the ledger row written by
+         * `OrderFinancialService`, already the bound every other arm of this method is clamped by,
+         * and the one `J39`'s *"Never refund more than the eligible amount actually paid"* names.
+         * `NullRecordedTotalRefundCeilingTest::test_the_ceiling_is_not_a_reconstructed_order_total`
+         * holds the components fixed and moves only the payment: the ceiling answers 0.00, 100.00
+         * and 540.00 in step with it, which a reconstruction could not do.
+         *
+         * FIVE GUARDS, EACH PINNED, so the arm cannot widen into something nobody ruled:
+         *
+         *   1. `! is_numeric($order->final_price)` -- the total must be ABSENT, not merely small or
+         *      zero. A recorded total still wins, even one BELOW the payment (a written-down total
+         *      beside a full collection is what `Order::performProductReturn()` leaves), and a
+         *      genuine 0.00 keeps its own *"not a positive amount"* refusal. So no healthy order's
+         *      ceiling moves by a cent: the same predicate `originalRecordedTotalFor()` uses.
+         *   2. `$boundIsAuthoritativePayment` -- only `BOUND_PAID_AMOUNT`. The recording-gap shapes
+         *      (`F3`), the no-ledger-row carve-out, the `F4` order-records-the-payment shape and
+         *      the `F2` currency mismatch are all `orders.final_price` standing in for a figure the
+         *      ledger does not hold, and standing in for an absent total with an absent figure is
+         *      not evidence. Each stays nil, with its own sentence.
+         *      Guards 1 and 2 are NOT redundant, and establishing that took a mutation each:
+         *      `is_numeric()` and {@see toAmount()} disagree about the same bytes (`'540abc'` is
+         *      not numeric and coerces to 540.00), so a stand-in bound can be POSITIVE on an order
+         *      guard 1 counts as having no readable total -- and there guard 2 is the only thing
+         *      keeping the BASIS from naming a payment record that holds no figure.
+         *   3. a positive bound, so `BOUND_NOTHING_PAID` cannot be reopened and `GAP-1103`'s
+         *      exhausted order keeps `BASIS_ALREADY_REFUNDED` -- the one refusal with no remedy,
+         *      which must not become *"record the order's total"*. **DECLARED SURVIVOR:** with
+         *      guard 2 in place this is defensive only -- the bound comes from
+         *      {@see amountActuallyPaid()}'s `if ($paid > 0)` branch, and `boundedByWhatWasPaid()`
+         *      answers identically for a non-positive one -- so no case can distinguish it. Kept
+         *      because that method's arm ORDER is not this arm's to depend on.
+         *   4. the figure is the bound AFTER the cumulative subtraction, so a part-settled order
+         *      gets the remainder and not the gross collection.
+         *   5. {@see boundedByWhatWasPaid()} still runs over it, unchanged, so the result is
+         *      bounded by the same figure every other arm is. **THIS IS THE GUARD THAT MAKES THE
+         *      RE-SOURCING REFUSAL STRUCTURAL RATHER THAN A PROMISE**, and a mutation proved it:
+         *      replacing the substituted figure with one derived from `orders.product_price` left
+         *      every ceiling in `NullRecordedTotalRefundCeilingTest` unchanged, because the clamp
+         *      pulls anything above the payment back to it. So no future edit to this arm can raise
+         *      a ceiling past what the ledger records as collected -- it can only narrow one.
+         *
+         * `BASIS_AMOUNT_PAID` SO THE MERCHANT IS TOLD WHICH FIGURE CAPPED THEM. With `bound` at
+         * `BOUND_PAID_AMOUNT` the door's own `match` already says *"The amount was reduced to what
+         * this order records as paid"* -- true, translated, and actionable -- where
+         * `BASIS_ORDER_TOTAL` would have said *"reduced to the total recorded for this order"*
+         * about a total that does not exist, which is `GAP-316` exactly.
+         */
+        $fallbackCeiling = $orderTotal;
+        $fallbackBasis = self::BASIS_ORDER_TOTAL;
+        $fallbackCameFromThePayment = false;
+
+        if (! is_numeric($order->final_price ?? null)
+            && $boundIsAuthoritativePayment
+            && $this->cents($bound) > 0) {
+            $fallbackCeiling = $bound;
+            $fallbackBasis = self::BASIS_AMOUNT_PAID;
+            $fallbackCameFromThePayment = true;
+
+            Log::warning('Refund entitlement stood the recorded payment in for an order with no recorded total', [
+                'site' => $site,
+                'order_id' => $order->id ?? null,
+                'store_id' => $order->store_id ?? null,
+                'stored_total' => var_export($order->final_price ?? null, true),
+                'bound' => $boundSource,
+                'bound_amount' => (string) $bound,
+                'reason' => 'GAP-294 / J7: "A missing final_price is unknown, not zero and not an '
+                    . 'unlimited refund entitlement. Do not automatically settle an amount that '
+                    . 'cannot be justified by authoritative payment evidence." The no-counter '
+                    . 'fallback stands the order total in for what the customer was charged, and '
+                    . 'this order records none -- so the ceiling was 0.00 and every refund on it '
+                    . 'was refused, while store_order_financials records this amount collected in '
+                    . 'the order\'s own currency. Nothing is reconstructed from the order\'s '
+                    . 'components; the figure is the ledger\'s own, net of refunds already '
+                    . 'settled, and it still cannot exceed what was paid.',
+            ]);
+        }
+
         $fallback = [
-            'limit' => $orderTotal,
-            'basis' => self::BASIS_ORDER_TOTAL,
+            'limit' => $fallbackCeiling,
+            'basis' => $fallbackBasis,
             'goods' => 0.0,
             'shipping' => 0.0,
             'tax' => 0.0,
@@ -1226,6 +1348,20 @@ class RefundIntegrityService
             $site,
             ['goods' => 0.0, 'shipping' => 0.0, 'tax' => 0.0, 'order_total' => $orderTotal]
         );
+
+        /*
+         * `GAP-294`: AND THE AUDIT ROW HAS TO SAY THE PAYMENT BOUNDED THIS PAYOUT.
+         *
+         * {@see boundedByWhatWasPaid()} answers `true` only when it NARROWED a larger computed
+         * ceiling, and on the substituted arm the two figures are the same number, so it answers
+         * `false`. That would under-report what bounded the payout: `RefundAmonut()` writes this
+         * key into the `refund.settled` audit row as `bounded_by_what_was_paid`, and on these
+         * orders the recorded payment is the ONLY thing bounding it -- there is no order total
+         * behind it. `||`, never an assignment: the arm above can also be reached with a bound that
+         * the prior-settlement subtraction has already reduced, and that narrowing must keep
+         * saying so.
+         */
+        $fallback['paid_ceiling_applied'] = $fallback['paid_ceiling_applied'] || $fallbackCameFromThePayment;
 
         $lines = json_decode((string) ($order->product_json ?? ''), true);
 

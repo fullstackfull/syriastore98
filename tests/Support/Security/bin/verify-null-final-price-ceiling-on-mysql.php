@@ -242,6 +242,48 @@ try {
     );
     printf("        NULL total -> amount %.2f (limit %.2f); the controller then answers 422\n",
         $onNull['amount'], $onNull['limit']);
+    /*
+     * THE TWO PREDICATES THE `GAP-294` FALLBACK SUBSTITUTION IS BUILT ON, MEASURED AGAINST A VALUE
+     * THAT REALLY CAME BACK OUT OF THIS ENGINE RATHER THAN AGAINST A PHP `null` LITERAL.
+     * ---------------------------------------------------------------------------------------------
+     * `RefundIntegrityService::refundEntitlementLimit()` decides *"this order records no total"*
+     * with `! is_numeric($order->final_price ?? null)` -- the same predicate
+     * `Order::originalRecordedTotalFor()`'s `J7` guard uses -- and the fallback ceiling it then
+     * substitutes the recorded PAYMENT for is `toAmount()`'s answer for the same bytes. Both are
+     * read here off `$explicit`, the value §B stored as a SQL NULL and fetched back through PDO, so
+     * the arm's premise is engine-measured and not inferred from the column definition.
+     *
+     * `is_numeric()` AND `toAmount()` ARE NOT THE SAME QUESTION, which is why both are checked: they
+     * DISAGREE on `'540abc'` (`is_numeric` false, `toAmount` 540.00, because that helper applies the
+     * controller's own `preg_replace('/[^0-9.]/', '', ...)` normalisation first). A column of type
+     * `double` cannot hold those bytes on this engine, so the disagreement is not reachable through
+     * MySQL -- it is reachable under SQLite's type affinity, and
+     * `NullRecordedTotalRefundCeilingTest::test_pin_a_total_only_the_coercion_can_read_does_not_become_a_payment_basis`
+     * pins the behaviour there. Checked here so a reader knows which engine each half belongs to.
+     */
+    $reflect = new ReflectionMethod(RefundIntegrityService::class, 'toAmount');
+    $reflect->setAccessible(true);
+
+    check(
+        'the NULL this engine returned is NOT is_numeric, so the GAP-294 arm reads it as "no '
+        . 'recorded total" rather than as a figure',
+        ! is_numeric($explicit),
+        'stored=' . var_export($explicit, true)
+    );
+    check(
+        'and toAmount() answers 0.00 for it, so the fallback ceiling it replaces really is nil',
+        abs($reflect->invoke($service, $explicit)) < 0.0001,
+        'toAmount=' . var_export($reflect->invoke($service, $explicit), true)
+    );
+    check(
+        'while a column of this type cannot hold the bytes the two predicates disagree about, so '
+        . 'that divergence is a SQLite-affinity shape and not a MySQL one',
+        is_numeric(DB::connection('fresh')->selectOne(
+            'SELECT CAST(? AS DOUBLE) AS v', ['540abc']
+        )->v),
+        'the engine coerces a non-numeric string into a double rather than storing it'
+    );
+
     printf("        It USED to answer \"A refund amount must be a positive number no greater than\n");
     printf("        the order total.\" -- naming the AMOUNT when the cause is the missing total, so no\n");
     printf("        number the merchant tried could work. CLOSED as GAP-316: the controller now reads\n");
@@ -358,10 +400,27 @@ try {
 
     // ─────────────────────────── [F] the recommendation
     echo "\n[F] RECOMMENDATION -- the measurements above, turned into advice. NOTHING IS APPLIED.\n";
-    echo "        1. DO NOT change the ceiling to read elsewhere. `toAmount(null) -> 0.0` refuses;\n";
-    echo "           any fallback RAISES a refund ceiling on an order whose total is unknown, which\n";
-    echo "           is a money change in the dangerous direction. The zero ceiling is the safe\n";
-    echo "           reading of an ambiguous total and should stay.\n";
+    echo "        1. DO NOT RE-SOURCE THE TOTAL. `toAmount(null) -> 0.0` refuses, and reconstructing\n";
+    echo "           a total from the order's own components RAISES a refund ceiling on an order\n";
+    echo "           whose total is unknown -- a money change in the dangerous direction, and the\n";
+    echo "           implementation PRICE-007 and J7's first clause refuse.\n";
+    echo "           **THIS ITEM SAID \"DO NOT CHANGE THE CEILING TO READ ELSEWHERE\" AND THAT WAS\n";
+    echo "           TOO WIDE: IT REFUSED J7'S OWN SECOND CLAUSE ALONG WITH THE RECONSTRUCTION.**\n";
+    echo "           The owner ruled on 2026-12-02: a missing total is \"unknown, NOT ZERO and not\n";
+    echo "           an unlimited refund entitlement. Do not automatically settle an amount that\n";
+    echo "           cannot be justified by AUTHORITATIVE PAYMENT EVIDENCE.\" An amount that CAN be\n";
+    echo "           so justified is therefore settleable, and the platform already settled one:\n";
+    echo "           measured through RefundAmonut() on a pos order of 500 goods / 20 shipping /\n";
+    echo "           20 tax with a NULL total and store_order_financials recording 540.00 paid,\n";
+    echo "           the COMPUTED arm answered limit 520.00 / HTTP 200 while the no-counter\n";
+    echo "           FALLBACK arm answered limit 0.00 / HTTP 422 on identical evidence -- and an\n";
+    echo "           order with a recorded total took that same fallback to 540.00 / HTTP 200. So\n";
+    echo "           the fallback now stands the ledger's own paid_amount in for the absent total\n";
+    echo "           (GAP-294): see refundEntitlementLimit()'s five guards and\n";
+    echo "           NullRecordedTotalRefundCeilingTest. Nothing is reconstructed, nothing with no\n";
+    echo "           authoritative payment figure became payable, and no healthy order's ceiling\n";
+    echo "           moved -- the substitution is gated on the total being ABSENT, so a recorded\n";
+    echo "           total still wins even when it is SMALLER than the payment.\n";
     echo "        2. DO NOT apply `NOT NULL DEFAULT 0` on this evidence alone. §E shows it rewrites\n";
     echo "           existing NULLs to 0 irreversibly, and §D shows the state is NOT reachable\n";
     echo "           through the application -- so the migration's only subjects are rows that came\n";
@@ -371,15 +430,18 @@ try {
     echo "        3. THE DECIDING QUERY, for an operator to run against production:\n";
     echo "               SELECT COUNT(*) FROM orders WHERE final_price IS NULL;\n";
     echo "           Zero -> the migration is a no-op alignment and safe to schedule.\n";
-    echo "           Non-zero -> each row is an order whose total is unknown and whose refunds are\n";
-    echo "           already refused; they want reconciling, not defaulting to 0.\n";
+    echo "           Non-zero -> each row is an order whose total is unknown; those WITHOUT\n";
+    echo "           authoritative payment evidence still have their refunds refused and want\n";
+    echo "           reconciling, not defaulting to 0. `report-null-final-price-refund-ceiling.php`\n";
+    echo "           prints that split (its column 3) for an authorised operator to run.\n";
     echo "        4. THE CHEAP, NON-MONEY IMPROVEMENT, independent of 1-3: DONE, as GAP-316. The\n";
     echo "           refusal used to say \"A refund amount must be a positive number no greater than\n";
     echo "           the order total\", naming the amount the merchant typed when the real cause was\n";
     echo "           a missing total -- so no number worked and the merchant could not act on it.\n";
     echo "           One branch on the `limit` cappedRefundAmount() already returns now separates\n";
-    echo "           a missing total from a non-positive one. No money moved, the ceiling is\n";
-    echo "           untouched, and items 1-3 above remain open owner questions.\n";
+    echo "           a missing total from a non-positive one. No money moved and `cappedRefundAmount()`\n";
+    echo "           itself is untouched to this day -- which is what §C above still measures. The\n";
+    echo "           CEILING did move once, for the one population item 1 names, and only there.\n";
 } finally {
     try {
         DB::connection('fresh')->disconnect();
