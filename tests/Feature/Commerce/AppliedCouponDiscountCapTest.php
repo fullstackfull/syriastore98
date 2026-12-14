@@ -35,13 +35,22 @@ use Tests\TestCase;
  *     0.00 (server applied none) 0.00        100.00          `GAP-1401`'s measured order-save case
  *     20.00 (configured 50.00)  20.00         80.00          a flat coupon capped at the subtotal
  *
- * THE DIRECTION OF EVERY CHANGE IS THE SAME AND IT IS CHECKED, not assumed: the deduction can only
- * shrink, so the reconstruction can only grow, and it cannot grow past the line value because the
- * cap is the discount the server itself took off. `test_the_cap_can_never_raise_the_deduction`
- * drives that as a property over the whole grid rather than trusting the three rows above.
+ * THE DIRECTION WAS ONCE ALWAYS THE SAME, AND SINCE 2026-12-14 IT IS NOT -- which is a change of
+ * contract and not a loosening, so it is recorded here rather than only at the case. While the
+ * recorded figure was a CAP the deduction could only shrink and the reconstruction only grow. The
+ * owner decision of 2026-12-14 (*"prorate actual applied discounts fairly across returned items"*,
+ * `GAP-261`) makes it the BASIS, because `GAP-261`'s measured order records a configured 0.00
+ * beside an applied 100.00 and a figure that may only lower the deduction cannot fix that. So
+ * where the recorded figure is at or below today's deduction the one-directional guarantee still
+ * holds and is still asserted; above it, the recorded figure wins.
+ * `test_the_recorded_applied_figure_is_the_deduction_and_is_bounded` drives both branches as a
+ * property over the whole grid rather than trusting the three rows above, and names what is given
+ * up.
  *
  * @see \App\Support\Commerce\AppliedCouponDiscount
- * @see \Tests\Feature\Commerce\ReturnedTotalCouponResidualTest  the residual this does NOT resolve
+ * @see \App\Support\Commerce\ProratedReturnDiscount  the proration the applied figure now feeds
+ * @see \Tests\Feature\Commerce\ReturnedTotalCouponResidualTest  the residual, CLOSED 2026-12-14
+ * @see \Tests\Feature\Commerce\ProratedReturnDiscountTest  where that closure is measured
  */
 final class AppliedCouponDiscountCapTest extends TestCase
 {
@@ -261,16 +270,32 @@ final class AppliedCouponDiscountCapTest extends TestCase
     */
 
     /**
-     * THE CAP CAN NEVER RAISE THE DEDUCTION, for any pair of figures.
+     * THE RECORDED APPLIED FIGURE IS THE DEDUCTION, FOR ANY PAIR OF FIGURES, AND IT IS BOUNDED AT
+     * BOTH ENDS.
      *
-     * This is the safety argument stated as a test rather than as a comment: the reconstruction
-     * feeds `RefundIntegrityService::refundEntitlementLimit()`, so a LARGER deduction withholds a
-     * shopper's money and a SMALLER one approaches what they paid. A cap moves in one direction
-     * only, and nothing may make it move in the other.
+     * **THIS CASE WAS `test_the_cap_can_never_raise_the_deduction` UNTIL 2026-12-14 AND ITS FIRST
+     * ASSERTION WAS THE OPPOSITE OF THIS ONE.** It asserted that the reconstruction can only ever
+     * grow -- *"a cap moves in one direction only"* -- which was true while `applied_discount_amount`
+     * was a CAP on the configured figure. The owner's decision of 2026-12-14 makes it the BASIS:
+     * *"Prorate actual applied discounts fairly across returned items"*, with `GAP-261`'s own
+     * measured case being an order whose configured number is 0.00 beside an applied discount of
+     * 100.00 -- so a figure that may only lower the deduction cannot fix it, and `min(configured,
+     * applied)` answers 0.00 there however it is prorated. The case is rewritten rather than
+     * deleted, over the same grid and the same fixture, and the properties below are what now hold.
+     *
+     * WHAT IS GIVEN UP, SAID PLAINLY. For the 33 grid pairs where the recorded applied figure
+     * EXCEEDS today's configured deduction the reconstruction is now LOWER than the shipped one,
+     * which on the entitlement ceiling is the direction the old assertion was written to forbid.
+     * Three things bound that: `applied_discount_amount` is reachable by no request (absent from
+     * `$fillable` and from every `forceFill()` in `app/`, written only from a server-derived
+     * figure -- the premise case above asserts the first half); it cannot honestly exceed what the
+     * order lost, so such a pair is a synthetic one; and `min(applied, goods)` below keeps the
+     * reconstruction at or above the stored total whatever is recorded. The one-directional
+     * guarantee is still asserted, for the population it is true of, by the first branch here.
      *
      * @dataProvider grid
      */
-    public function test_the_cap_can_never_raise_the_deduction(string $type, float $configured, ?float $applied): void
+    public function test_the_recorded_applied_figure_is_the_deduction_and_is_bounded(string $type, float $configured, ?float $applied): void
     {
         $order = $this->orderWithOneLine();
         $this->attachCoupon($order, $type, $configured, applied: $applied);
@@ -280,24 +305,56 @@ final class AppliedCouponDiscountCapTest extends TestCase
         $this->attachCoupon($plain, $type, $configured, applied: null);
         $shipped = $this->reconstruct($plain);
 
-        $this->assertGreaterThanOrEqual(
-            $shipped,
-            $capped,
-            sprintf(
-                'the cap LOWERED the reconstruction for %s configured %.2f applied %s. A lower '
-                . 'reconstruction is a lower refund ceiling, i.e. money withheld from a shopper, '
-                . 'which is the opposite of what GAP-1401 authorises.',
-                $type,
-                $configured,
-                $applied === null ? 'NULL' : number_format($applied, 2)
-            )
-        );
+        if ($applied === null) {
+            $this->assertSame(
+                $shipped,
+                $capped,
+                sprintf(
+                    'a row that establishes no applied figure must answer EXACTLY the shipped '
+                    . 'figure for %s configured %.2f. That is the owner authorisation\'s '
+                    . '"preserve historical records", and it is every row written before the '
+                    . 'applied_discount_amount migration.',
+                    $type,
+                    $configured
+                )
+            );
+        }
+
+        if ($applied !== null && $applied <= min($configured, self::LINE)) {
+            $this->assertGreaterThanOrEqual(
+                $shipped,
+                $capped,
+                sprintf(
+                    'GAP-1401\'s one-directional guarantee is broken for %s configured %.2f '
+                    . 'applied %.2f. Where the recorded applied figure is at or below today\'s '
+                    . 'deduction it may only shrink it, so the reconstruction may only grow -- '
+                    . 'toward what the shopper actually paid.',
+                    $type,
+                    $configured,
+                    $applied
+                )
+            );
+        }
 
         $this->assertLessThanOrEqual(
             self::LINE,
             $capped,
             'the reconstruction exceeded the value of the returned line, so the ceiling is now '
             . 'above what the shopper was ever charged for it.'
+        );
+
+        $this->assertGreaterThanOrEqual(
+            0.0,
+            $capped,
+            sprintf(
+                'the reconstruction went NEGATIVE for %s configured %.2f applied %s, which would '
+                . 'put the refund ceiling below the order\'s own stored total. '
+                . 'ProratedReturnDiscount caps the basis at the value of the goods it came off '
+                . 'precisely so that an implausibly large recorded figure cannot do this.',
+                $type,
+                $configured,
+                $applied === null ? 'NULL' : number_format($applied, 2)
+            )
         );
     }
 

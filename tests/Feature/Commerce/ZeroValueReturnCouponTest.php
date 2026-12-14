@@ -287,8 +287,18 @@ class ZeroValueReturnCouponTest extends TestCase
      *                             returned max(0, 130-0) = 130.00         ->  -100.00
      *
      * On this `cod` order -100.00 is an instruction to hand 100.00 over at the door.
+     *
+     * INVERTED 2026-12-14. The owner decision *"refunds and returns must never produce negative
+     * payable totals; prorate actual applied discounts fairly across returned items"* closed this,
+     * so the case now asserts that NEITHER figure above is written. This fixture's coupon row
+     * records no applied discount (`applied_discount_amount` NULL -- `attachCoupon()` below never
+     * set it), so there is nothing to prorate and the non-negativity invariant refuses the return
+     * outright, rolling the whole workflow back. The POSITIVE half of the decision -- the same
+     * 90.00 + 40.00 / 100.00 fixture WITH the applied figure recorded, landing on 9.23 and then
+     * 0.00 -- is measured by `ProratedReturnDiscountTest`. The arithmetic above is kept verbatim
+     * because it is the before side of that change.
      */
-    public function test_the_recorded_residual_still_drives_final_price_negative(): void
+    public function test_the_recorded_residual_is_refused_rather_than_driven_negative(): void
     {
         $this->productsFor([self::EMPTIED_PRODUCT => 90.00, self::LIVE_PRODUCT => self::LIVE_PRICE]);
 
@@ -316,19 +326,29 @@ class ZeroValueReturnCouponTest extends TestCase
                 'order_id' => $order->id, 'product_id' => $productId, 'variant_id' => 0,
             ]);
 
-            $this->assertSame('success', $result['status'] ?? null,
-                'premise: the return was accepted: ' . ($result['message'] ?? ''));
+            $this->assertSame('error', $result['status'] ?? null,
+                'product ' . $productId . ' was accepted, so 30.00 - 90.00 = -60.00 was written');
+            $this->assertSame(
+                __('This return cannot be completed because the order\'s recorded amounts do not add up.'),
+                $result['message'] ?? null,
+                'the refusal is not the non-negativity invariant\'s. Keyed on the REASON because '
+                . 'an "error" status is also what a missing row and an undelivered order answer.'
+            );
         }
 
-        $this->assertSame(130.00, $this->returnedOf($order->id),
-            'premise: both lines were counted as returned, without which the total below is not '
-            . 'the figure GAP-261 recorded');
+        $this->assertSame(0.00, $this->returnedOf($order->id),
+            'nothing may be recorded as returned by a refused call: the throw unwinds '
+            . 'product_return()\'s transaction so the restock, the flag and the money all roll '
+            . 'back together. 130.00 here would be the half-applied state.');
 
-        $this->assertSame(-100.00, $this->totalOf($order->id),
-            'GAP-261\'s recorded residual has moved. It is NOT closed by the clamp -- the clamp '
-            . 'floors a negative RETURNED total and this one is positive (130.00). If the '
-            . 'recorded-versus-configured coupon question has been settled and this is now '
-            . 'floored, INVERT this case and say which decision did it; do not delete it.');
+        $this->assertSame(130.00 - 100.00, $this->totalOf($order->id),
+            'GAP-261\'s recorded residual, INVERTED: `final_price` was -100.00 with '
+            . '`return_price` 130.00 and both columns now stand exactly as the fixture left them. '
+            . 'The clamp never caught this -- it floors a negative RETURNED total and this one is '
+            . 'positive (130.00) -- and flooring `final_price` was ruled out by the register row '
+            . 'itself. What closed it is the proration in '
+            . 'App\\Support\\Commerce\\ProratedReturnDiscount, plus this invariant for the rows '
+            . 'that record no applied figure at all.');
     }
 
     /** AND THE RECORDED RETURNED VALUE IS NOT NEGATIVE EITHER. */

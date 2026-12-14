@@ -1674,7 +1674,15 @@ if ($order_status == 'cancel') {
             return $total;
         }
 
-        return $total + self::returnedAmountOf($returned, $order->id ?? null);
+        /*
+         * `GAP-261` (2026-12-14) -- THE WHOLE LINE SET IS HANDED OVER, AND IT HAS TO BE. The
+         * applied discount is prorated across the lines by value, so the reconstruction needs the
+         * DENOMINATOR as well as the numerator. Passing it here rather than letting the helper
+         * default is what keeps this reconstruction and `performProductReturn()`'s own base the
+         * same number: `ReturnFlagWholeOrderEntitlementTest::test_premise_the_reconstruction_agrees_with_the_return_writers_own_base`
+         * is the case that fails if they drift.
+         */
+        return $total + self::returnedAmountOf($returned, $order->id ?? null, $lines);
     }
 
     /**
@@ -1695,9 +1703,19 @@ if ($order_status == 'cancel') {
      * that was actually written. `ZeroValueReturnCouponTest::test_the_clamp_is_in_both_copies_of_the_formula`
      * drives this method directly for exactly that reason.
      *
+     * GAP-261 (2026-12-14): THE PRORATION IS HERE TOO, FOR THE REASON THE FLOOR IS. This method
+     * reconstructs what EARLIER returns took off and `product_return()` ADDS that figure to the
+     * current total to rebuild the original, so a rule applied to the live summation and not to
+     * this copy makes the base disagree with the figure that was actually written -- which is the
+     * `P4-F082` compounding defect arriving by a different route. `$allLines` is the order's whole
+     * line set, the proration's denominator; when a caller does not supply it the returned subset
+     * IS all this method knows about, the share is 1 and the answer degenerates to the capped
+     * deduction it produced before.
+     *
      * @param  array<int,array<string,mixed>>  $lines  lines whose `return` flag is set
+     * @param  array<int,mixed>|null  $allLines  every line of the order, or null when unknown
      */
-    private static function returnedAmountOf(array $lines, $order_id): float
+    private static function returnedAmountOf(array $lines, $order_id, ?array $allLines = null): float
     {
         $returned = 0.0;
         foreach ($lines as $line) {
@@ -1777,6 +1795,26 @@ if ($order_status == 'cancel') {
              * branch, and a money ceiling must not read a column a caller can write.
              */
             $coupon_price = \App\Support\Commerce\AppliedCouponDiscount::cappedDeduction($coupon_price, $detail);
+
+            /*
+             * `GAP-261` (2026-12-14) -- AND IT IS APPORTIONED ACROSS THE LINES IT CAME OFF.
+             *
+             * OWNER DECISION: *"Prorate actual applied discounts fairly across returned items."*
+             * The line figures in `product_json` are GROSS while the order's stored total is NET of
+             * the discount, so deducting a whole order-level coupon from whatever came back
+             * overshoots by the unreturned lines' share of it. See
+             * `App\Support\Commerce\ProratedReturnDiscount` for the arithmetic, the measured
+             * figures and why the basis is the APPLIED figure rather than the configured number.
+             *
+             * `cappedDeduction()` above still runs and its answer is still what a row establishing
+             * no applied figure gets, to the cent -- the owner's "preserve historical records".
+             */
+            $coupon_price = \App\Support\Commerce\ProratedReturnDiscount::deductionFor(
+                $returned,
+                $allLines === null ? $returned : \App\Support\Commerce\ProratedReturnDiscount::lineValueTotal($allLines),
+                (float) $coupon_price,
+                $detail
+            );
         }
 
         return max(0.0, $returned - $coupon_price);
@@ -1801,7 +1839,42 @@ if ($order_status == 'cancel') {
      */
     public static function product_return($date = [])
     {
-        return \Illuminate\Support\Facades\DB::transaction(fn () => self::performProductReturn($date));
+        try {
+            return \Illuminate\Support\Facades\DB::transaction(fn () => self::performProductReturn($date));
+        } catch (\App\Support\Orders\NegativePayableTotal $negative) {
+            /*
+             * GAP-261 / P04-P6-04 (FIN) -- THE NON-NEGATIVITY INVARIANT, ANSWERED AS A REFUSAL.
+             *
+             * The throw has already rolled the whole workflow back -- the restock, the line flag
+             * and the money -- so the order is exactly as it was and a retry starts from the same
+             * place, which is the same posture every other refusal in this method takes. Caught
+             * HERE rather than in the handlers because this method is static and reachable from
+             * three callers, one of them vendored (`packages/workdo/LotteryPrizes`), and all three
+             * read `['status']`: an uncaught throw would be a 500 for the customer API and the
+             * merchant route alike, and the shipped Flutter app reads the message.
+             *
+             * LOGGED AT ERROR WITH THE FIGURES, because this condition means an order's recorded
+             * money columns disagree with each other and somebody has to see it. `GAP-261` is the
+             * row; the message is deliberately its own sentence rather than the generic
+             * "Something was wrong." so that a refusal assertion can be keyed on the REASON -- a
+             * missing row and a refused invariant are otherwise the same answer.
+             */
+            \Illuminate\Support\Facades\Log::error(
+                'Order return refused: it would leave a negative amount owed',
+                [
+                    'order_id' => $negative->orderId,
+                    'original_total' => round($negative->originalTotal, 2),
+                    'returned_value' => round($negative->returnedValue, 2),
+                    'would_be_total' => round($negative->wouldBeTotal, 2),
+                    'gap' => 'GAP-261',
+                ]
+            );
+
+            return [
+                'status' => 'error',
+                'message' => __('This return cannot be completed because the order\'s recorded amounts do not add up.'),
+            ];
+        }
     }
 
     private static function performProductReturn($date = [])
@@ -2239,6 +2312,31 @@ if ($order_status == 'cancel') {
                 (float) $coupon_price,
                 $order_coupon_detail
             );
+
+            /*
+             * `GAP-261` / `P04-P6-04` (FIN), 2026-12-14 -- AND IT IS PRORATED ACROSS THE RETURNED
+             * LINES. THE SAME RULE AS `returnedAmountOf()`, IN THE SAME CHANGE.
+             *
+             * OWNER DECISION: *"Refunds and returns must never produce negative payable totals.
+             * Prorate actual applied discounts fairly across returned items."* This is the copy
+             * that WRITES the money; the sibling reconstructs the base, and the note above records
+             * that the two have drifted before, so the rule lands at both or at neither.
+             *
+             * THE NOTE BELOW THIS ABOUT *"it does not PRORATE the coupon across the returned
+             * lines"* IS WHAT THIS SUPERSEDES -- the narrow choice the register left open until the
+             * owner settled the pricing question. The floor stays exactly where it is: it is now an
+             * arithmetic impossibility on an order whose applied discount was recorded, and it is
+             * still the live rule for one that establishes none.
+             *
+             * See App\Support\Commerce\ProratedReturnDiscount for the arithmetic and the measured
+             * figures.
+             */
+            $coupon_price = \App\Support\Commerce\ProratedReturnDiscount::deductionFor(
+                (float) $return_price,
+                \App\Support\Commerce\ProratedReturnDiscount::lineValueTotal((array) $product_json),
+                (float) $coupon_price,
+                $order_coupon_detail
+            );
         }
         /*
          * GAP-261 / P04-P6-04 (FIN) -- THE RETURNED TOTAL IS FLOORED AT ZERO, SO A RETURN CAN NEVER
@@ -2277,13 +2375,16 @@ if ($order_status == 'cancel') {
          *
          * WHAT THE FLOOR DECIDES, SAID PLAINLY RATHER THAN LEFT TO BE REDISCOVERED. A return worth
          * less than the flat coupon now credits the customer NOTHING instead of charging them more.
-         * It does not PRORATE the coupon across the returned lines, and that is the same narrow
+         * It does not PRORATE the coupon across the returned lines -- **NO LONGER TRUE OF AN ORDER
+         * WHOSE APPLIED DISCOUNT WAS RECORDED; see the dated paragraph at the end of this block** --
+         * and that was the same narrow
          * choice `OrderRefundController`'s settlement already made for the same question one door
          * along -- it writes `$order->final_price = max(0.0, $grandTotal)` and records that
          * prorating is a revenue-reporting decision rather than something to guess at. An
          * un-prorated flat coupon belongs to the order as a whole, so the lines it exceeds have no
          * residual value to give back; guessing a share of it into a money column is what the tax
-         * note below this refuses to do, for the same reason.
+         * note below this refuses to do, for the same reason. The owner has since made the
+         * apportionment a DECISION rather than a guess, which is what moved it.
          *
          * IT DOES NOT REPAIR AN ORDER ALREADY INFLATED BY THIS DEFECT. The register notes the figure
          * washes out of the NEXT call's reconstructed base, so a fully returned order ends on the
@@ -2302,6 +2403,20 @@ if ($order_status == 'cancel') {
          * positive. It is the recorded-versus-configured coupon disagreement P4-F134/F135 recorded as
          * still open, and flooring `final_price` here would hide it rather than fix it -- the same
          * reason the tax column below is left untouched instead of guessed at. GAP-261 records it.
+         *
+         * **THAT LAST PARAGRAPH IS HISTORY AS OF 2026-12-14 AND IS KEPT BECAUSE IT IS THE
+         * MEASUREMENT THE OWNER DECIDED FROM -- DO NOT READ IT AS CURRENT.** The decision:
+         * *"Refunds and returns must never produce negative payable totals. Prorate actual applied
+         * discounts fairly across returned items. Preserve legacy API compatibility and historical
+         * records."* Both halves are below: the deduction is now the order's APPLIED discount
+         * apportioned across the lines by value (`App\Support\Commerce\ProratedReturnDiscount`,
+         * at this copy of the formula and at `returnedAmountOf()`), which makes a negative total
+         * arithmetically impossible on any order whose applied figure a writer recorded -- the
+         * 90.00 + 40.00 fixture above now lands on 9.23 and then 0.00 -- and a row that records NO
+         * applied figure keeps this paragraph's arithmetic to the cent and is REFUSED by the
+         * invariant further down rather than written negative. Still not flooring: this paragraph's
+         * own argument against that stands, which is why the fix is the apportionment and the
+         * non-negativity rule is an invariant that correct arithmetic never reaches.
          */
         $return_price = max(0.0, $return_price - $coupon_price);
 
@@ -2370,9 +2485,50 @@ if ($order_status == 'cancel') {
          */
         $alreadyTakenOff = $priorReturnedLines === []
             ? 0.0
-            : self::returnedAmountOf($priorReturnedLines, $order_id);
+            : self::returnedAmountOf($priorReturnedLines, $order_id, $lines);
         $original_total = (float) $Order->final_price + $alreadyTakenOff;
         $final_price = ($original_total - $return_price);
+
+        /*
+         * GAP-261 / P04-P6-04 (FIN) -- THE INVARIANT, AND IT IS AN INVARIANT RATHER THAN A CLAMP.
+         * =========================================================================================
+         *
+         * OWNER DECISION, 2026-12-14: *"Refunds and returns must never produce negative payable
+         * totals."* `App\Support\Commerce\ProratedReturnDiscount` is what makes that true --
+         * `credited = R * (1 - min(D, G) / G)` cannot exceed what the returned lines are worth, so
+         * on an order whose applied discount the server recorded this condition is unreachable, and
+         * `ProratedReturnDiscountTest` drives the measured 90.00 + 40.00 fixture in both the
+         * partial and the whole-order case to prove it.
+         *
+         * `max(0.0, ...)` IS NOT THE FIX AND IS NOT WHAT THIS IS. The register row rules flooring
+         * out in its own words -- *"flooring `final_price` here would hide it rather than fix it"* --
+         * because a negative total is the SYMPTOM of an order whose recorded figures disagree, and
+         * a clamp writes a plausible number over a disagreement nobody then sees. What is left to
+         * reach here is a row that establishes NO applied discount (`applied_discount_amount` NULL)
+         * and whose stored total is nonetheless net of a discount no line records: there is nothing
+         * to prorate, so the honest answer is to refuse the return and say so, not to guess a share
+         * or to write -100.00 into the cash a driver collects.
+         *
+         * THE THROW IS WHAT MAKES THE REFUSAL SAFE. By this point the line flag has been saved and
+         * the goods restocked, so returning in place would leave the half-applied state this
+         * method's own docblock names -- goods recorded as returned, customer never credited, every
+         * retry refused by the replay guard. Thrown here it unwinds `product_return()`'s
+         * transaction, which is the only form that leaves the order byte-for-byte as it was; that
+         * method logs the figures and answers the ordinary refusal shape, so no caller sees a 500.
+         *
+         * ROUNDED TO CENTS BECAUSE THE COLUMN IS. `SetNumber()` writes two decimals, so "negative"
+         * means a negative cent and not a float remainder of the reconstruction; without the
+         * rounding a whole-order return that lands on 0.00 through a 3.6e-15 residue would be
+         * refused as a defect.
+         */
+        if (round($final_price, 2) < 0.0) {
+            throw new \App\Support\Orders\NegativePayableTotal(
+                (int) $Order->id,
+                $original_total,
+                (float) $return_price,
+                (float) $final_price
+            );
+        }
         /*
          * ONE TRANSACTION AROUND THE WRITES.  P1-INV-15 (D), owner decision 5's "transaction-safe".
          *
