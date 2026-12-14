@@ -431,6 +431,21 @@ class PaiementProPaymentController extends Controller
             // `$request->merge($requests_data)` never ran, so every later `$request->customer_id` was
             // the posted value -- the order's owner, and the subject of the cart delete.
             $this->adoptStoredCheckoutState($request, $requests_data);
+            /*
+             * `GAP-214` / `GAP-203` RESIDUAL. THE DISCOUNT IS PRICED FROM THE STORED CUSTOMER AND THE POINTS
+             * ARE TAKEN FROM THE ORDER'S. The reward block below reads
+             * `Customer::find($requests_data['customer_id'])`, the customer who INITIATED; this handler writes
+             * the order for `auth('customers')->id()` when somebody is signed in at the return, and the
+             * vendored `AddRewardClubPointLis` debits the ORDER's customer. Measured: A (500 points) starts
+             * the checkout, B completes the return, and B's whole balance pays for a 50.00 discount priced
+             * from A -- whose points were never spent and could be redeemed again.
+             *
+             * Owner option (a), D6 stage 2: the redemption is withdrawn, the order is still written, and no
+             * amount moves when the two customers are the same. The array must be taken BACK -- it is what
+             * the reward block reads and what `event(new AddRewardClubPoint(...))` is built from.
+             * See GuardsGatewayReturn::withdrawRedemptionFromASwitchedPrincipal().
+             */
+            $requests_data = $this->withdrawRedemptionFromASwitchedPrincipal($request, 'paiementpro', $requests_data);
 
             if(!empty($requests_data['method_id'])){
 

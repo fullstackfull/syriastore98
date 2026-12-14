@@ -212,6 +212,207 @@ trait GuardsGatewayReturn
     }
 
     /**
+     * The key the storefront checkout stores its reward-redemption claim under.
+     *
+     * Written by the client's `clubPointApply` partial and, since D6 stage 1, OVERRIDDEN by
+     * `PaymentController::processRewardPoints()` with the server's own decision.
+     */
+    public const REDEMPTION_FLAG_KEY = 'club_point_is_active';
+
+    /**
+     * WITHDRAW A REWARD REDEMPTION WHOSE PRICING CUSTOMER IS NOT THE CUSTOMER THE ORDER IS FOR.
+     * `GAP-214`, and the open half of `GAP-203`.  Owner option (a), D6 stage 2.
+     * =========================================================================================
+     *
+     * THE DEFECT, measured end to end by `Tests\Feature\Commerce\RewardRedemptionGatewayReturnGateTest`
+     * on four rails. {@see self::adoptStoredCheckoutState()} pins `customer_id` to the value stored
+     * at initiation, and every gateway return prices its reward discount from
+     * `Customer::find($requests_data['customer_id'])` -- the STORED customer. But the order itself is
+     * written for
+     *
+     *     $orderCustomerId = ! empty($request->customer_id) ? $request->customer_id : 0;
+     *     if (auth('customers')->check()) { $orderCustomerId = auth('customers')->id(); }
+     *
+     * -- byte for byte, in all eight writers -- and the vendored `AddRewardClubPointLis` debits
+     * `Customer::find($order['customer_id'])`, i.e. the ORDER's customer. So a shopper who starts a
+     * checkout as **A** (eligible balance, flag stored `'on'`) and completes the return signed in as
+     * **B** gets a discount priced from A's balance while B is debited. MEASURED on the parent
+     * commit, a 100.00 basket with A holding 500 points and B holding 40:
+     *
+     *     orders.final_price  50.00     (50.00 off, priced from A's 500 points)
+     *     orders.customer_id  B
+     *     A  balance 500 -> 500, ledger rows 0      <- never spent, redeemable again
+     *     B  balance  40 ->  10, used_points 40     <- B's whole balance taken for A's discount
+     *
+     * THE GUARD IS THEREFORE A COMPARISON AND NOT A THRESHOLD. `RewardPointDiscount::isRedeemable()`
+     * cannot repair this: both customers may be perfectly eligible. What is wrong is that the figure
+     * is priced from one balance and taken out of another.
+     *
+     * WHAT "REFUSED" MEANS, AND WHY IT IS A REMOVAL. The flag is deleted from the state array the
+     * handler reads and the event is built from, so the handler's own
+     * `isset(...) && == 'on'` test fails and the vendored listener takes its ACCRUAL branch. It is
+     * NOT enough to skip the discount: `AddRewardClubPointLis:38` reads
+     *
+     *     $requests_data['club_point_is_active'] ?? '' == 'on' && ...
+     *
+     * which `??`'s precedence turns into `$flag ?? false` -- TRUTHY for `'off'` as well as `'on'`.
+     * Leaving a refused flag standing would replace the order customer's whole balance and give
+     * nothing for it, which is the mirror image of the defect and points at the customer. D6 stage 1
+     * relies on `App\Listeners\NormaliseRewardRedemptionFlag` to strip `'off'` at dispatch; this
+     * removal does not, so the refusal holds even if that listener is ever unregistered.
+     * `final_amount_point` goes with it for the same reason the normaliser takes it: a future
+     * upstream precedence fix must not read a stale posted total.
+     *
+     * AND THE REQUEST IS MERGED, NOT ONLY THE ARRAY. `Request::input()` is body + query, so a
+     * `?club_point_is_active=on` copy survives a removal; the request therefore gets an explicit
+     * `'off'` -- the same merge-not-removal shape the quote uses -- for anything downstream that
+     * reads the bag (`event(new AddAdditionalFields($order, $request->all(), $store))` does).
+     *
+     * WHAT IT DOES NOT DO, deliberately:
+     *
+     *   - IT DOES NOT REFUSE THE RETURN. This application's rule is "refuse the DISCOUNT, not the
+     *     ORDER" (`WebCheckoutCouponRedemptionTest` states it in its own premise and went red
+     *     against a refusal), and at a gateway return the shopper has already paid: no order is the
+     *     worst available outcome.
+     *   - IT DOES NOT MOVE AN AMOUNT ON THE PATH THAT WORKS. That is the whole reason option (a) was
+     *     chosen over option (b) of `docs/development/phase-5/PHASE-05-D6-WIRING-MEASUREMENT.md` §6,
+     *     and `test_a_matching_customers_amounts_are_byte_for_byte_what_they_were` pins every money
+     *     column and the vendored ledger row against figures measured before this guard existed.
+     *   - IT DOES NOT CLOSE THE CHARGE / TOTAL DISAGREEMENT. On the refused path the gateway was
+     *     asked for the discounted figure at initiation and the order now records the full one, so
+     *     the order under-collects by the discount. That is §6 item 2's pre-existing divergence
+     *     (quote and write disagree at every gateway return, in both directions) arriving in the
+     *     open; it is visible to the merchant, where the silent point theft above was not. Option
+     *     (b) -- re-price from the signed-in customer at the return -- is the alternative the owner
+     *     did not take.
+     *
+     * WHERE IT IS CALLED FROM: immediately below `adoptStoredCheckoutState()`, in every return
+     * writer, and the caller must take the array BACK -- `$requests_data = $this->withdraw...(...)`.
+     * That placement is above every write, above the reward block and above the event, and it is the
+     * first point at which the request's `customer_id` is the stored one.
+     *
+     * @param  string  $gateway  for the log line only, so a withdrawal names the arm it came from
+     * @param  array<string, mixed>  $state  the server-stored checkout state
+     * @return array<string, mixed>  the same state, with any untrustworthy redemption removed
+     */
+    protected function withdrawRedemptionFromASwitchedPrincipal(Request $request, string $gateway, array $state): array
+    {
+        /*
+         * NOTHING CLAIMED, NOTHING TO WITHDRAW -- and nothing to log. Most returns carry no flag at
+         * all, and a guard that warns on every one of them is a guard nobody reads.
+         */
+        if (! array_key_exists(self::REDEMPTION_FLAG_KEY, $state)) {
+            return $state;
+        }
+
+        if ($this->returnWritesForTheStoredCustomer($request, $state)) {
+            return $state;
+        }
+
+        /*
+         * NEITHER CUSTOMER ID IS LOGGED AS A VALUE JUDGEMENT AND THE FLAG'S OWN VALUE IS NOT LOGGED
+         * AT ALL: the ids are what a human needs to reconcile a real payment, the flag is the
+         * caller's own string. `get_debug_type` says what arrived where a scalar was expected, which
+         * is what tells a file part apart from a second account.
+         */
+        Log::warning('Gateway return: the reward redemption was withdrawn, the customer is not the one who initiated.', [
+            'gateway' => $gateway,
+            'path' => $request->path(),
+            'method' => $request->method(),
+            'ip' => $request->ip(),
+            'stored_customer' => is_scalar($state['customer_id'] ?? null) ? (string) $state['customer_id'] : null,
+            'stored_customer_type' => get_debug_type($state['customer_id'] ?? null),
+            'authenticated_customer' => optional(auth('customers')->user())->id,
+            'bag_customer_type' => get_debug_type($request->all()['customer_id'] ?? null),
+            'store_id' => $state['store_id'] ?? null,
+        ]);
+
+        unset($state[self::REDEMPTION_FLAG_KEY], $state['final_amount_point']);
+
+        $request->merge([self::REDEMPTION_FLAG_KEY => 'off']);
+
+        return $state;
+    }
+
+    /**
+     * Will this return's order be written for the very customer the discount is priced from?
+     *
+     * THE EXPRESSION IS THE WRITE'S OWN, not a paraphrase of it. All eight writers decide the
+     * order's customer with `auth('customers')->id()` when a shopper holds that guard, and with
+     * `! empty($request->customer_id) ? $request->customer_id : 0` when nobody does. A guard that
+     * judged `$request->input('customer_id')` instead would be judging a different value from the
+     * one the write reads -- which is exactly how D6 stage 1's first COD writer leaked.
+     *
+     * `auth('customers')` AND NOT `auth()`. The default guard is `web`: it is null for a shopper,
+     * and for a visitor who also holds a panel login it answers for THAT MERCHANT. A merchant signed
+     * into the panel must not turn a legitimate stored redemption into a refusal, and a merchant's
+     * session must not be mistaken for the shopper's.
+     *
+     * THE FILE BAG IS CHECKED FIRST AND SEPARATELY, as `PaymentController::customerIdTheIntakeCannotTrust()`
+     * does. `Request::all()` is `input()` merged with `allFiles()`, so a multipart part named
+     * `customer_id` can stand in for the field the merge pinned. On Laravel 12
+     * `mergeFilesWithInput()` only lets a file win where the input value is BLANK -- so a pinned
+     * non-empty id hides the file from `all()` while a GUEST state's `''` does not, and the version
+     * that is installed decides which. The file bag is the one place `Request::merge()` never
+     * reaches, so reading it is version-independent. `allFiles()` also carries an ERRORED upload,
+     * whose temporary name is `''` -- the id of a guest with no customer -- which `hasFile()` would
+     * drop. No cast is reached for any of these, so a `customer_id[]` array cannot turn this guard
+     * itself into the "Array to string conversion" 500 that stage 1's first version produced.
+     *
+     * A legitimate gateway return has no reason to upload a part called `customer_id`, so this
+     * refuses the redemption even where the two ids would otherwise agree. It is the narrow reading
+     * of §3 item 6's recorded known limit -- *"the gateway returns pin `customer_id` with a merge
+     * too and are exposed to the same trick"* -- which was reasoned there and is executed here.
+     *
+     * A POSITIVE INTEGER, VALIDATED AND NOT CAST, AND IT IS ONE STATEMENT ON PURPOSE. `Customer::find(0)`
+     * is null and the vendored listener dereferences it, so `'0' === '0'` is two ways of saying "a
+     * guest" rather than an agreement about a customer -- and it is the ONLY "nobody agrees with
+     * nobody" this code can reach, because `$writes` falls back to the literal `0` and never to `''`.
+     * `filter_var(..., FILTER_VALIDATE_INT)` rather than `(int)` for the reason `GAP-335` measured on
+     * the same question: `(int) '5abc'` is 5, so a cast ADMITS a junk id that happens to lead with a
+     * real one. Both sides go through it, so a stored `5` and a bag `'5'` are the same customer while
+     * `'5abc'` and `5` are not.
+     *
+     * AN EARLIER VERSION SPLIT THIS INTO `$stored === '' || $stored === '0'` AND MUTATION PROVED THE
+     * FIRST HALF DEAD: with the empty half removed, a guest state's `''` is still refused by the
+     * identity comparison below, because `$writes` is `0` there and the two never agree. Two
+     * mutually-covering tests, one removable invisibly, is what `RewardPointDiscount::for()`'s own
+     * docblock calls a trap rather than depth. One statement, pinned by one case (a stored id of
+     * ZERO, which the comparison alone WOULD admit). `! is_int()` rather than `=== false` because
+     * `false < 1` is already TRUE in PHP -- comparing a bool with an int converts the int -- so the
+     * two operands of this one `if` are a single question and the roster says so (M15) instead of
+     * letting the second read as an independent control.
+     *
+     * @param  array<string, mixed>  $state
+     */
+    private function returnWritesForTheStoredCustomer(Request $request, array $state): bool
+    {
+        if (array_key_exists('customer_id', $request->allFiles())) {
+            return false;
+        }
+
+        $stored = $state['customer_id'] ?? '';
+        $writes = auth('customers')->check()
+            ? auth('customers')->id()
+            : (! empty($request->customer_id) ? $request->customer_id : 0);
+
+        if (! is_scalar($stored) || ! is_scalar($writes)) {
+            return false;
+        }
+
+        $storedId = filter_var(trim((string) $stored), FILTER_VALIDATE_INT);
+        $writesId = filter_var(trim((string) $writes), FILTER_VALIDATE_INT);
+
+        // LOAD-BEARING, AND THE ONLY THING THE COMPARISON BELOW CANNOT DO: `0 === 0` is an agreement
+        // between two guests, and the listener debits `Customer::find(0)`, which is null.
+        if (! is_int($storedId) || $storedId < 1) {
+            return false;
+        }
+
+        return $storedId === $writesId;
+    }
+
+    /**
      * Claim this return, so one checkout and one payment can produce at most one order.
      *
      * P1-PAY-02. WHAT THE SESSION ALREADY DOES, AND WHERE IT STOPS. Each of these handlers calls

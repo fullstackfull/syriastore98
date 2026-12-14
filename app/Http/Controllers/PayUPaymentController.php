@@ -272,6 +272,29 @@ class PayUPaymentController extends Controller
 
         Session::forget('request_data');
         $customer_id = $requests_data['customer_id'] ?? '';
+        /*
+         * `GAP-214` / `GAP-203` RESIDUAL, AND IT IS INERT HERE -- WHICH IS WHY IT IS STILL WRITTEN.
+         *
+         * The reward block below prices from `Customer::find($customer_id)`, the STORED customer,
+         * while the order is written for `auth('customers')->id()` when somebody is signed in, and
+         * the vendored listener debits the order's customer. That is the defect
+         * GuardsGatewayReturn::withdrawRedemptionFromASwitchedPrincipal() closes at the other seven
+         * writers.
+         *
+         * TWO MEASURED REASONS IT CANNOT FIRE AT THIS ONE, stated rather than left to be rediscovered:
+         * no route on the booted table resolves to this method (the PayU return redirects to
+         * `store.payment.status`, i.e. PaymentController::getProductStatus, which IS guarded), and
+         * `$requests_data` above falls back to `$request->all()` when the session holds nothing, so
+         * on that branch the "stored" customer and the bag's customer are the same value by
+         * construction and nothing can disagree. This handler also never calls
+         * `adoptStoredCheckoutState()`, so there is no pinned id for the guard to compare against.
+         *
+         * IT GOES IN ANYWAY, for the reason this file's own replay-claim docblock already gives:
+         * "An unreachable unguarded writer becomes a reachable one the moment a route is added, and
+         * nothing would announce that." If it is ever routed it must be given the stored-state guard
+         * first, and this call is then already in place.
+         */
+        $requests_data = $this->withdrawRedemptionFromASwitchedPrincipal($request, 'payu', $requests_data);
 
         if(!empty($requests_data['method_id'])){
 

@@ -59,7 +59,10 @@ namespace App\Support\Money;
  *     below does. The thresholds were enforced in Blade views only, with `isset($requests_data[
  *     'club_point_is_active']) && == 'on'` -- caller-supplied -- as the whole server-side guard, until D6
  *     stage 1 asked `isRedeemable()` at the quote and at the WhatsApp / Telegram writer. The gateway-return
- *     handlers still carry only that guard, now reading the value the quote decided at initiation.
+ *     handlers still carry only that guard, now reading the value the quote decided at initiation -- plus,
+ *     since D6 stage 2 (`GAP-214`), a comparison that withdraws the redemption when the customer the order
+ *     will be written for is not the customer it is priced from. See
+ *     App\Http\Controllers\Concerns\GuardsGatewayReturn::withdrawRedemptionFromASwitchedPrincipal().
  *   - WHETHER POINTS ARE RETURNED WHEN AN ORDER IS CANCELLED OR REFUNDED. They are not. MKT-006
  *     is unimplemented and the only write path lives in a vendored module.
  */
@@ -196,9 +199,13 @@ final class RewardPointDiscount
      * writer (`PaymentController::whatsapp()`), and
      * `RewardRedemptionEligibilityTest::test_the_gate_is_wired_at_the_two_decision_points_and_deliberately_nowhere_else`
      * pins exactly those two call sites, so a third appearing -- or one disappearing -- fails a census and has to be
-     * explained. The gateway-return handlers are NOT wired: five of them price the discount from a customer id stored at
-     * initiation while the vendored listener debits whoever is signed in at the return, which a threshold check does not
-     * repair. That is an owner decision (GAP-214, docs/development/phase-5/PHASE-05-D6-WIRING-MEASUREMENT.md).
+     * explained. The gateway-return handlers are still NOT wired to THIS method, and the reason has narrowed: the
+     * principal-switch half is closed (D6 stage 2 / `GAP-214`, owner option (a) -- every return now withdraws a
+     * redemption whose pricing customer is not the customer the order will be written for; see
+     * {@see \App\Http\Controllers\Concerns\GuardsGatewayReturn::withdrawRedemptionFromASwitchedPrincipal()}), while
+     * the THRESHOLDS are not asked again at a return because the quote already decided them at initiation and
+     * re-deciding from a later balance is option (b), which the owner did not take.
+     * See docs/development/phase-5/PHASE-05-D6-WIRING-MEASUREMENT.md.
      *
      * WHY THE FLAG HAS TO BE OVERRIDDEN, NOT JUST THE DISCOUNT SKIPPED. Adding this gate to the sites that apply a
      * discount, and nothing else, would produce a WORSE defect than the one it closes:
