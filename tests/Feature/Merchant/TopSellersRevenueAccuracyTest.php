@@ -1146,14 +1146,20 @@ class TopSellersRevenueAccuracyTest extends SecurityTestCase
      *
      * Census, 2026-12-01, every `*.php` under `app/` and `packages/workdo/`, tokenised, counting
      * each place a quoted literal equal to the key is followed by `=>` (the writer position, so
-     * comments do not count): `product_id` = 215, `price` = 81, `final_price` = 64,
+     * comments do not count): `product_id` = 217, `price` = 81, `final_price` = 64,
      *
      * (`P05-04`, 2026-12-06: `final_price` 60 -> 61 and nothing else moved. The one new site is
      * `CustomerOrderValue::forOrders()`'s `'final_price' => $amount`, the argument shape
      * `ReportCurrencyNarrowing::accepts()` takes -- a customer's denominated spend for one
      * currency, not a product line. Per-file attribution is in `TopSellersByRevenue`'s docblock,
      * which this one deliberately does not duplicate.)
-     * `variant_id` = 99, `quantity` = 75, `qty` = 53. (`qty` 51 -> 53 re-measured 2026-12-13 at the
+     * `variant_id` = 101, `quantity` = 75, `qty` = 53. (RE-MEASURED 2026-12-14 by the lane closing
+     * `GAP-280`, in one pass over all six keys: `product_id` 215 -> 217 and `variant_id` 99 -> 101,
+     * the other four unchanged. Both new sites are that lane's and both are REFUSAL RECORDS rather
+     * than line shapes -- `Product::ProductPrice()`'s log context and
+     * `GuardsGatewayReturn::foreignCartRowsOf()`'s returned line -- which is why they count here:
+     * this is a census of spellings, not of revenue writers. Per-key attribution is in
+     * `TopSellersByRevenue`'s docblock.) (`qty` 51 -> 53 re-measured 2026-12-13 at the
      * full-completion integration, in one pass over all six keys; the other five did not move,
      * and the two added sites are NOT that round's -- every `qty` writer file counts the same
      * at this head and at `995855ab8`, the round's branch point, so the figure was already

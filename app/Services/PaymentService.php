@@ -4385,7 +4385,58 @@ $products_weight_array[] = [
         // add in Order Tax Detail table end
         if (!empty($order) && !empty($OrderBillingDetail)) {
             $cart = Cookie::get('cart');
-            $cart = Cart::forGuestCookie($cart)->delete();
+
+            /*
+             * GAP-280. THE ONE LINE THIS BLANKET DELETE MUST NOT TAKE WITH IT.
+             * =====================================================================================
+             *
+             * This statement empties the GUEST's whole cart for the cookie, and until GAP-280 that
+             * was harmless here: a basket naming another store's product was REFUSED above by this
+             * method's own `basketHasForeignProduct()` call,
+             * so this line was only ever reached for a basket every line of which had just been
+             * ordered. GAP-280's ruling changes that -- a foreign line is now EXCLUDED from the
+             * priced basket and the own lines are ordered -- so a mixed guest basket reaches this
+             * statement with a row that was never ordered, and a blanket delete would remove it.
+             *
+             * THE RULING SAYS NOT TO: the shopper is told the line is unavailable and left able to
+             * remove it. Deleting it here would do the opposite -- it would disappear silently,
+             * which is precisely the "behind the shopper's back" outcome the ruling names, and the
+             * shopper would have no way to tell a line they chose to drop from one the platform
+             * dropped for them.
+             *
+             * WHY THE ROWS ARE READ RATHER THAN JOINED OUT. `products` is not scoped and `carts`
+             * is, so the obvious `whereNotIn('product_id', <subquery on products>)` would compose a
+             * scoped query with an unscoped one and read against whichever tenant happened to
+             * resolve. The ids are gathered with the SAME shared predicate as the readers and the
+             * checkout gate instead -- one definition of "provably foreign", not a fourth.
+             *
+             * `clearCartLines()` has already removed every line the order WAS built from, so
+             * for an ordinary basket this statement now deletes what it always did (nothing that
+             * matters) and for a mixed one it leaves exactly the row the shopper still needs.
+             */
+            $ssForeignGuestRows = [];
+
+            foreach (Cart::forGuestCookie($cart)->get(['id', 'product_id']) as $ssGuestRow) {
+                if (empty($ssGuestRow->product_id) || ! is_numeric($ssGuestRow->product_id)) {
+                    continue;
+                }
+
+                $ssGuestOwner = \App\Models\Product::withoutGlobalScopes()
+                    ->whereKey($ssGuestRow->product_id)
+                    ->value('store_id');
+
+                if (\App\Support\Commerce\CartLineProduct::provablyForeign($ssGuestOwner, $store->id ?? null)) {
+                    $ssForeignGuestRows[] = (int) $ssGuestRow->id;
+                }
+            }
+
+            $ssGuestCartQuery = Cart::forGuestCookie($cart);
+
+            if ($ssForeignGuestRows !== []) {
+                $ssGuestCartQuery->whereNotIn('id', $ssForeignGuestRows);
+            }
+
+            $cart = $ssGuestCartQuery->delete();
             // $order_array['order_id'] = $order->id;
             // $cart_array = [];
             // $cart_json = json_encode($cart_array);

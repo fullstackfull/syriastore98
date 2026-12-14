@@ -131,6 +131,31 @@ class CartStaleLineNoticeRendersTest extends SecurityTestCase
         return $sid;
     }
 
+    /**
+     * GAP-280. A guest basket holding one healthy line and one naming ANOTHER STORE's product.
+     *
+     * A DIFFERENT PREMISE FROM `guestBasket()`, and that is the point of a second helper rather
+     * than a flag: nothing is deleted here. The foreign product row EXISTS, it simply belongs to
+     * `$other`, which is why the notice must not say "no longer available" about it — the false
+     * statement GAP-303 closed at the three checkout refusals.
+     */
+    private function guestBasketWithForeignLine($store, $other): string
+    {
+        $sid = 'notice-foreign-' . uniqid();
+
+        $healthy = $this->productIn($store, 'NOTICE-HEALTHY-ITEM');
+        $foreign = $this->productIn($other, 'NOTICE-OTHER-STORE-ITEM');
+
+        foreach ([$healthy, $foreign] as $product) {
+            Cart::forceCreate([
+                'customer_id' => 0, 'product_id' => $product->id, 'variant_id' => 0, 'qty' => 1,
+                'price' => 100.00, 'store_id' => $store->id, 'cookie_session_id' => $sid,
+            ]);
+        }
+
+        return $sid;
+    }
+
     private function sidebar($store, string $sid, array $cookies = [])
     {
         $test = $this->withCookie('cart', $sid);
@@ -312,6 +337,126 @@ class CartStaleLineNoticeRendersTest extends SecurityTestCase
             $this->assertStringNotContainsString('no longer available', $html,
                 "the {$where} printed BOTH languages, so the key is resolving twice or the "
                 . 'literal is hard-coded beside the translation');
+        }
+    }
+
+    // ────────────────────────────────────────────── GAP-280: the foreign line, on both surfaces
+
+    /**
+     * THE SHOPPER IS TOLD THAT A LINE IS NOT THIS STORE'S — and told something TRUE about it.
+     *
+     * `unavailable_message` carries whichever sentence the reasons call for, so this view needed no
+     * change at all for the new reason: that is the argument for having put GAP-280's report into
+     * the structure GAP-241 already published rather than a second mechanism beside it. The case
+     * exists because "no view change was needed" is a claim worth driving rather than asserting.
+     *
+     * BOTH SURFACES, because the partial is included twice (`checkout_html` is the cart page and
+     * `checkout_html_2` the checkout summary) and a notice on one only is a shopper who sees the
+     * problem on the basket screen and not where they pay.
+     */
+    public function test_the_cart_page_tells_a_shopper_a_line_is_not_sold_by_this_store(): void
+    {
+        [, $store] = $this->tenant();
+        [, $other] = $this->tenant();
+        $sid = $this->guestBasketWithForeignLine($store, $other);
+
+        $response = $this->sidebar($store, $sid);
+        $this->assertSame(200, $response->status());
+
+        foreach ($this->renderedViews($response) as $where => $html) {
+            $this->assertStringContainsString('not sold by this store', $html,
+                "the {$where} says nothing about a line that was excluded from the total, so the "
+                . 'shopper believes they are buying something they are not');
+            $this->assertStringContainsString('Remove them to continue', $html,
+                "the {$where} tells the shopper a line is unavailable but not what to do about it");
+            $this->assertStringNotContainsString('no longer available', $html,
+                "the {$where} tells the shopper the product is gone, which is false: it exists and "
+                . 'is simply another store\'s -- the GAP-303 class of defect');
+            $this->assertStringNotContainsString('NOTICE-OTHER-STORE-ITEM', $html,
+                "the {$where} printed the other store's product name");
+        }
+    }
+
+    /** ARABIC (RTL). The new sentence must not be an English island either. */
+    public function test_the_not_sold_here_notice_renders_in_arabic(): void
+    {
+        [, $store] = $this->tenant();
+        [, $other] = $this->tenant();
+        $sid = $this->guestBasketWithForeignLine($store, $other);
+
+        $response = $this->sidebar($store, $sid, ['LANGUAGE' => 'ar']);
+        $this->assertSame(200, $response->status());
+
+        foreach ($this->renderedViews($response) as $where => $html) {
+            $this->assertStringContainsString('لا يبيعها هذا المتجر', $html,
+                "the {$where} printed the English GAP-280 message to an Arabic visitor");
+            $this->assertStringContainsString('أزِلها للمتابعة', $html,
+                "the {$where} dropped the Arabic call to action, so the shopper is told about the "
+                . 'line but not what to do with it');
+            $this->assertStringNotContainsString('not sold by this store', $html,
+                "the {$where} printed BOTH languages, so the key is resolving twice or the literal "
+                . 'is hard-coded beside the translation');
+        }
+    }
+
+    /**
+     * AND THE SHOPPER IS GIVEN SOMETHING TO CLICK — GAP-280 (C).
+     *
+     * THE RULING'S OWN WORDS are that the line is reported "as an unavailable line THEY CAN
+     * REMOVE". Excluding it from `product_list` means the cart table renders no row for it, so the
+     * table's own remove button is unreachable for exactly the line that needs one: the shopper is
+     * told a line is unavailable and handed no way to act, which is GAP-280's dead end in different
+     * clothes. This asserts the control exists, carries the REAL `carts.id`, and reuses the table's
+     * handler class rather than inventing a second path.
+     *
+     * THE CART ID IS THE ASSERTION THAT MATTERS. A button with the wrong id removes the wrong line
+     * or nothing; a button with no id is decoration. It is read from the `carts` table rather than
+     * from the payload the view was handed, so the two have to agree.
+     */
+    public function test_the_notice_offers_a_remove_control_carrying_the_real_cart_id(): void
+    {
+        [, $store] = $this->tenant();
+        [, $other] = $this->tenant();
+        $sid = $this->guestBasketWithForeignLine($store, $other);
+
+        $cartId = (int) \Illuminate\Support\Facades\DB::table('carts')
+            ->where('cookie_session_id', $sid)
+            ->orderByDesc('id')
+            ->value('id');
+
+        $this->assertGreaterThan(0, $cartId, 'the fixture wrote no cart row, so this proves nothing');
+
+        $response = $this->sidebar($store, $sid);
+        $this->assertSame(200, $response->status());
+
+        foreach ($this->renderedViews($response) as $where => $html) {
+            $this->assertStringContainsString('remove_item_from_cart', $html,
+                "the {$where} offers no remove control for a line it has just excluded from the "
+                . 'table, so the shopper is told about it and given nothing to do');
+            $this->assertStringContainsString('data-id="' . $cartId . '"', $html,
+                "the {$where} rendered a remove control that names no cart row, or the wrong one");
+            $this->assertStringContainsString(__('Remove item'), $html,
+                "the {$where} rendered an unlabelled control");
+        }
+    }
+
+    /**
+     * AND THE ARABIC SIDE OF THE SAME CONTROL, because a label is the half that goes untranslated.
+     */
+    public function test_the_remove_control_is_labelled_in_arabic(): void
+    {
+        [, $store] = $this->tenant();
+        [, $other] = $this->tenant();
+        $sid = $this->guestBasketWithForeignLine($store, $other);
+
+        $response = $this->sidebar($store, $sid, ['LANGUAGE' => 'ar']);
+        $this->assertSame(200, $response->status());
+
+        foreach ($this->renderedViews($response) as $where => $html) {
+            $this->assertStringContainsString('إزالة العنصر', $html,
+                "the {$where} printed the English control label to an Arabic visitor");
+            $this->assertStringNotContainsString('>Remove item', $html,
+                "the {$where} printed BOTH labels");
         }
     }
 

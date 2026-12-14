@@ -6,13 +6,29 @@
  * SCOPE THEM.
  * =================================================================================================
  *
- * WHY THIS IS A SCRIPT AND NOT A TEST. Every figure below is a measurement of the CURRENT,
- * UNCHANGED behaviour — including the defect. A PHPUnit test asserting it would PIN THE DEFECT AS
- * CORRECT, and `.github/known-test-outcomes.json` declares an EMPTY `expected_failures` set which
- * its own README forbids using as a parking spot. So the evidence lives here, in the convention
+ * ======= CLOSED. THIS SCRIPT IS NOW THE BEFORE/AFTER RECORD, NOT A LIVE DEFECT REPORT. =======
+ *
+ * GAP-280 (a) and (b) were enacted. Run against the fix, section A prints **one** line and
+ * **`total_final_price = 10.00`**, with the foreign name and image withheld; against the parent it
+ * printed **two** lines and **87.00**. Both figures were produced by this script, which is why it
+ * is kept rather than deleted: it is the only artefact that holds the measurement from both sides.
+ *
+ * WHAT WAS DONE, in one paragraph. Both basket reads now exclude a line whose product provably
+ * belongs to another store, report it through the `unavailable_products` structure GAP-241 built
+ * with its own `reason` (`not_sold_by_this_store`), and recompute — so the total is PAYABLE, which
+ * is the half the dead end was really about. `Product::ProductPrice()` refuses the same line at the
+ * engine, because it re-finds the product itself and a predicate at the seventeen callers would not
+ * have closed the eighteenth. The rule is `App\Support\Commerce\CartLineProduct::provablyForeign()`,
+ * one definition shared with the checkout gate. `ForeignCartLineIsNotPricedTest` (18 cases) pins it.
+ *
+ * WHY IT WAS A SCRIPT AND NOT A TEST WHILE THE DEFECT WAS OPEN, kept because the reasoning still
+ * applies to the next one: every figure below was a measurement of CURRENT behaviour, including the
+ * defect, and a PHPUnit test asserting it would have PINNED THE DEFECT AS CORRECT —
+ * `.github/known-test-outcomes.json` declares an EMPTY `expected_failures` set which its own README
+ * forbids using as a parking spot. So the evidence lived here, in the convention
  * `verify-sec13-migration-on-mysql.php` set: an executable script that states its own
- * preconditions. The part of the behaviour that is already CORRECT — the foreign product never
- * reaching an order or a stock decrement — is ratcheted by a real test instead
+ * preconditions. The part of the behaviour that was already CORRECT — the foreign product never
+ * reaching an order or a stock decrement — was ratcheted by a real test instead
  * (`ForeignProductCartChainTest`).
  *
  * PRECONDITIONS: run from the repository root with a writable sqlite in-memory test environment,
@@ -38,23 +54,29 @@
  *      store's basket total, and the basket is a DEAD END — `basketHasForeignProduct()` refuses it
  *      at checkout.
  *
- *      THE "TOLD NOTHING" HALF OF THAT IS NOW CLOSED, by the owner's ruling (B): all three API
- *      refusals NAME the offending line and carry an additive `unavailable_products` key, and the
- *      two that said "Product not found ." — the message this codebase uses when a product does
- *      not EXIST — now say what is actually true. `ForeignBasketRefusalNamesTheLineTest` pins it.
- *      SECTION C BELOW STILL MEASURES THE REFUSAL ITSELF, which (B) deliberately did not touch:
- *      the basket is still refused, no order is written, and the DISPLAYED TOTAL IS UNCHANGED, so
- *      the figure in section A is still 87.00 rather than 10.00. The arithmetic is (A)'s to settle.
+ *      THE "TOLD NOTHING" HALF WAS CLOSED FIRST, by the owner's ruling (B): all three API refusals
+ *      NAME the offending line and carry an additive `unavailable_products` key, and the two that
+ *      said "Product not found ." — the message this codebase uses when a product does not EXIST —
+ *      now say what is actually true. `ForeignBasketRefusalNamesTheLineTest` pins it.
+ *      THE ARITHMETIC HALF IS NOW CLOSED TOO, which is ruling (A): the line is excluded from the
+ *      total rather than priced into it, so section A reads 10.00 and section C's basket COMPLETES
+ *      for its remaining own line instead of being a dead end.
  *   2. AN OWNERSHIP ORACLE of small increment, since slug-naming already answers it.
  *
  * -------------------------------------------------------------------------------------------------
- * AND WHY THE OBVIOUS REMEDY WAS NOT ENACTED. Section C measures it.
+ * AND WHY THE OBVIOUS REMEDY WAS NOT ENACTED **THE FIRST TIME**. Section C measures it.
  *
- * Scoping the readers' line lookup — so a foreign product resolves to NULL and falls into the
- * stale-line guard GAP-241 installed — does work, and it does unify the two defects into one
- * behaviour. It was implemented, measured, and REVERTED, because the readers FEED THE CHECKOUT
- * GATE: `basketHasForeignProduct()` is called with `$cartlist['product_list']`, so dropping the
- * line empties the gate's input and the gate can no longer fire.
+ * Scoping the readers' line lookup — so a foreign product falls into the stale-line structure
+ * GAP-241 installed — does work, and it does unify the two defects into one behaviour. It was
+ * implemented, measured, and REVERTED once, because the readers FEED THE CHECKOUT GATE:
+ * `basketHasForeignProduct()` is called with `$cartlist['product_list']`, so dropping the line
+ * empties the gate's input and the gate can no longer fire.
+ *
+ * THE TABLE BELOW IS THEREFORE THE *INTENDED* BEHAVIOUR NOW, not a cost. GAP-280's decision is that
+ * the total must be PAYABLE, so a mixed basket completing for its own line is the outcome asked
+ * for, and the row that matters is the one that did NOT change: no foreign stock moved and no
+ * foreign product reached an order in any of the four cases, because the excluded line is in no
+ * `product_list` and therefore in no order write and no stock loop.
  *
  * MEASURED CONSEQUENCE, on `POST {storeA}/get-payment-paiementpro` with a guest cookie basket:
  *
@@ -70,12 +92,12 @@
  * product reaches an order in any of the four cases. What changes is that a MIXED basket COMPLETES
  * instead of being refused: an order is written and the shopper's OWN variant stock moves 50 -> 48.
  *
- * That is a change to what a payment path does with money, it disarms a control that
- * `ForeignProductCartChainTest`'s own docblock says was "extended and wired for" this leg, and it
- * cannot be repaired on the gateway arm from here because that arm lives in `PaymentController`
- * and the gateway controllers, which this workstream must not edit. Six existing security cases
- * assert the refusal it would remove. So the decision is the owner's, not engineering's, and the
- * two honest options are recorded in the report rather than chosen here.
+ * That was a change to what a payment path does with money, so the first slice recorded it rather
+ * than choosing it. The decision has since been taken by the integrator under delegated product
+ * authority: EXCLUDE and REPORT, total payable. The gate is NOT disarmed — it stays in place for all
+ * seven checkout writers against a basket array assembled some other way, and
+ * `ForeignProductCartReadFeedsTheGateTest` now asserts both that the reader excludes the line AND
+ * that the gate still refuses one it is handed directly.
  */
 
 use App\Models\Cart;
@@ -217,18 +239,45 @@ echo "      ownership oracle, not confidentiality.\n";
 echo "\nC. AND THE BASKET IS A DEAD END\n\n";
 
 $ordersBefore = (int) DB::table('orders')->count();
-printf("   the guard refuses it in place_order(), payment_sheet() and ordersave() --\n");
-printf("   cited by method, not line, because those citations went stale four times -- so the\n");
-printf("   shopper is shown %s and\n", $data['total_final_price'] ?? '?');
-printf("   cannot pay it. orders in the table: %d. The refusal NOW NAMES THE LINE (ruling B);\n", $ordersBefore);
-printf("   the TOTAL is deliberately left alone, which is (A)'s to settle.\n");
+$ssForeignServed = in_array((int) $foreign->id, array_map('intval', array_column($data['product_list'] ?? [], 'product_id')), true);
+$ssReported = $data['unavailable_products'] ?? [];
+printf("   foreign line still in the priced basket . %s\n", $ssForeignServed ? 'YES -- the dead end is open' : 'no -- excluded (ruling A)');
+printf("   reported to the shopper ................ %s\n",
+    $ssReported === [] ? 'nothing' : ($ssReported[0]['reason'] ?? '?'));
+printf("   the sentence they are shown ............ %s\n", $data['unavailable_message'] ?? '(none)');
+printf("   displayed total ........................ %s   (payable when it is this store's own)\n", $data['total_final_price'] ?? '?');
+printf("   orders in the table before checkout .... %d\n", $ordersBefore);
+printf("   the guard still refuses a basket array that DOES hold one, in place_order(),\n");
+printf("   payment_sheet() and ordersave() -- cited by method, not line, because those\n");
+printf("   citations went stale four times.\n");
+
+/* ============================ D. the raw rows, and the response the client really gets */
+
+echo "\nD. THE RAW `carts` ROWS AND THE RESPONSE BODY\n";
+echo "   (`Cart` IS in config/tenancy.php's `scoped_models` and DOES filter, so a bare\n";
+echo "    `Cart::find()` answers against whichever tenant happens to be resolved -- these rows\n";
+echo "    are read straight from the table instead, which is the only honest reading.)\n\n";
+
+foreach (DB::table('carts')->orderBy('id')->get() as $ssRow) {
+    printf("   carts id=%-3s customer_id=%-3s product_id=%-3s variant_id=%-3s qty=%-3s store_id=%s\n",
+        $ssRow->id, $ssRow->customer_id, $ssRow->product_id, $ssRow->variant_id, $ssRow->qty, $ssRow->store_id);
+}
+
+printf("\n   both rows still present: %s  (the shopper's basket is never deleted behind their back)\n",
+    DB::table('carts')->count() === 2 ? 'YES' : 'NO');
+
+echo "\n   the response body, verbatim:\n\n";
+echo '   ' . str_replace("\n", "\n   ", json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) . "\n";
 
 echo "\n";
 echo "SUMMARY\n";
 echo str_repeat('-', 82), "\n";
-echo "  reader serves foreign name, image and price .............. CONFIRMED\n";
+echo "  reader served foreign name, image and price .............. WAS CONFIRMED, NOW CLOSED\n";
 echo "  those fields already public to the same principal ........ CONFIRMED (section B)\n";
 echo "  foreign stock moved / foreign product ordered ............ NO (ratcheted by a test)\n";
-echo "  refusal now NAMES the offending line .................... DONE -- ruling (B)\n";
-echo "  scoping the readers closes the rest, but completes a mixed\n";
-echo "    basket that is refused today ......................... OWNER DECISION (A)\n";
+echo "  refusal NAMES the offending line ........................ DONE -- ruling (B)\n";
+echo "  foreign line excluded from the total, shopper told, total\n";
+echo "    payable ............................................... DONE -- ruling (A)\n";
+echo "  Product::ProductPrice() refuses the same line ............ DONE -- ruling (A), 2nd site\n";
+echo "\n  BEFORE (parent of the fix): 2 lines served, total_final_price 87.00, name and image served.\n";
+echo "  AFTER  (this tree):         1 line  served, total_final_price 10.00, name and image withheld.\n";

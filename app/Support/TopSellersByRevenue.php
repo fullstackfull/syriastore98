@@ -67,8 +67,21 @@ use Illuminate\Support\Facades\DB;
  * quoted literal equal to the key is followed by `=>` — the WRITER position, comments excluded
  * because the tokenizer sees them as comments:
  *
- *     `product_id` = 215, `price` = 81, `final_price` = 64, `variant_id` = 99,
+ *     `product_id` = 217, `price` = 81, `final_price` = 64, `variant_id` = 101,
  *     **`quantity` = 75 and `qty` = 53**, in 39 and 24 distinct files respectively.
+ *
+ * (RE-MEASURED 2026-12-14 BY THE LANE CLOSING `GAP-280`, IN ONE PASS OVER ALL SIX KEYS, which is
+ * this docblock's standing instruction and the FOURTH time it has mattered: the ratchet iterates
+ * the keys in order and stops at the first mismatch, so the failing run named `product_id` and
+ * `product_id` ALONE -- correcting only that would have left `variant_id` wrong and gone red on
+ * the next run. TWO keys moved: `product_id` 215 -> 217 in 81 -> 82 files and `variant_id`
+ * 99 -> 101 in 41 -> 42 files; `price`, `final_price`, `quantity` and `qty` did not move at all.
+ * BOTH NEW SITES ARE THIS LANE'S AND BOTH ARE REFUSAL RECORDS RATHER THAN LINE SHAPES:
+ * `Product::ProductPrice()`'s log context, which names the product and variant it refused to price
+ * for belonging to another store, and `GuardsGatewayReturn::foreignCartRowsOf()`'s returned line,
+ * which carries the identifiers a shopper needs to remove it. Neither is a revenue writer, which is
+ * the point of counting them here: the census is a census of SPELLINGS, so a context array counts
+ * exactly as a row does and the reader below must still not assume either name.)
  *
  * (`qty` 51 -> 53 and its file count 23 -> 24, RE-MEASURED 2026-12-13 AT THE FULL-COMPLETION
  * INTEGRATION -- and in ONE PASS over all six keys, which is this docblock's own standing
