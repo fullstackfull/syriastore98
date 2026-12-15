@@ -252,24 +252,102 @@ final class ImageVariants
             return self::existing($storedPath, null);
         }
 
-        $candidates = self::candidates($storedPath, $storeId);
+        $plan = self::describe($storedPath, $storeId, true);
 
-        if ($candidates === []) {
+        if ($plan === null) {
             return [];
         }
 
-        $real = StoredUpload::resolve($storedPath);
+        /* Of the rungs that APPLY, the ones not already on disk. */
+        $wanted = array_filter(
+            $plan['applicable'],
+            static fn (string $path): bool => ! is_file(base_path($path))
+        );
+
+        if ($wanted !== []) {
+            self::write($plan['real'], $storedPath, $wanted, $plan['orientation'], $plan['type']);
+        }
+
+        return self::existing($storedPath, $storeId);
+    }
+
+    /**
+     * WHICH RUNGS THIS ORIGINAL SHOULD HAVE -- regardless of what is on disk.
+     *
+     * `candidates()` answers which rungs are NAMEABLE; this answers which are WANTED, which is a
+     * strictly smaller set and the difference is the no-upscale rule: a rung at or above the
+     * source's displayed width is never written, because widening a picture adds no detail and
+     * costs bytes. For a 900px original the five candidates are four wanted rungs.
+     *
+     * **IT IS PUBLIC BECAUSE A SECOND READER NEEDS THE SAME ANSWER AND MUST NOT RE-DERIVE IT.**
+     * `P03-MP-01` (b)'s backfill command reports how many rungs are missing for pictures uploaded
+     * before the observers existed, and a count of missing rungs is only honest against the rungs
+     * that will actually be written. Measured while building it: keyed on `candidates()` instead,
+     * every image narrower than 1280 reads as permanently incomplete and a dry run promises work
+     * that no `--apply` will ever do. A private copy of the `$width < $displayedWidth` comparison
+     * in the command would be the duplicated-rule hazard `CLAUDE.md` records, so `generate()` and
+     * the command now read one declaration.
+     *
+     * `null` and `[]` ARE DIFFERENT ANSWERS and the caller is expected to tell them apart:
+     *
+     *   - `null` -- this source cannot be read at all: the path names no resizable file, the file
+     *     is gone, `gd` has no decoder for it, it is over `MAX_SOURCE_PIXELS` or would not fit in
+     *     `memory_limit`, or it is animated. Nothing will ever be written for it.
+     *   - `[]` -- the source is fine and no rung applies, because it is narrower than the smallest.
+     *     A 120px avatar is COMPLETE with no variants at all.
+     *
+     * @return array<int, string>|null width => relative path, or null when the source is unreadable
+     */
+    public static function applicable(?string $storedPath, ?int $storeId = null): ?array
+    {
+        if ($storeId === null) {
+            return null;
+        }
+
+        $plan = self::describe($storedPath, $storeId, false);
+
+        return $plan === null ? null : $plan['applicable'];
+    }
+
+    /**
+     * READ THE SOURCE ONCE and say what may be made from it.
+     *
+     * Extracted verbatim from `generate()` so that the rule has one home. `$log` is false for
+     * {@see applicable()}, which answers a question rather than attempting work: an `--apply` run
+     * of the backfill command asks both, and logging each refusal twice would make one skipped
+     * picture read as two.
+     *
+     * **THAT SUPPRESSION IS NOT TOTAL, AND SAYING SO IS THE POINT.** It covers the two `Log::info`
+     * lines this method owns -- the over-size and animated refusals. `StoredUpload::resolve()` does
+     * its own logging for the cases it finds interesting (outside uploads, another tenant's folder,
+     * a platform default) and `$log` does not reach it, so a MISCONFIGURED path is still logged
+     * once by `applicable()` and once by `generate()` on an `--apply` run. Those paths are a
+     * genuine fault rather than a routine skip, so two lines for one of them is not the misreading
+     * this flag exists to prevent -- but a reader who believed the sentence above without this one
+     * would chase a duplicate that is working as designed.
+     *
+     * @return array{real:string,type:int,orientation:int,applicable:array<int,string>}|null
+     */
+    private static function describe(?string $storedPath, int $storeId, bool $log): ?array
+    {
+        $candidates = self::candidates($storedPath, $storeId);
+
+        if ($candidates === []) {
+            return null;
+        }
+
+        $real = StoredUpload::resolve((string) $storedPath);
 
         if ($real === null) {
             // StoredUpload::resolve() logs the cases that are interesting (outside uploads, another
             // tenant's folder, a platform default); a path whose file is simply not there is not.
-            return [];
+            return null;
         }
 
         $info = @getimagesize($real);
 
         if ($info === false || ! isset(self::DECODERS[$info[2]])) {
-            return [];
+            return null;
         }
 
         [$sourceWidth, $sourceHeight] = [(int) $info[0], (int) $info[1]];
@@ -277,17 +355,21 @@ final class ImageVariants
         if ($sourceWidth < 1 || $sourceHeight < 1
             || $sourceWidth * $sourceHeight > self::MAX_SOURCE_PIXELS
             || ! self::fitsInMemory($sourceWidth * $sourceHeight)) {
-            Log::info('an image variant was not generated: the source is outside the size this may decode', [
-                'path' => $storedPath, 'width' => $sourceWidth, 'height' => $sourceHeight,
-            ]);
+            if ($log) {
+                Log::info('an image variant was not generated: the source is outside the size this may decode', [
+                    'path' => $storedPath, 'width' => $sourceWidth, 'height' => $sourceHeight,
+                ]);
+            }
 
-            return [];
+            return null;
         }
 
         if (self::isAnimated($real, $info[2])) {
-            Log::info('an image variant was not generated: the source is animated and gd decodes one frame', ['path' => $storedPath]);
+            if ($log) {
+                Log::info('an image variant was not generated: the source is animated and gd decodes one frame', ['path' => $storedPath]);
+            }
 
-            return [];
+            return null;
         }
 
         $orientation = self::orientation($real, $info[2]);
@@ -295,19 +377,20 @@ final class ImageVariants
         // displayed width is what the no-upscale rule is about.
         $displayedWidth = in_array($orientation, [5, 6, 7, 8], true) ? $sourceHeight : $sourceWidth;
 
-        $wanted = [];
+        $applicable = [];
 
         foreach ($candidates as $width => $path) {
-            if ($width < $displayedWidth && ! is_file(base_path($path))) {
-                $wanted[$width] = $path;
+            if ($width < $displayedWidth) {
+                $applicable[$width] = $path;
             }
         }
 
-        if ($wanted !== []) {
-            self::write($real, $storedPath, $wanted, $orientation, $info[2]);
-        }
-
-        return self::existing($storedPath, $storeId);
+        return [
+            'real' => $real,
+            'type' => (int) $info[2],
+            'orientation' => $orientation,
+            'applicable' => $applicable,
+        ];
     }
 
     /**

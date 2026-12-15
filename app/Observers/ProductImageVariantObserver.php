@@ -48,6 +48,26 @@ use App\Services\ImageVariants;
 final class ProductImageVariantObserver
 {
     /**
+     * WHICH COLUMN HOLDS THE PICTURE, PER MODEL -- the same declaration
+     * {@see \App\Observers\StorefrontImageVariantObserver::COLUMNS} makes for the other four
+     * tables, and for the same reason: a map that is DECLARED can be read by something else, and a
+     * map spelled inline in a branch cannot.
+     *
+     * It was a ternary in `saved()` until 2026-12-15, which worked and was still a second copy: the
+     * two spellings also appear in `generateFor()`, and `P03-MP-01` (b)'s backfill command needs
+     * the same answer to know which column to walk. A command that restated them would be the
+     * duplicated-figure hazard `CLAUDE.md` records -- a column renamed in one place keeps working
+     * in the other and the backfill quietly walks a column nothing writes. One copy, two readers,
+     * and `ImageVariantBackfillTest` asserts the command restates neither name.
+     *
+     * @var array<class-string, list<string>>
+     */
+    public const COLUMNS = [
+        Product::class => ['cover_image_path'],
+        ProductImage::class => ['image_path'],
+    ];
+
+    /**
      * A ROW WAS INSERTED, so whatever path it carries is new.
      *
      * `created` and `saved` are BOTH needed, and `wasRecentlyCreated` is not a substitute for
@@ -75,10 +95,10 @@ final class ProductImageVariantObserver
      */
     public function saved(Product|ProductImage $model): void
     {
-        $column = $model instanceof Product ? 'cover_image_path' : 'image_path';
-
-        if ($model->wasChanged($column)) {
-            $this->generateFor($model);
+        foreach (self::COLUMNS[$model::class] ?? [] as $column) {
+            if ($model->wasChanged($column)) {
+                $this->generateFor($model);
+            }
         }
     }
 
