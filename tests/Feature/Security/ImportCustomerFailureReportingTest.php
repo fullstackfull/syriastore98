@@ -16,7 +16,9 @@ use Tests\TestCase;
  *   1. `ShopifyCustomerController` flashed "Customer successfully Add , We set customer password
  *      1234." while the line above it sets `Hash::make(Str::random(64))`. A merchant reading that
  *      tells their customer a password that does not work, and it advertises a trivially guessable
- *      one that does not exist. The WooCommerce twin already said only "Customer successfully Add."
+ *      one that does not exist. The WooCommerce twin already said only "Customer added
+ *      successfully." (spelled "Customer successfully Add." until P03-D-03 corrected the
+ *      malformed English on owner Decision 6).
  *
  *   2. `WoocomCustomerController` flashed its FAILURE as `success`: `catch (\Exception $e) { ...
  *      with('success', __('This email alredy use.')) }`. The merchant was told the import worked.

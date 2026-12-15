@@ -1,0 +1,29 @@
+{
+  "capture": "merchant_notifications__light-en.png",
+  "capturedAt": "2026-12-01T10:07:29.574Z",
+  "claimed": {
+    "surface": "/merchant-notifications",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/merchant-notifications",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Notifications",
+    "h1": "Notifications",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 97,
+    "contentInnerTextLen": 77,
+    "contentHead": "No notifications yet New orders and payments will appear here as they happen.",
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style.css",
+    "debugbarRoots": 0,
+    "contentSha256": "573c30da4f083ff671e96f2a84f02c95"
+  }
+}

@@ -1,0 +1,44 @@
+
+=== light-en (theme=light dir=ltr lang=en) ===
+    state: store=1 cust_darklayout=off SITE_RTL=off users.language=en (merchant@example.test, type=admin, current_store=1)
+    instrument negative control: CAUGHT
+  reports-chart             text= 18 | innerText=  405 | worst 6.139:1/4.5 | FINDINGS 0
+  order-reports-chart       text= 52 | innerText= 1813 | worst 5.576:1/4.5 | FINDINGS 0
+  order-reports-chart-data  text= 46 | innerText= 1833 | worst 5.576:1/4.5 | FINDINGS 0
+
+=== dark-en (theme=dark dir=ltr lang=en) ===
+    state: store=1 cust_darklayout=on SITE_RTL=off users.language=en (merchant@example.test, type=admin, current_store=1)
+    instrument negative control: CAUGHT
+  reports-chart             text= 18 | innerText=  405 | worst 6.174:1/4.5 | FINDINGS 0
+  order-reports-chart       text= 52 | innerText= 1813 | worst 6.174:1/4.5 | FINDINGS 0
+  order-reports-chart-data  text= 46 | innerText= 1833 | worst 6.174:1/4.5 | FINDINGS 0
+
+=== light-ar (theme=light dir=rtl lang=ar) ===
+    state: store=1 cust_darklayout=off SITE_RTL=on users.language=ar (merchant@example.test, type=admin, current_store=1)
+    instrument negative control: CAUGHT
+  reports-chart             text= 18 | innerText=  384 | worst 6.139:1/4.5 | FINDINGS 0
+  order-reports-chart       text= 52 | innerText= 1575 | worst 5.576:1/4.5 | FINDINGS 0
+  order-reports-chart-data  text= 46 | innerText= 1598 | worst 5.576:1/4.5 | FINDINGS 0
+
+=== dark-ar (theme=dark dir=rtl lang=ar) ===
+    state: store=1 cust_darklayout=on SITE_RTL=on users.language=ar (merchant@example.test, type=admin, current_store=1)
+    instrument negative control: CAUGHT
+  reports-chart             text= 18 | innerText=  384 | worst 6.174:1/4.5 | FINDINGS 0
+  order-reports-chart       text= 52 | innerText= 1575 | worst 6.174:1/4.5 | FINDINGS 0
+  order-reports-chart-data  text= 46 | innerText= 1598 | worst 6.174:1/4.5 | FINDINGS 0
+
+================ RESULT ================
+APP_DEBUG               off (asserted per cell: phpdebugbar roots must be 0)
+instrument              proved per combination against a known-bad 1.6:1 pair
+chart bodies            3 (fragment producers, injected into
+                        their parent screen's own .chart_data container)
+combinations            4 (light-en, dark-en, light-ar, dark-ar)
+cells measured          12 of 12
+premise failures        0
+POPULATION MEASURED     464 text nodes  <- "0 findings" means 0 OF THIS
+contrast findings       0
+tightest margin         5.576:1 against a 4.5 floor, in light-en order-reports-chart  (th)
+off-origin aborted      https://unpkg.com x20
+off-origin aborted      https://cdnjs.cloudflare.com x40
+off-origin aborted      https://www.googletagmanager.com x4
+PASS

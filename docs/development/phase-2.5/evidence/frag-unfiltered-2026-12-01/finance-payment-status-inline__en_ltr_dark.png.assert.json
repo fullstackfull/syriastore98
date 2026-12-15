@@ -1,0 +1,30 @@
+{
+  "capture": "finance-payment-status-inline__en_ltr_dark.png",
+  "capturedAt": "2026-12-01T02:48:09.587Z",
+  "claimed": {
+    "surface": "finance-payment-status-inline",
+    "route": "/finance",
+    "container": "form[action*=\"order-financial\"]",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/finance",
+    "search": "",
+    "title": "Ecommercego saas - Finance",
+    "status": 200,
+    "landmarkSelector": "form[action*=\"order-financial\"]",
+    "landmarkFound": true,
+    "contentTextLen": 1327,
+    "contentInnerTextLen": 88,
+    "contentHead": "Pending Received Not Received Reason for changing the payment status of order #62 Update",
+    "visibleControls": 3,
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "debugbarRoots": 0,
+    "contentSha256": "9bac176a4ce161b4403d05915ede4eac"
+  }
+}

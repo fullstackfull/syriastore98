@@ -1,0 +1,29 @@
+{
+  "capture": "setting__dark-en.png",
+  "capturedAt": "2026-12-01T10:09:59.497Z",
+  "claimed": {
+    "surface": "/setting",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/setting",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Settings",
+    "h1": "Settings",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 855,
+    "contentInnerTextLen": 802,
+    "contentHead": "Email Settings Brand Settings System Settings Payment Settings Currency Settings Delivery Syria Email Notification Settings Shopify Settings Woocommerce Setting",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "dbba92228eb7437f4a617d7cea644f85"
+  }
+}

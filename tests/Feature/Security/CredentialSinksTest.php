@@ -64,10 +64,19 @@ class CredentialSinksTest extends SecurityTestCase
         return array_combine($names, array_map(fn ($n) => [$n], $names));
     }
 
+    /**
+     * THE OTHER DIRECTION OF THE CREDENTIAL PREDICATE, which is still exactly what this asserts --
+     * but it is no longer the whole of what reaches the API log, and the name said it was. Since
+     * §3.23 the log path narrows through an ALLOWLIST (`RedactsApiLogFields::logSafeFields()`), so
+     * `name`, `email` and `shipping_address` are omitted from the log by default; what this
+     * predicate still governs on its own is `FlashedCredentialScrubber`, where an over-wide match
+     * stops a form being repopulated after a validation failure. The log's own both-directions
+     * pair lives in `ApiLogPayloadBoundaryTest`.
+     */
     #[\PHPUnit\Framework\Attributes\DataProvider('ordinaryNames')]
-    public function test_an_ordinary_field_is_still_logged_for_diagnostics(string $name): void
+    public function test_an_ordinary_field_survives_the_credential_predicate(string $name): void
     {
-        $this->assertSame('visible', $this->scrubber()->scrub([$name => 'visible'])[$name], "`{$name}` was redacted: the diagnostic value of the log shrank.");
+        $this->assertSame('visible', $this->scrubber()->scrub([$name => 'visible'])[$name], "`{$name}` was redacted: a form field that is not a credential stops being repopulated.");
     }
 
     public function test_no_api_log_write_hands_the_raw_request_body_to_the_logger(): void
@@ -89,12 +98,17 @@ class CredentialSinksTest extends SecurityTestCase
         $this->assertSame([], $offenders, "These write the unscrubbed request body to the API log:\n" . implode("\n", $offenders));
     }
 
-    public function test_user_detail_logs_a_scrubbed_body(): void
+    public function test_user_detail_logs_an_allowlisted_and_bounded_body(): void
     {
         $source = (string) file_get_contents(base_path('app/Http/Controllers/Api/ApiController.php'));
 
         $this->assertStringContainsString('use \\App\\Http\\Middleware\\Concerns\\RedactsApiLogFields;', $source, 'ApiController no longer has the scrubber.');
-        $this->assertStringContainsString("Log::channel('API_log')->info(json_encode(\$this->scrub(\$request->all())));", $source, 'user_detail() no longer logs through the scrubber.');
+        // STRENGTHENED, not relaxed: this used to require `scrub($request->all())`, a key-name
+        // DENYLIST. The handler's payload is an address book (first_name, address, postcode,
+        // mobile) and not one of those keys is spelled like a credential, so the denylist logged
+        // all of them -- §3.23. The allowlist omits them by default and the line is bounded.
+        $this->assertStringContainsString("Log::channel('API_log')->info(\$this->boundedLogJson(\$this->logSafeFields(\$request->all())));", $source, 'user_detail() no longer logs through the allowlist.');
+        $this->assertStringNotContainsString("info(json_encode(\$this->scrub(\$request->all())))", $source, 'user_detail() went back to the denylist.');
     }
 
     // ---- (2) flashed input --------------------------------------------------------------------

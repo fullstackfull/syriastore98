@@ -1,0 +1,29 @@
+{
+  "capture": "warehouses__dark-ar.png",
+  "capturedAt": "2026-12-01T01:49:16.518Z",
+  "claimed": {
+    "surface": "/warehouses",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/warehouses",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - المستودعات",
+    "h1": "المستودعات",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 494,
+    "contentInnerTextLen": 494,
+    "contentHead": "المستودع هو المكان الذي يوجد فيه مخزونك. أحدها هو المستودع الافتراضي، وهو يحتوي كل ما لم تحدّد له مكاناً آخر. مستودعاتك لا توجد لديك مستودعات بعد. أول مستودع تض",
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/rtl-style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "717bc67b74590c5b791dd2353edeecef"
+  }
+}

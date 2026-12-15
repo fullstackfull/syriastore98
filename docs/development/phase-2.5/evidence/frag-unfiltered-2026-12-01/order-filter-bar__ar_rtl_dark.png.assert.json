@@ -1,0 +1,30 @@
+{
+  "capture": "order-filter-bar__ar_rtl_dark.png",
+  "capturedAt": "2026-12-01T02:50:34.584Z",
+  "claimed": {
+    "surface": "order-filter-bar",
+    "route": "/order",
+    "container": "form[data-ss-order-filters]",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/order",
+    "search": "?ss_status=1&ss_apply=1",
+    "title": "Ecommercego saas - الطلبات",
+    "status": 200,
+    "landmarkSelector": "form[data-ss-order-filters]",
+    "landmarkFound": true,
+    "contentTextLen": 1377,
+    "contentInnerTextLen": 307,
+    "contentHead": "المرشّحات مُفعّلة. الوضع: تم تسليمها حالة الطلب أي حالة معلق مؤكَّد تم التقاطها تم شحنها تم تسليمها إلغاء مُرتجع مدفوع جزئياً طلب مسبق المرت",
+    "visibleControls": 9,
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "debugbarRoots": 0,
+    "contentSha256": "354a1ca974c5b621a9105ab0b4bd74c2"
+  }
+}

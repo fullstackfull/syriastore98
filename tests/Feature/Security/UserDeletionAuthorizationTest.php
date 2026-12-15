@@ -44,7 +44,7 @@ use App\Services\UserDeletionSafety;
  *
  *   PREMISE   the cascade is real IN THIS DATABASE, and the victim has something to lose. Without
  *             both, a "nothing was destroyed" assertion passes against an empty blast radius --
- *             which is exactly why the existing `ProfileTest::test_user_can_delete_their_account`
+ *             which is exactly why the existing `ProfileTest::test_a_dependency_free_user_can_delete_their_account`
  *             has been green for so long: `UserFactory` makes a childless user.
  *   REFUSAL   the cross-tenant delete is refused, and the row is still there afterwards.
  *   NO HALF   the store is still there too. A guard that refuses after the cascade has fired is

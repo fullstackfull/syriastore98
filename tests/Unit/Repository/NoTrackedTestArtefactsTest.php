@@ -16,7 +16,9 @@ use Tests\TestCase;
  *
  * HOW IT GOT PAST THE IGNORE RULE, which is the part worth keeping. `/uploads/1/` is gitignored
  * on purpose: store 1 is the dev fixture's, and `.gitignore` records that nothing under it is
- * tracked while 407 files under other store ids are. The test creates SEVERAL tenants, so its
+ * tracked while the files under other store ids are (the set is enumerated in
+ * `tests/Support/Security/root-uploads-manifest.txt`; no count is restated here, because this one said
+ * 407 against a real 413 and is now 443). The test creates SEVERAL tenants, so its
  * second one is store 2 -- and `uploads/2/` cannot be ignored, because other environments keep
  * real product content under those paths. Widening the ignore would hide product files; the fix
  * belongs in the test, which now removes what it wrote and asserts that it did.

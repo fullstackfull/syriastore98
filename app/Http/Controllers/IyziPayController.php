@@ -114,7 +114,7 @@ class IyziPayController extends Controller
             {
                 return redirect()->to($checkoutFormInitialize->getpaymentPageUrl());
             }else{
-                return redirect()->route('plan.index')->with('error', 'Something went wrong, Please try again');
+                return redirect()->route('plan.index')->with('error', __('Something went wrong, Please try again'));
             }
             return redirect()->to($checkoutFormInitialize->getpaymentPageUrl());
         } catch (\Exception $e) {
@@ -144,7 +144,7 @@ class IyziPayController extends Controller
         $order->price = $price;
         $order->price_currency = 'USD';
         $order->txn_id = time();
-        $order->payment_type = __('Iyzipay');
+        $order->payment_type = 'Iyzipay';
         $order->payment_status = 'success';
         $order->txn_id = '';
         $order->receipt = '';

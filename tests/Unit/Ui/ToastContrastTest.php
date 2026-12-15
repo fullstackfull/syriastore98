@@ -32,12 +32,24 @@ use PHPUnit\Framework\TestCase;
  *                             say so. ToastErrorPersistenceContractTest pins the JS for a
  *                             different reason; this pins the CSS, because the override's
  *                             correctness depends on exactly what it is overriding.
- *   the gate is structural    `public/js/custom.js` is also loaded by checkout, the payment
- *                             hand-off pages and the vendored LandingPage -- surfaces Phase 2.5
- *                             does not authorise. The repair reaches none of them because
- *                             `store-syria-ds.css` does not: MEASURED, of the six layouts loading
- *                             `notifier.css`, only `layouts/app.blade.php` also loads the design
- *                             system. That is a property of two files, so two files assert it.
+ *   the gate is the MARKER,   and this paragraph said it was the STYLESHEET'S REACH until
+ *   not the sheet's reach     2026-12-13, when GAP-481 measured it and found the opposite. It read
+ *                             *"the repair reaches none of them because `store-syria-ds.css` does
+ *                             not: MEASURED, of the six layouts loading `notifier.css`, only
+ *                             `layouts/app.blade.php` also loads the design system"*. That
+ *                             measurement was a grep for the literal string in the six views that
+ *                             name `plugins/notifier.css` THEMSELVES -- and the three storefront
+ *                             theme layouts name neither literal: they `@include` two partials,
+ *                             `front_end.partials.appearance` (which loads `store-syria-ds.css`)
+ *                             and `front_end.jQueryRoute` (which loads the plugin). So every
+ *                             rendered storefront page carries BOTH sheets, the census read one
+ *                             hop and the renderer takes two, and the assertion below now follows
+ *                             the include. WHAT ACTUALLY KEEPS THE MERCHANT REPAIR OFF THE
+ *                             STOREFRONT IS `[data-ss-admin]`, which no storefront layout carries
+ *                             -- asserted by the test above, which was doing the real work all
+ *                             along. Nothing was mispainted; a load-bearing REASON was wrong, and
+ *                             a reader trusting it would conclude that a `.notifier` rule in this
+ *                             stylesheet cannot reach a shopper. GAP-481's does, deliberately.
  *   the marker exists         `[data-ss-admin]` is what confines the rules for
  *                             DesignSystemStylesheetScopeTest. `data-ss-theme` could not serve --
  *                             MEASURED, it is set only in dark mode and reads `null` in light --
@@ -77,9 +89,22 @@ class ToastContrastTest extends TestCase
 
     public function test_the_merchant_shell_carries_the_scope_marker_and_the_others_do_not(): void
     {
+        /*
+         * BLADE EXPRESSIONS ARE STRIPPED BEFORE THE TAG IS MATCHED, AND THAT IS NOT TIDINESS.
+         *
+         * This assertion used `/<body[^>]*.../` against the raw source, and on 2026-12-01 it went
+         * RED in the blocking Unit suite while `data-ss-admin` was present and correct. The cause:
+         * `P02-G5` added `data-ss-rail="{{ app(...)->get(...) }}"` to the same tag, and `->`
+         * contains a `>`, so `[^>]*` stopped inside the attribute VALUE and never reached the
+         * attributes after it. Two tests failed, neither of them about the rail.
+         *
+         * The assertion is about the HTML attributes, not the Blade values, so the values are
+         * removed first. Any future attribute whose expression contains `->`, `>=` or a generic
+         * would otherwise break this the same way, silently and in a file nobody was editing.
+         */
         $this->assertMatchesRegularExpression(
             '/<body[^>]*\sdata-ss-admin\b/',
-            $this->read(self::SHELL),
+            self::withoutBladeExpressions($this->read(self::SHELL)),
             'layouts/app.blade.php no longer carries `data-ss-admin` on <body>, so every rule '
             . 'confined by it stops applying and the toast silently returns to 1.00:1 in dark mode.'
         );
@@ -102,25 +127,45 @@ class ToastContrastTest extends TestCase
     }
 
     /**
-     * The structural gate, stated as the property it really is: the design system's stylesheet
-     * reaches the merchant shell and nothing else that loads the plugin.
+     * WHICH LAYOUTS RENDER BOTH SHEETS -- the question this test NAMES, now measured the way the
+     * browser answers it rather than one `@include` short.
+     *
+     * The expected set is four, not one: the merchant shell, which loads both literally, and the
+     * three storefront theme layouts, which load both through partials. That is not a regression
+     * and nothing here authorises a Phase 2.5 repair onto a shopper surface -- `[data-ss-admin]`
+     * does that, and the test above asserts it. The set is pinned so that a FIFTH loader, or the
+     * vendored LandingPage / Helpdesk / ReviewReminder layouts acquiring the design system, is
+     * read by a person rather than merged silently.
+     *
+     * The `resources/views` fallback storefront layout is deliberately NOT in the set: it includes
+     * `front_end.jQueryRoute` and so the plugin, but it is the one layout of four that omits
+     * `front_end.partials.appearance`, so it loads neither the design system nor the appearance
+     * attribute. GAP-481 does not reach it, and says so.
      */
-    public function test_only_the_merchant_shell_loads_both_the_plugin_and_the_design_system(): void
+    public function test_the_layouts_that_render_both_the_plugin_and_the_design_system_are_pinned(): void
     {
         $both = [];
 
         foreach ($this->pluginLoaders() as $view) {
-            if (str_contains((string) file_get_contents($view), 'store-syria-ds.css')) {
+            if ($this->rendersAsset($view, 'store-syria-ds.css')) {
                 $both[] = str_replace($this->path('') . '/', '', $view);
             }
         }
 
+        sort($both);
+
         $this->assertSame(
-            ['resources/views/layouts/app.blade.php'],
+            [
+                'resources/views/layouts/app.blade.php',
+                'themes/greentic/views/front_end/layouts/app.blade.php',
+                'themes/stylique/views/front_end/layouts/app.blade.php',
+                'themes/techzonix/views/front_end/layouts/app.blade.php',
+            ],
             $both,
-            'A layout other than the merchant shell now loads BOTH the notifier plugin and '
-            . 'store-syria-ds.css, so this repair would reach a surface Phase 2.5 does not '
-            . 'authorise. Found: ' . implode(', ', $both)
+            'The set of layouts rendering BOTH the notifier plugin and store-syria-ds.css has '
+            . 'changed. Every rule in that stylesheet confined by anything other than '
+            . '`[data-ss-admin]` can reach each of them, so a new entry needs reading. Found: '
+            . implode(', ', $both)
         );
     }
 
@@ -186,13 +231,21 @@ class ToastContrastTest extends TestCase
         );
     }
 
-    /** @return list<string> absolute paths of every view loading the notifier plugin */
+    /**
+     * Absolute paths of every view that RENDERS the notifier plugin, its own `@include`s included.
+     *
+     * `themes/` IS SCANNED, and its absence is half of what made the old reading wrong: the three
+     * storefront layouts live there and were not in the population at all, so a census over
+     * `resources/views` and `packages` could not have found them whatever it looked for.
+     *
+     * @return list<string>
+     */
     private function pluginLoaders(): array
     {
         $root = $this->path('');
         $out = [];
 
-        foreach ([$root . '/resources/views', $root . '/packages'] as $dir) {
+        foreach ([$root . '/resources/views', $root . '/packages', $root . '/themes'] as $dir) {
             if (! is_dir($dir)) {
                 continue;
             }
@@ -204,7 +257,7 @@ class ToastContrastTest extends TestCase
                     continue;
                 }
 
-                if (str_contains((string) file_get_contents($file->getPathname()), 'plugins/notifier.css')) {
+                if ($this->rendersAsset($file->getPathname(), 'plugins/notifier.css')) {
                     $out[] = $file->getPathname();
                 }
             }
@@ -213,6 +266,64 @@ class ToastContrastTest extends TestCase
         sort($out);
 
         return $out;
+    }
+
+    /**
+     * Does this view, or any view it `@include`s, reference `$needle`?
+     *
+     * ONE HOP, DELIBERATELY. Two hops would also be true of this codebase and a full resolver is a
+     * Blade implementation to maintain inside a test; one hop is what the storefront actually does
+     * (layout -> partial -> `<link>`) and is the depth whose absence produced the wrong answer. A
+     * deeper chain would read as absent here, which is the honest failure direction for a set that
+     * is pinned: it under-reports, so a new entry still has to be added by hand rather than
+     * appearing on its own.
+     *
+     * THE THEME'S OWN COPY WINS, as `Theme::set()` -> `prependLocation()` makes it: an include is
+     * resolved against the including view's theme first and `resources/views` second. Measured
+     * 2026-12-13: no theme ships its own `appearance` or `jQueryRoute`, so all three resolve to
+     * the shared partials -- but the order is implemented rather than assumed, because a theme
+     * that DID override one would change which file this reads and nothing else would say so.
+     */
+    private function rendersAsset(string $view, string $needle): bool
+    {
+        $source = self::withoutComments((string) @file_get_contents($view));
+
+        if ($source === '') {
+            return false;
+        }
+
+        if (str_contains($source, $needle)) {
+            return true;
+        }
+
+        $root = $this->path('');
+        $themeViews = null;
+
+        if (preg_match('{^' . preg_quote($root, '}') . '/themes/[^/]+/views}', $view, $m) === 1) {
+            $themeViews = $m[0];
+        }
+
+        if (preg_match_all('/@include\(\s*[\'"]([a-z0-9_.\-]+)[\'"]/i', $source, $hits) === false) {
+            return false;
+        }
+
+        foreach ($hits[1] ?? [] as $name) {
+            $relative = str_replace('.', '/', $name) . '.blade.php';
+
+            foreach (array_filter([$themeViews, $root . '/resources/views']) as $base) {
+                $candidate = $base . '/' . $relative;
+
+                if (is_file($candidate)) {
+                    if (str_contains(self::withoutComments((string) file_get_contents($candidate)), $needle)) {
+                        return true;
+                    }
+
+                    break; /* the first location that HAS the view is the one Blade renders */
+                }
+            }
+        }
+
+        return false;
     }
 
     private function block(): string
@@ -255,5 +366,34 @@ class ToastContrastTest extends TestCase
         $this->assertFileExists($path, $relative . ' is missing.');
 
         return (string) file_get_contents($path);
+    }
+
+    /**
+     * A Blade view with its `{{-- --}}` and `<!-- -->` comments removed.
+     *
+     * CAUGHT BY ITS OWN FIRST RUN, which is why it is here rather than in a comment. Without it,
+     * `rendersAsset()` reported that `resources/views/front_end/layouts/app.blade.php` renders
+     * `store-syria-ds.css` -- because that layout's own prose says, in as many words, *"THIS
+     * LAYOUT LOADS NEITHER `store-syria-ds.css` NOR the appearance script"*. A census satisfied by
+     * a sentence denying the thing it measures is the trap CLAUDE.md records eight times, and this
+     * is the ninth: the stricter the comment, the more likely it names the string.
+     */
+    private static function withoutComments(string $source): string
+    {
+        return (string) preg_replace(
+            ['/\{\{--.*?--\}\}/s', '/<!--.*?-->/s'],
+            '',
+            $source
+        );
+    }
+
+    /**
+     * A Blade view's tag attributes, with every `{{ ... }}` expression replaced by an empty quoted
+     * value. See the note at the `<body>` assertion for why this exists: `->` inside an expression
+     * contains a `>` and breaks any `[^>]*` tag match.
+     */
+    private static function withoutBladeExpressions(string $source): string
+    {
+        return (string) preg_replace('/\{\{.*?\}\}/s', '""', $source);
     }
 }

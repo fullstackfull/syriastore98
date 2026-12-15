@@ -1,0 +1,29 @@
+{
+  "capture": "merchant_help__light-en.png",
+  "capturedAt": "2026-12-01T10:07:27.470Z",
+  "claimed": {
+    "surface": "/merchant-help",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/merchant-help",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Help",
+    "h1": "Help",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 668,
+    "contentInnerTextLen": 668,
+    "contentHead": "All guides The full documentation centre, grouped by the part of your store it covers. Getting started Create your first store Choose a plan Start here Products",
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style.css",
+    "debugbarRoots": 0,
+    "contentSha256": "a0a92e18120517240c6405142c31c10d"
+  }
+}

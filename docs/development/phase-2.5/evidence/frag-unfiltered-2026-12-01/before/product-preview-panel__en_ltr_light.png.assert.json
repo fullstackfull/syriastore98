@@ -1,0 +1,30 @@
+{
+  "capture": "product-preview-panel__en_ltr_light.png",
+  "capturedAt": "2026-12-01T03:49:43.638Z",
+  "claimed": {
+    "surface": "product-preview-panel",
+    "route": "/product",
+    "container": "#ss-product-preview-panel",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/product",
+    "search": "",
+    "title": "Ecommercego saas - Product",
+    "status": 200,
+    "landmarkSelector": "#ss-product-preview-panel",
+    "landmarkFound": true,
+    "contentTextLen": 1096,
+    "contentInnerTextLen": 284,
+    "contentHead": "Product preview Close Product Woven Panel No. 27 Status Active Stock 24 in stock PRICING Price $39,00 This is the listed price. It is not re",
+    "visibleControls": 2,
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "95aaac34cf182b422e355adcfc4c48d7"
+  }
+}

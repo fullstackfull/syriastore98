@@ -172,20 +172,54 @@ class OrderSourceAttributionTest extends SecurityTestCase
      * controller, MANUAL from the two merchant-manual writers and STOREFRONT from the rest.
      * Bitten by stamping the till STOREFRONT, which turns it red.
      *
-     * This test keeps a narrow and honest job: the three values are distinct and in the order the
+     * This test keeps a narrow and honest job: the values are distinct and in the order the
      * filter offers them.
+     *
+     * THREE UNTIL 2026-12-05, WHEN TWO LANES WIDENED THIS VOCABULARY ON THE SAME DAY AND THIS
+     * RATCHET IS WHERE BOTH WERE NOTICED. `DATA-007` added `import` for rows carried in from
+     * another system as history; `ORD-007` added `phone` and `chat`, because the plan names three
+     * manual channels and the column held one. Neither lane could see the other's value, so the
+     * ordered list below is true only of the merged tree -- which is the same lesson the raw-SQL
+     * censuses in this merge record, arriving in a vocabulary instead of a count.
+     *
+     * DISTINCTNESS IS COMPUTED RATHER THAN SPELLED OUT, which is the half of lane C's change that
+     * survives unchanged: three constants took three pairwise comparisons, six would take fifteen,
+     * and a hand-written list of pairs is exactly the shape where the pair nobody wrote is the one
+     * that collides. The computed assertion already sits in the tail of this method, so lane C's
+     * second copy of it was dropped here rather than merged -- two identical assertions are not
+     * twice the evidence.
+     *
+     * Checked before widening rather than after, for all three new values: `OrderDataTable`
+     * matches the filter against `Order::SOURCES` and `TableFilterMemory` reads the same constant,
+     * so each is really filterable, and the loop at the end of this method asserts that every one
+     * of the six has a label.
      */
-    public function test_the_three_sources_are_distinct_values_in_a_fixed_order(): void
+    public function test_the_sources_are_distinct_values_in_a_fixed_order(): void
     {
-        $this->assertNotSame(Order::SOURCE_POS, Order::SOURCE_MANUAL);
-        $this->assertNotSame(Order::SOURCE_POS, Order::SOURCE_STOREFRONT);
-        $this->assertNotSame(Order::SOURCE_MANUAL, Order::SOURCE_STOREFRONT);
-
         $this->assertSame(
-            ['pos', 'manual', 'storefront'],
+            // `channel` added by the sales-channels lane (Order::SOURCE_CHANNEL): it is filterable
+            // (in Order::SOURCES, which OrderDataTable/TableFilterMemory read) and labelled
+            // (`Sales channel`), both asserted by the computed checks and the loop below.
+            ['pos', 'manual', 'phone', 'chat', 'storefront', 'channel', 'import'],
             Order::SOURCES,
             'the vocabulary the filter, the bar and the labels all read from'
         );
+
+        $this->assertSame(
+            array_values(array_unique(Order::SOURCES)),
+            Order::SOURCES,
+            'two sources share a value, so the filter cannot tell them apart'
+        );
+
+        /* EVERY VALUE IS LABELLED. A source the list can filter on and cannot name renders as a
+           blank cell, which reads as "no source recorded" -- the one meaning `Order::SOURCES`'
+           own docblock reserves for NULL. */
+        foreach (Order::SOURCES as $source) {
+            $this->assertNotNull(
+                Order::orderSourceLabel($source),
+                'the source `' . $source . '` is in the filter vocabulary and has no label'
+            );
+        }
     }
 
     // =======================================================================================

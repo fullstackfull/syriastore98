@@ -5,7 +5,8 @@
 @endsection
 
 @section('content')
-<main>
+{{-- GAP-095: this element was a nested main landmark. A document may hold only one, and the one that exists on EVERY storefront page -- and that the skip link targets -- is the layout's, so this one is a div. Nothing in any theme stylesheet or script selects the element: measured zero `main` selectors across all three. --}}
+<div class="ss-page">
     @if ($themeSettings['checkout_banner_status'] && $themeSettings['checkout_banner_status'] == '1')
     <!-- Common Banner Section -->
     <section class="banner-section relative lg:py-16 py-10 bg-cover bg-center"
@@ -92,7 +93,12 @@
                                             <div class="checkbox flex items-center mb-2 gap-2">
                                                 <input type="checkbox" id="register" name="register" value="{{ old('register') }}"
                                                     class="rounded border-gray-300 text-primary focus:ring-primary">
-                                                <label for="create-account" class="flex-1 font-medium">{{ __('Create an account?') }}</label>
+                                                {{-- `for` named `create-account`, an id that exists NOWHERE in this repository, while the
+                                                     checkbox beside it is the register one. The sibling view
+                                                     `front_end/common/checkout/checkout_form.blade.php` already writes
+                                                     `<label for="register">` against the same control, so this was one of two
+                                                     copies drifting rather than a design choice. --}}
+                                                <label for="register" class="flex-1 font-medium">{{ __('Create an account?') }}</label>
                                             </div>
                                             <p class="text-sm text-gray-500">{{ __('Create an account for faster checkout and to track your orders') }}</p>
                                         </div>
@@ -182,7 +188,7 @@
                                                             <span class="font-medium mr-3">{{ $payment['name_string'] }}</span>
                                                             <div class="center-descrp text-sm"> {{ $payment['detail'] }} </div>
                                                             {{-- <div class="radio-right flex gap-2" style="height: 30px;">
-                                                                <img src="{{ asset($payment['image']) }}" alt="{{ $payment['name'] ?? 'cod'}}" class="paymentimag{{ $payment['name'] }}" style="height: 100%; width: 100%;">
+                                                                <img loading="lazy" decoding="async" src="{{ asset($payment['image']) }}" alt="{{ $payment['name'] ?? 'cod'}}" class="paymentimag{{ $payment['name'] }}" style="height: 100%; width: 100%;">
                                                             </div> --}}
                                                         </label>
                                                     </div>
@@ -197,8 +203,14 @@
                                                         </form>
                                                     @endif
                                                     @if($payment['name'] == 'bank_transfer')
+                                                        {{-- P03-A-03. THIS IS HOW A BANK-TRANSFER ORDER GETS PAID FOR and it had
+                                                             no label, no id and no placeholder -- so it was one of only two controls on
+                                                             this whole page that axe could see at all. A file input announces its own
+                                                             button text ("Choose file") and nothing about what to choose, so a visible
+                                                             label is the fix rather than an invisible one. --}}
                                                         <div class="form-group w-100">
-                                                            <input type="file" name="payment_receipt" class="form-input max-w-md mb-3 bank_transfer_receipt">
+                                                            <label for="payment-receipt" class="block mb-2 font-medium md:text-base text-sm">{{ __('Payment receipt') }}</label>
+                                                            <input type="file" id="payment-receipt" name="payment_receipt" class="form-input max-w-md mb-3 bank_transfer_receipt">
                                                         </div>
                                                     @endif
                                                     @if($payment['name'] == 'Paiementpro')
@@ -222,8 +234,20 @@
                             <div class="mt-4">
                                 <h2 class="font-semibold text-xl md:mb-4 mb-3">5. {{ __('Order Notes') }}</h2>
                                 <div class="bg-gray-50 border md:p-6 p-4 rounded-lg shadow-sm">
-                                    <label class="block mb-2 font-medium md:text-base text-sm">{{ __('Add Comments About Your Order') }}</label>
-                                    <textarea class="form-input" name="payment_comment" placeholder="Description" rows="3"></textarea>
+                                    {{-- P03-A-04. THE VISIBLE TEXT WAS ALREADY HERE AND ALREADY
+                                         TRANSLATED; THE ASSOCIATION WAS NOT. The keyboard harness
+                                         reported this textarea with an EMPTY accessible name on
+                                         every checkout page (12 findings: 3 themes x 2 locales x
+                                         2 appearances), and axe did NOT, because its `label` rule
+                                         accepts a `placeholder` as a weak name and this field
+                                         carries one. So a screen-reader shopper heard
+                                         "Description" and nothing about their order.
+
+                                         `for`/`id` rather than an `aria-label`: the words are on
+                                         the page, so associating them also makes the label
+                                         clickable, which an invisible name gives nobody. --}}
+                                    <label for="order-notes" class="block mb-2 font-medium md:text-base text-sm">{{ __('Add Comments About Your Order') }}</label>
+                                    <textarea id="order-notes" class="form-input" name="payment_comment" placeholder="{{ __('Description') }}" rows="3"></textarea>
                                 </div>
                             </div>
                         
@@ -264,7 +288,7 @@
         </div>
     </section>
     @endif
-</main>
+</div>
 @endsection
 
 @php

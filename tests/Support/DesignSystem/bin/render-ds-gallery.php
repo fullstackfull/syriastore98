@@ -86,10 +86,21 @@ $specimens = [
                    :hint="__('Includes cancelled orders.')" />
     BLADE,
 
+    // P5-11. THE HINTS ARE REAL ONES, AND THAT IS THE POINT OF THIS SPECIMEN.
+    // `hint` became visible in P5-11, so the thing a capture must now show is what a LONG caveat
+    // does to a narrow grid cell -- `.ss-stats` is `minmax(10rem, 1fr)`, and the shipped sentences
+    // run to ~160 characters. The two below are copied verbatim from
+    // `resources/views/reports/_sales_stats.blade.php:17` and `:32`, so the picture is of the real
+    // worst case rather than of "Includes cancelled orders." A short placeholder here would have
+    // shown a tidy grid and proved nothing about the surface that actually ships.
+    // The third tile deliberately has NO hint: tiles of unequal height in one row is exactly the
+    // thing to look at, and a specimen where every tile has one cannot show it.
     'x-ss.stats' => <<<'BLADE'
         <x-ss.stats :label="__('This month')">
-            <x-ss.stat :label="__('Total Orders')" value="126" :period="__('all time')" />
-            <x-ss.stat :label="__('Total Products')" value="48" :period="__('in this store')" />
+            <x-ss.stat :label="__('Order value, including shipping and tax')" value="12,480.00" :period="__('last 7 days')"
+                       :hint="__('The full amount the orders came to: after coupons, and including shipping and tax. This is what customers were asked to pay, not what they paid, and not profit.')" />
+            <x-ss.stat :label="__('Items ordered')" value="318" :period="__('last 7 days')"
+                       :hint="__('How many units were ordered, not how many were delivered or paid for.')" />
             <x-ss.stat :label="__('Total Delivered')" value="37" :period="__('all time')" />
         </x-ss.stats>
     BLADE,
@@ -273,7 +284,10 @@ $doc = <<<HTML
          font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
   .ss-gallery__item { margin-bottom: 28px; }
   .ss-gallery__name { margin: 0 0 8px; font-size: 11px; letter-spacing: .02em;
-                      color: var(--ss-text-muted, #5b6665); font-family: ui-monospace, monospace; }
+                      color: var(--ss-fg-muted, #5b6665); /* `--ss-fg-muted`, not `--ss-text-muted`: the latter is
+                         declared nowhere, so the #5b6665 fallback painted on the dark gallery's
+                         --ss-bg #1b1f25 at 2.78:1 -- in the very captures used as design-system
+                         sign-off evidence. The real token is 7.18:1 there. */ font-family: ui-monospace, monospace; }
   .ss-gallery__stage { padding: 16px; border: 1px dashed var(--ss-border, #cfd9e3); border-radius: 10px; }
 </style>
 </head>

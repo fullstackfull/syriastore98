@@ -18,7 +18,7 @@ for which provider and why.** It invents no design the owner has not asked for.
 | replay refusal on a provider reference | `GuardsPlanActivation::refusePlanActivationReplay()` + `existingPlanOrderForProviderReference()` + `planProviderTypeSpellings()` | **exists**, generalised from Paystack in F228 |
 | fail-closed provider map | `config/payments.php` `plan_activation.*`, `assertPlanActivationEnabled()` | **exists**, 26 providers, disabled by default |
 | credential presence refusal | `GuardsPlanActivation::assertProviderCredentialsPresent()` | **exists** (added by F234) |
-| the Paystack reference implementation | `PaystackPaymentController:425-467` | **exists** — status, reference, **amount and currency** all matched, mismatch REFUSES |
+| the Paystack reference implementation | `PaystackPaymentController::getPaymentStatus()` | **exists** — status, reference, **amount and currency** all matched, mismatch REFUSES |
 
 ## 2. What does not exist and has to be built
 

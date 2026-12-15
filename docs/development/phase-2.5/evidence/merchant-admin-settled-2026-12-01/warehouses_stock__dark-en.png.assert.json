@@ -1,0 +1,29 @@
+{
+  "capture": "warehouses_stock__dark-en.png",
+  "capturedAt": "2026-12-01T10:10:24.730Z",
+  "claimed": {
+    "surface": "/warehouses/stock",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/warehouses/stock",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Where your stock is",
+    "h1": "Where your stock is",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 2357,
+    "contentInnerTextLen": 2357,
+    "contentHead": "This is a record of where your units sit. It does not change how many you have, and it is never what decides whether something can be sold. You have no warehous",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "7cf3ef350786e64387747e0cf3dca26b"
+  }
+}

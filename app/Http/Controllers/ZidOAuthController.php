@@ -96,17 +96,52 @@ class ZidOAuthController extends Controller
 
         session()->forget('ds_link');
 
+        /*
+         * P04-CH-01 OBLIGATION 5 -- `عزل التكاملات غير الجاهزة حتى لا توقف المتجر`, isolate an
+         * integration that is not ready so it does not stop the store.
+         *
+         * EACH SUBSCRIPTION IS ISOLATED, AND BEFORE 2026-12-01 NONE OF THEM WAS. This loop runs
+         * AFTER `zid_stores` has been written, so a `ConnectionException` from the FIRST POST
+         * abandoned the remaining events and left the integration RECORDED AS CONNECTED while
+         * receiving only some of its events -- or none. Measured: 1 of 3 attempted, the merchant
+         * answered HTTP 500 on a flow whose other failures are deliberate `abort(400, ...)`s with a
+         * readable Arabic message, and because `Log::info` sat after the POST there was no record
+         * of which subscriptions were missing. `ZidProcessEvents` then had nothing to process for
+         * that store, so orders never reached Delivery Syria and the install looked healthy from
+         * every screen.
+         *
+         * The events are INDEPENDENT subscriptions, so two of three is strictly better than none,
+         * and a failure is logged as a WARNING naming the event -- the minimum an operator needs to
+         * tell "connected" from "connected and deaf".
+         *
+         * DELIBERATELY NOT DONE HERE, because each changes what a merchant's integration does and is
+         * the owner's: rolling the install back (deleting `zid_stores` destroys credentials the
+         * merchant just granted, on what may be a transient network error), retrying on a schedule,
+         * or replacing the success redirect with an error. This makes the state visible and
+         * non-fatal; it does not decide what should happen next.
+         */
         $events = ['order.create', 'order.status.update', 'order.payment_status.update'];
         foreach ($events as $event) {
-            $r = Http::withHeaders($headers)->post('https://api.zid.sa/v1/managers/webhooks', [
-                'event'       => $event,
-                'target_url'  => 'https://storesyria.com/zid/events',
-                'original_id' => (string) config('services.zid.client_id'),
-                'conditions'  => (object) [],
-                'username'    => config('services.zid.hook_user'),
-                'password'    => config('services.zid.hook_pass'),
-            ]);
-            Log::info("Zid subscribe $event", ['status' => $r->status(), 'body' => $r->json()]);
+            try {
+                $r = Http::withHeaders($headers)->post('https://api.zid.sa/v1/managers/webhooks', [
+                    'event'       => $event,
+                    'target_url'  => 'https://storesyria.com/zid/events',
+                    'original_id' => (string) config('services.zid.client_id'),
+                    'conditions'  => (object) [],
+                    'username'    => config('services.zid.hook_user'),
+                    'password'    => config('services.zid.hook_pass'),
+                ]);
+                Log::info("Zid subscribe $event", ['status' => $r->status(), 'body' => $r->json()]);
+            } catch (\Throwable $e) {
+                // The store row is already committed, so this is a PARTIAL install and must say so.
+                Log::warning("Zid subscribe $event could not be attempted", [
+                    'event'    => $event,
+                    'store_id' => $storeId,
+                    'error'    => $e->getMessage(),
+                    'effect'   => 'the store is connected but will not receive this event; '
+                        . 'ZidProcessEvents has nothing to process for it',
+                ]);
+            }
         }
         return 'تم ربط متجرك بنجاح ✅';
     }

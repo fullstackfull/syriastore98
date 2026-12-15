@@ -1,0 +1,98 @@
+before  merchant /dashboard light-en  theme=null dir=ltr admin=true debugbar=0 --theme-color=#335da8 --ss-onbrand(html inline)=#ffffff
+    sidebar active link   ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe DOES NOT FOLLOW (ink rgb(255, 255, 255), and the re-point did NOT reach this element)
+    sidebar active label  ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe DOES NOT FOLLOW (ink rgb(255, 255, 255), and the re-point did NOT reach this element)
+    sidebar active icon   ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe DOES NOT FOLLOW (ink rgb(255, 255, 255), and the re-point did NOT reach this element)
+    tab rail active       ABSENT on this surface
+    btn-primary           ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe DOES NOT FOLLOW (ink rgb(255, 255, 255), and the re-point did NOT reach this element)
+before  merchant /order light-en  theme=null dir=ltr admin=true debugbar=0 --theme-color=#335da8 --ss-onbrand(html inline)=#ffffff
+    sidebar active link   ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe DOES NOT FOLLOW (ink rgb(255, 255, 255), and the re-point did NOT reach this element)
+    sidebar active label  ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe DOES NOT FOLLOW (ink rgb(255, 255, 255), and the re-point did NOT reach this element)
+    sidebar active icon   ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe DOES NOT FOLLOW (ink rgb(255, 255, 255), and the re-point did NOT reach this element)
+    tab rail active       ABSENT on this surface
+    btn-primary           ABSENT on this surface
+before  merchant /dashboard light-ar  theme=null dir=rtl admin=true debugbar=0 --theme-color=#335da8 --ss-onbrand(html inline)=#ffffff
+    sidebar active link   ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe DOES NOT FOLLOW (ink rgb(255, 255, 255), and the re-point did NOT reach this element)
+    sidebar active label  ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe DOES NOT FOLLOW (ink rgb(255, 255, 255), and the re-point did NOT reach this element)
+    sidebar active icon   ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe DOES NOT FOLLOW (ink rgb(255, 255, 255), and the re-point did NOT reach this element)
+    tab rail active       ABSENT on this surface
+    btn-primary           ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe DOES NOT FOLLOW (ink rgb(255, 255, 255), and the re-point did NOT reach this element)
+before  merchant /order light-ar  theme=null dir=rtl admin=true debugbar=0 --theme-color=#335da8 --ss-onbrand(html inline)=#ffffff
+    sidebar active link   ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe DOES NOT FOLLOW (ink rgb(255, 255, 255), and the re-point did NOT reach this element)
+    sidebar active label  ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe DOES NOT FOLLOW (ink rgb(255, 255, 255), and the re-point did NOT reach this element)
+    sidebar active icon   ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe DOES NOT FOLLOW (ink rgb(255, 255, 255), and the re-point did NOT reach this element)
+    tab rail active       ABSENT on this surface
+    btn-primary           ABSENT on this surface
+before  merchant /dashboard dark-en  theme=dark dir=ltr admin=true debugbar=0 --theme-color=#335da8 --ss-onbrand(html inline)=#ffffff
+    sidebar active link   ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe FOLLOWS --ss-onbrand
+    sidebar active label  ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe FOLLOWS --ss-onbrand
+    sidebar active icon   ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe FOLLOWS --ss-onbrand
+    tab rail active       ABSENT on this surface
+    btn-primary           ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe FOLLOWS --ss-onbrand
+before  merchant /order dark-en  theme=dark dir=ltr admin=true debugbar=0 --theme-color=#335da8 --ss-onbrand(html inline)=#ffffff
+    sidebar active link   ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe FOLLOWS --ss-onbrand
+    sidebar active label  ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe FOLLOWS --ss-onbrand
+    sidebar active icon   ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe FOLLOWS --ss-onbrand
+    tab rail active       ABSENT on this surface
+    btn-primary           ABSENT on this surface
+before  merchant /dashboard dark-ar  theme=dark dir=rtl admin=true debugbar=0 --theme-color=#335da8 --ss-onbrand(html inline)=#ffffff
+    sidebar active link   ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe FOLLOWS --ss-onbrand
+    sidebar active label  ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe FOLLOWS --ss-onbrand
+    sidebar active icon   ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe FOLLOWS --ss-onbrand
+    tab rail active       ABSENT on this surface
+    btn-primary           ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe FOLLOWS --ss-onbrand
+before  merchant /order dark-ar  theme=dark dir=rtl admin=true debugbar=0 --theme-color=#335da8 --ss-onbrand(html inline)=#ffffff
+    sidebar active link   ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe FOLLOWS --ss-onbrand
+    sidebar active label  ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe FOLLOWS --ss-onbrand
+    sidebar active icon   ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe FOLLOWS --ss-onbrand
+    tab rail active       ABSENT on this surface
+    btn-primary           ABSENT on this surface
+before  operator /setting light-en  theme=null dir=ltr admin=true debugbar=0 --theme-color=#335da8 --ss-onbrand(html inline)=#ffffff
+    sidebar active link   ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe DOES NOT FOLLOW (ink rgb(255, 255, 255), and the re-point did NOT reach this element)
+    sidebar active label  ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe DOES NOT FOLLOW (ink rgb(255, 255, 255), and the re-point did NOT reach this element)
+    sidebar active icon   ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe DOES NOT FOLLOW (ink rgb(255, 255, 255), and the re-point did NOT reach this element)
+    tab rail active       ABSENT on this surface
+    btn-primary           ABSENT on this surface
+before  operator /profile light-en  theme=null dir=ltr admin=true debugbar=0 --theme-color=#335da8 --ss-onbrand(html inline)=#ffffff
+    sidebar active link   ABSENT on this surface
+    sidebar active label  ABSENT on this surface
+    sidebar active icon   ABSENT on this surface
+    tab rail active       ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe DOES NOT FOLLOW (ink rgb(255, 255, 255), and the re-point did NOT reach this element)
+    btn-primary           ABSENT on this surface
+before  operator /setting light-ar  theme=null dir=rtl admin=true debugbar=0 --theme-color=#335da8 --ss-onbrand(html inline)=#ffffff
+    sidebar active link   ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe DOES NOT FOLLOW (ink rgb(255, 255, 255), and the re-point did NOT reach this element)
+    sidebar active label  ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe DOES NOT FOLLOW (ink rgb(255, 255, 255), and the re-point did NOT reach this element)
+    sidebar active icon   ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe DOES NOT FOLLOW (ink rgb(255, 255, 255), and the re-point did NOT reach this element)
+    tab rail active       ABSENT on this surface
+    btn-primary           ABSENT on this surface
+before  operator /profile light-ar  theme=null dir=rtl admin=true debugbar=0 --theme-color=#335da8 --ss-onbrand(html inline)=#ffffff
+    sidebar active link   ABSENT on this surface
+    sidebar active label  ABSENT on this surface
+    sidebar active icon   ABSENT on this surface
+    tab rail active       ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe DOES NOT FOLLOW (ink rgb(255, 255, 255), and the re-point did NOT reach this element)
+    btn-primary           ABSENT on this surface
+before  operator /setting dark-en  theme=dark dir=ltr admin=true debugbar=0 --theme-color=#335da8 --ss-onbrand(html inline)=#ffffff
+    sidebar active link   ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe FOLLOWS --ss-onbrand
+    sidebar active label  ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe FOLLOWS --ss-onbrand
+    sidebar active icon   ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe FOLLOWS --ss-onbrand
+    tab rail active       ABSENT on this surface
+    btn-primary           ABSENT on this surface
+before  operator /profile dark-en  theme=dark dir=ltr admin=true debugbar=0 --theme-color=#335da8 --ss-onbrand(html inline)=#ffffff
+    sidebar active link   ABSENT on this surface
+    sidebar active label  ABSENT on this surface
+    sidebar active icon   ABSENT on this surface
+    tab rail active       ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe FOLLOWS --ss-onbrand
+    btn-primary           ABSENT on this surface
+before  operator /setting dark-ar  theme=dark dir=rtl admin=true debugbar=0 --theme-color=#335da8 --ss-onbrand(html inline)=#ffffff
+    sidebar active link   ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe FOLLOWS --ss-onbrand
+    sidebar active label  ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe FOLLOWS --ss-onbrand
+    sidebar active icon   ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe FOLLOWS --ss-onbrand
+    tab rail active       ABSENT on this surface
+    btn-primary           ABSENT on this surface
+before  operator /profile dark-ar  theme=dark dir=rtl admin=true debugbar=0 --theme-color=#335da8 --ss-onbrand(html inline)=#ffffff
+    sidebar active link   ABSENT on this surface
+    sidebar active label  ABSENT on this surface
+    sidebar active icon   ABSENT on this surface
+    tab rail active       ink rgb(255, 255, 255)   on fill rgb(51, 93, 168)       6.42:1  --ss-on-brand=#ffffff   probe FOLLOWS --ss-onbrand
+    btn-primary           ABSENT on this surface
+
+before: 44 family readings, 22 follow --ss-onbrand, 0 cells refused

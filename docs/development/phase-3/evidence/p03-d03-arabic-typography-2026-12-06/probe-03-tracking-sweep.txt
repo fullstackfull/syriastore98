@@ -1,0 +1,10 @@
+«الوثائق» at font-size 12px, on the real Arabic documentation index
+
+  set        computed    text width   box width   client rects
+  0          normal           31.06       55.06              1
+  0.005em    0.06px           31.06       55.06              1
+  0.01em     0.12px           31.06       55.06              1
+  0.02em     0.24px           31.06       55.06              1
+  0.03em     0.36px           31.06       55.06              1
+  0.04em     0.48px           31.06       55.06              1
+  0.08em     0.96px           31.06       55.06              1

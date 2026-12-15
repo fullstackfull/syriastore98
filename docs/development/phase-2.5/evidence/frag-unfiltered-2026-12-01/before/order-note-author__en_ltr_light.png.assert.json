@@ -1,0 +1,30 @@
+{
+  "capture": "order-note-author__en_ltr_light.png",
+  "capturedAt": "2026-12-01T03:50:21.620Z",
+  "claimed": {
+    "surface": "order-note-author",
+    "route": "/order-view/eyJpdiI6IkRKRjE0YzBzOHpuMjBEVExsSlQvSlE9PSIsInZhbHVlIjoicmhreWtUbWI2SFQxb2dHNkdCK2pQdz09IiwibWFjIjoiMTQ5YWQ3ZGI4MGMyNjk5NjA3ODlkYTQ1NWY2NzRmODllYmM1NjQ5NGUwODdkYWIzMGY0MTc4ZDEwZjdiYTEwYiIsInRhZyI6IiJ9",
+    "container": ".ss-card__body",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/order-view/eyJpdiI6IkRKRjE0YzBzOHpuMjBEVExsSlQvSlE9PSIsInZhbHVlIjoicmhreWtUbWI2SFQxb2dHNkdCK2pQdz09IiwibWFjIjoiMTQ5YWQ3ZGI4MGMyNjk5NjA3ODlkYTQ1NWY2NzRmODllYmM1NjQ5NGUwODdkYWIzMGY0MTc4ZDEwZjdiYTEwYiIsInRhZyI6IiJ9",
+    "search": "",
+    "title": "Ecommercego saas - Order Detail",
+    "status": 200,
+    "landmarkSelector": ".ss-card__body",
+    "landmarkFound": true,
+    "contentTextLen": 2078,
+    "contentInnerTextLen": 51,
+    "contentHead": "Status : Pending Assign to delivery boy Paid Unpaid",
+    "visibleControls": 3,
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "341acf6136a6216f6f317576d6b308d4"
+  }
+}

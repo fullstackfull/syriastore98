@@ -1,0 +1,29 @@
+{
+  "capture": "blog_category__dark-en.png",
+  "capturedAt": "2026-12-01T01:45:33.242Z",
+  "claimed": {
+    "surface": "/blog-category",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/blog-category",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Blog Category",
+    "h1": "Blog Category",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 139,
+    "contentInnerTextLen": 137,
+    "contentHead": "10 25 50 100 Entries Per Page Name Action Nothing here yet Items appear here once you add them. Showing 0 to 0 of 0 entries Previous Next",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "eb8928acc1887858a2a54b06c3bc3e9d"
+  }
+}

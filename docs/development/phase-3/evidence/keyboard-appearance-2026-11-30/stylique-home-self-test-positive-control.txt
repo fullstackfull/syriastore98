@@ -1,0 +1,66 @@
+Capturing the storefront surfaces through the Feature test...
+
+   PASS  Tests\Feature\Storefront\StorefrontKeyboardMeasurementTest
+  ✓ every measured surface is the surface the theme and the direction i… 3.42s  
+  ✓ every measured surface is the surface the theme and the direction i… 0.91s  
+  ✓ every measured surface is the surface the theme and the direction i… 0.97s  
+  ✓ every measured surface is the surface the theme and the direction i… 0.96s  
+  ✓ every measured surface is the surface the theme and the direction i… 1.01s  
+  ✓ every measured surface is the surface the theme and the direction i… 1.07s  
+
+  Tests:    6 passed (150 assertions)
+  Duration: 8.58s
+
+SS_SF_ONLY="home-stylique" -- NARROWED RUN. These figures are not the published set; re-run with the variable unset for that.
+
+2 captures. Self-test: ON
+
+
+PER PAGE
+surface/theme/lang/appearance            dir  inj  tabbable stops  noInd weak offsc namel inver unre click  minRing
+home stylique/ar/light                  rtl  240  24       24     19    1    0     0     0     0    1      2.64:1
+home stylique/ar/dark                   rtl  240  24       24     19    4    0     0     0     0    1      1.13:1
+home stylique/en/light                  ltr  240  24       24     19    1    0     0     0     0    1      2.64:1
+home stylique/en/dark                   ltr  240  24       24     19    4    0     0     0     0    1      1.13:1
+
+NOINDICATOR — 76 finding(s), first 12:
+  home stylique/ar/light: a "الانتقال إلى المحتوى الرئيسي" — indicator present but outline alpha 0
+  home stylique/ar/light: a "Logo" — indicator present but outline alpha 0
+  home stylique/ar/light: select "حدد الفئة" — indicator present but outline alpha 0
+  home stylique/ar/light: input#desktop-search-input "البحث"
+  home stylique/ar/light: a "تسجيل الدخول" — indicator present but outline alpha 0
+  home stylique/ar/light: button "المظهر: حسب الجهاز. اضغط للتبديل إلى فات" — indicator present but outline alpha 0
+  home stylique/ar/light: a#cart-toggle "0" — indicator present but outline alpha 0
+  home stylique/ar/light: button "Arabic"
+  home stylique/ar/light: span "Go to slide 1" — indicator present but outline alpha 0
+  home stylique/ar/light: span "Go to slide 2" — indicator present but outline alpha 0
+  home stylique/ar/light: a "offer-image" — indicator present but outline alpha 0
+  home stylique/ar/light: button "جميع المنتجات" — indicator present but outline alpha 0
+
+WEAKINDICATOR — 10 finding(s), first 12:
+  home stylique/ar/light: div "Next slide" 2.64:1 — outline offset 0 drawn on the parent: ring 248,121,108 on rgb(255, 255, 255) = 2.64:1 (against the element it would read 2.64:1)
+  home stylique/ar/dark: button "البحث" 1.32:1 — outline offset 0 drawn on the parent: ring 11,18,31 on rgb(38, 43, 51) = 1.32:1 (against the element it would read 7.09:1)
+  home stylique/ar/dark: button "تصفح جميع الفئات" 1.32:1 — outline offset 0 drawn on the parent: ring 11,18,31 on rgb(38, 43, 51) = 1.32:1 (against the element it would read 7.09:1)
+  home stylique/ar/dark: a "Shop Now" 1.13:1 — outline offset 0 drawn on the parent: ring 11,18,31 on rgb(27, 31, 37) = 1.13:1 (against the element it would read 7.09:1)
+  home stylique/ar/dark: a "Shop Now" 1.13:1 — outline offset 0 drawn on the parent: ring 11,18,31 on rgb(27, 31, 37) = 1.13:1 (against the element it would read 7.09:1)
+  home stylique/en/light: div "Next slide" 2.64:1 — outline offset 1 drawn on the parent: ring 248,121,108 on rgb(255, 255, 255) = 2.64:1 (against the element it would read 2.64:1)
+  home stylique/en/dark: button "Search" 1.32:1 — outline offset 0 drawn on the parent: ring 11,18,31 on rgb(38, 43, 51) = 1.32:1 (against the element it would read 7.09:1)
+  home stylique/en/dark: button "Browse All Categories" 1.32:1 — outline offset 0 drawn on the parent: ring 11,18,31 on rgb(38, 43, 51) = 1.32:1 (against the element it would read 7.09:1)
+  home stylique/en/dark: a "Shop Now" 1.13:1 — outline offset 0 drawn on the parent: ring 11,18,31 on rgb(27, 31, 37) = 1.13:1 (against the element it would read 7.09:1)
+  home stylique/en/dark: a "Shop Now" 1.13:1 — outline offset 0 drawn on the parent: ring 11,18,31 on rgb(27, 31, 37) = 1.13:1 (against the element it would read 7.09:1)
+
+CLICKONLY — 4 finding(s), first 12:
+  home stylique/ar/light: div "self-test pseudo control" — inline onclick, not focusable
+  home stylique/ar/dark: div "self-test pseudo control" — inline onclick, not focusable
+  home stylique/en/light: div "self-test pseudo control" — inline onclick, not focusable
+  home stylique/en/dark: div "self-test pseudo control" — inline onclick, not focusable
+
+PER APPEARANCE
+  light  pages=2   stops=48    no-indicator=38   weak-indicator=2    offscreen=0    nameless=0    order-inversions=0    click-only=2    unreached=0    worst-ring=2.64:1
+  dark   pages=2   stops=48    no-indicator=38   weak-indicator=8    offscreen=0    nameless=0    order-inversions=0    click-only=2    unreached=0    worst-ring=1.13:1
+
+130 checks on 4 pages (2 appearances x 2 captures). 0 premise/structural failure(s), of which 0 are captures that did not re-theme. 12 off-origin request(s) aborted.
+FINDINGS  no-indicator=76  weak-indicator=10  offscreen-focus=0  nameless=0  order-inversions=0  click-only=4  unreached=0
+
+SELF-TEST: the run must NOT be clean. OK — it reported findings.
+EXIT=0

@@ -1,0 +1,23 @@
+
+path                 lang want obs  theme  HTTP  ss-theme  premise  title
+------------------------------------------------------------------------------------------------------------
+/reports             en   ltr  ltr  light  200   -         ok           Ecommercego saas - Customer Reports
+/order-reports       en   ltr  ltr  light  200   -         ok           Ecommercego saas - Sales Report
+                      console: Failed to load resource: the server responded with a status of 500 (Internal Server Error)
+/reports             en   ltr  ltr  dark   200   -         PREMISE-FAIL Ecommercego saas - Customer Reports
+                      -> sheet=style.css wanted dark
+/order-reports       en   ltr  ltr  dark   200   -         PREMISE-FAIL Ecommercego saas - Sales Report
+                      -> sheet=style.css wanted dark
+                      console: Failed to load resource: the server responded with a status of 500 (Internal Server Error)
+/reports             ar   rtl  ltr  light  200   -         PREMISE-FAIL Ecommercego saas - Customer Reports
+                      -> dir=ltr wanted rtl
+/order-reports       ar   rtl  ltr  light  200   -         PREMISE-FAIL Ecommercego saas - Sales Report
+                      -> dir=ltr wanted rtl
+                      console: Failed to load resource: the server responded with a status of 500 (Internal Server Error)
+/reports             ar   rtl  ltr  dark   200   -         PREMISE-FAIL Ecommercego saas - Customer Reports
+                      -> dir=ltr wanted rtl; sheet=style.css wanted dark
+/order-reports       ar   rtl  ltr  dark   200   -         PREMISE-FAIL Ecommercego saas - Sales Report
+                      -> dir=ltr wanted rtl; sheet=style.css wanted dark
+                      console: Failed to load resource: the server responded with a status of 500 (Internal Server Error)
+
+8 rows, 6 not clean. screenshots+json in docs/development/phase-5/evidence/p05-17-report-chart-bodies-2026-12-01

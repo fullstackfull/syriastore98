@@ -97,7 +97,7 @@ against rendered output.
 which doubled every sum in one test. Scope row scans to `<tbody>`.
 
 **`ConvertEmptyStringsToNull` means a blank box arrives as NULL, not `''`.** Pinned by
-`SecretSettingNonSettingStoresTest::test_an_empty_box_arrives_as_null…`. An earlier draft of
+`SecretSettingNonSettingStoresTest::test_an_empty_box_arrives_as_null_and_resolve_treats_it_as_absent`. An earlier draft of
 three docblocks reasoned about `''` and was wrong.
 
 ---

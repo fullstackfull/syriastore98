@@ -106,13 +106,62 @@ class Wishlist extends Model
         return $this->hasone(ProductVariant::class,'id','variant_id');
     }
 
-    public static function WishCount()
+    /**
+     * `CUST-005` / ITEM 14 — THE HEADER FAVOURITES BADGE, WITH THE STORE LIMB IT NEVER HAD.
+     * =============================================================================================
+     *
+     * WHAT THIS COUNTED BEFORE: `where('customer_id', …)` and nothing else. A `customers` row
+     * belongs to one store, so in the shipped product the number was usually right — but it is
+     * right by ACCIDENT, and the accident has already failed elsewhere on this very surface:
+     * `WishlistController::wishlist()` carried the same shape and showed a customer store A's
+     * products inside store B's storefront, which is why that handler now has the predicate.
+     *
+     * WHY ADD IT ANYWAY. `Wishlist` is absent from `config/tenancy.php`'s `scoped_models` and has
+     * no `StoreScope`, so there is NO predicate for any principal underneath this. A shopper can
+     * hold rows at two stores whenever one `customers` identity is reused — the storefront's own
+     * writer stamps `store_id` on every row precisely because the row is per store. The limb costs
+     * one clause and removes the CLASS rather than the instance, which is the whole argument for
+     * it; the number on a correctly-shipped store does not change.
+     *
+     * THE STORE COMES FROM THE REQUEST'S OWN ROUTE, via `getRouteStoreId()`. MEASURED: none of the
+     * three theme headers has `$store` in scope — all three build their links from `$slug` — so an
+     * argument-only design would have had each header run its own `getStore()` lookup. The
+     * argument exists for a caller that already holds the id and for the tests, and the route is
+     * the shipped path.
+     *
+     * IT IS `getRouteStoreId()` AND NOT `getCurrentStore()`, which answers from the `web` guard:
+     * null for a shopper, and for a shopper who also holds a merchant login it answers for THAT
+     * MERCHANT — the measured shape of `P1-SEC-71`. `getRouteStoreId()` is the same source
+     * `getStore()` reads, is memoised per request keyed by the slug, and survives the
+     * `setParameter()` re-pointing `HomeController` does for custom domains.
+     *
+     * IT RETURNS 0 WHEN NO STORE RESOLVES, deliberately: the alternative is the platform-wide
+     * total, i.e. one store's badge reporting rows a shopper saved at another. A badge that reads
+     * 0 is a wrong number; a badge that reads another store's rows is a disclosure, and this
+     * method has no store to be right about off a storefront route.
+     *
+     * THAT EARLY RETURN IS NOT LOAD-BEARING TODAY, AND THE MEASUREMENT IS RECORDED SO NOBODY
+     * TRUSTS IT MORE THAN IT DESERVES: with nothing to resolve, `$storeId` is 0 and the query is
+     * `where('store_id', 0)`, which matches no row, so the count is already 0 without it -- the
+     * mutation that removes it SURVIVES, declared in
+     * `tests/Support/bin/mutate-item13-14-favourites-badge.py`. It stays because it states the
+     * refusal, and because it fails closed if the `?? 0` above ever becomes a null:
+     * `where('store_id', null)` compiles to `IS NULL`, which WOULD match rows.
+     */
+    public static function WishCount($storeId = null)
     {
         $return = 0;
+
         if (auth('customers')->check()) {
+            $storeId = $storeId !== null ? (int) $storeId : (int) (getRouteStoreId() ?? 0);
+
+            if ($storeId <= 0) {
+                return 0;
+            }
 
             $return = Wishlist::where('customer_id', auth('customers')->user()->id)
-            ->count();
+                ->where('store_id', $storeId)
+                ->count();
         }
 
         return $return;

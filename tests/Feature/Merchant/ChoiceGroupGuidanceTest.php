@@ -53,7 +53,7 @@ class ChoiceGroupGuidanceTest extends SecurityTestCase
         Cache::flush();
     }
 
-    private function editorHtml(string $path = '/product/create'): string
+    private function editorHtml(string $path = '/product/create', ?string $language = null): string
     {
         [$merchant, $store] = $this->makeTenant();
         $this->grantPermission($merchant, 'Create Product');
@@ -73,6 +73,20 @@ class ChoiceGroupGuidanceTest extends SecurityTestCase
             $path = '/product/' . $id . '/edit';
         }
 
+        /*
+         * THE LOCALE IS THE PRINCIPAL'S, NOT `app()->setLocale()`, and that distinction cost a
+         * wrong reading before this parameter existed. `layouts/app.blade.php` derives BOTH the
+         * rendered language and `dir` from `auth()->user()->language`, so a probe that set the app
+         * locale and made an HTTP request got `dir="ltr"` and English hints under `ar` and would
+         * have reported the Arabic half as working when nothing had been translated.
+         */
+        if ($language !== null) {
+            $merchant->language = $language;
+            $merchant->save();
+            (new \App\Models\User)->flushCache();
+            $merchant = \App\Models\User::find($merchant->id);
+        }
+
         $response = $this->actingAs($merchant)->get($path);
 
         $this->assertSame(200, $response->getStatusCode(),
@@ -89,6 +103,41 @@ class ChoiceGroupGuidanceTest extends SecurityTestCase
         }
 
         return $html;
+    }
+
+    /**
+     * The instruction element's OWN text, scoped to the element.
+     *
+     * EVERY ASSERTION ABOUT WHAT AN INSTRUCTION SAYS MUST COME THROUGH HERE, and that is a
+     * correction with a measurement behind it. `test_the_backorder_choice_explains_its_consequence`
+     * used to take `strip_tags(substr($html, strpos($html, 'id="..."'), 400))` -- 400 characters
+     * FROM THE ATTRIBUTE -- and both of its assertions were satisfied without a single character of
+     * real instruction:
+     *
+     *   window: 'id="stock_order_status-group-help">1 Do Not Allow'   (49 chars)
+     *   - length > 40:            satisfied by the ATTRIBUTE TEXT plus the next radio's label,
+     *                             because the window starts AT the attribute and `strip_tags`
+     *                             leaves attribute text in.
+     *   - matches order|stock|…:  satisfied by THE ID IT WAS LOOKING FOR. The string
+     *                             `stock_order_status-group-help` contains both "stock" and
+     *                             "order", so the assertion matched its own search anchor.
+     *
+     * That is CLAUDE.md's "a census satisfied by prose about the thing it measures" in a new
+     * syntax: satisfied by its own anchor. The element's own text was `"1"`, measured on the
+     * rendered edit screen.
+     */
+    private function instructionText(string $html, string $group): string
+    {
+        $pattern = '~<p[^>]*\bid="' . preg_quote($group, '~') . '-group-help"[^>]*>(.*?)</p>~s';
+
+        $this->assertMatchesRegularExpression($pattern, $html,
+            $group . ': no `<p id="' . $group . '-group-help">` on the page, so there is no '
+            . 'instruction element to read. A hint rendered as something other than a paragraph '
+            . 'would also land here, and would need this pattern re-deriving rather than widening.');
+
+        preg_match($pattern, $html, $m);
+
+        return preg_replace('/\s+/', ' ', trim(strip_tags($m[1] ?? '')));
     }
 
     /** @return array<string, string[]> */
@@ -207,6 +256,90 @@ class ChoiceGroupGuidanceTest extends SecurityTestCase
     }
 
     /**
+     * `instructionText()` IS PINNED DIRECTLY, BECAUSE THE SCREEN CANNOT SEE ITS OWN LOOSENESS.
+     *
+     * ADDED AFTER A MUTATION SURVIVED. Replacing the element-scoped read with the old
+     * 400-character window from the attribute left every case above GREEN -- and correctly so:
+     * once the hints are repaired, the real instruction is long and meaningful, so a window
+     * reading past it answers the same. The scoping only matters when the CONTENT is wrong, which
+     * is a combination no single mutation of the view or the helper can produce.
+     *
+     * So the property is asserted on synthetic markup instead: an element that says `1` followed
+     * by plenty of text that would satisfy both the length floor and the keyword. This is the same
+     * correction `OperatorContrastSurfaceCensusTest` needed for its matcher -- supply the input the
+     * real page does not happen to provide.
+     */
+    public function test_the_instruction_reader_is_scoped_to_the_element(): void
+    {
+        $html = '<fieldset aria-describedby="stock_order_status-group-help">'
+            . '<p class="ss-field__hint" id="stock_order_status-group-help">1</p>'
+            . '<label>Do Not Allow</label><label>Allow but notify the customer when stock runs out'
+            . ' so they can still order and buy it</label></fieldset>';
+
+        $this->assertSame('1', $this->instructionText($html, 'stock_order_status'),
+            'the reader is picking up text from AFTER the instruction element. A window from the '
+            . 'attribute is satisfied by its own anchor -- `stock_order_status-group-help` '
+            . 'contains both "stock" and "order" -- and by the radio labels that follow it, which '
+            . 'is how a hint rendering as `1` passed a length floor of 40 and a '
+            . '`~order|stock|sell|buy~` match.');
+
+        /* AND THE CONVERSE, so the case above cannot pass by always returning the first character:
+           a real instruction comes back whole. */
+        $real = '<p class="ss-field__hint" id="stock_status-group-help">'
+            . 'This is what customers see on the product page.</p><span>unrelated</span>';
+
+        $this->assertSame('This is what customers see on the product page.',
+            $this->instructionText($real, 'stock_status'),
+            'the reader truncated or widened a correct instruction.');
+    }
+
+    /**
+     * AN INSTRUCTION THAT RESOLVES BUT SAYS NOTHING IS THE THIRD STATE NOBODY GUARDED.
+     *
+     * `x-ss.choice-group`'s docblock names two states and forbids both: an orphan hint nothing
+     * references, and an `aria-describedby` pointing at nothing -- *"a dangling reference is worse
+     * than silence."* MEASURED on the rendered `/product/{id}/edit` screen, there is a THIRD:
+     * a reference that RESOLVES PERFECTLY to an element containing the single character `1`.
+     *
+     * `product/edit.blade.php` carried `:hint= + HINT1 +` and `:hint= + HINT2 +` -- placeholder
+     * text left behind by a paused checkpoint. Blade compiles that attribute to `'hint' => true`
+     * (plus a stray `HINT1` attribute in the bag), `@if ($hint)` is satisfied, and
+     * `{{ $hint }}` on a boolean prints `1`. No syntax error, so `php -l` passes and the page is
+     * HTTP 200 -- which is why nothing caught it.
+     *
+     * AND THE TWO TESTS POINTED AT THAT SCREEN BOTH PASSED OVER IT. `..._associated_both_ways`
+     * asserts the id EXISTS, the reference RESOLVES and nothing DANGLES -- all three true of
+     * `<p id="stock_status-group-help">1</p>`. It never asked what the element says. The backorder
+     * case asked, and asked a 400-character window that answered with its own anchor (see
+     * `instructionText()`). So this is the assertion that was missing, not a duplicate of either.
+     *
+     * WHAT IT REFUSES: fewer than 25 characters, and anything that is only digits or punctuation.
+     * The length floor is deliberately well under the shortest real instruction (the stock-status
+     * one is 93 characters) so that rewording copy cannot redden it, while `1` cannot pass.
+     *
+     * @dataProvider editorPaths
+     */
+    public function test_each_group_instruction_actually_says_something(string $path): void
+    {
+        $html = $this->editorHtml($path);
+
+        foreach (self::GROUPS as $name) {
+            $text = $this->instructionText($html, $name);
+
+            $this->assertGreaterThanOrEqual(25, mb_strlen($text),
+                $path . ' / ' . $name . ': the instruction element renders '
+                . json_encode($text) . ', which is too short to be guidance. `aria-describedby` '
+                . 'resolves to it, so a screen reader announces exactly that. Check the view for a '
+                . 'placeholder hint -- Blade compiles an unquoted attribute to boolean true and '
+                . '`{{ $hint }}` prints it as 1.');
+
+            $this->assertDoesNotMatchRegularExpression('~^[\d\s\p{P}]+$~u', $text,
+                $path . ' / ' . $name . ': the instruction is ' . json_encode($text) . ' -- only '
+                . 'digits or punctuation. That is what a boolean hint renders as.');
+        }
+    }
+
+    /**
      * THE CONSEQUENTIAL CHOICE IS EXPLAINED. "Allow BackOrders" decides whether the store takes
      * money for stock it does not have, and the three options' difference appeared nowhere.
      *
@@ -216,15 +349,77 @@ class ChoiceGroupGuidanceTest extends SecurityTestCase
     {
         $html = $this->editorHtml($path);
 
-        $start = strpos($html, 'id="stock_order_status-group-help"');
-        $this->assertNotFalse($start, 'premise: the backorder instruction is missing');
-
-        $text = strip_tags(substr($html, $start, 400));
+        /* SCOPED TO THE ELEMENT. This read a 400-character window from the attribute and both
+           assertions below were satisfied by the anchor itself -- see `instructionText()`. */
+        $text = $this->instructionText($html, 'stock_order_status');
 
         $this->assertGreaterThan(40, mb_strlen(trim($text)),
             'the backorder instruction is too short to explain what the three options do');
         $this->assertMatchesRegularExpression('~order|stock|sell|buy~i', $text,
             'the backorder instruction does not describe what happens when stock runs out');
+    }
+
+    /**
+     * THE HINTS REALLY RENDER IN ARABIC, ON THE REAL SCREEN, IN THE REAL DIRECTION.
+     *
+     * `test_the_instructions_are_translated` compares `trans()` for the two locales, which proves
+     * the ENTRIES exist. It does not prove the screen uses them: a view could hard-code English, or
+     * the layout could render `ltr` for an Arabic merchant, and that comparison would stay green.
+     * `ChoiceGuidanceCoverageTest`'s coupon case makes the rendered claim for coupons by rendering
+     * the view directly with `app()->setLocale()`; this makes it over HTTP, which is the path that
+     * also exercises the layout's direction.
+     *
+     * AND THE DIRECTION IS ASSERTED, because it is the half `app()->setLocale()` cannot reach: the
+     * layout takes `dir` from the PRINCIPAL'S `language` column, so an Arabic merchant must get
+     * `dir="rtl"` and an English one must not. A probe that set only the app locale measured
+     * `ltr` for both and would have passed this screen as bidirectional when it was not.
+     *
+     * DARK MODE IS NOT RE-ASSERTED HERE, deliberately. The hint is
+     * `<p class="ss-field__hint">`, and that class's dark treatment is already pinned by
+     * `ChoiceGuidanceCoverageTest::test_both_mirrored_sheets_put_the_instruction_and_legend_on_the_white_dark_modal`,
+     * which fails if `--ss-grey-600` is not the token on the white dark-modal surface. Rendering
+     * the editor a third time to re-read a token another ratchet owns would be duplication, and
+     * the admin theme is an owner-filtered SETTING rather than a request flag, so a careless dark
+     * render here would have measured the LIGHT page -- the trap `serve-dev.sh` records.
+     *
+     * @dataProvider editorPaths
+     */
+    public function test_the_group_instructions_render_in_arabic_and_mirror(string $path): void
+    {
+        $seen = [];
+
+        foreach (['en', 'ar'] as $language) {
+            $html = $this->editorHtml($path, $language);
+
+            $expectRtl = $language === 'ar';
+            $isRtl = (bool) preg_match('~<html[^>]*dir="rtl"~', $html);
+
+            $this->assertSame($expectRtl, $isRtl,
+                $path . ' / ' . $language . ': the document direction is '
+                . ($isRtl ? 'rtl' : 'ltr') . '. The layout takes `dir` from the principal\'s '
+                . '`language`, so an Arabic merchant reading an LTR editor is the defect -- and a '
+                . 'test that sets only the app locale cannot see it.');
+
+            foreach (self::GROUPS as $name) {
+                $seen[$language][$name] = $this->instructionText($html, $name);
+            }
+        }
+
+        foreach (self::GROUPS as $name) {
+            $this->assertMatchesRegularExpression('~\p{Arabic}~u', $seen['ar'][$name],
+                $path . ' / ' . $name . ': the instruction renders with no Arabic script under '
+                . '`ar`, so `__()` fell back to the English key on the screen even though the '
+                . 'entry comparison passes.');
+
+            $this->assertNotSame($seen['en'][$name], $seen['ar'][$name],
+                $path . ' / ' . $name . ': the instruction renders identically in both locales.');
+
+            /* AND IT IS NOT A STUB. A one-word Arabic entry would satisfy both assertions above. */
+            $this->assertGreaterThanOrEqual(25, mb_strlen($seen['ar'][$name]),
+                $path . ' / ' . $name . ': the Arabic instruction is '
+                . json_encode($seen['ar'][$name]) . ' -- too short to be the guidance the English '
+                . 'one gives.');
+        }
     }
 
     /**

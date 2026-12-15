@@ -170,14 +170,14 @@ it**, and the distinction is what makes this package independently executable:
 
 ### A latency note that must not be lost
 
-**AUTHZ-16 and AUTHZ-18 are not currently exploitable.** `DeliveryBoy::$fillable` lists
-`commission_percentage` and `is_commission_enabled`, both handlers write them, and **no migration
-creates either column** — measured against a real fully-migrated MySQL 8.0.46 schema. So both
-endpoints answer 500 to every caller and their authorization holes are **latent**. Their gates are
-already in place (closed in this package) and
-`tests/Feature/Security/CredentialBoundaryTest::test_the_driver_table_still_lacks_the_columns_the_create_handler_writes`
-fails the day those columns arrive, so the sequencing cannot be forgotten. This is a schema gap of
-the same family as GATE F's missing tables and should join that register.
+**AUTHZ-16 and AUTHZ-18 were recorded here as not currently exploitable, and THAT PREMISE HAS SINCE
+BEEN REFUTED — re-measured 2026-12-02.** This package read `DeliveryBoy::$fillable` as listing
+`commission_percentage` and `is_commission_enabled` with **no migration creating either column**, so
+both endpoints answered 500 to every caller and the holes were **latent**. Both columns now have a
+migration — `database/migrations/2026_11_02_000500_add_commission_columns_to_delivery_boys_table.php`
+— and `CredentialBoundaryTest::test_the_driver_create_endpoint_is_live_and_creates_in_the_callers_own_store`
+drives that endpoint through to a create. `CLAUDE.md` §1 records the same refutation from a dump. The
+sequencing pin specified here, `CredentialBoundaryTest` → `test_the_driver_table_still_lacks_the_columns_the_create_handler_writes`, was never written under that name, so whether these two holes are still latent is the security queue's to re-read; the schema gap itself still belongs in GATE F's register.
 
 ---
 

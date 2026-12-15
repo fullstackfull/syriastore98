@@ -1,0 +1,29 @@
+{
+  "capture": "blog_category__light-ar.png",
+  "capturedAt": "2026-12-01T01:46:50.919Z",
+  "claimed": {
+    "surface": "/blog-category",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/blog-category",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - فئة المدونات",
+    "h1": "فئة المدونات",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 135,
+    "contentInnerTextLen": 135,
+    "contentHead": "10 25 50 100 إدخالات لكل صفحة الاسم الإجراءات لا يوجد شيء هنا بعد تظهر العناصر هنا بعد إضافتها. تظهر 0 إلى 0 من 0 إدخالات السابق التالي",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "a6bd96e95f17f1a39bd9e5e268319a67"
+  }
+}

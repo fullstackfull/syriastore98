@@ -1,0 +1,550 @@
+# Remaining-action register
+
+**Opened 2026-12-13** under the owner's FULL PRODUCT COMPLETION directive §9, which asks for *"a
+concise remaining-action register"* and, in the same breath, for **no further assessment exercise**.
+So this file records only what is already known from existing evidence. It is a dispatch sheet, not
+an audit, and nothing in it was measured for the purpose of writing it.
+
+It supersedes nothing. `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` stays the matrix,
+`MASTER-PLAN-GAP-REGISTER.md` stays the gap register, and
+`docs/development/PROJECT-STATE.md` stays the handoff.
+
+---
+
+## 1. Held on a human, and on nobody else
+
+| # | Action | Who |
+|---|---|---|
+| H1 | Work `.github/SECURITY-DIFF-REVIEW.md` against its 18-item pack, then add `SECURITY-DIFF-REVIEW: completed` on its own line to PR #144's body | a person, not an assistant |
+| H2 | An **independent** financial review against its 12-item pack | a second person |
+
+**Measured 2026-12-13** on PR #144 at head `16428c50a` (`state=open`, `merged=false`,
+`mergeable=true`, `mergeable_state=unstable`): **0 reviews**, **0** standalone unfenced
+`SECURITY-DIFF-REVIEW: completed` lines, security pack **18 unticked / 0 ticked**, financial pack
+**12 unticked / 0 ticked**. That is an anchored reading, not a standing fact — re-read the PR
+rather than quoting this line. No
+assistant may tick either, record either, or merge past either. These two gates are the whole of what
+holds the `main` merge; the automated checks are a separate question and are measured at the head,
+never quoted from a document.
+
+---
+
+## 2. Outside this container, by the owner's own boundaries
+
+Each of these is blocked by something no amount of engineering here reaches. They are **not**
+backlog and must not be re-dispatched to a lane.
+
+| id | what it needs |
+|---|---|
+| `GOV-120` / `P1-SEC-40` / #120 | a deployment. The deny rules are armed **in the repository** and proved on real Apache and nginx; arming is not deploying, and conflating the two is a recorded past error. The exposed database dump must not be accessed or imported. |
+| `GAP-030` / `GAP-050` | owner authorisation **and** production access, to rotate `APP_KEY` |
+| `P04-FIN-04` / `D-N40` | a restored production copy, which #120 forbids bringing here |
+| `P01-G9`, `GAP-232` capture, `P2.5-G-03` capture (if it resolves to one) | human acceptance |
+| `GOV-137` | the post-Phase-06 audit, which §1 of the directive stops |
+| `P05-03` / `GAP-151` | an owner decision on a CI MySQL service |
+| `P05-08` repoint | would change a live saved segment's membership **and** a public API key the shipped Flutter app reads. Resolved **additively** instead — `collected` and `retained` ship beside the order-value figure on five surfaces and the Flutter model parses all eight ledger keys. Do not repoint. |
+| `J24` | the `FLOAT_PRECISION` caveat withdrawal. Its stated basis is measured-refuted (`$table->float()` emits a MySQL `double`; `2500000.49` round-trips exactly), and a caveat that overstates is its own trustworthiness defect — but it changes what a financial report claims about itself, so it belongs in the financial review pack (H2), not in a lane commit. |
+
+### 2.1 The eight that are still `OWNER DECISION REQUIRED`, and what each needs
+
+**Nine until `P01-LEDGER-OWN-05` closed later on 2026-12-13.** Its limb (b), `pint`, was the only
+one left, and it was decided under the delegation against adoption: a repo-wide reformat moves
+nearly every line in `app/` at once, the citation census measured 147 hard-stale citations in 104
+test files and 1,364 in 112 documents *before* anybody reformatted, several ratchets are still keyed
+on a line inside a REQUIRED CI job, and the whitespace would cost the human security reviewer their
+signal. What would change the decision is written into the row so it is not re-argued from scratch.
+
+**`J24` is NOT one of the eight and must not be dispatched to a lane, which is a correction to an
+earlier reading of it, including mine.** The `MetricCaveat::FLOAT_PRECISION` wording looks like an
+owner taste question and is not: the row's own *"what would settle it outright"* is
+`SHOW CREATE TABLE orders` **on production**. If that column is a real `FLOAT` there, the error is
+the control's (`999999.99` -> `1000000`) and a re-wording written today to the measured magnitude
+would UNDERSTATE on the very column it describes. So the sentence stays byte-identical, in the
+conservative direction, and the blocker is production access — §2's kind of boundary, not §2.1's.
+
+Fourteen on 2026-12-13 morning, **nine** by the evening, eight after that. Five were resolved under the owner's
+delegation and their rows say how: `P05-01` (`D-N43` answered and built), `P2.5-C-03` (the brand-hue
+disposition ratified), `P06-04` and `P06-05` (re-termed, because their own measured fields already
+said nothing waited on the owner) and `P04-P9-01` (re-cast by the fallback its own Next action
+prescribed). The nine below are not backlog either — each needs something this container does not
+hold, so **do not dispatch one to a lane**:
+
+| id | what it needs, and from whom |
+|---|---|
+| `P01-F7` | **where an alert goes** — an address, a distribution list, a webhook or a paging account, with thresholds stated against it. Engineering's five parts are closed. A fabricated destination is worse than none, because it reads as alerting while delivering nowhere. |
+| `P01-LEDGER-OWN-02` | the owner re-rates `D7`/`D-10` against the anonymous-HTTP retrieval finding and decides rotation order relative to deploying the deny rules |
+| `P01-LEDGER-OWN-05` | **(b) the `pint` adoption decision only.** (c) is discharged, and the Phase 02 browser suite's fixture is ordinary engineering and is dispatched to Lane B. |
+| `P01-LEDGER-OWN-08` | the owner states scrub vs purge and the notification decision; rehearsal needs a restored copy |
+| `P01-LEDGER-OWN-09` | merchant rotation guidance, plus a read-only production access-log check |
+| `P01-RP-0` | the whole #120 production sequence, in order, authorised |
+| `P01-RP-5` | the true wallet balances, the COD collection record and the historical product costs. **No invented historical financial values** — the owner said so, and three live financial-integrity defects rest on real numbers nobody here has. |
+| `P01-RP-6` | the owner's explicit acceptance of a revenue-affecting behaviour change. Human acceptance; the closeout says it "is not waived". |
+| `P05-10` | **the decision half only, and it is now largely overtaken.** The owner's 2026-12-13 pricing ruling names `applied_discount_amount` as the authoritative monetary value, which is exactly the "no coupon figure can be made authoritative" blocker — so the report IS buildable and is dispatched to Lane H. What stays the owner's is the recorded `F134`/`F135` review itself. |
+
+**Standing, and not negotiable by any lane:** no production deployment, no production migration, no
+production credential rotation, no destructive production backfill, no second pricing engine, no
+invented historical financial values, no weakening or quarantining of a test or a security control,
+no fabricated human acceptance, no force-push, no history rewrite. WorkDo vendor boundaries hold
+(`packages/workdo/`, first-party `LynomiaChat` excepted). Main integration is not authorization to
+deploy.
+
+---
+
+## 3. Dispatched — eleven implementation lanes
+
+One git worktree each, so no two `php artisan test` processes share a `storage/`. Each lane commits
+locally and **does not push**; Lane L merges into `claude/admiring-goldberg-74e7u4`, the only branch
+authorized to push.
+
+| lane | worktree | assignment |
+|---|---|---|
+| A Foundation / security | `wt/a-foundation` | `P01-SEC-13` (prepared-not-applied migration; SQLite's type affinity is what hid it, so verify on a real MariaDB), Sanctum token lifetime without a new 401 on a client path, the work queue's engineering-ready hardening |
+| B Merchant experience | `wt/b-merchant` | Phase 02 partials |
+| C Premium merchant + Flutter | `wt/c-premium-flutter`, `wt-flutter/c-premium` | Phase 2.5 partials (33 of 52 verified), `P2.5-G-03` |
+| D Storefront / themes / website / docs | `wt/d-storefront` | **`PRICE-006`** shopper price explanation across storefront, cart and checkout; `GAP-190`/`CUST-003` dynamic filters |
+| E Catalogue / pricing / inventory / orders | `wt/e-catalogue` | **`PRICE-007`** remainder (`coupon_final_amount`, `user_coupons.amount`), `GAP-186` `PRICE-002` tier and price lists, `GAP-183`, `GAP-185`, `GAP-182` default clause |
+| F Payments / refunds / integrations | `wt/f-payments` | Phase 04 payment, refund, COD and returns partials |
+| G Marketing / loyalty / segments | `wt/g-marketing` | Phase 05 partials, `GAP-191` `MKT-005` VIP and referral tiers |
+| H Analytics / reports / dashboards | `wt/h-analytics` | `P05-03`…`P05-06`, `P05-23`, `D-N35` (five defined metrics that reach no surface), `GAP-192` |
+| I SaaS / Super Admin / platform ops | `wt/i-saas` | **`ADM-001`** command dashboard and decision queue, `GAP-232`, `GAP-195`, `GAP-198`, `GAP-199` |
+| J Support / marketplace / IAM / compliance | `wt/j-support` | `P06-03` against `SUPPORT-001`…`005`, `GAP-197` fourth clause, `GAP-196` `MARKET-003` submission portal, `GAP-194` |
+| K Laravel–Flutter parity | `wt/k-parity`, `StoreSyria_app98` | admin API parity, additively only; the Contract suite is blocking |
+
+**Second batches, dispatched 2026-12-13 as each lane reported.** A lane that reports is resumed with
+its context rather than replaced, so it keeps what it measured:
+
+| lane | second batch |
+|---|---|
+| C | the Phase 06 OPERATOR surfaces it measured as the remaining design-system debt (`plans/*`, `marketplace/pricing`, `store/index`, `superadmin/dashboard`) plus `P06-01`, `P06-02`, `P06-06`. Phase 2.5 is **exhausted for merchant scope**, measured: the one merchant-scope candidate left, `product/list`'s `card-header-right`, is not dead markup — 38 CSS declarations across three stylesheets |
+| D | the thirteen remaining Phase 03 rows: `P03-A-03`, `A-04`, `B-06`, `C-01`, `C-02`, `C-03`, `C-05`, `D-03`, `D-04`, `D-07`, `E-02`, `M0-01`, `MP-01` |
+| I | `SAAS-001`, `SAAS-002`, `SAAS-007`, `OPS-001`. Its parked items stay parked and were right to be: `CTRL-003`/`J44` would invent the owner's five policy texts, `OPS-003`'s `D2` forbids picking a value |
+
+**The Flutter repository is deliberately one merge behind.** Lane C's `4598467` is not merged, because
+lane K holds `/home/user/StoreSyria_app98` with uncommitted work and `claude/admiring-goldberg-74e7u4`
+is checked out there. Merging into a checkout a lane is working in is the corruption CLAUDE.md §3
+records. It merges once lane K reports; the Flutter branch is otherwise exactly `origin/main`.
+
+Added to the lanes after the first dispatch, each because nothing else would have found it: Lane B
+the Phase 02 browser-suite fixture (`P01-LEDGER-OWN-05`); Lane H `P05-10`'s coupon-redemption
+report, now unblocked by the owner's pricing ruling, and `D-N35`'s five surface-less metrics; Lane D
+`GAP-190`'s dynamic filters; Lane E `GAP-186`'s tier and price lists; Lane J `MARKET-003`'s
+submission portal; Lane G `MKT-005`'s tiers; Lane I `ADM-001`'s unreachable half. `J24` — the
+`FLOAT_PRECISION` withdrawal — is reserved to the integrator for the financial review pack, because
+it changes what a financial report claims about itself.
+
+### 3.0 Third dispatch — 2026-12-13, when B, E and G ran out of their own families
+
+Three lanes reported every row in their families discharged of ENGINEERING residual (B: 11 Phase 02
+partials all parked on `D-29.7`, Arabic linguistic acceptance, `J53` or owner-reserved Flutter
+response keys; E: every Phase 04 partial on an owner or acceptance residual; G: the Phase 05
+marketing set). Rather than let three strong lanes idle, each was re-cut onto work no running lane
+holds, with the slices written out so two lanes cannot build the same thing:
+
+| Lane | Second slice | Why it is not a collision |
+|---|---|---|
+| B | `P01-G2`, `P01-G4`, `P01-G6`, `P01-LEDGER-SEC-32`, `P01-RP-2`, `P01-D2`, `P01-G10` | Phase 01 is the largest partial bucket (19 + 4 verification-incomplete) and lane A alone cannot finish it quickly. Lane A was told the same split in the same round and asked to say so if it had already started one of B's seven. |
+| E | `P04-FL-02`, `P04-GOV-01`, `P04-P2-03`, `P04-P6-04`, `P04-P9-02`, `CHAN-001`, `P04-CH-01`, `P04-COD-01`, and the `PRICE-007` remainder (`coupon_final_amount`, `user_coupons.amount`) | The Phase 04 rows its first batch never reached; `P04-CH-01`/`COD-01` are verification-incomplete in the same family. |
+| G | `GAP-188`, `189`, `192`…`196`, `199`, `231`, `232`, plus the aggregate matrix row `MEASURED, NONE VERIFIED COMPLETE` (the eighteen recovered MKT/ANA ids) | §3.1's twenty minus the five lane E closed, the one lane D holds, its own `GAP-191` and lane J's two. The aggregate row is marketing/analytics, i.e. G's own family. |
+
+`P01-G5` and `P01-G9` were withheld from both Phase 01 lanes: `G5` is owner ruling `J53` whose
+reconciliation is the integrator's, `G9` is human acceptance. The three recovered texts (1 GOV,
+2 ARCH) that were never found stay unfound — a lane that invents one has made the register worse.
+
+### 3.1 The twenty recovered requirements
+
+`GAP-182`…`GAP-199`, `GAP-231`, `GAP-232` were recovered on 2026-11-16 and tracked in the gap
+register but **never in the matrix**, so no lane reading the matrix finds them.
+**THAT SENTENCE WAS TRUE WHEN WRITTEN AND IS NOW FALSE FOR NINETEEN OF THE TWENTY — MEASURED
+2026-12-13 BY THE INTEGRATOR, AND THE DIRECTION OF THE ERROR IS THE DANGEROUS ONE: it reads as more
+work than exists, so a lane acting on it would write a matrix section that is already there.** Every
+requirement id these twenty rows name was checked against the `### ` headings of
+`MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`. Thirteen are tracked by a section of their own
+(`INV-006`, `PRD-002`, `PRD-005`, `ORD-008`, `PRICE-002`, `PRICE-006`, `CUST-003`, `SAAS-007`,
+`CUST-005`, `OPS-002`, `SUPPORT-004`, `ADM-001`, `ADM-002`); `PRICE-004` and `PRICE-005` likewise;
+`KYC-001`…`KYC-003`, `MARKET-001`…`MARKET-005` and `CTRL-001`…`CTRL-004` each have a section per id;
+`CHAN-001`…`CHAN-004` are one **family-level group** section, which is why a per-id grep reports
+three of them missing and is wrong; and `MKT-005` is traced under `P05-11`, which the
+`P05-MKT-ANA` section states in as many words. **THE RESIDUE IS EXACTLY ONE: `GAP-198` / `IAM-003`.**
+`grep -c 'IAM-003'` over the matrix is **0**, and `IAM-001`, `IAM-002` and `IAM-004` are absent too —
+the matrix has **no IAM section at all**, so the whole family is invisible to any lane that reads it,
+while `SAAS`, `KYC`, `OPS`, `CTRL`, `MARKET` and `SUPPORT` each have one. Handed to lane J, which owns
+the IAM family, with the four recovered texts (`DECISION-ID-REGISTER.md:237-240`) and this head's
+measurements: `OperatorTwoPersonApprovalTest` + `OperatorApprovalSwitchIsNamedTest` +
+`IncidentStateMachineTest` → **54 passed, 423 assertions**. **The consequence for the figures is
+separate and is the integrator's:** 19 of the 20 are now counted twice — once inside the matrix's own
+population and again in the `Plus 20 recovered` adder — so the adder overstates the open population
+by 19 rows and must be re-derived FROM THIS MEASUREMENT once the IAM section lands. It is a double
+count being removed, **not** a reduction in scope, and it is written down here so that nobody reads
+the smaller project-wide figure as one. **DONE 2026-12-13, LATER THE SAME DAY.** Lane j-support's
+`IAM-001` … `IAM-004` family group landed, closing the residue, so the adder was re-derived to **0**
+and the project-wide figure from 414/196 to **394 / 218 verified / 176 not** — the matrix's *Totals*
+section carries the measurement verbatim and says in its own words that the smaller figure is the
+double count going away. Five documents moved with it (`CLAUDE.md`, `PROJECT-STATE.md`, the closure
+package, the owner brief and the matrix's own reconciliation table); `tests/Unit/Governance`
+202 passed / 2,349 assertions. The gap register keeps all twenty rows: *tracked in the matrix* and
+*`COVERAGE NOT ASSESSED` in the register* are different questions and only the first one moved. All twenty are
+dispatched above. They were assessed from existing evidence on 2026-12-08
+(`MASTER-PLAN-DISPOSITION-2026-12-08.md` §E) and that assessment is **not** repeated here — but its
+evidence standard was *"the class exists"*, which is below the owner's completion standard, and
+`GAP-188`/`PRICE-006` proves the gap: the register calls it built because `PriceExplanation` exists,
+while the owner has since ruled the shopper-facing explanation must be built. So each lane re-reads
+its own items against the completion standard rather than inheriting a verdict.
+
+Promoting any of the twenty into the asserted matrix moves `MasterPlanTraceabilityCountsTest` with
+it. That edit is Lane L's, once lane evidence lands, and it is deliberately not bundled into the
+frozen #144 candidate.
+
+---
+
+## 3.2 The integrator's single figure pass — deferred on purpose, and what is in it
+
+Every lane is told not to touch a status label or a counter, because two lanes moving one asserted
+figure in parallel is how branches come to disagree about a number. The cost of that rule is a queue,
+and this is the queue. It runs ONCE, after the last lane merge, not in the middle of nine open lanes:
+
+1. **`PRICE-002` has no `###` section in the requirement matrix** while `PRICE-001` and `003`–`007`
+   do — a requirement that reads as tracked without being tracked (`GAP-347`'s shape). Raised by
+   lane E, which correctly did not do it: splicing one moves four ratcheted figures including
+   CLAUDE.md §4's Phase 04 row.
+2. **CLAUDE.md §3's `flutter test` figure is stale** — it reads 2,548 passed / 80 skipped; lane K
+   measured the baseline before its own change at **3,195 / 80**, and 3,210 / 80 after. Same class as
+   the figures §3 already warns about, and nothing asserts it.
+3. **`P02-G5` (workspace UI preferences) needs a re-term, not engineering.** Measured here:
+   `WorkspacePreferences` keys by employee id AND store id, `layouts/app.blade.php` reads it into
+   `data-ss-rail` and the inline bootstrap restores the rail before the sidebar paints, so the
+   shared-terminal defect the `Gap` field still describes is gone and the store is a database row
+   rather than a browser slot. What the row calls the remaining half — "cross-device persistence" —
+   is a **recorded design choice** in that service's own docblock (*"a merchant who collapses the
+   rail on a laptop has said nothing about their phone"*), not an absence. Re-term with that
+   reasoning quoted, or leave the status and correct the `Gap` field; either way the figures move.
+4. **`P02-K8`** — lane K reports its engineering closed and the row now says in terms not to read its
+   `PARTIALLY IMPLEMENTED` label as a brief. Same treatment as 3.
+5. **The twenty recovered requirements** (§3.1) are promoted into the asserted matrix as lane
+   evidence lands; that is what moves `MasterPlanTraceabilityCountsTest`'s published subset.
+6. **The gap-register row count** is re-derived FROM THE ROWS once, after the last merge. Two lanes
+   each adding one row on the same day each wrote "600 → 601" and the truth was 602; the count is
+   never taken from a branch's claim.
+7. Then `resync-traceability-summaries.py`, then `MasterPlanTraceabilityCountsTest` until green, then
+   the four-suite ratchet set.
+
+**THE PASS RAN ON 2026-12-13 AND SIX OF THE SEVEN ITEMS ARE DONE.** 1 (the `PRICE-002` section, spliced with the wholesale/segment, tier and channel limbs measured BUILT and markets NOT), 2 (CLAUDE.md §3's `flutter test` figure, replaced with *0 failed* and a deliberate refusal to quote a pass count, because the number moved several hundred between two measurements on the same pinned 3.47.7), 3 and 4 (`P02-G5` and `P02-K8` re-termed to `VERIFIED COMPLETE`, neither of them new engineering — both were engineering-closed rows whose stale descriptive fields had outlived their own later bullets), 6 (the register count re-derived from the rows: **605**) and 7 (the resync, then `tests/Unit/Governance` + `tests/Unit/Ci` at **492 passed / 13,100 assertions / 0 failed**). **Item 5 is measured and handed to lane J**, for the reason §3.1 now records: the promotion is one section, not twenty, and the figure consequence is a double count to remove rather than twenty rows to add. **Fourteen dependent figures moved across six documents, every one taken from a measurement rather than from arithmetic on the last one** — which is the rule the pass exists to keep, and the two reds that caught the one time I summed instead (`UnescapedOutputCensusTest`'s Blade count, and the brief's own scan) are the argument for it.
+
+## 3.2b One measured instrument hole, handed to the lane that owns it
+
+**`RowsCarryOneDecisionBulletPerFieldTest` CANNOT SEE A FIELD MARKER THAT CARRIES A QUALIFIER, SO
+FOURTEEN ROWS CARRY TWO DECISION BULLETS OF ONE FIELD AND THE CENSUS COUNTS ZERO** (measured
+2026-12-13 by the integrator; handed to lane B, which owns the gate). `bulletsOf()` keys on
+`^- \*\*<Field>:\*\*` — an exact colon straight after the field name — while the document's own house
+style also writes `- **Next action (superseded 2026-12-06):**`, `- **Responsible (restated
+2026-12-06):**` and `- **Next action, UPDATED 2026-12-13 — …**`. Both directions are blind:
+
+- **Zero.** `PRD-002`, `PRD-005` and `PRICE-007` read as carrying no `Next action`, and `PRD-005`
+  and `SAAS-004` as carrying no `Responsible`. All five do carry them; each was checked by eye.
+- **Duplicate, which is the direction that matters.** With the matcher widened to
+  `^- \*\*<Field>[^*\n]*\*\*`, fourteen rows gain a second bullet of one field the census has never
+  seen: `Gap` on `P04-CH-01`, `INV-006`, `PRD-002`, `PRD-005`, `P05-02`; `Next action` on `PRD-005`,
+  `P05-11`, `P05-13`, `P05-14`, `P05-15`, `P05-16`, `P05-18`, `P05-21`, `P05-23`. `PRD-005` visibly
+  has two, one dated 2026-12-06 and one *"(earlier, superseded in part)"*.
+
+The parser was replicated exactly before any of this was believed — same heading regex, same
+end-at-any-heading rule, same bullet pattern — and it reproduces **393 rows, Gap 288, Responsible
+391, Next action 390** to the digit, which is why the widened figures (292 / 392 / 393) are trusted
+too. **`MIN_ROWS_CARRYING` is separately slack by about sixty** on two of its three floors
+(240/330/330 against those measured values), which is why three genuinely BROKEN markers earlier the
+same day were invisible while the census passed; they surfaced only because `CHAN-001 … CHAN-004`'s
+premise case happened to read *"actual size 0 matches expected size 1"*, and two of the three were in
+censused rows.
+
+**THE FOURTEEN PAIRS ARE THE WORK, NOT THE MATCHER.** Widening it reddens the suite until each pair
+is collapsed into one bullet or declared in `DECLARED` with a reason established by reading both
+bullets, and that file's own docblock forbids widening a safe set to clear a red run. **Do not raise
+the floors while the matcher is narrow** — that would pin a figure wrong by fourteen rows. If lane B
+does not take it, it falls to the integrator at the end of the integration.
+
+## 3.3 The seven repository guards, measured on the integration head
+
+Run on `468e7786e` (2026-12-13), so the final gate does not have to re-run them blind. The scripts
+live in **`.github/scripts/`**, not `tests/Support/bin/`, and two of them take the REPOSITORY PATH
+where the others take a base ref — `guard-no-env-files.sh .` and
+`guard-composer-lock-integrity.sh .` against `origin/main` answer *"cd: origin/main: No such file or
+directory"* and *"composer.lock not found at origin/main/composer.lock"*, which read like findings
+and are an argument error. `guard-gate-f-containment.sh origin/main` is worse: it reports
+*"Found only 0 migration files. Expected 200+. The scan is wrong, so this guard would pass without
+checking anything. Refusing to pass."* — the guard catching its own blindness, which is the
+behaviour to copy, not a defect in the tree.
+
+| Guard | Argument | Result on `468e7786e` |
+|---|---|---|
+| `scan-secrets.sh` | `origin/main .` | **OK — no credential-shaped literals added in 4,911 changed files.** This is the run that was *killed at its background time limit* in an earlier session and left unmeasured; it does complete, it just takes far longer than a foreground limit allows, so background it and read the file. |
+| `guard-gate-f-containment.sh` | `.` | exit 0 — 336 discoverable migrations across both trees, nothing dropped on rollback, `cod_collection_events` created by exactly one migration that verifies its own measured structure, 8 superseded drafts parked and non-runnable. |
+| `guard-no-workdo-changes.sh` | `origin/main` | OK — no changes under `packages/workdo/` outside first-party modules. |
+| `guard-composer-lock-integrity.sh` | `.` | `vendor/` matches `composer.lock` exactly; nothing crossing a major version. |
+| `guard-test-isolation.sh` | `.` | OK — `phpunit.xml` pins the suite to sqlite `:memory:` and the bootstrap is wired. |
+| `guard-no-new-root-uploads.sh` | `origin/main` | OK — no file added under `uploads/`. |
+| `guard-no-env-files.sh` | `.` | exit 0 **with a warning**: the live `.env` remains reachable at `3c39c160:.env`. Accepted and deferred by the owner, OPEN and not fixed; the guard exits 0 deliberately so an accepted finding does not block development. |
+
+**`flag-sensitive-diff.sh origin/main` exits 1, and that is the gate working rather than a defect.**
+It answers *"This diff touches security-sensitive paths. Work through `.github/SECURITY-DIFF-REVIEW.md`
+and add the line `SECURITY-DIFF-REVIEW: completed` to the pull request description"* — i.e. the exit
+code IS §1's human item. Nobody should "fix" it, and a future reader should not record the branch as
+failing a guard on account of it: it will exit 1 until a person works the checklist, by design.
+
+## 3.4 Bounded residuals the lanes handed back, recorded so they are not lost
+
+Each of these arrived in a lane's closing report rather than in a document, which is the shape that
+disappears at the next context boundary. None is a blocker; each names what is left and why its lane
+stopped there.
+
+- **`GAP-274`, the image boxes whose width is a VIEWPORT FRACTION** (lane D). Blog cards and
+  collection tiles are all `w-full`, so a `sizes` figure for them cannot be read off a declared
+  Tailwind width the way the five fixed boxes were. **The pipeline half is done** — those columns
+  now have variants generated by `StorefrontImageVariantObserver` — so wrapping them needs only the
+  figures, from a real-browser measurement rather than a markup read. A bounded next slice, not a
+  defect.
+- **A theme SETTING image is uncovered by decision** (lane D): a logo, favicon, hero or offer banner
+  is a `settings` row, not a model, so there is no Eloquent event to hook and the observer cannot
+  reach it. Recorded as a boundary rather than a gap.
+- **`ImageVariants::WIDTHS` starts at 160**, so a 2.5rem icon is still over-served — by a known rung
+  instead of by the merchant's original upload, which is the improvement that was available. A
+  narrower rung changes the shared ladder pinned by `ImageVariantPathTest` and was not taken on one
+  slice's authority. stylique's `width="18"` header icon is deliberately unwrapped for the same
+  arithmetic.
+- **`CitedMethodsExistTest` reports EIGHT findings in a lane worktree whose `vendor/` is a symlink**
+  (lanes D and E, independently). All eight are vendor short-name collisions in payments/Xendit/Mollie
+  files and one Phase 02 document — `ApiRequestor::remoteCall()`, `Payment::canBeRefunded()` ×2,
+  `Invoice::getStatus()`, `ApiRequestor::httpClient()`, `Request::searchableColumnIndex()` ×2,
+  `Request::proxy()` — and **the count did not move across either lane's commits**, which is how both
+  established that none is in their diff. The fix is to qualify those citations, and it belongs with
+  whoever next touches the payment gateways.
+- **Two Flutter parity items need a NEW SERVER ROUTE and were reported rather than built** (lane K,
+  correctly): membership tiers (`customer-segments/{id}/tier` is declared in `routes/web.php` inside
+  the panel group and has no `api/admin` door at all) and the pick list (`order.pick_list` is a web
+  GET returning a view, keyed on `?orders[]=`). Four sibling order documents exist on the web and the
+  app has only the invoice. Adding a route is a public-API decision, not a parity chore.
+  **DISPATCHED 2026-12-13 AS LANE M, and the "public-API decision" is DECIDED rather than deferred:**
+  both endpoints are ADDITIVE `api/admin` routes that change no existing contract, and the web
+  surfaces they mirror already ship, so under the owner's delegated product and architecture
+  authority the integrator authorised building them. Brief: mirror each web handler's data and its
+  refusals exactly, a Contract test per endpoint (that suite IS the Flutter contract and blocks CI),
+  a Feature test per endpoint driving authorization in both directions keyed on the REASON, and the
+  Flutter screens with navigation, AR-RTL/EN-LTR, light/dark and error handling.
+  **DELIVERED AND MERGED 2026-12-13** (`5ada83016`, `9b95da8f0`, Flutter `49024ae67`). **THE LANE
+  BUILT THREE ENDPOINTS, NOT TWO, AND THE INTEGRATOR ACCEPTS THE THIRD.** It added
+  `GET api/admin/customer-segments` on its own judgement, having measured first that the string
+  `segment` occurs in three files of the app's `lib/` and **in none of them as an identifier**, and
+  that no `api/admin` segment route of any kind existed — so the authorised tier endpoint alone
+  would have been *a screen whose only caller is a merchant typing a primary key*, which is exactly
+  the "hidden or unreachable screen" the owner's completion standard names as not complete. The list
+  door mirrors `CustomerSegmentController::index()` (shipped on the web since `MKT-004`), shares the
+  same gate, store resolver and refusal sentences, reuses `Api\DashboardController::CustomerList()`'s
+  pagination keys, and changes no existing contract, so it falls inside the same delegated authority
+  that authorised the other two. Recorded as a decision rather than absorbed silently.
+  **The tier WRITE door (POST) was deliberately NOT built, and that reasoning is kept:** the web
+  handler records why a blank field means *"clear this"* there — the form is rendered with current
+  values in it — so a phone omitting a key would reproduce the very defect `updateTier()` exists to
+  correct, a merchant re-saving one field and silently taking a storefront label down. **That is a
+  separate decision with its own refusal set and is the one residual this lane leaves.**
+  **Two mutation findings worth carrying, because 31 green cases did not see either.** Nine mutants
+  on the new `index()`; seven caught at once, **two survived the whole file**, both in that gate:
+  dropping the OPERATOR limb left 31 green, because the only operator the list cases drove is
+  spelled `super admin` and `User::creatorId()` compares `type` with a **case-sensitive `==`**, so
+  for that spelling it answers the row's own id and the TENANT-OWNER limb admitted the operator
+  instead — the reason-keyed refusal assertion reads identically either way; and dropping the
+  tenant-owner limb left 31 green because every merchant those cases admit happened to hold
+  `Manage Customer`, so the PERMISSION limb admitted them. A case that drives the principal **only
+  each limb admits** now catches both. *A three-limb gate needs a principal per limb, or two of the
+  three are unasserted while the suite is green.*
+  **And the Flutter suite caught a real accessibility defect rather than the lane shipping it:** the
+  new wave control measured `Size(320.0, 44.0)` against the `Size(48, 48)` guideline in all four
+  locale/theme combinations, because `44.h` resolves to exactly 44.0 on the harness surface — *a
+  `ScreenUtil` height passes on one device and fails the guideline on another*. Fixed to
+  `kMinInteractiveDimension`, not suppressed. A second refusal (`fixed_header_above_list_shape_test`,
+  80.1dp of list left at text scale 2.0 with a 300dp keyboard) was answered by **fully reverting**
+  the file and moving the entry to a screen with no flexible child.
+
+## 3.5 The five handed-back residuals, each with its disposition
+
+Written 2026-12-13 by the integrator so that §3.4 is not read as five open items. Three are
+**deferred with their reason**, one is **refuted by measurement** and one is **dispatched** (above).
+
+- **`CitedMethodsExistTest`'s eight findings DO NOT REPRODUCE on the integration head, and the
+  probable cause is the instrument's environment rather than the citations.** Re-run on
+  `claude/admiring-goldberg-74e7u4` in a worktree with a REAL `vendor/` directory: **8 passed, 53
+  assertions, 0 failed**, including its own detector case (`the detector fires on an absent method
+  and not on a present one`), so the census was live and found nothing. Both lanes that reported the
+  eight were in a worktree whose `vendor/` was a SYMLINK to the shared one — the same configuration
+  lane J measured as making PHP resolve `App\*` and `Tests\*` from a different lane's tree
+  altogether. Every worktree now carries a real directory (checked, all eleven). **So the eight
+  citations are NOT qualified**, deliberately: qualifying a citation to satisfy a finding that does
+  not reproduce is speculative work, and if the finding returns on a clean tree it should be
+  measured again rather than inherited from this paragraph.
+- **`GAP-274`'s viewport-fraction image boxes: DEFERRED, bounded, with the reason.** Closing it needs
+  `sizes` figures from a real-browser measurement (Playwright and Chromium both resolve in this
+  container), not a markup read. The pipeline half ships, so every one of those images is served from
+  a generated variant today; what is missing is the per-breakpoint hint that would let the browser
+  pick a smaller one. A refinement over working functionality, which is why it loses to the parity
+  endpoints above.
+- **The theme SETTING image: a BOUNDARY, not a gap.** A logo, favicon, hero or offer banner is a
+  `settings` row rather than a model, so no Eloquent event exists for an observer to hook. Recorded
+  as decided, and it stays decided: reaching those would mean a different mechanism, not a wider
+  observer.
+- **`ImageVariants::WIDTHS` starting at 160: DEFERRED on the merits, not for want of authority.** A
+  narrower rung changes the shared ladder pinned by `ImageVariantPathTest`, i.e. every generated
+  variant of every image, to stop over-serving a 2.5rem icon by one rung — the icon is already served
+  from a generated variant rather than the merchant's original upload, which was the improvement
+  that mattered. The integrator holds the authority to change it and is choosing not to on that
+  arithmetic.
+
+## 3.6 Cross-lane hazards lane J measured, and what was done about each
+
+- **A worktree `vendor/` that is a SYMLINK makes PHP resolve `App\*` and `Tests\*` from another
+  lane's tree.** Lane J found its own worktree pointing at the shared `/home/user/syriastore98/vendor`
+  and PHP resolving classes from `/home/user/wt/d-storefront`; it replaced the symlink with a
+  hardlink tree (`cp -al`) without touching the shared vendor. **All eleven worktrees re-checked by
+  the integrator: every one is a real directory.** This is also the most likely cause of the eight
+  citation findings above, which is why that paragraph calls them unreproduced rather than fixed.
+- **Importing a mutation roster ran a full mutation pass against the working tree.** Lane J counted
+  16 unguarded rosters; the integrator measured **21** on the merged tree (five more arrived with
+  later merges) and guarded every one, proving both directions on a real roster: import leaves `git
+  status` byte-identical and the roster's constants still importable, and the same roster run for
+  real is 7 mutations / 7 caught / exit 0.
+- **`app/Helper/helper.php` cited `StoreController.php:1726-1735` with a bare filename** and meant
+  the VENDORED `Workdo\Marketing` controller; `app/`'s own `StoreController` holds no
+  `Password::defaults` at all, so a reader checking the claim in the obvious file concludes it is
+  false. Re-pointed to `::domainsetting()` and `::index()` by method and package path.
+- **`tests/Feature/Security` and `tests/Unit/Governance` are in no lane's per-slice set**, which is
+  how two operator routes arrived unmapped eight days apart and how a citation to a non-existent
+  method survived two green confirmation runs. Both belong in the standard slice set for any Phase 06
+  lane, and §4 below now says so.
+
+## 3.7 The independent authorization review of the three new `api/admin` doors
+
+Run on 2026-12-13 against `CustomerSegmentTierApiController` (list + tier detail) and
+`OrderPickListApiController`, because CLAUDE.md §6 requires it for *"any handler that reads an id
+from request input"*. **Verdict: no cross-tenant hole, no request-derived target, and no code change
+recommended.** The eight shapes were each checked against source rather than against the docblocks:
+no `if (! auth(<guard>)->user()) { $id = $request->... }` on any guard; every tenant comparison in
+SQL (`CustomerSegment::forStore()`, `PickList::forOrders()`, both `PackingSlip` lookups); `store_id`
+from the query string able only to SELECT among owned stores; the operator limb first and an operator
+who named no store refused rather than defaulted to store `1`, with a decoy tenant burning id 1 so
+the two numbers cannot collapse; a mixed-tenant `orders[]` wave refusing with a `refused` COUNT that
+is not an existence oracle, since a non-existent id and a foreign id each contribute exactly 1; no
+customer rows on either payload; both permission names seeded AND granted, so neither limb is a dead
+check; every refusal HTTP 200 + `status: 0`, so no new 401 reaches the Flutter app; and both paths
+read-only. It also checked a second-order question the lane had not claimed — `Customer` *is* scoped,
+so `customers_count` could have been silently ANDed to zero — and found the scope and the explicit
+predicate agree for every principal.
+
+Three findings, all comment-level. Two are taken, in `1049c493a`:
+
+| | Finding | Disposition |
+|---|---|---|
+| F1 | `routes/api.php` gave a FALSE mechanism: *"Laravel matches the static `customer-segments` ahead of any `{slug}` pattern regardless of order"*. `RouteCollection` matches in **registration order**. | **Corrected.** The conclusion holds for a measured reason instead: of the **82** routes the file registers before the admin group, **every one is a `Route::post`**, so no earlier declaration can match a GET at all. Written as a fact about the file's contents, not a property of the router — a single storefront `Route::get('{slug}/...')` above the group would shadow all three doors, and the door tests could not see it, because they filter `Route::getRoutes()` on the exact URI and so pin the declaration rather than the absence of a pattern outranking it. |
+| F3 | `AdminApiStore` claimed *"this class is never weaker"*. | **Qualified.** Too strong by one principal, now named in the docblock: a **staff member** with an empty `current_store` is refused by the web twin, whose fallback keys on `created_by = <their own id>` and so owns no store, and is SERVED by limb 3, which keys on the EMPLOYER. A widening within one tenant, of data they hold the ability for and can reach on the web by selecting a store — not a hole, but not "never weaker". Where it genuinely is narrower (the operator; `current_store` accepted only after the ownership query) the sentence now says which. |
+| F2 | `AdminApiLog::terminate()` writes the **entire JSON response body** to the `API_log` channel, and `RedactsApiLogFields::scrubbedResponseBody()` redacts by key name with no size cap — so up to 25 `customer_segments.name` values, and the wave's SKU names and order references, land in the log. | **CLOSED 2026-12-14 on the owner's ruling** — *"use safe, bounded, allowlisted API logging without sensitive response bodies"*. `RedactsApiLogFields` now INVERTS the set: `logSafeFields()` logs a value only when its key is on the allowlist (machine-generated structural tokens — ids, pagination, counts, enumerated outcomes, timestamps), so an unknown key is omitted BY DEFAULT; the credential denial stays on top of it, so a credential key is still named `[REDACTED]` rather than dropped as unknown. Three bounds where there were none: 4096 bytes a line with the truncation stated in the line, 5 described members a collection with the TRUE size reported, and no decode above 256KB. Narrowed on BOTH legs, since the same material travels on the request of every create/update door. **The emission is not removed or made conditional** (`.github/SECURITY-DIFF-REVIEW.md` Q4/Q5) and now carries MORE: route, method, HTTP status, envelope status and message, the principal's guard and row, the duration, and every collection's size. Measured in `tests/Feature/Security/ApiLogPayloadBoundaryTest` (13 cases, both directions, the 25 segment names and the wave's SKUs included); `CredentialSinksTest` updated to assert the stronger behaviour rather than the denylist. **What remains for the human:** retention and access on `storage/logs/api-*.log` itself, which is §3.23's second question and not an engineering one |
+
+The review's third citation — `OrderPickListApiController`'s *"narrower than the web twin's own
+guard"* — is **left as written**: read in context it is scoped to an operator who has chosen no
+merchant, and for that principal it is narrower. Applying a reviewer's list mechanically would have
+replaced a true sentence with a hedge.
+
+## 4. Rules that cost a lane real time when forgotten
+
+Not advice — each is a measured defect, and the long form is in `CLAUDE.md` §1 and §3.
+
+- A requirement with a model, a migration, a service class, an endpoint, a test, a doc entry or a
+  hidden screen is **not complete**. The journey is.
+- `isAbleTo()` alone **refuses the platform operator**; `@can()` is always false.
+- A handler-level check behind an `abort()`ing middleware is invisible to an HTTP test. Call the
+  handler, and key refusals on the **reason** — two 302s can be opposite facts.
+- `Product` and `Category` add **no** tenant predicate for any principal; `Coupon` is not scoped at
+  all. Eleven models *do* filter, which makes an "it is gone" assertion pass either way — assert
+  through `withoutGlobalScopes()`.
+- One `php artisan test` process per worktree, and **no `git merge` into a worktree while a suite
+  runs there** — PHPUnit reads source lazily and will measure a mixture of trees.
+- **A worktree's `vendor/` must be a real directory or a hardlink tree, never a symlink to the
+  shared one** — PHP then resolves `App\*` and `Tests\*` from whichever tree last dumped the
+  autoloader, which is somebody else's. `cp -al <main>/vendor <worktree>/vendor`.
+- **AND `ls -ld vendor` IS NOT A SUFFICIENT CHECK OF THAT RULE — MEASURED 2026-12-14, AFTER THE
+  REGISTER ALREADY CLAIMED "every worktree now carries a real directory (checked, all eleven)".**
+  A worktree's `vendor/` can be a REAL DIRECTORY that *contains* a farm of symlinked package
+  directories. Measured across the eleven: `syriastore98`, `e-catalogue`, `j-support` and
+  `f-payments` hold **0** symlinks, while **`g-marketing` and `h-analytics` hold 118 symlinks and
+  only 3 real directories** (`composer`, `phpunit`, `bin`). `ls -ld vendor` answers "directory" for
+  all six, so the check that was run could not see the difference.
+  - **WHAT IT BREAKS IS THE INSTRUMENT, NOT THE RUN.** `RecursiveDirectoryIterator` does not descend
+    a symlinked directory without `FOLLOW_SYMLINKS`, so any census that WALKS `vendor/` silently
+    builds an EMPTY safe set and then reports CORRECT citations as missing. Two lanes reported
+    `CitedMethodsExistTest` red with ~15 citations and called it pre-existing; measured in a tree
+    with a real `vendor/` the same test is **8 passed / 53 assertions / exit 0**. This is the
+    enumerate-the-safe-set hazard arriving through the filesystem rather than through a regex.
+  - **THE FUNCTIONAL HALF IS FINE AND THAT MATTERS FOR TRIAGE**, because the obvious conclusion from
+    "118 symlinks" is that the lane's results cannot be trusted. Verified: `vendor/composer` and
+    `vendor/autoload.php` are REAL in those trees and `autoload_psr4.php` maps
+    `'App\\' => $baseDir . '/app'` with `$baseDir = dirname($vendorDir)`, so first-party `App\*`
+    and `Tests\*` resolve to the lane's OWN tree. Their functional results stand; only
+    vendor-walking censuses were blinded.
+  - **DO NOT "REPAIR" A CITATION A BLINDED CENSUS REPORTS** — `AutoloaderResolvesThisWorktreeTest`'s
+    docblock forbids it, and the repair would make a correct citation wrong. Check with
+    `find vendor -maxdepth 1 -type l | wc -l`, not with `ls -ld vendor`.
+- **`tests/Feature/Security`, `tests/Feature/Tenancy`, `tests/Feature/Operations` and
+  `tests/Unit/Governance` belong in every lane's per-slice set.** **`tests/Feature/Operations` was
+  added 2026-12-14 on the same kind of evidence as `tests/Feature/Tenancy` below:**
+  `IntegrationFailureRailsTest::test_each_rail_is_one_funnel_serving_its_declared_call_sites` pins a
+  CALL-SITE COUNT per rail, and its own docblock says *"The counts are asserted below so the claim
+  cannot decay."* The `GAP-483` lane added a sixth `recordVerification()` call site, ran
+  `tests/Feature/Commerce` and four Unit directories, and the red — *"Failed asserting that 6 is
+  identical to 5"* — landed on the integrator two merges later. A lane that adds a CALL SITE to a
+  funnelled rail (mail, SMS, OTP, payment verification) should expect to move a count that lives
+  here, exactly as a lane that adds a ROUTE moves the censuses below. They are in nobody's today, which is how two operator routes reached
+  `PlatformOperatorOnly` unmapped on one axis eight days apart, and how a citation to a method that
+  does not exist survived two green confirmation runs of 3,168 and 2,770 tests. Both are cheap; the
+  gates they hold are not. **`tests/Feature/Tenancy` was added to this rule on 2026-12-13, and the
+  evidence is the cleanest instance yet: THREE ROUTES FROM ONE LANE REDDENED NINE CASES ACROSS FOUR
+  FILES IN THREE SLICES**, none of which that lane ran, and all of which arrived on the integrator at
+  the end of a 26,000-line Feature run — `AdminApiCensusVerdictCoverageGateTest` (2), the
+  `J21CourierReturnDoorCensusTest` driver-reachable ratchet (1), `RouteShadowingTest` (1) and the two
+  raw-query censuses (5). The lane's own Unit and Contract suites were green, twice, and could not
+  have seen any of it: every one of these gates is a Feature test. A lane that adds a ROUTE should
+  expect to move a route-population census, a middleware-count ratchet and a raw-query figure, and
+  those live here.
+- **A route added behind `PlatformOperatorOnly` needs TWO independent edits** —
+  `OperatorCapabilityMap::OPERATOR_SURFACE` and `OperatorAreas::AREAS` — because
+  `OperatorAreas::forPath()` answers `null` for an undeclared segment and **null ADMITS**. Skipping
+  either leaves the route ungoverned on that axis, silently.
+- **A mutation roster must drive its run under `if __name__ == '__main__':`.** Without it, importing
+  one rewrites product source and runs a full mutation pass against the working tree.
+- Redirect a long run to a file; piping through `tail` buffers the whole run and the wait goes blind.
+- The scratchpad is **shared** between lanes. Commit messages go on stdin (`git commit -F -`).
+- A census that reads comments can be satisfied, or broken, by prose about the thing it measures.
+  Cite the **method**, never the line.
+- This container **has** outbound egress. A fabricated bearer token has really reached a live payment
+  provider from here.
+- A worktree's `vendor/` can stop being its own. Measured in the MAIN checkout on 2026-12-13: a lane
+  had run `composer dump-autoload` against a shared `vendor/`, and `ReflectionClass` then resolved a
+  first-party class into `wt/d-storefront`, so a new method read as *"Call to undefined method"*.
+  Re-measured across all twelve trees afterwards: each boots with its own `basePath()` and resolves
+  `App\` to its own `app/`, so no lane result needed re-measuring. A lane reported the opposite
+  later the same day; **check it rather than believing or dismissing it**, in either direction.
+- **A reconciliation guard that withdraws a figure hides the bug that made it disagree.** PRICE-006's
+  breakdown withdraws itself past 0.005 against the server's charge, which is right — and a stray
+  `(int)` on the carriage made it withdraw on every fractional-delivery store, i.e. the feature was
+  absent rather than wrong, with no error anywhere. Drive a FRACTION through the HANDLER; a
+  service-level case that chooses its own float never executes the cast.
+- **A TEST FIXTURE IS INVALIDATED BY A LATER TIGHTENING, AND THE FAILURE THEN NAMES THE WRONG THING.**
+  Measured 2026-12-13, as two red tests in the required Feature gate 22,030 cases in.
+  `PasswordChangeRevokesOtherSessionsTest` posted `mobile => '0000000'`, a placeholder chosen when
+  `customers.mobile` had no validation rule at all; `GAP-215` (i) gave it one, and
+  `UsablePhoneNumber` strips a leading international `00` **before** counting digits, so seven zeros
+  reduce to five and the rule refuses them. `store()` validates the whole submission before writing,
+  so an invalid telephone number refused the password and the e-mail too — and the cases failed with
+  *"the account form did not change the password"*, which names neither validation nor the number
+  and reads as a revocation regression on a security path. **Two things follow.** First, a shared
+  fixture helper is a premise of every case that uses it, so assert it against the rule the handler
+  actually runs, in its own case, rather than letting four cases discover it through a side effect.
+  Second, and worse: one control in that same file was **passing for the wrong reason** — it drives a
+  wrong old password, but the `mobile` refusal arrives first and both are a 302 with a flash, so it
+  was measuring "a submission the validator rejected revokes nothing". The premise assertion could
+  not tell them apart, because no password change happens on either path. Key the refusal on the
+  **message**. A tightening three commits away is enough to do this; nothing in the diff that
+  tightened the rule touched the test that it broke.

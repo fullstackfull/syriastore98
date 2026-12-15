@@ -16,7 +16,7 @@
     @permission('Create Plan')
     @if (auth()->user()->type == 'super admin')
         <div class="text-end d-flex all-button-box justify-content-md-end justify-content-center">
-            <a href="{{ route('plan.create') }}" class="btn btn-sm btn-badge btn-primary" data-bs-toggle="tooltip"
+            <a href="{{ route('plan.create') }}" class="ss-btn ss-btn--primary ss-btn--sm ss-btn--icon" data-bs-toggle="tooltip"
             title="{{ __('Create New Plan') }}" aria-label="{{ __('Create New Plan') }}">
                 <i class="ti ti-plus"></i>
             </a>
@@ -48,11 +48,26 @@
                                     @if (\Auth::user()->type != 'admin')
                                         @permission('Edit Plan')
                                         <div class="d-inline-flex align-items-center">
-                                            <a class="btn btn-sm btn-info"
+                                            {{-- GAP-179 / P06-06 slice 2. THE GLYPH WAS INVISIBLE, not merely
+                                                 dim. `.btn-info` in the dark admin fills with the host's pale
+                                                 rgb(232,248,255) and the `<i>` inside is painted WHITE:
+                                                 1.09:1, against a 3:1 non-text floor, on the only edit
+                                                 affordance this card has. The button's own ink was legible,
+                                                 which is why a reading that measured the BUTTON and not the
+                                                 glyph would have called this fine.
+
+                                                 `.ss-btn--ghost` is this screen's own precedent -- the row
+                                                 actions in `plans/action.blade.php` already use exactly
+                                                 `ss-btn ss-btn--sm ss-btn--icon ss-btn--ghost` -- and takes
+                                                 `--ss-fg-muted`, which re-themes. `aria-label` and
+                                                 `aria-hidden` come from that precedent too: a `title` alone
+                                                 is not an accessible name on every assistive technology. --}}
+                                            <a class="ss-btn ss-btn--sm ss-btn--icon ss-btn--ghost"
                                                 href="{{ route('plan.edit', $plan->id) }}"
+                                                aria-label="{{ __('Edit') }}"
                                                 data-bs-toggle="tooltip"
                                                 title="{{ __('Edit') }}">
-                                                <i class="ti ti-pencil" ></i>
+                                                <i class="ti ti-pencil" aria-hidden="true"></i>
                                             </a>
                                         </div>
                                         @endpermission
@@ -87,8 +102,30 @@
                                 </div>
                             </div>
 
-                            <h3 class="mb-3 f-w-600 text-start text-primary">
-                                {{ !empty($setting['CURRENCY']) ? $setting['CURRENCY'] : '$' }}{{ $plan->price . ' / ' . (\App\Models\Plan::getDurationsArr()[$plan->duration]) }}</small>
+                            {{-- P2.5-F-02 / P06-06. THE PLAN PRICE IS A DELIBERATE BRAND ACCENT, so it
+                                 keeps the merchant's colour and stops taking it raw.
+
+                                 It wore the host's `.text-primary`, whose light-mode value is the raw
+                                 `--theme-color`: 6.42:1 at the shipped default and, measured over the
+                                 whole space the brand picker accepts, below the 3:1 floor this figure
+                                 needs as large text for 274,219 of 636,056 sampled colours (43.1%),
+                                 worst 1.00:1. Three of the eleven shipped presets fail it.
+
+                                 `.ss-text-brand` is the design system's brand-as-text utility and
+                                 carries the measured guarantee (4.70:1 worst on the light card,
+                                 4.50:1 worst on the dark one, over the same 636,056) -- so the accent
+                                 survives and the arithmetic moves out of this view.
+
+                                 ON A SPAN, NOT ON THE <h3>. `style-dark.css` declares
+                                 `h1,h2,h3,h4,h5,h6 { color: var(--bs-white) !important }`, which beats
+                                 any class rule, so a utility placed on the heading would be silently
+                                 dropped in dark mode and the accent would vanish with no error. The
+                                 design system records that trap above `.ss-text-danger`; this is it.
+
+                                 The stray `</small>` went with it: nothing opened it, so the parser
+                                 discarded it and it painted nothing either way. --}}
+                            <h3 class="mb-3 f-w-600 text-start">
+                                <span class="ss-text-brand">{{ !empty($setting['CURRENCY']) ? $setting['CURRENCY'] : '$' }}{{ $plan->price . ' / ' . (\App\Models\Plan::getDurationsArr()[$plan->duration]) }}</span>
                             </h3>
                             @if ($plan->price > 0 && $plan->trial != 0)
                                 <p class="mb-0">
@@ -103,31 +140,31 @@
                             <div class="row mb-0">
                                 <div class="col-4 text-start">
                                     @if ($plan->max_products == '-1')
-                                        <span class="h5 mb-0">{{ __('Unlimited') }}</span>
+                                        <span class="h5 mb-0 ss-text-strong">{{ __('Unlimited') }}</span>
                                     @else
-                                        <span class="h5 mb-0">{{ $plan->max_products }}</span>
+                                        <span class="h5 mb-0 ss-text-strong">{{ $plan->max_products }}</span>
                                     @endif
-                                    <span class="d-block text-sm">{{ __('Products') }}</span>
+                                    <span class="d-block text-sm"><span class="ss-muted">{{ __('Products') }}</span></span>
                                 </div>
                                 <div class="col-4 text-start">
-                                    <span class="h5 mb-0">
+                                    <span class="h5 mb-0 ss-text-strong">
                                         @if ($plan->max_stores == '-1')
-                                            <span class="h5 mb-0">{{ __('Unlimited') }}</span>
+                                            <span class="h5 mb-0 ss-text-strong">{{ __('Unlimited') }}</span>
                                         @else
-                                            <span class="h5 mb-0">{{ $plan->max_stores }}</span>
+                                            <span class="h5 mb-0 ss-text-strong">{{ $plan->max_stores }}</span>
                                         @endif
                                     </span>
-                                    <span class="d-block text-sm">{{ __('Store') }}</span>
+                                    <span class="d-block text-sm"><span class="ss-muted">{{ __('Store') }}</span></span>
                                 </div>
                                 <div class="col-4 text-start">
-                                    <span class="h5 mb-0">
+                                    <span class="h5 mb-0 ss-text-strong">
                                         @if ($plan->max_users == '-1')
-                                            <span class="h5 mb-0">{{ __('Unlimited') }}</span>
+                                            <span class="h5 mb-0 ss-text-strong">{{ __('Unlimited') }}</span>
                                         @else
-                                            <span class="h5 mb-0">{{ $plan->max_users }}</span>
+                                            <span class="h5 mb-0 ss-text-strong">{{ $plan->max_users }}</span>
                                         @endif
                                     </span>
-                                    <span class="d-block text-sm">{{ __('Users') }}</span>
+                                    <span class="d-block text-sm"><span class="ss-muted">{{ __('Users') }}</span></span>
                                 </div>
                             </div>
                             <div class="plan-card-detail d-flex text-center">
@@ -136,85 +173,85 @@
                                         <li class="d-flex align-items-center">
                                             <span class="theme-avtar">
                                                 <i
-                                                    class="text-primary ti ti-circle-plus"></i></span>{{ __('Custom Domain') }}
+                                                    class="text-primary ti ti-circle-plus"></i></span><span class="ss-text-strong">{{ __('Custom Domain') }}</span>
                                         </li>
                                     @else
-                                        <li class="text-danger d-flex align-items-center">
+                                        <li class="d-flex align-items-center">
                                             <span class="theme-avtar">
                                                 <i
-                                                    class="text-danger ti ti-circle-plus"></i></span>{{ __('Custom Domain') }}
+                                                    class="ss-text-danger ti ti-circle-plus"></i></span><span class="ss-text-danger">{{ __('Custom Domain') }}</span>
                                         </li>
                                     @endif
                                     @if ($plan->enable_subdomain == 'on')
                                         <li class="d-flex align-items-center">
                                             <span class="theme-avtar">
-                                                <i class="text-primary ti ti-circle-plus"></i></span>{{ __('Sub Domain') }}
+                                                <i class="text-primary ti ti-circle-plus"></i></span><span class="ss-text-strong">{{ __('Sub Domain') }}</span>
                                         </li>
                                     @else
-                                        <li class="text-danger d-flex align-items-center">
+                                        <li class="d-flex align-items-center">
                                             <span class="theme-avtar">
-                                                <i class="text-danger ti ti-circle-plus"></i></span>{{ __('Sub Domain') }}
+                                                <i class="ss-text-danger ti ti-circle-plus"></i></span><span class="ss-text-danger">{{ __('Sub Domain') }}</span>
                                         </li>
                                     @endif
                                     @if ($plan && $plan->enable_chatgpt == 'on')
                                         <li class="d-flex align-items-center">
                                             <span class="theme-avtar">
-                                                <i class="text-primary ti ti-circle-plus"></i></span>{{ __('Chatgpt') }}
+                                                <i class="text-primary ti ti-circle-plus"></i></span><span class="ss-text-strong">{{ __('Chatgpt') }}</span>
                                         </li>
                                     @else
-                                        <li class="text-danger d-flex align-items-center">
+                                        <li class="d-flex align-items-center">
                                             <span class="theme-avtar">
-                                                <i class="text-danger ti ti-circle-plus"></i></span>{{ __('Chatgpt') }}
+                                                <i class="ss-text-danger ti ti-circle-plus"></i></span><span class="ss-text-danger">{{ __('Chatgpt') }}</span>
                                         </li>
                                     @endif
                                     @if ($plan && $plan->pwa_store == 'on')
                                         <li class="d-flex align-items-center">
                                             <span class="theme-avtar">
                                                 <i class="text-primary ti ti-circle-plus"></i></span>
-                                            {{ __('Progressive Web App (PWA)') }}
+                                            <span class="ss-text-strong">{{ __('Progressive Web App (PWA)') }}</span>
                                         </li>
                                     @else
-                                        <li class="text-danger d-flex align-items-center">
+                                        <li class="d-flex align-items-center">
                                             <span class="theme-avtar">
                                                 <i
-                                                    class="text-danger ti ti-circle-plus"></i></span>{{ __('Progressive Web App (PWA)') }}
+                                                    class="ss-text-danger ti ti-circle-plus"></i></span><span class="ss-text-danger">{{ __('Progressive Web App (PWA)') }}</span>
                                         </li>
                                     @endif
                                     @if ($plan && $plan->shipping_method == 'on')
                                         <li class="d-flex align-items-center">
                                             <span class="theme-avtar">
                                                 <i class="text-primary ti ti-circle-plus"></i></span>
-                                            {{ __('Shipping Method') }}
+                                            <span class="ss-text-strong">{{ __('Shipping Method') }}</span>
                                         </li>
                                     @else
-                                        <li class="text-danger d-flex align-items-center">
+                                        <li class="d-flex align-items-center">
                                             <span class="theme-avtar">
                                                 <i
-                                                    class="text-danger ti ti-circle-plus"></i></span>{{ __('Shipping Method') }}
+                                                    class="ss-text-danger ti ti-circle-plus"></i></span><span class="ss-text-danger">{{ __('Shipping Method') }}</span>
                                         </li>
                                     @endif
                                     @if ($plan && $plan->enable_tax == 'on')
                                         <li class="d-flex align-items-center">
                                             <span class="theme-avtar">
-                                                <i class="text-primary ti ti-circle-plus"></i></span>{{ __('Enable Tax') }}
+                                                <i class="text-primary ti ti-circle-plus"></i></span><span class="ss-text-strong">{{ __('Enable Tax') }}</span>
                                         </li>
                                     @else
-                                        <li class="text-danger d-flex align-items-center">
+                                        <li class="d-flex align-items-center">
                                             <span class="theme-avtar">
-                                                <i class="text-danger ti ti-circle-plus"></i></span>{{ __('Enable Tax') }}
+                                                <i class="ss-text-danger ti ti-circle-plus"></i></span><span class="ss-text-danger">{{ __('Enable Tax') }}</span>
                                         </li>
                                     @endif
                                     @if ($plan && $plan->storage_limit != '0.00')
                                         <li class="d-flex align-items-center">
                                             <span class="theme-avtar">
                                                 <i class="text-primary ti ti-circle-plus"></i></span>
-                                            {{ $plan->storage_limit }}{{ __('MB Storage') }}
+                                            <span class="ss-text-strong">{{ $plan->storage_limit }}{{ __('MB Storage') }}</span>
                                         </li>
                                     @else
-                                        <li class="text-danger d-flex align-items-center">
+                                        <li class="d-flex align-items-center">
                                             <span class="theme-avtar">
                                                 <i
-                                                    class="text-danger ti ti-circle-plus"></i></span>{{ __('0 MB Storage') }}
+                                                    class="ss-text-danger ti ti-circle-plus"></i></span><span class="ss-text-danger">{{ __('0 MB Storage') }}</span>
                                         </li>
                                     @endif
                                 </ul>
@@ -264,7 +301,7 @@
                                                 <div class="row">
                                                     <div class="col-9">
                                                     <a href="{{ route('stripe', \Illuminate\Support\Facades\Crypt::encrypt($plan->id)) }}"
-                                                        class="btn w-100 btn-badge btn-primary d-flex align-items-center gap-2  justify-content-center">{{ __('Subscribe') }}
+                                                        class="ss-btn ss-btn--primary w-100 d-flex align-items-center gap-2 justify-content-center">{{ __('Subscribe') }}
                                                         <i class="fas fa-arrow-right"></i>
                                                     </a>
                                                     </div>  
@@ -273,7 +310,7 @@
                                                         @if ($plan && $plan->id != 1)
                                                             @if (\Auth::user()->requested_plan != $plan->id)
                                                                 <a href="{{ route('send.request', [\Illuminate\Support\Facades\Crypt::encrypt($plan->id)]) }}"
-                                                                    class="btn btn-badge btn-primary btn-icon w-100"
+                                                                    class="ss-btn ss-btn--primary w-100"
                                                                     data-title="{{ __('Send Request') }}" data-bs-toggle="tooltip"
                                                                     data-bs-placement="top" title="{{ __('Send Request') }}">
                                                                     <span class="btn-inner--icon"><i class="fas fa-share"></i></span>
@@ -295,7 +332,7 @@
                                                         @if (\Auth::user()->type != 'super admin' && \Auth::user()->plan_id != $plan->id)
                                                             @if ($plan->price > 0 && \Auth::user()->trial_plan == 0 && \Auth::user()->plan_id != $plan->id && $plan->trial == 1)
                                                                 <a href="{{ route('plan.trial', \Illuminate\Support\Facades\Crypt::encrypt($plan->id)) }}"
-                                                                    class="btn btn-lg btn-primary btn-badge btn-icon m-1 w-100">{{ __('Start Free Trial') }}</a>
+                                                                    class="ss-btn ss-btn--primary ss-btn--lg m-1 w-100">{{ __('Start Free Trial') }}</a>
                                                             @endif
                                                         @endif
                                                     </div>

@@ -1,0 +1,29 @@
+{
+  "capture": "category_order_sale_reports__light-ar.png",
+  "capturedAt": "2026-12-01T10:10:42.350Z",
+  "claimed": {
+    "surface": "/category-order-sale-reports",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/category-order-sale-reports",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - تقرير فئة المبيعات",
+    "h1": "تقرير فئة المبيعات",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1165,
+    "contentInnerTextLen": 919,
+    "contentHead": "هذه السنة الشهر الماضي هذا الشهر آخر 7 أيام أو اختر تاريخاً توليد فئات تطبيق إعادة تعيين Textiles ⁦462.00 USD⁩ هذه السنة (2026) إجمالي قيمة الأصناف المطلوبة. لي",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "53419ee41503eb42207ce8bf087d7540"
+  }
+}

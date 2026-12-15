@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\Schema;
  * WHY A SERVICE AND NOT AN ELOQUENT MODEL. Deliberately raw `DB::table()`, for the three reasons
  * `StockMovement`'s header gives and one more:
  *
- *   - 79 of 95 models in `app/Models` are `Cachable`. This row is written immediately before the
+ *   - most models in `app/Models` are `Cachable`. This row is written immediately before the
  *     caller leaves for the provider and read immediately when they return, so a `Cachable` model
  *     would serve a pre-write row from cache — here that means reading "no intent" for an intent
  *     that was just created, i.e. refusing a legitimate purchase.
@@ -129,6 +129,24 @@ class PlanPurchaseIntent
     private const MONEY_SCALE = 4;
 
     /**
+     * The width of the `reference` column, which is also the key `find()` looks up — `GAP-1185`.
+     *
+     * NAMED HERE BECAUSE IT IS A KEY AND NOT A FIELD WIDTH. A reference longer than this cannot be
+     * stored AND FOUND AGAIN, so `create()` refuses one rather than truncating it; see the refusal
+     * for why that direction is the only safe one.
+     * `PlanPurchaseIntentTest::test_a_reference_longer_than_its_column_is_refused_rather_than_truncated()`
+     * asserts this figure against the column's DECLARED width and, behaviourally, that a reference
+     * at the limit is stored and found again while one over it is refused — so a widened column is
+     * a failure there instead of a silent disagreement. It does NOT assert what the live column is:
+     * sqlite records no width for a `string(n)`, so an engine check belongs on a real MySQL.
+     * (The first form of this sentence named `PlanPurchaseIntentReferenceLimitTest`, which does not
+     * exist — a citation that was never right, which `CitedTestMethodsExistTest` calls *"a line
+     * number that never pointed anywhere, dressed as a fact"* and which its pattern missed because
+     * a bare class name carries no `::test_` tail.)
+     */
+    private const REFERENCE_LIMIT = 64;
+
+    /**
      * A numeric string as a SCALED INTEGER STRING, by string manipulation only.
      *
      * No float and no `bcmath`: `bcmath` is not installed here, is not declared in
@@ -182,6 +200,146 @@ class PlanPurchaseIntent
         }
 
         return ($negative && $digits !== '0' ? '-' : '') . $digits;
+    }
+
+    /**
+     * WHAT A CAPTURED AMOUNT IS, AGAINST THE SERVER-OWNED PAYABLE — owner decision `J23`.
+     * ============================================================================================
+     *
+     * > *"Bind provider-confirmed payments to the intended plan, merchant, currency and server-owned
+     * > payable amount. **Underpayments must never activate a higher entitlement. Unexpected
+     * > overpayments must be recorded and reconciled rather than silently activating an unmatched
+     * > entitlement.** Use provider-correct currency precision. **Do not invent an arbitrary
+     * > tolerance.**"*
+     *
+     * THE RULING ASKS FOR TWO DIFFERENT HANDLINGS OF A MISMATCH, so `compare()`'s equal/not-equal
+     * answer cannot carry it. These four verdicts are the directions, and the CALLER maps them onto
+     * this class's existing terminal/recoverable split — which is the rule `REFUSED_RECOVERABLE`
+     * above already states: terminal is right *"for a refusal whose cause cannot change -- a cheaper
+     * amount, a stranger's reference -- and wrong for one whose cause is a platform setting."*
+     *
+     * NO TOLERANCE AND NO ROUNDING. `scaledInteger()` is reused rather than copied: same scale,
+     * same string arithmetic, same refusal of any value carrying non-zero precision beyond the
+     * scale. `CapturedAmountVerdictTest::test_the_verdict_and_the_rails_own_comparator_agree_about_equality`
+     * asserts, over every case in its table, that this and `compare()` cannot disagree about
+     * equality — two comparators that could is how a purchase gets refused by one and called a
+     * match by the other.
+     *
+     * AND `AMOUNT_SCALE_UNRESOLVED` IS WHERE `J5` STOPS THIS, as a value rather than a guess:
+     *
+     * > `J5`: *"Obtain the required schema and amount-unit facts through an authorized operator. **Do
+     * > not guess BHD precision or stored amount units.**"*
+     *
+     * A provider reporting in MINOR UNITS reports `payable × 10^exponent`, and the exponent is a
+     * per-currency fact this repository cannot establish for this provider: BHD, KWD, OMR and JOD
+     * carry THREE decimals and are all on the platform's own supported list for the tap rail, while
+     * most carry two. So a figure that is exactly 100 or 1000 times the payable is neither accepted
+     * as a match nor filed as an overpayment. **The ambiguity is real and is named rather than
+     * hidden:** a genuine 100× overpayment is indistinguishable from a minor-unit report of the
+     * right amount. Both refuse and neither activates, so nothing turns on which it is — and the
+     * reason text gives the reader both readings instead of a guess.
+     *
+     * @return array{0:string,1:string} [verdict, reason] — the reason is '' only for a match.
+     */
+    public const AMOUNT_MATCHES = 'amount_matches';
+    public const AMOUNT_UNDERPAID = 'amount_underpaid';
+    public const AMOUNT_OVERPAID = 'amount_overpaid';
+    public const AMOUNT_SCALE_UNRESOLVED = 'amount_scale_unresolved';
+    public const AMOUNT_UNREADABLE = 'amount_unreadable';
+
+    /**
+     * The exponents a minor-unit report could be using, which is why they are the only ones tested.
+     *
+     * 2 for the currencies that carry two decimals and 3 for BHD, KWD, OMR and JOD. An exponent of
+     * 0 is the equal case and is answered before this is consulted. This is deliberately NOT a
+     * currency-to-exponent table: building one would be asserting the very fact `J5` reserves.
+     */
+    private const MINOR_UNIT_EXPONENTS = [2, 3];
+
+    public static function amountVerdict(string $payable, string $reported): array
+    {
+        $expected = self::scaledInteger($payable, self::MONEY_SCALE);
+        $actual = self::scaledInteger(trim($reported), self::MONEY_SCALE);
+
+        if ($expected === null || $actual === null) {
+            return [
+                self::AMOUNT_UNREADABLE,
+                'an amount could not be compared exactly: payable ' . $payable
+                . ', reported ' . $reported
+                . '. Nothing is concluded about whether the money moved.',
+            ];
+        }
+
+        if ($expected === $actual) {
+            return [self::AMOUNT_MATCHES, ''];
+        }
+
+        /* THE `J5` BRANCH IS TESTED BEFORE THE DIRECTION, because a minor-unit report is always
+           also "more than the payable" and filing it as an overpayment would bury the real
+           question under a payment anomaly. */
+        foreach (self::MINOR_UNIT_EXPONENTS as $exponent) {
+            if ($expected !== '0' && $actual === $expected . str_repeat('0', $exponent)) {
+                return [
+                    self::AMOUNT_SCALE_UNRESOLVED,
+                    /*
+                     * `J5` IS NAMED IN THE FIRST CLAUSE, NOT THE LAST, AND THAT IS NOT COSMETIC.
+                     * `failure_reason` is a 255-character column and `recordRefusal()` /
+                     * `recordRecoverableRefusal()` cut the reason with `mb_substr(..., 0, 255)`.
+                     * The first form of this sentence put the owner question at the END and the
+                     * cut removed it, so the stored reason read as a plain amount mismatch --
+                     * measured by `TapPlanChargeBindingTest`, which asserts on the STORED row
+                     * rather than on this string.
+                     */
+                    'J5 (minor unit exponent not established): the reported amount is exactly 10^'
+                    . $exponent . ' times the server-owned payable (payable ' . $payable
+                    . ', reported ' . $reported . '). Either a minor unit report of the correct '
+                    . 'amount or a genuine overpayment of that multiple; this repository must not '
+                    . 'guess which. Nothing was activated.',
+                ];
+            }
+        }
+
+        if (self::scaledIsLess($actual, $expected)) {
+            return [
+                self::AMOUNT_UNDERPAID,
+                'the captured amount is LESS than the server-owned payable (payable ' . $payable
+                . ', reported ' . $reported . '). No entitlement is granted for a short payment.',
+            ];
+        }
+
+        return [
+            self::AMOUNT_OVERPAID,
+            'the captured amount is MORE than the server-owned payable (payable ' . $payable
+            . ', reported ' . $reported . '). Recorded for reconciliation; no entitlement is '
+            . 'granted on an amount that matches no purchase.',
+        ];
+    }
+
+    /**
+     * Is one scaled-integer STRING less than another? Magnitude by length, then lexically.
+     *
+     * No cast to int: a scaled amount can exceed PHP's integer range on a currency with a large
+     * unit, and `(int)` would silently saturate — which on this path would turn an underpayment
+     * into a match. The sign is handled first because `-` sorts before every digit.
+     */
+    private static function scaledIsLess(string $a, string $b): bool
+    {
+        $negativeA = str_starts_with($a, '-');
+        $negativeB = str_starts_with($b, '-');
+
+        if ($negativeA !== $negativeB) {
+            return $negativeA;
+        }
+
+        $magnitudeA = ltrim($a, '-');
+        $magnitudeB = ltrim($b, '-');
+
+        $smaller = strlen($magnitudeA) !== strlen($magnitudeB)
+            ? strlen($magnitudeA) < strlen($magnitudeB)
+            : strcmp($magnitudeA, $magnitudeB) < 0;
+
+        /* Both negative: the LARGER magnitude is the smaller number. */
+        return $negativeA ? ! $smaller && $magnitudeA !== $magnitudeB : $smaller;
     }
 
     private const TABLE = 'plan_purchase_intents';
@@ -284,8 +442,63 @@ class PlanPurchaseIntent
          * rather than silently overwriting another purchase -- which is also why a caller cannot
          * use this to point at somebody else's intent.
          */
+        /*
+         * AND A REFERENCE THE COLUMN CANNOT HOLD IS A REFUSAL, NOT A TRUNCATION — `GAP-1185`,
+         * found by independent review.
+         *
+         * This was `substr($supplied, 0, 64)`. `reference` is `string('reference', 64)`, and
+         * `find()` matches the FULL string the return presents — so a provider reference longer
+         * than the column stored its first 64 characters and then **could never be found again**:
+         * the buyer pays, the return looks the intent up by the real reference, gets nothing, and a
+         * captured payment is refused as *"no intent exists"*. The truncation turned a recordable
+         * problem into an unrecoverable one, silently, on the side of the transaction where money
+         * has already moved.
+         *
+         * REFUSING HERE IS THE DIRECTION THIS CLASS ALREADY CHOOSES. `create()` returns null for
+         * every other reason it cannot record a purchase, and the migration's own rule is that a
+         * caller *"must consult `available()` first and **refuse** when it is false"* — a refusal at
+         * initiation lands BEFORE the buyer reaches the provider, so no money moves. `D-33`'s lesson
+         * is the same one: *"the platform had taken their money and given them nothing."*
+         *
+         * The length is read from the column rather than written here, so a widened column changes
+         * the behaviour without changing this line. No provider reference in use today is anywhere
+         * near it — Tap's charge ids are ~30 characters — which is why this was theoretical; it is
+         * fixed rather than noted because the cost of being wrong is a captured payment nobody can
+         * reconcile, and because a refusal that cannot happen costs nothing.
+         */
         $supplied = trim((string) ($intent['reference'] ?? ''));
-        $reference = $supplied !== '' ? substr($supplied, 0, 64) : self::newReference();
+
+        /*
+         * CHARACTERS, NOT BYTES -- `GAP-444`, and the inconsistency sat inside one diff.
+         *
+         * `REFERENCE_LIMIT` is the DECLARED WIDTH of `reference`, a `varchar(64)`, and MySQL
+         * measures a `varchar(n)` in CHARACTERS. `strlen()` counts bytes, so a reference of 40
+         * multi-byte characters -- 64 characters is the limit and such a value FITS -- was refused
+         * before the buyer paid, which is the one direction this refusal was written never to take
+         * (`a reference the column CAN hold was refused`). `mb_strlen()` asks the column's own
+         * question. The same commit that added this check changed `PaymentFailure::diagnostic()`
+         * from `substr` to `mb_substr` for exactly this distinction, so the two halves of one diff
+         * disagreed with each other.
+         *
+         * The refusal's direction is unchanged and so is the figure: over the width is still
+         * refused rather than truncated, because a truncated reference can be stored and never
+         * found again.
+         */
+        if ($supplied !== '' && mb_strlen($supplied) > self::REFERENCE_LIMIT) {
+            Log::warning('Plan purchase intent refused: the provider reference is longer than the column that keys it.', [
+                'provider' => $provider,
+                /* The character count, for the same reason the comparison uses one. */
+                'reference_length' => mb_strlen($supplied),
+                'limit' => self::REFERENCE_LIMIT,
+                /* The reference itself is not logged: it is a payment identifier, and its LENGTH is
+                   the whole diagnostic. */
+                'user_id' => isset($intent['user_id']) && is_numeric($intent['user_id']) ? (int) $intent['user_id'] : null,
+            ]);
+
+            return null;
+        }
+
+        $reference = $supplied !== '' ? $supplied : self::newReference();
 
         try {
             DB::table(self::TABLE)->insert([
@@ -326,6 +539,35 @@ class PlanPurchaseIntent
             return DB::table(self::TABLE)
                 ->where('provider', $provider)
                 ->where('reference', $reference)
+                ->first();
+        } catch (\Throwable $theRecordIsUnreadable) {
+            return null;
+        }
+    }
+
+    /**
+     * The intent this reference names, read CURRENT rather than from this transaction's snapshot.
+     *
+     * Added after the independent financial review measured what the difference costs: inside a
+     * transaction under REPEATABLE READ a plain `find()` returns the row as it was when the
+     * transaction began, so a caller asking "did another door consume this while I was working?"
+     * was answered "no" by its own snapshot and reported a false discrepancy. `lockForUpdate()`
+     * waits for the other writer and reads what was committed.
+     *
+     * On SQLite this compiles to nothing and the read is already current, which is why no test in
+     * the suite could tell the two apart.
+     */
+    public static function findForUpdate(string $provider, string $reference)
+    {
+        if (! self::available() || $reference === '') {
+            return null;
+        }
+
+        try {
+            return DB::table(self::TABLE)
+                ->where('provider', $provider)
+                ->where('reference', $reference)
+                ->lockForUpdate()
                 ->first();
         } catch (\Throwable $theRecordIsUnreadable) {
             return null;
@@ -435,6 +677,7 @@ class PlanPurchaseIntent
             $claimed = DB::table(self::TABLE)
                 ->where('id', $intent->id)
                 ->where('status', self::PENDING)
+                ->when(self::acknowledgementAvailable(), fn ($query) => $query->whereNull('acknowledged_at'))
                 ->update([
                     'status' => self::CONSUMED,
                     'consumed_at' => now(),
@@ -446,7 +689,11 @@ class PlanPurchaseIntent
         }
 
         if ($claimed !== 1) {
-            return [self::REFUSED_MISMATCH, $intent, 'the intent was already consumed'];
+            /* OR HAS SINCE BEEN ACKNOWLEDGED -- the claim above also requires
+               `acknowledged_at IS NULL`, so a lost claim now has two causes and the message must
+               not assert the commoner one. Both mean the same thing to the caller: this door did
+               not settle the purchase and must not pretend it did. */
+            return [self::REFUSED_MISMATCH, $intent, 'the intent was already consumed, or has since been acknowledged by a person'];
         }
 
         return [self::VERIFIED, $intent, ''];
@@ -540,6 +787,86 @@ class PlanPurchaseIntent
         );
     }
 
+    /**
+     * DO A PROVIDER'S ATTESTED FIGURES MATCH THIS INTENT? A pure question: it reads nothing but its
+     * arguments and writes nothing at all.
+     *
+     * Extracted, verbatim, from `verifyAndConsume()` -- which now calls it -- for one reason: the
+     * reconciliation surface (`App\Services\Payments\Reconciliation`) has to report what it WOULD
+     * do before an operator lets it do anything, and a second copy of a money comparison is how two
+     * doors come to disagree about what "the same amount" means. One rule, asked from two places.
+     *
+     * Returns `[state, reason]`: `VERIFIED` when the currency is compatible and the amount is
+     * identical at the comparison scale, `REFUSED_RECOVERABLE` for a present-and-different currency
+     * (see that constant: a platform display label, not something the provider attests), and
+     * `REFUSED_MISMATCH` for anything else. It decides NOTHING about ownership, replay or state --
+     * those stay with the caller, and the consumption stays one conditional UPDATE.
+     *
+     * @return array{0:string,1:string}
+     */
+    public static function compare(object $intent, string $reportedAmount, string $reportedCurrency): array
+    {
+        /*
+         * AN EMPTY REPORTED CURRENCY IS TOLERATED, AND THIS WAS A 100% TERMINAL FAILURE BEFORE
+         * INDEPENDENT REVIEW CAUGHT IT.
+         *
+         * The first version refused on any difference, `''` included. Paytm's status response has
+         * no `CURRENCY` field established by any evidence this project holds, so
+         * `$ssProviderSays['currency']` is `''` on a real return -- which never equals `'USD'`.
+         * Every legitimate Paytm plan purchase would have been refused AFTER the money was
+         * captured, and `recordRefusal()` would have made it permanent.
+         *
+         * THE PRECEDENT IS THIS REPOSITORY'S OWN, and it decided exactly this question in the
+         * opposite direction. `PaystackPaymentController::getPaymentStatus()`: *"Both non-empty and different
+         * is a real mismatch; an empty one means the platform has not configured a currency, and
+         * refusing every purchase over a missing setting would be the wrong failure direction."*
+         * The rule is copied, not invented.
+         *
+         * AND A PRESENT MISMATCH IS REFUSED RECOVERABLY, not terminally -- see
+         * `REFUSED_RECOVERABLE`. Whether Paytm reports a currency at all, and whether it would
+         * agree with `CURRENCY_NAME`, is an OPEN QUESTION that one captured sandbox response
+         * settles (`F229-PERMANENT-FIX-PLAN.md`). Until it is settled, the honest handling of a
+         * difference is to activate nothing and keep the purchase recoverable, which is what
+         * requirement 8 asks for where a provider's contract cannot be established.
+         */
+        $intentCurrency = trim((string) $intent->currency);
+        $reported = trim($reportedCurrency);
+
+        if ($intentCurrency !== '' && $reported !== '' && strcasecmp($intentCurrency, $reported) !== 0) {
+            return [
+                self::REFUSED_RECOVERABLE,
+                'currency mismatch: intent ' . $intentCurrency . ', reported ' . $reported,
+            ];
+        }
+
+        if (! is_numeric($reportedAmount)) {
+            return [self::REFUSED_MISMATCH, 'the reported amount is not numeric'];
+        }
+
+        /* SCALED INTEGER STRINGS, compared with ===. Not floats (requirement 3 forbids it) and
+           not bccomp (bcmath is not installed here, not declared in composer.json, and absent
+           from CI's extension list -- it would fatal, not compare). */
+        $expected = self::scaledInteger((string) $intent->expected_amount, self::MONEY_SCALE);
+        $reported = self::scaledInteger((string) $reportedAmount, self::MONEY_SCALE);
+
+        if ($expected === null || $reported === null) {
+            return [
+                self::REFUSED_MISMATCH,
+                'an amount could not be compared exactly: intent ' . $intent->expected_amount
+                . ', reported ' . $reportedAmount,
+            ];
+        }
+
+        if ($expected !== $reported) {
+            return [
+                self::REFUSED_MISMATCH,
+                'amount mismatch: intent ' . $intent->expected_amount . ', reported ' . $reportedAmount,
+            ];
+        }
+
+        return [self::VERIFIED, ''];
+    }
+
     public static function verifyAndConsume(
         string $provider,
         string $reference,
@@ -562,65 +889,13 @@ class PlanPurchaseIntent
             return [self::REFUSED_MISMATCH, $intent, 'the intent belongs to a different purchaser'];
         }
 
-        /*
-         * AN EMPTY REPORTED CURRENCY IS TOLERATED, AND THIS WAS A 100% TERMINAL FAILURE BEFORE
-         * INDEPENDENT REVIEW CAUGHT IT.
-         *
-         * The first version refused on any difference, `''` included. Paytm's status response has
-         * no `CURRENCY` field established by any evidence this project holds, so
-         * `$ssProviderSays['currency']` is `''` on a real return -- which never equals `'USD'`.
-         * Every legitimate Paytm plan purchase would have been refused AFTER the money was
-         * captured, and `recordRefusal()` would have made it permanent.
-         *
-         * THE PRECEDENT IS THIS REPOSITORY'S OWN, and it decided exactly this question in the
-         * opposite direction. `PaystackPaymentController:436-441`: *"Both non-empty and different
-         * is a real mismatch; an empty one means the platform has not configured a currency, and
-         * refusing every purchase over a missing setting would be the wrong failure direction."*
-         * The rule is copied, not invented.
-         *
-         * AND A PRESENT MISMATCH IS REFUSED RECOVERABLY, not terminally -- see
-         * `REFUSED_RECOVERABLE`. Whether Paytm reports a currency at all, and whether it would
-         * agree with `CURRENCY_NAME`, is an OPEN QUESTION that one captured sandbox response
-         * settles (`F229-PERMANENT-FIX-PLAN.md`). Until it is settled, the honest handling of a
-         * difference is to activate nothing and keep the purchase recoverable, which is what
-         * requirement 8 asks for where a provider's contract cannot be established.
-         */
-        $intentCurrency = trim((string) $intent->currency);
-        $reported = trim($reportedCurrency);
+        /* THE COMPARISON LIVES IN `compare()` SO THAT A DOOR WHICH MUST LOOK BEFORE IT ACTS -- the
+           reconciliation's dry run -- asks the SAME question this method answers, not a copy of it.
+           Nothing about the rule moved: the block is the one that stood here, returned as a pair. */
+        [$comparison, $comparisonReason] = self::compare($intent, $reportedAmount, $reportedCurrency);
 
-        if ($intentCurrency !== '' && $reported !== '' && strcasecmp($intentCurrency, $reported) !== 0) {
-            return [
-                self::REFUSED_RECOVERABLE,
-                $intent,
-                'currency mismatch: intent ' . $intentCurrency . ', reported ' . $reported,
-            ];
-        }
-
-        if (! is_numeric($reportedAmount)) {
-            return [self::REFUSED_MISMATCH, $intent, 'the reported amount is not numeric'];
-        }
-
-        /* SCALED INTEGER STRINGS, compared with ===. Not floats (requirement 3 forbids it) and
-           not bccomp (bcmath is not installed here, not declared in composer.json, and absent
-           from CI's extension list -- it would fatal, not compare). */
-        $expected = self::scaledInteger((string) $intent->expected_amount, self::MONEY_SCALE);
-        $reported = self::scaledInteger((string) $reportedAmount, self::MONEY_SCALE);
-
-        if ($expected === null || $reported === null) {
-            return [
-                self::REFUSED_MISMATCH,
-                $intent,
-                'an amount could not be compared exactly: intent ' . $intent->expected_amount
-                . ', reported ' . $reportedAmount,
-            ];
-        }
-
-        if ($expected !== $reported) {
-            return [
-                self::REFUSED_MISMATCH,
-                $intent,
-                'amount mismatch: intent ' . $intent->expected_amount . ', reported ' . $reportedAmount,
-            ];
+        if ($comparison !== self::VERIFIED) {
+            return [$comparison, $intent, $comparisonReason];
         }
 
         /* THE ONE WRITE, AND IT IS CONDITIONAL. `where status = pending` is what makes a second
@@ -629,6 +904,7 @@ class PlanPurchaseIntent
             $claimed = DB::table(self::TABLE)
                 ->where('id', $intent->id)
                 ->where('status', self::PENDING)
+                ->when(self::acknowledgementAvailable(), fn ($query) => $query->whereNull('acknowledged_at'))
                 ->update([
                     'status' => self::CONSUMED,
                     'consumed_at' => now(),
@@ -640,7 +916,11 @@ class PlanPurchaseIntent
         }
 
         if ($claimed !== 1) {
-            return [self::REFUSED_MISMATCH, $intent, 'the intent was already consumed'];
+            /* OR HAS SINCE BEEN ACKNOWLEDGED -- the claim above also requires
+               `acknowledged_at IS NULL`, so a lost claim now has two causes and the message must
+               not assert the commoner one. Both mean the same thing to the caller: this door did
+               not settle the purchase and must not pretend it did. */
+            return [self::REFUSED_MISMATCH, $intent, 'the intent was already consumed, or has since been acknowledged by a person'];
         }
 
         return [self::VERIFIED, $intent, ''];
@@ -657,6 +937,20 @@ class PlanPurchaseIntent
      *
      * Never throws, and never changes the status of an intent that was already consumed: a
      * successful activation followed by a refused retry must not be re-labelled as a failure.
+     */
+    /*
+     * `mb_substr`, NOT `substr`, FOR EVERY REASON FIELD -- this is a bilingual Arabic/English
+     * application and `failure_reason` is a 255-character column that reasons really do fill.
+     * Independent review measured the cost of the byte version: a 255-BYTE cut lands mid-character
+     * in Arabic, `mb_check_encoding()` then returns false, and `json_encode()` fails with
+     * `JSON_ERROR_UTF8` when that string reaches `audit_logs.new_values` -- the exact hazard the
+     * console's own `mb_check_encoding` check on `--reason` was added to close, re-created
+     * downstream of it. On MySQL utf8mb4 strict mode rejects the UPDATE instead and the writer
+     * swallows it into a `Log::warning`, so either way nobody is told.
+     *
+     * The identifier truncations beside these stay on `substr` deliberately: `provider_txn_id`,
+     * `reference`, `currency` and the module/route names are ASCII by construction, and changing
+     * them would be churn rather than a fix.
      */
     public static function recordRefusal(string $provider, string $reference, string $reason, $providerTxnId = null, $purchaserId = null): void
     {
@@ -694,7 +988,7 @@ class PlanPurchaseIntent
             $refusal
                 ->update([
                     'status' => self::REFUSED,
-                    'failure_reason' => substr($reason, 0, 255),
+                    'failure_reason' => mb_substr($reason, 0, 255),
                     'provider_txn_id' => is_scalar($providerTxnId) ? substr((string) $providerTxnId, 0, 191) : null,
                     'updated_at' => now(),
                 ]);
@@ -734,7 +1028,7 @@ class PlanPurchaseIntent
             }
 
             $refusal->update([
-                'failure_reason' => substr($reason, 0, 255),
+                'failure_reason' => mb_substr($reason, 0, 255),
                 'updated_at' => now(),
             ]);
         } catch (\Throwable $theReasonWasNotRecorded) {
@@ -763,6 +1057,354 @@ class PlanPurchaseIntent
                 'reason' => $theOrderWasNotAttached->getMessage(),
                 'provider' => $provider,
             ]);
+        }
+    }
+
+    /**
+     * THE ONE PREDICATE FOR "THIS INTENT IS ANSWERABLE BY A PERSON", so a read and a write cannot
+     * disagree about it.
+     *
+     * IT EXISTS BECAUSE THE WRITE USED TO OMIT IT, and independent review measured what that cost.
+     * `acknowledge()` tested the state with a separate, NON-LOCKING read and then ran an UPDATE
+     * keyed only on `id` and `acknowledged_at IS NULL` -- so with a settlement in flight:
+     *
+     *   1. a reconciliation run takes the intent's row lock and holds it through `assignPlan()`,
+     *      which saves the user, every store and every staff row -- a wide window;
+     *   2. an operator runs `--acknowledge-intent` on the same row; the state read answers from
+     *      before the settlement commits, and the UPDATE then blocks on the lock;
+     *   3. the settlement commits: `status = consumed`, `plan_order_id` set, the plan GRANTED;
+     *   4. the UPDATE unblocks, re-evaluates `acknowledged_at IS NULL` -- still true, because a
+     *      settlement never touches that column -- writes, and reports success.
+     *
+     * The operator is then told the payment "will not be settled by any door from here on" about a
+     * payment that just was. They refund out of band, the merchant keeps the plan, and because
+     * `plan_order_id` is now set the row matches no `unreconciled()` clause, so the contradiction
+     * never appears in either console table again.
+     *
+     * Putting the state INSIDE the conditional UPDATE is what the module ledger's `acknowledge()`
+     * already does (`ModulePaymentLedger:456-465` carries `->where('status', self::REFUSED)` in the
+     * UPDATE), and the docblock here used to claim it was "the same shape" while omitting exactly
+     * that. Now it is the same shape.
+     *
+     * @return \Illuminate\Database\Query\Builder
+     */
+    private static function answerableById(int $id)
+    {
+        return DB::table(self::TABLE)
+            ->where('id', $id)
+            ->whereNull('acknowledged_at')
+            ->where(function ($query) {
+                $query->where('status', self::REFUSED)
+                    ->orWhere(function ($captured) {
+                        $captured->where('status', self::PENDING)
+                            ->whereNotNull('provider_txn_id');
+                    })
+                    ->orWhere(function ($examinedAndStillOpen) {
+                        $examinedAndStillOpen->where('status', self::PENDING)
+                            ->whereNotNull('failure_reason');
+                    })
+                    ->orWhere(function ($spentWithNothingToShow) {
+                        $spentWithNothingToShow->where('status', self::CONSUMED)
+                            ->whereNull('plan_order_id');
+                    });
+            });
+    }
+
+    /**
+     * WHETHER THIS INSTALLATION CAN RECORD AN ACKNOWLEDGEMENT AT ALL.
+     *
+     * `available()` tests the table; this tests the three columns `2026_11_25_000200` adds, because
+     * a database migrated before that change has the table and not the columns. Separate rather
+     * than folded into `available()` on purpose: the whole reconciliation surface must keep working
+     * against such a database, and only the acknowledgement must be refused -- in words, not by a
+     * swallowed exception.
+     */
+    public static function acknowledgementAvailable(): bool
+    {
+        if (! self::available()) {
+            return false;
+        }
+
+        try {
+            return Schema::hasColumn(self::TABLE, 'acknowledged_at')
+                && Schema::hasColumn(self::TABLE, 'acknowledged_by')
+                && Schema::hasColumn(self::TABLE, 'acknowledged_reason');
+        } catch (\Throwable $theSchemaIsUnreadable) {
+            return false;
+        }
+    }
+
+    /**
+     * ONE INTENT A PERSON IS BEING ASKED ABOUT, or null -- what the console shows before it writes.
+     *
+     * THE PREDICATE IS THE ONE THE COMMAND LISTS WITH -- `unreconciled(0)` -- AND THAT EQUALITY IS
+     * THE POINT:
+     * anything this application reports as needing a person can be answered by one. A narrower
+     * predicate would leave a row reported for ever and answerable never, which is the same
+     * permanently-red status the acknowledgement exists to end -- only harder to see, because the
+     * command would be telling an operator to deal with something it would then refuse to record.
+     * `PlanPaymentReconciliationTest` pins the equality in both directions rather than trusting it.
+     *
+     * STATED AS `unreconciled(0)` AND NOT "CLAUSE FOR CLAUSE", which is what it used to say.
+     * `unreconciled()` also takes an age bound (`created_at < now() - $olderThanMinutes`) that this
+     * does not, and independent review was right that the earlier wording glossed over it. The
+     * bound is a LISTING filter, not part of answerability, and the command passes 0 --
+     * `reportWhatOnlyAPersonCanResolve()` calls `unreconciled(0)` -- so every row it prints is
+     * answerable and every answerable row is printed. If a caller ever lists with a non-zero bound,
+     * the rows it hides are still answerable by id, which is the safe direction: a person can
+     * answer something they were shown elsewhere, and nobody can silence a row the command would
+     * refuse to show.
+     *
+     * WHAT IS NOT IN IT: a CLEAN `pending` intent -- no reason, no provider transaction id. That is
+     * not a finding, it is a purchase whose buyer may still be on the provider's page, and
+     * acknowledging one would make a capture permanently unsettleable with one console command and
+     * nothing recorded about what it was. `unreconciled()` does not report those either, which is
+     * why the two predicates agreeing is the safe shape and not a loophole.
+     *
+     * The `pending` + `provider_txn_id` clause is UNREACHABLE TODAY -- `create()` omits the column
+     * and all three writers set it only while changing the status, as this file's own note at
+     * `unreconciled()` records -- so including it changes nothing now. It is here so that a future
+     * door writing a transaction id onto a pending row produces a row that is both reported AND
+     * answerable, instead of silently turning this fix back into a partial one.
+     */
+    public static function needingAPerson(int $id): ?object
+    {
+        if (! self::acknowledgementAvailable() || $id <= 0) {
+            return null;
+        }
+
+        try {
+            return self::answerableById($id)->first();
+        } catch (\Throwable $theRecordIsUnreadable) {
+            return null;
+        }
+    }
+
+    /**
+     * RECORD THAT A PERSON HAS DEALT WITH AN UNRECONCILED PAYMENT. Returns false unless it wrote.
+     *
+     * This SILENCES AN ALARM AND CLOSES A DOOR, and the second is the part to be careful about. The
+     * honest resolutions for one of these rows are "refunded it" and "granted the plan by hand";
+     * both mean the payment must never be settled again, and neither is visible to any provider
+     * verifier this application has -- a refund issued after a capture need not change what a status
+     * endpoint reports.
+     *
+     * WHERE THAT IS ENFORCED: the two conditional consumption UPDATEs in this class, which carry
+     * `acknowledged_at IS NULL` beside `status = pending`. That is the one statement every door
+     * funnels through -- the three browser returns (`PaytmPaymentController:489`,
+     * `CashfreeController:291`, `MolliePaymentController:269`), the reconciliation command and
+     * `PaymentCallbackController` -- so the guarantee is atomic and not a convention each caller
+     * has to remember. `PlanPaymentReconciler` and `PlanPurchaseSettlement` also refuse earlier, to
+     * save a provider call and to name the reason, but neither is the control.
+     *
+     * An earlier version of this docblock named `PlanPurchaseSettlement` as "the browser return's
+     * door". It is not: no plan browser return reaches that class, and independent review measured
+     * that a purchaser re-presenting their own signed return body would have settled an
+     * acknowledged payment.
+     *
+     * Nothing here changes `status`, `failure_reason` or any figure: what happened to the payment is
+     * a separate fact from what a person did about it.
+     *
+     * ONE CONDITIONAL UPDATE CARRYING THE WHOLE PREDICATE -- `answerableById()`, which is also what
+     * `needingAPerson()` reads. So two people racing produce one record and the first reason
+     * survives, AND a settlement that commits while this waits for the row lock takes the row out
+     * of the predicate, so the acknowledgement loses instead of being written onto a payment that
+     * was just granted. `answerableById()`'s docblock has the measurement.
+     *
+     * `=== 1` rather than a truthy count, for the reason its caller's test measured: a second
+     * attempt that matched nothing used to leave an audit row for an acknowledgement that never
+     * happened.
+     */
+    public static function acknowledge(int $id, string $reason, ?int $actorId): bool
+    {
+        $reason = trim($reason);
+
+        if (! self::acknowledgementAvailable() || $reason === '' || $id <= 0) {
+            return false;
+        }
+
+        try {
+            return self::answerableById($id)
+                ->update([
+                    'acknowledged_at' => now(),
+                    'acknowledged_by' => $actorId,
+                    'acknowledged_reason' => mb_substr($reason, 0, 255),
+                    'updated_at' => now(),
+                ]) === 1;
+        } catch (\Throwable $theAcknowledgementFailed) {
+            return false;
+        }
+    }
+
+    /**
+     * UNDO AN ACKNOWLEDGEMENT, so a mistake is correctable on the record instead of in the database.
+     *
+     * WHY THIS EXISTS AT ALL, since it reopens a payment somebody closed. Independent review raised
+     * the irreversibility twice: `--acknowledge-intent` takes a small sequential integer printed in
+     * a table beside OTHER purchasers' findings, a single-digit typo permanently forecloses the
+     * wrong purchaser's payment under a reason describing somebody else's, and before this there was
+     * no un-acknowledge anywhere in `app/` -- the only remedy was a hand-written UPDATE.
+     *
+     * That is the comparison that decides it. The alternative to this method is not "nobody
+     * reopens an acknowledgement"; it is "somebody reopens it with SQL and nothing records that they
+     * did". Both require the same shell access, so this adds no reach -- it adds an audit row and a
+     * required reason to something that was going to happen anyway.
+     *
+     * IT SETTLES NOTHING BY ITSELF. It clears the three columns, which only makes the row eligible
+     * for the reconciliation command again -- and that command still has to obtain an authoritative
+     * capture from the provider before anything is written. So the worst a wrong reopen does is put
+     * the row back in front of a person.
+     *
+     * Conditional on `acknowledged_at IS NOT NULL`, so it cannot invent a reopen of a row nobody
+     * acknowledged, and two racing callers produce one.
+     */
+    public static function reopen(int $id): bool
+    {
+        if (! self::acknowledgementAvailable() || $id <= 0) {
+            return false;
+        }
+
+        try {
+            return DB::table(self::TABLE)
+                ->where('id', $id)
+                ->whereNotNull('acknowledged_at')
+                ->update([
+                    'acknowledged_at' => null,
+                    'acknowledged_by' => null,
+                    'acknowledged_reason' => null,
+                    'updated_at' => now(),
+                ]) === 1;
+        } catch (\Throwable $theReopenFailed) {
+            return false;
+        }
+    }
+
+    /**
+     * ONE INTENT BY ITS ID, WHATEVER STATE IT IS IN -- for an audit record that must describe the
+     * row as it is NOW rather than as a caller last saw it.
+     *
+     * It lives here rather than in the console command for the reason this table's raw-query census
+     * records: every statement against `plan_purchase_intents` belongs to the service that owns it,
+     * so the table has exactly ONE class that queries it. The console had a
+     * `DB::table('plan_purchase_intents')` of its own for one call, which broke that invariant and
+     * put the table into the per-table exposure map as a literal for the first time.
+     */
+    public static function byId(int $id): ?object
+    {
+        if (! self::available() || $id <= 0) {
+            return null;
+        }
+
+        try {
+            return DB::table(self::TABLE)
+                ->where('id', $id)
+                ->first();
+        } catch (\Throwable $theRecordIsUnreadable) {
+            return null;
+        }
+    }
+
+    /** One acknowledged intent, so the console can show what it is about to reopen. */
+    public static function acknowledged(int $id): ?object
+    {
+        if (! self::acknowledgementAvailable() || $id <= 0) {
+            return null;
+        }
+
+        try {
+            return DB::table(self::TABLE)
+                ->where('id', $id)
+                ->whereNotNull('acknowledged_at')
+                ->first();
+        } catch (\Throwable $theRecordIsUnreadable) {
+            return null;
+        }
+    }
+
+    /**
+     * INTENTS A RECONCILIATION RUN MAY ASK A PROVIDER ABOUT: still `pending`, old enough that the
+     * buyer's own return has had its chance, and young enough to be worth a question.
+     *
+     * `pending` and nothing else. A `consumed` intent has been spent and a `refused` one was closed
+     * by a door that had its reasons; neither is reopened from here, and both stay in
+     * `unreconciled()` for a human. This is the list of purchases that were INITIATED -- the server
+     * minted the reference and recorded plan, purchaser, amount and currency before the buyer left
+     * -- and that nothing has since settled. The row is the durable proof of initiation; without
+     * the table there is no proof and the answer is the empty list, never "everything".
+     *
+     * BOTH TIME BOUNDS ARE THE CALLER'S, AND NEITHER IS A SETTLEMENT RULE. The lower bound exists
+     * so a run does not race a purchase whose buyer is still on the provider's page; the upper one
+     * so a run does not ask a provider about every abandoned checkout the installation has ever
+     * had. An intent outside the window is not judged -- `outsideReconciliationWindow()` counts
+     * them so a report can say how many it did not look at instead of implying it looked at all.
+     *
+     * @return \Illuminate\Support\Collection<int,object>
+     */
+    public static function awaitingReconciliation(int $olderThanMinutes, int $withinDays, ?string $provider = null, ?string $reference = null)
+    {
+        if (! self::available()) {
+            return collect();
+        }
+
+        /*
+         * THIS ONE DOES NOT SWALLOW ITS FAILURE, unlike its read-only siblings below, and the
+         * independent financial review measured why it must not: with the query broken the command
+         * printed *"No pending intent falls inside the window examined"* and exited **0** — a run
+         * that examined nothing reporting as a run that found nothing. The caller turns a throw
+         * into exit 2, which is the difference between "clean" and "could not run".
+         */
+        return DB::table(self::TABLE)
+            ->where('status', self::PENDING)
+            ->where('created_at', '<', now()->subMinutes(max(0, $olderThanMinutes)))
+            ->where('created_at', '>=', now()->subDays(max(1, $withinDays)))
+            ->when($provider !== null && $provider !== '', fn ($query) => $query->where('provider', $provider))
+            ->when($reference !== null && $reference !== '', fn ($query) => $query->where('reference', $reference))
+            ->orderBy('id')
+            ->get();
+    }
+
+    /** The providers any intent has ever been recorded for, so a mistyped `--provider` can be refused. */
+    public static function recordedProviders(): array
+    {
+        if (! self::available()) {
+            return [];
+        }
+
+        try {
+            return DB::table(self::TABLE)->distinct()->pluck('provider')->filter()->values()->all();
+        } catch (\Throwable $theQueryFailed) {
+            return [];
+        }
+    }
+
+    /** How many `pending` intents are OLDER than the window a run examined. Counted, never judged. */
+    public static function outsideReconciliationWindow(int $withinDays): int
+    {
+        if (! self::available()) {
+            return 0;
+        }
+
+        try {
+            return DB::table(self::TABLE)
+                ->where('status', self::PENDING)
+                /*
+                 * NOT THE ONES A PERSON HAS ANSWERED -- and leaving this out reinstated the exact
+                 * permanently-red exit status the acknowledgement exists to end, just delayed by
+                 * `--days`.
+                 *
+                 * `recordRecoverableRefusal()` leaves the intent `pending`, which is what every
+                 * non-amount discrepancy produces. Such a row drops out of
+                 * `awaitingReconciliation()`'s window on day 31 and was then counted here for ever,
+                 * and the command adds this count straight to its exit status. So an operator who
+                 * had dealt with the payment watched the run go green for thirty days and red again
+                 * after. Found by independent review; invisible to the test that pins finding 9,
+                 * because that one uses a `refused` intent and this query never counts those.
+                 */
+                ->when(self::acknowledgementAvailable(), fn ($query) => $query->whereNull('acknowledged_at'))
+                ->where('created_at', '<', now()->subDays(max(1, $withinDays)))
+                ->count();
+        } catch (\Throwable $theQueryFailed) {
+            return 0;
         }
     }
 

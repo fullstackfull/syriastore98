@@ -1,0 +1,29 @@
+{
+  "capture": "merchant_announcements__light-en.png",
+  "capturedAt": "2026-12-01T01:44:40.526Z",
+  "claimed": {
+    "surface": "/merchant-announcements",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/merchant-announcements",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Announcements from Store Syria",
+    "h1": "Announcements from Store Syria",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 284,
+    "contentInnerTextLen": 284,
+    "contentHead": "Announcements from Store Syria Maintenance windows and platform notices, newest first. Announcements that have ended are kept here so you can read what happened",
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style.css",
+    "debugbarRoots": 0,
+    "contentSha256": "2b494d700fd51f19c6a1f19ce241eb14"
+  }
+}

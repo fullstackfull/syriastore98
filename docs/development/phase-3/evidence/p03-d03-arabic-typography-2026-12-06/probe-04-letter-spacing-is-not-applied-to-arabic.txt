@@ -1,0 +1,12 @@
+letter-spacing applied to a cursive Arabic run and to a Latin control,
+one document, one method, font: 12px sans-serif
+
+  set        computed    Arabic «الوثائق»   Latin «Documentation»
+  0          normal                33.55                   80.72
+  0.01em     0.12px                33.55                   82.28
+  0.04em     0.48px                33.55                   86.95
+  0.5em      6px                   33.55                  158.72
+  2em        24px                  33.55                  392.72
+
+  Arabic width moved: false    Latin width moved: true
+  The engine does not apply letter-spacing within this cursive run, and the Latin control proves the method reads what it claims to.

@@ -851,7 +851,7 @@ class ContentAndIntegrationRefusalNamesEveryFieldTest extends SecurityTestCase
                 $this->assertSame(0, substr_count($source, $needle),
                     "{$relative} started calling {$needle}. Nothing in this slice adds a second "
                     . 'channel: the modal-preserving redesign is Phase 2.5, and a bare withInput() '
-                    . 'is refused by tests/Feature/Security/CredentialSinksTest.php:260.');
+                    . 'is refused by CredentialSinksTest::test_the_bare_with_input_census_is_what_the_middleware_was_written_for().');
             }
         }
     }

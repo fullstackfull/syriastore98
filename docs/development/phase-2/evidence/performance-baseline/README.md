@@ -1,88 +1,100 @@
 # Master prompt §6 — the frontend performance baseline
 
-**This closes the one obligation that had no artifact anywhere in the repository.**
-`PHASE-02-COVERAGE-AUDIT-2026-10-25.md`'s re-derivation named it:
+<!-- GENERATED FILE. Do not edit by hand.
+     Source: evidence/performance-baseline/baseline.json
+     Generator: ../../tools/render-performance-baseline-readme.cjs
+     A hand edit fails tests/Unit/Ci/PerformanceBaselineReadmeIsGeneratedTest, which
+     exists because the hand-written version of this file disagreed with the data
+     file about four figures and reached the opposite conclusion on one threshold. -->
 
-> **Section 6 — "compare actual frontend performance against a measured baseline".** There is **no
-> artifact anywhere in the repository**: no Lighthouse run, no LCP, no TTFB. Not started, not
-> deferred by decision, and not previously recorded as missing.
-
-Data: [`baseline.json`](baseline.json).
-Harness: [`../../tools/measure-performance-baseline.cjs`](../../tools/measure-performance-baseline.cjs).
+Every number below is read from [`baseline.json`](baseline.json) at render time, so the two
+cannot disagree. Regenerate after any run:
 
 ```bash
 node docs/development/phase-2/tools/measure-performance-baseline.cjs
+node docs/development/phase-2/tools/render-performance-baseline-readme.cjs
 ```
 
-## Read this before quoting any number
+## This run
 
-These are measured in **this container**: a cloud sandbox running the PHP built-in server against a
-SQLite fixture, with **no opcache warm, no gzip, no HTTP/2 and no CDN**. The absolute values say
-nothing about production and must not be reported as if they did.
+- **measured at** 2026-12-13T10:13:37.878Z
+- **commit** `5808dcb7ae85fbe72feeba108d7282690a1ce77d` on `lane/b-merchant-1797156202`
+- **screens** 12 (6 URLs × 2 directions)
+- **node** v22.23.5 · **php** 8.3.6 · **cpus** 4
+- **method** median of 3 runs after discarding 1 warm-up navigation; CLS is the worst of the 3
+- **debugbar in the rendered page** no
+- **machine load while measuring** **0.13× the core count** (1/5/15-minute averages 0.50 / 0.52 / 0.32)
 
-What they are good for is the thing §6 asks for: a **recorded starting point on identical hardware**,
-so a later run of the same harness can show whether a change made a merchant screen slower.
+> cloud sandbox, php artisan serve, SQLite fixture, no opcache warm, no gzip, no HTTP/2, no CDN. Absolute values are NOT production figures; they are a same-hardware starting point for comparison.
 
-**Method.** Four navigations per URL; **run 1 is discarded as a warm-up** and the median of the
-remaining three is recorded. A cold first navigation pays for route-cache population, view
-compilation and the autoloader — the `coldTtfb` column keeps that cost visible rather than hidden,
-and it runs up to 385ms against a warm 240ms. A single-run baseline would have recorded compilation
-as page cost and made every later comparison read as a large improvement. CLS is the **worst** of
-the three, not the median, because a layout shift that happens sometimes is still a layout shift.
+## The comparison §6 asks for
 
-**Both directions**, because `layouts/app.blade.php` picks between `style.css`, `style-dark.css`,
-`style-rtl.css` and the dark RTL variant **server-side**, so LTR and RTL do not load the same bytes.
-A single-direction baseline would be a baseline for half the merchants.
+**It cannot happen in this file, and that is a statement of fact rather than a deferral.**
+A comparison needs two baselines measured the same way, and the repository holds one at a
+time: this one. **The first comparison can therefore only happen at the NEXT run** — at
+which point the previous `baseline.json` is the thing to compare against, and it is in git
+history for exactly that purpose.
 
-**No Lighthouse score, deliberately.** Lighthouse's number is a function of its simulated-throttling
-model, and against a dev server in a shared sandbox it varies more with neighbour load than with the
-code. The primitives it derives the score *from* are what is recorded, because those are what a
-later run can meaningfully compare.
+Before quoting any run-to-run difference, check that these fields are identical in both
+baselines, because each of them moves the numbers more than this phase's code does:
 
-## The baseline
+- `environment.node` — this run: `v22.23.5`
+- `environment.php` — this run: `8.3.6`
+- `environment.cpus` — this run: `4`
+- `environment.method` — this run: `median of 3 runs after discarding 1 warm-up navigation; CLS is the worst of the 3`
+- `environment.debugbarInPage` — this run: `false`
 
-| screen | dir | TTFB | FCP | LCP | load | CLS | resources | weight |
+And `environment.loadPerCpu` is recorded and
+printed for you to weigh, but does **not** have to match: it is a single instant of a
+one-minute load average rather than a property of the run, so comparing it would gate a
+whole-run difference on a one-moment reading (`GAP-520`). Read it as context for how
+much to trust the figures, not as a condition on them.
+
+**This run records every field a comparison needs**, so the next run measured the
+same way can be compared with it directly.
+The 2026-11-01 run recorded neither `debugbarInPage` nor `branch`, which is why those two
+exist at all. That is the honest state of §6: the baseline exists, the harness is
+repeatable, and the comparison is owed to the next run.
+
+## Timings, in milliseconds
+
+| screen | dir | TTFB | cold TTFB | FCP | LCP | DCL | load | long tasks |
 |---|---|---|---|---|---|---|---|---|
-| dashboard | ltr | 263 ms | — | **796 ms** | 712 ms | **0.0826** | 61 | 4420 KiB |
-| order-list | ltr | 192 ms | — | 432 ms | 509 ms | 0.0325 | 64 | 4478 KiB |
-| product-list | ltr | 255 ms | — | 516 ms | 579 ms | 0.0569 | 64 | 4472 KiB |
-| customer-list | ltr | 259 ms | — | **864 ms** | 580 ms | 0.0209 | 65 | 4462 KiB |
-| coupon-list | ltr | 196 ms | — | 684 ms | 478 ms | 0.0054 | 64 | 4441 KiB |
-| settings | ltr | 235 ms | — | 468 ms | 549 ms | 0.0019 | 56 | 4320 KiB |
-| dashboard | rtl | 240 ms | — | 760 ms | 682 ms | **0.0838** | 61 | 4421 KiB |
-| order-list | rtl | 204 ms | — | 360 ms | 492 ms | 0.0326 | 64 | 4486 KiB |
-| product-list | rtl | 196 ms | — | 404 ms | 509 ms | 0.0542 | 64 | 4482 KiB |
-| customer-list | rtl | 231 ms | — | **828 ms** | 555 ms | 0.0205 | 65 | 4466 KiB |
-| coupon-list | rtl | 192 ms | — | 736 ms | 506 ms | 0.0052 | 64 | 4443 KiB |
-| settings | rtl | 177 ms | — | 376 ms | 452 ms | 0.0016 | 56 | 4321 KiB |
+| `dashboard` | ltr | 283 | 884 | 404 | 404 | 745 | 998 | 0 (0 ms) |
+| `dashboard` | rtl | 235 | 488 | 336 | 356 | 700 | 978 | 0 (0 ms) |
+| `order-list` | ltr | 198 | 324 | 324 | 324 | 399 | 401 | 0 (0 ms) |
+| `order-list` | rtl | 225 | 253 | 336 | 336 | 466 | 470 | 0 (0 ms) |
+| `product-list` | ltr | 207 | 234 | 360 | 360 | 429 | 435 | 0 (0 ms) |
+| `product-list` | rtl | 201 | 205 | 308 | 308 | 382 | 385 | 0 (0 ms) |
+| `customer-list` | ltr | 219 | 219 | 356 | 356 | 436 | 438 | 0 (0 ms) |
+| `customer-list` | rtl | 185 | 199 | 372 | 372 | 441 | 443 | 0 (0 ms) |
+| `coupon-list` | ltr | 215 | 1,340 | 360 | 360 | 448 | 452 | 0 (0 ms) |
+| `coupon-list` | rtl | 184 | 192 | 304 | 304 | 368 | 370 | 0 (0 ms) |
+| `settings` | ltr | 233 | 193 | 348 | 668 | 401 | 402 | 0 (0 ms) |
+| `settings` | rtl | 220 | 171 | 344 | 680 | 401 | 403 | 0 (0 ms) |
 
-`weight` is `decodedBodySize` summed over the navigation and every resource — what the page weighs,
-independent of cache state. `baseline.json` carries `transferBytes` beside it.
+## Weight and layout stability
 
-## Three observations, recorded and not acted on
+| screen | dir | requests | decoded | transfer | DOM nodes | CLS |
+|---|---|---|---|---|---|---|
+| `dashboard` | ltr | 67 | 4,870 KiB | 4,808 KiB | 888 | 0.0076 |
+| `dashboard` | rtl | 71 | 5,045 KiB | 4,984 KiB | 888 | 0.0049 |
+| `order-list` | ltr | 68 | 4,916 KiB | 4,855 KiB | 874 | 0.0227 |
+| `order-list` | rtl | 72 | 5,099 KiB | 5,038 KiB | 874 | 0.0509 |
+| `product-list` | ltr | 68 | 4,919 KiB | 4,857 KiB | 969 | 0.1007 |
+| `product-list` | rtl | 72 | 5,105 KiB | 5,044 KiB | 969 | 0.1052 |
+| `customer-list` | ltr | 69 | 4,909 KiB | 4,848 KiB | 735 | 0.0701 |
+| `customer-list` | rtl | 73 | 5,087 KiB | 5,027 KiB | 735 | 0.1943 |
+| `coupon-list` | ltr | 68 | 4,884 KiB | 4,823 KiB | 651 | 0.1047 |
+| `coupon-list` | rtl | 72 | 5,060 KiB | 4,999 KiB | 651 | 0.1057 |
+| `settings` | ltr | 60 | 4,763 KiB | 4,699 KiB | 605 | 0.015 |
+| `settings` | rtl | 63 | 4,918 KiB | 4,855 KiB | 605 | 0.0061 |
 
-Phase 02's scope is merchant experience, not a performance programme, and none of these is a
-regression introduced by it. They are written down so the baseline is useful rather than merely
-present.
+### CLS against the 0.1 "good" threshold
 
-1. **Every merchant screen ships ~4.3–4.5 MiB across 56–65 requests, and it is essentially the
-   SAME payload on every screen.** The spread across six very different pages is under 4%, which
-   means the weight is the shared vendored theme bundle rather than page content. That is where any
-   future work would have to start; trimming a page cannot move a figure a page does not control.
+**5 of 12 screen/direction pairs are OVER 0.1:** `product-list` ltr (0.1007), `coupon-list` ltr (0.1047), `product-list` rtl (0.1052), `customer-list` rtl (0.1943), `coupon-list` rtl (0.1057).
 
-2. **The dashboard is the slowest screen and the only one with a notable CLS** (0.0826 LTR /
-   0.0838 RTL, against 0.0019 on settings). Still inside the 0.1 "good" threshold, so it is a
-   watch item rather than a defect — but it is the screen WS C rebuilt, and it is the one to
-   re-measure after any change to the card grid or the charts.
+This paragraph is computed from `baseline.json` at render time. The hand-written version of
+this file claimed a screen was inside the threshold while the data file recorded `0.1182`
+for it — which is why the claim is now derived and not typed.
 
-3. **`customer-list` has the worst LCP on both directions** (864 / 828 ms) while being no heavier
-   than its siblings, so the cost is rendering rather than transfer.
-
-## What is not measured here
-
-- **No production figures**, and no way to obtain them from this container.
-- **No Lighthouse score** — see above.
-- **FCP reads 0** in this environment and is left blank rather than reported as zero.
-- The two **declared-failing** and seventeen **declared-skipped** suite outcomes are unrelated to
-  this document; see `.github/known-test-outcomes.json`.
-- Per **D-30** this is neither owner acceptance nor release readiness.

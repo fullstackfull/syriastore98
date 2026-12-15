@@ -84,7 +84,6 @@ class AamarpayController extends Controller
                                         'user_id' => $authuser->id,
                                     ]
                                 );
-                                $assignPlan = $authuser->assignPlan($plan->id);
                                 return redirect()->route('plan.index')->with('success', __('Plan Successfully Activated'));
                             }
                         }
@@ -143,13 +142,40 @@ class AamarpayController extends Controller
 
                 curl_setopt($ch, CURLOPT_POSTFIELDS, $fields_string);
                 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-                curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+                /*
+                 * TLS VERIFICATION IS ON, AND BOTH HALVES ARE PASSED EXPLICITLY. `#137` audit; owner
+                 * ruling 2026-12-04: *"Require valid certificate verification for payment and settlement
+                 * channels. Do not disable certificate validation as a compatibility workaround. Use
+                 * provider-supported trust configuration."* This site set `CURLOPT_SSL_VERIFYPEER, false`, so any interceptor
+                 * could present their own certificate and both read the merchant's credential and REWRITE
+                 * the answer. libcurl's defaults are already these two values, but a default is not
+                 * evidence: `Tests\Unit\Security\OutboundTlsVerificationCensusTest` reads this source, and
+                 * `VERIFYHOST` is the half that would otherwise be silently absent. No `CURLOPT_CAINFO` is
+                 * set, so the trust anchor is the operating system's own store -- the provider-supported
+                 * configuration, and the one thing a deployment can manage without a code change.
+                 */
+                curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+                curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
                 $url_forward = str_replace('"', '', stripslashes(curl_exec($ch)));
                 curl_close($ch);
 
                 $this->redirect_to_merchant($url_forward);
             } catch (\Exception $e) {
-                return \App\Services\PaymentFailure::redirectBack($e, 'aamarpay');
+                /*
+                 * `GAP-1189` -- THE CREDENTIALS THIS HANDLER IS HOLDING, named so the funnel can
+                 * remove them from the logged message by equality.
+                 *
+                 * Both are sent to aamarpay in `$fields` above, so either can come back inside
+                 * whatever aamarpay writes into its own error field: `signature_key` is the shared
+                 * secret and `store_id` is the platform's merchant identifier at the provider --
+                 * the same class of value as the Paymera terminal id `J63` already redacts.
+                 *
+                 * `$aamarpay_description` is deliberately NOT passed. It is the merchant's own
+                 * order description, which is not a secret, and redacting it would cost a
+                 * diagnostic for nothing -- `J63`'s own rule that blanking a message destroys the
+                 * one thing the operator can act on.
+                 */
+                return \App\Services\PaymentFailure::redirectBack($e, 'aamarpay', [$aamarpay_signature_key, $aamarpay_store_id]);
             }
         } else {
             return redirect()->route('plan.index')->with('error', __('Plan is deleted.'));
@@ -218,7 +244,7 @@ class AamarpayController extends Controller
             $order->plan_id = $plan->id;
             $order->price = $getAmount;
             $order->price_currency = !empty($currency) ? $currency : 'USD';
-            $order->payment_type = __('Aamarpay');
+            $order->payment_type = 'Aamarpay';
             $order->payment_status = 'success';
             $order->txn_id = '';
             $order->receipt = '';

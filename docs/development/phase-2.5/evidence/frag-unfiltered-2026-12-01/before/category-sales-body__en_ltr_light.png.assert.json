@@ -1,0 +1,30 @@
+{
+  "capture": "category-sales-body__en_ltr_light.png",
+  "capturedAt": "2026-12-01T03:49:47.066Z",
+  "claimed": {
+    "surface": "category-sales-body",
+    "route": "/category-order-sale-reports",
+    "container": ".chart_data",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/category-order-sale-reports",
+    "search": "",
+    "title": "Ecommercego saas - Sales Category Report",
+    "status": 200,
+    "landmarkSelector": ".chart_data",
+    "landmarkFound": true,
+    "contentTextLen": 3509,
+    "contentInnerTextLen": 571,
+    "contentHead": "Textiles $462.00 This year (2026) The total value of items ordered. This is not payments received, and not profit. Soaps $0.00 This year (20",
+    "visibleControls": 0,
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "f41b763e6c15c6bee4d2563d833a9327"
+  }
+}

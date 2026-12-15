@@ -415,6 +415,22 @@ class ImportMappingOwnershipTest extends SecurityTestCase
         return $out;
     }
 
+    /** A whole PHP source with every comment removed, so a census counts code and not prose. */
+    private function codeWithoutComments(string $source): string
+    {
+        $out = '';
+
+        foreach (token_get_all($source) as $token) {
+            if (is_array($token) && in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true)) {
+                continue;
+            }
+
+            $out .= is_array($token) ? $token[1] : $token;
+        }
+
+        return $out;
+    }
+
     public function test_every_re_sync_handler_resolves_its_local_row_through_the_ownership_service(): void
     {
         $expect = [
@@ -425,7 +441,16 @@ class ImportMappingOwnershipTest extends SecurityTestCase
         ];
 
         foreach ($expect as $file => $count) {
-            $source = (string) file_get_contents(app_path('Http/Controllers/' . $file));
+            /*
+             * COMMENT-STRIPPED, because `preg_match_all` over RAW source counts a docblock that
+             * MENTIONS `ImportMappingOwnership::owned(` as a second resolve -- the census-reads-
+             * comments trap CLAUDE.md records eight instances of. A lane added such a docblock to
+             * `ShopifyProductController::edit()` (it reads "`ImportMappingOwnership::owned()`
+             * resolved it above"), which moved the raw count to 2 while the CODE still has exactly
+             * one call. The `$upddata->original_id;` check is stripped for the same reason -- a
+             * comment quoting the old dereference must not trip it.
+             */
+            $source = $this->codeWithoutComments((string) file_get_contents(app_path('Http/Controllers/' . $file)));
             $this->assertSame($count, preg_match_all('/ImportMappingOwnership::owned\(/', $source), $file);
             $this->assertStringNotContainsString('$upddata->original_id;', $source, $file . ' still dereferences an unchecked mapping.');
 

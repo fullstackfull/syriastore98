@@ -102,6 +102,58 @@ class OrderPolicy
         return $this->allow($actor, $order, 'Manage Order');
     }
 
+    /**
+     * `J57` — RECORDING A VERIFIED CASH COLLECTION.
+     *
+     * `Manage Order` AND NOT A NEW PERMISSION NAME, deliberately. A permission that no row exists
+     * for can be held by no role, so gating on a new name would be a permanent 403 until somebody
+     * seeded it -- and each vendored module seeds its own, so there is no single host mechanism to
+     * rely on. `Manage Order` is the ability the two payment-status doors already require, it is
+     * seeded, and recording a collection is strictly narrower than the `Paid` write it unlocks.
+     *
+     * The owner's decision of 2026-10-24 names who may COLLECT the cash (merchant, courier or
+     * delivery company) and says nothing about who may RECORD the event. So this reuses the
+     * platform's existing authorisation for an order write rather than inventing one.
+     *
+     * WHETHER A MERCHANT MAY SELF-ATTEST A COURIER'S COLLECTION WAS DEFERRED TO `J270` AND IS NOW
+     * ANSWERED (owner, 2026-12-03) -- AND THE ANSWER DOES NOT CHANGE THIS METHOD, which is worth
+     * saying because a reader arriving from the ruling will look here for it. They may still
+     * RECORD such an event: the ruling's *"An unconfirmed collection may remain pending, but must
+     * not be represented as settled"* keeps the collector-liability trail open, and refusing the
+     * write would close a merchant's only way to report what a courier told them. What the ruling
+     * changed is whether it SETTLES, which is
+     * {@see \App\Services\CodSettlementRule::collectorAuthorityRefusal()} and not a policy
+     * question at all. So the two doors stay separate, by design rather than by omission.
+     */
+    public function recordCashCollection(User $actor, Order $order): bool
+    {
+        return $this->allow($actor, $order, 'Manage Order');
+    }
+
+    /**
+     * `ORD-005` — CORRECTING AN ORDER'S DELIVERY DATA AND NOTES.
+     *
+     * «السماح بتعديل بيانات التوصيل والملاحظات ضمن الصلاحيات والحالة» — *within permissions and
+     * status*. This method is the PERMISSIONS half; the STATUS half is
+     * {@see \App\Support\Orders\DeliveryDataEdit::refusalFor()}, and the handler asks both.
+     * They are different questions and a door that asked only one would be wrong in both
+     * directions: a merchant with no `Manage Order` editing a pending order, or the owner unable
+     * to correct one.
+     *
+     * `Manage Order` AND NOT A NEW PERMISSION NAME, for the reason
+     * {@see recordCashCollection()} sets out at length: a permission no row exists for can be held
+     * by no role, so a new name is a permanent 403 until somebody seeds it. Correcting a delivery
+     * instruction is strictly narrower than the status and payment-status writes this permission
+     * already unlocks on the same order.
+     *
+     * NOT A NEW TENANCY RULE EITHER. `allow()` is the established ordering — operator first (because
+     * `isAbleTo()` alone refuses the platform operator), then the permission, then same-store.
+     */
+    public function editDeliveryData(User $actor, Order $order): bool
+    {
+        return $this->allow($actor, $order, 'Manage Order');
+    }
+
     public function assign(User $actor, Order $order): bool
     {
         return $this->allow($actor, $order, 'Manage Order');

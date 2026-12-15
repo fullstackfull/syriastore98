@@ -1,0 +1,30 @@
+{
+  "capture": "x-datatable__en_ltr_light.png",
+  "capturedAt": "2026-12-01T03:49:56.694Z",
+  "claimed": {
+    "surface": "x-datatable",
+    "route": "/product",
+    "container": ".card.ss-dt-card",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/product",
+    "search": "",
+    "title": "Ecommercego saas - Product",
+    "status": 200,
+    "landmarkSelector": ".card.ss-dt-card",
+    "landmarkFound": true,
+    "contentTextLen": 1014,
+    "contentInnerTextLen": 851,
+    "contentHead": "10 25 50 100 Entries Per Page NAME CATEGORY BRAND LABEL COVER IMAGE VARIANT REVIEW PRICE Stock Status STOCK QUANTITY ACTION Woven Panel No. ",
+    "visibleControls": 54,
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "e1735ab09ce4797fedd9fdea2fca06cc"
+  }
+}

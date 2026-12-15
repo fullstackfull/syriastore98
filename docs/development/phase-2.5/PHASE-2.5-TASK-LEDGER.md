@@ -1972,7 +1972,7 @@ schema change, which needs its own authorisation.
 
 ### A correction to my own earlier commit message
 
-`Api\DashboardController::store()` (~line 6257) is a **second copy** of `addCustomer()` carrying the
+`Api\DashboardController` `store()` (~line 6257) is a **second copy** of `addCustomer()` carrying the
 same ownership-after-validation ordering that was the e-mail oracle. **It is unrouted** — 115
 `DashboardController` routes, none mapping to `store` — so it is a trap for whoever routes it, not a
 live hole. My commit for that fix said the oracle was "fixed"; that was true of `addCustomer()` and
@@ -2679,10 +2679,10 @@ accepted with a named root cause, not a list of things currently broken.
 * **`DELETE /profile` is throttled** at `throttle:6,1` — the bound `routes/auth.php` already uses.
 * **`ProfileController::destroy` had a second defect**: `Auth::logout()` ran *before* the delete,
   so a refusal signed the merchant out of an account that still exists. It now runs after.
-* **The childless-user test no longer stands as evidence.** `ProfileTest::test_user_can_delete_
+* **The childless-user test no longer stands as evidence.** `ProfileTest`’s former `test_user_can_delete_
   their_account` was green only because `User::factory()` makes a user with no store, no
   subscription and no orders — the blast radius was empty, so the cascade was invisible rather
-  than absent. Renamed and now asserting its own scope.
+  than absent. Renamed `ProfileTest::test_a_dependency_free_user_can_delete_their_account` and now asserting its own scope.
 
 ---
 

@@ -1,0 +1,29 @@
+{
+  "capture": "menus__light-ar.png",
+  "capturedAt": "2026-12-01T01:47:11.562Z",
+  "claimed": {
+    "surface": "/menus",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/menus",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - القوائم",
+    "h1": "القوائم",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 63,
+    "contentInnerTextLen": 71,
+    "contentHead": "10 25 50 100 إدخالات لكل صفحة الاسم تاريخ الإنشاء الإجراءات المعالجة...",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "a76f17b186ef248ce2b947e50cc93ed7"
+  }
+}

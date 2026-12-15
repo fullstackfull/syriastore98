@@ -1,0 +1,29 @@
+{
+  "capture": "order_reports_data__dark-en.png",
+  "capturedAt": "2026-12-01T10:09:33.668Z",
+  "claimed": {
+    "surface": "/order-reports-data",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/order-reports-data",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Sales Report",
+    "h1": "Sales Report",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 67,
+    "contentInnerTextLen": 67,
+    "contentHead": "This year Last month This month Last 7 days Or pick a date Generate",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "8d99bb02b46fda1654817c3aa6614bf7"
+  }
+}

@@ -386,22 +386,57 @@ class ReportCategoryBrandTenantScopeTest extends SecurityTestCase
      * A NON-CANONICALLY SPELLED OPERATOR IS NARROWED, NOT EXEMPTED -- recorded because it is a
      * DELIBERATE ASYMMETRY and somebody will otherwise read it as a bug.
      *
-     * `ReportPermission`, the gate on this very route, normalises
-     * (`strtolower(trim($user->type)) === 'super admin'`), so `' Super Admin '` is admitted here
-     * as the operator -- `ReportAuthorizationTest` has a case for exactly that. The narrowing
-     * compares EXACT-CASE, mirroring `CategoryController::categoryIsOutsideCurrentStore()`, whose
-     * own docblock says the exact comparison is chosen so that the predicate FAILS SAFE. So such
-     * a principal is admitted to the screen and then narrowed to their own store, losing only the
-     * (zero-value) ability to name a foreign id. That is the safe direction, it is not a lockout,
-     * and it is the direction the brief for this repair asked for. If the owner would rather the
-     * two comparisons agree, this is the case to change -- not the guard's shape.
+     * `ReportPermission`, the gate on this very route, normalises through
+     * `App\Services\ReportAccess::permits()`, so a NON-CANONICAL spelling is admitted here as the
+     * operator -- `ReportAuthorizationTest` has a case for exactly that. The narrowing compares
+     * EXACT-CASE, mirroring `CategoryController::categoryIsOutsideCurrentStore()`, whose own
+     * docblock says the exact comparison is chosen so that the predicate FAILS SAFE. So such a
+     * principal is admitted to the screen and then narrowed to their own store, losing only the
+     * (zero-value) ability to name a foreign id. That is the safe direction and not a lockout.
+     *
+     * -------------------------------------------------------------------------------------------
+     *  THE FIXTURE WAS `' Super Admin '` AND IS NOW `'Super Admin '`, AND THIS CASE PREDICTED THE
+     *  CHANGE IN ITS OWN LAST SENTENCE.
+     * -------------------------------------------------------------------------------------------
+     *
+     * This docblock used to quote the gate's normalisation as `strtolower(trim($user->type))` and
+     * close with: *"If the owner would rather the two comparisons agree, this is the case to change
+     * -- not the guard's shape."* On 2026-12-01 `P05-18` made them agree: an independent review
+     * found that `ReportAccess::permits()`'s `trim()` disagreed with `UserPolicy::isOperator()`'s
+     * `rtrim($type, ' ')` -- deliberate, to match MySQL's PAD SPACE, which ignores a TRAILING space
+     * and not a LEADING one -- so `' super admin'` was an operator to this one gate and a
+     * non-operator to every other gate in the codebase and to the engine. The gate was converged
+     * onto `isOperator()`, which TIGHTENS.
+     *
+     * So a LEADING space is no longer admitted anywhere, and this case's old fixture was refused at
+     * the gate instead of reaching the narrowing -- the case failed, measuring nothing. The fixture
+     * is now TRAILING-space only, which `isOperator()` and the engine both accept, so the principal
+     * is admitted exactly as before and the exact-case narrowing is still what this case measures.
+     * The premise assertion below is unchanged and still holds: `'Super Admin '` is not the
+     * canonical form the narrowing exempts.
+     *
+     * **IT WAS FOUND BY A BREADTH RUN AND NOT BY THE CHANGE THAT BROKE IT.** The `P05-18` commit
+     * re-pointed `ReportAuthorizationTest`'s equivalent fixture and did not grep for the spelling
+     * elsewhere -- the skill's own rule is to list EVERY call site before claiming what a change
+     * does. `tests/Feature/Security` was not run on that commit, so this sat red on the integration
+     * branch. Of 18 leading-space operator fixtures in the suite, across 13 files, this was the
+     * only one that expected such a principal to be ADMITTED; the rest assert refusal, which the
+     * convergence makes more true rather than less.
+     *
+     * THAT FIGURE READ `32` FOR THE LENGTH OF ONE TURN, AND THE OVERCOUNT WAS THIS DOCBLOCK. A bare
+     * `grep -rn "' [Ss]uper [Aa]dmin" tests/` counts PROSE ABOUT the spelling as well as fixtures
+     * of it -- 33 lines in 16 files, of which 15 are comments, two of them the paragraph you are
+     * reading. CLAUDE.md records this exact failure ("a census that reads comments can be satisfied
+     * -- or broken -- by prose about the thing it measures") and it still caught me, on the sentence
+     * whose whole purpose was to say the call sites had been listed. Dropping comment lines gives
+     * 18 in 13; this file is correctly no longer among them, its fixture being trailing-space now.
      */
     #[\PHPUnit\Framework\Attributes\DataProvider('surfaces')]
     public function test_a_non_canonically_spelled_operator_is_narrowed_not_exempted(string $surface): void
     {
         [, $attackerStore, $victimId, $victimName] = $this->twoTenants($surface);
 
-        $operator = $this->makePlatformAdmin(['type' => ' Super Admin ', 'current_store' => $attackerStore->id]);
+        $operator = $this->makePlatformAdmin(['type' => 'Super Admin ', 'current_store' => $attackerStore->id]);
         $this->assertNotSame(
             \App\Policies\UserPolicy::PLATFORM_ADMIN,
             $operator->type,

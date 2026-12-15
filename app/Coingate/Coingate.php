@@ -66,6 +66,16 @@ class Coingate extends Model
         curl_setopt($curl, CURLOPT_HTTPHEADER, $headers);
         curl_setopt($curl, CURLOPT_USERAGENT, $user_agent);
         curl_setopt($curl, CURLOPT_SSL_VERIFYPEER, $curlopt_ssl_verifypeer);
+        /*
+         * `#137`, 2026-12-05. `VERIFYHOST` was never set here AT ALL, which is the half this
+         * census's own docblock calls the one that would otherwise be silently absent: peer
+         * verification alone accepts a VALID certificate issued for the WRONG host. Asserted as a
+         * literal 2 rather than left to the default, because a default is not a decision -- and
+         * set HERE because this is the single transport every CoinGate caller shares, the two
+         * first-party ones and the three vendored modules that import this class, so the decision
+         * is taken once and a new caller cannot forget it.
+         */
+        curl_setopt($curl, CURLOPT_SSL_VERIFYHOST, 2);
 
         $raw_response       = curl_exec($curl);
         $decoded_response   = json_decode($raw_response, true);

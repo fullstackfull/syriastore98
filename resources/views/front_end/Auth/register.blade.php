@@ -3,7 +3,8 @@
     {{ __('Register Page') }}
 @endsection
 @section('content')
-<main>
+{{-- GAP-095: this element was a nested main landmark. A document may hold only one, and the one that exists on EVERY storefront page -- and that the skip link targets -- is the layout's, so this one is a div. Nothing in any theme stylesheet or script selects the element: measured zero `main` selectors across all three. --}}
+<div class="ss-page">
     @if ($themeSettings['register_banner_status'] && $themeSettings['register_banner_status'] == '1')
     <section class="banner-section relative lg:py-16 py-10 bg-cover bg-center"
       style="background-image: url('{{ get_file($themeSettings['register_banner_image'] ?? '') }}');">
@@ -37,7 +38,7 @@
                                 <div>
                                     <label for="first-name" class="block mb-2 font-medium">{{ $themeSettings['register_first_name'] ??  __('First Name') }} <span
                                             class="text-red-500">*</span></label>
-                                    <input name="first_name" type="text" value="{{ old('first_name') }}" class="form-input"
+                                    <input id="first-name" name="first_name" type="text" value="{{ old('first_name') }}" class="form-input"
                                         placeholder="John" required="">
                                 </div>
 
@@ -45,7 +46,7 @@
                                 <div>
                                     <label for="last-name" class="block mb-2 font-medium">{{ $themeSettings['register_last_name'] ?? __('Last Name') }} <span
                                             class="text-red-500">*</span></label>
-                                    <input name="last_name" type="text" value="{{ old('last_name') }}" class="form-input"
+                                    <input id="last-name" name="last_name" type="text" value="{{ old('last_name') }}" class="form-input"
                                         placeholder="Doe" required="">
                                 </div>
                             </div>
@@ -59,7 +60,7 @@
                             <div class="md:mb-6 mb-4">
                                 <label for="email" class="block mb-2 font-medium">{{ $themeSettings['register_email'] ?? __('Email Address') }} <span
                                         class="text-red-500">*</span></label>
-                                <input name="email" type="email" value="{{ old('email') }}" class="form-input"
+                                <input id="email" name="email" type="email" value="{{ old('email') }}" class="form-input"
                                     placeholder="shop@company.com" required="">
                                 <p class="text-sm text-gray-500 mt-1">{{ $themeSettings['register_email_note'] ?? __("We'll send order confirmations and receipts to this
                                     email") }}</p>
@@ -69,7 +70,7 @@
                             <div class="md:mb-6 mb-4">
                                 <label for="phone" class="block mb-2 font-medium">{{ $themeSettings['register_phone'] ?? __('Phone Number') }} <span
                                         class="text-red-500">*</span></label>
-                                <input name="mobile" type="number" value="{{ old('mobile') }}" class="form-input"
+                                <input id="phone" name="mobile" type="number" value="{{ old('mobile') }}" class="form-input"
                                     placeholder="1234567890" required="">
                                 <p class="text-sm text-gray-500 mt-1">{{ $themeSettings['register_phone_note'] ?? __('For order updates and delivery notifications') }}</p>
                             </div>
@@ -79,7 +80,7 @@
                                 <div>
                                     <label for="password" class="block mb-2 font-medium">{{$themeSettings['register_password'] ?? __('Password') }} <span
                                             class="text-red-500">*</span></label>
-                                    <input name="password" type="password" value="{{ old('password') }}" class="form-input"
+                                    <input id="password" name="password" type="password" value="{{ old('password') }}" class="form-input"
                                         placeholder="**********" required="">
                                 </div>
 
@@ -87,7 +88,7 @@
                                 <div>
                                     <label for="confirm-password" class="block mb-2 font-medium">{{ $themeSettings['register_confirm_password'] ?? __('Confirm Password') }} <span
                                             class="text-red-500">*</span></label>
-                                    <input name="password_confirmation" type="password" value="{{ old('password') }}"
+                                    <input id="confirm-password" name="password_confirmation" type="password" value="{{ old('password') }}"
                                         class="form-input" placeholder="***********" required="">
                                 </div>
                             </div>
@@ -111,7 +112,25 @@
   
                         <!-- Submit Button -->
                         {!! Form::hidden('login_type', 'customer') !!}
-                        @if (isset($ref) && module_is_active('ProductAffiliate'))
+                        {{--
+                            MKT-005 -- THE REFERRAL CODE TRAVELS WHEREVER THE PROGRAMME CAN PAY, AND
+                            THE MODULE GATE THAT USED TO STAND HERE IS WHY IT OFTEN COULD NOT.
+
+                            This read `@if (isset($ref) && module_is_active('ProductAffiliate'))`.
+                            `module_is_active()` depends on the STORE OWNER'S PLAN, so on a store
+                            whose plan does not carry the vendored affiliate module the field was
+                            never rendered -- the shopper's referrer was silently dropped at the
+                            form, after the link had worked and the code had been resolved against
+                            the store. Attribution is a `customers` column this application writes
+                            and reads itself, and whether it is PAYABLE is
+                            `ReferralProgramme::enabledFor()`'s question, asked at grant time.
+
+                            `> 0` RATHER THAN `isset()`: the controller now always passes an int,
+                            resolved against this store, and `0` means "no referrer" -- posting it
+                            is harmless but rendering an empty hidden field for every visitor is
+                            noise in the markup a reviewer then has to explain.
+                        --}}
+                        @if (! empty($ref) && (int) $ref > 0)
                             <input type="hidden" name="ref_code" value="{{ $ref }}">
                         @endif
                         <div class="flex flex-wrap items-center gap-2">
@@ -136,5 +155,5 @@
             </div>
     </section>
     @endif
-</main>
+</div>
 @endsection

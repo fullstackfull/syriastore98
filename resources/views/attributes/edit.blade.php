@@ -21,8 +21,13 @@
 
 <div class="row">
     <div class="ss-field col-md-12">
+        {{-- P02-D9 / P02-I2 -- BOTH THIS MODAL AND `attribute_option/{create,edit}` LABEL THEIR
+             ONLY FIELD `Name`, and both are opened from the same screen: one is the attribute
+             (`Size`) and the other is one of its values (`Medium`). A label of `Name` cannot
+             distinguish them, which is precisely the case `aria-describedby` help is for. --}}
         <span class="ss-label-line">{{ Form::label('name', __('Name'), ['class' => 'ss-label']) }}<span class="ss-label__required" aria-hidden="true">*</span></span>
-        {{ Form::text('name', null, ['class' => 'ss-input font-style', 'required' => 'required']) }}
+        {{ Form::text('name', null, ['class' => 'ss-input font-style', 'required' => 'required', 'aria-describedby' => 'name-help']) }}
+        <x-ss.field-help for="name">{{ __('What the customer chooses between, such as Size or Color. You add the values themselves as options afterwards.') }}</x-ss.field-help>
     </div>
     <div class="ss-dialog__footer modal-footer pb-0">
         <input type="button" value="{{__('Cancel')}}" class="ss-btn ss-btn--secondary ss-btn--sm" data-bs-dismiss="modal">

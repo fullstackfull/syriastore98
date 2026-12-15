@@ -1,0 +1,29 @@
+{
+  "capture": "shipping__dark-en.png",
+  "capturedAt": "2026-12-01T01:46:20.724Z",
+  "claimed": {
+    "surface": "/shipping",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/shipping",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Shipping Class",
+    "h1": "Shipping Class",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 150,
+    "contentInnerTextLen": 149,
+    "contentHead": "10 25 50 100 Entries Per Page Name Description Action Nothing here yet Items appear here once you add them. Showing 0 to 0 of 0 entries Previous Next",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "bc562c90d90d5466fc3b3b4ec8af85a7"
+  }
+}

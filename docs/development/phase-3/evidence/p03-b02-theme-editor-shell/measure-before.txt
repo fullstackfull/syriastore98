@@ -1,0 +1,55 @@
+
+=== light-en  (theme=light dir=ltr lang=en) ===
+    state: store=1 cust_darklayout=off SITE_RTL=off users.language=en (merchant@example.test, type=admin, current_store=1)
+  /theme-customize                     theme=light dir=ltr bg=rgb(249, 250, 251) h1="Themes" | text nodes scanned=36 | fail=0
+  /theme-customize/stylique/pages      theme=light dir=ltr bg=rgb(249, 250, 251) h1="Theme Customize" | text nodes scanned=106 | fail=0
+  /theme-customize/stylique/page/header theme=light dir=ltr bg=rgb(249, 250, 251) h1="Theme Customize" | text nodes scanned=93 | fail=1
+        3.45:1 (needs 4.5)  rgb(255,58,110) on rgb(255,255,255)  button.btn.btn-sm.btn-outline-danger  "Restore this version"
+  /theme-customize/stylique/page/footer theme=light dir=ltr bg=rgb(249, 250, 251) h1="Theme Customize" | text nodes scanned=103 | fail=1
+        3.45:1 (needs 4.5)  rgb(255,58,110) on rgb(255,255,255)  button.btn.btn-sm.btn-outline-danger  "Restore this version"
+  /theme-customize/stylique/pages/order/home theme=light dir=ltr bg=rgb(249, 250, 251) h1="Theme Customize" | text nodes scanned=45 | fail=0
+
+=== dark-en  (theme=dark dir=ltr lang=en) ===
+    state: store=1 cust_darklayout=on SITE_RTL=off users.language=en (merchant@example.test, type=admin, current_store=1)
+  /theme-customize                     theme=dark dir=ltr bg=rgb(34, 36, 44) h1="Themes" | text nodes scanned=36 | fail=1
+        2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Theme Customize"
+  /theme-customize/stylique/pages      theme=dark dir=ltr bg=rgb(34, 36, 44) h1="Theme Customize" | text nodes scanned=106 | fail=0
+  /theme-customize/stylique/page/header theme=dark dir=ltr bg=rgb(34, 36, 44) h1="Theme Customize" | text nodes scanned=93 | fail=1
+        4.13:1 (needs 4.5)  rgb(255,58,110) on rgb(41,42,51)  button.btn.btn-sm.btn-outline-danger  "Restore this version"
+  /theme-customize/stylique/page/footer theme=dark dir=ltr bg=rgb(34, 36, 44) h1="Theme Customize" | text nodes scanned=103 | fail=1
+        4.13:1 (needs 4.5)  rgb(255,58,110) on rgb(41,42,51)  button.btn.btn-sm.btn-outline-danger  "Restore this version"
+  /theme-customize/stylique/pages/order/home theme=dark dir=ltr bg=rgb(34, 36, 44) h1="Theme Customize" | text nodes scanned=45 | fail=0
+
+=== light-ar  (theme=light dir=rtl lang=ar) ===
+    state: store=1 cust_darklayout=off SITE_RTL=on users.language=ar (merchant@example.test, type=admin, current_store=1)
+  /theme-customize                     theme=light dir=rtl bg=rgb(249, 250, 251) h1="الموضوعات" | text nodes scanned=36 | fail=0
+  /theme-customize/stylique/pages      theme=light dir=rtl bg=rgb(249, 250, 251) h1="تخصيص المواضيع" | text nodes scanned=106 | fail=0
+  /theme-customize/stylique/page/header theme=light dir=rtl bg=rgb(249, 250, 251) h1="تخصيص المواضيع" | text nodes scanned=93 | fail=1
+        3.45:1 (needs 4.5)  rgb(255,58,110) on rgb(255,255,255)  button.btn.btn-sm.btn-outline-danger  "استعادة هذه النسخة"
+  /theme-customize/stylique/page/footer theme=light dir=rtl bg=rgb(249, 250, 251) h1="تخصيص المواضيع" | text nodes scanned=103 | fail=1
+        3.45:1 (needs 4.5)  rgb(255,58,110) on rgb(255,255,255)  button.btn.btn-sm.btn-outline-danger  "استعادة هذه النسخة"
+  /theme-customize/stylique/pages/order/home theme=light dir=rtl bg=rgb(249, 250, 251) h1="تخصيص المواضيع" | text nodes scanned=45 | fail=0
+
+=== dark-ar  (theme=dark dir=rtl lang=ar) ===
+    state: store=1 cust_darklayout=on SITE_RTL=on users.language=ar (merchant@example.test, type=admin, current_store=1)
+  /theme-customize                     theme=dark dir=rtl bg=rgb(34, 36, 44) h1="الموضوعات" | text nodes scanned=36 | fail=1
+        2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "تخصيص المواضيع"
+  /theme-customize/stylique/pages      theme=dark dir=rtl bg=rgb(34, 36, 44) h1="تخصيص المواضيع" | text nodes scanned=106 | fail=0
+  /theme-customize/stylique/page/header theme=dark dir=rtl bg=rgb(34, 36, 44) h1="تخصيص المواضيع" | text nodes scanned=93 | fail=1
+        4.13:1 (needs 4.5)  rgb(255,58,110) on rgb(41,42,51)  button.btn.btn-sm.btn-outline-danger  "استعادة هذه النسخة"
+  /theme-customize/stylique/page/footer theme=dark dir=rtl bg=rgb(34, 36, 44) h1="تخصيص المواضيع" | text nodes scanned=103 | fail=1
+        4.13:1 (needs 4.5)  rgb(255,58,110) on rgb(41,42,51)  button.btn.btn-sm.btn-outline-danger  "استعادة هذه النسخة"
+  /theme-customize/stylique/pages/order/home theme=dark dir=rtl bg=rgb(34, 36, 44) h1="تخصيص المواضيع" | text nodes scanned=45 | fail=0
+
+================ GROUPED ================
+  LIGHT  rgb(255,58,110) on rgb(255,255,255)  x4  button.btn.btn-sm.btn-outline-danger
+  DARK   rgb(255,58,110) on rgb(41,42,51)  x4  button.btn.btn-sm.btn-outline-danger
+  DARK   rgb(4,34,42) on rgb(51,93,168)  x2  span.dash-mtext
+
+================ RESULT ================
+surfaces                5 (/theme-customize, /theme-customize/stylique/pages, /theme-customize/stylique/page/header, /theme-customize/stylique/page/footer, /theme-customize/stylique/pages/order/home)
+device pixel ratio      2
+combinations            4 (light-en, dark-en, light-ar, dark-ar)
+premise failures        0
+contrast findings       10 in 3 groups
+FAIL (0 premise, 10 contrast)

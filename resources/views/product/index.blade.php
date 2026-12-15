@@ -12,6 +12,30 @@
 @endsection
 
 @section('action-button')
+    {{-- PRD-002. THE ENTRY POINT TO THE TEMPLATE SCREEN, and it is deliberately OUTSIDE the
+         `Create Product` block below rather than inside it. That block gates the whole toolbar on
+         the permission to create a product, and `Manage Products` is what the template screen
+         itself requires -- a merchant who may read the catalogue but not add to it may still read
+         their templates, and burying the link inside the other permission would have made the
+         screen unreachable for exactly the principal whose permission it checks.
+
+         A SEPARATE `div` AND NOT A SIBLING ANCHOR, because the block below is one flex row and an
+         anchor outside it would wrap badly on a narrow screen. Both rows are right-aligned.
+
+         The link matters as much as the handler: `J62`'s bundle engine shipped with no route at all
+         and `BusinessTypeRegistry` with no caller, and no census here can ask about a screen that
+         nothing links to -- `DeliveredScreenReachabilityTest` finds routes that name only each
+         other. `ProductTemplateScreenTest` asserts this anchor by rendering this view. --}}
+    @permission('Manage Products')
+    <div class="text-end gap-1 d-flex all-button-box justify-content-md-end justify-content-center mb-2">
+        <a href="{{ route('product-template.index') }}" class="btn btn-sm btn-primary"
+            data-bs-toggle="tooltip" title="{{ __('Product templates') }}"
+            aria-label="{{ __('Product templates') }}">
+            <i class="ti ti-layout-grid-add" aria-hidden="true"></i>
+        </a>
+    </div>
+    @endpermission
+
     @permission('Create Product')
     <div class="text-end gap-1 d-flex all-button-box justify-content-md-end justify-content-center">
         @if (module_is_active('ImportExport'))

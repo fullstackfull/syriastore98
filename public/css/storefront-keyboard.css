@@ -1,0 +1,300 @@
+/* =================================================================================================
+   STOREFRONT KEYBOARD LAYER — BYPASS BLOCKS AND A VISIBLE FOCUS INDICATOR.     GAP-095 / P03-A-04
+   =================================================================================================
+
+   WHAT THIS FIXES, MEASURED IN THE THEME SOURCES RATHER THAN ASSUMED.
+
+   All three storefront themes remove the focus indicator and put NOTHING in its place:
+
+       themes/stylique/assets/css/main-style.css:124    a:focus-visible { outline: none; }
+       themes/techzonix/assets/css/main-style.css:237   button { outline: none !important; }
+       themes/stylique  ...:239  themes/greentic ...:445  themes/techzonix ...:364
+                                                        .form-input { outline: none; }
+       all three                                        .select2-container--default
+                                                          .select2-search--dropdown
+                                                          .select2-search__field:focus
+                                                            { outline: none !important; }
+
+   The stylique rule is the one that matters most: a bare `a:focus-visible { outline: none }` with
+   no replacement declaration, in the theme `config/theme.php` ships as `active`. On the default
+   storefront a keyboard user could not see which link they were on, anywhere, in either language.
+   That is a flat WCAG 2.4.7 (Focus Visible, AA) failure on every page.
+
+   WHY THIS FILE IS LOADED AFTER THE THEME SHEET, AND WHY IT DECLARES `!important`.
+
+   The storefront loads Tailwind's runtime JIT CDN (`themes/<theme>/assets/js/tailwind.js`), which
+   injects its utilities into the document at runtime — after every stylesheet in <head>. The
+   storefront markup carries `outline-none` / `focus:outline-none` 30 times across 11 views, and
+   Tailwind's `outline-none` is `outline: 2px solid transparent`: present, invisible, and a 2.4.7
+   failure with no replacement exactly as `none` is. A single-class utility injected later beats an
+   equal-specificity rule on source order, so matching specificity is not enough. `!important` is
+   used here for the same measured reason `public/css/storefront-appearance.css` uses it, and only
+   on the declarations that must beat a utility or a theme's own `!important`.
+
+   COLOURS COME FROM THE DESIGN SYSTEM'S TOKENS, NOT FROM HEX IN THIS FILE.
+
+   `--ss-focus-ring` is `--ss-blue-500` (#4f77c0, 4.44:1 on white) in light and `--ss-cyan-400`
+   (#68cbe1, 8.27:1 on the dark page) under `[data-ss-theme="dark"]` and the `auto` +
+   `prefers-color-scheme` arm. Both clear the 3:1 that WCAG 1.4.11 asks of a focus indicator, in
+   both appearances, without this file knowing anything about either. The `var()` fallbacks are for
+   the one layout that does not load the design system — `resources/views/front_end/layouts/
+   app.blade.php`, which omits the appearance partial — so the ring is visible there too.
+
+   =================================================================================================
+   THE INDICATOR IS TWO-TONE.   `J15` / `GAP-300` — OWNER RULING, 2026-12-06
+   =================================================================================================
+
+   AUTHORITY FIRST, because this file previously carried the opposite instruction and a ratchet
+   that enforced it. `P03-A-03` and `P03-A-04` declared **104 weak-indicator findings**, all of
+   them the one open owner decision `J15`, and
+   `tests/Feature/Storefront/StorefrontKeyboardMeasurementTest` asserted that this layer declared
+   **no `box-shadow`** — precisely so that a two-tone ring could not be built on an engineering
+   slice's own authority. The owner ruled on 2026-12-06 that a two-tone indicator IS authorised
+   across the storefront; that assertion is replaced, not deleted, by one that holds the two-tone
+   contract instead. The ratchet did its job: it kept the decision open until somebody with the
+   authority made it.
+
+   WHY ONE COLOUR COULD NOT BE MADE TO WORK — ARITHMETIC, NOT TASTE. The three themes paint their
+   own brand bars, and controls sit on them:
+
+       ring #4f77c0  vs  greentic  #39843c   =  1.04:1
+       ring #4f77c0  vs  stylique  #f8796c   =  1.68:1
+       ring #4f77c0  vs  techzonix #9952e0   =  1.02:1
+
+   1.02:1 is invisible. No single ring colour clears 3:1 against all three, and a merchant can
+   configure a fourth colour this file will never see, so a fixed single colour cannot be made
+   sufficient by choosing it better.
+
+   WHAT A FIXED *PAIR* CAN DO, AND THIS IS THE WHOLE ARGUMENT. Two tones inside one indicator,
+   18.72:1 apart from each other:
+
+       --ss-focus-ring-inner  #ffffff
+       --ss-focus-ring-outer  #0b1220
+
+   For ANY background colour, at least one of those two clears 3:1 against it — measured over a
+   64³ sweep of the whole RGB cube, where the WORST `max(inner, outer)` is **4.33:1** (at
+   #f01040). That is the property a palette of one colour can never have, and it is why this pair
+   is appearance-INDEPENDENT: it does not switch with light/dark, because its guarantee does not
+   come from knowing the page colour. The design-system ring keeps its place between the two tones,
+   so the indicator still re-themes and still looks like this product's.
+
+   THE THREE BANDS, outward from the element's own edge, and how they are produced:
+
+       0–2px   inner tone   `box-shadow` spread = --ss-focus-offset
+       2–4px   the token    `outline` at a POSITIVE --ss-focus-offset  (unchanged)
+       4–6px   outer tone   `box-shadow` spread = offset + width * 2, painted beneath the first
+
+   An `outline` paints over a `box-shadow`, and an earlier shadow paints over a later one, which is
+   what makes three visible bands out of two shadows and one outline. The outer tone is the band
+   adjacent to the BACKGROUND and the inner tone is adjacent to the element's own fill, so each
+   edge of the indicator has a neighbour it contrasts with.
+
+   `!important` on the shadow for the same measured reason as the outline: the storefront markup
+   carries Tailwind `shadow-*` utilities and the runtime CDN injects them after this sheet.
+
+   THE SKIP LINK KEEPS ITS SINGLE INSET RING, deliberately. It is drawn on `--ss-surface`, the
+   design system's own surface token — not on a theme-painted bar and not on anything a merchant
+   configures — where the ring measures 4.44:1 in light and 8.27:1 in dark. The 104 findings are
+   about controls on brand bars; adding 6px of ring to a 44px bypass block would be a visual change
+   with no measurement behind it.
+
+   DIRECTION. Every offset is a logical property. The skip link is hidden by a VERTICAL transform
+   and placed with `inset-inline-start`, so it comes from the top in both directions and lands in
+   the leading corner of each: top-left in English, top-right in Arabic. A `left: 0` here would put
+   it over the logo in one direction and `transform: translateX(-200%)` would send it ON SCREEN in
+   RTL instead of off it.
+   ================================================================================================= */
+
+/* ---------------------------------------------------------------------------------------------
+   0. THE TWO TONES.
+
+   Declared HERE rather than in `public/css/store-syria-ds.css`, which belongs to the merchant
+   admin's premium-UI work and is not this layer's to edit. They are plain neutrals and
+   appearance-independent on purpose — the guarantee in the header is a property of the PAIR, not
+   of either colour, so there is nothing for a dark arm to switch. Every rule below still reads
+   them through `var()` with the same fallback, so the one layout that does not load this file's
+   `:root` would behave identically.
+   --------------------------------------------------------------------------------------------- */
+
+:root {
+    --ss-focus-ring-inner: #ffffff;
+    --ss-focus-ring-outer: #0b1220;
+}
+
+/* ---------------------------------------------------------------------------------------------
+   1. BYPASS BLOCKS — WCAG 2.4.1 (A).
+
+   Hidden with a transform rather than `display: none`, `visibility: hidden` or the `hidden`
+   attribute: all three remove the element from the tab order, which would make the control
+   decorative. Off-screen-until-focused is the only technique that keeps it reachable.
+   --------------------------------------------------------------------------------------------- */
+
+.ss-skip-link {
+    position: fixed;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    z-index: 10000;
+
+    /* Vertical, so it is direction-agnostic. See the header. */
+    transform: translateY(-200%);
+
+    display: inline-block;
+    padding: 0.625rem 1rem;
+
+    /* A 44px target once padding and line-height are counted; the design system's own floor. */
+    min-block-size: 44px;
+    line-height: 1.5;
+
+    font-size: 1rem;
+    font-weight: 600;
+    text-decoration: underline;
+
+    background: var(--ss-surface, #ffffff);
+    color: var(--ss-fg, #1a1d23);
+    border: 1px solid var(--ss-border, #d8dce2);
+    border-start-start-radius: 0;
+    border-end-end-radius: 0.375rem;
+}
+
+/* `:focus`, NOT `:focus-visible`. A skip link that only appears for the heuristic's idea of a
+   keyboard user is useless to a switch device or an on-screen keyboard that focuses it some other
+   way. There is no mouse interaction to protect here: the control is off-screen until focused. */
+.ss-skip-link:focus {
+    transform: translateY(0);
+    outline: var(--ss-focus-width, 2px) solid var(--ss-focus-ring, #4f77c0);
+    outline-offset: calc(var(--ss-focus-offset, 2px) * -1);
+}
+
+/* ---------------------------------------------------------------------------------------------
+   2. FOCUS VISIBLE — WCAG 2.4.7 (AA) and 1.4.11 (AA).
+
+   `:focus-visible` rather than `:focus`, so a mouse click does not paint a ring; plain `:focus` for
+   the select2 search field, which select2 focuses programmatically when the dropdown opens and
+   which therefore never matches the heuristic.
+
+   THE SELECTOR LIST MAKES NO CLAIM OF COMPLETENESS HERE, DELIBERATELY, AND THAT IS A CORRECTION.
+   This comment used to say the rule covered *"everything a pointer can also activate"*. On the
+   platform site the same sentence sat above a list of `a`, `button`, `summary`, `[tabindex]` --
+   which is every interactive element EXCEPT `<input>`, `<select>` and `<textarea>`, none of which
+   carries a `tabindex`. The search field there drew the USER AGENT's own ring, measured at 1.15:1
+   in dark mode, with a `<button>` one element away at 7.60:1; the fix was three element names, not
+   a colour. What made the hole invisible was the comment: every reader who checked the rule against
+   its own documentation found them in agreement. A prose completeness claim is therefore the one
+   thing this block must not carry.
+
+   WHERE THE CLAIM LIVES INSTEAD: `StorefrontKeyboardMeasurementTest`'s
+   `test_every_keyboard_stop_the_storefront_renders_matches_this_focus_rule()` renders the surface
+   matrix, enumerates every element that is a keyboard stop by the live harness's own definition,
+   reads THIS list out of THIS file, and compares. Read the figure there, not here: it is asserted
+   where it is measured, and the day a theme adds an `<iframe>` or a `role="switch"` that test says
+   so instead of a shopper finding the UA ring.
+
+   AND THAT IS A DELIBERATE OMISSION, NOT AN OVERSIGHT. This comment used to carry the page and
+   element counts itself, ending *"so the storefront has no hole of the platform site's shape
+   today"* -- and the matrix behind them was measured WRONG: every page in it rendered ONE theme's
+   chrome, because `Illuminate\View\FileViewFinder` memoises resolved view names and `Theme::set()`
+   does not clear the memo, so in one test process the first theme to resolve
+   `front_end/layouts/app.blade.php` owned it (2026-12-06; the census is
+   docs/development/evidence/theme-view-finder-memo-census-2026-12-06.md). A shipped stylesheet
+   quoting a coverage count as the authority for an accessibility claim is a duplicated figure that
+   nothing can check -- the repository's model-caching figure in eleven stale docblocks, in CSS.
+   This block therefore names the instrument and never the number.
+
+   AND A RING THAT DOES NOT PAINT IS WORSE THAN A RING WITH POOR CONTRAST, which is why that test
+   is a premise for the two-tone arithmetic above it rather than a nicety beside it: perfect
+   contrast on an element the rule never matches is worth nothing.
+   --------------------------------------------------------------------------------------------- */
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+label:focus-visible,
+/* THE REST OF HTML'S NATIVELY FOCUSABLE SET, which the storefront does not render today -- the
+   enumerating test named above holds that measurement and asserts it -- and all of which would
+   otherwise draw the user agent's ring. Seven names are cheaper than the defect, and they are not a
+   substitute for that test: no fixed list can cover a `role="switch"` somebody adds next month. */
+area:focus-visible,
+iframe:focus-visible,
+object:focus-visible,
+embed:focus-visible,
+audio:focus-visible,
+video:focus-visible,
+[contenteditable]:focus-visible,
+[role="button"]:focus-visible,
+[role="link"]:focus-visible,
+[role="tab"]:focus-visible,
+[tabindex]:focus-visible,
+.form-input:focus-visible,
+.select2-container--default .select2-search--dropdown .select2-search__field:focus,
+.select2-container--default .select2-selection--single:focus {
+    outline: var(--ss-focus-width, 2px) solid var(--ss-focus-ring, #4f77c0) !important;
+    outline-offset: var(--ss-focus-offset, 2px) !important;
+
+    /* The two tones. See THE INDICATOR IS TWO-TONE in the header: the first shadow is the inner
+       band, the second is the outer one, and the outline above paints between them. */
+    box-shadow:
+        0 0 0 var(--ss-focus-offset, 2px) var(--ss-focus-ring-inner, #ffffff),
+        0 0 0 calc(var(--ss-focus-offset, 2px) + var(--ss-focus-width, 2px) * 2)
+            var(--ss-focus-ring-outer, #0b1220) !important;
+}
+
+/* Windows High Contrast / forced-colors throws away author colours, including the ring's. The
+   system keyword is the only value that survives, and without this arm the indicator disappears
+   again for exactly the users most likely to be running that mode. */
+/* THIS LIST MUST COVER EVERY SELECTOR THE PAINT RULE ABOVE USES, and until the two tones existed it
+   did not have to: an element that matched the paint rule and not this arm simply kept an outline
+   whose colour forced-colors overrides anyway. A BOX-SHADOW IS DIFFERENT -- it is the one part of
+   the indicator that would survive here and paint a band the system did not choose -- so the
+   mismatch became a real defect the moment the pair was added, and the eight selectors this arm
+   carried were a subset of the paint rule's twenty-one. Asserted now, not remembered:
+   `StorefrontKeyboardMeasurementTest::test_the_forced_colors_arm_covers_every_selector_that_paints_a_tone()`
+   compares the two lists read out of this file. */
+@media (forced-colors: active) {
+    a:focus-visible,
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    textarea:focus-visible,
+    summary:focus-visible,
+    label:focus-visible,
+    area:focus-visible,
+    iframe:focus-visible,
+    object:focus-visible,
+    embed:focus-visible,
+    audio:focus-visible,
+    video:focus-visible,
+    [contenteditable]:focus-visible,
+    [role="button"]:focus-visible,
+    [role="link"]:focus-visible,
+    [role="tab"]:focus-visible,
+    [tabindex]:focus-visible,
+    .form-input:focus-visible,
+    .select2-container--default .select2-search--dropdown .select2-search__field:focus,
+    .select2-container--default .select2-selection--single:focus,
+    .ss-skip-link:focus {
+        outline: 3px solid Highlight !important;
+        outline-offset: 2px !important;
+
+        /* The two tones are author colours and forced-colors throws them away; a shadow that
+           survives would paint a band the system did not choose. `Highlight` alone is the whole
+           indicator in this mode, as it was before the pair existed. */
+        box-shadow: none !important;
+    }
+}
+
+/* ---------------------------------------------------------------------------------------------
+   3. THE SKIP TARGET.
+
+   `<main tabindex="-1">` is what makes the link actually move the keyboard position rather than
+   only the viewport, and a programmatic focus on a container has no business painting a ring —
+   the user did not navigate to it, they navigated PAST something. The ring is suppressed for that
+   one element only, and only when focus arrived programmatically (`:focus` without
+   `:focus-visible`), so tabbing never loses an indicator.
+   --------------------------------------------------------------------------------------------- */
+
+main[tabindex="-1"]:focus:not(:focus-visible) {
+    outline: none;
+}

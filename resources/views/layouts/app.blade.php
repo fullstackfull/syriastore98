@@ -65,6 +65,19 @@
     if ($setting['currantLang'] == 'ar' || $setting['currantLang'] == 'he') {
         $setting['SITE_RTL'] = 'on';
     }
+
+    /* THE RAIL PREFERENCE IS RESOLVED HERE, NOT INSIDE THE `<body>` TAG, AND THE REASON IS A
+       MEASURED REGRESSION RATHER THAN A STYLE OPINION.
+       `->get(...)` CONTAINS A `>`. Written inline as
+       `data-ss-rail="{{ app(...::class)->get(...) }}"` it put that character inside the opening
+       tag, and every census of the form `/<body[^>]*\sdata-ss-…/` then stops at it -- the
+       `[^>]*` cannot reach any attribute declared after `data-ss-rail`. MEASURED 2026-12-01:
+       `ToastContrastTest` and `DataTableEmptyStateTest` both went red on a layout that still
+       carries all 14 attributes, each reporting that an attribute was "no longer on <body>".
+       Hoisting the call removes the whole hazard class instead of patching two regexes, and
+       `BodyTagCarriesNoBlockingAngleBracketTest` pins it. */
+    $ssRailPreference = app(\App\Services\WorkspacePreferences::class)
+        ->get(\App\Services\WorkspacePreferences::RAIL);
 @endphp
 
 <!DOCTYPE html>
@@ -335,8 +348,9 @@
         {!! isset($setting['storecss']) ? $setting['storecss'] :  '' !!}
 
         :root {
-            --color-customColor: <?= $color ?? 'linear-gradient(141.55deg, rgba(240, 244, 243, 0) 3.46%, #ffffff 99.86%)' ?>;
-            --bs-custom-color-border: <?= $color ?? '#ffff' ?>;
+            /* P1-SEC-80 round 3 (C-1): the store's colour is a stored value; StoreColour prints a colour and nothing else */
+            --color-customColor: {{ \App\Support\Branding\StoreColour::forCss($color ?? null, 'linear-gradient(141.55deg, rgba(240, 244, 243, 0) 3.46%, #ffffff 99.86%)') }};
+            --bs-custom-color-border: {{ \App\Support\Branding\StoreColour::forCss($color ?? null, '#ffff') }};
         }
 
         #storeList {
@@ -417,7 +431,17 @@
      Only this layout carries it. `layouts/guest.blade.php`, `theme_layout.blade.php`, the
      storefront and the vendored LandingPage do not, which is what keeps `store-syria-ds.css` off
      checkout and the public website. Pinned by ToastContrastTest. --}}
-<body class="{{ $themeColor ?? 'theme-3'}}" data-ss-admin
+{{-- P02-G5: `data-ss-rail` carries the EMPLOYEE's stored choice to the inline bootstrap below.
+
+     An ATTRIBUTE and not an inline `{!! !!}` on purpose. The first version printed the value raw
+     into the script, which is a correct thing to do with `json_encode` output and still the wrong
+     choice here: it adds a raw-print site to `UnescapedOutputCensusTest`'s inventory, which then
+     has to carry a disposition for a value that never needed one. An escaped attribute is a
+     cheaper way to say the same thing, and `WorkspacePreferences::get()` already answers only
+     from a closed vocabulary. Empty means "this employee has expressed no preference". --}}
+<body class="{{ $themeColor ?? 'theme-3'}}"
+      data-ss-rail="{{ $ssRailPreference }}"
+      data-ss-admin
       data-ss-label-table-options="{{ __('Table options') }}"
       data-ss-dt-no-rows="{{ __('Nothing here yet') }}"
       data-ss-dt-no-rows-body="{{ __('Records will appear in this table as they are created.') }}"
@@ -448,17 +472,58 @@
 
          It only ever ADDS a class the host stylesheets already define
          (38 `.minimenu` rules in each of style.css, style-dark.css and
-         style-rtl.css). localStorage is the right store for this and not a
-         users column: it is a per-DEVICE layout preference, and a merchant who
-         collapses the rail on a laptop has said nothing about their phone.
+         style-rtl.css).
+
+         TWO SOURCES, IN THIS ORDER: the EMPLOYEE's own session first, the
+         DEVICE's localStorage second. P02-G5, 2026-12-01.
+
+         The second was the only source until now, and localStorage is a
+         browser-GLOBAL slot: two employees sharing a terminal shared one rail
+         state, so whoever collapsed it decided for whoever signed in next.
+         `WorkspacePreferences` holds the same value in the employee's own
+         session, keyed by store, so that no longer happens.
+
+         THE PREVIOUS COMMENT HERE ARGUED THE OPPOSITE AND ITS REASON WAS
+         REFUTED BY MEASUREMENT. It read: "localStorage is the right store for
+         this and not a users column: it is a per-DEVICE layout preference, and
+         a merchant who collapses the rail on a laptop has said nothing about
+         their phone." Measured in the shipped stylesheets: of the 38
+         `.minimenu` rules, the only ones inside a `@media` block are three at
+         `max-width: 1024px` that NEUTRALISE the collapsed layout
+         (`margin-left: 0`, `left: 0`, `left: 0`) and one at `min-width: 1024px`.
+         So below 1024px the class changes nothing a merchant can see, and the
+         phone that argument was protecting is unaffected by the choice.
+
+         `null` IS NOT `'expanded'`, and the distinction is the whole reason
+         there are two sources: it means this employee has expressed no
+         preference in this session, which is what lets the device answer
+         instead. An employee who deliberately expands the rail stores
+         `'expanded'` and the device's older `'collapsed'` is correctly ignored.
+
+         WHAT IS STILL OPEN, said here rather than left to be rediscovered: a
+         session dies at logout, so the preference does not follow an employee
+         to another device. Closing that needs a durable per-employee store, and
+         the only owner decision in this area (2026-10-27) authorises a small
+         migration FOR FAVOURITES in isolated dev and test environments.
+         Extending it to a second table is the owner's call -- escalated, with
+         this measurement attached.
+
          Wrapped in try/catch because localStorage throws, not returns null, in
          a private window with site data blocked. --}}
     <script>
-        try {
-            if (localStorage.getItem('ss-nav-rail') === 'collapsed') {
+        (function () {
+            /* The employee's own choice, rendered into `<body data-ss-rail>` above. An empty
+               attribute means they have expressed none, which is NOT the same as 'expanded'. */
+            var rail = document.body.getAttribute('data-ss-rail') || null;
+
+            if (rail === null) {
+                try { rail = localStorage.getItem('ss-nav-rail'); } catch (e) {}
+            }
+
+            if (rail === 'collapsed') {
                 document.body.classList.add('minimenu');
             }
-        } catch (e) {}
+        })();
     </script>
 
     {{-- P2-A-03 / ledger F9. A READABLE LABEL ON THE MERCHANT'S OWN BRAND COLOUR.
@@ -492,17 +557,63 @@
                 var raw = getComputedStyle(document.body).getPropertyValue('--theme-color').trim();
                 if (!raw) { return; }
 
-                var rgb = null;
-                var hex = raw.replace('#', '');
-                if (/^[0-9a-f]{3}$/i.test(hex)) {
-                    rgb = [parseInt(hex[0] + hex[0], 16), parseInt(hex[1] + hex[1], 16), parseInt(hex[2] + hex[2], 16)];
-                } else if (/^[0-9a-f]{6}$/i.test(hex)) {
-                    rgb = [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)];
-                } else {
-                    var m = raw.match(/rgba?\(([^)]+)\)/);
-                    if (m) { rgb = m[1].split(',').slice(0, 3).map(function (v) { return parseFloat(v); }); }
+                /* WHAT THE PICKER CAN ACTUALLY EMIT -- wider than the two hex shapes this read
+                   until 2026-12-13, and the gap was not academic. `StoreColour::isValid()` is the
+                   rule the settings handler asks before it writes `color`, and it accepts a 3-to-8
+                   digit hex, a colour NAME, and `rgb()`/`rgba()` whose components may be
+                   PERCENTAGES. Three shapes therefore reached this script and none of them parsed:
+
+                     a name (`yellow`)      -> matched nothing, early return, and the CSS fallback
+                                               arm is `#fff`: white on yellow measures 1.07:1.
+                     `rgb(95%, 95%, 90%)`   -> parseFloat read 95, 95, 90, i.e. a near-BLACK brand,
+                                               so white was chosen for a near-WHITE fill: 1.13:1.
+                     `#abcd`, `#aabbccdd`   -> matched nothing, the same early return as a name.
+
+                   PARSED rather than guarded against, because the early return is not a safe
+                   default: it leaves a literal ink standing on a fill nobody measured. The two
+                   regexes stay FIRST so the widget's own `#rrggbb` costs nothing, and the canvas is
+                   asked only for what they cannot read -- it normalises every colour the browser
+                   itself accepts, names and `hsl()` among them, and answers null for a value that
+                   is not a colour at all, which is the one case that still returns. */
+                var channels = function (value) {
+                    var hex = value.replace('#', '');
+                    if (/^[0-9a-f]{3,4}$/i.test(hex)) {
+                        return [0, 1, 2].map(function (i) { return parseInt(hex[i] + hex[i], 16); });
+                    }
+                    if (/^[0-9a-f]{6}$/i.test(hex) || /^[0-9a-f]{8}$/i.test(hex)) {
+                        return [0, 2, 4].map(function (i) { return parseInt(hex.slice(i, i + 2), 16); });
+                    }
+                    var m = value.match(/rgba?\(([^)]+)\)/i);
+                    if (!m) { return null; }
+                    var parts = m[1].split('/')[0].split(/[\s,]+/).filter(function (p) { return p !== ''; });
+                    if (parts.length < 3) { return null; }
+                    return parts.slice(0, 3).map(function (p) {
+                        var n = parseFloat(p);
+                        return p.indexOf('%') >= 0 ? n * 2.55 : n;
+                    });
+                };
+
+                var normalise = function (value) {
+                    var ctx = null;
+                    try { ctx = document.createElement('canvas').getContext('2d'); } catch (err) { ctx = null; }
+                    if (!ctx) { return null; }
+                    ctx.fillStyle = '#010203';
+                    ctx.fillStyle = value;
+                    return ctx.fillStyle === '#010203' ? null : ctx.fillStyle;
+                };
+
+                var rgb = channels(raw);
+                if (!rgb) {
+                    var resolved = normalise(raw);
+                    rgb = resolved ? channels(resolved) : null;
                 }
-                if (!rgb || rgb.some(function (v) { return isNaN(v); })) { return; }
+                if (!rgb || rgb.length !== 3 || rgb.some(function (v) { return isNaN(v); })) { return; }
+
+                /* CLAMPED AND ROUNDED ONCE, here, so every arithmetic below reads a real channel.
+                   The validator's own pattern is `\d{1,3}`, so `rgb(300, 0, 0)` is a value a store
+                   may keep; CSS clamps it to 255 when it PAINTS, and an unclamped 300 here would
+                   put the luminance above 1 and pick the ink for a colour that does not exist. */
+                rgb = rgb.map(function (v) { return Math.min(255, Math.max(0, Math.round(v))); });
 
                 // WCAG 2.x relative luminance, then the standard contrast ratio against each
                 // candidate. Choosing by ratio rather than by a luminance threshold is what
@@ -522,10 +633,46 @@
                 var WHITE = [255, 255, 255];
                 var INK = [17, 24, 28];   // near-black, not pure black: softer on a mid tone
 
-                document.documentElement.style.setProperty(
-                    '--ss-onbrand',
-                    ratio(WHITE, rgb) >= ratio(INK, rgb) ? '#ffffff' : '#11181c'
-                );
+                /* THE INK ON THE BRAND FILL: of white and the near-black, whichever MEASURES
+                   higher on the merchant's own colour -- and then, if even that one misses AA, the
+                   dark candidate is darkened towards black until it clears, which is the same move
+                   as the two loops below and not a new idea.
+
+                   WHY THE THIRD STEP EXISTS, measured 2026-12-13 over the whole space the picker
+                   can emit rather than over the ten presets: the two fixed candidates CROSS at
+                   4.23:1, so a brand near the crossover is handed the better of two failures.
+                   6.17% of the colour cube is in that band (39,244 of 636,056 sampled), the worst
+                   case is 4.23:1 at rgb(156,99,192), and `#787878` -- which `<input type="color">`
+                   emits as readily as any other value -- came out at 4.42:1. The crossover figure
+                   was ALREADY asserted, by
+                   SharedChromeBrandInkContrastTest::test_the_script_rule_cannot_move_a_brand_that_white_already_cleared,
+                   which used it to prove that a brand white already cleared cannot move. The
+                   consequence for a brand INSIDE the band was never drawn, and the ten presets and
+                   the platform default all sit outside it, so no sampled measurement could show it.
+
+                   DARKENING THE NEAR-BLACK RATHER THAN WIDENING IT TO PURE BLACK FOR EVERYONE: the
+                   step runs only when both candidates fail, so every brand that resolved an ink
+                   before resolves the SAME ink now -- which is what keeps that file's
+                   seven-unchanged / four-changed reading true -- while white against pure black
+                   covers the whole cube at a worst case of 4.58:1, so the loop always terminates
+                   with AA met. Integer steps, so no float accumulation decides a label's colour. */
+                var hexOf = function (c) {
+                    return '#' + c.map(function (v) { return ('0' + v.toString(16)).slice(-2); }).join('');
+                };
+
+                var onbrand = ratio(WHITE, rgb) >= ratio(INK, rgb) ? WHITE : INK;
+
+                if (ratio(onbrand, rgb) < 4.5) {
+                    var steps = 25;
+                    var k = 0;
+                    while (k <= steps) {
+                        onbrand = INK.map(function (v) { return Math.round(v * (steps - k) / steps); });
+                        if (ratio(onbrand, rgb) >= 4.5) { break; }
+                        k = k + 1;
+                    }
+                }
+
+                document.documentElement.style.setProperty('--ss-onbrand', hexOf(onbrand));
 
                 /* AND THE BRAND AS LINK TEXT ON A LIGHT SURFACE, which is the same defect
                    pointing the other way: the breadcrumb link is `var(--theme-color)` on the
@@ -705,6 +852,24 @@
                 </div>
             </div>
             <!-- [ breadcrumb ] end -->
+            {{-- PHASE 06 CTRL-003 — what the platform is telling its merchants, above the content
+                 of whatever screen they are on.
+
+                 ONE LINE, AND IT RENDERS NOTHING WHEN THERE IS NOTHING LIVE. The component is
+                 wrapped entirely in `@if ($announcements !== [])`, so with no live announcement
+                 this layout emits exactly the markup it emitted before — no wrapper, no margin,
+                 nothing to re-measure on 334 screens in two themes and two directions.
+                 `MaintenanceAnnouncementTest` asserts that absence by its marker, in both
+                 directions, because "the banner is not there" and "the banner is there and empty"
+                 look identical to a status assertion.
+
+                 HERE AND NOT IN THE SIDEBAR OR THE HEADER: a maintenance window is time-critical
+                 and belongs where the merchant's eye already is, above the page they opened. And
+                 HERE AND NOT ON THE STOREFRONT: `CTRL-003`'s announcements are the platform
+                 talking to its tenants, not to their shoppers — and CLAUDE.md records that a
+                 storefront layout change must be made in FOUR places, which is a different
+                 decision with a different audience. --}}
+            <x-ss.maintenance-notice />
             @yield('content')
         </div>
     </div>
@@ -887,7 +1052,7 @@
 
             '<div class="row">' +
             '<div class="form-group col-lg-6 col-12">' +
-            '<label for="choice_attributes" class="col-6">' + name + ':</label></div>' +
+            '<label for="choice_attributes" class="col-6">' + $('<div>').text(name).html() + ':</label></div>' + // P1-SEC-80: `name` is the attribute's text() read back from the DOM; escape it before it becomes markup again
 
             '<div class="form-group col-lg-6 col-12 d-flex justify-content-end all-button-box">' +
             '<a href="#" class="btn btn-sm btn-primary add_attribute btn-badge" data-ajax-popup="true" data-title="{{ __('Add Attribute Option') }}" data-size="md" ' +

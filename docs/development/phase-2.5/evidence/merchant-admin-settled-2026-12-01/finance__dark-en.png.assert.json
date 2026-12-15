@@ -1,0 +1,29 @@
+{
+  "capture": "finance__dark-en.png",
+  "capturedAt": "2026-12-01T10:09:10.059Z",
+  "claimed": {
+    "surface": "/finance",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/finance",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Finance",
+    "h1": "Finance",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 5422,
+    "contentInnerTextLen": 2932,
+    "contentHead": "Request Withdrawal Add Balance Deduct Balance Withdrawal Requests Available to withdraw ⁦18,450.00 USD⁩ right now A running balance, not revenue. This figure ha",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "15bc73c182c61aee21847230c63f6b76"
+  }
+}

@@ -1,0 +1,280 @@
+{
+ "store": "p3fixt-homs-tech",
+ "guest": false,
+ "customer": "p3-shopper@p3fixt-homs-tech.test",
+ "rows": [
+  {
+   "store": "p3fixt-homs-tech",
+   "path": "/product/p3fixt-ht-bank",
+   "locale": "en",
+   "viewport": "desktop",
+   "appearance": "light",
+   "http": 200,
+   "pageBg": "rgb(255, 255, 255)",
+   "pageFg": "rgb(26, 23, 28)",
+   "dir": "ltr",
+   "lang": "en",
+   "title": "Products",
+   "themeSheets": 3,
+   "themesSeen": [
+    "techzonix"
+   ],
+   "expectTheme": "techzonix",
+   "text": 965,
+   "images": {
+    "total": 13,
+    "broken": 0
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Power Bank",
+    "You Might Also Like"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  },
+  {
+   "store": "p3fixt-homs-tech",
+   "path": "/checkout",
+   "locale": "en",
+   "viewport": "desktop",
+   "appearance": "light",
+   "http": 200,
+   "pageBg": "rgb(255, 255, 255)",
+   "pageFg": "rgb(26, 23, 28)",
+   "dir": "ltr",
+   "lang": "en",
+   "title": "Checkout Page",
+   "themeSheets": 3,
+   "themesSeen": [
+    "techzonix"
+   ],
+   "expectTheme": "techzonix",
+   "text": 3527,
+   "images": {
+    "total": 3,
+    "broken": 0
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Checkout Page",
+    "1. Customer Information"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  },
+  {
+   "store": "p3fixt-homs-tech",
+   "path": "/product/p3fixt-ht-bank",
+   "locale": "en",
+   "viewport": "desktop",
+   "appearance": "dark",
+   "http": 200,
+   "pageBg": "rgb(35, 28, 38)",
+   "pageFg": "rgb(235, 232, 237)",
+   "dir": "ltr",
+   "lang": "en",
+   "title": "Products",
+   "themeSheets": 3,
+   "themesSeen": [
+    "techzonix"
+   ],
+   "expectTheme": "techzonix",
+   "text": 964,
+   "images": {
+    "total": 13,
+    "broken": 0
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Power Bank",
+    "You Might Also Like"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  },
+  {
+   "store": "p3fixt-homs-tech",
+   "path": "/checkout",
+   "locale": "en",
+   "viewport": "desktop",
+   "appearance": "dark",
+   "http": 200,
+   "pageBg": "rgb(35, 28, 38)",
+   "pageFg": "rgb(235, 232, 237)",
+   "dir": "ltr",
+   "lang": "en",
+   "title": "Checkout Page",
+   "themeSheets": 3,
+   "themesSeen": [
+    "techzonix"
+   ],
+   "expectTheme": "techzonix",
+   "text": 3526,
+   "images": {
+    "total": 3,
+    "broken": 0
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Checkout Page",
+    "1. Customer Information"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  },
+  {
+   "store": "p3fixt-homs-tech",
+   "path": "/product/p3fixt-ht-bank",
+   "locale": "ar",
+   "viewport": "desktop",
+   "appearance": "light",
+   "http": 200,
+   "pageBg": "rgb(255, 255, 255)",
+   "pageFg": "rgb(26, 23, 28)",
+   "dir": "rtl",
+   "lang": "ar",
+   "title": "المنتجات",
+   "themeSheets": 3,
+   "themesSeen": [
+    "techzonix"
+   ],
+   "expectTheme": "techzonix",
+   "text": 980,
+   "images": {
+    "total": 13,
+    "broken": 0
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Power Bank",
+    "You Might Also Like"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  },
+  {
+   "store": "p3fixt-homs-tech",
+   "path": "/checkout",
+   "locale": "ar",
+   "viewport": "desktop",
+   "appearance": "light",
+   "http": 200,
+   "pageBg": "rgb(255, 255, 255)",
+   "pageFg": "rgb(26, 23, 28)",
+   "dir": "rtl",
+   "lang": "ar",
+   "title": "صفحة الدفع",
+   "themeSheets": 3,
+   "themesSeen": [
+    "techzonix"
+   ],
+   "expectTheme": "techzonix",
+   "text": 620,
+   "images": {
+    "total": 3,
+    "broken": 0
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Checkout Page",
+    "1. معلومات العملاء"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  },
+  {
+   "store": "p3fixt-homs-tech",
+   "path": "/product/p3fixt-ht-bank",
+   "locale": "ar",
+   "viewport": "desktop",
+   "appearance": "dark",
+   "http": 200,
+   "pageBg": "rgb(35, 28, 38)",
+   "pageFg": "rgb(235, 232, 237)",
+   "dir": "rtl",
+   "lang": "ar",
+   "title": "المنتجات",
+   "themeSheets": 3,
+   "themesSeen": [
+    "techzonix"
+   ],
+   "expectTheme": "techzonix",
+   "text": 980,
+   "images": {
+    "total": 13,
+    "broken": 0
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Power Bank",
+    "You Might Also Like"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  },
+  {
+   "store": "p3fixt-homs-tech",
+   "path": "/checkout",
+   "locale": "ar",
+   "viewport": "desktop",
+   "appearance": "dark",
+   "http": 200,
+   "pageBg": "rgb(35, 28, 38)",
+   "pageFg": "rgb(235, 232, 237)",
+   "dir": "rtl",
+   "lang": "ar",
+   "title": "صفحة الدفع",
+   "themeSheets": 3,
+   "themesSeen": [
+    "techzonix"
+   ],
+   "expectTheme": "techzonix",
+   "text": 3522,
+   "images": {
+    "total": 3,
+    "broken": 0
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Checkout Page",
+    "1. معلومات العملاء"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  }
+ ],
+ "negatives": []
+}

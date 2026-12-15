@@ -603,8 +603,8 @@ RSpec on Ruby 3.4.4 against PostgreSQL 16 with pgvector for Lynomia.
 2. `ProfileTest::test_profile_page_is_displayed` — a real application defect:
    `Attempt to read property "slug" on null` at `app/Http/Controllers/HomeController.php:367`
    (`route('landing_page', $store->slug)`). Needs a null-store guard there and at `:369`.
-   `AddonMigrationStrandingTest::test_the_profile_page_failure_is_not_this_bug` exists to prove this
-   is independent of L2, and still passes.
+   `AddonMigrationStrandingTest`’s `test_the_profile_page_failure_is_not_this_bug` existed to prove
+   this was independent of L2, and passed. It has since been retired (manifest entry deleted).
 
 **The known-outcome gate passes.** The blocking CI check was run locally against the real JUnit and
 TeamCity logs:

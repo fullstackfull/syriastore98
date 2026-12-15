@@ -90,9 +90,42 @@ final class GateFSchemaGuard
      */
     public static function differences(string $table, ?string $connection = null): array
     {
+        return self::differencesFrom(GateFProductionSchema::ddlFor($table), $table, $connection);
+    }
+
+    /**
+     * The same comparison against an expected `CREATE TABLE` the CALLER supplies.
+     *
+     * WHY THIS IS PUBLIC, AND WHO ELSE USES IT. GATE F's 15 tables already existed in production, so
+     * their expected structure is a MEASUREMENT OF PRODUCTION and {@see differences()} looks it up in
+     * {@see GateFProductionSchema}. `ORD-008`'s `order_fulfilment_stages` is the opposite case — a
+     * table this repository CREATES, which production does not have — so its expected structure is a
+     * measurement of what this repository's own migration produces, and it lives with that migration
+     * in {@see OrderFulfilmentStageSchema}. **The QUESTION is different; the COMPARISON is identical**,
+     * and the reason to share it is the one this class's docblock already gives: both sides go through
+     * the SAME parser, so the diff is structural rather than textual and no server-version quirk
+     * (display widths, `current_timestamp()` spelling, an inherited column collation) reads as a
+     * difference. A second comparator written beside this one would have to re-learn every one of
+     * those normalisations, wrongly, once per quirk.
+     *
+     * `$expectedSide` only names the authority in the difference text, and every template reads it
+     * as a SUBJECT (`production has decimal(15,2)`, `the measured structure of production`) so that
+     * a caller's own label reads as English too -- `ORD-008` passes `this migration`. It defaults to
+     * `production`, which keeps the field-level lines GATE F's tests pin byte-identical.
+     *
+     * @param  string  $expectedDdl   the `CREATE TABLE` the live table is expected to match
+     * @param  string  $expectedSide  what to call that authority in the reported differences
+     * @return list<string> empty when compatible
+     */
+    public static function differencesFrom(
+        string $expectedDdl,
+        string $table,
+        ?string $connection = null,
+        string $expectedSide = 'production'
+    ): array {
         self::$notes = [];
 
-        $expected = self::parse(GateFProductionSchema::ddlFor($table));
+        $expected = self::parse($expectedDdl);
         $driver   = DB::connection($connection)->getDriverName();
 
         if (! Schema::connection($connection)->hasTable($table)) {
@@ -104,7 +137,7 @@ final class GateFSchemaGuard
                 . 'types, nullability, defaults, keys and foreign keys were NOT -- a deep comparison '
                 . 'on a driver with type affinity would prove nothing';
 
-            return self::compareColumnNames($expected, $table, $connection);
+            return self::compareColumnNames($expected, $table, $connection, $expectedSide);
         }
 
         $row  = DB::connection($connection)->selectOne("SHOW CREATE TABLE `{$table}`");
@@ -118,7 +151,7 @@ final class GateFSchemaGuard
             . 'AUTO_INCREMENT counter, column COMMENT text, CHECK constraint names (their '
             . 'expressions ARE compared)';
 
-        return self::compareDeep($expected, $live);
+        return self::compareDeep($expected, $live, $expectedSide);
     }
 
     /** @return list<string> */
@@ -131,10 +164,15 @@ final class GateFSchemaGuard
 
     /**
      * @param  array<string,mixed>  $expected
+     * @param  string  $expectedSide  what to call the expected authority in the reported differences
      * @return list<string>
      */
-    private static function compareColumnNames(array $expected, string $table, ?string $connection): array
-    {
+    private static function compareColumnNames(
+        array $expected,
+        string $table,
+        ?string $connection,
+        string $expectedSide = 'production'
+    ): array {
         $live     = Schema::connection($connection)->getColumnListing($table);
         $expectedCols = array_keys($expected['columns']);
 
@@ -143,7 +181,7 @@ final class GateFSchemaGuard
             $out[] = "column `{$missing}` is MISSING from the live table";
         }
         foreach (array_diff($live, $expectedCols) as $extra) {
-            $out[] = "column `{$extra}` exists on the live table but not in the measured production structure";
+            $out[] = "column `{$extra}` exists on the live table but not in the measured structure of {$expectedSide}";
         }
 
         return array_values($out);
@@ -152,9 +190,14 @@ final class GateFSchemaGuard
     /**
      * @param  array<string,mixed>  $expected
      * @param  array<string,mixed>  $live
+     * @param  string  $expectedSide  what to call the expected authority in the reported differences.
+     *                                Defaults to `production`, which keeps GATE F's messages exactly
+     *                                as they were; `ORD-008` passes its own, because production has no
+     *                                `order_fulfilment_stages` and saying that it does would be a lie
+     *                                in the one message a human reads while a migration refuses.
      * @return list<string>
      */
-    private static function compareDeep(array $expected, array $live): array
+    private static function compareDeep(array $expected, array $live, string $expectedSide = 'production'): array
     {
         $out = [];
 
@@ -166,7 +209,7 @@ final class GateFSchemaGuard
             $out[] = "column `{$missing}` is MISSING from the live table";
         }
         foreach (array_diff($liveNames, $expectedNames) as $extra) {
-            $out[] = "column `{$extra}` exists on the live table but not in the measured production structure";
+            $out[] = "column `{$extra}` exists on the live table but not in the measured structure of {$expectedSide}";
         }
 
         foreach ($expected['columns'] as $name => $want) {
@@ -178,7 +221,7 @@ final class GateFSchemaGuard
             foreach (['type', 'nullable', 'default', 'auto_increment', 'on_update_current', 'collation', 'charset'] as $field) {
                 if (($want[$field] ?? null) !== ($got[$field] ?? null)) {
                     $out[] = sprintf(
-                        'column `%s` %s: production has %s, the live table has %s',
+                        'column `%s` %s: ' . $expectedSide . ' has %s, the live table has %s',
                         $name,
                         $field,
                         self::show($want[$field] ?? null),
@@ -189,13 +232,13 @@ final class GateFSchemaGuard
         }
 
         if ($expectedNames !== $liveNames && array_diff($expectedNames, $liveNames) === [] && array_diff($liveNames, $expectedNames) === []) {
-            $out[] = 'COLUMN ORDER differs (the same columns are present): production order is '
+            $out[] = 'COLUMN ORDER differs (the same columns are present): the order in ' . $expectedSide . ' is '
                 . implode(', ', $expectedNames) . '; the live table has ' . implode(', ', $liveNames);
         }
 
         // --- primary key
         if (($expected['primary'] ?? null) !== ($live['primary'] ?? null)) {
-            $out[] = 'PRIMARY KEY: production has (' . implode(', ', $expected['primary'] ?? []) . '), '
+            $out[] = 'PRIMARY KEY: ' . $expectedSide . ' has (' . implode(', ', $expected['primary'] ?? []) . '), '
                 . 'the live table has (' . implode(', ', $live['primary'] ?? []) . ')';
         }
 
@@ -210,14 +253,14 @@ final class GateFSchemaGuard
                     continue;
                 }
                 if ($live[$bucket][$name] !== $cols) {
-                    $out[] = "{$label} `{$name}`: production covers (" . implode(', ', $cols) . '), '
+                    $out[] = "{$label} `{$name}`: {$expectedSide} covers (" . implode(', ', $cols) . '), '
                         . 'the live table covers (' . implode(', ', $live[$bucket][$name]) . ')';
                 }
             }
             foreach ($live[$bucket] as $name => $cols) {
                 if (! isset($expected[$bucket][$name])) {
                     $out[] = "{$label} `{$name}` (" . implode(', ', $cols) . ') exists on the live table '
-                        . 'but not in the measured production structure';
+                        . 'but not in the measured structure of ' . $expectedSide;
                 }
             }
         }
@@ -235,7 +278,7 @@ final class GateFSchemaGuard
             foreach (['columns', 'on', 'references', 'on_delete', 'on_update'] as $field) {
                 if (($want[$field] ?? null) !== ($got[$field] ?? null)) {
                     $out[] = sprintf(
-                        'FOREIGN KEY `%s` %s: production has %s, the live table has %s',
+                        'FOREIGN KEY `%s` %s: ' . $expectedSide . ' has %s, the live table has %s',
                         $name,
                         $field,
                         self::show($want[$field] ?? null),
@@ -246,7 +289,7 @@ final class GateFSchemaGuard
         }
         foreach ($live['foreign'] as $name => $got) {
             if (! isset($expected['foreign'][$name])) {
-                $out[] = "FOREIGN KEY `{$name}` exists on the live table but not in the measured production structure";
+                $out[] = "FOREIGN KEY `{$name}` exists on the live table but not in the measured structure of {$expectedSide}";
             }
         }
 
@@ -259,14 +302,14 @@ final class GateFSchemaGuard
             $out[] = "CHECK constraint on `{$missing}` is MISSING from the live table";
         }
         foreach (array_diff($gotChecks, $wantChecks) as $extra) {
-            $out[] = "CHECK constraint on `{$extra}` exists on the live table but not in the measured production structure";
+            $out[] = "CHECK constraint on `{$extra}` exists on the live table but not in the measured structure of {$expectedSide}";
         }
 
         // --- table options
         foreach (['engine', 'charset', 'collation'] as $field) {
             if (($expected[$field] ?? null) !== ($live[$field] ?? null)) {
                 $out[] = sprintf(
-                    'table %s: production has %s, the live table has %s',
+                    'table %s: ' . $expectedSide . ' has %s, the live table has %s',
                     $field,
                     self::show($expected[$field] ?? null),
                     self::show($live[$field] ?? null)

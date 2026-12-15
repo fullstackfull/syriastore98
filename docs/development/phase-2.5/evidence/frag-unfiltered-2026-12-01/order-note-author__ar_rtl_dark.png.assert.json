@@ -1,0 +1,30 @@
+{
+  "capture": "order-note-author__ar_rtl_dark.png",
+  "capturedAt": "2026-12-01T02:50:56.550Z",
+  "claimed": {
+    "surface": "order-note-author",
+    "route": "/order-view/eyJpdiI6IjBOekZFdEpDbzl0cmJVR3p4NldyNkE9PSIsInZhbHVlIjoiSWtFeW91N2F5YjAzZHA5b3pTdm90UT09IiwibWFjIjoiZGRiNGI0ZmI0YmI3MmEwOTJhNzk2ODJkZmUzN2M0ZDc4MDMzYzkyODcwMWVlNjljODU4ZjkyOTE4YTU2ZTI1YyIsInRhZyI6IiJ9",
+    "container": ".ss-card__body",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/order-view/eyJpdiI6IjBOekZFdEpDbzl0cmJVR3p4NldyNkE9PSIsInZhbHVlIjoiSWtFeW91N2F5YjAzZHA5b3pTdm90UT09IiwibWFjIjoiZGRiNGI0ZmI0YmI3MmEwOTJhNzk2ODJkZmUzN2M0ZDc4MDMzYzkyODcwMWVlNjljODU4ZjkyOTE4YTU2ZTI1YyIsInRhZyI6IiJ9",
+    "search": "",
+    "title": "Ecommercego saas - تفاصيل الطلب",
+    "status": 200,
+    "landmarkSelector": ".ss-card__body",
+    "landmarkFound": true,
+    "contentTextLen": 2495,
+    "contentInnerTextLen": 156,
+    "contentHead": "تُحفظ حالة الدفع وتعيين التوصيل أدناه فوراً عند تغييرهما. لا يوجد زر حفظ لهذين الحقلين ولا خطوة تأكيد. الوضع : معلق تعيين إلى مندوب التوصيل ",
+    "visibleControls": 3,
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "debugbarRoots": 0,
+    "contentSha256": "d4bdb10a69d5970b8ac912c22c2f48f6"
+  }
+}

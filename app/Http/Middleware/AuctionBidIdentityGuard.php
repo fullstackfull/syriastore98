@@ -230,7 +230,7 @@ class AuctionBidIdentityGuard
          *
          * The comment above `$product` used to end "the guard WANTS the product whatever store it
          * belongs to, because bidding across stores is legitimate", and
-         * `AuctionBidForgeryTest::test_a_customer_cannot_forge_a_bid_for_another_customer_on_another_store`
+         * `AuctionBidForgeryTest::test_a_customer_cannot_forge_a_bid_for_another_customer`
          * asserted a cross-store bid was WRITTEN, calling it "the module's own design". Under that
          * model the forgery was closed by DERIVING `store_id` from the product row rather than by
          * refusing the request -- which is a real protection and is still here, just no longer the

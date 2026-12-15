@@ -220,7 +220,7 @@ class PlanPurchaseIntentTest extends PlanPaymentTestCase
      * different question. **Nothing drove the production shape.** That is this project's
      * "a fixture supplying what production does not" mode, and it cost a 100% failure rate.
      *
-     * The rule is `PaystackPaymentController:436-441`'s, copied rather than invented: both
+     * The rule is `PaystackPaymentController::getPaymentStatus()`'s, copied rather than invented: both
      * non-empty and different is a real mismatch; an empty one means the platform has not
      * configured a currency, and refusing every purchase over a missing setting is the wrong
      * failure direction.
@@ -697,6 +697,176 @@ class PlanPurchaseIntentTest extends PlanPaymentTestCase
                 . 'an intent that binds nothing'
             );
         }
+    }
+
+
+    /**
+     * A REFERENCE THE COLUMN CANNOT HOLD IS REFUSED, NOT TRUNCATED — `GAP-1185`.
+     *
+     * `create()` did `substr($supplied, 0, 64)` while `find()` matches the FULL string the return
+     * presents. So a provider reference longer than the column stored its first 64 characters and
+     * **could never be found again**: the buyer pays, the return looks it up by the real reference,
+     * gets nothing, and a captured payment is refused as *"no intent exists"*. The truncation turned
+     * a recordable problem into an unrecoverable one on the side where money has already moved.
+     *
+     * BOTH DIRECTIONS, because a refusal alone is also what a bricked `create()` produces: the
+     * 64-character reference must still be recorded and must still be findable.
+     *
+     * The over-long value is built from the limit rather than written out, so widening the column
+     * moves this case with it instead of leaving it asserting a number that is no longer the key.
+     */
+    public function test_a_reference_longer_than_its_column_is_refused_rather_than_truncated(): void
+    {
+        [$merchant] = $this->makeTenant();
+        $plan = $this->makePlan('499');
+
+        $limit = (int) (new \ReflectionClass(PlanPurchaseIntent::class))
+            ->getConstant('REFERENCE_LIMIT');
+
+        $this->assertGreaterThan(0, $limit, 'premise broken: the reference limit is not declared');
+
+        /*
+         * AND THE CONSTANT IS COMPARED WITH THE COLUMN'S DECLARED WIDTH, so a widened column
+         * cannot leave the constant behind.
+         *
+         * **THE FIRST FORM OF THIS READ THE LIVE SCHEMA AND COULD NOT WORK, which is worth leaving
+         * on the record.** It asked `PRAGMA table_info`, and Laravel's SQLite grammar emits a bare
+         * `varchar` for `$table->string('reference', 64)` — sqlite does not enforce a width, so
+         * there is no number there to compare. Measured: the width pattern matched 0 times. An
+         * engine check of this belongs on a real MySQL, in `tests/Support/Security/bin/`, and is
+         * not invented here.
+         *
+         * So the checkable source is the MIGRATION, and the useful property is agreement between
+         * the two places the figure is written. What it CANNOT tell you is what the live column is
+         * — `CLAUDE.md`: *"the migrations are not the schema"* — and the behavioural half above is
+         * what covers the part that matters on any engine: a reference at the limit is stored and
+         * found again, and one over it is refused before the buyer pays.
+         */
+        $migration = (string) file_get_contents(
+            dirname(__DIR__, 3) . '/database/migrations/2026_10_31_000200_create_plan_purchase_intents_table.php'
+        );
+
+        $this->assertSame(
+            1,
+            preg_match("/string\\('reference',\\s*(\\d+)\\)/", $migration, $width),
+            'the reference column is no longer declared with an explicit width, so the constant '
+            . 'cannot be checked against it and this case would pass on a reading'
+        );
+
+        $this->assertSame(
+            $limit,
+            (int) $width[1],
+            'PlanPurchaseIntent::REFERENCE_LIMIT (' . $limit . ') and the reference column\'s '
+            . 'declared width (' . $width[1] . ') disagree. The constant decides what create() '
+            . 'refuses and the column decides what can be stored AND found again; a disagreement '
+            . 'in either direction refuses a payment that could have been recorded, or records one '
+            . 'that can never be looked up.'
+        );
+
+        $base = [
+            'provider' => self::PROVIDER, 'user_id' => $merchant->id, 'plan_id' => $plan->id,
+            'expected_amount' => 499, 'currency' => 'USD',
+        ];
+
+        /* Exactly at the limit: recorded, and findable by the value that was supplied. */
+        $atTheLimit = str_repeat('a', $limit);
+
+        $this->assertSame(
+            $atTheLimit,
+            PlanPurchaseIntent::create($base + ['reference' => $atTheLimit]),
+            'a reference the column CAN hold was refused, so the case below would pass against a '
+            . 'create() that refuses everything'
+        );
+
+        $this->assertNotNull(
+            PlanPurchaseIntent::find(self::PROVIDER, $atTheLimit),
+            'a reference at the limit was recorded and cannot be found again'
+        );
+
+        /* One character over: refused, and nothing written. */
+        $tooLong = str_repeat('b', $limit + 1);
+
+        $this->assertNull(
+            PlanPurchaseIntent::create($base + ['reference' => $tooLong]),
+            'a reference longer than the column that keys it was accepted. It can only have been '
+            . 'truncated, and the return presents the FULL value — so the buyer pays and the '
+            . 'capture is refused as "no intent exists", with no way back.'
+        );
+
+        $this->assertSame(
+            0,
+            (int) DB::table('plan_purchase_intents')->where('reference', 'like', 'b%')->count(),
+            'the refused reference was written anyway, truncated'
+        );
+    }
+
+    /**
+     * THE COLUMN COUNTS CHARACTERS AND THE CHECK COUNTED BYTES — `GAP-444`.
+     *
+     * ---------------------------------------------------------------------------------------------
+     * WHY THE CASE ABOVE COULD NOT SEE THIS, WHICH IS THE WHOLE POINT OF ADDING ANOTHER ONE.
+     * ---------------------------------------------------------------------------------------------
+     *
+     * `REFERENCE_LIMIT` is 64 because `reference` is declared `string('reference', 64)`, and MySQL
+     * measures a `varchar(n)` in CHARACTERS. The check compared `strlen()`, which counts BYTES, so a
+     * reference of 64 multi-byte characters — a value the column CAN hold — measured 128 or more and
+     * was refused before the buyer paid. That is the exact direction the case above exists to
+     * forbid, and its own message says so: *"a reference the column CAN hold was refused"*.
+     *
+     * It could not catch it because its fixture is `str_repeat('a', $limit)`, and on ASCII `strlen()`
+     * and `mb_strlen()` cannot disagree — `CLAUDE.md`'s *"the test cannot tell the two readings
+     * apart"*, on a payment path. The input that makes them disagree is a multi-byte one, so that is
+     * what this drives, in both directions: at the limit it is recorded and findable, one character
+     * over it is refused. **The second half matters as much as the first:** a "fix" that simply
+     * dropped the length check would pass the acceptance half alone.
+     *
+     * THE ENGINE HALF IS STILL NOT CLAIMED. sqlite records no width for a `string(n)` (measured in
+     * the case above) and does not enforce one, so what MySQL does with a 65-character value is not
+     * asserted here; this asserts what `create()` decides, which is the half that refuses a payment.
+     * An engine check belongs in `tests/Support/Security/bin/` on a real server.
+     */
+    public function test_a_multi_byte_reference_the_column_can_hold_is_not_refused(): void
+    {
+        [$merchant] = $this->makeTenant();
+        $plan = $this->makePlan('499');
+
+        $limit = (int) (new \ReflectionClass(PlanPurchaseIntent::class))
+            ->getConstant('REFERENCE_LIMIT');
+
+        $base = [
+            'provider' => self::PROVIDER, 'user_id' => $merchant->id, 'plan_id' => $plan->id,
+            'expected_amount' => 499, 'currency' => 'USD',
+        ];
+
+        /* Arabic letters: 2 bytes each in UTF-8, so the two measurements differ by a factor of two. */
+        $atTheLimit = str_repeat('م', $limit);
+
+        $this->assertSame($limit, mb_strlen($atTheLimit),
+            'premise broken: the fixture is not exactly the column\'s width in characters');
+        $this->assertGreaterThan($limit, strlen($atTheLimit),
+            'premise broken: the fixture is single-byte, so strlen() and mb_strlen() agree and this '
+            . 'case cannot tell the two readings apart — which is why the ASCII case above missed it');
+
+        $this->assertSame(
+            $atTheLimit,
+            PlanPurchaseIntent::create($base + ['reference' => $atTheLimit]),
+            'A MULTI-BYTE REFERENCE THAT FITS THE COLUMN WAS REFUSED BEFORE THE BUYER PAID. The '
+            . 'length check is measuring bytes against a width the engine measures in characters.'
+        );
+
+        $this->assertNotNull(
+            PlanPurchaseIntent::find(self::PROVIDER, $atTheLimit),
+            'the multi-byte reference was recorded and cannot be found again'
+        );
+
+        /* And one character over is still refused, so the fix is not "stop checking". */
+        $tooLong = str_repeat('م', $limit + 1);
+
+        $this->assertNull(
+            PlanPurchaseIntent::create($base + ['reference' => $tooLong]),
+            'a multi-byte reference LONGER than the column was accepted, so the length check has '
+            . 'been removed rather than corrected and a truncated key can never be looked up'
+        );
     }
 
     private function intentFor($merchant, string $amount): string

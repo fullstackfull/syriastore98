@@ -1,0 +1,23 @@
+
+  232 page load(s) over 40 store/locale/appearance combinations
+  5 stores x 2 locales x 4 appearance states x 4 fixed routes + /product/{discovered} + /checkout
+  base: http://127.0.0.1:8947
+
+  !! 8 combination(s) yielded NO product link from /home, so product detail was NOT scanned for them (not a pass, a gap in this run):
+     fallback/en/light
+     fallback/en/dark
+     fallback/en/auto/os-lt
+     fallback/en/auto/os-dk
+     fallback/ar/light
+     fallback/ar/dark
+     fallback/ar/auto/os-lt
+     fallback/ar/auto/os-dk
+  every load rendered the appearance and text direction it was asked for
+
+  AXE-CORE, rules region,heading-order,landmark-unique,landmark-one-main
+    asked for 4 rule(s); 0 produced findings, 4 clean: region heading-order landmark-unique landmark-one-main
+    no violations of the rules axe can automate.
+
+  ZERO VIOLATIONS IS NOT AN ACCESSIBILITY PASS: axe automates roughly a third of
+  WCAG. Keyboard order, focus management, whether alt text is meaningful and
+  whether a label describes its control all still need a person.

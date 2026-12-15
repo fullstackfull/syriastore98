@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Customer\Auth;
 use App\Events\CreateCustomer;
 use App\Models\Blog;
 use App\Http\Controllers\Controller;
+use App\Services\CustomerPasswordResetService;
 use App\Services\OtpTransport;
 use App\Models\PageOption;
 use App\Models\Store;
@@ -171,8 +172,50 @@ $phone = $this->normalizePhone($customer->mobile);
     // lock the customer out of the code they just asked for.
     session()->forget('password_otp_attempts_' . $customer->id);
 
-    // نخزن OTP مشفر
-    $customer->password_otp = Hash::make((string) $otp);
+    /*
+     * `P01-LEDGER-SEC-13` / `P1-MIG-02` -- THE CREDENTIAL NO LONGER GOES INTO THE BROKEN COLUMN,
+     * AND THAT IS WHY THIS FLOW NOW WORKS ON MYSQL WITHOUT A MIGRATION.
+     *
+     * This line used to be `$customer->password_otp = Hash::make((string) $otp)`.
+     * `customers.password_otp` is declared `integer()` in
+     * `2023_12_15_112855_create_customers_table.php` and NO migration alters it, so on MySQL a
+     * 60-character bcrypt string is stored as `0` (non-strict) or raises (strict) -- and
+     * `Hash::check()` could then never match. **THE SECURE WEB RESET WAS BROKEN FOR EVERY CUSTOMER
+     * ON THE PRODUCTION ENGINE, 100% OF THE TIME**, and SQLite's dynamic typing is the only reason
+     * the suite did not say so. That is `P01-SEC-13`, whose remedy was recorded as a prepared,
+     * unapplied migration gated on owner decision `D-15`.
+     *
+     * THE DECISION TAKEN HERE (2026-12-06, under the directive that put this row's open decision
+     * to engineering): **do not wait for the column, stop using it.** The API flow already
+     * reached that conclusion -- `CustomerPasswordResetService`'s own docblock says it keeps its
+     * state in the cache precisely because it "must work on both engines today and must not
+     * require a migration the running server has not had applied" -- and the web flow was the one
+     * consumer still writing a hash into the integer column. Reusing that service rather than
+     * writing a second OTP store is deliberate: a second cache-based credential store is the
+     * duplicated-mechanism hazard this codebase records paying for repeatedly, and this one is
+     * already locked, attempt-counted and expiring.
+     *
+     * WHAT THE REUSE ALSO BUYS, stated because it is a behaviour change and not a refactor: the
+     * service caps SENDS per account per window (`MAX_SENDS_PER_WINDOW`), which this flow did not
+     * have -- `throttle:auth` on the route bounds a client, not an account -- so an attacker can
+     * no longer spend the attempt budget and mint a fresh code indefinitely. `issueOtp()` returns
+     * false when that cap is reached, and the refusal below is the SAME shape as the other
+     * failures on this screen.
+     *
+     * `password_otp` IS WRITTEN NULL rather than left alone, which is what `Api\AuthController`
+     * already does: a stale value from before this change must not be readable as a live
+     * credential, and the column is now carried by the schema and used by nothing.
+     * `password_otp_datetime` IS STILL STAMPED, because this flow's own five-minute window and its
+     * "no active verification code" branch read it, and because the merchant-facing UI shows it.
+     */
+    if (! app(CustomerPasswordResetService::class)->issueOtp($customer, (int) $store->id, (string) $otp)) {
+        return redirect()->back()->with(
+            'error',
+            __('Too many verification codes have been requested. Please try again later.')
+        );
+    }
+
+    $customer->password_otp = null;
     $customer->password_otp_datetime = now();
     $customer->save();
 
@@ -461,10 +504,16 @@ public function verifyPasswordOtp(Request $request, $storeSlug)
             ->with('error', __('Customer not found.'));
     }
 
-    if (
-        empty($customer->password_otp) ||
-        empty($customer->password_otp_datetime)
-    ) {
+    /*
+     * `P1-MIG-02`: THE ACTIVE-CODE TEST IS THE TIMESTAMP, NOT THE COLUMN. `password_otp` is now
+     * always NULL -- the credential lives in `CustomerPasswordResetService`'s cache record, for
+     * the reason written at the send site -- so an `empty($customer->password_otp)` test would
+     * refuse EVERY verification. `password_otp_datetime` is still stamped on every send and is
+     * what the five-minute window below already reads, so it is the honest marker for "a code was
+     * sent to this account". The credential itself is checked by the service, which fails closed
+     * on an absent record, so a timestamp without a record cannot admit anybody.
+     */
+    if (empty($customer->password_otp_datetime)) {
         return back()->withErrors([
             'otp' => __('No active verification code found.')
         ]);
@@ -475,6 +524,11 @@ public function verifyPasswordOtp(Request $request, $storeSlug)
     )->addMinutes(5);
 
     if (now()->greaterThan($expiresAt)) {
+        // The cache record goes too, so the code cannot be spent after this screen has declared
+        // it dead. The service's own TTL is longer than this flow's five minutes, so without
+        // this line an expired-here code would still verify if the flow were re-entered.
+        app(CustomerPasswordResetService::class)->forgetOtp((int) $customer->id, (int) $store->id);
+
         $customer->password_otp = null;
         $customer->password_otp_datetime = null;
         $customer->save();
@@ -503,6 +557,8 @@ public function verifyPasswordOtp(Request $request, $storeSlug)
     $attemptKey = 'password_otp_attempts_' . $customer->id;
 
     if ((int) session($attemptKey, 0) >= self::MAX_OTP_ATTEMPTS) {
+        app(CustomerPasswordResetService::class)->forgetOtp((int) $customer->id, (int) $store->id);
+
         $customer->password_otp = null;
         $customer->password_otp_datetime = null;
         $customer->save();
@@ -514,7 +570,25 @@ public function verifyPasswordOtp(Request $request, $storeSlug)
         ]);
     }
 
-    if (!Hash::check((string) $request->otp, $customer->password_otp)) {
+    /*
+     * `P1-MIG-02`: THE COMPARISON MOVED TO THE SERVICE, AND IT IS STRICTLY STRONGER THAN THE LINE
+     * IT REPLACES -- which was `Hash::check((string) $request->otp, $customer->password_otp)`
+     * against an INTEGER column, i.e. a comparison that could never succeed on MySQL.
+     *
+     * `verifyOtp()` runs the read, the attempt check, the increment and the write as ONE critical
+     * section under a cache lock, so concurrent guesses cannot each spend the same attempt -- the
+     * session counter kept below cannot do that, because two parallel requests read the same
+     * session value. BOTH bounds are kept: the service's is the real one and the session counter
+     * is this screen's own, which existing tests assert and which still destroys the code when it
+     * is exhausted.
+     *
+     * The returned reset token is DELIBERATELY DISCARDED. This flow authorises the password change
+     * with the session flags written below (`P1-SEC-01` item B), not with a token, and minting a
+     * second live authorisation that nothing consumes would be a credential left lying around.
+     * Calling `verifyOtp()` still CONSUMES the record, so the code is single-use here exactly as
+     * it is in the API flow.
+     */
+    if (app(CustomerPasswordResetService::class)->verifyOtp($customer, (int) $store->id, (string) $request->otp) === null) {
         session([$attemptKey => (int) session($attemptKey, 0) + 1]);
 
         return back()->withErrors([
@@ -550,6 +624,61 @@ public function verifyPasswordOtp(Request $request, $storeSlug)
         'password_otp_verified' => true,
         'password_otp_verified_customer_id' => $customer->id,
         'password_otp_verified_store_id' => $store->id,
+
+        /*
+         * SEC-SESS PART A -- THE AUTHORISATION IS BOUND TO THE SESSION THAT EARNED IT.
+         *
+         * The rotation above closes FIXATION: a planted pre-OTP id cannot be replayed. It does
+         * NOT stop the flags travelling forward. Measured in vendor source: `Store::migrate()`
+         * (`Store.php:606-617`) destroys the old storage record and takes a new id but NEVER
+         * touches `$this->attributes`, and nothing in `migrate()` or `regenerate()` clears them --
+         * only `flush()` (`:570-573`) clears the bag wholesale, and `invalidate()` is `flush()`
+         * plus `migrate(true)`. (`forget()`, `remove()` and `pull()` clear INDIVIDUAL keys, which
+         * is what this fix uses in `logout()` one method away.) So `regenerate()` AND
+         * `regenerate(true)` both CARRY these flags across. Unbound, they stay spendable by
+         * whoever holds the cookie after a change of principal, and the reset handler reads
+         * nothing else, not even `password_otp`.
+         *
+         * THE SESSION ID IS THE ONLY IDENTITY AVAILABLE HERE, which is why this is not
+         * `auth()->id()` as `RecentPages::key()` uses: at verify time and at reset time the
+         * holder is a GUEST.
+         *
+         * WHAT IT COVERS: every principal change that rotates the id. Measured -- customer login,
+         * registration and the social modules through `SessionGuard::updateSession()` ->
+         * `migrate(true)`; impersonation take AND leave, through lab404's `quietLogin()`, which
+         * calls the same; merchant login at `AuthenticatedSessionController.php:77`; merchant
+         * logout and self-deletion, which `invalidate()` outright; and the customer logout's
+         * `regenerate(true)`, though that one is GATED on having held a shopper session.
+         *
+         * WHAT IT DOES NOT COVER, and an earlier draft of this comment wrongly claimed it did.
+         * `SessionGuard::logout()` removes the guard key and rotates NOTHING -- this file's own
+         * `test_the_logout_rotates_the_session_and_is_gated_on_having_had_one` asserts that. So
+         * the two FORCED merchant sign-outs, `APP_THEME()` in `app/Helper/helper.php` and the
+         * chart helper in `HomeController`, change principal without rotating, and a binding
+         * taken here still matches afterwards. `app/Services/RecentPages.php:29-36` had already
+         * measured and recorded exactly that, and this comment must not contradict it. Nor does
+         * the binding touch the commonest shared-browser case, which is NO door at all -- a
+         * walk-away with neither logout nor login, where the authorisation stands for the idle
+         * session lifetime -- or cookie theft, where the thief holds the id too.
+         *
+         * So this is a NARROWING, not a closure. What would bound the residual is a predicate on
+         * the code itself or an expiry on the authorisation; both are recorded as follow-up rather
+         * than smuggled into this slice, and neither replaces the binding, which is the only thing
+         * that answers the rotating transitions.
+         *
+         * THE LEGITIMATE FLOW rotates nothing between the verify redirect and the reset POST --
+         * asserted, not read -- so it is unaffected. ONE NEW COST, stated here rather than
+         * discovered later: a CONCURRENT `customers`-guard login in the same cookie (a second tab,
+         * a social-login button, registration) now rotates mid-flight and the reset POST is
+         * refused where it previously succeeded. It fails closed and costs "request a new code".
+         *
+         * `invalidate()` would also drop them and must NOT be used: one cookie holds
+         * `login_web_*` and `login_customers_*` at once (`config/session.php:130`, `:146`), so
+         * invalidating here destroys a merchant's admin session --
+         * `SessionHygieneTest::test_the_logout_rotates_the_session_and_is_gated_on_having_had_one`
+         * forbids the method text in `logout()`.
+         */
+        'password_otp_verified_session_id' => session()->getId(),
     ]);
 
     return redirect()->route(
@@ -570,11 +699,17 @@ public function resetPasswordOtpForm($storeSlug)
     $customerId = session('password_otp_verified_customer_id');
     $storeId = session('password_otp_verified_store_id');
 
+    // SEC-SESS PART A: the binding written at the verify step. A flag earned in another session
+    // -- one that has since changed principal -- is not an authorisation in this one.
+    $boundSessionId = session('password_otp_verified_session_id');
+
     if (
         !$verified ||
         !$customerId ||
         !$storeId ||
-        (int) $storeId !== (int) $store->id
+        (int) $storeId !== (int) $store->id ||
+        !is_string($boundSessionId) ||
+        !hash_equals($boundSessionId, (string) session()->getId())
     ) {
         return redirect()->route('customer.password.request', $storeSlug)
             ->with('error', __('OTP verification is required.'));
@@ -607,11 +742,17 @@ public function resetPasswordWithOtp(Request $request, $storeSlug)
     $customerId = session('password_otp_verified_customer_id');
     $storeId = session('password_otp_verified_store_id');
 
+    // SEC-SESS PART A: the binding written at the verify step. A flag earned in another session
+    // -- one that has since changed principal -- is not an authorisation in this one.
+    $boundSessionId = session('password_otp_verified_session_id');
+
     if (
         !$verified ||
         !$customerId ||
         !$storeId ||
-        (int) $storeId !== (int) $store->id
+        (int) $storeId !== (int) $store->id ||
+        !is_string($boundSessionId) ||
+        !hash_equals($boundSessionId, (string) session()->getId())
     ) {
         return redirect()->route('customer.password.request', $storeSlug)
             ->with('error', __('OTP verification is required.'));
@@ -653,6 +794,12 @@ public function resetPasswordWithOtp(Request $request, $storeSlug)
         'password_otp_verified',
         'password_otp_verified_customer_id',
         'password_otp_verified_store_id',
+
+        // The binding goes with them. Not exploitable on its own -- the gate also needs
+        // `password_otp_verified`, which is dropped here -- but leaving one of the four behind
+        // makes a reader comparing this list with `logout()`'s assume the omission means
+        // something.
+        'password_otp_verified_session_id',
     ]);
 
     return redirect()
@@ -692,8 +839,16 @@ private function normalizePhone($phone)
     public function showLoginForm($slug)
     {
         $store = getStore($slug);
+        // PHASE 03 M0 -- an unknown store slug on a PUBLIC storefront form is a not-found, not a
+        // bounce. This was `redirect()->back()->with('error', ...)`, which with no `Referer` lands
+        // the visitor on the MERCHANT login page at `/login` -- a different application, on a
+        // different guard, for a different kind of user.
+        //
+        // This is strictly fail-closed: it refuses EARLIER and HARDER than before, grants nothing,
+        // and the `customers` guard, the session and `Utility::CustomerAuthCheck()` below are
+        // untouched. The already-signed-in redirect to `landing_page` still runs for a real store.
         if (empty($store)) {
-            return redirect()->back()->with('error', __('Store not available'));
+            abort(404);
         }
 
         if (Utility::CustomerAuthCheck($slug) == true) {
@@ -780,15 +935,28 @@ private function normalizePhone($phone)
                 // If a user with the given email exists and the password matches using Bcrypt
                 if ($customer && $customer->status == 1 && Hash::check($credentials['password'], $customer->password)) {
                     auth()->guard('customers')->login($customer, $request->filled('remember'));
-                    if (module_is_active('ProductAffiliate')) {
-                        do {
-                            $code = rand(100000, 999999);
-                        } while (Customer::where('affiliate_code', $code)->exists());
-
-                        if (empty($customer->affiliate_code)) {
-                            $customer->update(['affiliate_code' => $code]);
-                        }
-                    }
+                    /*
+                     * `MKT-005` -- ONE IDEMPOTENT, STORE-SCOPED ISSUER, and three things wrong with
+                     * what this replaces.
+                     *
+                     * It was a `do { rand() } while (Customer::where('affiliate_code', $code)
+                     * ->exists())` loop followed by `if (empty($customer->affiliate_code))`. So:
+                     * (a) a code was generated on EVERY login, including for the overwhelming
+                     * majority of shoppers who already had one, and then thrown away; (b) the
+                     * uniqueness check had no store predicate, and `StoreScope` resolves no tenant
+                     * on a storefront request, so what it asked was whichever of "unique in this
+                     * store" and "unique on the platform" the request happened to make it; and
+                     * (c) the loop had no attempt bound, so an exhausted code space is an infinite
+                     * loop on the login path.
+                     *
+                     * `ReferralProgramme::codeFor()` returns the existing code untouched, issues one
+                     * only when there is none, asks uniqueness per store, bounds its attempts, and
+                     * refuses to issue at all where the programme cannot pay. It never throws.
+                     */
+                    \App\Support\Referrals\ReferralProgramme::codeFor(
+                        (int) $store->id,
+                        (int) $customer->id
+                    );
                     $request->merge([
                         'customer_id' => auth('customers')->user()->id,
                         'store_id' => $store->id,
@@ -798,10 +966,90 @@ private function normalizePhone($phone)
                     // P1-SEC-24: only this store's rows -- the cookie is the guest's across every store, and the customer belongs to one.
                     $cartItems = Cart::forGuestCookie($cookie_session_id)->where('store_id', $store->id)->get();
 
+                    /*
+                     * P4-F011. A GUEST LINE FOR A PRODUCT THE ACCOUNT ALREADY HOLDS IS FOLDED IN,
+                     * NOT RE-LABELLED INTO A SECOND LINE.
+                     *
+                     * This loop used to do nothing but stamp the signed-in customer's id onto each
+                     * guest row and null its cookie. With the same product and variant in both
+                     * baskets -- add it signed in, sign out or open a second browser, add it again
+                     * as a guest, sign back in -- the account ended up with TWO rows for one
+                     * product+variant. Measured: rows 2 and 1 for one product, both cookies null.
+                     *
+                     * This was the only producer of that duplicate. Both add-to-cart writers find
+                     * the customer's existing line by the product+variant TUPLE and increment it,
+                     * which is why the rest of the cart may treat the tuple as unique -- and why
+                     * the duplicate did more than look untidy: `change_cart` resolves the row the
+                     * shopper pressed by `cart_id` and `ApiController::cart_qty` then re-identifies
+                     * it by that tuple with no `orderBy`, so measured on the two rows above, `+` on
+                     * the SECOND line moved the FIRST (2 -> 3) and left the pressed one at 1.
+                     *
+                     * THE QUANTITIES ARE ADDED, which is the behaviour `Cart::cookie_to_cart()`
+                     * already states for the same merge and what a shopper means by "I had two and
+                     * added one". No stock ceiling is applied here, and the independent review of
+                     * this change corrected BOTH halves of the reason first written:
+                     *
+                     *   The claim "both writers cap at their own door" is FALSE.
+                     *   `CartController::product_cartlist` applies no quantity-versus-stock ceiling
+                     *   at all -- it tests only whether the product is out of stock, then does
+                     *   `$qty = $cart->qty + $qty` with no bound, so one `POST {slug}/product_cart`
+                     *   with `qty=999` against a 5-stock product already stores 999. The real
+                     *   argument is stronger: a shopper can ALREADY exceed stock in a single add,
+                     *   so folding two lines grants them nothing new.
+                     *
+                     *   And something downstream DOES read `carts.qty` against stock, which the
+                     *   first draft of this comment implied nothing did: `ApiController::cart_check`
+                     *   refuses a line whose qty exceeds stock. So the fold has a real consequence
+                     *   -- two lines of qty a and b that each passed can become one line of a+b
+                     *   that is REFUSED, and the shopper must lower it before checking out. That is
+                     *   the safe direction, and arguably the correct one, but it is a consequence
+                     *   rather than a no-op.
+                     *
+                     * Capping a basket line at sign-in would still be a stock rule rather than a
+                     * de-duplication, which is why none is added here.
+                     *
+                     * AND NO FIGURE MOVES. `carts.price` is NOT touched by the fold, which is
+                     * correct and not an oversight: the column is read at five sites and every one
+                     * of them is a read-modify-write accumulator INSIDE the column's own writers,
+                     * so it is a drifting running total rather than a derived figure. No consumer
+                     * turns it into anything anyone sees -- both cart readers re-derive each line
+                     * from the product or variant price times `qty` and never look at it, and the
+                     * merchant's abandoned-cart modal deliberately shows no money. This matches an
+                     * existing writer: `Cart::addtocart_cookie` already bumps `qty` and leaves
+                     * `price` alone. Stated as five-reads-no-consumer rather than "unused", because
+                     * the shorter claim would invite somebody to delete the accumulators.
+                     *
+                     * THE LOOKUP IS THE PRINCIPAL'S OWN BASKET IN THIS STORE -- `forCustomer()`
+                     * (which matches nothing for anything that is not a positive id) plus the store
+                     * from the ROUTE, never a value from the request. The two queries carry the same
+                     * pair of predicates, so the global scope cannot admit a guest row above and
+                     * then hide the account's line here: where it would hide the line it has already
+                     * emptied `$cartItems` and this loop does not run.
+                     *
+                     * The id is spelled `auth('customers')->id()` rather than held in a local
+                     * because `CartScopesTest` censuses every `forCustomer()` ARGUMENT in `app/`:
+                     * the scope refuses a non-id and so cannot refuse the WRONG person's id, which
+                     * makes the argument the control -- it is read from the guard the lines above
+                     * just signed in, exactly as the other call sites read it.
+                     */
                     foreach ($cartItems as $cartItem) {
+                        $alreadyInTheBasket = Cart::forCustomer(auth('customers')->id())
+                            ->where('store_id', $store->id)
+                            ->where('product_id', $cartItem->product_id)
+                            ->where('variant_id', $cartItem->variant_id)
+                            ->first();
+
+                        if (!empty($alreadyInTheBasket)) {
+                            $alreadyInTheBasket->qty = (int) $alreadyInTheBasket->qty + (int) $cartItem->qty;
+                            $alreadyInTheBasket->save();
+                            $cartItem->delete();
+
+                            continue;
+                        }
+
                         $cartItem->customer_id =  auth('customers')->user()->id;
-                        $cartItem->cookie_session_id = null; 
-                        $cartItem->save(); 
+                        $cartItem->cookie_session_id = null;
+                        $cartItem->save();
                     }
 
                     return redirect()->route('landing_page', $slug);
@@ -866,11 +1114,20 @@ private function normalizePhone($phone)
         // rendered, so an admin form left open in another tab answers 419 and needs a reload.
         // `invalidate()` does the same and takes the session with it.
         //
-        // WHY GATED. A GUEST cart row is keyed to `session()->getId()` (`Cart.php:154`,
-        // `CartController.php:352`) and the add path rewrites the `cart` cookie to the current id,
-        // so rotating the id for a caller who never had a shopper session orphans that caller's
-        // basket -- measured through `POST {slug}/product_cart`: one row became two. A logged-in
-        // shopper has nothing to lose, because their row carries `cookie_session_id = NULL`.
+        // WHY GATED -- AND THE BASKET HALF OF THIS REASON NO LONGER HOLDS (P4-F004, 2026-11-22).
+        // It used to read: a GUEST cart row is keyed to `session()->getId()` and the add path
+        // rewrites the `cart` cookie to the current id, so rotating the id for a caller who never
+        // had a shopper session orphans that caller's basket -- measured through
+        // `POST {slug}/product_cart`: one row became two. That was true of the WRITER, and the
+        // writer is where it has now been fixed: `CartController::product_cartlist` takes the
+        // identifier from the `cart` cookie (`App\Support\Commerce\GuestBasketIdentity`) and no
+        // longer renames the basket, so rotating a guest's session id orphans nothing.
+        //
+        // THE GATE STAYS, on its OTHER and independent justification, set out above: this route
+        // carries no auth middleware and the two guards share one cookie, so rotating for a caller
+        // who never held a shopper session wipes a `web` session -- an admin's -- that nobody
+        // asked to end. A logged-in shopper has nothing to lose either way, because their row
+        // carries `cookie_session_id = NULL`.
         //
         // The test is on the SESSION KEY, not `Auth::guard('customers')->check()`: no provider
         // lookup, and immune to `SessionGuard`'s `$loggedOut` memoisation, which made a
@@ -879,6 +1136,30 @@ private function normalizePhone($phone)
         $hadCustomerSession = $session->has(Auth::guard('customers')->getName());
 
         Auth::guard('customers')->logout();
+
+        /*
+         * SEC-SESS PART A, SECOND MECHANISM -- DEFENCE IN DEPTH, AND HONESTLY LABELLED.
+         *
+         * It sits outside the `$hadCustomerSession` gate so that a holder who verified an OTP
+         * without ever signing in also loses the authorisation. An earlier draft called that the
+         * point of it; review established the sharper truth: the logout FORM is inside an
+         * `auth('customers')` check (`front_end/common/account-tab.blade.php`), so where this
+         * route is actually clickable the holder DID have a shopper session -- and the gated
+         * `regenerate(true)` below already breaks the binding there. This mechanism is therefore
+         * redundant exactly where it is reachable and reachable only by direct POST where it is
+         * not redundant. Kept because it is one cheap line and correct, not because it covers the
+         * OTP visitor.
+         *
+         * `forget()` rather than `invalidate()`/`flush()`: this one cookie also carries a
+         * merchant's `web` session and lab404's impersonation keys, and clearing it wholesale is
+         * a measured regression this file's own test forbids by method text.
+         */
+        $session->forget([
+            'password_otp_verified',
+            'password_otp_verified_customer_id',
+            'password_otp_verified_store_id',
+            'password_otp_verified_session_id',
+        ]);
 
         if ($hadCustomerSession) {
             $session->regenerate(true);
@@ -890,8 +1171,12 @@ private function normalizePhone($phone)
     public function register($slug, $ref = null)
     {
         $store = getStore($slug);
+        // PHASE 03 M0 (independent review). `{slug}/register` is a public storefront GET of exactly
+        // the same shape as showLoginForm/forgotPasswordForm/resetPasswordForm, and was missed in
+        // the first pass because it did not appear in the route sweep's page-route filter. Measured:
+        // 302 to the MERCHANT login for an unknown slug, 200 for a real one.
         if (empty($store)) {
-            return redirect()->back()->with('error', __('Store not available'));
+            abort(404);
         }
         
         $topNavItems = [];
@@ -900,13 +1185,34 @@ private function normalizePhone($phone)
         {
             $ref = 0;
         }
-        if (module_is_active('ProductAffiliate')) {
-            $refCode = Customer::where('affiliate_code' , '=', $ref)->first();
-            if(isset($refCode) && $refCode->affiliate_code != $ref)
-            {
-                return redirect()->route('customer.register',$slug);
-            }
-        }
+        /*
+         * `MKT-005` -- THE INBOUND REFERRAL CODE IS RESOLVED AGAINST THIS STORE, AND THE READ IT
+         * REPLACES WAS CROSS-TENANT AND ITS GUARD COULD NEVER FIRE.
+         *
+         * It was `Customer::where('affiliate_code', '=', $ref)->first()` followed by
+         * `if (isset($refCode) && $refCode->affiliate_code != $ref)` -- a branch that is
+         * unreachable by construction, since the query matched on exactly that equality. And the
+         * query had NO store predicate: `Customer` is in `config/tenancy.php`'s `scoped_models`,
+         * which is why this looked safe, but `StoreScope::resolveTenant()` reads the default `web`
+         * guard and a storefront request has nobody in it, so the scope resolves no tenant and
+         * `null_tenant => 'open'` adds no predicate at all. Another merchant's shopper's six-digit
+         * code therefore passed here and was stored as this shopper's referrer, permanently, where
+         * it can never pay -- the grant-time predicate correctly states the store. Recorded as a
+         * residual in `ReferralRewards`'s docblock; this is the fix.
+         *
+         * AN UNRESOLVABLE CODE IS DROPPED RATHER THAN REDIRECTING. The old branch's intent was a
+         * redirect to the plain registration page, which loses the shopper's place for a reason
+         * they cannot see. Dropping the code shows the same page with no referral attached, which
+         * is the truthful outcome and is what the storefront already does for a visitor who arrives
+         * with no code at all.
+         *
+         * THE MODULE GATE IS GONE FROM THIS READ, deliberately. `module_is_active()` depends on the
+         * store owner's PLAN, so with it the page could not even tell whether a code was real; the
+         * programme's own availability is `ReferralProgramme::enabledFor()`, which asks about the
+         * substrate and the merchant's rule, and `attributionFor()` answers 0 when either is absent.
+         */
+        $ref = \App\Support\Referrals\ReferralProgramme::attributionFor((int) $store->id, $ref);
+
         return view('front_end.Auth.register', compact('store', 'ref'));
     }
 
@@ -968,8 +1274,29 @@ private function normalizePhone($phone)
         $customer->profile_image = 'avatar.png';
         if (module_is_active('ProductAffiliate')) {
             $customer->affiliate_code = $code;
-            $customer->used_affiliate_code = $request->ref_code ?? '';
         }
+
+        /*
+         * `MKT-005` -- ATTRIBUTION IS RESOLVED, NOT STORED AS TYPED.
+         *
+         * This was `$customer->used_affiliate_code = $request->ref_code ?? ''` -- request input
+         * written straight into an `integer` column, with no store predicate anywhere and no check
+         * that the code names anybody. Two consequences, both recorded as residuals before this
+         * change and both now closed: a code from another tenant was stored as this shopper's
+         * referrer where it could never pay, and the empty string survived only because
+         * `config('database.connections.mysql.strict')` is false -- in strict mode every
+         * referral-less registration would be error 1366. `attributionFor()` returns an int and
+         * resolves the code against THIS store.
+         *
+         * OUTSIDE THE MODULE GATE, so a shopper's referrer is recorded even where the issuing of
+         * codes is not. The attribution is only ever payable through
+         * `ReferralRewards::grantFor()`, which has its own substrate and rule checks, so recording
+         * it costs nothing and losing it costs the referral.
+         */
+        $customer->used_affiliate_code = \App\Support\Referrals\ReferralProgramme::attributionFor(
+            (int) $store->id,
+            $request->input('ref_code')
+        );
         $customer->regiester_date = date('Y-m-d');
         $customer->last_active = date('Y-m-d');
         $customer->store_id = $store->id;
@@ -1018,8 +1345,16 @@ private function normalizePhone($phone)
     public function forgotPasswordForm($slug)
     {
         $store = getStore($slug);
+        // PHASE 03 M0 -- an unknown store slug on a PUBLIC storefront form is a not-found, not a
+        // bounce. This was `redirect()->back()->with('error', ...)`, which with no `Referer` lands
+        // the visitor on the MERCHANT login page at `/login` -- a different application, on a
+        // different guard, for a different kind of user.
+        //
+        // This is strictly fail-closed: it refuses EARLIER and HARDER than before, grants nothing,
+        // and the `customers` guard, the session and `Utility::CustomerAuthCheck()` below are
+        // untouched. The already-signed-in redirect to `landing_page` still runs for a real store.
         if (empty($store)) {
-            return redirect()->back()->with('error', __('Store not available'));
+            abort(404);
         }
        
      
@@ -1099,8 +1434,16 @@ private function normalizePhone($phone)
     public function resetPasswordForm($slug)
     {
         $store = getStore($slug);
+        // PHASE 03 M0 -- an unknown store slug on a PUBLIC storefront form is a not-found, not a
+        // bounce. This was `redirect()->back()->with('error', ...)`, which with no `Referer` lands
+        // the visitor on the MERCHANT login page at `/login` -- a different application, on a
+        // different guard, for a different kind of user.
+        //
+        // This is strictly fail-closed: it refuses EARLIER and HARDER than before, grants nothing,
+        // and the `customers` guard, the session and `Utility::CustomerAuthCheck()` below are
+        // untouched. The already-signed-in redirect to `landing_page` still runs for a real store.
         if (empty($store)) {
-            return redirect()->back()->with('error', __('Store not available'));
+            abort(404);
         }
        
         

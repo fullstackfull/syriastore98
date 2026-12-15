@@ -135,6 +135,32 @@ class TenantModelClassificationTest extends TestCase
     public static function doNotScopeDespiteHavingTheColumn(): array
     {
         return [
+            // P3-M3-C. The three theme-versioning models. Their tables all carry `store_id`
+            // and every read and write in App\Services\Theme\ThemeConfigurationService and in the
+            // models' own ownedBy()/liveFor()/historyFor() helpers carries an EXPLICIT
+            // `where('store_id', ...)` -- derived from App\Support\Theme\ThemeEditorGate, which
+            // requires the store to be named and then proves ownership, never from request input
+            // and never from getCurrentStore() (which hands an operator the literal store 1).
+            //
+            // They are left out of `scoped_models` DELIBERATELY rather than by omission, and the
+            // reasoning is the one already recorded for FavouritePages below: `null_tenant =>
+            // 'open'` means the global scope adds NO predicate when no tenant resolves, so a second
+            // implicit predicate would mask a missing explicit one rather than back it up. It is
+            // also inert for a customer or driver Sanctum token and for staff with an empty
+            // `current_store`, and StoreScope::resolveTenant() returns MODE_SUPER_ADMIN with no
+            // predicate at all -- which is exactly the principal whose store resolution is the
+            // residual risk M3-D has to close. Defence in depth against a merchant; not the control
+            // of record.
+            //
+            // The control of record is engine-level: `tv_identity_unique` plus the COMPOSITE
+            // foreign key `(store_id, theme_id, version_id)` on theme_published_versions, which
+            // makes publishing another tenant's version impossible rather than merely unlikely
+            // (measured: ERROR 1452). theme_publication_events deliberately has no foreign keys at
+            // all, so its references are scoped by the same explicit triple in resolveVersion().
+            \App\Models\ThemeVersion::class => 'P3-M3-C: explicit (store_id, theme_id, id) predicates plus engine-level composite FK; the scope would add only a weaker implicit half.',
+            \App\Models\ThemePublishedVersion::class => 'P3-M3-C: UNIQUE(store_id, theme_id) and a composite FK to theme_versions already enforce ownership in the engine.',
+            \App\Models\ThemePublicationEvent::class => 'P3-M3-C: append-only audit with no FKs by design; references are resolved through the explicit triple, never a bare id.',
+
             // app/Models/Utility.php:289 and :896 both run `Setting::where('store_id', 1)` with a
             // HARDCODED literal while configuring file storage. A current-store scope compiles
             // that to `store_id = 1 AND store_id = <current>` -> zero rows -> storage
@@ -167,6 +193,52 @@ class TenantModelClassificationTest extends TestCase
             // control. The explicit pair is the control of record and reverting either one fails
             // a dedicated test in SavedViewIsolationTest.
             \App\Models\SavedView::class => 'SavedView filters on store_id AND created_by explicitly, and fails closed with no tenant; the scope would add only store_id.',
+
+            // D8 / MKT-008. The three consent models. Every method of ConsentLedger takes an explicit `$storeId` and puts it in the query,
+            // and the unsubscribe path is a PUBLIC STOREFRONT page opened by an anonymous visitor holding a token -- exactly the shape
+            // `config/tenancy.php` documents as the one a global scope breaks: a merchant with a live admin session browsing a storefront
+            // resolves THEIR store, not the page's. And `null_tenant => 'open'` means the scope adds no predicate when no tenant resolves,
+            // so it would be a second, maskable predicate beside the explicit one that is the control of record. These three were
+            // pinned only by COUNT before an independent review pointed out that a count does not notice a model gaining the trait.
+            \App\Models\MarketingConsentEvent::class => 'D8: explicit store_id on every ledger query; the unsubscribe page is anonymous and a scope would blank it or mask a missing predicate.',
+            \App\Models\MarketingContactState::class => 'D8: the projection the send gate reads; explicit store_id on every read and write, and a cached or scoped answer to "may I send" is the wrong kind of convenience.',
+            \App\Models\MarketingUnsubscribeToken::class => 'D8: a capability looked up by the hash of a random token; the token names the store, and the page that redeems it is public.',
+
+            // GAP-219. The nudge ledger, and its reason is NOT the consent models' reason. `NudgeLedger` takes an explicit `$storeId` on
+            // every read and write, and the duplicate guard's correctness depends on the read really hitting the database -- which is also
+            // why the model is not `Cachable`: the question it answers is "did this ALREADY happen", so a cached miss is a second
+            // billable WhatsApp message. A global scope would add a predicate that `null_tenant => 'open'` can silently drop, beside the
+            // explicit one that is the control of record, and the explicit one is what `NudgeLedgerReadsTest` drives.
+            \App\Models\MarketingNudgeSend::class => 'GAP-219: explicit store_id on every ledger read and write; not Cachable either, because a cached "already sent?" answer is a second billable message.',
+
+            // ANA-003. The scheduled analytics export. Its runner has NO authenticated principal at all -- it runs from the console, so
+            // `getCurrentStore()` is null and `null_tenant => 'open'` means a global scope would add NO predicate. The schedule's own
+            // `store_id` is therefore not a second line of defence, it is the ONLY tenant control on that path, and every query carries
+            // it. Not `Cachable` either: the runner's correctness rests on reading `next_due_at` as it is right now and winning a
+            // conditional write against it, and a cached "is this due" is a report sent twice or not at all.
+            \App\Models\AnalyticsReportSchedule::class => 'ANA-003: console runner with no principal, so the explicit store_id is the only tenant control; not Cachable because the due-claim is a conditional write.',
+
+            // MKT-004. Customer segments and their memberships. Both tables carry `store_id`, neither model carries
+            // `BelongsToStore`, and the reason is the one this partition exists for: the explicit predicate is the control of record.
+            // `CustomerSegment::forStore()` is the only read path and `CustomerSegmentController::resolveStore()` is the only writer,
+            // so a global scope would add a predicate that `null_tenant => 'open'` can silently drop beside the explicit one.
+            //
+            // NEITHER IS `Cachable`, AND FOR MKT-004 THAT IS A MEASURED DECISION RATHER THAN A CONVENTION. A segment's membership is
+            // edited row by row and counted immediately on the same screen, so a cached count is wrong exactly when the merchant is
+            // looking at it. More sharply: `CustomerSegment::customers()` calls `disableCache()` on `Customer` itself, because
+            // `CacheKey::getBindingsSlug()` reads the MODEL's fresh bindings rather than the builder's -- so two segments differing
+            // only in a numeric bound shared one cache key and the second returned the first's rows. Measured 2026-11-21.
+            \App\Models\CustomerSegment::class => 'MKT-004: explicit store_id on every read via forStore() and every write via the controller; not Cachable because a segment is edited and counted on the same screen.',
+            \App\Models\CustomerSegmentMember::class => 'MKT-004: membership rows written only by the controller with an explicit store_id; not Cachable, same reason as the segment.',
+
+            // MKT-007. The recovery queue. Its table carries `store_id`, the model does NOT carry `BelongsToStore`, and the reason is the
+            // sharpest case in this list: the ONLY writer is a CONSOLE command, where no principal exists, `getCurrentStore()` is null and
+            // `null_tenant => 'open'` means a global scope would add NO predicate at all. The explicit `store_id` -- taken from the settings
+            // row the sweep is iterating, never from request input -- is therefore not a second line of defence, it is the whole control.
+            //
+            // NOT `Cachable`, for `MarketingNudgeSend`'s reason: the question this table answers is "have I already queued this", so a cached
+            // miss is a duplicate row -- and, on the day sending is approved, a duplicate message about one basket.
+            \App\Models\MarketingRecoveryCandidate::class => 'MKT-007: written only by a console sweep with no principal, so the explicit store_id is the only tenant control; not Cachable because a cached "already queued?" answer is a duplicate row.',
         ];
     }
 
@@ -204,7 +276,143 @@ class TenantModelClassificationTest extends TestCase
         // its reads carry `store_id` AND `created_by`, and it is NOT allowlisted for enforcement
         // because the scope would supply only the weaker half of that pair. This assertion
         // existing is what forced the classification to be written rather than assumed.
-        $this->assertSame(95, $total, 'The model count changed. Re-run the classification and '
+        // 98, UP FROM 95. P3-M3-C added the three theme-versioning models:
+        // App\Models\ThemeVersion, App\Models\ThemePublishedVersion and
+        // App\Models\ThemePublicationEvent. All three tables carry `store_id`, so all three are
+        // tenant-discriminated, and all three are recorded in doNotScopeDespiteHavingTheColumn()
+        // with their reason -- they are NOT allowlisted for scope enforcement. That classification
+        // is the review this assertion exists to force, and it was written before the count moved.
+        // 106, UP FROM 105. MKT-007 added `App\Models\MarketingRecoveryCandidate`, the recovery queue: its table carries `store_id`,
+        // it does NOT carry BelongsToStore, and its classification is recorded in doNotScopeDespiteHavingTheColumn() with a reason of
+        // its own -- the only writer is a console sweep, so no scope could help it and the explicit predicate is the whole control.
+        // 105, UP FROM 103. MKT-004 added `App\Models\CustomerSegment` and `App\Models\CustomerSegmentMember`: both tables carry
+        // `store_id`, so both are tenant-discriminated, NEITHER carries BelongsToStore, and both classifications are recorded in
+        // doNotScopeDespiteHavingTheColumn() with reasons of their own. Neither is `Cachable`, which for these two is a measured
+        // decision and not a convention -- see the note beside them.
+        // 103, UP FROM 102. ANA-003 added `App\Models\AnalyticsReportSchedule`: its table carries `store_id`, it does NOT carry
+        // BelongsToStore, and its classification is recorded in doNotScopeDespiteHavingTheColumn() with a reason of its own -- the
+        // runner has no authenticated principal, so a scope would add nothing and the explicit predicate is the whole control.
+        // 102, UP FROM 101. GAP-219 added `App\Models\MarketingNudgeSend`, the nudge ledger: its table carries `store_id`, so it is
+        // tenant-discriminated, it does NOT carry BelongsToStore, and its classification is recorded in
+        // doNotScopeDespiteHavingTheColumn() with a reason of its own -- the duplicate guard must hit the database, so the model is
+        // not `Cachable` either. The note below is the D8 history and is kept because the count's provenance is the point.
+        // 101, UP FROM 98. D8 / MKT-008 added the three marketing-consent models:
+        // App\Models\MarketingConsentEvent, App\Models\MarketingContactState and
+        // App\Models\MarketingUnsubscribeToken. All three tables carry `store_id`, so all three are
+        // tenant-discriminated -- and NONE of them carries the BelongsToStore trait or is allowlisted
+        // for scope enforcement, which is the classification this assertion exists to force.
+        //
+        // WHY NOT SCOPED, written before the count moved. Consent is read and written through
+        // `ConsentLedger`, every method of which takes an explicit `$storeId` and puts it in the query;
+        // the unsubscribe path is a PUBLIC STOREFRONT page opened by an anonymous visitor holding a
+        // token, which is exactly the shape `config/tenancy.php` documents as the one a global scope
+        // breaks (a merchant with a live admin session browsing a storefront resolves THEIR store, not
+        // the page's). A scope there would blank the page for the person it exists for, and a predicate
+        // built from the caller's own store buys no confidentiality: the token already names the store.
+        // They are not `Cachable` either, because a cached answer to "may I send this" is a stale one.
+        // 114, UP FROM 106 -- and the +8 is FIVE workstreams, not one. A git merge that took one
+        // side of this comment kept that side's arithmetic ("OPS-003 added two") against a total
+        // that had moved by eight, so the account below is the union, reconstructed by measuring:
+        //
+        //   SUPPORT-004/005  +2  SupportAccessGrant (store_id), SupportAccessApproval
+        //   KYC-002          +2  KycDocument (store_id), KycVerification (store_id)
+        //   MARKET-004       +1  ModuleReviewRecord
+        //   IAM-003          +1  OperatorActionApproval
+        //   OPS-003          +2  PlatformIncident, PlatformIncidentEvent
+        //
+        // THEY SPLIT FIVE AND THREE, AND THIS PARAGRAPH SAID "EVERY ONE lands in the
+        // platform-global partition" UNTIL 2026-11-27. That was false for three of the eight and
+        // green, because the partition counts beneath it were measured while the sentence above
+        // them was reasoned from the two branches the merge had a conflict with. MEASURED from the
+        // migrations: `support_access_grants`, `kyc_documents` and `kyc_verifications` each carry a
+        // `store_id` column, so those three are TENANT-DISCRIMINATED (76 -> 79 below) and the other
+        // five are platform-global (28 -> 33). Getting that backwards in THIS file is the specific
+        // thing it exists to prevent -- it is the record of which models carry a tenant
+        // discriminator, so a sentence saying a tenant-owned table has none is worse here than
+        // anywhere else.
+        //
+        // NONE OF THE THREE IS SCOPE-ENFORCED, and for each that is a decision with its reason in
+        // the model's own docblock rather than an omission: `SupportAccessGrant` carries no
+        // `BelongsToStore` (its docblock paragraph 2 says so and why), and `KycVerification` and
+        // `KycDocument` are absent from `config/tenancy.php`'s `scoped_models` because every read
+        // carries its own `store_id` predicate derived from the authenticated principal, never from
+        // request input. All three are deliberately not `Cachable`.
+        //
+        // FOR THE FIVE THAT ARE PLATFORM-GLOBAL the absence of the column is a decision rather than
+        // an omission. `OperatorActionApproval`: every action the two-person mechanism
+        // governs is a platform action (a plan, a module, another tenant's money), and a `store_id`
+        // here would be the `getCurrentStore()` fabrication `App\Support\Audit\AuditAttribution`
+        // exists to undo -- that helper returns the hardcoded literal 1 for a `super admin`, so
+        // every operator action would be filed under store 1 whoever it was taken against. Its
+        // isolation is `PlatformOperatorOnly` plus an operator test in every handler, never a
+        // scope. `PlatformIncident`/`PlatformIncidentEvent`: the subject is the shared
+        // infrastructure, which has no tenant, and whether a merchant ever sees a platform
+        // incident is an owner decision nobody has taken.
+        //
+        // None of the eight is `Cachable`, for the reason `AuditLog` is not: each is written and
+        // then read back in a later request, the shape CLAUDE.md records as three measured false
+        // readings -- and for the approval model a stale answer costs a SECOND execution of a
+        // dangerous action.
+        // 120, UP FROM 114 [2026-11-27, CTRL-001/002/003], MEASURED by running this test rather
+        // than added to the eight below: the paragraph that stood here before got its arithmetic
+        // from the diffs and was wrong about which partition three of those eight belong to.
+        // CTRL's own account of its five, kept verbatim:
+        //
+        // 111, UP FROM 106. Phase 06 `CTRL-001`/`002`/`003` added the five platform-control models:
+        // App\Models\PlatformFeatureFlag, PlatformFeatureFlagTarget, PlatformPilotGroupMember,
+        // PlatformControlChange and PlatformMaintenanceAnnouncement.
+        //
+        // THEY DO NOT PARTITION THE WAY THE NAMES SUGGEST, and that is the review this assertion
+        // exists to force. FOUR are platform-global (no `store_id` column at all: a feature flag,
+        // its targets, a change-log entry and an announcement are the PLATFORM's, not a tenant's).
+        // The FIFTH, `PlatformPilotGroupMember`, carries `store_id` -- so the census puts it in the
+        // tenant-discriminated partition, and the honest answer to "is it a tenant's row" is still
+        // NO: it is the OPERATOR's record that a given store is in a given pilot group. The column
+        // is a REFERENCE to a store, not a discriminator of ownership, exactly as `zid_stores`'
+        // is not this platform's discriminator either.
+        //
+        // NONE OF THE FIVE IS ALLOWLISTED FOR SCOPE ENFORCEMENT, none carries BelongsToStore, and
+        // for the pilot-membership model that is a decision rather than an omission: the operator's
+        // feature-control screen reads EVERY store's memberships, so a global scope would show them
+        // only their own and the screen would be wrong for the one principal it exists for.
+        // `FeatureControl::subject()` asks the question with an explicit `where('store_id', ...)`
+        // instead, which is inventoried in RawQueryTenancyInventoryTest's per-table map at [1, 0].
+        //
+        // NONE OF THE FIVE IS `Cachable` EITHER, which is also a measured decision and not a
+        // convention: an availability control must answer current truth (CLAUDE.md records an owner
+        // whose plan had lapsed passing a gate until the queue worker restarted), and on
+        // production's non-taggable `database` store a model-cache flush degrades to a
+        // `Cache::flush()` over everything, so every flag edit would erase the application cache.
+        // 124, UP FROM 120 [2026-12-05, `PRD-003`/`PRD-006`], MEASURED by running this test: the four
+        // catalogue models -- App\Models\ProductCollection, ProductCollectionPlacement,
+        // ProductCustomisation and ProductCustomisationValue.
+        //
+        // ALL FOUR CARRY `store_id`, so all four land in the tenant-discriminated partition below,
+        // and NONE is allowlisted for scope enforcement, carries BelongsToStore, or is `Cachable`.
+        // Each of those three is a decision and not an omission:
+        //
+        // NOT ALLOWLISTED, NOT A TRAIT CARRIER: the same reasoning already recorded for
+        // FavouritePages and the theme-versioning models. `null_tenant => 'open'` means the global
+        // scope adds NO predicate when no tenant resolves, so a second implicit predicate would
+        // MASK a missing explicit one rather than back it up -- and these rows are read on the
+        // STOREFRONT, where `getCurrentStore()` reads the `web` guard and answers null for a
+        // shopper (or, for a shopper who also holds a panel login, answers for THAT merchant).
+        // Every read goes through `ProductCollectionResolver` or `ProductCustomisations`, which
+        // take the store as an argument and refuse with `whereRaw('1 = 0')` when it does not
+        // resolve -- fail closed rather than fail open. Driven, not described:
+        // `ProductCollectionResolverTest::test_a_null_or_unparseable_store_resolves_nothing_rather_than_everything`.
+        //
+        // NOT `Cachable`, measured rather than assumed. A manual collection's membership is a PIVOT
+        // write (`sync()`), which fires no model event on either side, so a cached read would serve
+        // the previous membership to a storefront page -- a merchant removing a product from a
+        // collection and watching it stay there. And a smart collection is a QUERY, not a row, so
+        // there is nothing for a row cache to invalidate. `ProductCollectionCacheTest` drives both
+        // halves, and found a live defect in the caching package while doing it: `CacheKey::
+        // getNestedClauses()` writes a nested group's TYPE into the key but not its BOOLEAN, so an
+        // `A AND B` group and an `A OR B` group collide -- two of one merchant's collections
+        // showing each other's products. That is why `ProductCollectionResolver::uncachedProducts()`
+        // opts out of the cache for the `Product` read too, which is not a performance choice.
+        $this->assertSame(124, $total, 'The model count changed. Re-run the classification and '
             . 'review the new model before anything is allowlisted: ' . implode(', ', $this->eloquentModels()));
     }
 
@@ -240,15 +448,80 @@ class TenantModelClassificationTest extends TestCase
         // a predicate that matches nothing, or matches by coincidence, while looking like
         // isolation. `StoreScope::isActiveFor()` would also short-circuit for them anyway, since
         // they are not in config/tenancy.php's `scoped_models`.
+        // 68, UP FROM 65: theme_versions, theme_published_versions and theme_publication_events all
+        // carry `store_id` (P3-M3-C). The column is real and the rows are tenant-owned; what
+        // changed is the count, not the classification rule.
+        // 79, UP FROM 76 [2026-11-27, THE INTEGRATION RECONCILIATION]: the three of the eight new
+        // models whose tables carry `store_id` -- `support_access_grants` (SUPPORT-004/005),
+        // `kyc_documents` and `kyc_verifications` (KYC-002). Measured from the migrations, not
+        // reasoned from the diffs; the model count above carries why none of the three is
+        // scope-enforced. THIS STEP WAS MISSING AND THE LINE BELOW READ "79, UP FROM 75", which
+        // both sides of the merge had written as "76, UP FROM 75": the resolution raised a
+        // HISTORICAL step to the new total, so one model appeared to move the count by four and the
+        // chain -- which is read bottom-up, each line recording its own step -- stopped composing.
+        // 76, UP FROM 75: `marketing_recovery_candidates` carries `store_id` (MKT-007). The column is real and the rows are
+        // tenant-owned; what changed is the count, not the classification rule.
+        // 75, UP FROM 73: `customer_segments` and `customer_segment_members` both carry `store_id` (MKT-004). The column is real on
+        // both and the rows are tenant-owned; what changed is the count, not the classification rule. `customer_segment_members`
+        // carries it DENORMALISED beside `segment_id`, deliberately, so "which segments is this customer in" is answerable with a
+        // tenant predicate and no join -- a join whose predicate sits on the far table is the shape this codebase keeps getting wrong.
+        // 73, UP FROM 72: `analytics_report_schedules` carries `store_id` (ANA-003). Same as the others: the column is real and the
+        // rows are tenant-owned; what changed is the count, not the classification rule.
+        // 72, UP FROM 71: `marketing_nudge_sends` carries `store_id` (GAP-219). As with the three below, the column is real and the
+        // rows are tenant-owned; what changed is the count, not the classification rule.
+        // 71, UP FROM 68: marketing_consent_events, marketing_contact_states and
+        // marketing_unsubscribe_tokens all carry `store_id` (D8 / MKT-008). The column is real and the
+        // rows are tenant-owned; what changed is the count, not the classification rule. The reason none
+        // is scope-enforced is recorded beside the model count above.
+        // 77, UP FROM 76 [2026-11-26, CTRL-001 / GAP-199]: `platform_pilot_group_members` carries
+        // `store_id`, so this census -- whose rule is "does the table have a column called
+        // store_id" -- counts it here. THE RULE DID NOT CHANGE AND THE CLASSIFICATION IS STILL
+        // WORTH READING: the column is a REFERENCE to a store on a PLATFORM-owned table, not a
+        // discriminator of tenant ownership. The rows are the operator's record of which stores are
+        // in which pilot group, and the reason the model must NOT be scope-enforced is recorded
+        // beside the model count above -- the operator's own screen reads every store's
+        // memberships, so a scope would blank the screen for the principal it exists for. It is
+        // NOT in `doNotScopeDespiteHavingTheColumn()`, because that list is for BelongsToStore
+        // CARRIERS and this model does not carry the trait -- the same reason `ZidStore` and
+        // `ZidEvent` are recorded here rather than there.
+        // 81, UP FROM 79 [2026-11-27, CTRL-001 / GAP-199], MEASURED: `platform_pilot_group_members`,
+        // the one of CTRL's five whose table carries `store_id`. CTRL's reasoning for it is the
+        // paragraph immediately above, which arrived with the branch and declared 77 from a base
+        // of 76 -- the reasoning is right and only the total had moved underneath it.
+        // 85, UP FROM 81 [2026-12-05, `PRD-003`/`PRD-006`]: `product_collections`,
+        // `product_collection_placements`, `product_customisations` and
+        // `product_customisation_values` all carry `store_id`. The column is real on all four, the
+        // rows are tenant-owned, and what changed is the count and not the classification rule.
+        // `product_collection_products` -- the manual membership pivot -- carries `store_id` too,
+        // DENORMALISED beside its two foreign keys and for the same reason
+        // `customer_segment_members` does: "which collections is this product in" must be
+        // answerable with a tenant predicate and no join, because a join whose predicate sits on
+        // the far table is the shape this codebase keeps getting wrong. It has no model, so this
+        // census cannot see it; `ProductCollectionResolverTest::
+        // test_a_planted_membership_row_cannot_pull_in_another_tenants_product` is what asserts it.
+        // Why none of the four is scope-enforced or `Cachable` is recorded beside the model count
+        // above.
         $this->assertCount(
-            65,
+            85,
             $this->tenantDiscriminated,
             "The set of models whose table carries a `store_id` column changed.\nMeasured now:\n  "
             . implode("\n  ", $this->tenantDiscriminated)
         );
     }
 
-    public function test_platform_global_models_are_the_measured_twenty_eight(): void
+    /*
+     * `_thirty_seven`, NOT `_twenty_eight`. RESTORED ON 2026-11-27: `ws/p6-iam` renamed this
+     * method in the same change that moved its number (28 -> 29), and the integration merge took
+     * the other side's name while keeping the reconciled count. The assertion below then read 33
+     * under a name that said 28 -- a method name encoding a figure is a citation, and CLAUDE.md §3
+     * records that a citation nobody asserts goes stale silently. This one is the name of the test
+     * that asserts it, so it is renamed with the figure from now on.
+     *
+     * Its sibling `test_tenant_discriminated_models_are_the_measured_fifty_eight()` asserts 79 and
+     * is NOT touched here: no branch in this integration renamed it, so nothing was lost there --
+     * it is pre-existing drift of 21, reported rather than absorbed.
+     */
+    public function test_platform_global_models_are_the_measured_thirty_seven(): void
     {
         // 28, UP FROM 25 -- GATE F CLOSED ON 2026-11-02. Three models' tables now exist and have
         // NO `store_id` column, which is a finding rather than a bookkeeping change:
@@ -259,8 +532,48 @@ class TenantModelClassificationTest extends TestCase
         // handler filtering by that driver. Measured, docs/GATE-F-VERIFIED-SCHEMA.md section 2:
         // all three foreign-key to `delivery_boys` (and `orders`) with ON DELETE CASCADE and
         // none to `stores`.
+        /* 28 -> 33 on 2026-11-26, AND IT IS FIVE MODELS FROM FOUR WORKSTREAMS -- this note read
+           "[OPS-003]" and named two of them until 2026-11-27, which attributed a +5 move to a +2
+           change. The five, measured from the migrations as having no `store_id` column at all:
+           `App\Models\SupportAccessApproval` (SUPPORT-004/005 -- the GRANT beside it does carry
+           one and is in the tenant-discriminated partition), `App\Models\ModuleReviewRecord`
+           (MARKET-004 -- the subject is a package extracted into one directory shared by every
+           tenant, so "may this code run" has no per-store answer), `App\Models\OperatorActionApproval`
+           (IAM-003 -- reasoned at the model count above), and OPS-003's two below.
+
+           `App\Models\PlatformIncident` and
+           `App\Models\PlatformIncidentEvent`. Both tables exist and NEITHER has a `store_id`
+           column, and the absence is the design rather than an omission: an incident is something
+           that went wrong with the SHARED INFRASTRUCTURE — the database, the queue, an integration,
+           a host — which has no tenant.
+
+           A `store_id` here would invite a merchant-visible incident list, and whether a merchant
+           ever sees a platform incident is an owner decision that has not been taken
+           (`PlatformIncidentPolicy::openDecisions()['merchant_visibility']`: publishing an incident
+           is the platform telling its customers it is broken, in its own words, permanently). So
+           the record is operator-only, every route carries `PlatformOperatorOnly` AND the handler
+           repeats the test, and the column is deliberately not there to be scoped.
+
+           Neither is `Cachable` either, for the reason `AuditLog` is not: an operations log is read
+           by two people at once while something is going wrong, and one of them must not be served
+           the row as it was before the other acknowledged it. */
+        /* 33 -> 37 on 2026-11-27 [CTRL-001/002/003]: four of CTRL's five platform-control models,
+           MEASURED by running this test. The fifth, `PlatformPilotGroupMember`, carries `store_id`
+           and is in the tenant-discriminated partition above. CTRL's own account of the four, kept
+           verbatim because each has a different reason:
+
+           Four of the five new platform-control models have NO `store_id` column --
+           `PlatformFeatureFlag`, `PlatformFeatureFlagTarget`, `PlatformControlChange` and
+           `PlatformMaintenanceAnnouncement`. That is deliberate in the schema rather than an
+           omission, and each is a different reason: a feature flag and its targets belong to the
+           platform (which stores they REACH is the targets table's content, not its owner); a
+           change-log entry records what the operator did to the platform's own configuration; and
+           a maintenance announcement reaches every tenant, because maintenance of a shared
+           platform does. `CTRL-003` names no audience for an announcement and none was invented.
+           The fifth, `PlatformPilotGroupMember`, is in the tenant-discriminated partition -- see
+           the note there, and the model count above for why none of the five is enforced. */
         $this->assertCount(
-            28,
+            37,
             $this->platformGlobal,
             "The set of models whose table has NO `store_id` column changed.\nMeasured now:\n  "
             . implode("\n  ", $this->platformGlobal)
@@ -395,6 +708,19 @@ class TenantModelClassificationTest extends TestCase
                 BelongsToStore::class,
                 class_uses_recursive($class),
                 $class . ' must not carry the trait. Reason on record: ' . $reason
+            );
+        }
+    }
+
+    public function test_the_consent_models_are_never_cached(): void
+    {
+        // A cached read of consent is a STALE answer to "may I send this", and a raw write (which the model cache cannot see) would leave it
+        // serving the pre-write row until the cache expired -- measured elsewhere in this repository. These three are read by the send gate.
+        foreach ([\App\Models\MarketingConsentEvent::class, \App\Models\MarketingContactState::class, \App\Models\MarketingUnsubscribeToken::class] as $class) {
+            $this->assertNotContains(
+                \GeneaLabs\LaravelModelCaching\Traits\Cachable::class,
+                class_uses_recursive($class),
+                $class.' must never be Cachable: a stale answer to "may I send this" is a consent defect.'
             );
         }
     }

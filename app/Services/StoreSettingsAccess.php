@@ -61,7 +61,8 @@ final class StoreSettingsAccess
      * By name, lower-cased, and deliberately wide at the edges that matter: anything the secret classifier already calls a secret
      * (GatewaySecretRedactor), every `mail_*`, `s3_*`, `wasabi_*` and `local_storage_*` (where uploads go), every field of every gateway
      * in PaymentSettingController::getPaymentGateways() plus each gateway's tile image (the names Setting::paymentList reads), the
-     * admin API's Stripe/COD/bank names, the store currency and the loyalty reward (what a shopper is charged and what a point is worth),
+     * admin API's Stripe/COD/bank names, the store currency, the loyalty reward and the discount-stacking rule (what a shopper is
+     * charged, what a point is worth, and whether a coupon reaches a discounted line),
      * the integrations' endpoints and identifiers (`shopify_*`, `woocommerce_*`, `twilio_*`, `whatsapp_*`, `firebase_*`, `fcm_*`, the social-login audience pins that decide whose ID token the storefront accepts: a
      * stored token is sent to whatever URL is stored next to it), and the names the host lookup routes a request by (a domain is a
      * hosting-panel call and decides which store answers a host).
@@ -73,8 +74,20 @@ final class StoreSettingsAccess
         'stripe_secret', 'publishable_key', 'stripe_unfo', 'is_stripe_enabled', 'stripe_image',
         'bank_transfer', 'is_bank_transfer_enabled', 'bank_transfer_image',
         'is_cod_enabled', 'cod_info', 'cod_image', 'benefit_mode',
-        'currency', 'currency_name', 'defult_currancy', 'defult_currancy_symbol', 'site_currency_symbol_position',
+        // `currency_symbol` was missing here until 2026-11-22. It is the SECOND link of the chain
+        // `App\Support\Money\OrderCurrencyStamp::symbolFor()` reads, and `defaultSetting()` does not
+        // seed `defult_currancy_symbol` -- so on every store created by registration or by the admin
+        // API this row is what decides the currency symbol stamped onto each order and printed on
+        // its documents. Found by a review of P5-R14, which moved two order writers onto that chain.
+        'currency', 'currency_name', 'currency_symbol', 'defult_currancy', 'defult_currancy_symbol', 'site_currency_symbol_position',
         'loyality_program_enabled', 'reward_point',
+        // `discount_stacking` -- App\Support\Commerce\DiscountStackPolicy::SETTING, owner ruling `J18`.
+        // It is not a payment, mail, storage, integration or domain name, and it belongs here all the
+        // same: it decides whether a shopper's coupon reaches an already-discounted line, so writing
+        // it raises the charge on every double-discounted line in the store. Its own screen
+        // (DiscountStackSettingController) is gated on permits(), but the three Store Setting handlers
+        // write EVERY posted name, so without this row the gate on that screen decided nothing.
+        'discount_stacking',
         'google_api_audiences', 'google_client_id', 'apple_client_ids', 'facebook_client_id',
         'domains', 'enable_domain', 'subdomain', 'enable_subdomain', 'enable_storelink',
         'storage_setting',

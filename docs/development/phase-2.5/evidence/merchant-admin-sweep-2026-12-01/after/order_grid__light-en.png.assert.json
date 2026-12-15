@@ -1,0 +1,29 @@
+{
+  "capture": "order_grid__light-en.png",
+  "capturedAt": "2026-12-01T01:44:46.631Z",
+  "claimed": {
+    "surface": "/order-grid",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/order-grid",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Order cards",
+    "h1": "Order cards",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1381,
+    "contentInnerTextLen": 1371,
+    "contentHead": "Order Status Any status Pending Confirmed Picked Up Shipped Delivered Cancel Return Partially Paid Pre Order Returns Any Awaiting a decision Payment Status Any ",
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style.css",
+    "debugbarRoots": 0,
+    "contentSha256": "ba628383bdac0451bae002838662e4b2"
+  }
+}

@@ -1,0 +1,86 @@
+
+=== light-en (theme=light dir=ltr lang=en) ===
+    state: store=1 cust_darklayout=off SITE_RTL=off users.language=en (merchant@example.test, type=admin, current_store=1)
+  /product-brand                           controls page=27/27v chrome=73 | text-fail=3 ctrl-fail=0/1 icon-fail=5/11 | small=27 nameless=7
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Brand"
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  a.page-link  "1"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  2.66:1 (needs 3)  rgb(255,58,110) on rgb(255,216,226)  a.btn.btn-default.btn-light-danger.bulk-delete  "(unnamed)"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.buttons-collection.buttons-colvis.btn-light-  "Choose columns"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.btn-light-primary.ss-density  "Row density"
+        ICON  1.73:1 (needs 3)  rgb(62,201,214) on rgb(216,244,247)  a.btn.btn-default.buttons-reset.btn-light-info  "(unnamed)"
+        ICON  1.74:1 (needs 3)  rgb(255,162,29) on rgb(255,236,210)  a.btn.btn-default.buttons-reload.btn-light-warning  "(unnamed)"
+  /product-label                           controls page=24/24v chrome=73 | text-fail=3 ctrl-fail=0/1 icon-fail=5/11 | small=24 nameless=7
+        TEXT  2.59:1 (needs 4.5)  rgb(16,183,127) on rgb(255,255,255)  a.dash-link  "Label"
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  a.page-link  "1"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+        ICON  2.66:1 (needs 3)  rgb(255,58,110) on rgb(255,216,226)  a.btn.btn-default.btn-light-danger.bulk-delete  "(unnamed)"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.buttons-collection.buttons-colvis.btn-light-  "Choose columns"
+        ICON  2.22:1 (needs 3)  rgb(16,183,127) on rgb(219,243,231)  a.btn.btn-default.btn-light-primary.ss-density  "Row density"
+        ICON  1.73:1 (needs 3)  rgb(62,201,214) on rgb(216,244,247)  a.btn.btn-default.buttons-reset.btn-light-info  "(unnamed)"
+        ICON  1.74:1 (needs 3)  rgb(255,162,29) on rgb(255,236,210)  a.btn.btn-default.buttons-reload.btn-light-warning  "(unnamed)"
+  /profile                                 controls page=12/11v chrome=73 | text-fail=3 ctrl-fail=0/3 icon-fail=0/0 | small=9 nameless=1
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  a.list-group-item.list-group-item-action.border-0.active  "Personal Info"
+        TEXT  2.59:1 (needs 4.5)  rgb(255,255,255) on rgb(16,183,127)  div.ss-btn.ss-btn--secondary.ss-btn--sm.profile_update  "Choose File Here"
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+  /merchant-notifications                  controls page=2/1v chrome=73 | text-fail=1 ctrl-fail=0/1 icon-fail=0/0 | small=1 nameless=1
+        TEXT  4.49:1 (needs 4.5)  rgb(108,117,125) on rgb(249,250,251)  span.text-muted  "2026 Laravel"
+
+================ GROUPED CENSUS (theme, kind, colour pair) ================
+
+LIGHT TEXT    rgb(255,255,255) on rgb(16,183,127)  2.59:1 (needs 4.5)  x4 on 3 surfaces
+      surfaces: /product-brand /product-label /profile
+      selectors: a.page-link | a.list-group-item.list-group-item-action.border-0.active | div.ss-btn.ss-btn--secondary.ss-btn--sm.profile_update
+      e.g.: "1" "Personal Info" "Choose File Here"
+
+LIGHT TEXT    rgb(108,117,125) on rgb(249,250,251)  4.49:1 (needs 4.5)  x4 on 4 surfaces
+      surfaces: /product-brand /product-label /profile /merchant-notifications
+      selectors: span.text-muted
+      e.g.: "2026 Laravel"
+
+LIGHT ICON    rgb(16,183,127) on rgb(219,243,231)  2.22:1 (needs 3)  x4 on 2 surfaces
+      surfaces: /product-brand /product-label
+      selectors: a.btn.btn-default.buttons-collection.buttons-colvis.btn-light- | a.btn.btn-default.btn-light-primary.ss-density
+      e.g.: "Choose columns" "Row density"
+
+LIGHT TEXT    rgb(16,183,127) on rgb(255,255,255)  2.59:1 (needs 4.5)  x2 on 2 surfaces
+      surfaces: /product-brand /product-label
+      selectors: a.dash-link
+      e.g.: "Brand" "Label"
+
+LIGHT ICON    rgb(255,58,110) on rgb(255,216,226)  2.66:1 (needs 3)  x2 on 2 surfaces
+      surfaces: /product-brand /product-label
+      selectors: a.btn.btn-default.btn-light-danger.bulk-delete
+      e.g.: "(unnamed)"
+
+LIGHT ICON    rgb(62,201,214) on rgb(216,244,247)  1.73:1 (needs 3)  x2 on 2 surfaces
+      surfaces: /product-brand /product-label
+      selectors: a.btn.btn-default.buttons-reset.btn-light-info
+      e.g.: "(unnamed)"
+
+LIGHT ICON    rgb(255,162,29) on rgb(255,236,210)  1.74:1 (needs 3)  x2 on 2 surfaces
+      surfaces: /product-brand /product-label
+      selectors: a.btn.btn-default.buttons-reload.btn-light-warning
+      e.g.: "(unnamed)"
+
+================ CONTROL INVENTORY, PER SURFACE (exact counts) ================
+
+surface                                       light-en   page controls (all / visible), per combination
+/product-brand                                   27/27
+/product-label                                   24/24
+/profile                                         12/11
+/merchant-notifications                            2/1
+
+================ RESULT ================
+label                   before
+principal               merchant@example.test
+surfaces requested      4
+combinations            1 (light-en)
+cells measured          4 of 4
+renderer crashes        0 (session rebuilt and the route re-driven)
+premise failures        0
+contrast findings       20 in 7 groups
+small-target findings   61
+nameless-control findings 16
+measurements            /tmp/claude-0/-home-user/c6def3f0-c3ea-541f-ab65-5c12c5b0bac9/scratchpad/h04-before/measurements.json
+FAIL (0 premise, 20 contrast)

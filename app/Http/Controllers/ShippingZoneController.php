@@ -6,6 +6,7 @@ use App\Models\Country;
 use App\Models\ShippingMethod;
 use App\Models\ShippingZone;
 use App\Models\State;
+use App\Support\Shipping\ShippingMethodKind;
 use Illuminate\Http\Request;
 use App\DataTables\ShippingZoneDataTable;
 use App\DataTables\ShippingMethodDataTable;
@@ -108,7 +109,23 @@ class ShippingZoneController extends Controller
                     'zone_name' => 'required',
                     'country_id' => 'nullable',
                     'state_id' => 'nullable',
-                    'shipping_method' => 'required',
+                    /*
+                     * P4-F076. `array|min:1`, NOT a bare `required`.
+                     *
+                     * `required` alone admits a SCALAR, and the next statement is
+                     * `implode(',', $request->shipping_method)` -- typed `?array` in PHP 8, so a
+                     * string is a TypeError and the merchant gets HTTP 500 instead of their own
+                     * form back. Measured before this rule existed: a scalar `shipping_method`
+                     * 500ed on BOTH this handler and `update()`, and an absent key 500ed on
+                     * `update()`, which had no validator at all.
+                     *
+                     * The zone form's control is a multi-select tags input
+                     * (`shippingzone/create.blade.php`), which posts no key at all when the
+                     * merchant clears it -- so this is a plain product action, not a crafted
+                     * request. Pinned in both directions by
+                     * `ShippingZoneMethodListValidationTest`, controls included.
+                     */
+                    'shipping_method' => 'required|array|min:1',
                 ]
 
             );
@@ -129,12 +146,29 @@ class ShippingZoneController extends Controller
             );
 
             foreach ($request->shipping_method as $shippingMethods) {
+                /*
+                 * `GAP-262` — RECORD WHAT KIND OF METHOD THIS IS, NOT ONLY WHAT IT IS CALLED.
+                 *
+                 * `method_name` is whatever the merchant selected OR TYPED: the control is a
+                 * `tagsinput` and the validator above has no `in:` rule, by design. The storefront
+                 * used to price the method by comparing that free text against English literals, so
+                 * a method named in Arabic shipped free (`GAP-262`).
+                 *
+                 * `identityForPostedValue()` records the kind when the posted value is one of
+                 * `ShippingZone::modules()`'s own options, and records NOTHING otherwise — the
+                 * system does not know what a merchant's own words mean, and guessing is the defect.
+                 * It also returns `[]` when the column does not exist, so this `create()` is safe
+                 * against a database that has not run the migration.
+                 */
                 $shippingMethods = ShippingMethod::create(
-                    [
-                        'zone_id' => $shippingZones->id,
-                        'method_name' => $shippingMethods,
-                        'store_id' => getCurrentStore(),
-                    ]
+                    array_merge(
+                        [
+                            'zone_id' => $shippingZones->id,
+                            'method_name' => $shippingMethods,
+                            'store_id' => getCurrentStore(),
+                        ],
+                        ShippingMethodKind::identityForPostedValue($shippingMethods)
+                    )
                 );
             }
 
@@ -217,6 +251,34 @@ class ShippingZoneController extends Controller
         }
 
         if (auth()->user() && auth()->user()->isAbleTo('Edit Shipping Zone')) {
+            /*
+             * P4-F076. THIS HANDLER HAD NO VALIDATOR AT ALL, and its `store()` sibling does.
+             *
+             * `implode(',', $request->shipping_method)` is reached a few lines below. With every
+             * method deselected the key is absent, so the argument is `null`; PHP 8 types
+             * `implode()`'s second argument `?array`, so that is a TypeError and the merchant's
+             * Save answered **HTTP 500**. A scalar value does the same. Both measured before this
+             * rule existed.
+             *
+             * The rules are deliberately the SAME SET `store()` carries, so the create and edit
+             * paths cannot disagree about what a zone is -- they already did, which is why
+             * `store()` refused the absent key and `update()` crashed on it.
+             */
+            $validator = \Validator::make(
+                $request->all(),
+                [
+                    'zone_name' => 'required',
+                    'country_id' => 'nullable',
+                    'state_id' => 'nullable',
+                    'shipping_method' => 'required|array|min:1',
+                ]
+            );
+            if ($validator->fails()) {
+                $messages = $validator->getMessageBag();
+
+                return redirect()->back()->with('error', implode(' ', $messages->all()));
+            }
+
             $ShippingZone = $this->scopedZone($id);
 
             if ($ShippingZone === null) {
@@ -236,12 +298,18 @@ class ShippingZoneController extends Controller
             $shippingMethods->each->delete();
 
             foreach ($request->shipping_method as $shippingMethods) {
+                /* `GAP-262` — the identity is recorded here too. See the note on `store()`: the two
+                   paths must not disagree about what a zone's methods are, and they already did
+                   once (P4-F076, the validator). */
                 $shippingMethods = ShippingMethod::create(
-                    [
-                        'zone_id' => $ShippingZone->id,
-                        'method_name' => $shippingMethods,
-                        'store_id' => getCurrentStore(),
-                    ]
+                    array_merge(
+                        [
+                            'zone_id' => $ShippingZone->id,
+                            'method_name' => $shippingMethods,
+                            'store_id' => getCurrentStore(),
+                        ],
+                        ShippingMethodKind::identityForPostedValue($shippingMethods)
+                    )
                 );
 
             }

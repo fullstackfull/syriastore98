@@ -160,7 +160,7 @@ class MyFatoorahController extends Controller {
                     $order->price = !empty($MyFatoorahSession['price']) ? $MyFatoorahSession['price'] : 0;
                     $order->price_currency = $currency;
                     $order->txn_id = time();
-                    $order->payment_type = __('MyFatoorah');
+                    $order->payment_type = 'MyFatoorah';
                     $order->payment_status = 'Succeeded';
                     $order->receipt = '';
                     $order->user_id = $user->id;

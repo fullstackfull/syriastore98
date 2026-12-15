@@ -120,7 +120,12 @@ class Senangpay extends Model
     public function checkIfReturnHashCorrect( $request )
     {
         $parameterHash = $request->hash;
-        if($this->generateReturnHash( $request) == $parameterHash )
+        // hash_equals, not ==: both sides are md5 hex, and loose == type-juggles
+        // the "0e\d+" magic-hash class to equal. Not practically exploitable (the
+        // computed side is keyed on the merchant secret the caller does not hold),
+        // but this method went live in P04-PAY-03, so it is hardened rather than
+        // left as a latent weakness on a payment-authenticity path.
+        if(hash_equals($this->generateReturnHash($request), (string) $parameterHash))
         {
           return true;
         } else {

@@ -1,0 +1,30 @@
+{
+  "capture": "stock-out-rows__en_ltr_light.png",
+  "capturedAt": "2026-12-01T02:46:06.559Z",
+  "claimed": {
+    "surface": "stock-out-rows",
+    "route": "/stock-reports",
+    "container": "#out-of-stock-table",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/stock-reports",
+    "search": "",
+    "title": "Ecommercego saas - Stock Reports",
+    "status": 200,
+    "landmarkSelector": "#out-of-stock-table",
+    "landmarkFound": true,
+    "contentTextLen": 352,
+    "contentInnerTextLen": 237,
+    "contentHead": "Product Name Category Stock Status Stock Quntity Action Brocade Cushion Cover Homeware Out of stock 0 Woven Panel No. 07 Homeware Out of sto",
+    "visibleControls": 4,
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "d70f57ed5b31ca4a3984e71ea36143fe"
+  }
+}

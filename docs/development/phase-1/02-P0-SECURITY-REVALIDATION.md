@@ -2629,7 +2629,7 @@ $store = Store::where('id', $id)
 this is Laravel-native and in place. Apply the identical predicate at `DashboardController.php:3550`, add
 the null-`$user` guard from `:3601-3605`, and tighten `:3539` to `'required|integer'`. Roughly four
 lines, all copied from code already in the file. Longer term the membership test belongs in a
-`StorePolicy::switchTo()`.
+`StorePolicy` method of its own -- a `switchTo()`, which does not exist today.
 
 **One check before shipping:** `app/Models/User.php:158` defines a `stores()` relation. Confirm whether
 legitimate multi-store access is ever granted by anything other than `created_by`, or a too-narrow

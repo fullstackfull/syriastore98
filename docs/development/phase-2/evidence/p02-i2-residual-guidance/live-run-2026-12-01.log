@@ -1,0 +1,150 @@
+  ok    en/ltr/light · category create · the index offers a visible modal trigger
+  ok    en/ltr/light · category create · the dialog really holds its first control
+  ok    en/ltr/light · category create · the debugbar is not in the page
+  ok    en/ltr/light · category create · the host dialog is opaque  [rgb(255, 255, 255)]
+  ok    en/ltr/light · category create · parent_id · the browser resolves a description  ["Leave this as None for a top level category. A c"]
+  ok    en/ltr/light · category create · parent_id · the id is unique in the document
+  ok    en/ltr/light · category create · parent_id · hint clears AA 4.5:1  [6.42:1  rgb(91, 95, 102) on rgb(255, 255, 255)]
+  ok    en/ltr/light · coupon create · the index offers a visible modal trigger
+  ok    en/ltr/light · coupon create · the dialog really holds its first control
+  ok    en/ltr/light · coupon create · the debugbar is not in the page
+  ok    en/ltr/light · coupon create · the host dialog is opaque  [rgb(255, 255, 255)]
+  ok    en/ltr/light · coupon create · discount_amount · the browser resolves a description  ["For Percentage this is a share of the order betw"]
+  ok    en/ltr/light · coupon create · discount_amount · the id is unique in the document
+  ok    en/ltr/light · coupon create · discount_amount · hint clears AA 4.5:1  [6.42:1  rgb(91, 95, 102) on rgb(255, 255, 255)]
+  ok    en/ltr/light · coupon create · coupon_limit · the browser resolves a description  ["How many times this coupon may be used in total,"]
+  ok    en/ltr/light · coupon create · coupon_limit · the id is unique in the document
+  ok    en/ltr/light · coupon create · coupon_limit · hint clears AA 4.5:1  [6.42:1  rgb(91, 95, 102) on rgb(255, 255, 255)]
+  ok    en/ltr/light · coupon create · coupon_expiry_date · the browser resolves a description  ["The last day the coupon works. Customers cannot "]
+  ok    en/ltr/light · coupon create · coupon_expiry_date · the id is unique in the document
+  ok    en/ltr/light · coupon create · coupon_expiry_date · hint clears AA 4.5:1  [6.42:1  rgb(91, 95, 102) on rgb(255, 255, 255)]
+  ok    en/ltr/light · attribute create · the index offers a visible modal trigger
+  ok    en/ltr/light · attribute create · the dialog really holds its first control
+  ok    en/ltr/light · attribute create · the debugbar is not in the page
+  ok    en/ltr/light · attribute create · the host dialog is opaque  [rgb(255, 255, 255)]
+  ok    en/ltr/light · attribute create · name · the browser resolves a description  ["What the customer chooses between, such as Size "]
+  ok    en/ltr/light · attribute create · name · the id is unique in the document
+  ok    en/ltr/light · attribute create · name · hint clears AA 4.5:1  [6.42:1  rgb(91, 95, 102) on rgb(255, 255, 255)]
+  ok    en/ltr/light · attribute option create · the index offers a visible modal trigger
+  ok    en/ltr/light · attribute option create · the dialog really holds its first control
+  ok    en/ltr/light · attribute option create · the debugbar is not in the page
+  ok    en/ltr/light · attribute option create · the host dialog is opaque  [rgb(255, 255, 255)]
+  ok    en/ltr/light · attribute option create · terms · the browser resolves a description  ["One value a customer can choose for this attribu"]
+  ok    en/ltr/light · attribute option create · terms · the id is unique in the document
+  ok    en/ltr/light · attribute option create · terms · hint clears AA 4.5:1  [6.42:1  rgb(91, 95, 102) on rgb(255, 255, 255)]
+  ok    en/ltr/dark · category create · the index offers a visible modal trigger
+  ok    en/ltr/dark · category create · the dialog really holds its first control
+  ok    en/ltr/dark · category create · the debugbar is not in the page
+  ok    en/ltr/dark · category create · the host dialog is opaque  [rgb(255, 255, 255)]
+  ok    en/ltr/dark · category create · parent_id · the browser resolves a description  ["Leave this as None for a top level category. A c"]
+  ok    en/ltr/dark · category create · parent_id · the id is unique in the document
+  ok    en/ltr/dark · category create · parent_id · hint clears AA 4.5:1  [6.42:1  rgb(91, 95, 102) on rgb(255, 255, 255)]
+  ok    en/ltr/dark · coupon create · the index offers a visible modal trigger
+  ok    en/ltr/dark · coupon create · the dialog really holds its first control
+  ok    en/ltr/dark · coupon create · the debugbar is not in the page
+  ok    en/ltr/dark · coupon create · the host dialog is opaque  [rgb(255, 255, 255)]
+  ok    en/ltr/dark · coupon create · discount_amount · the browser resolves a description  ["For Percentage this is a share of the order betw"]
+  ok    en/ltr/dark · coupon create · discount_amount · the id is unique in the document
+  ok    en/ltr/dark · coupon create · discount_amount · hint clears AA 4.5:1  [6.42:1  rgb(91, 95, 102) on rgb(255, 255, 255)]
+  ok    en/ltr/dark · coupon create · coupon_limit · the browser resolves a description  ["How many times this coupon may be used in total,"]
+  ok    en/ltr/dark · coupon create · coupon_limit · the id is unique in the document
+  ok    en/ltr/dark · coupon create · coupon_limit · hint clears AA 4.5:1  [6.42:1  rgb(91, 95, 102) on rgb(255, 255, 255)]
+  ok    en/ltr/dark · coupon create · coupon_expiry_date · the browser resolves a description  ["The last day the coupon works. Customers cannot "]
+  ok    en/ltr/dark · coupon create · coupon_expiry_date · the id is unique in the document
+  ok    en/ltr/dark · coupon create · coupon_expiry_date · hint clears AA 4.5:1  [6.42:1  rgb(91, 95, 102) on rgb(255, 255, 255)]
+  ok    en/ltr/dark · attribute create · the index offers a visible modal trigger
+  ok    en/ltr/dark · attribute create · the dialog really holds its first control
+  ok    en/ltr/dark · attribute create · the debugbar is not in the page
+  ok    en/ltr/dark · attribute create · the host dialog is opaque  [rgb(255, 255, 255)]
+  ok    en/ltr/dark · attribute create · name · the browser resolves a description  ["What the customer chooses between, such as Size "]
+  ok    en/ltr/dark · attribute create · name · the id is unique in the document
+  ok    en/ltr/dark · attribute create · name · hint clears AA 4.5:1  [6.42:1  rgb(91, 95, 102) on rgb(255, 255, 255)]
+  ok    en/ltr/dark · attribute option create · the index offers a visible modal trigger
+  ok    en/ltr/dark · attribute option create · the dialog really holds its first control
+  ok    en/ltr/dark · attribute option create · the debugbar is not in the page
+  ok    en/ltr/dark · attribute option create · the host dialog is opaque  [rgb(255, 255, 255)]
+  ok    en/ltr/dark · attribute option create · terms · the browser resolves a description  ["One value a customer can choose for this attribu"]
+  ok    en/ltr/dark · attribute option create · terms · the id is unique in the document
+  ok    en/ltr/dark · attribute option create · terms · hint clears AA 4.5:1  [6.42:1  rgb(91, 95, 102) on rgb(255, 255, 255)]
+  ok    ar/rtl/light · category create · the index offers a visible modal trigger
+  ok    ar/rtl/light · category create · the dialog really holds its first control
+  ok    ar/rtl/light · category create · the debugbar is not in the page
+  ok    ar/rtl/light · category create · the host dialog is opaque  [rgb(255, 255, 255)]
+  ok    ar/rtl/light · category create · parent_id · the browser resolves a description  ["اتركه على \"بدون\" لتكون فئة رئيسية. لا يمكن وضع ا"]
+  ok    ar/rtl/light · category create · parent_id · the description is in Arabic  ["اتركه على \"بدون\" لتكون فئة رئيسية. لا يمكن وضع ا"]
+  ok    ar/rtl/light · category create · parent_id · the id is unique in the document
+  ok    ar/rtl/light · category create · parent_id · hint clears AA 4.5:1  [6.42:1  rgb(91, 95, 102) on rgb(255, 255, 255)]
+  ok    ar/rtl/light · coupon create · the index offers a visible modal trigger
+  ok    ar/rtl/light · coupon create · the dialog really holds its first control
+  ok    ar/rtl/light · coupon create · the debugbar is not in the page
+  ok    ar/rtl/light · coupon create · the host dialog is opaque  [rgb(255, 255, 255)]
+  ok    ar/rtl/light · coupon create · discount_amount · the browser resolves a description  ["في نوع النسبة المئوية هذه نسبة من الطلب بين 1 و1"]
+  ok    ar/rtl/light · coupon create · discount_amount · the description is in Arabic  ["في نوع النسبة المئوية هذه نسبة من الطلب بين 1 و1"]
+  ok    ar/rtl/light · coupon create · discount_amount · the id is unique in the document
+  ok    ar/rtl/light · coupon create · discount_amount · hint clears AA 4.5:1  [6.42:1  rgb(91, 95, 102) on rgb(255, 255, 255)]
+  ok    ar/rtl/light · coupon create · coupon_limit · the browser resolves a description  ["عدد المرات التي يمكن استخدام هذا الكوبون فيها إج"]
+  ok    ar/rtl/light · coupon create · coupon_limit · the description is in Arabic  ["عدد المرات التي يمكن استخدام هذا الكوبون فيها إج"]
+  ok    ar/rtl/light · coupon create · coupon_limit · the id is unique in the document
+  ok    ar/rtl/light · coupon create · coupon_limit · hint clears AA 4.5:1  [6.42:1  rgb(91, 95, 102) on rgb(255, 255, 255)]
+  ok    ar/rtl/light · coupon create · coupon_expiry_date · the browser resolves a description  ["آخر يوم يعمل فيه الكوبون. لا يمكن للعملاء استخدا"]
+  ok    ar/rtl/light · coupon create · coupon_expiry_date · the description is in Arabic  ["آخر يوم يعمل فيه الكوبون. لا يمكن للعملاء استخدا"]
+  ok    ar/rtl/light · coupon create · coupon_expiry_date · the id is unique in the document
+  ok    ar/rtl/light · coupon create · coupon_expiry_date · hint clears AA 4.5:1  [6.42:1  rgb(91, 95, 102) on rgb(255, 255, 255)]
+  ok    ar/rtl/light · attribute create · the index offers a visible modal trigger
+  ok    ar/rtl/light · attribute create · the dialog really holds its first control
+  ok    ar/rtl/light · attribute create · the debugbar is not in the page
+  ok    ar/rtl/light · attribute create · the host dialog is opaque  [rgb(255, 255, 255)]
+  ok    ar/rtl/light · attribute create · name · the browser resolves a description  ["ما يختار العميل من بينه، مثل المقاس أو اللون. أم"]
+  ok    ar/rtl/light · attribute create · name · the description is in Arabic  ["ما يختار العميل من بينه، مثل المقاس أو اللون. أم"]
+  ok    ar/rtl/light · attribute create · name · the id is unique in the document
+  ok    ar/rtl/light · attribute create · name · hint clears AA 4.5:1  [6.42:1  rgb(91, 95, 102) on rgb(255, 255, 255)]
+  ok    ar/rtl/light · attribute option create · the index offers a visible modal trigger
+  ok    ar/rtl/light · attribute option create · the dialog really holds its first control
+  ok    ar/rtl/light · attribute option create · the debugbar is not in the page
+  ok    ar/rtl/light · attribute option create · the host dialog is opaque  [rgb(255, 255, 255)]
+  ok    ar/rtl/light · attribute option create · terms · the browser resolves a description  ["قيمة واحدة يمكن للعميل اختيارها لهذه الخاصية، مث"]
+  ok    ar/rtl/light · attribute option create · terms · the description is in Arabic  ["قيمة واحدة يمكن للعميل اختيارها لهذه الخاصية، مث"]
+  ok    ar/rtl/light · attribute option create · terms · the id is unique in the document
+  ok    ar/rtl/light · attribute option create · terms · hint clears AA 4.5:1  [6.42:1  rgb(91, 95, 102) on rgb(255, 255, 255)]
+  ok    ar/rtl/dark · category create · the index offers a visible modal trigger
+  ok    ar/rtl/dark · category create · the dialog really holds its first control
+  ok    ar/rtl/dark · category create · the debugbar is not in the page
+  ok    ar/rtl/dark · category create · the host dialog is opaque  [rgb(255, 255, 255)]
+  ok    ar/rtl/dark · category create · parent_id · the browser resolves a description  ["اتركه على \"بدون\" لتكون فئة رئيسية. لا يمكن وضع ا"]
+  ok    ar/rtl/dark · category create · parent_id · the description is in Arabic  ["اتركه على \"بدون\" لتكون فئة رئيسية. لا يمكن وضع ا"]
+  ok    ar/rtl/dark · category create · parent_id · the id is unique in the document
+  ok    ar/rtl/dark · category create · parent_id · hint clears AA 4.5:1  [6.42:1  rgb(91, 95, 102) on rgb(255, 255, 255)]
+  ok    ar/rtl/dark · coupon create · the index offers a visible modal trigger
+  ok    ar/rtl/dark · coupon create · the dialog really holds its first control
+  ok    ar/rtl/dark · coupon create · the debugbar is not in the page
+  ok    ar/rtl/dark · coupon create · the host dialog is opaque  [rgb(255, 255, 255)]
+  ok    ar/rtl/dark · coupon create · discount_amount · the browser resolves a description  ["في نوع النسبة المئوية هذه نسبة من الطلب بين 1 و1"]
+  ok    ar/rtl/dark · coupon create · discount_amount · the description is in Arabic  ["في نوع النسبة المئوية هذه نسبة من الطلب بين 1 و1"]
+  ok    ar/rtl/dark · coupon create · discount_amount · the id is unique in the document
+  ok    ar/rtl/dark · coupon create · discount_amount · hint clears AA 4.5:1  [6.42:1  rgb(91, 95, 102) on rgb(255, 255, 255)]
+  ok    ar/rtl/dark · coupon create · coupon_limit · the browser resolves a description  ["عدد المرات التي يمكن استخدام هذا الكوبون فيها إج"]
+  ok    ar/rtl/dark · coupon create · coupon_limit · the description is in Arabic  ["عدد المرات التي يمكن استخدام هذا الكوبون فيها إج"]
+  ok    ar/rtl/dark · coupon create · coupon_limit · the id is unique in the document
+  ok    ar/rtl/dark · coupon create · coupon_limit · hint clears AA 4.5:1  [6.42:1  rgb(91, 95, 102) on rgb(255, 255, 255)]
+  ok    ar/rtl/dark · coupon create · coupon_expiry_date · the browser resolves a description  ["آخر يوم يعمل فيه الكوبون. لا يمكن للعملاء استخدا"]
+  ok    ar/rtl/dark · coupon create · coupon_expiry_date · the description is in Arabic  ["آخر يوم يعمل فيه الكوبون. لا يمكن للعملاء استخدا"]
+  ok    ar/rtl/dark · coupon create · coupon_expiry_date · the id is unique in the document
+  ok    ar/rtl/dark · coupon create · coupon_expiry_date · hint clears AA 4.5:1  [6.42:1  rgb(91, 95, 102) on rgb(255, 255, 255)]
+  ok    ar/rtl/dark · attribute create · the index offers a visible modal trigger
+  ok    ar/rtl/dark · attribute create · the dialog really holds its first control
+  ok    ar/rtl/dark · attribute create · the debugbar is not in the page
+  ok    ar/rtl/dark · attribute create · the host dialog is opaque  [rgb(255, 255, 255)]
+  ok    ar/rtl/dark · attribute create · name · the browser resolves a description  ["ما يختار العميل من بينه، مثل المقاس أو اللون. أم"]
+  ok    ar/rtl/dark · attribute create · name · the description is in Arabic  ["ما يختار العميل من بينه، مثل المقاس أو اللون. أم"]
+  ok    ar/rtl/dark · attribute create · name · the id is unique in the document
+  ok    ar/rtl/dark · attribute create · name · hint clears AA 4.5:1  [6.42:1  rgb(91, 95, 102) on rgb(255, 255, 255)]
+  ok    ar/rtl/dark · attribute option create · the index offers a visible modal trigger
+  ok    ar/rtl/dark · attribute option create · the dialog really holds its first control
+  ok    ar/rtl/dark · attribute option create · the debugbar is not in the page
+  ok    ar/rtl/dark · attribute option create · the host dialog is opaque  [rgb(255, 255, 255)]
+  ok    ar/rtl/dark · attribute option create · terms · the browser resolves a description  ["قيمة واحدة يمكن للعميل اختيارها لهذه الخاصية، مث"]
+  ok    ar/rtl/dark · attribute option create · terms · the description is in Arabic  ["قيمة واحدة يمكن للعميل اختيارها لهذه الخاصية، مث"]
+  ok    ar/rtl/dark · attribute option create · terms · the id is unique in the document
+  ok    ar/rtl/dark · attribute option create · terms · hint clears AA 4.5:1  [6.42:1  rgb(91, 95, 102) on rgb(255, 255, 255)]
+
+148 cases, 0 failed

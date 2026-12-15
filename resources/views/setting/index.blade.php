@@ -199,6 +199,23 @@ $activeTab = session()->get('setting_tab') ?? 'email_setting';
                             {{ __('Stock Settings') }}
                             </button>
                         </li>
+                        {{-- `CUST-005` / owner question `J19`: who may review a product. Same
+                             shape as the discount tab below -- its pane is fetched into
+                             `.tab-content` by `data-url`, so there is no second settings screen
+                             and no new GET route in the panel. --}}
+                        <li class="nav-item col-xxl-2 col-xl-3 col-md-4 col-sm-6  col-12 text-center" role="presentation">
+                            <button class="nav-link btn-sm f-w-600 {{ $activeTab == 'review_setting' ? 'active' : '' }}" data-url="{{ route('setting.form') }}" data-tab="review_setting" id="pills-review-tab" data-bs-toggle="pill" data-bs-target="#eco-review" type="button" role="tab" aria-controls="pills-review" aria-selected="{{ $activeTab == 'review_setting' ? 'true' : 'false' }}">
+                            {{ __('Review Settings') }}
+                            </button>
+                        </li>
+                        {{-- `PRICE-004` / `PRICE-005` / owner ruling `J18`: the discount-stacking
+                             rule. Its pane is fetched into `.tab-content` by `data-url`, like
+                             every sibling tab, so there is no second settings screen. --}}
+                        <li class="nav-item col-xxl-2 col-xl-3 col-md-4 col-sm-6  col-12 text-center" role="presentation">
+                            <button class="nav-link btn-sm f-w-600 {{ $activeTab == 'discount_setting' ? 'active' : '' }}" data-url="{{ route('setting.form') }}" data-tab="discount_setting" id="pills-discount-tab" data-bs-toggle="pill" data-bs-target="#eco-discount" type="button" role="tab" aria-controls="pills-discount" aria-selected="{{ $activeTab == 'discount_setting' ? 'true' : 'false' }}">
+                            {{ __('Discount Rules') }}
+                            </button>
+                        </li>
                         <li class="nav-item col-xxl-2 col-xl-3 col-md-4 col-sm-6  col-12 text-center" role="presentation">
                             <button class="nav-link btn-sm f-w-600 {{ $activeTab == 'tax_opt_setting' ? 'active' : '' }}" data-url="{{ route('setting.form') }}" data-tab="tax_opt_setting" id="pills-tax_opt-tab" data-bs-toggle="pill" data-bs-target="#eco-tax_opt" type="button" role="tab" aria-controls="pills-tax_opt" aria-selected="{{ $activeTab == 'tax_opt_setting' ? 'true' : 'false' }}">
                             {{ __('Tax Option Settings') }}
@@ -280,7 +297,7 @@ $activeTab = session()->get('setting_tab') ?? 'email_setting';
                 </div>
             </div>
             <div class="col-md-12 text-right">
-                <button type="submit" class="btn btn-primary">{{ __('Save Changes') }}</button>
+                <button type="submit" class="ss-btn ss-btn--primary">{{ __('Save Changes') }}</button>
             </div>
         </form>
     </div>
@@ -446,7 +463,7 @@ $activeTab = session()->get('setting_tab') ?? 'email_setting';
         var title = $(this).attr('data-title');
         var size = 'md';
         var url = $(this).attr('data-url');
-        $("#commanModel .modal-title").html(title);
+        $("#commanModel .modal-title").text(title); /* P1-SEC-80 round 4: a title is text */
         $("#commanModel .modal-dialog").addClass('modal-' + size);
         $("#commanModel").modal('show');
 
@@ -480,7 +497,7 @@ $activeTab = session()->get('setting_tab') ?? 'email_setting';
         var title = $(this).attr('data-title');
         var size = 'md';
         var url = $(this).attr('data-url');
-        $("#commanModel .modal-title").html(title);
+        $("#commanModel .modal-title").text(title); /* P1-SEC-80 round 4: a title is text */
         $("#commanModel .modal-dialog").addClass('modal-' + size);
         $("#commanModel").modal('show');
 
@@ -556,7 +573,10 @@ $activeTab = session()->get('setting_tab') ?? 'email_setting';
     $(document).on('change', '.whatsapp-notification', function() {
 
         var status = $(this).prop('checked') == true ? 1 : 0;
-        var notification_id = $(this).attr('id');
+        /* GAP-526: `attr('id')` here was the PREFIXED DOM id (`whatsapp-notify-5`), which the
+           server reads as a row id -- so it found nothing and assigned to null, and every toggle
+           answered HTTP 500 and saved nothing. `data-notification-id` is the row id. */
+        var notification_id = $(this).attr('data-notification-id');
         $.ajax({
             type: "GET",
             dataType: "json",
@@ -570,7 +590,10 @@ $activeTab = session()->get('setting_tab') ?? 'email_setting';
                 if (data.success) {
                     show_toastr('Success', data.success, 'success');
                 } else {
-                    show_toastr('Error', "{{ __('Something went wrong') }}", 'error');
+                    /* GAP-526: the refusal's own reason when the handler gives one. This branch
+                       used to say "Something went wrong" whatever had happened, which is what a
+                       merchant saw for a crash they could do nothing about. */
+                    show_toastr('Error', data.error || "{{ __('Something went wrong') }}", 'error');
                 }
             },
         });

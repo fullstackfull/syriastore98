@@ -1,0 +1,345 @@
+{
+  "tool": "measure-menu-editor-grid.cjs",
+  "surfaces": {
+    "menu-editor-after": {
+      "light-en@1440": {
+        "measuredAt": "2026-12-06T11:46:24.726Z",
+        "route": "/menus/1/edit",
+        "status": 200,
+        "premises": [],
+        "stylesheets": [
+          "plugins/style.css",
+          "css/style.css"
+        ],
+        "dir": "ltr",
+        "debugBarPresent": false,
+        "mainRowChildren": 2,
+        "nestedCatViews": 0,
+        "documentOverflowsViewport": false,
+        "catViews": [
+          {
+            "cls": "col-xxl-9 col-lg-7 col-md-6 cat-view",
+            "box": {
+              "x": 574,
+              "y": 221,
+              "w": 821,
+              "h": 366
+            },
+            "childCount": 4
+          }
+        ],
+        "pickerColumn": {
+          "box": {
+            "x": 300,
+            "y": 221,
+            "w": 274,
+            "h": 366
+          },
+          "childCount": 2
+        }
+      },
+      "dark-en@1440": {
+        "measuredAt": "2026-12-06T11:46:37.154Z",
+        "route": "/menus/1/edit",
+        "status": 200,
+        "premises": [],
+        "stylesheets": [
+          "plugins/style.css",
+          "css/style-dark.css"
+        ],
+        "dir": "ltr",
+        "debugBarPresent": false,
+        "mainRowChildren": 2,
+        "nestedCatViews": 0,
+        "documentOverflowsViewport": false,
+        "catViews": [
+          {
+            "cls": "col-xxl-9 col-lg-7 col-md-6 cat-view",
+            "box": {
+              "x": 574,
+              "y": 221,
+              "w": 821,
+              "h": 366
+            },
+            "childCount": 4
+          }
+        ],
+        "pickerColumn": {
+          "box": {
+            "x": 300,
+            "y": 221,
+            "w": 274,
+            "h": 366
+          },
+          "childCount": 2
+        }
+      },
+      "light-ar@1440": {
+        "measuredAt": "2026-12-06T11:46:51.094Z",
+        "route": "/menus/1/edit",
+        "status": 200,
+        "premises": [],
+        "stylesheets": [
+          "plugins/style.css",
+          "css/style-rtl.css",
+          "css/rtl-custom.css",
+          "css/rtl-loader.css"
+        ],
+        "dir": "rtl",
+        "debugBarPresent": false,
+        "mainRowChildren": 2,
+        "nestedCatViews": 0,
+        "documentOverflowsViewport": false,
+        "catViews": [
+          {
+            "cls": "col-xxl-9 col-lg-7 col-md-6 cat-view",
+            "box": {
+              "x": 45,
+              "y": 221,
+              "w": 821,
+              "h": 367
+            },
+            "childCount": 4
+          }
+        ],
+        "pickerColumn": {
+          "box": {
+            "x": 866,
+            "y": 221,
+            "w": 274,
+            "h": 367
+          },
+          "childCount": 2
+        }
+      },
+      "dark-ar@1440": {
+        "measuredAt": "2026-12-06T11:47:04.559Z",
+        "route": "/menus/1/edit",
+        "status": 200,
+        "premises": [],
+        "stylesheets": [
+          "plugins/style.css",
+          "css/rtl-style-dark.css",
+          "css/rtl-custom.css",
+          "css/rtl-loader.css"
+        ],
+        "dir": "rtl",
+        "debugBarPresent": false,
+        "mainRowChildren": 2,
+        "nestedCatViews": 0,
+        "documentOverflowsViewport": false,
+        "catViews": [
+          {
+            "cls": "col-xxl-9 col-lg-7 col-md-6 cat-view",
+            "box": {
+              "x": 45,
+              "y": 221,
+              "w": 821,
+              "h": 367
+            },
+            "childCount": 4
+          }
+        ],
+        "pickerColumn": {
+          "box": {
+            "x": 866,
+            "y": 221,
+            "w": 274,
+            "h": 367
+          },
+          "childCount": 2
+        }
+      }
+    },
+    "menu-editor-before": {
+      "light-en@1440": {
+        "measuredAt": "2026-12-06T11:47:20.199Z",
+        "route": "/menus/1/edit",
+        "status": 200,
+        "premises": [],
+        "stylesheets": [
+          "plugins/style.css",
+          "css/style.css"
+        ],
+        "dir": "ltr",
+        "debugBarPresent": false,
+        "mainRowChildren": 2,
+        "nestedCatViews": 1,
+        "documentOverflowsViewport": false,
+        "catViews": [
+          {
+            "cls": "col-xxl-9 col-lg-7 col-md-6 cat-view",
+            "box": {
+              "x": 574,
+              "y": 221,
+              "w": 821,
+              "h": 366
+            },
+            "childCount": 1
+          },
+          {
+            "cls": "col-sm-9 cat-view",
+            "box": {
+              "x": 586,
+              "y": 221,
+              "w": 598,
+              "h": 191
+            },
+            "childCount": 4
+          }
+        ],
+        "pickerColumn": {
+          "box": {
+            "x": 300,
+            "y": 221,
+            "w": 274,
+            "h": 366
+          },
+          "childCount": 2
+        }
+      },
+      "dark-en@1440": {
+        "measuredAt": "2026-12-06T11:47:33.937Z",
+        "route": "/menus/1/edit",
+        "status": 200,
+        "premises": [],
+        "stylesheets": [
+          "plugins/style.css",
+          "css/style-dark.css"
+        ],
+        "dir": "ltr",
+        "debugBarPresent": false,
+        "mainRowChildren": 2,
+        "nestedCatViews": 1,
+        "documentOverflowsViewport": false,
+        "catViews": [
+          {
+            "cls": "col-xxl-9 col-lg-7 col-md-6 cat-view",
+            "box": {
+              "x": 574,
+              "y": 221,
+              "w": 821,
+              "h": 366
+            },
+            "childCount": 1
+          },
+          {
+            "cls": "col-sm-9 cat-view",
+            "box": {
+              "x": 586,
+              "y": 221,
+              "w": 598,
+              "h": 191
+            },
+            "childCount": 4
+          }
+        ],
+        "pickerColumn": {
+          "box": {
+            "x": 300,
+            "y": 221,
+            "w": 274,
+            "h": 366
+          },
+          "childCount": 2
+        }
+      },
+      "light-ar@1440": {
+        "measuredAt": "2026-12-06T11:47:46.908Z",
+        "route": "/menus/1/edit",
+        "status": 200,
+        "premises": [],
+        "stylesheets": [
+          "plugins/style.css",
+          "css/style-rtl.css",
+          "css/rtl-custom.css",
+          "css/rtl-loader.css"
+        ],
+        "dir": "rtl",
+        "debugBarPresent": false,
+        "mainRowChildren": 2,
+        "nestedCatViews": 1,
+        "documentOverflowsViewport": false,
+        "catViews": [
+          {
+            "cls": "col-xxl-9 col-lg-7 col-md-6 cat-view",
+            "box": {
+              "x": 45,
+              "y": 221,
+              "w": 821,
+              "h": 367
+            },
+            "childCount": 1
+          },
+          {
+            "cls": "col-sm-9 cat-view",
+            "box": {
+              "x": 256,
+              "y": 221,
+              "w": 598,
+              "h": 191
+            },
+            "childCount": 4
+          }
+        ],
+        "pickerColumn": {
+          "box": {
+            "x": 866,
+            "y": 221,
+            "w": 274,
+            "h": 367
+          },
+          "childCount": 2
+        }
+      },
+      "dark-ar@1440": {
+        "measuredAt": "2026-12-06T11:47:59.100Z",
+        "route": "/menus/1/edit",
+        "status": 200,
+        "premises": [],
+        "stylesheets": [
+          "plugins/style.css",
+          "css/rtl-style-dark.css",
+          "css/rtl-custom.css",
+          "css/rtl-loader.css"
+        ],
+        "dir": "rtl",
+        "debugBarPresent": false,
+        "mainRowChildren": 2,
+        "nestedCatViews": 1,
+        "documentOverflowsViewport": false,
+        "catViews": [
+          {
+            "cls": "col-xxl-9 col-lg-7 col-md-6 cat-view",
+            "box": {
+              "x": 45,
+              "y": 221,
+              "w": 821,
+              "h": 367
+            },
+            "childCount": 1
+          },
+          {
+            "cls": "col-sm-9 cat-view",
+            "box": {
+              "x": 256,
+              "y": 221,
+              "w": 598,
+              "h": 191
+            },
+            "childCount": 4
+          }
+        ],
+        "pickerColumn": {
+          "box": {
+            "x": 866,
+            "y": 221,
+            "w": 274,
+            "h": 367
+          },
+          "childCount": 2
+        }
+      }
+    }
+  }
+}

@@ -20,7 +20,7 @@ use Tests\TestCase;
  * and asserts the language file does not contradict it.
  *
  * IT MATTERS BEYOND THE LABEL, BUT NOT WHERE THIS DOCBLOCK FIRST CLAIMED. The first version said
- * `TapPaymnetController:132` and `BenefitPaymentController:244` write `__('Tap')` / `__('Benefit')`
+ * `TapPaymnetController::planGetTapStatus()` and `BenefitPaymentController::call_back()` write `__('Tap')` / `__('Benefit')`
  * into `orders.payment_type`. That is wrong, and independent review caught it: both instantiate
  * `new PlanOrder()` a few lines above, as does every other `payment_type = __(...)` site in
  * `app/`. `orders.payment_type` is written from the checkout slug and is NOT affected by this

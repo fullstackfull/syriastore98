@@ -1,0 +1,29 @@
+{
+  "capture": "order_create__light-ar.png",
+  "capturedAt": "2026-12-01T01:47:26.407Z",
+  "claimed": {
+    "surface": "/order/create",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/order/create",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - إنشاء طلب",
+    "h1": "إنشاء طلب",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1502,
+    "contentInnerTextLen": 1502,
+    "contentHead": "معلومات الطلب الزبون* اختر العميل Layla Haddad (layla.haddad@example.test) Omar Khalil (omar.khalil@example.test) اختر خيار نوع الدفع* اختر طريقة الدفع نقداً عن",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "9751472cbe2afb0676ac6d10820d4926"
+  }
+}

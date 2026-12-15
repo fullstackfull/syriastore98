@@ -1,0 +1,3236 @@
+{
+  "findings": [
+    {
+      "slug": "order-preview-panel",
+      "combo": "en-ltr-light",
+      "kind": "contrast",
+      "detail": "4.13:1 needs 4.5  dt.  \"Subtotal\""
+    },
+    {
+      "slug": "order-preview-panel",
+      "combo": "en-ltr-light",
+      "kind": "contrast",
+      "detail": "4.13:1 needs 4.5  dt.  \"Order value\""
+    },
+    {
+      "slug": "product-preview-panel",
+      "combo": "en-ltr-light",
+      "kind": "contrast",
+      "detail": "4.13:1 needs 4.5  dt.  \"Price\""
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "en-ltr-light",
+      "kind": "contrast",
+      "detail": "2.52:1 needs 4.5  a.btn.btn-sm.btn-info.me-2.d  \"Delivered\""
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "en-ltr-light",
+      "kind": "contrast",
+      "detail": "2.14:1 needs 4.5  a.btn.btn-sm.btn-success.me-  \"Edit Order\""
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-light",
+      "kind": "contrast",
+      "detail": "2.59:1 needs 4.5  a.page-link  \"1\""
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "customer-status-guest",
+      "combo": "en-ltr-light",
+      "kind": "premise",
+      "detail": "container #customer-table td:has(.ss-badge__dot) is not in the DOM"
+    },
+    {
+      "slug": "flash-sale-status-cell",
+      "combo": "en-ltr-light",
+      "kind": "premise",
+      "detail": "landed on /customer, asked for /flash-sale"
+    },
+    {
+      "slug": "order-note-author",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "select[name=delivery_boy]"
+    },
+    {
+      "slug": "order-note-author",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "select[name=payment_status]"
+    },
+    {
+      "slug": "finance-add-balance-modal",
+      "combo": "en-ltr-light",
+      "kind": "contrast",
+      "detail": "3.44:1 needs 4.5  button.btn.btn-secondary  \"Cancel\""
+    },
+    {
+      "slug": "finance-add-balance-modal",
+      "combo": "en-ltr-light",
+      "kind": "contrast",
+      "detail": "2.14:1 needs 4.5  button.btn.btn-success  \"Add Balance\""
+    },
+    {
+      "slug": "finance-add-balance-modal",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "button[button]"
+    },
+    {
+      "slug": "finance-add-balance-modal",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "input[number][name=amount]"
+    },
+    {
+      "slug": "finance-add-balance-modal",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "textarea[name=description]"
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "en-ltr-light",
+      "kind": "contrast",
+      "detail": "4.46:1 needs 4.5  div.alert.alert-warning  \"Available balance: 18,450.\""
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "en-ltr-light",
+      "kind": "contrast",
+      "detail": "4.46:1 needs 4.5  strong.  \"18,450.00\""
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "en-ltr-light",
+      "kind": "contrast",
+      "detail": "3.44:1 needs 4.5  button.btn.btn-secondary  \"Cancel\""
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "en-ltr-light",
+      "kind": "contrast",
+      "detail": "4.26:1 needs 4.5  button.btn.btn-danger  \"Deduct Balance\""
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "button[button]"
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "input[number][name=amount]"
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "textarea[name=description]"
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "en-ltr-light",
+      "kind": "contrast",
+      "detail": "4.41:1 needs 4.5  div.alert.alert-info  \"Available Balance: 18,450.\""
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "en-ltr-light",
+      "kind": "contrast",
+      "detail": "4.41:1 needs 4.5  strong.  \"18,450.00\""
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "en-ltr-light",
+      "kind": "contrast",
+      "detail": "3.44:1 needs 4.5  button.btn.btn-secondary  \"Cancel\""
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "button[button]"
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "input[number][name=amount]"
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "select[name=payment_method]"
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "textarea[name=payment_details]"
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "textarea[name=store_note]"
+    },
+    {
+      "slug": "finance-payment-status-inline",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "select[name=payment_status]"
+    },
+    {
+      "slug": "finance-withdrawal-actions",
+      "combo": "en-ltr-light",
+      "kind": "contrast",
+      "detail": "1.68:1 needs 4.5  span.badge.bg-warning  \"Pending\""
+    },
+    {
+      "slug": "finance-withdrawal-actions",
+      "combo": "en-ltr-light",
+      "kind": "contrast",
+      "detail": "2.14:1 needs 4.5  button.btn.btn-sm.btn-success  \"Approve\""
+    },
+    {
+      "slug": "finance-withdrawal-actions",
+      "combo": "en-ltr-light",
+      "kind": "contrast",
+      "detail": "4.26:1 needs 4.5  button.btn.btn-sm.btn-danger  \"Reject\""
+    },
+    {
+      "slug": "finance-withdrawal-reject-modal",
+      "combo": "en-ltr-light",
+      "kind": "contrast",
+      "detail": "4.46:1 needs 4.5  div.alert.alert-warning  \"The amount will be returne\""
+    },
+    {
+      "slug": "finance-withdrawal-reject-modal",
+      "combo": "en-ltr-light",
+      "kind": "contrast",
+      "detail": "3.44:1 needs 4.5  button.btn.btn-secondary  \"Cancel\""
+    },
+    {
+      "slug": "finance-withdrawal-reject-modal",
+      "combo": "en-ltr-light",
+      "kind": "contrast",
+      "detail": "4.26:1 needs 4.5  button.btn.btn-danger  \"Reject Withdrawal\""
+    },
+    {
+      "slug": "finance-withdrawal-reject-modal",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "button[button]"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-rebuild",
+      "combo": "en-ltr-light",
+      "kind": "premise",
+      "detail": "container holds 0 chars of text (floor 20) and no visible control (fragment never arrived)"
+    },
+    {
+      "slug": "variant-panels-create",
+      "combo": "en-ltr-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "order-preview-panel",
+      "combo": "en-ltr-dark",
+      "kind": "contrast",
+      "detail": "4.13:1 needs 4.5  dt.  \"Subtotal\""
+    },
+    {
+      "slug": "order-preview-panel",
+      "combo": "en-ltr-dark",
+      "kind": "contrast",
+      "detail": "4.13:1 needs 4.5  dt.  \"Order value\""
+    },
+    {
+      "slug": "product-preview-panel",
+      "combo": "en-ltr-dark",
+      "kind": "contrast",
+      "detail": "4.13:1 needs 4.5  dt.  \"Price\""
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "en-ltr-dark",
+      "kind": "contrast",
+      "detail": "2.52:1 needs 4.5  a.btn.btn-sm.btn-info.me-2.d  \"Delivered\""
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "en-ltr-dark",
+      "kind": "contrast",
+      "detail": "2.14:1 needs 4.5  a.btn.btn-sm.btn-success.me-  \"Edit Order\""
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-dark",
+      "kind": "contrast",
+      "detail": "2.59:1 needs 4.5  a.page-link  \"1\""
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "customer-status-guest",
+      "combo": "en-ltr-dark",
+      "kind": "premise",
+      "detail": "container #customer-table td:has(.ss-badge__dot) is not in the DOM"
+    },
+    {
+      "slug": "flash-sale-status-cell",
+      "combo": "en-ltr-dark",
+      "kind": "premise",
+      "detail": "landed on /customer, asked for /flash-sale"
+    },
+    {
+      "slug": "order-note-author",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "select[name=delivery_boy]"
+    },
+    {
+      "slug": "order-note-author",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "select[name=payment_status]"
+    },
+    {
+      "slug": "finance-add-balance-modal",
+      "combo": "en-ltr-dark",
+      "kind": "contrast",
+      "detail": "3.44:1 needs 4.5  button.btn.btn-secondary  \"Cancel\""
+    },
+    {
+      "slug": "finance-add-balance-modal",
+      "combo": "en-ltr-dark",
+      "kind": "contrast",
+      "detail": "2.14:1 needs 4.5  button.btn.btn-success  \"Add Balance\""
+    },
+    {
+      "slug": "finance-add-balance-modal",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "button[button]"
+    },
+    {
+      "slug": "finance-add-balance-modal",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "input[number][name=amount]"
+    },
+    {
+      "slug": "finance-add-balance-modal",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "textarea[name=description]"
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "en-ltr-dark",
+      "kind": "contrast",
+      "detail": "4.46:1 needs 4.5  div.alert.alert-warning  \"Available balance: 18,450.\""
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "en-ltr-dark",
+      "kind": "contrast",
+      "detail": "4.46:1 needs 4.5  strong.  \"18,450.00\""
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "en-ltr-dark",
+      "kind": "contrast",
+      "detail": "3.44:1 needs 4.5  button.btn.btn-secondary  \"Cancel\""
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "en-ltr-dark",
+      "kind": "contrast",
+      "detail": "4.26:1 needs 4.5  button.btn.btn-danger  \"Deduct Balance\""
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "button[button]"
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "input[number][name=amount]"
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "textarea[name=description]"
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "en-ltr-dark",
+      "kind": "contrast",
+      "detail": "4.41:1 needs 4.5  div.alert.alert-info  \"Available Balance: 18,450.\""
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "en-ltr-dark",
+      "kind": "contrast",
+      "detail": "4.41:1 needs 4.5  strong.  \"18,450.00\""
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "en-ltr-dark",
+      "kind": "contrast",
+      "detail": "3.44:1 needs 4.5  button.btn.btn-secondary  \"Cancel\""
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "button[button]"
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "input[number][name=amount]"
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "select[name=payment_method]"
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "textarea[name=payment_details]"
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "textarea[name=store_note]"
+    },
+    {
+      "slug": "finance-payment-status-inline",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "select[name=payment_status]"
+    },
+    {
+      "slug": "finance-withdrawal-actions",
+      "combo": "en-ltr-dark",
+      "kind": "contrast",
+      "detail": "1.68:1 needs 4.5  span.badge.bg-warning  \"Pending\""
+    },
+    {
+      "slug": "finance-withdrawal-actions",
+      "combo": "en-ltr-dark",
+      "kind": "contrast",
+      "detail": "2.14:1 needs 4.5  button.btn.btn-sm.btn-success  \"Approve\""
+    },
+    {
+      "slug": "finance-withdrawal-actions",
+      "combo": "en-ltr-dark",
+      "kind": "contrast",
+      "detail": "4.26:1 needs 4.5  button.btn.btn-sm.btn-danger  \"Reject\""
+    },
+    {
+      "slug": "finance-withdrawal-reject-modal",
+      "combo": "en-ltr-dark",
+      "kind": "contrast",
+      "detail": "4.46:1 needs 4.5  div.alert.alert-warning  \"The amount will be returne\""
+    },
+    {
+      "slug": "finance-withdrawal-reject-modal",
+      "combo": "en-ltr-dark",
+      "kind": "contrast",
+      "detail": "3.44:1 needs 4.5  button.btn.btn-secondary  \"Cancel\""
+    },
+    {
+      "slug": "finance-withdrawal-reject-modal",
+      "combo": "en-ltr-dark",
+      "kind": "contrast",
+      "detail": "4.26:1 needs 4.5  button.btn.btn-danger  \"Reject Withdrawal\""
+    },
+    {
+      "slug": "finance-withdrawal-reject-modal",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "button[button]"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-rebuild",
+      "combo": "en-ltr-dark",
+      "kind": "premise",
+      "detail": "container holds 0 chars of text (floor 20) and no visible control (fragment never arrived)"
+    },
+    {
+      "slug": "variant-panels-create",
+      "combo": "en-ltr-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "order-preview-panel",
+      "combo": "ar-rtl-light",
+      "kind": "contrast",
+      "detail": "4.13:1 needs 4.5  dt.  \"Subtotal\""
+    },
+    {
+      "slug": "order-preview-panel",
+      "combo": "ar-rtl-light",
+      "kind": "contrast",
+      "detail": "4.13:1 needs 4.5  dt.  \"Order value\""
+    },
+    {
+      "slug": "order-preview-panel",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"preview\" in \"Order preview\""
+    },
+    {
+      "slug": "order-preview-panel",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Fulfilment\" in \"Fulfilment\""
+    },
+    {
+      "slug": "order-preview-panel",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Other\" in \"Other Payment\""
+    },
+    {
+      "slug": "order-preview-panel",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"line\" in \"No line items recorded\""
+    },
+    {
+      "slug": "order-preview-panel",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"has rows stored against\" in \"This order has no product rows stored agains\""
+    },
+    {
+      "slug": "order-preview-panel",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Totals\" in \"Totals\""
+    },
+    {
+      "slug": "order-preview-panel",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Subtotal\" in \"Subtotal\""
+    },
+    {
+      "slug": "order-preview-panel",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"what was worth when placed.\" in \"Order value is what this order was worth whe\""
+    },
+    {
+      "slug": "order-preview-panel",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Open full\" in \"Open full order\""
+    },
+    {
+      "slug": "product-preview-panel",
+      "combo": "ar-rtl-light",
+      "kind": "contrast",
+      "detail": "4.13:1 needs 4.5  dt.  \"Price\""
+    },
+    {
+      "slug": "product-preview-panel",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"preview\" in \"Product preview\""
+    },
+    {
+      "slug": "product-preview-panel",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Pricing\" in \"Pricing\""
+    },
+    {
+      "slug": "product-preview-panel",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"This the listed price. revenue\" in \"This is the listed price. It is not revenue,\""
+    },
+    {
+      "slug": "product-preview-panel",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Details\" in \"Details\""
+    },
+    {
+      "slug": "product-preview-panel",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"recorded\" in \"Not recorded\""
+    },
+    {
+      "slug": "product-preview-panel",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Last saved\" in \"Last saved\""
+    },
+    {
+      "slug": "product-preview-panel",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Nov\" in \"30 Nov 2026\""
+    },
+    {
+      "slug": "product-preview-panel",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Open full\" in \"Open full product\""
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "ar-rtl-light",
+      "kind": "contrast",
+      "detail": "2.52:1 needs 4.5  a.btn.btn-sm.btn-info.me-2.d  \"Delivered\""
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "ar-rtl-light",
+      "kind": "contrast",
+      "detail": "2.14:1 needs 4.5  a.btn.btn-sm.btn-success.me-  \"Edit Order\""
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Billing\" in \"Billing Information\""
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Other\" in \"Other Payment\""
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Item\" in \"Item\""
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Quantity\" in \"Quantity\""
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Total\" in \"Total\""
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Edit\" in \"Edit Order\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Soaps\" in \"Soaps\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Homeware\" in \"Homeware\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Scarves Shawls\" in \"Scarves & Shawls\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Summary\" in \"Category Sales Summary\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"over selected period.\" in \"Order value over the selected period.\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"January\" in \"January\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"February\" in \"February\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"March\" in \"March\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"April\" in \"April\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"May\" in \"May\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Show numbers\" in \"Show the numbers\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Day\" in \"Day\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Damascene Silk\" in \"Damascene Silk\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Aleppo Weave\" in \"Aleppo Weave\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Homs Cotton\" in \"Homs Cotton\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"All\" in \"All Brands\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Summary\" in \"Brand Sales Summary\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"over selected period.\" in \"Order value over the selected period.\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"January\" in \"January\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"February\" in \"February\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"March\" in \"March\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"April\" in \"April\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Show numbers\" in \"Show the numbers\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Day\" in \"Day\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Summary\" in \"Product Sales Summary\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"over selected period.\" in \"Order value over the selected period.\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"January\" in \"January\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"February\" in \"February\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"March\" in \"March\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"April\" in \"April\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"May\" in \"May\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"June\" in \"June\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"July\" in \"July\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"August\" in \"August\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"September\" in \"September\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"October\" in \"October\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"November\" in \"November\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"December\" in \"December\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Show numbers\" in \"Show the numbers\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Day\" in \"Day\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Total\" in \"Total\""
+    },
+    {
+      "slug": "stock-low-rows",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Name\" in \"Product Name\""
+    },
+    {
+      "slug": "stock-low-rows",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Category\" in \"Category\""
+    },
+    {
+      "slug": "stock-low-rows",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Status\" in \"Stock Status\""
+    },
+    {
+      "slug": "stock-low-rows",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Quntity\" in \"Stock Quntity\""
+    },
+    {
+      "slug": "stock-low-rows",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Action\" in \"Action\""
+    },
+    {
+      "slug": "stock-low-rows",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Hand-loomed Table Runner\" in \"Hand-loomed Table Runner\""
+    },
+    {
+      "slug": "stock-out-rows",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Name\" in \"Product Name\""
+    },
+    {
+      "slug": "stock-out-rows",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Category\" in \"Category\""
+    },
+    {
+      "slug": "stock-out-rows",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Status\" in \"Stock Status\""
+    },
+    {
+      "slug": "stock-out-rows",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Quntity\" in \"Stock Quntity\""
+    },
+    {
+      "slug": "stock-out-rows",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Action\" in \"Action\""
+    },
+    {
+      "slug": "stock-out-rows",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Brocade Cushion Cover\" in \"Brocade Cushion Cover\""
+    },
+    {
+      "slug": "stock-out-rows",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Soaps\" in \"Soaps\""
+    },
+    {
+      "slug": "stock-most-rows",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Name\" in \"Product Name\""
+    },
+    {
+      "slug": "stock-most-rows",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Category\" in \"Category\""
+    },
+    {
+      "slug": "stock-most-rows",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Status\" in \"Stock Status\""
+    },
+    {
+      "slug": "stock-most-rows",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Quntity\" in \"Stock Quntity\""
+    },
+    {
+      "slug": "stock-most-rows",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Action\" in \"Action\""
+    },
+    {
+      "slug": "stock-most-rows",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Linen Tea Towel\" in \"Linen Tea Towel Set\""
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-light",
+      "kind": "contrast",
+      "detail": "2.59:1 needs 4.5  a.page-link  \"1\""
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Per Page\" in \"Entries Per Page\""
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Name\" in \"Name\""
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Cover Image\" in \"Cover Image\""
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Review\" in \"Review\""
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Price\" in \"Price\""
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Quantity\" in \"Stock Quantity\""
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Action\" in \"Action\""
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Showing\" in \"Showing 1 to 10 of 32 entries\""
+    },
+    {
+      "slug": "product-filter-bar",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Applies with tracking on.\" in \"Applies to products with stock tracking on.\""
+    },
+    {
+      "slug": "product-filter-bar",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Apply filters\" in \"Apply filters\""
+    },
+    {
+      "slug": "product-filter-bar-applied",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Applies with tracking\" in \"Applies to products with stock tracking on.\""
+    },
+    {
+      "slug": "product-filter-bar-applied",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Apply\" in \"Apply filters\""
+    },
+    {
+      "slug": "product-filter-bar-applied",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Clear\" in \"Clear filters\""
+    },
+    {
+      "slug": "order-filter-bar",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"on.\" in \"Filters are on.\""
+    },
+    {
+      "slug": "order-filter-bar",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Returns\" in \"Returns\""
+    },
+    {
+      "slug": "order-filter-bar",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"From\" in \"From\""
+    },
+    {
+      "slug": "order-filter-bar",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Apply\" in \"Apply filters\""
+    },
+    {
+      "slug": "order-filter-bar",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Clear\" in \"Clear filters\""
+    },
+    {
+      "slug": "order-saved-views",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"these\" in \"Save these filters as\""
+    },
+    {
+      "slug": "order-saved-views",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"view\" in \"Save view\""
+    },
+    {
+      "slug": "customer-status-guest",
+      "combo": "ar-rtl-light",
+      "kind": "premise",
+      "detail": "container #customer-table td:has(.ss-badge__dot) is not in the DOM"
+    },
+    {
+      "slug": "flash-sale-status-cell",
+      "combo": "ar-rtl-light",
+      "kind": "premise",
+      "detail": "landed on /customer, asked for /flash-sale"
+    },
+    {
+      "slug": "order-note-author",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "select[name=delivery_boy]"
+    },
+    {
+      "slug": "order-note-author",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "select[name=payment_status]"
+    },
+    {
+      "slug": "finance-add-balance-modal",
+      "combo": "ar-rtl-light",
+      "kind": "contrast",
+      "detail": "3.44:1 needs 4.5  button.btn.btn-secondary  \"Cancel\""
+    },
+    {
+      "slug": "finance-add-balance-modal",
+      "combo": "ar-rtl-light",
+      "kind": "contrast",
+      "detail": "2.14:1 needs 4.5  button.btn.btn-success  \"Add Balance\""
+    },
+    {
+      "slug": "finance-add-balance-modal",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "button[button]"
+    },
+    {
+      "slug": "finance-add-balance-modal",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "input[number][name=amount]"
+    },
+    {
+      "slug": "finance-add-balance-modal",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "textarea[name=description]"
+    },
+    {
+      "slug": "finance-add-balance-modal",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Amount\" in \"Amount\""
+    },
+    {
+      "slug": "finance-add-balance-modal",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Reason\" in \"Reason / Description\""
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "ar-rtl-light",
+      "kind": "contrast",
+      "detail": "4.46:1 needs 4.5  div.alert.alert-warning  \"Available balance: 18,450.\""
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "ar-rtl-light",
+      "kind": "contrast",
+      "detail": "4.46:1 needs 4.5  strong.  \"18,450.00\""
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "ar-rtl-light",
+      "kind": "contrast",
+      "detail": "3.44:1 needs 4.5  button.btn.btn-secondary  \"Cancel\""
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "ar-rtl-light",
+      "kind": "contrast",
+      "detail": "4.26:1 needs 4.5  button.btn.btn-danger  \"Deduct Balance\""
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "button[button]"
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "input[number][name=amount]"
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "textarea[name=description]"
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Amount\" in \"Amount\""
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Reason\" in \"Reason / Description\""
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-light",
+      "kind": "contrast",
+      "detail": "4.41:1 needs 4.5  div.alert.alert-info  \"Available Balance: 18,450.\""
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-light",
+      "kind": "contrast",
+      "detail": "4.41:1 needs 4.5  strong.  \"18,450.00\""
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-light",
+      "kind": "contrast",
+      "detail": "3.44:1 needs 4.5  button.btn.btn-secondary  \"Cancel\""
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "button[button]"
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "input[number][name=amount]"
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "select[name=payment_method]"
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "textarea[name=payment_details]"
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "textarea[name=store_note]"
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Amount\" in \"Amount\""
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Method\" in \"Payment Method\""
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Details\" in \"Payment Details\""
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Note\" in \"Note\""
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Submit\" in \"Submit Withdrawal Request\""
+    },
+    {
+      "slug": "finance-payment-status-inline",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "select[name=payment_status]"
+    },
+    {
+      "slug": "finance-withdrawal-actions",
+      "combo": "ar-rtl-light",
+      "kind": "contrast",
+      "detail": "1.68:1 needs 4.5  span.badge.bg-warning  \"Pending\""
+    },
+    {
+      "slug": "finance-withdrawal-actions",
+      "combo": "ar-rtl-light",
+      "kind": "contrast",
+      "detail": "2.14:1 needs 4.5  button.btn.btn-sm.btn-success  \"Approve\""
+    },
+    {
+      "slug": "finance-withdrawal-actions",
+      "combo": "ar-rtl-light",
+      "kind": "contrast",
+      "detail": "4.26:1 needs 4.5  button.btn.btn-sm.btn-danger  \"Reject\""
+    },
+    {
+      "slug": "finance-withdrawal-actions",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"account\" in \"Probe account\""
+    },
+    {
+      "slug": "finance-withdrawal-reject-modal",
+      "combo": "ar-rtl-light",
+      "kind": "contrast",
+      "detail": "4.46:1 needs 4.5  div.alert.alert-warning  \"The amount will be returne\""
+    },
+    {
+      "slug": "finance-withdrawal-reject-modal",
+      "combo": "ar-rtl-light",
+      "kind": "contrast",
+      "detail": "3.44:1 needs 4.5  button.btn.btn-secondary  \"Cancel\""
+    },
+    {
+      "slug": "finance-withdrawal-reject-modal",
+      "combo": "ar-rtl-light",
+      "kind": "contrast",
+      "detail": "4.26:1 needs 4.5  button.btn.btn-danger  \"Reject Withdrawal\""
+    },
+    {
+      "slug": "finance-withdrawal-reject-modal",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "button[button]"
+    },
+    {
+      "slug": "finance-withdrawal-reject-modal",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"will returned available balance.\" in \"The amount will be returned to the store ava\""
+    },
+    {
+      "slug": "finance-withdrawal-reject-modal",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Cancel\" in \"Cancel\""
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"S-Natural\" in \"S-Natural\""
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"S-Indigo\" in \"S-Indigo\""
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"M-Natural\" in \"M-Natural\""
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"M-Indigo\" in \"M-Indigo\""
+    },
+    {
+      "slug": "variant-panels-rebuild",
+      "combo": "ar-rtl-light",
+      "kind": "premise",
+      "detail": "container holds 0 chars of text (floor 20) and no visible control (fragment never arrived)"
+    },
+    {
+      "slug": "variant-panels-create",
+      "combo": "ar-rtl-light",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-create",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Indigo\" in \"Indigo\""
+    },
+    {
+      "slug": "variant-delete-dialog",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"cannot undone. price stock carries\" in \"This cannot be undone. The price, stock and \""
+    },
+    {
+      "slug": "variant-delete-dialog",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Cancel\" in \"Cancel\""
+    },
+    {
+      "slug": "order-preview-panel",
+      "combo": "ar-rtl-dark",
+      "kind": "contrast",
+      "detail": "4.13:1 needs 4.5  dt.  \"Subtotal\""
+    },
+    {
+      "slug": "order-preview-panel",
+      "combo": "ar-rtl-dark",
+      "kind": "contrast",
+      "detail": "4.13:1 needs 4.5  dt.  \"Order value\""
+    },
+    {
+      "slug": "order-preview-panel",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"preview\" in \"Order preview\""
+    },
+    {
+      "slug": "order-preview-panel",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Fulfilment\" in \"Fulfilment\""
+    },
+    {
+      "slug": "order-preview-panel",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Other\" in \"Other Payment\""
+    },
+    {
+      "slug": "order-preview-panel",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"line\" in \"No line items recorded\""
+    },
+    {
+      "slug": "order-preview-panel",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"has rows stored against\" in \"This order has no product rows stored agains\""
+    },
+    {
+      "slug": "order-preview-panel",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Totals\" in \"Totals\""
+    },
+    {
+      "slug": "order-preview-panel",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Subtotal\" in \"Subtotal\""
+    },
+    {
+      "slug": "order-preview-panel",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"what was worth when placed.\" in \"Order value is what this order was worth whe\""
+    },
+    {
+      "slug": "order-preview-panel",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Open full\" in \"Open full order\""
+    },
+    {
+      "slug": "product-preview-panel",
+      "combo": "ar-rtl-dark",
+      "kind": "contrast",
+      "detail": "4.13:1 needs 4.5  dt.  \"Price\""
+    },
+    {
+      "slug": "product-preview-panel",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"preview\" in \"Product preview\""
+    },
+    {
+      "slug": "product-preview-panel",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Pricing\" in \"Pricing\""
+    },
+    {
+      "slug": "product-preview-panel",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"This the listed price. revenue\" in \"This is the listed price. It is not revenue,\""
+    },
+    {
+      "slug": "product-preview-panel",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Details\" in \"Details\""
+    },
+    {
+      "slug": "product-preview-panel",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"recorded\" in \"Not recorded\""
+    },
+    {
+      "slug": "product-preview-panel",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Last saved\" in \"Last saved\""
+    },
+    {
+      "slug": "product-preview-panel",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Nov\" in \"30 Nov 2026\""
+    },
+    {
+      "slug": "product-preview-panel",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Open full\" in \"Open full product\""
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "contrast",
+      "detail": "2.52:1 needs 4.5  a.btn.btn-sm.btn-info.me-2.d  \"Delivered\""
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "contrast",
+      "detail": "2.14:1 needs 4.5  a.btn.btn-sm.btn-success.me-  \"Edit Order\""
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Billing\" in \"Billing Information\""
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Other\" in \"Other Payment\""
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Item\" in \"Item\""
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Quantity\" in \"Quantity\""
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Total\" in \"Total\""
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Edit\" in \"Edit Order\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Soaps\" in \"Soaps\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Homeware\" in \"Homeware\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Scarves Shawls\" in \"Scarves & Shawls\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Summary\" in \"Category Sales Summary\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"over selected period.\" in \"Order value over the selected period.\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"January\" in \"January\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"February\" in \"February\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"March\" in \"March\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"April\" in \"April\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"May\" in \"May\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Show numbers\" in \"Show the numbers\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Day\" in \"Day\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Damascene Silk\" in \"Damascene Silk\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Aleppo Weave\" in \"Aleppo Weave\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Homs Cotton\" in \"Homs Cotton\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"All\" in \"All Brands\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Summary\" in \"Brand Sales Summary\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"over selected period.\" in \"Order value over the selected period.\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"January\" in \"January\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"February\" in \"February\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"March\" in \"March\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"April\" in \"April\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Show numbers\" in \"Show the numbers\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Day\" in \"Day\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Summary\" in \"Product Sales Summary\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"over selected period.\" in \"Order value over the selected period.\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"January\" in \"January\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"February\" in \"February\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"March\" in \"March\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"April\" in \"April\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"May\" in \"May\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"June\" in \"June\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"July\" in \"July\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"August\" in \"August\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"September\" in \"September\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"October\" in \"October\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"November\" in \"November\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"December\" in \"December\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Show numbers\" in \"Show the numbers\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Day\" in \"Day\""
+    },
+    {
+      "slug": "product-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Total\" in \"Total\""
+    },
+    {
+      "slug": "stock-low-rows",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Name\" in \"Product Name\""
+    },
+    {
+      "slug": "stock-low-rows",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Category\" in \"Category\""
+    },
+    {
+      "slug": "stock-low-rows",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Status\" in \"Stock Status\""
+    },
+    {
+      "slug": "stock-low-rows",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Quntity\" in \"Stock Quntity\""
+    },
+    {
+      "slug": "stock-low-rows",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Action\" in \"Action\""
+    },
+    {
+      "slug": "stock-low-rows",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Hand-loomed Table Runner\" in \"Hand-loomed Table Runner\""
+    },
+    {
+      "slug": "stock-out-rows",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Name\" in \"Product Name\""
+    },
+    {
+      "slug": "stock-out-rows",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Category\" in \"Category\""
+    },
+    {
+      "slug": "stock-out-rows",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Status\" in \"Stock Status\""
+    },
+    {
+      "slug": "stock-out-rows",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Quntity\" in \"Stock Quntity\""
+    },
+    {
+      "slug": "stock-out-rows",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Action\" in \"Action\""
+    },
+    {
+      "slug": "stock-out-rows",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Brocade Cushion Cover\" in \"Brocade Cushion Cover\""
+    },
+    {
+      "slug": "stock-out-rows",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Soaps\" in \"Soaps\""
+    },
+    {
+      "slug": "stock-most-rows",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Name\" in \"Product Name\""
+    },
+    {
+      "slug": "stock-most-rows",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Category\" in \"Category\""
+    },
+    {
+      "slug": "stock-most-rows",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Status\" in \"Stock Status\""
+    },
+    {
+      "slug": "stock-most-rows",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Quntity\" in \"Stock Quntity\""
+    },
+    {
+      "slug": "stock-most-rows",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Action\" in \"Action\""
+    },
+    {
+      "slug": "stock-most-rows",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Linen Tea Towel\" in \"Linen Tea Towel Set\""
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-dark",
+      "kind": "contrast",
+      "detail": "2.59:1 needs 4.5  a.page-link  \"1\""
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "input[checkbox]"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Per Page\" in \"Entries Per Page\""
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Name\" in \"Name\""
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Cover Image\" in \"Cover Image\""
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Review\" in \"Review\""
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Price\" in \"Price\""
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Quantity\" in \"Stock Quantity\""
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Action\" in \"Action\""
+    },
+    {
+      "slug": "x-datatable",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Showing\" in \"Showing 1 to 10 of 32 entries\""
+    },
+    {
+      "slug": "product-filter-bar",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Applies with tracking on.\" in \"Applies to products with stock tracking on.\""
+    },
+    {
+      "slug": "product-filter-bar",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Apply filters\" in \"Apply filters\""
+    },
+    {
+      "slug": "product-filter-bar-applied",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Applies with tracking\" in \"Applies to products with stock tracking on.\""
+    },
+    {
+      "slug": "product-filter-bar-applied",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Apply\" in \"Apply filters\""
+    },
+    {
+      "slug": "product-filter-bar-applied",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Clear\" in \"Clear filters\""
+    },
+    {
+      "slug": "order-filter-bar",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"on.\" in \"Filters are on.\""
+    },
+    {
+      "slug": "order-filter-bar",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Returns\" in \"Returns\""
+    },
+    {
+      "slug": "order-filter-bar",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"From\" in \"From\""
+    },
+    {
+      "slug": "order-filter-bar",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Apply\" in \"Apply filters\""
+    },
+    {
+      "slug": "order-filter-bar",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Clear\" in \"Clear filters\""
+    },
+    {
+      "slug": "order-saved-views",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"these\" in \"Save these filters as\""
+    },
+    {
+      "slug": "order-saved-views",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"view\" in \"Save view\""
+    },
+    {
+      "slug": "customer-status-guest",
+      "combo": "ar-rtl-dark",
+      "kind": "premise",
+      "detail": "container #customer-table td:has(.ss-badge__dot) is not in the DOM"
+    },
+    {
+      "slug": "flash-sale-status-cell",
+      "combo": "ar-rtl-dark",
+      "kind": "premise",
+      "detail": "landed on /customer, asked for /flash-sale"
+    },
+    {
+      "slug": "order-note-author",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "select[name=delivery_boy]"
+    },
+    {
+      "slug": "order-note-author",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "select[name=payment_status]"
+    },
+    {
+      "slug": "finance-add-balance-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "contrast",
+      "detail": "3.44:1 needs 4.5  button.btn.btn-secondary  \"Cancel\""
+    },
+    {
+      "slug": "finance-add-balance-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "contrast",
+      "detail": "2.14:1 needs 4.5  button.btn.btn-success  \"Add Balance\""
+    },
+    {
+      "slug": "finance-add-balance-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "button[button]"
+    },
+    {
+      "slug": "finance-add-balance-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "input[number][name=amount]"
+    },
+    {
+      "slug": "finance-add-balance-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "textarea[name=description]"
+    },
+    {
+      "slug": "finance-add-balance-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Amount\" in \"Amount\""
+    },
+    {
+      "slug": "finance-add-balance-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Reason\" in \"Reason / Description\""
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "contrast",
+      "detail": "4.46:1 needs 4.5  div.alert.alert-warning  \"Available balance: 18,450.\""
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "contrast",
+      "detail": "4.46:1 needs 4.5  strong.  \"18,450.00\""
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "contrast",
+      "detail": "3.44:1 needs 4.5  button.btn.btn-secondary  \"Cancel\""
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "contrast",
+      "detail": "4.26:1 needs 4.5  button.btn.btn-danger  \"Deduct Balance\""
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "button[button]"
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "input[number][name=amount]"
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "textarea[name=description]"
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Amount\" in \"Amount\""
+    },
+    {
+      "slug": "finance-deduct-balance-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Reason\" in \"Reason / Description\""
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "contrast",
+      "detail": "4.41:1 needs 4.5  div.alert.alert-info  \"Available Balance: 18,450.\""
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "contrast",
+      "detail": "4.41:1 needs 4.5  strong.  \"18,450.00\""
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "contrast",
+      "detail": "3.44:1 needs 4.5  button.btn.btn-secondary  \"Cancel\""
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "button[button]"
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "input[number][name=amount]"
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "select[name=payment_method]"
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "textarea[name=payment_details]"
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "textarea[name=store_note]"
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Amount\" in \"Amount\""
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Method\" in \"Payment Method\""
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Details\" in \"Payment Details\""
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Note\" in \"Note\""
+    },
+    {
+      "slug": "finance-withdrawal-request-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Submit\" in \"Submit Withdrawal Request\""
+    },
+    {
+      "slug": "finance-payment-status-inline",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "select[name=payment_status]"
+    },
+    {
+      "slug": "finance-withdrawal-actions",
+      "combo": "ar-rtl-dark",
+      "kind": "contrast",
+      "detail": "1.68:1 needs 4.5  span.badge.bg-warning  \"Pending\""
+    },
+    {
+      "slug": "finance-withdrawal-actions",
+      "combo": "ar-rtl-dark",
+      "kind": "contrast",
+      "detail": "2.14:1 needs 4.5  button.btn.btn-sm.btn-success  \"Approve\""
+    },
+    {
+      "slug": "finance-withdrawal-actions",
+      "combo": "ar-rtl-dark",
+      "kind": "contrast",
+      "detail": "4.26:1 needs 4.5  button.btn.btn-sm.btn-danger  \"Reject\""
+    },
+    {
+      "slug": "finance-withdrawal-actions",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"account\" in \"Probe account\""
+    },
+    {
+      "slug": "finance-withdrawal-reject-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "contrast",
+      "detail": "4.46:1 needs 4.5  div.alert.alert-warning  \"The amount will be returne\""
+    },
+    {
+      "slug": "finance-withdrawal-reject-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "contrast",
+      "detail": "3.44:1 needs 4.5  button.btn.btn-secondary  \"Cancel\""
+    },
+    {
+      "slug": "finance-withdrawal-reject-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "contrast",
+      "detail": "4.26:1 needs 4.5  button.btn.btn-danger  \"Reject Withdrawal\""
+    },
+    {
+      "slug": "finance-withdrawal-reject-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "button[button]"
+    },
+    {
+      "slug": "finance-withdrawal-reject-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"will returned available balance.\" in \"The amount will be returned to the store ava\""
+    },
+    {
+      "slug": "finance-withdrawal-reject-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Cancel\" in \"Cancel\""
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"S-Natural\" in \"S-Natural\""
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"S-Indigo\" in \"S-Indigo\""
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"M-Natural\" in \"M-Natural\""
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"M-Indigo\" in \"M-Indigo\""
+    },
+    {
+      "slug": "variant-panels-rebuild",
+      "combo": "ar-rtl-dark",
+      "kind": "premise",
+      "detail": "container holds 0 chars of text (floor 20) and no visible control (fragment never arrived)"
+    },
+    {
+      "slug": "variant-panels-create",
+      "combo": "ar-rtl-dark",
+      "kind": "nameless",
+      "detail": "a"
+    },
+    {
+      "slug": "variant-panels-create",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Indigo\" in \"Indigo\""
+    },
+    {
+      "slug": "variant-delete-dialog",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"cannot undone. price stock carries\" in \"This cannot be undone. The price, stock and \""
+    },
+    {
+      "slug": "variant-delete-dialog",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Cancel\" in \"Cancel\""
+    }
+  ],
+  "surfaces": [
+    [
+      "order-preview-panel",
+      {
+        "combos": 4,
+        "chars": 395
+      }
+    ],
+    [
+      "product-preview-panel",
+      {
+        "combos": 4,
+        "chars": 284
+      }
+    ],
+    [
+      "order-view-modal",
+      {
+        "combos": 4,
+        "chars": 225
+      }
+    ],
+    [
+      "category-sales-body",
+      {
+        "combos": 4,
+        "chars": 571
+      }
+    ],
+    [
+      "brand-sales-body",
+      {
+        "combos": 4,
+        "chars": 572
+      }
+    ],
+    [
+      "product-sales-body",
+      {
+        "combos": 4,
+        "chars": 409
+      }
+    ],
+    [
+      "stock-low-rows",
+      {
+        "combos": 4,
+        "chars": 268
+      }
+    ],
+    [
+      "stock-out-rows",
+      {
+        "combos": 4,
+        "chars": 237
+      }
+    ],
+    [
+      "stock-most-rows",
+      {
+        "combos": 4,
+        "chars": 476
+      }
+    ],
+    [
+      "x-datatable",
+      {
+        "combos": 4,
+        "chars": 851
+      }
+    ],
+    [
+      "product-filter-bar",
+      {
+        "combos": 4,
+        "chars": 248
+      }
+    ],
+    [
+      "product-filter-bar-applied",
+      {
+        "combos": 4,
+        "chars": 313
+      }
+    ],
+    [
+      "order-filter-bar",
+      {
+        "combos": 4,
+        "chars": 332
+      }
+    ],
+    [
+      "order-saved-views",
+      {
+        "combos": 4,
+        "chars": 31
+      }
+    ],
+    [
+      "customer-status-toggle",
+      {
+        "combos": 4,
+        "chars": 0
+      }
+    ],
+    [
+      "customer-status-toggle-off",
+      {
+        "combos": 4,
+        "chars": 0
+      }
+    ],
+    [
+      "order-note-author",
+      {
+        "combos": 4,
+        "chars": 51
+      }
+    ],
+    [
+      "finance-add-balance-modal",
+      {
+        "combos": 4,
+        "chars": 58
+      }
+    ],
+    [
+      "finance-deduct-balance-modal",
+      {
+        "combos": 4,
+        "chars": 93
+      }
+    ],
+    [
+      "finance-withdrawal-request-modal",
+      {
+        "combos": 4,
+        "chars": 155
+      }
+    ],
+    [
+      "finance-payment-status-inline",
+      {
+        "combos": 4,
+        "chars": 28
+      }
+    ],
+    [
+      "finance-withdrawal-actions",
+      {
+        "combos": 4,
+        "chars": 103
+      }
+    ],
+    [
+      "finance-withdrawal-reject-modal",
+      {
+        "combos": 4,
+        "chars": 116
+      }
+    ],
+    [
+      "variant-panels-saved",
+      {
+        "combos": 4,
+        "chars": 79
+      }
+    ],
+    [
+      "variant-panels-create",
+      {
+        "combos": 4,
+        "chars": 6
+      }
+    ],
+    [
+      "variant-delete-dialog",
+      {
+        "combos": 4,
+        "chars": 162
+      }
+    ]
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "capture": "customer__light-ar.png",
+  "capturedAt": "2026-12-01T01:46:57.619Z",
+  "claimed": {
+    "surface": "/customer",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/customer",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - الزبون",
+    "h1": "الزبون",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 641,
+    "contentInnerTextLen": 624,
+    "contentHead": "الحقل حدد حقول العميل الاسم البريد الإلكتروني آخر نشاط متوسط قيمة الطلب عدد الطلبات إجمالي الإنفاق المدفوعات المحصّلة الصافي المحتفظ به تطبيق المرشّحات 10 25 50",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "7fe58e81a35423a4bc67bfb90a17fcbd"
+  }
+}

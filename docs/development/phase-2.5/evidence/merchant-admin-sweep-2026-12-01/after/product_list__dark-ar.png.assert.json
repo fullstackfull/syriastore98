@@ -1,0 +1,29 @@
+{
+  "capture": "product_list__dark-ar.png",
+  "capturedAt": "2026-12-01T01:48:52.222Z",
+  "claimed": {
+    "surface": "/product-list",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/product-list",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - المنتج",
+    "h1": "المنتج",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1311,
+    "contentInnerTextLen": 1201,
+    "contentHead": "Woven Panel No. 27 Soaps بلا متغيّرات المتغير 24 كمية المخزون في المخزون حالة المخزون $39.00 السعر Woven Panel No. 26 Textiles بلا متغيّرات المتغير 20 كمية المخ",
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/rtl-style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "3ee10900356433b0ac89950744869194"
+  }
+}

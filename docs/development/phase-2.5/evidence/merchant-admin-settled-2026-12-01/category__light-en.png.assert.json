@@ -1,0 +1,29 @@
+{
+  "capture": "category__light-en.png",
+  "capturedAt": "2026-12-01T10:06:55.442Z",
+  "claimed": {
+    "surface": "/category",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/category",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Category",
+    "h1": "Category",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 258,
+    "contentInnerTextLen": 280,
+    "contentHead": "10 25 50 100 Entries Per Page Name Image Icon Parent Category Trending Status Action Scarves & Shawls - - Textiles Not Trending Active Homeware - - - Not Trendi",
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style.css",
+    "debugbarRoots": 0,
+    "contentSha256": "b0bb8560851f08d70fcf1ff7dbd83872"
+  }
+}

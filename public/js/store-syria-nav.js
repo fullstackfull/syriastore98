@@ -37,6 +37,44 @@
         try { localStorage.setItem(RAIL_KEY, v); } catch (e) { /* ignore */ }
     }
 
+    /* P02-G5 -- THE SAME CHOICE, FOR THE EMPLOYEE RATHER THAN THE BROWSER.
+
+       `localStorage` above is a browser-GLOBAL slot, so two employees sharing a
+       terminal shared one rail state. This posts the choice to the employee's
+       own session as well, which is what the layout now reads FIRST.
+
+       BOTH, NOT EITHER. The device copy is kept because it is what survives a
+       logout on a single-user machine and because it is the only one that can
+       be read before the request that renders the next page. The session copy
+       is what makes the preference the EMPLOYEE's. They are written together,
+       so they cannot disagree about what just happened.
+
+       FIRE AND FORGET, AND A FAILURE IS SILENT ON PURPOSE. The class toggle is
+       dash.js's and has already happened; the device copy is already written.
+       If this request is refused, or the url attribute is absent because this
+       layout does not render the sidebar partial, the rail still works exactly
+       as it did before -- a degraded preference, never a broken page. Nothing
+       here is a gate and nothing here may be relied on as one. */
+    function persistRail(btn, state) {
+        var url = btn.getAttribute('data-ss-rail-url');
+        if (!url || !window.fetch) { return; }
+
+        var token = document.querySelector('meta[name="csrf-token"]');
+
+        try {
+            window.fetch(url, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-CSRF-TOKEN': token ? token.getAttribute('content') : ''
+                },
+                body: JSON.stringify({ name: 'rail', value: state })
+            })['catch'](function () { /* ignore: the device copy already holds it */ });
+        } catch (e) { /* ignore */ }
+    }
+
     function syncRailButton(btn) {
         var collapsed = document.body.classList.contains('minimenu');
         btn.setAttribute('aria-pressed', collapsed ? 'true' : 'false');
@@ -65,7 +103,9 @@
         btn.addEventListener('click', function () {
             // Let dash.js finish its own handler before reading the class.
             window.setTimeout(function () {
-                writeRail(document.body.classList.contains('minimenu') ? 'collapsed' : 'expanded');
+                var state = document.body.classList.contains('minimenu') ? 'collapsed' : 'expanded';
+                writeRail(state);
+                persistRail(btn, state);
                 syncRailButton(btn);
             }, 0);
         });

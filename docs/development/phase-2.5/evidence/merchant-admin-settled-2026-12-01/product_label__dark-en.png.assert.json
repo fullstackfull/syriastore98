@@ -1,0 +1,29 @@
+{
+  "capture": "product_label__dark-en.png",
+  "capturedAt": "2026-12-01T10:09:43.957Z",
+  "claimed": {
+    "surface": "/product-label",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/product-label",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Product Label",
+    "h1": "Product Label",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 179,
+    "contentInnerTextLen": 181,
+    "contentHead": "10 25 50 100 Entries Per Page Name Slug Status Action Limited limited Enabled Clearance clearance Enabled New Arrival new-arrival Enabled Showing 1 to 3 of 3 en",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "07d6d91e8e3f1f6a08db19704b0c4ef0"
+  }
+}

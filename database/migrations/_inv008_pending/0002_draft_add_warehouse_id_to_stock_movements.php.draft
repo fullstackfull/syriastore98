@@ -1,0 +1,75 @@
+<?php
+
+/**
+ * `INV-008` — WHICH WAREHOUSE A MOVEMENT CAME OUT OF. **DRAFT, PREPARED AND NOT APPLIED.**
+ * =================================================================================================
+ *
+ * MEASURED ABSENCE, 2026-12-05: `2026_10_31_000100_create_stock_movements_table.php` declares
+ * `store_id`, `order_id`, `product_id`, `variant_id`, `direction`, `quantity`, `applied`,
+ * `outcome`, `reason`, `correlation_token` and timestamps — and **no `warehouse_id`**. So the
+ * platform plans a split across warehouses (`WarehouseSelector::planFor()`), applies it
+ * (`ProductStockService` → `WarehouseInventory::sourceFrom()`), and then records that units moved
+ * WITHOUT recording where they moved from.
+ *
+ * The consequence is already written down rather than hypothetical:
+ * `WarehouseStockSourcingTest`'s class docblock records that a restock *"returns units to the
+ * DEFAULT, not to the warehouse they were sourced FROM"*, because there is nothing to read.
+ *
+ * **NULLABLE, WITH NO DEFAULT AND NO BACKFILL.** Every existing row's sourcing warehouse is
+ * genuinely unknown, and NULL is the ABSENCE of a record rather than a value — the same rule
+ * `Order::SOURCES` states for `order_source` ("giving that absence a name would let it be stored,
+ * compared and filtered as though somebody had established it"). `CLAUDE.md` forbids inventing
+ * historical values outright.
+ *
+ * WHY IT IS STILL `H4` AND NOT A FREE IMPROVEMENT. On its own this column is additive and harmless.
+ * But the only reason to add it is to make a restock return units to the depot they came from —
+ * which changes where stock lands on a cancellation and a return, and that is a stock business rule
+ * and the subject of a second lane's work (the return/cancellation side). Shipping the column
+ * without that decision would leave a column nothing writes, which is the "reserved vocabulary
+ * nothing writes" shape this repository already carries once.
+ */
+
+return new class
+{
+    public function up(): void
+    {
+        /*
+         * NOT A BLIND `hasColumn()` EARLY RETURN, which is the GATE F defect expressed in one
+         * line. A guard that returns because the name exists records this migration as **Ran**
+         * against a structure nobody checked -- so a `warehouse_id` that happens to be a
+         * `varchar`, or NOT NULL, would become permanent and invisible, exactly as a provisional
+         * money-table definition would have. `GateFSchemaGuard::assertCompatible()` is the full
+         * pattern for a structure; one nullable column needs only its own two facts, and it
+         * THROWS naming the disagreement rather than passing.
+         */
+        if (Schema::hasColumn('stock_movements', 'warehouse_id')) {
+            $column = collect(Schema::getColumns('stock_movements'))
+                ->firstWhere('name', 'warehouse_id');
+
+            if (! ($column['nullable'] ?? false)) {
+                throw new \RuntimeException(
+                    'stock_movements.warehouse_id already exists and is NOT NULL. This migration '
+                    . 'requires it nullable: every pre-existing row\'s sourcing warehouse is '
+                    . 'genuinely unknown and NULL is that absence. Reconcile by hand.'
+                );
+            }
+
+            return;
+        }
+
+        Schema::table('stock_movements', function (Blueprint $table) {
+            $table->unsignedBigInteger('warehouse_id')->nullable()->after('variant_id');
+
+            /* THE TENANT FIRST, like every other index on this table (`sm_store_order`,
+               `sm_store_order_product`). The query this serves is "what did THIS store's depot give
+               up", never "what did warehouse 3 give up" across tenants. */
+            $table->index(['store_id', 'warehouse_id'], 'sm_store_warehouse');
+        });
+    }
+
+    /** A documented no-op — see `0001`'s `down()` and GATE F's measured reason. */
+    public function down(): void
+    {
+        // Deliberately empty.
+    }
+};

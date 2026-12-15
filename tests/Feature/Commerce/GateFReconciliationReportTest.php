@@ -335,27 +335,63 @@ class GateFReconciliationReportTest extends SecurityTestCase
         $this->assertArrayHasKey('R2', $items);
         $this->assertSame(2, $items['R2']['orders'], 'only the PAID cod orders are items');
         $this->assertSame(750.00, $items['R2']['total_recorded_as_collected']);
-        $this->assertFalse($items['R2']['cod_collection_events_table_exists'],
-            'the absence of the table is itself reported -- with no table no event CAN exist, and '
-            . 'that must not read as a passing check');
+        /*
+         * INVERTED ON 2026-12-04 (`P04-COD-01`). The flag is reported in BOTH directions and the
+         * reason it exists is unchanged: while the table was absent no event COULD exist, so R2
+         * named every paid COD order and a reader had to be told that the check was structurally
+         * unsatisfiable rather than passing. Now the table exists, so R2's items are real
+         * findings -- paid COD orders that genuinely have no recorded collection -- and the flag
+         * says which of the two readings applies.
+         *
+         * IT IS STILL ASSERTED, AND NOT DELETED, BECAUSE PRODUCTION IS THE OTHER CASE: the
+         * 2026-12-04 authorisation says "No production execution is authorized", so a
+         * reconciliation run against production still reports false and must still be read the
+         * old way.
+         */
+        $this->assertTrue($items['R2']['cod_collection_events_table_exists'],
+            'the report says the collection-events table is absent while this suite has migrated '
+            . 'it. The flag is what tells an operator whether R2\'s items are real findings or a '
+            . 'structurally unsatisfiable check, so a wrong value here inverts the meaning of '
+            . 'every row in it.');
     }
 
-    /** A COD order WITH an event naming it is evidenced and is not an item. */
+    /**
+     * A COD order WITH an event naming it is evidenced and is not an item.
+     *
+     * **THE TABLE IS NO LONGER TYPED OUT HERE.** Until 2026-12-04 this case called
+     * `Schema::create('cod_collection_events', ...)` with three columns, because the real table
+     * existed in no environment. `P04-COD-01` migrated it, so the create now raises *"table
+     * cod_collection_events already exists"* -- and the fixture was in any case the
+     * fabricated-schema shape `SecurityTestCase::assertCurrencyRatesIsMigrated()` warns about: a
+     * three-column stand-in cannot tell you whether the reconciler's join works against the
+     * columns production would get. The row below is a complete one, so this case now measures the
+     * reconciler against the migrated structure.
+     */
     public function test_an_evidenced_cod_order_is_not_an_item(): void
     {
         [, $store] = $this->makeTenant();
 
-        Schema::create('cod_collection_events', function (Blueprint $table) {
-            $table->id();
-            $table->unsignedBigInteger('order_id');
-            $table->decimal('amount', 15, 2);
-        });
+        $this->assertTrue(Schema::hasTable('cod_collection_events'),
+            'premise: the migrated collection-events table. If it is absent, this case silently '
+            . 'measures nothing: the reconciler skips the join and BOTH orders stay items.');
 
         $productId = $this->productWithCost($store, 10.00);
         $evidenced = $this->codOrder($store, 'Paid', 500.00, $productId, 1);
         $bare = $this->codOrder($store, 'Paid', 250.00, $productId, 1);
 
-        DB::table('cod_collection_events')->insert(['order_id' => $evidenced, 'amount' => 500.00]);
+        DB::table('cod_collection_events')->insert([
+            'order_id' => $evidenced,
+            'store_id' => $store->id,
+            'collector_type' => 'merchant',
+            'collector_id' => (int) DB::table('stores')->where('id', $store->id)->value('created_by'),
+            'amount' => 500.00,
+            'collected_at' => '2026-12-01 09:00:00',
+            'evidence' => 'cash receipt 4471',
+            'recorded_by' => (int) DB::table('stores')->where('id', $store->id)->value('created_by'),
+            'recorded_by_type' => 'user',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
 
         $items = $this->itemsByCode();
 

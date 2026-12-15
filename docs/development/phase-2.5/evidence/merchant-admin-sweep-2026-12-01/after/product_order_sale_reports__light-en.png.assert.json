@@ -1,0 +1,29 @@
+{
+  "capture": "product_order_sale_reports__light-en.png",
+  "capturedAt": "2026-12-01T01:44:57.827Z",
+  "claimed": {
+    "surface": "/product-order-sale-reports",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/product-order-sale-reports",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Sales Product Report",
+    "h1": "Sales Product Report",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1454,
+    "contentInnerTextLen": 601,
+    "contentHead": "This year Last month This month Last 7 days Or pick a date Generate Products Apply Reset Order value ⁦462.00 USD⁩ This year (2026) The total value of items orde",
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style.css",
+    "debugbarRoots": 0,
+    "contentSha256": "477c24449352425bfa4a08254bf9712a"
+  }
+}

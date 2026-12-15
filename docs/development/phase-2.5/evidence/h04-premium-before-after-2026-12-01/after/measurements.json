@@ -1,0 +1,893 @@
+{
+  "label": "after",
+  "base": "http://127.0.0.1:8931",
+  "email": "merchant@example.test",
+  "startedAt": "2026-12-01T03:47:31.723Z",
+  "finishedAt": "2026-12-01T03:47:39.062Z",
+  "appDebug": "off (asserted per cell: debugbarRoots must be 0)",
+  "combos": [
+    "light-en"
+  ],
+  "surfacesRequested": 4,
+  "cellsMeasured": 4,
+  "cellsExpected": 4,
+  "premiseFailures": [],
+  "rendererCrashes": [],
+  "contrastFindings": [],
+  "contrastGroupCount": 0,
+  "cells": [
+    {
+      "uri": "/product-brand",
+      "combo": "light-en",
+      "title": "Ecommercego saas - Product Brand",
+      "h1": "Product Brand",
+      "contentInnerTextLen": 244,
+      "contentTextLen": 237,
+      "controls": {
+        "page": {
+          "all": 28,
+          "visible": 27,
+          "byTag": {
+            "a": 9,
+            "button": 7,
+            "select": 1,
+            "input:search": 1,
+            "input:checkbox": 10
+          }
+        },
+        "chrome": {
+          "all": 80,
+          "visible": 32
+        }
+      },
+      "controlKeys": [
+        "a|1|a",
+        "a|Bulk Delete|a",
+        "a|Choose columns|a",
+        "a|Home|/dashboard",
+        "a|Next|a",
+        "a|Previous|a",
+        "a|Reload|a",
+        "a|Reset|a",
+        "a|Row density|a",
+        "button|Delete Brand|toggle:tooltip",
+        "button|Delete Brand|toggle:tooltip",
+        "button|Delete Brand|toggle:tooltip",
+        "button|Edit Brand|popup:/product-brand/1/edit",
+        "button|Edit Brand|popup:/product-brand/2/edit",
+        "button|Edit Brand|popup:/product-brand/3/edit",
+        "button|Table options|button",
+        "input:checkbox|Select all rows|field:select-all",
+        "input:checkbox|Select row 1|checkbox",
+        "input:checkbox|Select row 2|checkbox",
+        "input:checkbox|Select row 3|checkbox",
+        "input:checkbox||field:is_popular",
+        "input:checkbox||field:is_popular",
+        "input:checkbox||field:is_popular",
+        "input:checkbox||field:status",
+        "input:checkbox||field:status",
+        "input:checkbox||field:status",
+        "input:search|Search...|search",
+        "select|102550100|field:maincategory-table_length"
+      ],
+      "chromeKeys": [
+        "a|Add New Category|popup:/category/create",
+        "a|Add New Coupon|popup:/coupon/create",
+        "a|Add New Product|/product/create",
+        "a|Add New Tax|popup:/taxes/create",
+        "a|Analytics|/analytics",
+        "a|Announcements from Store Syria|/merchant-announcements",
+        "a|Arabic|/change-language/ar",
+        "a|Attributes|/product-attributes",
+        "a|Brand|/product-brand",
+        "a|Category|/category",
+        "a|Chinese|/change-language/zh",
+        "a|Country Based Order Report|/order-country-reports",
+        "a|Create New Store|/stores/create",
+        "a|Customer Reports|/reports",
+        "a|Customer Segments|/customer-segments",
+        "a|Customers|/customer",
+        "a|Damascus Textiles Select store|toggle:dropdown",
+        "a|Damascus Textiles|a",
+        "a|Danish|/change-language/da",
+        "a|Dashboard|/dashboard",
+        "a|Dashboard|/product-brand",
+        "a|Delivery Boy|/deliveryboy",
+        "a|Dutch|/change-language/nl",
+        "a|EN|toggle:dropdown",
+        "a|English|/change-language/en",
+        "a|Finance Report|/finance-reports",
+        "a|Finance|/finance",
+        "a|French|/change-language/fr",
+        "a|German|/change-language/de",
+        "a|Hebrew|/change-language/he",
+        "a|Help for this screen|/merchant-help",
+        "a|Hi, Amina Haddad! Your account|toggle:dropdown",
+        "a|Italian|/change-language/it",
+        "a|Japanese|/change-language/ja",
+        "a|Label|/product-label",
+        "a|Log Out|a",
+        "a|Notifications|/merchant-notifications",
+        "a|Order Reports|/product-brand",
+        "a|Order Status Reports|/Status-reports",
+        "a|Orders|/order",
+        "a|Orders|/product-brand",
+        "a|POS|/pos",
+        "a|Polish|/change-language/pl",
+        "a|Portuguese(Brazil)|/change-language/pt-br",
+        "a|Portuguese|/change-language/pt",
+        "a|Products|/product-brand",
+        "a|Product|/product",
+        "a|Profile|/profile",
+        "a|Quick Add|toggle:dropdown",
+        "a|Reports|/product-brand",
+        "a|Roles|/roles",
+        "a|Russian|/change-language/ru",
+        "a|Sales Brand Report|/Brand-order-sale-reports",
+        "a|Sales Category Report|/category-order-sale-reports",
+        "a|Sales Downloadable Product|/order-downloadable-reports",
+        "a|Sales Product Report|/product-order-sale-reports",
+        "a|Sales Report|/order-reports",
+        "a|Shipping Class|/shipping",
+        "a|Shipping Zone|/shipping-zone",
+        "a|Shipping|/product-brand",
+        "a|Spanish|/change-language/es",
+        "a|Staff|/product-brand",
+        "a|Stock Reports|/stock-reports",
+        "a|Store Link|/damascus-textiles/home",
+        "a|Store Setting|/app-setting",
+        "a|Store Syria — Dashboard|/dashboard",
+        "a|Support Ticket|/support_ticket",
+        "a|Support access requests for your store|/support-access",
+        "a|Toggle navigation|/product-brand",
+        "a|Top Sales Reports|/top-all-reports",
+        "a|Turkish|/change-language/tr",
+        "a|User|/users",
+        "a|Warehouses|/warehouses",
+        "button|Aleppo Soap Co|submit",
+        "button|Aleppo Soap Co|submit",
+        "button|Collapse menu|field:vertical-nav-toggle",
+        "button|Current store: Damascus Textiles Switch store|field:ss-workspace-trigger",
+        "button|Damascus Textiles|submit",
+        "input:text|Search here...|field:sideBarsearch",
+        "input:text|Search...|field:searchInput"
+      ],
+      "textFail": 0,
+      "controlFail": 0,
+      "controlTotal": 1,
+      "iconFail": 0,
+      "iconTotal": 11,
+      "smallTargets": [
+        {
+          "sig": "select.dataTable-selector",
+          "w": 76,
+          "h": 41,
+          "label": "102550100"
+        },
+        {
+          "sig": "a.btn.btn-default.btn-light-danger.bulk-delete",
+          "w": 62,
+          "h": 40,
+          "label": "Bulk Delete"
+        },
+        {
+          "sig": "a.btn.btn-default.buttons-collection.buttons-colvis.btn-light-",
+          "w": 38,
+          "h": 36,
+          "label": "Choose columns"
+        },
+        {
+          "sig": "a.btn.btn-default.btn-light-primary.ss-density",
+          "w": 38,
+          "h": 36,
+          "label": "Row density"
+        },
+        {
+          "sig": "a.btn.btn-default.buttons-reset.btn-light-info",
+          "w": 38,
+          "h": 36,
+          "label": "Reset"
+        },
+        {
+          "sig": "a.btn.btn-default.buttons-reload.btn-light-warning",
+          "w": 38,
+          "h": 36,
+          "label": "Reload"
+        },
+        {
+          "sig": "input.dataTable-input",
+          "w": 314,
+          "h": 41,
+          "label": "Search..."
+        },
+        {
+          "sig": "input",
+          "w": 13,
+          "h": 13,
+          "label": "Select all rows"
+        },
+        {
+          "sig": "input.select-row",
+          "w": 13,
+          "h": 13,
+          "label": "Select row 3"
+        },
+        {
+          "sig": "input.form-check-input.status-index",
+          "w": 40,
+          "h": 25,
+          "label": ""
+        },
+        {
+          "sig": "input.form-check-input.popular-index",
+          "w": 40,
+          "h": 25,
+          "label": ""
+        },
+        {
+          "sig": "button.ss-btn.ss-btn--sm.ss-btn--icon.ss-btn--ghost",
+          "w": 32,
+          "h": 32,
+          "label": "Edit Brand"
+        },
+        {
+          "sig": "button.ss-btn.ss-btn--sm.ss-btn--icon.ss-btn--danger-quiet.show_con",
+          "w": 32,
+          "h": 32,
+          "label": "Delete Brand"
+        },
+        {
+          "sig": "input.select-row",
+          "w": 13,
+          "h": 13,
+          "label": "Select row 2"
+        },
+        {
+          "sig": "input.form-check-input.status-index",
+          "w": 40,
+          "h": 25,
+          "label": ""
+        },
+        {
+          "sig": "input.form-check-input.popular-index",
+          "w": 40,
+          "h": 25,
+          "label": ""
+        },
+        {
+          "sig": "button.ss-btn.ss-btn--sm.ss-btn--icon.ss-btn--ghost",
+          "w": 32,
+          "h": 32,
+          "label": "Edit Brand"
+        },
+        {
+          "sig": "button.ss-btn.ss-btn--sm.ss-btn--icon.ss-btn--danger-quiet.show_con",
+          "w": 32,
+          "h": 32,
+          "label": "Delete Brand"
+        },
+        {
+          "sig": "input.select-row",
+          "w": 13,
+          "h": 13,
+          "label": "Select row 1"
+        },
+        {
+          "sig": "input.form-check-input.status-index",
+          "w": 40,
+          "h": 25,
+          "label": ""
+        },
+        {
+          "sig": "input.form-check-input.popular-index",
+          "w": 40,
+          "h": 25,
+          "label": ""
+        },
+        {
+          "sig": "button.ss-btn.ss-btn--sm.ss-btn--icon.ss-btn--ghost",
+          "w": 32,
+          "h": 32,
+          "label": "Edit Brand"
+        },
+        {
+          "sig": "button.ss-btn.ss-btn--sm.ss-btn--icon.ss-btn--danger-quiet.show_con",
+          "w": 32,
+          "h": 32,
+          "label": "Delete Brand"
+        },
+        {
+          "sig": "a.page-link",
+          "w": 35,
+          "h": 35,
+          "label": "Previous"
+        },
+        {
+          "sig": "a.page-link",
+          "w": 35,
+          "h": 35,
+          "label": "1"
+        },
+        {
+          "sig": "a.page-link",
+          "w": 35,
+          "h": 35,
+          "label": "Next"
+        }
+      ],
+      "nameless": []
+    },
+    {
+      "uri": "/product-label",
+      "combo": "light-en",
+      "title": "Ecommercego saas - Product Label",
+      "h1": "Product Label",
+      "contentInnerTextLen": 181,
+      "contentTextLen": 179,
+      "controls": {
+        "page": {
+          "all": 25,
+          "visible": 24,
+          "byTag": {
+            "a": 9,
+            "button": 7,
+            "select": 1,
+            "input:search": 1,
+            "input:checkbox": 7
+          }
+        },
+        "chrome": {
+          "all": 80,
+          "visible": 32
+        }
+      },
+      "controlKeys": [
+        "a|1|a",
+        "a|Bulk Delete|a",
+        "a|Choose columns|a",
+        "a|Home|/dashboard",
+        "a|Next|a",
+        "a|Previous|a",
+        "a|Reload|a",
+        "a|Reset|a",
+        "a|Row density|a",
+        "button|Delete Label|toggle:tooltip",
+        "button|Delete Label|toggle:tooltip",
+        "button|Delete Label|toggle:tooltip",
+        "button|Edit Label|popup:/product-label/1/edit",
+        "button|Edit Label|popup:/product-label/2/edit",
+        "button|Edit Label|popup:/product-label/3/edit",
+        "button|Table options|button",
+        "input:checkbox|Select all rows|field:select-all",
+        "input:checkbox|Select row 1|checkbox",
+        "input:checkbox|Select row 2|checkbox",
+        "input:checkbox|Select row 3|checkbox",
+        "input:checkbox||field:status_",
+        "input:checkbox||field:status_",
+        "input:checkbox||field:status_",
+        "input:search|Search...|search",
+        "select|102550100|field:productlabel-table_length"
+      ],
+      "chromeKeys": [
+        "a|Add New Category|popup:/category/create",
+        "a|Add New Coupon|popup:/coupon/create",
+        "a|Add New Product|/product/create",
+        "a|Add New Tax|popup:/taxes/create",
+        "a|Analytics|/analytics",
+        "a|Announcements from Store Syria|/merchant-announcements",
+        "a|Arabic|/change-language/ar",
+        "a|Attributes|/product-attributes",
+        "a|Brand|/product-brand",
+        "a|Category|/category",
+        "a|Chinese|/change-language/zh",
+        "a|Country Based Order Report|/order-country-reports",
+        "a|Create New Store|/stores/create",
+        "a|Customer Reports|/reports",
+        "a|Customer Segments|/customer-segments",
+        "a|Customers|/customer",
+        "a|Damascus Textiles Select store|toggle:dropdown",
+        "a|Damascus Textiles|a",
+        "a|Danish|/change-language/da",
+        "a|Dashboard|/dashboard",
+        "a|Dashboard|/product-label",
+        "a|Delivery Boy|/deliveryboy",
+        "a|Dutch|/change-language/nl",
+        "a|EN|toggle:dropdown",
+        "a|English|/change-language/en",
+        "a|Finance Report|/finance-reports",
+        "a|Finance|/finance",
+        "a|French|/change-language/fr",
+        "a|German|/change-language/de",
+        "a|Hebrew|/change-language/he",
+        "a|Help for this screen|/merchant-help",
+        "a|Hi, Amina Haddad! Your account|toggle:dropdown",
+        "a|Italian|/change-language/it",
+        "a|Japanese|/change-language/ja",
+        "a|Label|/product-label",
+        "a|Log Out|a",
+        "a|Notifications|/merchant-notifications",
+        "a|Order Reports|/product-label",
+        "a|Order Status Reports|/Status-reports",
+        "a|Orders|/order",
+        "a|Orders|/product-label",
+        "a|POS|/pos",
+        "a|Polish|/change-language/pl",
+        "a|Portuguese(Brazil)|/change-language/pt-br",
+        "a|Portuguese|/change-language/pt",
+        "a|Products|/product-label",
+        "a|Product|/product",
+        "a|Profile|/profile",
+        "a|Quick Add|toggle:dropdown",
+        "a|Reports|/product-label",
+        "a|Roles|/roles",
+        "a|Russian|/change-language/ru",
+        "a|Sales Brand Report|/Brand-order-sale-reports",
+        "a|Sales Category Report|/category-order-sale-reports",
+        "a|Sales Downloadable Product|/order-downloadable-reports",
+        "a|Sales Product Report|/product-order-sale-reports",
+        "a|Sales Report|/order-reports",
+        "a|Shipping Class|/shipping",
+        "a|Shipping Zone|/shipping-zone",
+        "a|Shipping|/product-label",
+        "a|Spanish|/change-language/es",
+        "a|Staff|/product-label",
+        "a|Stock Reports|/stock-reports",
+        "a|Store Link|/damascus-textiles/home",
+        "a|Store Setting|/app-setting",
+        "a|Store Syria — Dashboard|/dashboard",
+        "a|Support Ticket|/support_ticket",
+        "a|Support access requests for your store|/support-access",
+        "a|Toggle navigation|/product-label",
+        "a|Top Sales Reports|/top-all-reports",
+        "a|Turkish|/change-language/tr",
+        "a|User|/users",
+        "a|Warehouses|/warehouses",
+        "button|Aleppo Soap Co|submit",
+        "button|Aleppo Soap Co|submit",
+        "button|Collapse menu|field:vertical-nav-toggle",
+        "button|Current store: Damascus Textiles Switch store|field:ss-workspace-trigger",
+        "button|Damascus Textiles|submit",
+        "input:text|Search here...|field:sideBarsearch",
+        "input:text|Search...|field:searchInput"
+      ],
+      "textFail": 0,
+      "controlFail": 0,
+      "controlTotal": 1,
+      "iconFail": 0,
+      "iconTotal": 11,
+      "smallTargets": [
+        {
+          "sig": "select.dataTable-selector",
+          "w": 76,
+          "h": 41,
+          "label": "102550100"
+        },
+        {
+          "sig": "a.btn.btn-default.btn-light-danger.bulk-delete",
+          "w": 62,
+          "h": 40,
+          "label": "Bulk Delete"
+        },
+        {
+          "sig": "a.btn.btn-default.buttons-collection.buttons-colvis.btn-light-",
+          "w": 38,
+          "h": 36,
+          "label": "Choose columns"
+        },
+        {
+          "sig": "a.btn.btn-default.btn-light-primary.ss-density",
+          "w": 38,
+          "h": 36,
+          "label": "Row density"
+        },
+        {
+          "sig": "a.btn.btn-default.buttons-reset.btn-light-info",
+          "w": 38,
+          "h": 36,
+          "label": "Reset"
+        },
+        {
+          "sig": "a.btn.btn-default.buttons-reload.btn-light-warning",
+          "w": 38,
+          "h": 36,
+          "label": "Reload"
+        },
+        {
+          "sig": "input.dataTable-input",
+          "w": 314,
+          "h": 41,
+          "label": "Search..."
+        },
+        {
+          "sig": "input",
+          "w": 13,
+          "h": 13,
+          "label": "Select all rows"
+        },
+        {
+          "sig": "input.select-row",
+          "w": 13,
+          "h": 13,
+          "label": "Select row 3"
+        },
+        {
+          "sig": "input.form-check-input.status-index",
+          "w": 40,
+          "h": 25,
+          "label": ""
+        },
+        {
+          "sig": "button.ss-btn.ss-btn--sm.ss-btn--icon.ss-btn--ghost",
+          "w": 32,
+          "h": 32,
+          "label": "Edit Label"
+        },
+        {
+          "sig": "button.ss-btn.ss-btn--sm.ss-btn--icon.ss-btn--danger-quiet.show_con",
+          "w": 32,
+          "h": 32,
+          "label": "Delete Label"
+        },
+        {
+          "sig": "input.select-row",
+          "w": 13,
+          "h": 13,
+          "label": "Select row 2"
+        },
+        {
+          "sig": "input.form-check-input.status-index",
+          "w": 40,
+          "h": 25,
+          "label": ""
+        },
+        {
+          "sig": "button.ss-btn.ss-btn--sm.ss-btn--icon.ss-btn--ghost",
+          "w": 32,
+          "h": 32,
+          "label": "Edit Label"
+        },
+        {
+          "sig": "button.ss-btn.ss-btn--sm.ss-btn--icon.ss-btn--danger-quiet.show_con",
+          "w": 32,
+          "h": 32,
+          "label": "Delete Label"
+        },
+        {
+          "sig": "input.select-row",
+          "w": 13,
+          "h": 13,
+          "label": "Select row 1"
+        },
+        {
+          "sig": "input.form-check-input.status-index",
+          "w": 40,
+          "h": 25,
+          "label": ""
+        },
+        {
+          "sig": "button.ss-btn.ss-btn--sm.ss-btn--icon.ss-btn--ghost",
+          "w": 32,
+          "h": 32,
+          "label": "Edit Label"
+        },
+        {
+          "sig": "button.ss-btn.ss-btn--sm.ss-btn--icon.ss-btn--danger-quiet.show_con",
+          "w": 32,
+          "h": 32,
+          "label": "Delete Label"
+        },
+        {
+          "sig": "a.page-link",
+          "w": 35,
+          "h": 35,
+          "label": "Previous"
+        },
+        {
+          "sig": "a.page-link",
+          "w": 35,
+          "h": 35,
+          "label": "1"
+        },
+        {
+          "sig": "a.page-link",
+          "w": 35,
+          "h": 35,
+          "label": "Next"
+        }
+      ],
+      "nameless": []
+    },
+    {
+      "uri": "/profile",
+      "combo": "light-en",
+      "title": "Ecommercego saas - Profile",
+      "h1": "Profile",
+      "contentInnerTextLen": 157,
+      "contentTextLen": 157,
+      "controls": {
+        "page": {
+          "all": 12,
+          "visible": 11,
+          "byTag": {
+            "a": 3,
+            "input:file": 1,
+            "input:text": 3,
+            "input:submit": 2,
+            "input:password": 3
+          }
+        },
+        "chrome": {
+          "all": 80,
+          "visible": 26
+        }
+      },
+      "controlKeys": [
+        "a|Change Password|/profile",
+        "a|Home|/dashboard",
+        "a|Personal Info|/profile",
+        "input:file||field:profile_image",
+        "input:password|Enter Current Password|field:old_password",
+        "input:password|Enter New Password|field:new_password",
+        "input:password|Enter Re-type New Password|field:new_password_confirmation",
+        "input:submit|Save Changes|submit",
+        "input:submit|Save Changes|submit",
+        "input:text|Enter User Email|field:email",
+        "input:text|Enter User Mobile|field:mobile",
+        "input:text|Enter User Name|field:name"
+      ],
+      "chromeKeys": [
+        "a|Add New Category|popup:/category/create",
+        "a|Add New Coupon|popup:/coupon/create",
+        "a|Add New Product|/product/create",
+        "a|Add New Tax|popup:/taxes/create",
+        "a|Analytics|/analytics",
+        "a|Announcements from Store Syria|/merchant-announcements",
+        "a|Arabic|/change-language/ar",
+        "a|Attributes|/product-attributes",
+        "a|Brand|/product-brand",
+        "a|Category|/category",
+        "a|Chinese|/change-language/zh",
+        "a|Country Based Order Report|/order-country-reports",
+        "a|Create New Store|/stores/create",
+        "a|Customer Reports|/reports",
+        "a|Customer Segments|/customer-segments",
+        "a|Customers|/customer",
+        "a|Damascus Textiles Select store|toggle:dropdown",
+        "a|Damascus Textiles|a",
+        "a|Danish|/change-language/da",
+        "a|Dashboard|/dashboard",
+        "a|Dashboard|/profile",
+        "a|Delivery Boy|/deliveryboy",
+        "a|Dutch|/change-language/nl",
+        "a|EN|toggle:dropdown",
+        "a|English|/change-language/en",
+        "a|Finance Report|/finance-reports",
+        "a|Finance|/finance",
+        "a|French|/change-language/fr",
+        "a|German|/change-language/de",
+        "a|Hebrew|/change-language/he",
+        "a|Help for this screen|/merchant-help",
+        "a|Hi, Amina Haddad! Your account|toggle:dropdown",
+        "a|Italian|/change-language/it",
+        "a|Japanese|/change-language/ja",
+        "a|Label|/product-label",
+        "a|Log Out|a",
+        "a|Notifications|/merchant-notifications",
+        "a|Order Reports|/profile",
+        "a|Order Status Reports|/Status-reports",
+        "a|Orders|/order",
+        "a|Orders|/profile",
+        "a|POS|/pos",
+        "a|Polish|/change-language/pl",
+        "a|Portuguese(Brazil)|/change-language/pt-br",
+        "a|Portuguese|/change-language/pt",
+        "a|Products|/profile",
+        "a|Product|/product",
+        "a|Profile|/profile",
+        "a|Quick Add|toggle:dropdown",
+        "a|Reports|/profile",
+        "a|Roles|/roles",
+        "a|Russian|/change-language/ru",
+        "a|Sales Brand Report|/Brand-order-sale-reports",
+        "a|Sales Category Report|/category-order-sale-reports",
+        "a|Sales Downloadable Product|/order-downloadable-reports",
+        "a|Sales Product Report|/product-order-sale-reports",
+        "a|Sales Report|/order-reports",
+        "a|Shipping Class|/shipping",
+        "a|Shipping Zone|/shipping-zone",
+        "a|Shipping|/profile",
+        "a|Spanish|/change-language/es",
+        "a|Staff|/profile",
+        "a|Stock Reports|/stock-reports",
+        "a|Store Link|/damascus-textiles/home",
+        "a|Store Setting|/app-setting",
+        "a|Store Syria — Dashboard|/dashboard",
+        "a|Support Ticket|/support_ticket",
+        "a|Support access requests for your store|/support-access",
+        "a|Toggle navigation|/profile",
+        "a|Top Sales Reports|/top-all-reports",
+        "a|Turkish|/change-language/tr",
+        "a|User|/users",
+        "a|Warehouses|/warehouses",
+        "button|Aleppo Soap Co|submit",
+        "button|Aleppo Soap Co|submit",
+        "button|Collapse menu|field:vertical-nav-toggle",
+        "button|Current store: Damascus Textiles Switch store|field:ss-workspace-trigger",
+        "button|Damascus Textiles|submit",
+        "input:text|Search here...|field:sideBarsearch",
+        "input:text|Search...|field:searchInput"
+      ],
+      "textFail": 0,
+      "controlFail": 0,
+      "controlTotal": 3,
+      "iconFail": 0,
+      "iconTotal": 0,
+      "smallTargets": [
+        {
+          "sig": "input.ss-input.font-style",
+          "w": 477,
+          "h": 40,
+          "label": "Enter User Name"
+        },
+        {
+          "sig": "input.ss-input",
+          "w": 477,
+          "h": 40,
+          "label": "Enter User Email"
+        },
+        {
+          "sig": "input.ss-input",
+          "w": 477,
+          "h": 40,
+          "label": "Enter User Mobile"
+        },
+        {
+          "sig": "input.ss-btn.ss-btn--primary.ss-btn--sm",
+          "w": 109,
+          "h": 32,
+          "label": "Save Changes"
+        },
+        {
+          "sig": "input.ss-input",
+          "w": 389,
+          "h": 40,
+          "label": "Enter Current Password"
+        },
+        {
+          "sig": "input.ss-input",
+          "w": 389,
+          "h": 40,
+          "label": "Enter New Password"
+        },
+        {
+          "sig": "input.ss-input",
+          "w": 803,
+          "h": 40,
+          "label": "Enter Re-type New Password"
+        },
+        {
+          "sig": "input.ss-btn.ss-btn--primary.ss-btn--sm",
+          "w": 109,
+          "h": 32,
+          "label": "Save Changes"
+        }
+      ],
+      "nameless": []
+    },
+    {
+      "uri": "/merchant-notifications",
+      "combo": "light-en",
+      "title": "Ecommercego saas - Notifications",
+      "h1": "Notifications",
+      "contentInnerTextLen": 77,
+      "contentTextLen": 97,
+      "controls": {
+        "page": {
+          "all": 2,
+          "visible": 1,
+          "byTag": {
+            "a": 1,
+            "button": 1
+          }
+        },
+        "chrome": {
+          "all": 80,
+          "visible": 26
+        }
+      },
+      "controlKeys": [
+        "a|Home|/dashboard",
+        "button|Close|button"
+      ],
+      "chromeKeys": [
+        "a|Add New Category|popup:/category/create",
+        "a|Add New Coupon|popup:/coupon/create",
+        "a|Add New Product|/product/create",
+        "a|Add New Tax|popup:/taxes/create",
+        "a|Analytics|/analytics",
+        "a|Announcements from Store Syria|/merchant-announcements",
+        "a|Arabic|/change-language/ar",
+        "a|Attributes|/product-attributes",
+        "a|Brand|/product-brand",
+        "a|Category|/category",
+        "a|Chinese|/change-language/zh",
+        "a|Country Based Order Report|/order-country-reports",
+        "a|Create New Store|/stores/create",
+        "a|Customer Reports|/reports",
+        "a|Customer Segments|/customer-segments",
+        "a|Customers|/customer",
+        "a|Damascus Textiles Select store|toggle:dropdown",
+        "a|Damascus Textiles|a",
+        "a|Danish|/change-language/da",
+        "a|Dashboard|/dashboard",
+        "a|Dashboard|/merchant-notifications",
+        "a|Delivery Boy|/deliveryboy",
+        "a|Dutch|/change-language/nl",
+        "a|EN|toggle:dropdown",
+        "a|English|/change-language/en",
+        "a|Finance Report|/finance-reports",
+        "a|Finance|/finance",
+        "a|French|/change-language/fr",
+        "a|German|/change-language/de",
+        "a|Hebrew|/change-language/he",
+        "a|Help for this screen|/merchant-help",
+        "a|Hi, Amina Haddad! Your account|toggle:dropdown",
+        "a|Italian|/change-language/it",
+        "a|Japanese|/change-language/ja",
+        "a|Label|/product-label",
+        "a|Log Out|a",
+        "a|Notifications|/merchant-notifications",
+        "a|Order Reports|/merchant-notifications",
+        "a|Order Status Reports|/Status-reports",
+        "a|Orders|/merchant-notifications",
+        "a|Orders|/order",
+        "a|POS|/pos",
+        "a|Polish|/change-language/pl",
+        "a|Portuguese(Brazil)|/change-language/pt-br",
+        "a|Portuguese|/change-language/pt",
+        "a|Products|/merchant-notifications",
+        "a|Product|/product",
+        "a|Profile|/profile",
+        "a|Quick Add|toggle:dropdown",
+        "a|Reports|/merchant-notifications",
+        "a|Roles|/roles",
+        "a|Russian|/change-language/ru",
+        "a|Sales Brand Report|/Brand-order-sale-reports",
+        "a|Sales Category Report|/category-order-sale-reports",
+        "a|Sales Downloadable Product|/order-downloadable-reports",
+        "a|Sales Product Report|/product-order-sale-reports",
+        "a|Sales Report|/order-reports",
+        "a|Shipping Class|/shipping",
+        "a|Shipping Zone|/shipping-zone",
+        "a|Shipping|/merchant-notifications",
+        "a|Spanish|/change-language/es",
+        "a|Staff|/merchant-notifications",
+        "a|Stock Reports|/stock-reports",
+        "a|Store Link|/damascus-textiles/home",
+        "a|Store Setting|/app-setting",
+        "a|Store Syria — Dashboard|/dashboard",
+        "a|Support Ticket|/support_ticket",
+        "a|Support access requests for your store|/support-access",
+        "a|Toggle navigation|/merchant-notifications",
+        "a|Top Sales Reports|/top-all-reports",
+        "a|Turkish|/change-language/tr",
+        "a|User|/users",
+        "a|Warehouses|/warehouses",
+        "button|Aleppo Soap Co|submit",
+        "button|Aleppo Soap Co|submit",
+        "button|Collapse menu|field:vertical-nav-toggle",
+        "button|Current store: Damascus Textiles Switch store|field:ss-workspace-trigger",
+        "button|Damascus Textiles|submit",
+        "input:text|Search here...|field:sideBarsearch",
+        "input:text|Search...|field:searchInput"
+      ],
+      "textFail": 0,
+      "controlFail": 0,
+      "controlTotal": 1,
+      "iconFail": 0,
+      "iconTotal": 0,
+      "smallTargets": [],
+      "nameless": []
+    }
+  ]
+}

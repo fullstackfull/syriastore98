@@ -1,0 +1,30 @@
+{
+  "capture": "customer-status-toggle-off__ar_rtl_light.png",
+  "capturedAt": "2026-12-01T02:49:11.347Z",
+  "claimed": {
+    "surface": "customer-status-toggle-off",
+    "route": "/customer",
+    "container": "#customer-table td:has(.page-checkbox:not(:checked))",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/customer",
+    "search": "",
+    "title": "Ecommercego saas - الزبون",
+    "status": 200,
+    "landmarkSelector": "#customer-table td:has(.page-checkbox:not(:checked))",
+    "landmarkFound": true,
+    "contentTextLen": 0,
+    "contentInnerTextLen": 0,
+    "contentHead": "",
+    "visibleControls": 1,
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "e3b0c44298fc1c149afbf4c8996fb924"
+  }
+}

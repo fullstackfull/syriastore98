@@ -55,8 +55,38 @@
 #      copy of production destroyed all 45 products.cost_price values and both delivery_boys
 #      commission columns with their data, having created nothing.
 #
-#   4. cod_collection_events is still created by NOTHING. It is the one object production
-#      genuinely lacks (decision D-15) and creating it silently activates COD settlement.
+#   4. cod_collection_events is created by EXACTLY ONE discoverable migration, which verifies
+#      its structure and drops nothing on rollback. INVERTED 2026-12-04 (`P04-COD-01`).
+#
+#      THIS PROPERTY USED TO SAY "created by NOTHING", for a reason that was correct at the
+#      time and is quoted here in full because it is what the inversion had to answer:
+#      "It is the one object production genuinely lacks (decision D-15) and creating it
+#      silently activates COD settlement." That was true, measured, and the whole point --
+#      `CodSettlementRule::refusalForAssertedSettlement()` is keyed on this table existing, so
+#      the migration is what turns the two payment-status doors from permissive to requiring an
+#      event. It is not a side effect; it IS the deliverable.
+#
+#      THE OWNER AUTHORISED EXACTLY THAT, on 2026-12-04, in these words: "Development and test
+#      preparation of the COD collection-evidence table and surface is authorized. No production
+#      execution is authorized." So the table is declared for fresh environments and the
+#      production run remains the owner's own act -- which is also why this is NOT a GATE F
+#      promotion: cod_collection_events is a table production does NOT have, so there is nothing
+#      to align and `GateFProductionSchema` holds no definition of it. Its expected DDL is a
+#      measurement of the migration itself on MariaDB 10.11.14, carried by
+#      App\Support\Database\CodCollectionEventSchema -- the ORD-008 pattern
+#      (order_fulfilment_stages), not the GATE F one.
+#
+#      WHY THE INVERSION IS STRICTLY STRONGER, which is the rule this script's own header sets
+#      ("Do not relax the match to make a new migration pass"). Before: one check, satisfied by
+#      absence. After: four, none of which absence satisfies -- exactly one creator (ZERO now
+#      means the gate silently re-opened and every COD order can be marked paid on a merchant's
+#      word again), structure verified rather than named, nothing dropped on rollback, and no
+#      test allowed to build the table by hand.
+#
+#      AND A ROLLBACK THAT DROPPED THIS TABLE WOULD BE WORSE THAN FOR A GATE F TABLE, not
+#      better for being new: it would destroy the cash-collection evidence the owner's
+#      2026-10-24 decision requires be kept AND re-open the settlement gate in the same
+#      statement. Its down() is a documented no-op for that reason.
 #
 #   5. The superseded drafts are still parked, still non-runnable, and the README still says
 #      SUPERSEDED -- so nobody promotes a provisional money-table definition over a measured
@@ -227,20 +257,68 @@ for f in $(cat "$checked_list"); do
 done
 
 # ---------------------------------------------------------------------------------------
-# 4. cod_collection_events must still be created by nothing.
+# 4. cod_collection_events must be created by exactly ONE discoverable migration, which
+#    verifies its structure and drops nothing on rollback. See the header for the full
+#    inversion note and the owner's words.
 # ---------------------------------------------------------------------------------------
 cod_hits="$(creators_of cod_collection_events)"
-if [ -n "$cod_hits" ]; then
+cod_n=0
+[ -n "$cod_hits" ] && cod_n="$(printf '%s\n' "$cod_hits" | grep -c . || true)"
+
+if [ "$cod_n" -ne 1 ]; then
   fail=1
-  echo "::error::'cod_collection_events' is created by:"
-  while IFS= read -r f; do [ -n "$f" ] && echo "::error::    $f"; done <<< "$cod_hits"
-  echo "::error::THIS ACTIVATES COD SETTLEMENT. The table is absent from production BY DESIGN"
-  echo "::error::(decision D-15, measured in docs/GATE-F-VERIFIED-SCHEMA.md section 5):"
-  echo "::error::CodCollectionService cannot record an event without it, codMayBeSettled()"
-  echo "::error::returns false, and a COD order therefore cannot be settled by a collection"
-  echo "::error::event. It is also the premise of the open Phase 01 item R2 -- 17 COD orders"
-  echo "::error::recorded paid with no collection evidence, which CANNOT exist while this table"
-  echo "::error::does not. Creating it is an owner decision with a settlement consequence."
+  echo "::error::'cod_collection_events' must be created by exactly ONE discoverable migration,"
+  echo "::error::and is created by ${cod_n}:"
+  if [ "$cod_n" -eq 0 ]; then
+    echo "::error::    (nothing)"
+    echo "::error::ZERO MEANS THE COD SETTLEMENT GATE HAS SILENTLY RE-OPENED. The migration was"
+    echo "::error::reverted or renamed, so a fresh environment lacks the table --"
+    echo "::error::CodSettlementRule::mechanismIsAvailable() reads Schema::hasTable() and"
+    echo "::error::refusalForAssertedSettlement() answers null while it is false. Every COD"
+    echo "::error::order then reaches 'Paid' on a merchant's word with no collection evidence,"
+    echo "::error::which is what owner ruling J57 forbids, and the suite stays GREEN because the"
+    echo "::error::tests that assert the refusal are the ones that stop being reachable."
+    echo "::error::If the revert is deliberate, invert this property and the cases in"
+    echo "::error::tests/Unit/Database/CodCollectionEventsTablePromotedTest.php in the SAME"
+    echo "::error::commit, and say which owner decision asked for it."
+  else
+    while IFS= read -r f; do [ -n "$f" ] && echo "::error::    $f"; done <<< "$cod_hits"
+    echo "::error::MORE THAN ONE: whichever runs first creates the table and the other becomes a"
+    echo "::error::hasTable() no-op, so the columns a fresh environment gets depend on filename"
+    echo "::error::order. Delete the duplicate; do not reorder it."
+  fi
+fi
+
+# Structure verified rather than named, and nothing dropped on rollback -- the same two
+# properties 2 and 3 impose on the fifteen, asked with this table's own guard because
+# cod_collection_events is NOT a GATE F table: production does not have it, so
+# GateFProductionSchema holds no definition to compare against.
+if [ "$cod_n" -ge 1 ]; then
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    src="$(code_only "$f")"
+
+    if ! printf '%s' "$src" | grep -q 'CodCollectionEventSchema::assertCompatible'; then
+      fail=1
+      echo "::error::$f creates cod_collection_events but never calls"
+      echo "::error::CodCollectionEventSchema::assertCompatible(). Schema::hasTable() alone"
+      echo "::error::proves a CREATE would fail, not that skipping it is safe -- and the columns"
+      echo "::error::this table most needs verified are the ones a server setting can change"
+      echo "::error::underneath it: with explicit_defaults_for_timestamp OFF, 'collected_at'"
+      echo "::error::silently acquires ON UPDATE CURRENT_TIMESTAMP and every later write to the"
+      echo "::error::row rewrites the time the cash changed hands."
+    fi
+
+    for needle in 'dropIfExists' 'Schema::drop' 'dropColumn' 'truncate'; do
+      if printf '%s' "$src" | grep -q -- "$needle"; then
+        fail=1
+        echo "::error::$f calls ${needle}(). A rollback that dropped cod_collection_events would"
+        echo "::error::destroy the cash-collection evidence the owner's 2026-10-24 decision"
+        echo "::error::requires be kept AND re-open the settlement gate in the same statement."
+        echo "::error::Its down() is a documented no-op for exactly that reason."
+      fi
+    done
+  done <<< "$cod_hits"
 fi
 
 if [ "$fail" -ne 0 ]; then
@@ -321,7 +399,12 @@ if [ -d "$ROOT/tests" ]; then
       }
       echo $out;' "$tf" 2>/dev/null || true)"
 
-    for t in "${GATE_F_TABLES[@]}"; do
+    # cod_collection_events is included from 2026-12-04: it has a real migration now, so a
+    # Schema::create() in a test is the same fabricated-schema hazard as for the six money
+    # tables -- and worse in one way, because the thing the fabrication would hide is the
+    # NOT NULL on the two attribution columns and the unique key on order_id, i.e. the replay
+    # and "collected by nobody" guards. One test really did carry a three-column stand-in.
+    for t in "${GATE_F_TABLES[@]}" cod_collection_events; do
       if printf '%s' "$code" | grep -Eq "Schema::create\\(\\s*['\"]${t}['\"]"; then
         test_offenders="${test_offenders}${tf} creates ${t}"$'\n'
       fi
@@ -344,5 +427,6 @@ fi
 
 echo "GATE F intact: each of the 6 money tables is created by exactly one discoverable"
 echo "migration; every migration that creates one of the 15 verifies structure and drops"
-echo "nothing on rollback; cod_collection_events is created by nothing; no test creates a money"
-echo "table; and $drafts superseded drafts are still parked and non-runnable."
+echo "nothing on rollback; cod_collection_events is created by exactly one migration that"
+echo "verifies its own measured structure and drops nothing; no test creates any of the seven;"
+echo "and $drafts superseded drafts are still parked and non-runnable."

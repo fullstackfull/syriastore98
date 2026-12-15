@@ -1,0 +1,384 @@
+
+FRAGMENTS CAPTURED: 26 of 29
+    brand-sales-body           combos=4  chars=572
+    category-sales-body        combos=4  chars=571
+    customer-status-toggle     combos=4  chars=0
+    customer-status-toggle-off combos=4  chars=0
+    finance-add-balance-modal  combos=4  chars=58
+    finance-deduct-balance-modal combos=4  chars=93
+    finance-payment-status-inline combos=4  chars=28
+    finance-withdrawal-actions combos=4  chars=103
+    finance-withdrawal-reject-modal combos=4  chars=116
+    finance-withdrawal-request-modal combos=4  chars=155
+    order-filter-bar           combos=4  chars=332
+    order-note-author          combos=4  chars=51
+    order-preview-panel        combos=4  chars=395
+    order-saved-views          combos=4  chars=31
+    order-view-modal           combos=4  chars=225
+    product-filter-bar         combos=4  chars=248
+    product-filter-bar-applied combos=4  chars=313
+    product-preview-panel      combos=4  chars=284
+    product-sales-body         combos=4  chars=409
+    stock-low-rows             combos=4  chars=268
+    stock-most-rows            combos=4  chars=476
+    stock-out-rows             combos=4  chars=237
+    variant-delete-dialog      combos=4  chars=162
+    variant-panels-create      combos=4  chars=6
+    variant-panels-saved       combos=4  chars=79
+    x-datatable                combos=4  chars=851
+
+FINDINGS: 508  {"contrast":84,"nameless":168,"premise":12,"latin":244}
+
+nameless | a
+   x64  order-view-modal/en-ltr-light, order-view-modal/en-ltr-light, x-datatable/en-ltr-light, x-datatable/en-ltr-light, x-datatable/en-ltr-light, ...
+
+nameless | input[checkbox]
+   x44  x-datatable/en-ltr-light, x-datatable/en-ltr-light, x-datatable/en-ltr-light, x-datatable/en-ltr-light, x-datatable/en-ltr-light, ...
+
+contrast | 3.44:1 needs 4.5  button.btn.btn-secondary  "Cancel"
+   x16  finance-add-balance-modal/en-ltr-light, finance-deduct-balance-modal/en-ltr-light, finance-withdrawal-request-modal/en-ltr-light, finance-withdrawal-reject-modal/en-ltr-light, finance-add-balance-modal/en-ltr-dark, ...
+
+nameless | button[button]
+   x16  finance-add-balance-modal/en-ltr-light, finance-deduct-balance-modal/en-ltr-light, finance-withdrawal-request-modal/en-ltr-light, finance-withdrawal-reject-modal/en-ltr-light, finance-add-balance-modal/en-ltr-dark, ...
+
+nameless | input[number][name=amount]
+   x12  finance-add-balance-modal/en-ltr-light, finance-deduct-balance-modal/en-ltr-light, finance-withdrawal-request-modal/en-ltr-light, finance-add-balance-modal/en-ltr-dark, finance-deduct-balance-modal/en-ltr-dark, ...
+
+nameless | select[name=payment_status]
+   x8  order-note-author/en-ltr-light, finance-payment-status-inline/en-ltr-light, order-note-author/en-ltr-dark, finance-payment-status-inline/en-ltr-dark, order-note-author/ar-rtl-light, ...
+
+nameless | textarea[name=description]
+   x8  finance-add-balance-modal/en-ltr-light, finance-deduct-balance-modal/en-ltr-light, finance-add-balance-modal/en-ltr-dark, finance-deduct-balance-modal/en-ltr-dark, finance-add-balance-modal/ar-rtl-light, ...
+
+latin | "Action" in "Action"
+   x8  stock-low-rows/ar-rtl-light, stock-out-rows/ar-rtl-light, stock-most-rows/ar-rtl-light, x-datatable/ar-rtl-light, stock-low-rows/ar-rtl-dark, ...
+
+latin | "over selected period." in "Order value over the selected period."
+   x6  category-sales-body/ar-rtl-light, brand-sales-body/ar-rtl-light, product-sales-body/ar-rtl-light, category-sales-body/ar-rtl-dark, brand-sales-body/ar-rtl-dark, ...
+
+latin | "January" in "January"
+   x6  category-sales-body/ar-rtl-light, brand-sales-body/ar-rtl-light, product-sales-body/ar-rtl-light, category-sales-body/ar-rtl-dark, brand-sales-body/ar-rtl-dark, ...
+
+latin | "February" in "February"
+   x6  category-sales-body/ar-rtl-light, brand-sales-body/ar-rtl-light, product-sales-body/ar-rtl-light, category-sales-body/ar-rtl-dark, brand-sales-body/ar-rtl-dark, ...
+
+latin | "March" in "March"
+   x6  category-sales-body/ar-rtl-light, brand-sales-body/ar-rtl-light, product-sales-body/ar-rtl-light, category-sales-body/ar-rtl-dark, brand-sales-body/ar-rtl-dark, ...
+
+latin | "April" in "April"
+   x6  category-sales-body/ar-rtl-light, brand-sales-body/ar-rtl-light, product-sales-body/ar-rtl-light, category-sales-body/ar-rtl-dark, brand-sales-body/ar-rtl-dark, ...
+
+latin | "Show numbers" in "Show the numbers"
+   x6  category-sales-body/ar-rtl-light, brand-sales-body/ar-rtl-light, product-sales-body/ar-rtl-light, category-sales-body/ar-rtl-dark, brand-sales-body/ar-rtl-dark, ...
+
+latin | "Day" in "Day"
+   x6  category-sales-body/ar-rtl-light, brand-sales-body/ar-rtl-light, product-sales-body/ar-rtl-light, category-sales-body/ar-rtl-dark, brand-sales-body/ar-rtl-dark, ...
+
+latin | "Name" in "Product Name"
+   x6  stock-low-rows/ar-rtl-light, stock-out-rows/ar-rtl-light, stock-most-rows/ar-rtl-light, stock-low-rows/ar-rtl-dark, stock-out-rows/ar-rtl-dark, ...
+
+latin | "Category" in "Category"
+   x6  stock-low-rows/ar-rtl-light, stock-out-rows/ar-rtl-light, stock-most-rows/ar-rtl-light, stock-low-rows/ar-rtl-dark, stock-out-rows/ar-rtl-dark, ...
+
+latin | "Status" in "Stock Status"
+   x6  stock-low-rows/ar-rtl-light, stock-out-rows/ar-rtl-light, stock-most-rows/ar-rtl-light, stock-low-rows/ar-rtl-dark, stock-out-rows/ar-rtl-dark, ...
+
+latin | "Quntity" in "Stock Quntity"
+   x6  stock-low-rows/ar-rtl-light, stock-out-rows/ar-rtl-light, stock-most-rows/ar-rtl-light, stock-low-rows/ar-rtl-dark, stock-out-rows/ar-rtl-dark, ...
+
+latin | "Amount" in "Amount"
+   x6  finance-add-balance-modal/ar-rtl-light, finance-deduct-balance-modal/ar-rtl-light, finance-withdrawal-request-modal/ar-rtl-light, finance-add-balance-modal/ar-rtl-dark, finance-deduct-balance-modal/ar-rtl-dark, ...
+
+contrast | 4.13:1 needs 4.5  dt.  "Subtotal"
+   x4  order-preview-panel/en-ltr-light, order-preview-panel/en-ltr-dark, order-preview-panel/ar-rtl-light, order-preview-panel/ar-rtl-dark
+
+contrast | 4.13:1 needs 4.5  dt.  "Order value"
+   x4  order-preview-panel/en-ltr-light, order-preview-panel/en-ltr-dark, order-preview-panel/ar-rtl-light, order-preview-panel/ar-rtl-dark
+
+contrast | 4.13:1 needs 4.5  dt.  "Price"
+   x4  product-preview-panel/en-ltr-light, product-preview-panel/en-ltr-dark, product-preview-panel/ar-rtl-light, product-preview-panel/ar-rtl-dark
+
+contrast | 2.52:1 needs 4.5  a.btn.btn-sm.btn-info.me-2.d  "Delivered"
+   x4  order-view-modal/en-ltr-light, order-view-modal/en-ltr-dark, order-view-modal/ar-rtl-light, order-view-modal/ar-rtl-dark
+
+contrast | 2.14:1 needs 4.5  a.btn.btn-sm.btn-success.me-  "Edit Order"
+   x4  order-view-modal/en-ltr-light, order-view-modal/en-ltr-dark, order-view-modal/ar-rtl-light, order-view-modal/ar-rtl-dark
+
+contrast | 2.59:1 needs 4.5  a.page-link  "1"
+   x4  x-datatable/en-ltr-light, x-datatable/en-ltr-dark, x-datatable/ar-rtl-light, x-datatable/ar-rtl-dark
+
+premise | container #customer-table td:has(.ss-badge__dot) is not in the DOM
+   x4  customer-status-guest/en-ltr-light, customer-status-guest/en-ltr-dark, customer-status-guest/ar-rtl-light, customer-status-guest/ar-rtl-dark
+
+premise | landed on /customer, asked for /flash-sale
+   x4  flash-sale-status-cell/en-ltr-light, flash-sale-status-cell/en-ltr-dark, flash-sale-status-cell/ar-rtl-light, flash-sale-status-cell/ar-rtl-dark
+
+nameless | select[name=delivery_boy]
+   x4  order-note-author/en-ltr-light, order-note-author/en-ltr-dark, order-note-author/ar-rtl-light, order-note-author/ar-rtl-dark
+
+contrast | 2.14:1 needs 4.5  button.btn.btn-success  "Add Balance"
+   x4  finance-add-balance-modal/en-ltr-light, finance-add-balance-modal/en-ltr-dark, finance-add-balance-modal/ar-rtl-light, finance-add-balance-modal/ar-rtl-dark
+
+contrast | 4.46:1 needs 4.5  div.alert.alert-warning  "Available balance: 18,450."
+   x4  finance-deduct-balance-modal/en-ltr-light, finance-deduct-balance-modal/en-ltr-dark, finance-deduct-balance-modal/ar-rtl-light, finance-deduct-balance-modal/ar-rtl-dark
+
+contrast | 4.46:1 needs 4.5  strong.  "18,450.00"
+   x4  finance-deduct-balance-modal/en-ltr-light, finance-deduct-balance-modal/en-ltr-dark, finance-deduct-balance-modal/ar-rtl-light, finance-deduct-balance-modal/ar-rtl-dark
+
+contrast | 4.26:1 needs 4.5  button.btn.btn-danger  "Deduct Balance"
+   x4  finance-deduct-balance-modal/en-ltr-light, finance-deduct-balance-modal/en-ltr-dark, finance-deduct-balance-modal/ar-rtl-light, finance-deduct-balance-modal/ar-rtl-dark
+
+contrast | 4.41:1 needs 4.5  div.alert.alert-info  "Available Balance: 18,450."
+   x4  finance-withdrawal-request-modal/en-ltr-light, finance-withdrawal-request-modal/en-ltr-dark, finance-withdrawal-request-modal/ar-rtl-light, finance-withdrawal-request-modal/ar-rtl-dark
+
+contrast | 4.41:1 needs 4.5  strong.  "18,450.00"
+   x4  finance-withdrawal-request-modal/en-ltr-light, finance-withdrawal-request-modal/en-ltr-dark, finance-withdrawal-request-modal/ar-rtl-light, finance-withdrawal-request-modal/ar-rtl-dark
+
+nameless | select[name=payment_method]
+   x4  finance-withdrawal-request-modal/en-ltr-light, finance-withdrawal-request-modal/en-ltr-dark, finance-withdrawal-request-modal/ar-rtl-light, finance-withdrawal-request-modal/ar-rtl-dark
+
+nameless | textarea[name=payment_details]
+   x4  finance-withdrawal-request-modal/en-ltr-light, finance-withdrawal-request-modal/en-ltr-dark, finance-withdrawal-request-modal/ar-rtl-light, finance-withdrawal-request-modal/ar-rtl-dark
+
+nameless | textarea[name=store_note]
+   x4  finance-withdrawal-request-modal/en-ltr-light, finance-withdrawal-request-modal/en-ltr-dark, finance-withdrawal-request-modal/ar-rtl-light, finance-withdrawal-request-modal/ar-rtl-dark
+
+contrast | 1.68:1 needs 4.5  span.badge.bg-warning  "Pending"
+   x4  finance-withdrawal-actions/en-ltr-light, finance-withdrawal-actions/en-ltr-dark, finance-withdrawal-actions/ar-rtl-light, finance-withdrawal-actions/ar-rtl-dark
+
+contrast | 2.14:1 needs 4.5  button.btn.btn-sm.btn-success  "Approve"
+   x4  finance-withdrawal-actions/en-ltr-light, finance-withdrawal-actions/en-ltr-dark, finance-withdrawal-actions/ar-rtl-light, finance-withdrawal-actions/ar-rtl-dark
+
+contrast | 4.26:1 needs 4.5  button.btn.btn-sm.btn-danger  "Reject"
+   x4  finance-withdrawal-actions/en-ltr-light, finance-withdrawal-actions/en-ltr-dark, finance-withdrawal-actions/ar-rtl-light, finance-withdrawal-actions/ar-rtl-dark
+
+contrast | 4.46:1 needs 4.5  div.alert.alert-warning  "The amount will be returne"
+   x4  finance-withdrawal-reject-modal/en-ltr-light, finance-withdrawal-reject-modal/en-ltr-dark, finance-withdrawal-reject-modal/ar-rtl-light, finance-withdrawal-reject-modal/ar-rtl-dark
+
+contrast | 4.26:1 needs 4.5  button.btn.btn-danger  "Reject Withdrawal"
+   x4  finance-withdrawal-reject-modal/en-ltr-light, finance-withdrawal-reject-modal/en-ltr-dark, finance-withdrawal-reject-modal/ar-rtl-light, finance-withdrawal-reject-modal/ar-rtl-dark
+
+premise | container holds 0 chars of text (floor 20) and no visible control (fragment never arrived)
+   x4  variant-panels-rebuild/en-ltr-light, variant-panels-rebuild/en-ltr-dark, variant-panels-rebuild/ar-rtl-light, variant-panels-rebuild/ar-rtl-dark
+
+latin | "Other" in "Other Payment"
+   x4  order-preview-panel/ar-rtl-light, order-view-modal/ar-rtl-light, order-preview-panel/ar-rtl-dark, order-view-modal/ar-rtl-dark
+
+latin | "Total" in "Total"
+   x4  order-view-modal/ar-rtl-light, product-sales-body/ar-rtl-light, order-view-modal/ar-rtl-dark, product-sales-body/ar-rtl-dark
+
+latin | "Soaps" in "Soaps"
+   x4  category-sales-body/ar-rtl-light, stock-out-rows/ar-rtl-light, category-sales-body/ar-rtl-dark, stock-out-rows/ar-rtl-dark
+
+latin | "May" in "May"
+   x4  category-sales-body/ar-rtl-light, product-sales-body/ar-rtl-light, category-sales-body/ar-rtl-dark, product-sales-body/ar-rtl-dark
+
+latin | "Apply" in "Apply filters"
+   x4  product-filter-bar-applied/ar-rtl-light, order-filter-bar/ar-rtl-light, product-filter-bar-applied/ar-rtl-dark, order-filter-bar/ar-rtl-dark
+
+latin | "Clear" in "Clear filters"
+   x4  product-filter-bar-applied/ar-rtl-light, order-filter-bar/ar-rtl-light, product-filter-bar-applied/ar-rtl-dark, order-filter-bar/ar-rtl-dark
+
+latin | "Reason" in "Reason / Description"
+   x4  finance-add-balance-modal/ar-rtl-light, finance-deduct-balance-modal/ar-rtl-light, finance-add-balance-modal/ar-rtl-dark, finance-deduct-balance-modal/ar-rtl-dark
+
+latin | "Cancel" in "Cancel"
+   x4  finance-withdrawal-reject-modal/ar-rtl-light, variant-delete-dialog/ar-rtl-light, finance-withdrawal-reject-modal/ar-rtl-dark, variant-delete-dialog/ar-rtl-dark
+
+latin | "preview" in "Order preview"
+   x2  order-preview-panel/ar-rtl-light, order-preview-panel/ar-rtl-dark
+
+latin | "Fulfilment" in "Fulfilment"
+   x2  order-preview-panel/ar-rtl-light, order-preview-panel/ar-rtl-dark
+
+latin | "line" in "No line items recorded"
+   x2  order-preview-panel/ar-rtl-light, order-preview-panel/ar-rtl-dark
+
+latin | "has rows stored against" in "This order has no product rows stored agains"
+   x2  order-preview-panel/ar-rtl-light, order-preview-panel/ar-rtl-dark
+
+latin | "Totals" in "Totals"
+   x2  order-preview-panel/ar-rtl-light, order-preview-panel/ar-rtl-dark
+
+latin | "Subtotal" in "Subtotal"
+   x2  order-preview-panel/ar-rtl-light, order-preview-panel/ar-rtl-dark
+
+latin | "what was worth when placed." in "Order value is what this order was worth whe"
+   x2  order-preview-panel/ar-rtl-light, order-preview-panel/ar-rtl-dark
+
+latin | "Open full" in "Open full order"
+   x2  order-preview-panel/ar-rtl-light, order-preview-panel/ar-rtl-dark
+
+latin | "preview" in "Product preview"
+   x2  product-preview-panel/ar-rtl-light, product-preview-panel/ar-rtl-dark
+
+latin | "Pricing" in "Pricing"
+   x2  product-preview-panel/ar-rtl-light, product-preview-panel/ar-rtl-dark
+
+latin | "This the listed price. revenue" in "This is the listed price. It is not revenue,"
+   x2  product-preview-panel/ar-rtl-light, product-preview-panel/ar-rtl-dark
+
+latin | "Details" in "Details"
+   x2  product-preview-panel/ar-rtl-light, product-preview-panel/ar-rtl-dark
+
+latin | "recorded" in "Not recorded"
+   x2  product-preview-panel/ar-rtl-light, product-preview-panel/ar-rtl-dark
+
+latin | "Last saved" in "Last saved"
+   x2  product-preview-panel/ar-rtl-light, product-preview-panel/ar-rtl-dark
+
+latin | "Nov" in "30 Nov 2026"
+   x2  product-preview-panel/ar-rtl-light, product-preview-panel/ar-rtl-dark
+
+latin | "Open full" in "Open full product"
+   x2  product-preview-panel/ar-rtl-light, product-preview-panel/ar-rtl-dark
+
+latin | "Billing" in "Billing Information"
+   x2  order-view-modal/ar-rtl-light, order-view-modal/ar-rtl-dark
+
+latin | "Item" in "Item"
+   x2  order-view-modal/ar-rtl-light, order-view-modal/ar-rtl-dark
+
+latin | "Quantity" in "Quantity"
+   x2  order-view-modal/ar-rtl-light, order-view-modal/ar-rtl-dark
+
+latin | "Edit" in "Edit Order"
+   x2  order-view-modal/ar-rtl-light, order-view-modal/ar-rtl-dark
+
+latin | "Homeware" in "Homeware"
+   x2  category-sales-body/ar-rtl-light, category-sales-body/ar-rtl-dark
+
+latin | "Scarves Shawls" in "Scarves & Shawls"
+   x2  category-sales-body/ar-rtl-light, category-sales-body/ar-rtl-dark
+
+latin | "Summary" in "Category Sales Summary"
+   x2  category-sales-body/ar-rtl-light, category-sales-body/ar-rtl-dark
+
+latin | "Damascene Silk" in "Damascene Silk"
+   x2  brand-sales-body/ar-rtl-light, brand-sales-body/ar-rtl-dark
+
+latin | "Aleppo Weave" in "Aleppo Weave"
+   x2  brand-sales-body/ar-rtl-light, brand-sales-body/ar-rtl-dark
+
+latin | "Homs Cotton" in "Homs Cotton"
+   x2  brand-sales-body/ar-rtl-light, brand-sales-body/ar-rtl-dark
+
+latin | "All" in "All Brands"
+   x2  brand-sales-body/ar-rtl-light, brand-sales-body/ar-rtl-dark
+
+latin | "Summary" in "Brand Sales Summary"
+   x2  brand-sales-body/ar-rtl-light, brand-sales-body/ar-rtl-dark
+
+latin | "Summary" in "Product Sales Summary"
+   x2  product-sales-body/ar-rtl-light, product-sales-body/ar-rtl-dark
+
+latin | "June" in "June"
+   x2  product-sales-body/ar-rtl-light, product-sales-body/ar-rtl-dark
+
+latin | "July" in "July"
+   x2  product-sales-body/ar-rtl-light, product-sales-body/ar-rtl-dark
+
+latin | "August" in "August"
+   x2  product-sales-body/ar-rtl-light, product-sales-body/ar-rtl-dark
+
+latin | "September" in "September"
+   x2  product-sales-body/ar-rtl-light, product-sales-body/ar-rtl-dark
+
+latin | "October" in "October"
+   x2  product-sales-body/ar-rtl-light, product-sales-body/ar-rtl-dark
+
+latin | "November" in "November"
+   x2  product-sales-body/ar-rtl-light, product-sales-body/ar-rtl-dark
+
+latin | "December" in "December"
+   x2  product-sales-body/ar-rtl-light, product-sales-body/ar-rtl-dark
+
+latin | "Hand-loomed Table Runner" in "Hand-loomed Table Runner"
+   x2  stock-low-rows/ar-rtl-light, stock-low-rows/ar-rtl-dark
+
+latin | "Brocade Cushion Cover" in "Brocade Cushion Cover"
+   x2  stock-out-rows/ar-rtl-light, stock-out-rows/ar-rtl-dark
+
+latin | "Linen Tea Towel" in "Linen Tea Towel Set"
+   x2  stock-most-rows/ar-rtl-light, stock-most-rows/ar-rtl-dark
+
+latin | "Per Page" in "Entries Per Page"
+   x2  x-datatable/ar-rtl-light, x-datatable/ar-rtl-dark
+
+latin | "Name" in "Name"
+   x2  x-datatable/ar-rtl-light, x-datatable/ar-rtl-dark
+
+latin | "Cover Image" in "Cover Image"
+   x2  x-datatable/ar-rtl-light, x-datatable/ar-rtl-dark
+
+latin | "Review" in "Review"
+   x2  x-datatable/ar-rtl-light, x-datatable/ar-rtl-dark
+
+latin | "Price" in "Price"
+   x2  x-datatable/ar-rtl-light, x-datatable/ar-rtl-dark
+
+latin | "Quantity" in "Stock Quantity"
+   x2  x-datatable/ar-rtl-light, x-datatable/ar-rtl-dark
+
+latin | "Showing" in "Showing 1 to 10 of 32 entries"
+   x2  x-datatable/ar-rtl-light, x-datatable/ar-rtl-dark
+
+latin | "Applies with tracking on." in "Applies to products with stock tracking on."
+   x2  product-filter-bar/ar-rtl-light, product-filter-bar/ar-rtl-dark
+
+latin | "Apply filters" in "Apply filters"
+   x2  product-filter-bar/ar-rtl-light, product-filter-bar/ar-rtl-dark
+
+latin | "Applies with tracking" in "Applies to products with stock tracking on."
+   x2  product-filter-bar-applied/ar-rtl-light, product-filter-bar-applied/ar-rtl-dark
+
+latin | "on." in "Filters are on."
+   x2  order-filter-bar/ar-rtl-light, order-filter-bar/ar-rtl-dark
+
+latin | "Returns" in "Returns"
+   x2  order-filter-bar/ar-rtl-light, order-filter-bar/ar-rtl-dark
+
+latin | "From" in "From"
+   x2  order-filter-bar/ar-rtl-light, order-filter-bar/ar-rtl-dark
+
+latin | "these" in "Save these filters as"
+   x2  order-saved-views/ar-rtl-light, order-saved-views/ar-rtl-dark
+
+latin | "view" in "Save view"
+   x2  order-saved-views/ar-rtl-light, order-saved-views/ar-rtl-dark
+
+latin | "Method" in "Payment Method"
+   x2  finance-withdrawal-request-modal/ar-rtl-light, finance-withdrawal-request-modal/ar-rtl-dark
+
+latin | "Details" in "Payment Details"
+   x2  finance-withdrawal-request-modal/ar-rtl-light, finance-withdrawal-request-modal/ar-rtl-dark
+
+latin | "Note" in "Note"
+   x2  finance-withdrawal-request-modal/ar-rtl-light, finance-withdrawal-request-modal/ar-rtl-dark
+
+latin | "Submit" in "Submit Withdrawal Request"
+   x2  finance-withdrawal-request-modal/ar-rtl-light, finance-withdrawal-request-modal/ar-rtl-dark
+
+latin | "account" in "Probe account"
+   x2  finance-withdrawal-actions/ar-rtl-light, finance-withdrawal-actions/ar-rtl-dark
+
+latin | "will returned available balance." in "The amount will be returned to the store ava"
+   x2  finance-withdrawal-reject-modal/ar-rtl-light, finance-withdrawal-reject-modal/ar-rtl-dark
+
+latin | "S-Natural" in "S-Natural"
+   x2  variant-panels-saved/ar-rtl-light, variant-panels-saved/ar-rtl-dark
+
+latin | "S-Indigo" in "S-Indigo"
+   x2  variant-panels-saved/ar-rtl-light, variant-panels-saved/ar-rtl-dark
+
+latin | "M-Natural" in "M-Natural"
+   x2  variant-panels-saved/ar-rtl-light, variant-panels-saved/ar-rtl-dark
+
+latin | "M-Indigo" in "M-Indigo"
+   x2  variant-panels-saved/ar-rtl-light, variant-panels-saved/ar-rtl-dark
+
+latin | "Indigo" in "Indigo"
+   x2  variant-panels-create/ar-rtl-light, variant-panels-create/ar-rtl-dark
+
+latin | "cannot undone. price stock carries" in "This cannot be undone. The price, stock and "
+   x2  variant-delete-dialog/ar-rtl-light, variant-delete-dialog/ar-rtl-dark

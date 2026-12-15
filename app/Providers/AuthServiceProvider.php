@@ -25,7 +25,7 @@ class AuthServiceProvider extends ServiceProvider
         // P2-04-9. Registered so `$user->can('view', $savedView)` resolves; the screen-scoped
         // abilities (`viewAny`, `create`) take a string and are called on the policy instance
         // through the gate, which Laravel supports for a policy bound to the model class.
-        \App\Models\SavedView::class => \App\Policies\SavedViewPolicy::class,
+        \App\Models\SavedView::class => \App\Policies\SavedViewPolicy::class, \App\Models\Store::class => \App\Policies\StorePolicy::class, // `P2.5-K-04` (owner, 2026-11-30): "gate the merchant-identity door". ON THE SAME LINE, deliberately -- a new line here shifts every `AuthServiceProvider:<n>` citation below it, and six exist (`:43-45`, `:44`, `:47-82`, `:109-123`, `:117`, `:118-121`) across tests, a Blade view and three documents. REGISTERED although Laravel's default guesser already resolves `App\Models\Store` to `App\Policies\StorePolicy` -- measured, by removing this entry and watching the binding still hold -- because every other policy here is explicit too, and an implicitly-resolved policy is one rename away from answering FALSE for everybody, which reads as a working gate while being a lockout. Pinned by `P25K04StoreIdentityPolicyTest::test_the_policy_is_registered_for_the_store_model`.
     ];
 
     /**

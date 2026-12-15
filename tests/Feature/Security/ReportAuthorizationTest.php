@@ -55,6 +55,13 @@ class ReportAuthorizationTest extends SecurityTestCase
             'downloadable sales' => ['/order-downloadable-reports', 'Manage Order Reports'],
             'order status' => ['/Status-reports', 'Manage Order Reports'],
             'country orders' => ['/order-country-reports', 'Manage Order Reports'],
+            /* Section 04-D bullet 10's carrier-performance screen. Added to THIS provider
+               rather than re-tested elsewhere: the three cases below are the ones every
+               sibling report gets -- a staff member with no permission is refused, the
+               matching permission opens it while a different report permission does not,
+               and the owner and the operator are admitted -- and a second copy of them
+               in the screen's own suite would drift from these. */
+            'carrier performance' => ['/delivery-performance-reports', 'Manage Order Reports'],
             'stock report' => ['/stock-reports', 'Manage Stock Reports'],
             'stock report (short)' => ['/stock-report', 'Manage Stock Reports'],
             'low stock' => ['/stock-report/low-stock', 'Manage Stock Reports'],
@@ -109,34 +116,165 @@ class ReportAuthorizationTest extends SecurityTestCase
 
     /**
      * creatorId() makes a CANONICALLY spelled 'super admin' its own owner, so the owner limb alone admits the operator; a non-canonical
-     * spelling ('Super Admin ') is the operator for every other check in the application (normalised comparison) and only the explicit
+     * spelling is the operator for every other check in the application (normalised comparison) and only the explicit
      * operator limb says so. Without this case the operator limb is unreachable and a removal check cannot tell it from the owner limb.
+     *
+     * THE FIXTURE WAS `' Super Admin '` -- LEADING *AND* TRAILING SPACE -- AND IT IS NOW
+     * `'Super Admin '`, trailing only. The docblock above already said `'Super Admin '` while the
+     * fixture said something else, which is the drift this edit resolves in the direction the rest
+     * of the codebase takes.
+     *
+     * `UserPolicy::isOperator()` normalises with `rtrim($type, ' ')` ON PURPOSE, matching MySQL's
+     * PAD SPACE: a TRAILING space is ignored by the engine, a LEADING one is not, and neither is a
+     * tab. So `'Super Admin '` is the operator to `isOperator()`, to MySQL and to every other gate,
+     * while `' Super Admin '` is NOT -- and this case exists to isolate the operator limb, not to
+     * assert that the report gate is more permissive than the engine.
+     *
+     * DO NOT "SIMPLIFY" THIS TO A CANONICAL SPELLING. A canonical `'super admin'` is admitted by
+     * the OWNER limb, because `creatorId()` returns its own id for that exact string -- so with a
+     * canonical fixture the operator limb becomes unreachable, deleting it leaves every case green,
+     * and this file stops being the one place that isolates it. The premise assertion below is what
+     * holds that open.
      */
     public function test_an_operator_whose_type_is_spelled_non_canonically_is_still_admitted(): void
     {
         [, $store] = $this->makeTenant();
-        $operator = $this->makePlatformAdmin(['type' => ' Super Admin ', 'current_store' => $store->id]);
+        $operator = $this->makePlatformAdmin(['type' => 'Super Admin ', 'current_store' => $store->id]);
         $this->assertNotSame((int) $operator->id, (int) $operator->creatorId(), 'Premise: the owner limb does NOT admit this principal.');
 
         $this->assertFalse($this->refused($this->actingAs($operator)->get('/order-reports-chart')));
     }
 
+    /**
+     * A LEADING-SPACE `users.type` IS NOT THE OPERATOR, AND THE REPORT GATE USED TO THINK IT WAS.
+     *
+     * Found by the independent review of `P05-18`. `ReportAccess::permits()` normalised with
+     * `strtolower(trim(...))`; `UserPolicy::isOperator()` -- which two files beside it call *"the
+     * one definition"* -- uses `strtolower(rtrim($type, ' '))`, deliberately, to match MySQL's PAD
+     * SPACE. **So a `users.type` of `' super admin'` was an operator to the report gate and a
+     * non-operator to every other gate in the codebase, including the engine's own comparison.**
+     *
+     * LATENT RATHER THAN LIVE, and that was established rather than assumed: both writers of
+     * `users.type` trim the value, so the row needs hand-editing. It is converged anyway, because
+     * the convergence TIGHTENS -- the safe direction -- and because `SavedViewPolicy` delegates to
+     * `permits()` while its own docblock names `isOperator()` as the definition it uses.
+     *
+     * NOTHING RATCHETS THIS, which is why the case is here rather than in a census:
+     * `OperatorCheckCensusTest`'s pattern requires `type` immediately followed by the operator
+     * literal, and does not match `type)) === 'super admin'`.
+     *
+     * THE PREMISE MATTERS MORE THAN USUAL. This principal must be refused by the OWNER limb too,
+     * or the case proves nothing: `creatorId()` compares `$this->type` with the exact strings
+     * `'admin'` and `'super admin'`, so a leading space makes it return `created_by` instead of
+     * `id`. Both premises are asserted, and the principal holds no permission either. **Mutating
+     * the type to a canonical `'super admin'` makes the owner limb admit it and the premise fire --
+     * measured, CAUGHT**, which is why the fixture is a leading space and not a canonical spelling.
+     *
+     * THE EXPLICIT `created_by` IS BELT-AND-BRACES AND THE BATTERY SAYS SO. `makePlatformAdmin()`
+     * already defaults `created_by` to `null`, and `(int) null` is never a user id, so removing the
+     * line SURVIVES mutation. It is kept against a change to that helper's default rather than
+     * deleted, and recorded as a measured redundancy instead of being presented as load-bearing.
+     */
+    public function test_a_leading_space_in_the_type_is_refused_as_every_other_gate_refuses_it(): void
+    {
+        [$merchant, $store] = $this->makeTenant();
+
+        $impostor = $this->makePlatformAdmin([
+            'type' => ' super admin',
+            'current_store' => $store->id,
+            'created_by' => (int) $merchant->id,
+        ]);
+
+        $this->assertNotSame((int) $impostor->id, (int) $impostor->creatorId(),
+            'PREMISE FAILED: the owner limb admits this principal, so a refusal below would say '
+            . 'nothing about the operator limb.');
+        $this->assertFalse(\App\Policies\UserPolicy::isOperator($impostor),
+            'PREMISE FAILED: isOperator() admits a leading-space type, so there is nothing to '
+            . 'converge and this case is measuring the wrong thing.');
+        $this->assertFalse($impostor->isAbleTo('Manage Reports'),
+            'PREMISE FAILED: this principal holds Manage Reports, so the permission limb would '
+            . 'admit it whatever the operator limb says.');
+
+        $this->assertTrue(
+            $this->refused($this->actingAs($impostor->fresh())->get('/order-reports-chart')),
+            'A `users.type` of " super admin" was admitted to a report. Every other gate in this '
+            . 'codebase refuses it, and so does MySQL: `isOperator()` rtrims SPACE only, because '
+            . 'PAD SPACE ignores a trailing space and not a leading one.'
+        );
+    }
+
     /** An action the map does not name is held to `Manage Reports`, not left open and not held to nothing. */
     public function test_an_unmapped_action_falls_back_to_manage_reports(): void
     {
+        /*
+         * REWRITTEN 2026-11-26, AND THE REASON IS THE POINT OF THE CASE.
+         *
+         * This drove `GET /reports/1` -- the `show` stub of `Route::resource('reports', ...)`.
+         * `ReportController` defines no `show`, so that stub was one of the dead resource actions
+         * that answered HTTP 500, and the route is now `->only(['index'])`. `/reports/1` is
+         * therefore a 404, `refused()` accepts only a 403 or a redirect carrying the gate's
+         * message, and this case failed -- against a change that made the product STRICTLY BETTER.
+         *
+         * So the old shape measured the fallback THROUGH A DEAD ROUTE, and the route was the only
+         * way in. `ACTIONS`'s fallback still exists and is still fail-closed; what no longer exists
+         * is a routed action that reaches it. Driving the middleware DIRECTLY is the only way to
+         * see a property the route table cannot express -- the same reason the operator-gate tests
+         * had to call their handlers directly, because the middleware answers 403 first and the
+         * handler is never reached.
+         *
+         * Both properties are asserted here, so neither can be lost: the stub is GONE, and if it
+         * ever comes back the fallback will hold it to `Manage Reports`.
+         */
         [$merchant] = $this->makeTenant();
 
-        $none = $this->makeStaff($merchant);
-        $this->assertTrue($this->refused($this->actingAs($none->fresh())->get('/reports/1')), 'A resource stub with no mapping was open.');
+        /* PREMISE 1: `show` really is unmapped. If someone maps it, this case stops measuring the
+           fallback and must say so rather than passing for a new reason. */
+        $actions = (new \ReflectionClass(\App\Http\Middleware\ReportPermission::class))->getConstant('ACTIONS');
+        $this->assertArrayNotHasKey('show', $actions,
+            'Premise: `show` is no longer unmapped, so this case is not measuring the fallback.');
+
+        /* PREMISE 2: the dead stub really is withdrawn. This is the stronger property the route
+           change created, and it is asserted rather than assumed. */
+        $this->assertNull(\Illuminate\Support\Facades\Route::getRoutes()->getByName('reports.show'),
+            'The `reports.show` stub is routed again. It names a method ReportController does not '
+            . 'define, so it answers HTTP 500 -- re-withdraw it rather than mapping it.');
+
+        $drive = function ($user) {
+            $request = \Illuminate\Http\Request::create('/reports/1', 'GET');
+            $route = new \Illuminate\Routing\Route('GET', 'reports/{report}', [
+                'uses' => \App\Http\Controllers\ReportController::class . '@show',
+            ]);
+            $request->setRouteResolver(fn () => $route);
+
+            $this->actingAs($user->fresh());
+
+            $reached = false;
+            $response = (new \App\Http\Middleware\ReportPermission())->handle(
+                $request,
+                function () use (&$reached) {
+                    $reached = true;
+
+                    return new \Illuminate\Http\Response('reached', 200);
+                }
+            );
+
+            return [$reached, $response];
+        };
+
+        [$reached] = $drive($this->makeStaff($merchant));
+        $this->assertFalse($reached, 'An unmapped action was open to a staff member with no report permission.');
 
         $stock = $this->makeStaff($merchant);
         $this->grantPermission($stock, 'Manage Stock Reports');
-        $this->assertTrue($this->refused($this->actingAs($stock->fresh())->get('/reports/1')), 'An unrelated report permission opened an unmapped action.');
+        [$reached] = $drive($stock);
+        $this->assertFalse($reached, 'An unrelated report permission opened an unmapped action.');
 
         $holder = $this->makeStaff($merchant);
         $this->grantPermission($holder, 'Manage Reports');
-        $response = $this->actingAs($holder->fresh())->get('/reports/1');
-        $this->assertFalse($this->refused($response), 'Manage Reports did not open the fallback (the gate answered ' . $response->status() . ').');
+        [$reached, $response] = $drive($holder);
+        $this->assertTrue($reached,
+            'Manage Reports did not open the fallback (the gate answered ' . $response->getStatusCode() . '), '
+            . 'so the fallback is now fail-closed against EVERYBODY rather than held to Manage Reports.');
     }
 
     public function test_a_json_caller_is_answered_403_not_401(): void

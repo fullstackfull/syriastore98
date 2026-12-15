@@ -1,0 +1,86 @@
+{
+  "label": "menu-editor-after__dark-ar",
+  "claimedState": {
+    "surface": "/menus/1/edit",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "base": "http://127.0.0.1:8217",
+  "route": "/menus/1/edit",
+  "viewportWidth": 1440,
+  "status": 200,
+  "landed": "http://127.0.0.1:8217/menus/1/edit",
+  "premises": [],
+  "facts": {
+    "htmlDir": "rtl",
+    "bodyDir": "rtl",
+    "adminStylesheets": [
+      "http://127.0.0.1:8217/assets/css/plugins/style.css",
+      "http://127.0.0.1:8217/assets/css/rtl-style-dark.css",
+      "http://127.0.0.1:8217/css/rtl-custom.css?v=1796557622",
+      "http://127.0.0.1:8217/css/rtl-loader.css?v=1796557622"
+    ],
+    "debugBarPresent": false,
+    "h1": "القوائم",
+    "mainRowChildren": [
+      {
+        "tag": "div",
+        "cls": "col-xxl-3 col-lg-5 col-md-6 cat-form menu-tab-view",
+        "box": {
+          "x": 866,
+          "y": 221,
+          "w": 274,
+          "h": 367
+        },
+        "childCount": 2
+      },
+      {
+        "tag": "div",
+        "cls": "col-xxl-9 col-lg-7 col-md-6 cat-view",
+        "box": {
+          "x": 45,
+          "y": 221,
+          "w": 821,
+          "h": 367
+        },
+        "childCount": 4
+      }
+    ],
+    "catViews": [
+      {
+        "cls": "col-xxl-9 col-lg-7 col-md-6 cat-view",
+        "chain": [
+          "div.dash-container",
+          "div#ss-main.dash-content",
+          "div.row",
+          "div.col-xl-12",
+          "div.card",
+          "div.card-body",
+          "div.container-fluid",
+          "div#main-row.row",
+          "div.col-xxl-9.col-lg-7.col-md-6.cat-view"
+        ],
+        "box": {
+          "x": 45,
+          "y": 221,
+          "w": 821,
+          "h": 367
+        },
+        "childCount": 4,
+        "textLength": 740
+      }
+    ],
+    "pickerColumn": {
+      "box": {
+        "x": 866,
+        "y": 221,
+        "w": 274,
+        "h": 367
+      },
+      "childCount": 2
+    },
+    "nestedCatViews": 0,
+    "documentOverflowsViewport": false
+  }
+}

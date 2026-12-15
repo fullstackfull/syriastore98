@@ -564,7 +564,7 @@ if (! Schema::hasTable('store_wallets')) {
     }
 }
 
-// 79 of the 95 models are `Cachable` and the file cache was populated before these writes, so a
+// most models are `Cachable` and the file cache was populated before these writes, so a
 // stale list would keep rendering the empty state the seeding exists to remove.
 $cache = __DIR__ . '/../../../../storage/framework/cache/data';
 

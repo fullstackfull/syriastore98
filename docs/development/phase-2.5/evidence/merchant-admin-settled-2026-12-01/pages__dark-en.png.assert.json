@@ -1,0 +1,29 @@
+{
+  "capture": "pages__dark-en.png",
+  "capturedAt": "2026-12-01T10:09:36.831Z",
+  "claimed": {
+    "surface": "/pages",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/pages",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Pages",
+    "h1": "Pages",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 164,
+    "contentInnerTextLen": 164,
+    "contentHead": "10 25 50 100 Entries Per Page Page Name Page Slug Page Status Action Nothing here yet Items appear here once you add them. Showing 0 to 0 of 0 entries Previous ",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "18b1ace493ca8275f207d6c481d9fc94"
+  }
+}

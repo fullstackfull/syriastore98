@@ -1,0 +1,29 @@
+{
+  "capture": "shipping_zone__dark-en.png",
+  "capturedAt": "2026-12-01T01:46:21.823Z",
+  "claimed": {
+    "surface": "/shipping-zone",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/shipping-zone",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Shipping Zone",
+    "h1": "Shipping Zone",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 167,
+    "contentInnerTextLen": 169,
+    "contentHead": "10 25 50 100 Entries Per Page # Name Country State Shipping Method Action Nothing here yet Items appear here once you add them. Showing 0 to 0 of 0 entries Prev",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "c3851165e88b87e187219f3b3a69d52e"
+  }
+}

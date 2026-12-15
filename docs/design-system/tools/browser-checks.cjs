@@ -7,6 +7,26 @@
  * Each one prints PASS or FAIL and the measured value.
  */
 const { chromium } = require('playwright');
+const fs = require('fs');
+
+/*
+ * THE BROWSER PATH IS RESOLVED, NOT HARDCODED. 2026-12-06, found while wiring this suite into CI.
+ *
+ * This file launched with `executablePath: process.env.SS_CHROMIUM || '/opt/pw-browsers/chromium'`.
+ * That literal is the SESSION CONTAINER's path; on a GitHub runner, where Playwright installs its
+ * own browser under `~/.cache/ms-playwright`, it does not exist — and an empty `SS_CHROMIUM` does
+ * not help, because `''` is falsy and `||` falls straight back to the missing path. So the suite
+ * could not have launched in CI at all, which is the kind of defect only a wired run finds.
+ *
+ * Resolution order: an explicit `SS_CHROMIUM`, then the container path IF IT IS THERE, then
+ * Playwright's own resolution (no `executablePath` at all). The third arm is what makes this
+ * portable; the second keeps every existing local invocation behaving exactly as before.
+ */
+const SS_BROWSER_PATH = (() => {
+  if (process.env.SS_CHROMIUM) return process.env.SS_CHROMIUM;
+  if (fs.existsSync('/opt/pw-browsers/chromium')) return '/opt/pw-browsers/chromium';
+  return null;
+})();
 
 const BASE = process.env.SS_PREVIEW_BASE || 'http://127.0.0.1:8099/preview/';
 let pass = 0, fail = 0;
@@ -33,8 +53,9 @@ function contrast(a, b) {
 }
 
 (async () => {
-  const browser = await chromium.launch({ executablePath: process.env.SS_CHROMIUM || '/opt/pw-browsers/chromium' });
-  console.log(`Chromium ${browser.version()} via Playwright`);
+  const browser = await chromium.launch(SS_BROWSER_PATH ? { executablePath: SS_BROWSER_PATH } : {});
+  console.log(`Chromium ${browser.version()} via Playwright`
+    + ` (${SS_BROWSER_PATH || "Playwright's own installed browser"})`);
 
   // ---------------------------------------------------------------- A. keyboard
   console.log('\nA. KEYBOARD TRAVERSAL AND FOCUS INDICATOR  (new-en-full, 1280x900)');
@@ -42,8 +63,47 @@ function contrast(a, b) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     await page.goto(BASE + 'new-en-full.html');
 
+    /*
+     * THE EXPECTED NUMBER OF FOCUS STOPS IS COUNTED IN THE DOM, NOT TYPED HERE. 2026-12-06.
+     *
+     * This check used to read `stops.length === 13` with a hand-written breakdown beside it
+     * ("2 host breadcrumb links + 1 add button + 5 rows x 2 actions"), and the loop below pressed
+     * Tab exactly 16 times. Both were calibrated at the Sprint 01 handover and both were stale:
+     * the pilot screen gained a keyboard reorder control per row, so there are **23** focusable
+     * controls now, the loop SATURATED at 16, and the check reported `16` against an expected `13`.
+     * It had been failing ever since -- unnoticed, because this suite was a documented manual run
+     * and nothing ran it (`P01-LEDGER-OWN-05` (c)).
+     *
+     * A literal count is the line-keyed-citation hazard in a different syntax: it is a promise that
+     * every future author will remember to bump it, and it fails in the direction that reads as a
+     * regression in the screen. Counting the controls in the page instead makes the assertion say
+     * what it always meant -- EVERY interactive control is reachable by Tab -- and makes it
+     * strictly stronger: a control added without a tab stop now fails, where `=== 13` would have
+     * gone on passing for as long as the totals happened to match.
+     *
+     * The loop bound is derived too, with a margin, so saturation can never masquerade as a count.
+     */
+    const focusable = await page.evaluate(() => {
+      const sel = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]),'
+        + ' select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+      // Rendered only: a control with no box cannot be tabbed to, and `<template>` content is a
+      // separate fragment that `document.querySelectorAll` does not reach at all -- which matters
+      // here because the preview emits the page's own pushed scripts inside an inert template.
+      const all = [...document.querySelectorAll(sel)].filter(el => el.getClientRects().length > 0);
+
+      return {
+        count: all.length,
+        breakdown: {
+          links: all.filter(el => el.tagName === 'A').length,
+          buttons: all.filter(el => el.tagName === 'BUTTON').length,
+          rows: document.querySelectorAll('li[data-id]').length,
+        },
+      };
+    });
+
     const stops = [];
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < focusable.count + 3; i++) {
       await page.keyboard.press('Tab');
       const info = await page.evaluate(() => {
         const el = document.activeElement;
@@ -71,8 +131,10 @@ function contrast(a, b) {
     }
 
     console.log(`  (${stops.length} focus stops reached by Tab)`);
-    check(stops.length === 13, 'every interactive control is reachable by Tab',
-      `${stops.length} stops: 2 host breadcrumb links + 1 add button + 5 rows x 2 actions`);
+    check(stops.length === focusable.count, 'every interactive control is reachable by Tab',
+      `${stops.length} stops / ${focusable.count} focusable controls in the DOM `
+      + `(${focusable.breakdown.links} links, ${focusable.breakdown.buttons} buttons, `
+      + `${focusable.breakdown.rows} records)`);
 
     // Split DS-owned controls from the host's page-header chrome (the "Home"
     // and parent-entity breadcrumb links, emitted by layouts/app.blade.php).
@@ -407,14 +469,27 @@ function contrast(a, b) {
       const dom = await page.evaluate(() => ({
         nodes: document.querySelectorAll('li[data-id]').length,
         html: document.documentElement.outerHTML.length,
+        // THE ROW-ACTION CONTROLS, COUNTED IN THE PAGE. See the note on the accessible-name check:
+        // that check pinned this number as a literal `10` taken at the Sprint 01 handover, and the
+        // screen now carries 20 (five records x move-up / move-down / edit / delete). Counted here
+        // so the assertion stays EXACT without being a promise that every future author remembers
+        // to bump a number.
+        rowActions: document.querySelectorAll('li[data-id] button, li[data-id] a[href]').length,
       }));
-      await page.evaluate(() => {
+      /* THE PROBE COUNT IS THE LOOP BOUND. Same correction as section A and for the same measured
+         reason: this loop was a literal 16 while the redesigned screen now carries 23 focusable
+         controls, so the before/after tables below were computed over a TRUNCATED walk -- "16/16"
+         was saturation, not completeness, and `rows(after)` came back 13 against 20 real row
+         actions. Derived here so the walk cannot silently stop short again. */
+      const probes = await page.evaluate(() => {
         window.__rest = {};
-        document.querySelectorAll('a[href], button').forEach((el, i) => {
+        const els = document.querySelectorAll('a[href], button');
+        els.forEach((el, i) => {
           el.dataset.probe = i;
           const c = getComputedStyle(el);
           window.__rest[i] = { bg: c.backgroundColor, border: c.borderTopColor, outline: c.outlineStyle };
         });
+        return els.length;
       });
       const cdp = await page.context().newCDPSession(page);
       await cdp.send('DOM.enable');
@@ -427,7 +502,7 @@ function contrast(a, b) {
         return (n && n.name && n.name.value) || '';
       };
       const stops = [];
-      for (let i = 0; i < 16; i++) {
+      for (let i = 0; i < probes + 3; i++) {
         await page.keyboard.press('Tab');
         await page.waitForTimeout(450);
         const s = await page.evaluate(() => {
@@ -524,9 +599,20 @@ function contrast(a, b) {
     const add = m => m.stops.find(s => /^Add/.test(s.name)) || { ax: '' };
     console.log(`  accessible name, first row's Edit:  before "${show(before.stops.find(s => s.term).ax)}"   after "${show(after.stops.find(s => s.term).ax)}"`);
     console.log(`  accessible name, add button:        before "${show(add(before).ax)}"   after "${show(add(after).ax)}"`);
-    check(rowNamed(before) === 0 && rowNamed(after) === rows(after) && rows(after) === 10,
+    /* `rows(after) === 10` WAS A HANDOVER COUNT AND THE SCREEN NOW CARRIES 20 -- five records with a
+       keyboard reorder pair each in addition to edit and delete. The count is now read out of the
+       page (`dom.rowActions`), which keeps the assertion EXACT -- every row-action control in the
+       DOM must be walked AND must be named -- while removing the literal. Same correction and same
+       reason as section A's tab-stop count: a typed count fails in the direction that reads as a
+       regression in the screen, and this suite's figures went stale precisely because nothing ran
+       it (`P01-LEDGER-OWN-05` (c)). The claim itself is unchanged and is if anything stricter: the
+       walk must now reach every row-action control, not merely ten of them. */
+    check(rowNamed(before) === 0
+          && rows(after) === after.dom.rowActions
+          && rowNamed(after) === rows(after),
       'every row action\'s accessible name says which record it acts on',
-      `before ${rowNamed(before)}/${rows(before)}, after ${rowNamed(after)}/${rows(after)}`);
+      `before ${rowNamed(before)}/${rows(before)}, after ${rowNamed(after)}/${rows(after)}`
+      + ` (${after.dom.rowActions} row-action controls in the DOM)`);
 
     console.log(`  li[data-id] nodes:  before ${before.dom.nodes}   after ${after.dom.nodes}  (5 records)`);
     check(after.dom.nodes === 5 && before.dom.nodes === 25,

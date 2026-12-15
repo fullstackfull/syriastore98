@@ -1,0 +1,29 @@
+{
+  "capture": "reports__dark-en.png",
+  "capturedAt": "2026-12-01T01:46:16.866Z",
+  "claimed": {
+    "surface": "/reports",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/reports",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Customer Reports",
+    "h1": "Customer Reports",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 67,
+    "contentInnerTextLen": 67,
+    "contentHead": "This year Last month This month Last 7 days Or pick a date Generate",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "8d99bb02b46fda1654817c3aa6614bf7"
+  }
+}

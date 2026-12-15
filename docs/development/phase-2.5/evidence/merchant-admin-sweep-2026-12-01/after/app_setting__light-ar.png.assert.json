@@ -1,0 +1,29 @@
+{
+  "capture": "app_setting__light-ar.png",
+  "capturedAt": "2026-12-01T01:46:48.416Z",
+  "claimed": {
+    "surface": "/app-setting",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/app-setting",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - إعدادات التخزين",
+    "h1": "إعدادات التخزين",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 988,
+    "contentInnerTextLen": 250,
+    "contentHead": "إعدادات التخزين إعدادات تحسين محركات البحث إعدادات مخصصة إعدادات الدفع إعدادات علامة الشحن إعدادات التخزين اسم المتجر تخزين البريد الإلكتروني مخزن السناجب لغة ا",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "dc3434cf8c54440dfedcbaac1942a986"
+  }
+}

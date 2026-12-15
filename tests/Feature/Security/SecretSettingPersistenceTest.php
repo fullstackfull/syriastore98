@@ -229,9 +229,17 @@ class SecretSettingPersistenceTest extends SecurityTestCase
         string $storageName,
         array $payload,
         string $witnessField,
-        string $witnessValue
+        string $witnessValue,
+        bool $platformManaged = false
     ): void {
-        $merchant = $this->makeMerchant();
+        /* `J182`: the storage panel is PLATFORM-MANAGED, so for its two rows the principal who may
+           reach the writer is the platform operator. The claim under test does not change -- a save
+           that leaves the masked secret box empty keeps the stored credential -- only who is
+           admitted. A merchant principal here would measure J182's refusal and report it as an
+           erased credential. */
+        $merchant = $platformManaged
+            ? $this->makePlatformAdmin()
+            : $this->makeMerchant();
         $this->grantPermission($merchant, 'Manage Store Setting');
 
         $store = \App\Models\Store::create([
@@ -258,7 +266,7 @@ class SecretSettingPersistenceTest extends SecurityTestCase
             . 'panel is probably refusing on its own validator');
     }
 
-    /** @return array<string, array{0:string,1:string,2:string,3:array,4:string,5:string}> */
+    /** @return array<string, array{0:string,1:string,2:string,3:array,4:string,5:string,6?:bool}> */
     public static function convertedPanels(): array
     {
         return [
@@ -306,7 +314,7 @@ class SecretSettingPersistenceTest extends SecurityTestCase
                     's3_endpoint' => 'https://s3.invented.test', 's3_max_upload_size' => '2048',
                     's3_storage_validation' => ['jpg', 'png'],
                 ],
-                's3_bucket', 'invented-bucket',
+                's3_bucket', 'invented-bucket', true,
             ],
             'storage (Wasabi)' => [
                 '/storage-settings', 'wasabi_secret', 'wasabi_secret',
@@ -316,7 +324,7 @@ class SecretSettingPersistenceTest extends SecurityTestCase
                     'wasabi_root' => 'root', 'wasabi_max_upload_size' => '2048',
                     'wasabi_storage_validation' => ['jpg', 'png'],
                 ],
-                'wasabi_bucket', 'invented-bucket-w',
+                'wasabi_bucket', 'invented-bucket-w', true,
             ],
         ];
     }

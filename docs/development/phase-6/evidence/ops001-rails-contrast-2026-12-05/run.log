@@ -1,0 +1,49 @@
+
+=== light-en  (theme=light dir=ltr lang=en) ===
+    state: store=1 cust_darklayout=off SITE_RTL=off users.language=en (operator@example.test, type=super admin, current_store=NULL)
+  /platform/operations                 theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+
+=== dark-en  (theme=dark dir=ltr lang=en) ===
+    state: store=1 cust_darklayout=on SITE_RTL=off users.language=en (operator@example.test, type=super admin, current_store=NULL)
+  /platform/operations                 theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=0 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+
+=== light-ar  (theme=light dir=rtl lang=ar) ===
+    state: store=1 cust_darklayout=off SITE_RTL=on users.language=ar (operator@example.test, type=super admin, current_store=NULL)
+  /platform/operations                 theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+
+=== dark-ar  (theme=dark dir=rtl lang=ar) ===
+    state: store=1 cust_darklayout=on SITE_RTL=on users.language=ar (operator@example.test, type=super admin, current_store=NULL)
+  /platform/operations                 theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=0 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+
+
+================ GROUPED CENSUS (colour, background, theme) ================
+
+
+================ PER-SURFACE SUMMARY ================
+surface (t=text c=control-label i=icon)light-en       dark-en        light-ar       dark-ar        
+A /platform/operations              0t/0c/0i       0t/0c/0i       0t/0c/0i       0t/0c/0i       
+
+================ CAPTURES (sha256 prefix -- four must differ) ================
+  7d514eb5f05589b4  light-en   /platform/operations
+  79d349838f2f238e  dark-en    /platform/operations
+  e526b56c6b2a2784  light-ar   /platform/operations
+  d85984217afebb57  dark-ar    /platform/operations
+
+================ RESULT ================
+surfaces requested      1
+combinations            4 (light-en, dark-en, light-ar, dark-ar)
+measured (surface x combo) 4 of 4
+premise failures        0
+unreachable             0
+contrast findings       0 in 0 groups
+off-origin requests aborted 24
+   ! light-en https://unpkg.com x2 -- ABORTED; a measurement that depended on it is not safe
+   ! light-en https://cdnjs.cloudflare.com x4 -- ABORTED; a measurement that depended on it is not safe
+   ! dark-en https://unpkg.com x2 -- ABORTED; a measurement that depended on it is not safe
+   ! dark-en https://cdnjs.cloudflare.com x4 -- ABORTED; a measurement that depended on it is not safe
+   ! light-ar https://unpkg.com x2 -- ABORTED; a measurement that depended on it is not safe
+   ! light-ar https://cdnjs.cloudflare.com x4 -- ABORTED; a measurement that depended on it is not safe
+   ! dark-ar https://unpkg.com x2 -- ABORTED; a measurement that depended on it is not safe
+   ! dark-ar https://cdnjs.cloudflare.com x4 -- ABORTED; a measurement that depended on it is not safe
+
+PASS

@@ -52,7 +52,7 @@ use Symfony\Component\HttpFoundation\Response;
  *  WHY THIS IS A MIDDLEWARE IN app/ AND NOT AN EDIT TO packages/.
  * ============================================================================================
  * The owner's instruction was to prefer a genuinely effective fix outside the protected package,
- * and one exists. Measured, not assumed -- tests/Feature/Tenancy/BulkDeleteRouteReachabilityTest
+ * and one exists. Measured, not assumed -- BulkDeleteAuthorizationTest::test_the_bulk_delete_endpoint_exists_and_this_guard_is_in_its_resolved_middleware_stack
  * asserts the resolved middleware stack of the `bulk-delete` route and finds, in order:
  *
  *   EncryptCookies, AddQueuedCookiesToResponse, StartSession, ShareErrorsFromSession,
@@ -89,7 +89,7 @@ use Symfony\Component\HttpFoundation\Response;
  *  C. PERMISSION. For the 23 types whose single-record `destroy()` already requires a named
  *     permission, the SAME name is required here. The names are not invented and not chosen:
  *     they are read out of those controllers, and
- *     BulkDeleteAuthorizationTest::test_every_permission_name_this_guard_requires_is_really_seeded
+ *     BulkDeleteAuthorizationTest::test_every_permission_name_this_guard_requires_is_created_by_the_seeder
  *     asserts each one is created by Utility::addNewData(). Types whose per-record path uses a
  *     POLICY instead (Order, OrderRefund, Role, Customer) or has no check at all get no
  *     permission gate here -- gating them on a name no seeder creates is the defect that locked
@@ -129,7 +129,7 @@ class BulkDeleteTenantGuard
      * neither reflection nor a container binding can reach it.
      *
      * A mirror can rot, so it is ratcheted:
-     * BulkDeleteAuthorizationTest::test_this_guard_knows_every_type_the_controller_knows parses
+     * BulkDeleteAuthorizationTest::test_this_guard_mirrors_every_type_and_class_the_controller_maps parses
      * the controller's source every run and fails by name on any type or class this const does
      * not match. And an unknown type is refused rather than passed, so the failure mode of a
      * stale mirror is a 403, not a cross-tenant delete.
@@ -214,17 +214,40 @@ class BulkDeleteTenantGuard
      * not a tenancy one.
      */
     /**
-     * Types that are a RECORD OF MONEY RECEIVED. Refused to every principal, operator included,
-     * pending an approved retention and correction policy (owner instruction, 2026-11-11).
+     * Types that are a RECORD OF MONEY MOVED. Refused to every principal, operator included.
+     *
+     * `plan-order` is money RECEIVED and joined this list on the owner's instruction of
+     * 2026-11-11, pending an approved retention and correction policy.
+     *
+     * `order-refunds` is money PAID OUT and joined it on the owner's ruling of 2026-12-03
+     * (`J334`), which says in terms that ordinary deletion of a financial refund record is
+     * prohibited for merchants, staff AND platform operators, with no operator exemption, and that
+     * the prohibition is to be completed WITHOUT waiting for the retention period to be settled.
+     * The retention period therefore remains an open owner question and nothing in this class
+     * depends on it: this list prohibits, it does not expire.
+     *
+     * THE CORRECTION PATH IS NOT A DELETION PATH, which is the other half of that ruling. An
+     * erroneous refund record is corrected by an audited COMPENSATING EVENT — see
+     * {@see \App\Services\RefundRecordCorrection} — which annotates the record and leaves it, its
+     * figures and its settlement history in place. Deliberately NOT a soft delete and NOT an
+     * archive: the ruling forbids any behaviour that removes a record from the duplicate-payment
+     * check, because `AccountProfileController::order_refund_request()`'s one-row-per-order
+     * `exists()` is what makes a second payout on the same order unreachable, and
+     * `store_order_financials.paid_amount` is preserved by design (`P4-F124`) so the entitlement
+     * ceiling does not shrink to stop one.
      *
      * Kept separate from `PLATFORM_GLOBAL` on purpose, even though `plan-order` appears in both.
      * `PLATFORM_GLOBAL` answers "may a MERCHANT delete this?" and is checked after the operator
      * bypass. This list answers "may ANYONE delete this?" and is checked before it. Merging them
      * would make the operator's reach over countries, states and cities depend on a financial rule,
      * which is not what the instruction says.
+     *
+     * Pinned in both directions — every principal refused, and the non-financial types still
+     * reachable — by `Tests\Feature\Security\RefundRecordDeletionProhibitionTest`.
      */
     public const FINANCIAL_RECORDS = [
         'plan-order',
+        'order-refunds',
     ];
 
     public const PLATFORM_GLOBAL = [
@@ -360,9 +383,11 @@ class BulkDeleteTenantGuard
          * retention and correction policy."* `BankTransferController::destroy()` was made to refuse
          * every caller for the same reason, and its docblock claimed the prohibition as a property
          * of the OPERATION. An independent review found that claim was false here: `plan-order` is
-         * in `PLATFORM_GLOBAL` (:216) and therefore refused to a merchant, but the operator branch
+         * in `self::PLATFORM_GLOBAL` and therefore refused to a merchant, but the operator branch
          * below `return $next($request)` **before** the platform-global denial ever runs, so the
          * operator could bulk-delete plan orders and the prohibition held on one route only.
+         * (That citation was a line number until 2026-12-03 and went stale on the very edit that
+         * added the second entry to the list above it — cite the symbol.)
          *
          * WHY THIS DOES NOT CONTRADICT THE EARLIER DECISION QUOTED BELOW. That decision kept
          * platform-administration types for the operator — countries, states, cities, newsletters —
@@ -371,13 +396,32 @@ class BulkDeleteTenantGuard
          * every other platform-administration type untouched. It refuses more and admits nobody, so
          * it is not a broadening of operator permissions.
          *
+         * `order-refunds`, added on the owner's ruling of 2026-12-03, is NOT a
+         * platform-administration type at all — it is merchant data — so for that entry this check
+         * is the whole of the prohibition rather than a narrowing of an operator reach. Its
+         * correction path is {@see \App\Services\RefundRecordCorrection}, which annotates and never
+         * removes.
+         *
          * `plan-request` is deliberately NOT here. It is a request to change plan, not a record of
          * money received; adding it would be scope the instruction does not cover.
          */
         $ssFinancialType = $request->input('type');
 
         if (is_string($ssFinancialType) && in_array($ssFinancialType, self::FINANCIAL_RECORDS, true)) {
-            return $this->reject(__('Deleting a payment record is not permitted.'));
+            /*
+             * THE REASON IS NAMED, AND FOR A REFUND IT NAMES THE CORRECTION PATH.
+             *
+             * Four other branches of this guard answer the same 403 with `Permission denied.`, so a
+             * refusal that did not say which rule fired could not be told apart from them — and a
+             * merchant meeting a bare permission error cannot tell that the record is protected
+             * rather than that they are under-permissioned. Both strings keep the substring
+             * `not permitted`, which is what the existing pin on the `plan-order` arm reads.
+             */
+            return $this->reject(
+                $ssFinancialType === 'order-refunds'
+                    ? __('Deleting a refund record is not permitted. Correct it with an audited correction instead.')
+                    : __('Deleting a payment record is not permitted.')
+            );
         }
 
         /*

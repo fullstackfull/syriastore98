@@ -238,7 +238,7 @@ class ProductCreateSaveReentrancyTest extends TestCase
         $this->assertStringContainsString('<a href="#" class="btn btn-badge btn-primary" id="submit-all"', $raw,
             self::VIEW . ': the header Save must stay an anchor. Converting it to a submit button '
             . 'would hand the save to native constraint validation, which already refuses this '
-            . 'form on load (cost_price is required, empty, and hidden in variant mode)');
+            . 'form on load: cost_price is `required` and empty)');
         $this->assertSame(1, substr_count($raw, 'data-ss-click-proxy="#submit-all"'),
             self::VIEW . ': the sticky action-bar Save must keep proxying to the same control');
 

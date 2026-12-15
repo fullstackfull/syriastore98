@@ -4769,7 +4769,18 @@ html[data-ss-theme="dark"] body .modal-content h3,
 html[data-ss-theme="dark"] body .modal-content h4,
 html[data-ss-theme="dark"] body .modal-content h5,
 html[data-ss-theme="dark"] body .modal-content h6,
-html[data-ss-theme="dark"] body .modal-content .modal-title {
+html[data-ss-theme="dark"] body .modal-content .modal-title,
+/* GAP-060. A GROUP'S LEGEND IS A LABEL, AND IT WAS THE WORST READING ON THIS SURFACE: 1.21:1.
+   `.ss-choicegroup__legend` takes `var(--ss-fg)`, which inside a dark scope is the DARK-PAGE
+   foreground #e8eaed -- near-white on the white modal, i.e. the same class of defect F126 was
+   opened for and not a milder one. MEASURED in Chromium with the full admin cascade and the
+   `.modal` wrapper in place, at 1280px and 375px, in both directions.
+
+   The bare `legend` is listed beside the class for the reason the headings above are listed:
+   `style-dark.css` styles the ELEMENT, so a fieldset in any of the seventy vendored modules'
+   modals has the same problem whether or not it carries the design system's class. */
+html[data-ss-theme="dark"] body .modal-content legend,
+html[data-ss-theme="dark"] body .modal-content .ss-choicegroup__legend {
     color: var(--ss-grey-900, #1a2322) !important;   /* 16.06:1 on #ffffff */
 }
 
@@ -4777,7 +4788,19 @@ html[data-ss-theme="dark"] body .modal-content .modal-title {
    tier, so the DS grey and Bootstrap's own #6c757d stop sitting next to each other. */
 html[data-ss-theme="dark"] body .modal-content p:not([class^="ss-"]):not([class*=" ss-"]),
 html[data-ss-theme="dark"] body .modal-content .form-text,
-html[data-ss-theme="dark"] body .modal-content small {
+html[data-ss-theme="dark"] body .modal-content small,
+/* GAP-060. `.ss-field__hint` IS THE ONE `ss-`-PREFIXED PARAGRAPH THAT HAS TO BE NAMED HERE, and
+   the `:not([class^="ss-"])` above is precisely why it was not covered: that exclusion hands the
+   paragraph back to the design system's own rule, which forces `--ss-fg-muted` -- and inside a
+   dark scope that is the DARK-PAGE muted #a7abb2, which measured 2.30:1 on this white surface.
+   The exclusion is right in general and wrong for this one class, so the class is named rather
+   than the exclusion loosened.
+
+   P02-I4 is what made this reachable at scale: contextual help had only ever been on PAGE
+   screens (product create/edit), where #a7abb2 on #292A33 is 6.18:1 and correct. Putting it on
+   six modal partials is what moved it onto the white surface. MEASURED in Chromium with the full
+   admin cascade, 1280px and 375px, both directions, before and after. */
+html[data-ss-theme="dark"] body .modal-content .ss-field__hint {
     color: var(--ss-grey-600, #5b6665) !important;   /* 5.94:1 on #ffffff */
 }
 
@@ -5070,7 +5093,7 @@ html[data-ss-theme="dark"] body .table {
    so this rule cannot quietly take over that decision. */
 html[data-ss-theme="dark"] body .dash-sidebar .dash-navbar > .dash-item.active > .dash-link,
 html[data-ss-theme="dark"] body .dash-sidebar .dash-navbar > .dash-item.active > .dash-link .dash-mtext {
-    color: var(--ss-onbrand, #fff) !important;
+    color: var(--ss-on-brand, #fff) !important;
 }
 
 /* =============================================================================================
@@ -5098,7 +5121,7 @@ body .dash-sidebar .dash-navbar > .dash-item:focus > .dash-link,
 body .dash-sidebar.light-sidebar .dash-navbar > .dash-item.active > .dash-link,
 body .dash-sidebar.light-sidebar .dash-navbar > .dash-item:hover > .dash-link,
 body .dash-sidebar.light-sidebar .dash-navbar > .dash-item:focus > .dash-link {
-    color: var(--ss-onbrand, #fff) !important;
+    color: var(--ss-on-brand, #fff) !important;
 }
 
 body .dash-sidebar .dash-navbar > .dash-item.active > .dash-link i,
@@ -5110,7 +5133,7 @@ body .dash-sidebar .dash-navbar > .dash-item:focus > .dash-link .dash-mtext,
 body .dash-sidebar.light-sidebar .dash-navbar > .dash-item.active > .dash-link i,
 body .dash-sidebar.light-sidebar .dash-navbar > .dash-item:hover > .dash-link i,
 body .dash-sidebar.light-sidebar .dash-navbar > .dash-item:focus > .dash-link i {
-    color: var(--ss-onbrand, #fff) !important;
+    color: var(--ss-on-brand, #fff) !important;
 }
 
 
@@ -5144,7 +5167,7 @@ body .btn-primary,
 body .btn-primary:hover,
 body .btn-primary:focus,
 body .btn-primary:active {
-    color: var(--ss-onbrand, #fff);
+    color: var(--ss-on-brand, #fff);
 }
 
 /* ============================================================================
@@ -5479,7 +5502,34 @@ html[data-ss-theme="dark"] body .nex-prev-btn-wrp .btn,
    >> carries `!important`: no honest undo arm beats it, and the pagination case immediately
    >> below records the same conclusion. The white ink that belongs on that fill is supplied by
    >> store-syria-ds.css, which can win once this stops shouting. */
-html[data-ss-theme="dark"] body .dash-content a:not(.btn):not(.ss-btn):not(.nav-link):not(.page-link):not(.list-group-item.active) {
+/* >> AND `.alert-link`, excluded 2026-12-01. THE THIRD MEMBER OF THE SAME FAMILY AS THE TWO
+   >> ABOVE, and found the same way -- by measuring, in a browser, with the winning rule read out
+   >> of the cascade rather than counted off the selector.
+   >>
+   >>     /modules/add, dark    #7894c6 on #d8f4f7   2.657:1  FAIL   winner: THIS ARM
+   >>                  light    #1e6166 on #d8f4f7   6.156:1  PASS   winner: .alert-info .alert-link
+   >>
+   >> So light needs nothing: the vendored theme's own `.alert-info .alert-link { color: #1e6166 }`
+   >> already clears AA with margin. Dark fails because this arm repaints the anchor while
+   >> `.alert-info`'s `--bs-alert-bg: #d8f4f7` stays LIGHT in dark -- the same
+   >> light-surface-in-dark condition `.modal-content` already has recorded.
+   >>
+   >> AND AN UNDO ARM IS INERT, measured by injecting three candidates into the live page:
+   >>     A  undo arm, no !important            (0,4,3)   ->  2.657:1  INERT
+   >>     B  undo arm, WITH !important          (0,4,3)   ->  2.657:1  INERT
+   >>     C  undo arm repeating the exclusions  (0,10,3)  ->  4.655:1  wins
+   >> B is the one worth knowing: `!important` against `!important` is decided by SPECIFICITY, and
+   >> this arm is (0,8,3) -- `:not(.list-group-item.active)` contributes two classes. C works and
+   >> is still not the repair: ten classes, and it would paint the link a different ink in dark
+   >> than in light on a background identical in both themes.
+   >>
+   >> Excluded here rather than undone below, for the reason the two notes above already give. The
+   >> ink that belongs on that light ground is the vendored theme's, which wins once this stops
+   >> shouting -- at 6.156:1, better than C's. No new rule, no new hex.
+   >> NO UNDERLINE IS ADDED EITHER: measured, the link is font-weight 700 against surrounding text
+   >> at 400, so the non-colour cue WCAG 1.4.1 asks for is already there.
+   >> Pinned by AlertLinkInkFollowsTheAlertTest; instrument: measure-alert-link-cascade.cjs. */
+html[data-ss-theme="dark"] body .dash-content a:not(.btn):not(.ss-btn):not(.nav-link):not(.page-link):not(.list-group-item.active):not(.alert-link) {
     color: var(--ss-brand-ontext-dark, var(--theme-color)) !important;
 }
 

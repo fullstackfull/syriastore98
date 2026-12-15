@@ -795,10 +795,10 @@ alone yields a red suite that will be misread as "SQLite does not work here".
 **Tests that must pass.**
 
 - `MigrationPortabilityTest::test_migrate_fresh_succeeds_on_sqlite`.
-- `CustomerSoftDeleteTest::test_customer_login_succeeds_on_from_zero_schema`.
-- `CustomerSoftDeleteTest::test_soft_deleted_customer_is_excluded_and_cannot_authenticate`.
-- `OrderCurrencySnapshotTest::test_order_insert_persists_currency_code_and_symbol`.
-- `MigrationHygieneTest::test_no_duplicate_migration_basenames` and
+- `CustomerSoftDeleteTest` → `test_customer_login_succeeds_on_from_zero_schema` (specified; shipped as `MigrationPortabilityTest::test_customer_can_be_created_and_soft_delete_semantics_hold`).
+- `CustomerSoftDeleteTest` → `test_soft_deleted_customer_is_excluded_and_cannot_authenticate` (specified here; never written under this name).
+- `OrderCurrencySnapshotTest` → `test_order_insert_persists_currency_code_and_symbol` (specified; shipped as `MigrationPortabilityTest::test_order_insert_persists_currency_code_and_symbol`).
+- `MigrationHygieneTest::test_no_unexpected_duplicate_migration_basenames` and
   `::test_no_table_is_created_by_two_unguarded_migrations` — **pure filesystem assertions, no
   database**, so they can be written and run before the dump arrives.
 
@@ -2547,7 +2547,7 @@ the reconciler before touching the four non-transactional sites.
 Use **`prohibited`** rather than `numeric|min:0` on the money fields: they have **no legitimate client
 origin at all**, so rejecting them outright is both smaller and stronger.
 
-Note the API/Flutter path is **already correct** — `ApiController::place_order:2921` always calls
+Note the API/Flutter path is **already correct** — `ApiController::place_order()` always calls
 `apply_coupon` with a server `sub_total` and derives tax server-side — and is the behavioural reference
 the web path should converge on.
 
@@ -2710,12 +2710,12 @@ unlike these, because those edits change **no resulting schema** — only guard 
   `scratchpad/phase1a/resolve2.php` into a test asserting `Schema::hasTable()` for all 189 code-used
   tables against a freshly migrated scratch DB, with the 17 triaged false positives as an **explicit
   documented** allow-list.
-- `OrderFinancialWriteTest::test_order_creation_writes_store_order_financial_row_and_logs_no_queryexception`
+- `OrderFinancialWriteTest` → `test_order_creation_writes_store_order_financial_row_and_logs_no_queryexception` (specified here; never written under this name)
   — **asserting the LOG IS CLEAN**, because the observer's catch block means a green smoke test
   otherwise proves nothing.
-- `UsersPlanIdTypeTest::test_plan_id_is_bigint_unsigned_and_foreign_key_exists_after_from_zero_migrate`.
-- `MigrationHygieneTest::test_no_migration_conditions_column_type_on_hastable`.
-- `ModelHasTableTest::test_every_eloquent_model_resolves_to_an_existing_table` — with the 15-name
+- `UsersPlanIdTypeTest` → `test_plan_id_is_bigint_unsigned_and_foreign_key_exists_after_from_zero_migrate` (specified here; never written under this name).
+- `MigrationHygieneTest::test_plan_id_type_drift_remains_the_only_root_instance`.
+- `ModelHasTableTest` → `test_every_eloquent_model_resolves_to_an_existing_table` (specified here; never written under this name) — with the 15-name
   allow-list; converts the whole phantom-model class from a production 500 into a CI failure.
 
 **Rollback.** Each migration is independently reversible, but the `plan_id` normalisation **must be

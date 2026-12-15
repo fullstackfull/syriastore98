@@ -254,6 +254,34 @@ for file in "${FILES[@]}"; do
                 continue
             fi
 
+            # NARROWING 3: the quoted value is a bare lowercase snake_case NAME, not a credential.
+            #
+            # The third class of blocking false positive, measured 2026-12-08 on the integration
+            # candidate, is a keyword-bearing array KEY mapped to another NAME:
+            #
+            #   app/Http/Controllers/Api/DashboardController.php  ['MAIL_PASSWORD' => 'mail_password']
+            #   resources/views/superadmin/operator_staff.blade.php  'password' => 'operator_staff_password'
+            #
+            # The key contains `password`, so the rule fires, but the VALUE is a request key / DOM id
+            # -- a field name, which is exactly what `preserve functional request keys and DOM
+            # identifiers` means. A real credential carries entropy: uppercase, digits, or symbols. A
+            # value that is ONLY lowercase letters joined by underscores (`^[a-z]+(_[a-z]+)+$`, pinned
+            # by the quotes so the whole value is the name) is a name and not a secret. A single digit
+            # or capital breaks the pattern and the value is screened again -- so `mail_password` is
+            # skipped while `mail_passw0rd` is not, which the coverage test asserts in both directions.
+            #
+            # This is the NARROWING the script's own footer prescribes for a false positive ("narrow
+            # the rule in this script and say why"), not a path exclusion. The high-confidence rules
+            # (AWS, PEM, sk_live_, Google, Slack, JWT, DB URLs) are untouched and still fire on this
+            # shape; only the low-confidence generic rule is narrowed. The residual floor it accepts --
+            # a committed credential that is itself a digitless all-lowercase underscore phrase -- is
+            # far smaller than the tests/* skip above, and such a value is a weak passphrase rather
+            # than the API-key/token shape a committed secret actually has.
+            if [[ "${name}" == 'generic-assigned-secret' ]] \
+                && grep -Eqi '(password|passwd|secret|api_?key|apikey|auth_?token|access_?token|client_?secret)[^[:alnum:]_]{0,2}[[:space:]]*(=|=>|:)[[:space:]]*['"'"'"][a-z]+(_[a-z]+)+['"'"'"]' <<<"${content}"; then
+                continue
+            fi
+
             printf '  HIT [%s] %s:%s\n' "${name}" "${file}" "${lineno}" >&2
             HITS=$((HITS + 1))
         # `-e` is required, not stylistic: the private-key pattern begins with '-', which

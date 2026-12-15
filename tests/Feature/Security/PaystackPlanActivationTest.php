@@ -280,45 +280,80 @@ class PaystackPlanActivationTest extends TestCase
      * being told "Plan activated Successfully" — which would confirm to a stranger that a guessed
      * reference is a real payment, and the reference is a route parameter.
      *
-     * THIS IS A SOURCE ASSERTION AND THAT IS A LIMITATION, STATED. The branch sits between a raw
-     * `curl_init()` to Paystack and a redirect, so there is no seam to drive it through in this
-     * container: a route-level test would refuse at the curl before ever reaching it. What is
-     * driven is the lookup above; what is asserted here is that the two outcomes are distinct and
-     * keyed on `user_id`.
+     * ---------------------------------------------------------------------------------------------
+     * REWRITTEN 2026-12-02 (`GAP-442`), AND WHY THE CASE IT REPLACES WAS THE PROBLEM.
+     * ---------------------------------------------------------------------------------------------
+     *
+     * This case used to pin the handler's own four-line replay arm in its source, verbatim --
+     * `$paystackSameBuyer`, `$paystackSamePlan`, `if ($paystackSameBuyer && $paystackSamePlan)` and
+     * `$assignPlan = $user->assignPlan($plan->id);`. Every one of those assertions was TRUE and the
+     * last of them pinned **the defect**: that `assignPlan()` call had no `$alreadyHoldsIt` test and
+     * no period gate, so one genuine Paystack payment renewed a subscription for ever, and a green
+     * pin said the guard was present. A pin on a line is not a pin on what the line decides.
+     *
+     * The arm is now `GuardsPlanActivation::refusePlanActivationReplay()`'s, reached through
+     * `paystackReplayAnswer()`. What this case keeps is the half a source assertion is genuinely
+     * good for -- the handler delegates and holds no private copy -- and the owner-vs-stranger
+     * behaviour it used to assert from source is now **DRIVEN**, against real rows, in
+     * `PaystackPlanReplayRenewalTest`. The pointer is asserted below rather than written in prose,
+     * because a claim that moved to another file and left a sentence behind is how this one rotted.
      */
-    public function test_a_stranger_replaying_a_reference_is_refused_rather_than_congratulated(): void
+    public function test_the_replay_decision_is_the_shared_guards_and_not_a_private_copy(): void
     {
         $body = $this->bodyOfGetPaymentStatus();
 
-        $this->assertStringContainsString(
-            "\$paystackSameBuyer = (int) (\$paystackExistingOrder->user_id ?? 0) === (int) (\$user->id ?? -1);",
-            $body,
-            'the replay branch no longer compares the stored order owner with the caller, so a '
-            . 'stranger opening a guessed reference is told the plan was activated');
+        $this->assertStringContainsString('$this->paystackReplayAnswer($pay_id, $plan, $user)', $body,
+            'getPaymentStatus() does not ask the replay decision at all, so one paid reference '
+            . 'activates a plan repeatedly');
 
-        $this->assertStringContainsString(
-            "\$paystackSamePlan = (int) (\$paystackExistingOrder->plan_id ?? 0) === (int) (\$plan->id ?? -1);",
-            $body,
-            'the replay branch no longer compares the PLAN, so one paid reference can be '
-            . 'presented a second time against a more expensive plan');
+        /*
+         * THE PRIVATE COPY MUST NOT COME BACK, and this is the assertion that says so. The buyer
+         * and plan comparisons, the owner-vs-stranger response and the re-run all live on
+         * `GuardsPlanActivation::refusePlanActivationReplay()` now; a handler that resolves them
+         * itself has a second copy of a money rule, which is `GAP-442` by construction.
+         */
+        $this->assertStringNotContainsString('$paystackSameBuyer', $body,
+            'the replay decision is being made in the handler again rather than by the shared '
+            . 'guard, which is how this rail kept the free-renewal arm that `GAP-1180` removed '
+            . 'from the four sibling rails');
+        $this->assertStringNotContainsString('$paystackSamePlan', $body);
 
-        $this->assertStringContainsString('if ($paystackSameBuyer && $paystackSamePlan) {', $body,
-            'both conditions must hold before a replay is treated as the buyer retrying');
+        /*
+         * AND EXACTLY ONE ACTIVATION IN THE METHOD -- the first purchase. The defect was a SECOND
+         * `assignPlan()` in the replay arm, so the count is what catches a re-inlining even if the
+         * guard call is left in place beside it.
+         */
+        $this->assertSame(1, substr_count($body, 'assignPlan('),
+            'THE REPLAY ARM ACTIVATES THE PLAN AGAIN -- `GAP-442`. getPaymentStatus() must hold '
+            . 'one assignPlan() call, the first purchase.');
+    }
 
-        $this->assertStringContainsString('$assignPlan = $user->assignPlan($plan->id);', $body,
-            'the retry path must RE-RUN the activation, not merely report it. The PlanOrder row is '
-            . 'written before assignPlan(), so a failure between them otherwise strands a real '
-            . 'payer permanently: every later retry is told the plan was activated while it was '
-            . 'not.');
+    /**
+     * THE BEHAVIOUR THIS FILE USED TO ASSERT FROM SOURCE IS DRIVEN SOMEWHERE, AND HERE IS WHERE.
+     *
+     * A claim that moves to another file and leaves a sentence behind is exactly how the free
+     * renewal survived: `GAP-1180` fixed four rails and its own next-action sentence said
+     * *"DONE for the four live rails"*, while `E14`'s five-week-old measurement of the fifth sat
+     * un-connected in a document nothing asserted. So the pointer is an assertion.
+     */
+    public function test_the_replay_behaviour_is_driven_in_the_named_file(): void
+    {
+        $driver = \Tests\Feature\Security\PaystackPlanReplayRenewalTest::class;
 
-        $this->assertStringContainsString(
-            'already recorded against a different buyer or plan',
-            $body,
-            'the refused replay is no longer logged, so the attempt leaves no trace');
+        $this->assertTrue(class_exists($driver),
+            'the file that DRIVES Paystack\'s replay decision is gone, so the source pins above '
+            . 'are the only thing left and they cannot see what the arm decides');
 
-        /* The two null defaults must differ, or a row with no owner would read as belonging to a
-           caller with no id. */
-        $this->assertStringContainsString('?? 0) === (int) ($user->id ?? -1)', $body);
+        foreach ([
+            'test_a_lapsed_merchant_cannot_renew_on_a_spent_paystack_reference',
+            'test_a_merchant_who_already_holds_the_plan_does_not_have_the_expiry_extended',
+            'test_a_reference_already_spent_against_another_buyer_or_plan_is_refused',
+            'test_a_repair_inside_the_paid_period_still_lands',
+        ] as $case) {
+            $this->assertTrue(method_exists($driver, $case),
+                $driver . '::' . $case . '() is gone. The behaviour it drove is not asserted '
+                . 'anywhere else, and this file only pins the handler\'s wiring to it.');
+        }
     }
 
     /**
@@ -377,7 +412,13 @@ class PaystackPlanActivationTest extends TestCase
         $this->assertStringNotContainsString("\$result['status'] == true)", $body,
             'the original envelope-only gate is back in the handler');
 
-        $this->assertStringContainsString('$this->paystackExistingPlanOrder($pay_id)', $body,
+        /* RE-POINTED 2026-12-02 (`GAP-442`). The lookup wrapper `paystackExistingPlanOrder()` is
+           gone: the handler no longer makes the replay DECISION itself, it asks
+           `paystackReplayAnswer()`, which delegates to the shared
+           `GuardsPlanActivation::refusePlanActivationReplay()`. The old pin was on the lookup, and
+           a lookup is not a decision -- which is exactly how the free-renewal arm sat behind a
+           green pin for five weeks. `PaystackPlanReplayRenewalTest` drives what the decision is. */
+        $this->assertStringContainsString('$this->paystackReplayAnswer($pay_id, $plan, $user)', $body,
             'the replay guard has been removed, so one paid reference activates a plan repeatedly');
 
         $this->assertStringContainsString('$paystackCapturedMinor !== $paystackServerMinor', $body,

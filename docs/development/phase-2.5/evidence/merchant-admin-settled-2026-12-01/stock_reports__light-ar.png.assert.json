@@ -1,0 +1,29 @@
+{
+  "capture": "stock_reports__light-ar.png",
+  "capturedAt": "2026-12-01T10:12:06.164Z",
+  "claimed": {
+    "surface": "/stock-reports",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/stock-reports",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - تقارير المخزون",
+    "h1": "تقارير المخزون",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1271,
+    "contentInnerTextLen": 606,
+    "contentHead": "قليل في المخزون نفذت من المخزون الأكثر تخزيناً معظم المنتجات المخزنة 10 25 50 100 إدخالات لكل صفحة اسم المنتج فئة حالة المخزون كمية المخزون الإجراءات Linen Tea ",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "0044d8ccc8076a6a1c55018af87f4711"
+  }
+}

@@ -135,8 +135,22 @@ use Symfony\Component\HttpFoundation\Response;
  * for the views `order.view` and `front_end.sections.order_detail`, neither of which is
  * `front_end.pages.order-detail`. So with the addon active the storefront page today shows no
  * document button at all, and this guard changes nothing there. A signed-in shopper keeps it. A
- * GUEST order cannot be self-served at all, because orders.customer_id defaults to 0. Preserving
- * that flow safely needs a scoped expiring document token; no signed-URL machinery exists in this
+ * GUEST order cannot be self-served at all -- enforced on `orders.is_guest`, NOT on
+ * `customer_id`, which an earlier version of this paragraph wrongly relied on (SEC-INTAKE #188:
+ * an adopted guest order carries a real customer id).
+ *
+ * AND THAT REFUSES ONE LEGITIMATE PERSON, which the paragraph above did not say and which a
+ * reader should not meet first in production. `PaymentService.php:3021-3025` sets `is_guest = 1`
+ * for ANY checkout where `auth('customers')->check()` is false -- including a shopper who HAS an
+ * account in that store and simply did not sign in before buying. Adoption then attributes the
+ * order to their own row. They keep it in their order list, but they lose self-service on it:
+ * document, download link and direct download all refuse.
+ *
+ * There is no signal to split them. "Account holder who checked out without signing in" and
+ * "attacker who registered an e-mail address they do not own" are the same row:
+ * `customer_id = X, is_guest = 1`. Refusing both is the correct direction, because the second one
+ * reaches a capability mint and a file stream, and the first one has a signed-in path to the same
+ * goods. Preserving that flow safely needs a scoped expiring document token; no signed-URL machinery exists in this
  * codebase (only routes/auth.php:45 uses `signed`, for email verification) and inventing one is
  * outside this package. It is an owner decision, recorded in the sprint report.
  *
@@ -214,6 +228,31 @@ class OrderDocumentAccessGuard
         '{storeSlug?}/order/{id}' => ['table' => 'orders', 'param' => 'id'],
         '{storeSlug?}/customerpayment/{id}' => ['table' => 'orders', 'param' => 'id'],
 
+        /*
+         * `P01-LEDGER-ORD-09`, 2026-12-06. ONE OF THE TWO CONSUMER ROUTES THAT ROW NAMES AS STILL
+         * OUTSIDE THIS GUARD.
+         *
+         * `AuctionProduct`'s `{storeSlug}/auction-order/{id}` is the shopper's auction order detail
+         * page, declared in a `['web']`-only group. `AuctionOrdersController::orderdetails()`
+         * `Crypt::decrypt`s the parameter and then narrows by `where('store_id', $store->id)` --
+         * where `$store` comes from the SLUG, i.e. from the caller. So an anonymous caller mints
+         * the ciphertext (APP_KEY is in git history) and names the matching slug, and the page
+         * renders the order's customer name, street, city, country, postcode, line items and
+         * totals. A caller-supplied slug is not a tenant check, which `CLAUDE.md` records as having
+         * produced four separate defects.
+         *
+         * THE SISTER ROUTES WERE ALREADY HERE -- `auction-order-view/{id}` and
+         * `auction-order-receipt/{id}` -- so this is the merchant's own screens guarded and the
+         * SHOPPER's left open, which is the wrong way round.
+         *
+         * NO LEGITIMATE CALLER LOSES ANYTHING, and that was checked rather than assumed:
+         * `AuctionBidIdentityGuard` refuses a bid unless `auth('customers')->user()` is present, so
+         * an auction order always names a real customer, and `shopperOwns()` admits them.
+         * `auction_product_orders` has `customer_id` and `store_id` and no guest concept at all.
+         * An emailed link for a caller with no session is served by the per-order credential above.
+         */
+        '{storeSlug}/auction-order/{id}' => ['table' => 'auction_product_orders', 'param' => 'id'],
+
         // ---------------------------------------------------------------------------------
         // AUTHENTICATED BUT NOT TENANT-SCOPED -- live with no module enabled at all, and
         // therefore the half of this defect that is reachable on the server as it stands.
@@ -230,6 +269,26 @@ class OrderDocumentAccessGuard
         'order-view/{id}' => ['table' => 'orders', 'param' => 'id'],
         'orders/order_view/{id}' => ['table' => 'orders', 'param' => 'id'],
         'order-receipt/{id}' => ['table' => 'orders', 'param' => 'id'],
+
+        // ---------------------------------------------------------------------------------
+        // ORD-008 (GAP-185). THE PICKING AND PACKING DOCUMENT, added here in the same change
+        // that adds the route -- for the reason the `order-preview/{id}` note below states and
+        // this entry is the second proof of: THIS MAP IS KEYED ON THE URI, so a new
+        // order-document surface is NOT guarded by implication however closely it resembles one
+        // that is. `order-packing-list/{id}` is declared one line below `order-receipt/{id}` in
+        // routes/web.php, in the same group, with the same middleware and the same encrypted
+        // segment, and none of that would have guarded it.
+        //
+        // `OrderController::order_packing_list()` is `order_receipt()`'s shape line for line: it
+        // decrypts the segment, reads the order through `Order::order_detail()` and asks NO
+        // ownership question of its own, which is correct and is why this entry is load-bearing
+        // rather than belt-and-braces. The route IS inside the host's authenticated group, so the
+        // anonymous limb above is not what carries it; what this entry adds is the tenant test.
+        // Driven in tests/Feature/Commerce/OrderPackingListScreenTest: the owning merchant gets
+        // 200 with the lines, another store's order gets 403 (which only `deny()` produces) and an
+        // id naming no order gets 302 (which only the handler produces). Those two statuses being
+        // different is what makes "it was refused" mean the guard and not a missing row.
+        'order-packing-list/{id}' => ['table' => 'orders', 'param' => 'id'],
 
         // ---------------------------------------------------------------------------------
         // P2-04-5. THE QUICK-PREVIEW FRAGMENT, added here in the same change that adds the
@@ -330,7 +389,30 @@ class OrderDocumentAccessGuard
         $user = auth('web')->user();
         $customer = auth('customers')->user();
 
-        if ($user === null && $customer === null) {
+        /*
+         * `P01-LEDGER-ORD-09`, 2026-12-06. THE EMAILED-LINK CREDENTIAL, AND WHY THE ANONYMOUS
+         * REFUSAL ABOVE IS NO LONGER UNCONDITIONAL.
+         *
+         * Closing `P01-SEC-11` had a disclosed cost, recorded in that ledger row: *"a GUEST's
+         * emailed link stops working, because orders.customer_id is 0 on a guest order"*. It has
+         * been live ever since, on every guest order. `App\Services\Orders\OrderDocumentToken`
+         * is the per-order expiring credential the row asks for, and this is where it is spent.
+         *
+         * READ HERE, SPENT BELOW, AND THE ORDER MATTERS. The token is read before the anonymous
+         * refusal so an anonymous holder is not turned away before the guard has resolved WHICH
+         * order they are asking for -- a token is only ever checked against that resolved order.
+         * It does NOT short-circuit anything: the uri must still be in TARGETS, the method must
+         * still be GET, the order id must still resolve and the row must still exist, and the
+         * token is compared against the table and id the guard itself derived, never against
+         * anything the caller named.
+         *
+         * NOT ON THE invoice_preview BRANCH, deliberately: that target carries no order, so there
+         * is nothing for a per-order credential to be bound to, and it stays a `web`-user surface.
+         */
+        $presentedToken = $request->query(\App\Services\Orders\OrderDocumentToken::PARAMETER);
+        $presentedToken = is_string($presentedToken) && $presentedToken !== '' ? $presentedToken : null;
+
+        if ($user === null && $customer === null && $presentedToken === null) {
             return $this->deny($request);
         }
 
@@ -363,15 +445,58 @@ class OrderDocumentAccessGuard
         // authorization stopped running. Measured: auction_product_orders is absent from the
         // test schema (module migrations do not run until the module is enabled), which is how
         // this branch was found.
+        /*
+         * SEC-INTAKE #188. `is_guest` is selected only where the target table HAS it, and that
+         * condition is load-bearing rather than defensive: the TARGETS table above names two
+         * tables, `orders` and the AuctionProduct module's `auction_product_orders`. The latter
+         * has no guest concept and does not exist at all in a test run.
+         *
+         * WHAT SELECTING AN ABSENT COLUMN ACTUALLY DOES, measured on both engines rather than
+         * assumed -- and the two answers differ, which is the reason this is conditional rather
+         * than defensive:
+         *   - MySQL raises error 1054 (unknown column). The `catch (\Throwable)` below would turn
+         *     that into `deny()`, so every auction order view would fail closed: a functional
+         *     regression dressed as a security control.
+         *   - SQLite does NOT raise. Its double-quoted-identifier fallback treats the unknown
+         *     `"is_guest"` as a STRING LITERAL, so the row comes back carrying a property whose
+         *     name is `"is_guest"` WITH the quotes and whose value is the string `is_guest`.
+         *
+         * So an unconditional select would break production and pass every test here. That is
+         * CLAUDE.md's "SQLite hides real MySQL defects" in a form the file does not list, and it
+         * is also why `shopperOwns()` asks `property_exists($row, 'is_guest')` rather than
+         * trusting a value: under that fallback the real property name never matches, and
+         * `(int) 'is_guest'` would have been 0 -- admitting silently.
+         */
         try {
             $row = DB::table($target['table'])
                 ->where('id', $orderId)
-                ->first(['store_id', 'customer_id']);
+                ->first(self::columnsFor($target['table']));
         } catch (\Throwable $e) {
             return $this->deny($request);
         }
 
         if ($row === null) {
+            return $this->deny($request);
+        }
+
+        /*
+         * THE CREDENTIAL IS SPENT AGAINST THE ROW THIS GUARD RESOLVED, not against a route
+         * parameter. `$orderId` is `resolveOrderId()`'s answer and `$target['table']` is this
+         * uri's own table, so a token minted for one order cannot open another, cannot cross from
+         * `orders` to `auction_product_orders`, and cannot be replayed past its expiry.
+         *
+         * A VALID TOKEN ADMITS AN IDENTIFIED PRINCIPAL TOO, and that is not a widening. A guest
+         * who later registers, or a shopper whose own session belongs to a different store, holds
+         * a link that is legitimately theirs; refusing it because they happen to be signed in as
+         * somebody the order does not name would reproduce the false denial this guard's
+         * `authorises()` docblock already records having had to repair once.
+         */
+        if ($presentedToken !== null
+            && \App\Services\Orders\OrderDocumentToken::admits((string) $target['table'], $orderId, $presentedToken)) {
+            return $next($request);
+        }
+
+        if ($user === null && $customer === null) {
             return $this->deny($request);
         }
 
@@ -477,8 +602,9 @@ class OrderDocumentAccessGuard
      * Whether the signed-in shopper, if there is one, placed this order in their own store.
      *
      * Extracted so the merchant limb can fall through to it rather than returning its own
-     * verdict. customer_id defaults to 0 on a guest order, so 0 can never match: a guest order
-     * is not self-serviceable by anyone.
+     * verdict. A guest order is not self-serviceable by anyone -- which `shopperOwns()` now
+     * decides on `is_guest`. It used to say "customer_id defaults to 0, so 0 can never match",
+     * and that is false for an adopted guest order (SEC-INTAKE #188).
      *
      * @param object{store_id: mixed, customer_id: mixed} $row
      */
@@ -495,7 +621,94 @@ class OrderDocumentAccessGuard
             return false;
         }
 
+        /*
+         * SEC-INTAKE #188, AND THE SHOPPER LIMB ONLY. A guest order is not self-serviceable --
+         * that was always the intent, and the two paragraphs above used to express it as
+         * "customer_id defaults to 0, so 0 can never match". That is false for a whole class of
+         * guest orders: `app/Services/PaymentService.php:3019-3033` writes a guest checkout whose
+         * billing e-mail matches an existing customer of the store with that customer's REAL id
+         * and `is_guest = 1`, because nobody was signed in. So the matched customer satisfied
+         * every limb above without ever proving they own that e-mail address.
+         *
+         * THE MERCHANT, STAFF AND OPERATOR LIMBS ARE DELIBERATELY NOT GATED ON THIS. A merchant
+         * printing a guest order's shipping label is ordinary business, and
+         * `OrderDocumentAccessTest::test_a_merchant_can_fetch_their_own_orders_shipping_label`
+         * drives exactly that -- its fixture is an ordinary guest order, because
+         * `SecurityTestCase::makeOrder` defaults to `is_guest = 1`.
+         *
+         * `property_exists` rather than a null test, because the column is absent from the row
+         * object for a target table that does not carry it, and for such a table there are no
+         * guest orders to refuse.
+         */
+        if (property_exists($row, 'is_guest') && (int) ($row->is_guest ?? 0) !== 0) {
+            return false;
+        }
+
         return $storeId !== null && (int) ($customer->store_id ?? 0) === $storeId;
+    }
+
+    /**
+     * The columns to read for this target table.
+     *
+     * EXTRACTED SO THE CONDITION IS TESTABLE, and that is the whole reason it is a method. A
+     * mutation that made the `is_guest` select unconditional SURVIVED every test in this suite,
+     * twice, because the consequence it causes is a MySQL error and this suite runs on SQLite --
+     * where the same select silently yields a string-literal pseudo-column instead. The
+     * difference is not observable through the guard's behaviour here, so it is made observable
+     * through its decision instead: `OrderDocumentAccessTest` asserts this method's return value
+     * for a table with the column and for one without.
+     *
+     * That is the general move when a property only misbehaves on the production engine: do not
+     * record it as untestable, make the decision itself the thing under test.
+     */
+    private static function columnsFor(?string $table): array
+    {
+        $columns = ['store_id', 'customer_id'];
+
+        if (self::tableHasGuestFlag($table)) {
+            $columns[] = 'is_guest';
+        }
+
+        return $columns;
+    }
+
+    /**
+     * Does this target table carry `orders.is_guest`?
+     *
+     * MEMOISED PER PHP PROCESS, not per request -- `static` inside a static method outlives the
+     * request. An earlier version of this docblock said "for the life of the request" and that
+     * was wrong in a way that would mislead whoever debugs it: under php-fpm the memo survives
+     * across requests in a worker (harmless, schemas do not change mid-worker), and in a Feature
+     * run it survives across test classes with DIFFERENT schemas.
+     *
+     * That ordering hazard is not live today, and the reason is worth recording so nobody has to
+     * re-derive it: all six test files that hand-build their own `orders` table contain zero
+     * occurrences of any TARGETS uri, so none of them can populate this memo, and two of them
+     * already declare `is_guest`. A future hand-built-`orders` test that DOES drive a guarded
+     * route would be the first to care.
+     *
+     * A false answer for `orders` would be a PARTIAL fail-open: `columnsFor()` would omit the
+     * column, `property_exists()` would be false and `shopperOwns()` would skip the #188 check,
+     * while the `customer_id` and store predicates still applied. Narrow in practice, because a
+     * connection failure that broke this would also break the row read below, which denies.
+     */
+    private static function tableHasGuestFlag(?string $table): bool
+    {
+        static $cache = [];
+
+        if (! is_string($table) || $table === '') {
+            return false;
+        }
+
+        if (! array_key_exists($table, $cache)) {
+            try {
+                $cache[$table] = \Illuminate\Support\Facades\Schema::hasColumn($table, 'is_guest');
+            } catch (\Throwable $e) {
+                $cache[$table] = false;
+            }
+        }
+
+        return $cache[$table];
     }
 
     /**

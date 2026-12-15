@@ -317,6 +317,27 @@ class UnreconciledCaptureReviewTest extends SecurityTestCase
          */
         $methods = get_class_methods(GatewayReference::class);
 
+        /*
+         * `settledAgainstBalance()` ARRIVED ON 2026-12-06 AND IS DELIBERATELY NOT ON THIS LIST —
+         * stated here because a reader meeting it will reasonably ask, and silence would read as an
+         * oversight.
+         *
+         * `GAP-407` / `J67`: a capture claimed above a partial-payment settle branch produced no
+         * order, because there was never going to be one — the shopper was finishing an order they
+         * had already placed. That method moves such a row to `GatewayReference::SETTLED_BALANCE`
+         * and leaves `order_id` NULL, so the record still states truthfully that no order came of
+         * the capture.
+         *
+         * WHAT D-29.4 RESERVES IS A PERSON MARKING A PAYMENT SETTLED, and that is what the six
+         * names below would be. This is the SERVER recording an action it took itself, in the same
+         * request, from the gateway's own return: no payment status moves, no stock moves, no claim
+         * is released, and no merchant input reaches it. The method cannot be reached by a route, a
+         * form or a merchant at all — `PartialPaymentCaptureQueueTest` asserts its three refusals
+         * (a capture already bound to an order, one the gateway rejected, one in another store) and
+         * that an absent capture is never manufactured into existence.
+         *
+         * SO THIS ASSERTION IS UNCHANGED AND STILL PASSES, which is the point of leaving it alone.
+         */
         foreach (['markPaid', 'settle', 'release', 'confirm', 'approve', 'restoreStock'] as $forbidden) {
             $this->assertNotContains(
                 $forbidden,

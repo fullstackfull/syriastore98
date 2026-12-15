@@ -1,0 +1,29 @@
+{
+  "capture": "shipping_zone__dark-ar.png",
+  "capturedAt": "2026-12-01T10:14:10.263Z",
+  "claimed": {
+    "surface": "/shipping-zone",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/shipping-zone",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - منطقة الشحن",
+    "h1": "منطقة الشحن",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 160,
+    "contentInnerTextLen": 164,
+    "contentHead": "10 25 50 100 إدخالات لكل صفحة # الاسم البلد المحافظة طريقة الشحن الإجراءات لا يوجد شيء هنا بعد تظهر العناصر هنا بعد إضافتها. تظهر 0 إلى 0 من 0 إدخالات السابق ال",
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/rtl-style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "55b18bc658440234bbfac59dd7a8d7f0"
+  }
+}

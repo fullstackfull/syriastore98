@@ -56,7 +56,9 @@
     <div class="row">
         <div class="col-xl-12">
             <div class="card">
-                <div class="card-body table-border-style">
+                {{-- P2.5-TBL-RESIDUAL: `.ss-dt-card-body` carries P2.5-WAVE-1's 51 rules, and this
+                     table is really initialised by a library, so `table.dataTable` matches. --}}
+                    <div class="card-body table-border-style ss-dt-card-body">
                     <h5></h5>
                     <div class="table-responsive">
                         <table class="table"  id="woocom-category-table" style="width:100%">
@@ -146,8 +148,8 @@
                     searchPlaceholder: "@lang('Search...')", // Optional: Add a placeholder to the search input
                     lengthMenu: " _MENU_ @lang('Entries Per Page')", // Localize the "Per page" dropdown
                     paginate: {
-                        next: '<i class="ti ti-chevron-right"></i>',
-                        previous: '<i class="ti ti-chevron-left"></i>'
+                        next: '<i class="ti ti-chevron-right" aria-hidden="true"></i><span class="ss-visually-hidden">@lang('Next')</span>',
+                        previous: '<i class="ti ti-chevron-left" aria-hidden="true"></i><span class="ss-visually-hidden">@lang('Previous')</span>'
                     },
                     info: "@lang('Showing') _START_ @lang('to') _END_ @lang('of') _TOTAL_ @lang('entries')", // Localize pagination info
                     emptyTable: "@lang('No data available in table')",

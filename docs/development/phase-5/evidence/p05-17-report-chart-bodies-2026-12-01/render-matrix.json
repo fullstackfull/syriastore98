@@ -1,0 +1,136 @@
+[
+ {
+  "path": "/reports",
+  "lang": "en",
+  "theme": "light",
+  "status": 200,
+  "wantDir": "ltr",
+  "dir": "ltr",
+  "ssTheme": null,
+  "sheet": "style.css",
+  "title": "Ecommercego saas - Customer Reports",
+  "h1": "Customer Reports",
+  "consoleErrors": [],
+  "premiseFail": []
+ },
+ {
+  "path": "/order-reports",
+  "lang": "en",
+  "theme": "light",
+  "status": 200,
+  "wantDir": "ltr",
+  "dir": "ltr",
+  "ssTheme": null,
+  "sheet": "style.css",
+  "title": "Ecommercego saas - Sales Report",
+  "h1": "Sales Report",
+  "consoleErrors": [
+   "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+  ],
+  "premiseFail": []
+ },
+ {
+  "path": "/reports",
+  "lang": "en",
+  "theme": "dark",
+  "status": 200,
+  "wantDir": "ltr",
+  "dir": "ltr",
+  "ssTheme": null,
+  "sheet": "style.css",
+  "title": "Ecommercego saas - Customer Reports",
+  "h1": "Customer Reports",
+  "consoleErrors": [],
+  "premiseFail": [
+   "sheet=style.css wanted dark"
+  ]
+ },
+ {
+  "path": "/order-reports",
+  "lang": "en",
+  "theme": "dark",
+  "status": 200,
+  "wantDir": "ltr",
+  "dir": "ltr",
+  "ssTheme": null,
+  "sheet": "style.css",
+  "title": "Ecommercego saas - Sales Report",
+  "h1": "Sales Report",
+  "consoleErrors": [
+   "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+  ],
+  "premiseFail": [
+   "sheet=style.css wanted dark"
+  ]
+ },
+ {
+  "path": "/reports",
+  "lang": "ar",
+  "theme": "light",
+  "status": 200,
+  "wantDir": "rtl",
+  "dir": "ltr",
+  "ssTheme": null,
+  "sheet": "style.css",
+  "title": "Ecommercego saas - Customer Reports",
+  "h1": "Customer Reports",
+  "consoleErrors": [],
+  "premiseFail": [
+   "dir=ltr wanted rtl"
+  ]
+ },
+ {
+  "path": "/order-reports",
+  "lang": "ar",
+  "theme": "light",
+  "status": 200,
+  "wantDir": "rtl",
+  "dir": "ltr",
+  "ssTheme": null,
+  "sheet": "style.css",
+  "title": "Ecommercego saas - Sales Report",
+  "h1": "Sales Report",
+  "consoleErrors": [
+   "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+  ],
+  "premiseFail": [
+   "dir=ltr wanted rtl"
+  ]
+ },
+ {
+  "path": "/reports",
+  "lang": "ar",
+  "theme": "dark",
+  "status": 200,
+  "wantDir": "rtl",
+  "dir": "ltr",
+  "ssTheme": null,
+  "sheet": "style.css",
+  "title": "Ecommercego saas - Customer Reports",
+  "h1": "Customer Reports",
+  "consoleErrors": [],
+  "premiseFail": [
+   "dir=ltr wanted rtl",
+   "sheet=style.css wanted dark"
+  ]
+ },
+ {
+  "path": "/order-reports",
+  "lang": "ar",
+  "theme": "dark",
+  "status": 200,
+  "wantDir": "rtl",
+  "dir": "ltr",
+  "ssTheme": null,
+  "sheet": "style.css",
+  "title": "Ecommercego saas - Sales Report",
+  "h1": "Sales Report",
+  "consoleErrors": [
+   "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+  ],
+  "premiseFail": [
+   "dir=ltr wanted rtl",
+   "sheet=style.css wanted dark"
+  ]
+ }
+]

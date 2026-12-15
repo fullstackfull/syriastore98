@@ -1,0 +1,29 @@
+{
+  "capture": "newsletter__light-en.png",
+  "capturedAt": "2026-12-01T01:44:43.598Z",
+  "claimed": {
+    "surface": "/newsletter",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/newsletter",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Newsletters",
+    "h1": "Newsletters",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 246,
+    "contentInnerTextLen": 219,
+    "contentHead": "Source Any A registered customer An e-mail only From To Apply filters 10 25 50 100 Entries Per Page Email Created At Action Nothing here yet Items appear here o",
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style.css",
+    "debugbarRoots": 0,
+    "contentSha256": "602ac8e6e6fe09e27dc4a3f305507195"
+  }
+}

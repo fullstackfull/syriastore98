@@ -1,0 +1,29 @@
+{
+  "capture": "merchant_announcements__dark-ar.png",
+  "capturedAt": "2026-12-01T10:13:14.010Z",
+  "claimed": {
+    "surface": "/merchant-announcements",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/merchant-announcements",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - إعلانات من ستور سوريا",
+    "h1": "إعلانات من ستور سوريا",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 201,
+    "contentInnerTextLen": 201,
+    "contentHead": "إعلانات من ستور سوريا نوافذ الصيانة وإشعارات المنصّة، الأحدث أولاً. تُحفظ الإعلانات المنتهية هنا لتقرأ ما جرى أثناء غيابك. لا إعلانات بعد عندما تُعلن ستور سوريا",
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/rtl-style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "e5c4771ef46ee5ef0750f833c6553d46"
+  }
+}

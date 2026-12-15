@@ -1,0 +1,30 @@
+{
+  "capture": "finance-withdrawal-reject-modal__ar_rtl_light.png",
+  "capturedAt": "2026-12-01T02:49:36.004Z",
+  "claimed": {
+    "surface": "finance-withdrawal-reject-modal",
+    "route": "/finance/withdrawals",
+    "container": ".modal.fade.show .modal-dialog",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/finance/withdrawals",
+    "search": "",
+    "title": "Ecommercego saas - طلبات السحب",
+    "status": 200,
+    "landmarkSelector": ".modal.fade.show .modal-dialog",
+    "landmarkFound": true,
+    "contentTextLen": 1558,
+    "contentInnerTextLen": 90,
+    "contentHead": "رفض طلب السحب #3 سيُعاد المبلغ إلى الرصيد المتاح للمتجر. ملاحظة المشرف إلغاء رفض طلب السحب",
+    "visibleControls": 4,
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "4edd2080b43731a711e2d26506a12a46"
+  }
+}

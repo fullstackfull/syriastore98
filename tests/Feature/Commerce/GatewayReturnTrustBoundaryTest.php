@@ -48,6 +48,99 @@ class GatewayReturnTrustBoundaryTest extends SecurityTestCase
     use RefreshDatabase;
 
     /**
+     * THE UNSEAMED INITIATION RAILS THIS CLASS DRIVES, DECLARED SO THE ATTEMPT IS VISIBLE.
+     * =============================================================================================
+     *
+     * **NO PACKET LEAVES EITHER WAY.** `Tests\Support\Security\StrayOutboundCall` refuses every
+     * transfer whatever this says; what the declaration suppresses is the FAILURE, for a transport
+     * with no seam a test can replace.
+     *
+     * MEASURED 2026-12-05, not assumed -- by running this class with the shims installed and
+     * reading the ledger. The recovered branch that added the harness asserted *"the 25
+     * credential-bearing INITIATION calls ... Measured 2026-12-05: no test reaches any of them"*,
+     * and **that sentence is false**: its own measurement covered only the five plan-rail Security
+     * classes. Over the 72 classes that drive a checkout initiation or a plan purchase, four
+     * classes reach six sites, and every one of them is an initiation or a verification written as
+     * a raw handle INSIDE its handler:
+     *
+     *   `App\Services\PaymentService::processPaiementpro()`  ->  `www.paiementpro.net`   (5 cases)
+     *   `App\Khalti\Khalti::verifyPayment()`                 ->  `khalti.com`            (4 cases)
+     *
+     * WHY A DECLARATION AND NOT A DOUBLE, which is remedy 1 and always the first answer:
+     *   PaiementPro is an initiation written inline in its own handler: no seam exists, and adding
+     *   one is a separate production-confirmed slice.
+     *
+     *   KHALTI IS DIFFERENT AND THE DIFFERENCE IS RECORDED RATHER THAN GLOSSED: it DOES have a seam
+     *   (`KhaltiPaymnetController` resolves `app(Khalti::class)`), so remedy 1 is available for those
+     *   four data-set arms and is the better end state. It is not taken here because the arms are
+     *   data-provided over every gateway and their subject is what a REPLAYED or ADOPTED return does
+     *   after verification -- so what the double must answer is part of each case's claim, not a
+     *   detail. Changing nine cases' subjects inside a recovery is the wrong place for it. Declared
+     *   instead, which keeps the attempt visible and ratcheted; the follow-up is named in the register.
+     *
+     * @var list<string>
+     */
+    protected array $outboundHostsThisTestMayAttempt = ['www.paiementpro.net'];
+
+    /**
+     * Every call the default Khalti double received, so that removing `khalti.com` from the line
+     * above is PROVED rather than assumed. An empty list would mean the arms stopped reaching the
+     * verification at all, which is a different fact from "they no longer leave the container" and
+     * would make the declaration's removal look safe for the wrong reason.
+     *
+     * @var list<array{0: mixed, 1: mixed}>
+     */
+    public array $khaltiVerifyCalls = [];
+
+    /**
+     * THE DEFAULT KHALTI TRANSPORT IS DOUBLED FOR EVERY CASE IN THIS FILE, which is what took
+     * `khalti.com` off the declaration above.
+     *
+     * `bindConfirmingKhalti()` already existed and is bound by the cases whose subject is a
+     * CONFIRMED capture. The four arms that leaked are the ones that do not bind it: they reach
+     * `$khalti->verifyPayment()` with the real class resolved, and `App\Khalti\Khalti` opens a raw
+     * curl handle to `https://khalti.com/api/v2/payment/verify/` carrying `Authorization: Key
+     * <secret>`. `Tests\Support\Security\StrayOutboundCall` refused the transfer, so the handler
+     * saw a failed connection -- but the ATTEMPT is the defect, and on a developer's machine with a
+     * seeded setting the credential is real.
+     *
+     * THE DOUBLE RETURNS WHAT A FAILED CONNECTION RETURNS, deliberately and not a convenient
+     * answer: `verifyPayment()` ends `json_decode(json_encode(['status_code' => $code, 'data' =>
+     * json_decode($response)]), true)`, and with `curl_exec()` false and
+     * `curl_getinfo(CURLINFO_HTTP_CODE)` 0 that is exactly `['status_code' => 0, 'data' => null]`.
+     * So every arm observes what it observed before and NO case's subject moves -- which is why
+     * this could be done here at all. The earlier note on the declaration said the arms' subject is
+     * what a REPLAYED or ADOPTED return does after verification, so the double's answer would be
+     * part of each claim; that is true of a CONFIRMING double and not of one that reproduces the
+     * state the cases were already measuring.
+     *
+     * Remedy 1 from `StrayOutboundCall`'s own list, and the point of preferring it: the attempt
+     * STOPS rather than being permitted. `NoTestReachesALivePaymentHostTest`'s file-level set is
+     * unchanged, because `www.paiementpro.net` is still declared here -- PaiementPro is an
+     * initiation written as a raw handle inside its own handler, with no seam to bind, and giving
+     * it one is a production change and its own slice.
+     */
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $test = $this;
+
+        $this->app->instance(\App\Khalti\Khalti::class, new class($test) extends \App\Khalti\Khalti {
+            public function __construct(private object $test)
+            {
+            }
+
+            public function verifyPayment($secret, $token, $amount)
+            {
+                $this->test->khaltiVerifyCalls[] = [$token, $amount];
+
+                return ['status_code' => 0, 'data' => null];
+            }
+        });
+    }
+
+    /**
      * The guard's own refusal text, from GuardsGatewayReturn::gatewayReturnRefusal().
      *
      * WHY EVERY TEST BELOW ASSERTS THIS and not only "no order was written": the no-order
@@ -277,6 +370,49 @@ class GatewayReturnTrustBoundaryTest extends SecurityTestCase
                 return ['status_code' => 200, 'data' => ['idx' => 'trust-boundary-double']];
             }
         });
+    }
+
+    /**
+     * THE DOUBLE IS REALLY REACHED, WHICH IS WHAT MAKES THE REMOVED DECLARATION SAFE.
+     *
+     * Without this, dropping `khalti.com` from `$outboundHostsThisTestMayAttempt` would be
+     * indistinguishable from the arms no longer reaching the verification at all -- a green run
+     * either way, and the second reading would mean the file had stopped measuring what it claims.
+     * `StrayOutboundCall` cannot tell the difference either: it reports attempts, and zero attempts
+     * is exactly what both stories produce.
+     *
+     * So this drives an UNFORGED khalti return -- the stored state intact, which is the arm the
+     * trust boundary admits -- and asserts the transport was asked. The handler's own outcome is
+     * not this case's subject and is not asserted: the other cases in this file own that, and
+     * pinning it here would duplicate their claim and go stale with them.
+     */
+    public function test_the_khalti_arm_reaches_the_doubled_transport_and_leaves_the_container_alone(): void
+    {
+        [, $store] = $this->tenant();
+        $customer = $this->customerIn($store, 'seam');
+        $product = $this->productIn($store);
+
+        Cart::forceCreate([
+            'customer_id' => $customer->id, 'product_id' => $product->id, 'variant_id' => 0,
+            'qty' => 1, 'price' => 100.00, 'store_id' => $store->id,
+        ]);
+
+        $this->assertSame([], $this->khaltiVerifyCalls,
+            'premise: nothing has asked the transport yet, so the assertion below is this '
+            . 'request\'s doing');
+
+        $this->actingAs($customer, 'customers')
+            ->withSession(['request_data' => $this->forgedCheckoutState($store, $customer->id)])
+            ->post('/' . $store->slug . '/order-khalti', [
+                'token' => 'seam-probe-token',
+                'amount' => 10000,
+            ]);
+
+        $this->assertNotSame([], $this->khaltiVerifyCalls,
+            'The khalti arm no longer reaches `verifyPayment()`, so this file\'s four khalti cases '
+            . 'have stopped measuring the verification they were written for -- and the removal of '
+            . '`khalti.com` from the declared hosts above reads as safe for the wrong reason. '
+            . 'Either restore the path or move those cases\' claims.');
     }
 
     private function forgedCheckoutState($store, $customerId, array $overrides = []): array

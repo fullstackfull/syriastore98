@@ -12,10 +12,11 @@ use Illuminate\Support\Str;
  * THE DEFECT THIS EXISTS FOR (F153)
  * =================================================================================================
  *
- * `BankTransferController:103` writes `$order->payment_type = __('Bank Transfer')`, so the stored
- * value is whatever the BUYER'S locale rendered on the day they paid. `plans/action.blade.php:2`
- * then compared it against the English literal `'Bank Transfer'` to decide whether to show the
- * Payment Status control -- the one a platform operator uses to approve a bank transfer.
+ * `BankTransferController::planPayWithbank()` WROTE `$order->payment_type = __('Bank Transfer')`,
+ * so the stored value is whatever the BUYER'S locale rendered on the day they paid.
+ * `plans/action.blade.php:2` then compared it against the English literal `'Bank Transfer'` to
+ * decide whether to show the Payment Status control -- the one a platform operator uses to
+ * approve a bank transfer.
  *
  * For a merchant who submitted in Arabic the column holds `تحويل مصرفي`, the comparison is false,
  * and **the approve control never renders**. The order is stuck: paid, pending, and invisible to
@@ -30,7 +31,7 @@ use Illuminate\Support\Str;
  *
  * The stored values are historical facts. A row written in 2025 holds the spelling that was
  * current then, and no migration can be trusted to rewrite a column that a financial approval
- * workflow reads. So the WRITE side is left exactly as it is and the READ side learns to
+ * workflow reads. So F153 left the WRITE side exactly as it was and taught the READ side to
  * recognise what it finds -- the same shape as `GuardsPlanActivation::HISTORICAL_SPELLINGS`,
  * which this class deliberately mirrors rather than duplicating: that one answers "is this the
  * same order?" for a replay guard, this one answers "what kind of payment is this?" for a view.
@@ -40,6 +41,19 @@ use Illuminate\Support\Str;
  * `PlanOrderViewGate`, and approve/reject are gated on their own routes. A merchant who can now
  * see the control still cannot act on it without passing those gates -- which is the point:
  * before this, an OPERATOR could not see it either.
+ *
+ * **THE WRITE SIDE HAS SINCE BEEN CONVERTED, AND THAT IS NOT A REASON TO DELETE THIS CLASS**
+ * (2026-12-14). Every `plan_orders.payment_type` write in `app/` now stores the gateway's own
+ * Latin spelling as a literal -- 51 sites across 44 controllers, the same forward-only shape F146
+ * used for `PosController::store()` -- so NEW rows cannot carry a translated label in any locale.
+ * Rows written BEFORE that change still hold whatever the buyer's language rendered, there is no
+ * UPDATE and no backfill, and `plan_orders` is exactly the kind of column the paragraph above
+ * refuses to rewrite. So this class is what those rows are read through and must not be narrowed;
+ * `Tests\Unit\Localisation\StoredPaymentTypeIsLocaleIndependentTest` pins the write side and
+ * measures why a GENERAL read-side map back to a gateway is impossible: folded across the sixteen
+ * shipped locales, ten spellings are claimed by more than one gateway (under `zh`, `子` is
+ * `STRIPE`, `CoinGAte`, `Razorpay` AND `Sspay`). F153's two types were safe only because their
+ * spelling sets are disjoint.
  *
  * =================================================================================================
  * WHY THE SPELLINGS ARE PINNED AND NOT READ FROM THE LANGUAGE FILES ALONE

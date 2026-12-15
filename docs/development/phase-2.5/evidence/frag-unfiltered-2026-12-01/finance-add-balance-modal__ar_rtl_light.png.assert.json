@@ -1,0 +1,30 @@
+{
+  "capture": "finance-add-balance-modal__ar_rtl_light.png",
+  "capturedAt": "2026-12-01T02:49:30.084Z",
+  "claimed": {
+    "surface": "finance-add-balance-modal",
+    "route": "/finance",
+    "container": "#addBalanceModal .modal-dialog",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/finance",
+    "search": "",
+    "title": "Ecommercego saas - المالية",
+    "status": 200,
+    "landmarkSelector": "#addBalanceModal .modal-dialog",
+    "landmarkFound": true,
+    "contentTextLen": 381,
+    "contentInnerTextLen": 49,
+    "contentHead": "اضافة رصيد المبلغ* السبب / الوصف إلغاء اضافة رصيد",
+    "visibleControls": 5,
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "a4c02a50c6c1bec18d245cf200577a18"
+  }
+}

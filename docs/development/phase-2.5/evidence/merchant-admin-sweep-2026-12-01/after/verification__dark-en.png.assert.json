@@ -1,0 +1,29 @@
+{
+  "capture": "verification__dark-en.png",
+  "capturedAt": "2026-12-01T01:46:35.219Z",
+  "claimed": {
+    "surface": "/verification",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/verification",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Verification",
+    "h1": "Verification",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1117,
+    "contentInnerTextLen": 1117,
+    "contentHead": "Each kind of verification is kept separately. Store Syria's own check, a payment provider's check and a government licence are three different records, and appr",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "031afd1ec3fd043af1078c2780a63c2b"
+  }
+}

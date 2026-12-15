@@ -15,7 +15,9 @@
         "title": "Home Page",
         "slug": "home",
         "detail": "Homage page settings such as, products, categories, site menu and so on.",
-        "icon": "ti ti-home"
+        "icon": "ti ti-home",
+        "is_order": true,
+        "orders": "slider,category,bestseller_product,top_category,logos,featured_product,more_offer,testimonial,article"
     },
     {
         "title": "About Us",

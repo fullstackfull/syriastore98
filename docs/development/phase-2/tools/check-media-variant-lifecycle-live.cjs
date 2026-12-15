@@ -72,6 +72,7 @@ async function login(p) {
     execFileSync('php', ['artisan', 'tinker', '--execute', "require base_path('database/seed-p2dev.php');"], {
         cwd: REPO,
         env: Object.assign({}, process.env, {
+            APP_ENV: 'local',
             DB_CONNECTION: 'sqlite', DB_DATABASE: path.join(REPO, 'database', 'p2dev.sqlite'), CACHE_STORE: 'file',
         }),
         stdio: 'pipe',

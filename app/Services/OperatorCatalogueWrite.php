@@ -47,13 +47,20 @@ use App\Policies\UserPolicy;
  * `current_store`. This service therefore blocks the operator's **direct** catalogue writes and
  * does not block operator-via-impersonation writes.
  *
- * That would be acceptable if impersonation were attributable. It is not: **no catalogue write is
- * audit-logged anywhere in this application.** `AuditLog::record` is called only for plan orders,
- * users and password resets; the `ActivityLog` writers are storefront-only. So a price edited while
- * impersonating is indistinguishable in the record from one the merchant made themselves. That is
- * precisely why impersonation is not the *"explicit and specific delegation"* the owner's decision
- * asks for, and why the honest outcome of F206 is to block the direct writes now and write down
- * what delegation would require. See the ledger row for that specification.
+ * That would be acceptable if impersonation were attributable, AND AS OF 2026-12-05 IT IS.
+ * **THIS PARAGRAPH USED TO SAY *"no catalogue write is audit-logged anywhere in this application"*,
+ * WHICH WAS TRUE WHEN F206 WAS DECIDED AND IS NOW FALSE.** `App\Support\Audit\CatalogueAudit` is
+ * called from the six catalogue doors — this file's three web doors and the three Admin API ones —
+ * and an impersonated write names the operator in `new_values._impersonated_by`, because
+ * `Impersonate::take()` leaves `auth('web')` as the merchant while `AuditLog::record()` carries the
+ * operator separately. `tests/Feature/Audit/CatalogueWriteIsAuditedTest` asserts that door set in
+ * both directions, so this sentence cannot rot back without a red test.
+ *
+ * WHAT HAS NOT CHANGED, AND IT IS THE PART THAT MATTERS HERE: a trail is not a delegation. The
+ * owner's decision asks for *"explicit and specific delegation"*, and a record of who did it is a
+ * precondition for that rather than the thing itself — so this service still blocks the operator's
+ * **direct** catalogue writes, and the specification of what delegation would require is still the
+ * ledger row's. The audit step it named as a blocker is the one now closed.
  *
  * HOW A DOOR USES THIS
  * -------------------------------------------------------------------------------------------------

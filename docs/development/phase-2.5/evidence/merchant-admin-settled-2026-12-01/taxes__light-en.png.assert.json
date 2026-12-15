@@ -1,0 +1,29 @@
+{
+  "capture": "taxes__light-en.png",
+  "capturedAt": "2026-12-01T10:08:23.810Z",
+  "claimed": {
+    "surface": "/taxes",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/taxes",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Tax Class",
+    "h1": "Tax Class",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 99,
+    "contentInnerTextLen": 98,
+    "contentHead": "10 25 50 100 Entries Per Page # Name Action 1 Standard Showing 1 to 1 of 1 entries Previous 1 Next",
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style.css",
+    "debugbarRoots": 0,
+    "contentSha256": "6ac4bffa8dd0234c950b0ab5c4038091"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "capture": "stores_create__dark-en.png",
+  "capturedAt": "2026-12-01T01:46:26.042Z",
+  "claimed": {
+    "surface": "/stores/create",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/stores/create",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Store Create",
+    "h1": "Store Create",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 49,
+    "contentInnerTextLen": 49,
+    "contentHead": "Store Name Theme Stylique Greentic Techzonix Back",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "f4bcdb45c801bc55ed82bc2a3751e282"
+  }
+}

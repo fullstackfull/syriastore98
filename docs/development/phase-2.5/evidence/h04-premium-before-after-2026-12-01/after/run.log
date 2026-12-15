@@ -1,0 +1,32 @@
+
+=== light-en (theme=light dir=ltr lang=en) ===
+    state: store=1 cust_darklayout=off SITE_RTL=off users.language=en (merchant@example.test, type=admin, current_store=1)
+  /product-brand                           controls page=28/27v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/11 | small=26 nameless=0
+  /product-label                           controls page=25/24v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/11 | small=23 nameless=0
+  /profile                                 controls page=12/11v chrome=80 | text-fail=0 ctrl-fail=0/3 icon-fail=0/0 | small=8 nameless=0
+  /merchant-notifications                  controls page=2/1v chrome=80 | text-fail=0 ctrl-fail=0/1 icon-fail=0/0 | small=0 nameless=0
+
+================ GROUPED CENSUS (theme, kind, colour pair) ================
+
+(none)
+================ CONTROL INVENTORY, PER SURFACE (exact counts) ================
+
+surface                                       light-en   page controls (all / visible), per combination
+/product-brand                                   28/27
+/product-label                                   25/24
+/profile                                         12/11
+/merchant-notifications                            2/1
+
+================ RESULT ================
+label                   after
+principal               merchant@example.test
+surfaces requested      4
+combinations            1 (light-en)
+cells measured          4 of 4
+renderer crashes        0 (session rebuilt and the route re-driven)
+premise failures        0
+contrast findings       0 in 0 groups
+small-target findings   57
+nameless-control findings 0
+measurements            /tmp/claude-0/-home-user/c6def3f0-c3ea-541f-ab65-5c12c5b0bac9/scratchpad/h04-after/measurements.json
+PASS

@@ -116,6 +116,10 @@ class WhatsappIntakeReplayTest extends SecurityTestCase
             'created_at' => now(), 'updated_at' => now(),
         ]);
 
+        /* `GAP-389`: the relay writer takes no order for a channel the store has not enabled, so
+           a merchant whose intake is being replay-tested is one who offers WhatsApp. */
+        $this->enableRelayChannel($store);
+
         return [$merchant, $store];
     }
 

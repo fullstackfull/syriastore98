@@ -1,0 +1,67 @@
+Capturing the four documentation surfaces through the Feature test...
+
+   PASS  Tests\Feature\Documentation\PlatformDocsKeyboardMeasurementTest
+  ✓ every captured docs surface is the surface and the direction it cla… 0.34s  
+  ✓ every captured docs surface is the surface and the direction it cla… 0.09s  
+
+  Tests:    2 passed (72 assertions)
+  Duration: 0.51s
+
+
+8 captures x 2 appearances = 16 pages.
+
+
+PER PAGE
+  surface/lang/appearance        tabbable stops  noInd weak offs name unre inv  minRing  background
+  article/ar/light                    91    91      0    0    0    0    0   4   3.86:1  rgb(246, 247, 248)
+  article/ar/dark                     91    91      0    0    0    0    0   4   7.60:1  rgb(27, 31, 37)
+  article/en/light                    91    91      0    0    0    0    0   4   3.86:1  rgb(246, 247, 248)
+  article/en/dark                     91    91      0    0    0    0    0   4   7.60:1  rgb(27, 31, 37)
+  category/ar/light                   89    89      0    0    0    0    0   4   3.86:1  rgb(246, 247, 248)
+  category/ar/dark                    89    89      0    0    0    0    0   4   7.60:1  rgb(27, 31, 37)
+  category/en/light                   89    89      0    0    0    0    0   4   3.86:1  rgb(246, 247, 248)
+  category/en/dark                    89    89      0    0    0    0    0   4   7.60:1  rgb(27, 31, 37)
+  index/ar/light                      88    88      0    0    0    0    0   0   3.86:1  rgb(246, 247, 248)
+  index/ar/dark                       88    88      0    0    0    0    0   0   7.60:1  rgb(27, 31, 37)
+  index/en/light                      88    88      0    0    0    0    0   0   3.86:1  rgb(246, 247, 248)
+  index/en/dark                       88    88      0    0    0    0    0   0   7.60:1  rgb(27, 31, 37)
+  search/ar/light                    111   111      0    0    0    0    0   4   3.86:1  rgb(246, 247, 248)
+  search/ar/dark                     111   111      0    0    0    0    0   4   7.60:1  rgb(27, 31, 37)
+  search/en/light                    111   111      0    0    0    0    0   4   3.86:1  rgb(246, 247, 248)
+  search/en/dark                     111   111      0    0    0    0    0   4   7.60:1  rgb(27, 31, 37)
+
+NO FOCUS INDICATOR (WCAG 2.4.7): 0
+
+FOCUS INDICATOR BELOW 3:1 (WCAG 1.4.11): 0
+
+FOCUS LEAVES THE VISIBLE PAGE (WCAG 2.4.3/2.4.7): 0
+
+NO ACCESSIBLE NAME (WCAG 4.1.2/2.4.4): 0
+
+TAB ORDER AGAINST READING ORDER (WCAG 2.4.3): 0
+
+VISIBLE, TABBABLE, NEVER REACHED BY TAB: 0
+
+CLICK-ONLY CONTROL (WCAG 2.1.1): 0
+
+SKIP LINK (WCAG 2.4.1): 0
+
+CONFORMANT, counted and printed, NOT in the failure sum:
+  node left the document during the walk: 0
+  stopped being a keyboard stop during the walk: 0
+  geometric order inversion inside a PINNED sticky column, in document order at scrollY=0: 48
+    article/ar/light  a "حسابك" -> a "الموظّفون وما يمكنهم فعله"
+      one end is inside a `position: sticky` box. During the walk the pinned frame read y=1350 then y=959; at scrollY=0 the same two stops are y=943 then y=971, which is the document order.
+    article/ar/light  a "فشل استيراد أو تصدير" -> a "الزبائن"
+      one end is inside a `position: sticky` box. During the walk the pinned frame read y=1335 then y=968; at scrollY=0 the same two stops are y=1370 then y=1425, which is the document order.
+    article/ar/light  a "تقارير المخزون" -> a "شاشة تحليلاتك"
+      one end is inside a `position: sticky` box. During the walk the pinned frame read y=1336 then y=959; at scrollY=0 the same two stops are y=1816 then y=1856, which is the document order.
+
+INSTRUMENT
+  settle: on
+  stops that looked indicator-LESS first and HAD a ring once settled: 0
+  stops that looked indicator-ED first and showed a DIFFERENT ring: 0
+  off-origin requests aborted: 0 (must be 0)
+  checks: 1684
+
+PASS: 0 finding(s) across 16 pages.

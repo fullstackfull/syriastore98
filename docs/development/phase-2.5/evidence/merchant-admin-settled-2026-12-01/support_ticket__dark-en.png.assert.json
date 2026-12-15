@@ -1,0 +1,29 @@
+{
+  "capture": "support_ticket__dark-en.png",
+  "capturedAt": "2026-12-01T10:10:11.447Z",
+  "claimed": {
+    "surface": "/support_ticket",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/support_ticket",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Support Ticket",
+    "h1": "Support Ticket",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 171,
+    "contentInnerTextLen": 174,
+    "contentHead": "10 25 50 100 Entries Per Page Ticket ID Order ID Title Date User Status Action Nothing here yet Items appear here once you add them. Showing 0 to 0 of 0 entries",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "323d0342b634bbd8adeecfb6e5a9d1f0"
+  }
+}

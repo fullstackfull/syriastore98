@@ -588,9 +588,30 @@ class ForeignProductCartChainTest extends SecurityTestCase
         $sid = $this->guestCartRow($storeA, $foreign->id, $foreignVariantId);
         $ordersBefore = (int) DB::table('orders')->count();
 
+        /*
+         * `GAP-389` PREMISE, FOR THE RELAY ARM ONLY. `PaymentController::whatsapp()` now refuses a
+         * `payment_type` that is not the matched route's own channel, and a channel the store has
+         * never enabled -- both BEFORE the foreign-basket preflight this case is about. The shared
+         * `checkoutState()` names `paiementpro`, which is correct for the generic storefront return
+         * and is exactly what the relay writer must now refuse, so the relay arm gets a state that
+         * names its channel and a store that offers it. Without this the case went red for the
+         * gate's reason instead of its own -- which is the assertion keyed on the REASON doing its
+         * job, and it is why that assertion is written that way.
+         *
+         * THIS FILE WAS MISSED BY THE CENSUS THAT FOUND THE OTHER EIGHT RELAY FIXTURES, because the
+         * uri arrives from a data provider (`'/' . $storeA->slug . '/' . $uri`) rather than as a
+         * literal. Keyed on spelling, missed the handler: CLAUDE.md's standing lesson, met again.
+         */
+        $state = $this->checkoutState($storeA);
+
+        if ($uri === 'whatsapp') {
+            $state['payment_type'] = 'whatsapp';
+            $this->enableRelayChannel($storeA, 'whatsapp');
+        }
+
         session()->forget('error');
         $response = $this->withCookie('cart', $sid)
-            ->withSession(['request_data' => $this->checkoutState($storeA)])
+            ->withSession(['request_data' => $state])
             ->post('/' . $storeA->slug . '/' . $uri, [
                 'responsecode' => 0, 'status' => 'success', 'wts_number' => '123456789',
             ]);
@@ -854,12 +875,56 @@ class ForeignProductCartChainTest extends SecurityTestCase
     }
 
     /**
-     * NO LINE IS DECREMENTED UNTIL EVERY LINE IS OWNED.
+     * The product ids the newest order holds — GAP-280 (C).
      *
-     * The ownership refusal sat inside the stock loop and the decrement is a bare `save()` with
-     * no transaction, so a basket whose SECOND line is foreign left the FIRST line's stock
-     * deducted with no order written — an orphan deduction against this store's own merchant,
-     * repeatable at will. This asserts the legitimate line's stock, not the foreign one's.
+     * `orders.product_id` is a STRING column that the writers assign an ARRAY to
+     * (`$order->product_id = $prodduct_id_array`), and `Order` declares neither a cast nor a
+     * mutator for it, so what lands in the column is driver-shaped: MEASURED as a bare `1` for a
+     * one-line order on SQLite. A substring match on the id would be wrong anyway (id 2 matches
+     * inside 12), so the column is decoded here, tolerant of each shape, and the assertions compare
+     * SETS.
+     *
+     * @return array<int, string>
+     */
+    private static function orderedProductIds(): array
+    {
+        $raw = (string) DB::table('orders')->orderByDesc('id')->value('product_id');
+        $decoded = json_decode($raw, true);
+
+        if ($decoded === null) {
+            $decoded = array_filter(explode(',', $raw), 'strlen');
+        }
+
+        return array_values(array_map('strval', (array) $decoded));
+    }
+
+    /**
+     * NO DEDUCTION IS ORPHANED, AND NO FOREIGN LINE IS EVER DEDUCTED — REWRITTEN FOR GAP-280 (C).
+     *
+     * WHAT THIS CASE WAS. The ownership refusal sat inside the stock loop and the decrement is a
+     * bare `save()` with no transaction, so a basket whose SECOND line was foreign left the FIRST
+     * line's stock deducted with no order written — an orphan deduction against this store's own
+     * merchant, repeatable at will. The fix hoisted the question above the loop, and this case
+     * asserted the legitimate line's stock had NOT moved, because the whole basket was refused.
+     *
+     * WHY IT NOW ASSERTS THE OPPOSITE FIGURE, AND WHY THAT IS NOT A WEAKENING. GAP-280's ruling is
+     * that a line this store does not sell is EXCLUDED from the basket rather than priced into it,
+     * and that the remaining total must then be payable. So a mixed basket no longer refuses: the
+     * own line is ordered and ITS STOCK IS DECREMENTED, which is the figure that moved here
+     * (50 -> 47). The deduction this case exists to forbid was ORPHANED — stock gone, no order to
+     * account for it — and that is still forbidden and still asserted: the order is asserted to
+     * exist, to hold the own line, and to hold NOTHING ELSE.
+     *
+     * THE SECURITY HALF IS UNCHANGED AND IS NOW ASSERTED THREE WAYS RATHER THAN ONE. Another
+     * merchant's variant stock must not move (as before); no order line may name the foreign
+     * product (new); and the foreign cart row must SURVIVE, because the ruling says the shopper is
+     * told about the line and left able to remove it rather than having it deleted behind their
+     * back (new). The refusal is gone, so the old `$ordersBefore` equality is replaced by the
+     * stronger statement of what the order contains.
+     *
+     * ORDER OF INSERTION IS STILL LOAD-BEARING for the same reason the original recorded, and it is
+     * kept: the cart list is served NEWEST ROW FIRST, so the foreign row must be inserted FIRST to
+     * be the line the loop would reach LAST.
      */
     public function test_a_poisoned_second_line_does_not_deduct_the_first(): void
     {
@@ -885,15 +950,34 @@ class ForeignProductCartChainTest extends SecurityTestCase
         $response = $this->placeOrder($storeA, $customer, $shippingId, 'place-order');
 
         $this->assertNotSame(500, $response->status(),
-            'place-order crashed, so "no stock moved" would be true for the wrong reason: '
+            'place-order crashed, so every figure below would be true for the wrong reason: '
             . $response->getContent());
-        $this->assertSame(50, self::variantStock($legitVariantId),
-            'The first, legitimate line was decremented before the basket was refused on the '
-            . 'second — an orphan deduction with no order to account for it.');
+
+        /* THE FOREIGN LINE: no stock, no order line, and the row left for the shopper to remove. */
         $this->assertSame(50, self::variantStock($foreignVariantId),
             'The foreign line moved another merchant\'s stock.');
-        $this->assertSame($ordersBefore, (int) DB::table('orders')->count(),
-            'An order was written for a basket that was refused.');
+        $this->assertSame(50, (int) DB::table('products')->where('id', $foreign->id)->value('product_stock'),
+            'The foreign line moved another merchant\'s product stock.');
+        $this->assertNotContains((string) $foreign->id, self::orderedProductIds(),
+            'An order line names another merchant\'s product, which is the thing excluding the '
+            . 'line is for.');
+        $this->assertNotNull(
+            DB::table('carts')->where('customer_id', $customer->id)
+                ->where('product_id', $foreign->id)->first(),
+            'The unavailable line was deleted behind the shopper\'s back. GAP-280 (C) says they are '
+            . 'told about it and left able to remove it themselves.'
+        );
+
+        /* THE OWN LINE: ordered, deducted, and the deduction accounted for -- not orphaned. */
+        $this->assertSame($ordersBefore + 1, (int) DB::table('orders')->count(),
+            'The own line was not ordered, so the shopper is still shown a total they cannot pay '
+            . '-- the dead end GAP-280 is filed under. Response: ' . $response->getContent());
+        $this->assertSame(47, self::variantStock($legitVariantId),
+            'The ordered line was not decremented, so the order and the stock disagree.');
+        $this->assertSame([(string) $legit->id], self::orderedProductIds(),
+            'The order does not hold exactly the one line that was paid for. This single assertion '
+            . 'carries both halves -- the own line present, and nothing else -- so a foreign line '
+            . 'creeping back in fails here as well as above.');
     }
 
     /**

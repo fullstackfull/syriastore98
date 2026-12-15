@@ -108,9 +108,152 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            92,
+            102,
             $this->manifest()['endpoints'],
-            'flutter-endpoints.json no longer holds 92 endpoints. That is not automatically '
+            /*
+             * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
+             * edit: `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B's branch `claude/magical-bardeen-b04pbh`.
+             *
+             * THE DELTA, both additions and both GETs:
+             *     announcementsUrl   /announcements
+             *     helpTopicsUrl      /help-topics
+             *
+             * Repo A declares both inside `Route::prefix('admin')` in the same change, so they are
+             * `api/admin/announcements` and `api/admin/help-topics`, and `server-api-routes.json`
+             * moved 208 -> 210 in step. `SUPPORT-002` is contextual help and announcements on the
+             * web AND Flutter, and a merchant who only uses the app had NO announcement surface at
+             * all -- `CTRL-003` shipped the web banner and left `api/admin` untouched.
+             *
+             * The two new query FRAGMENTS (`langUrl`, `andSurfaceUrl`) are in the manifest's
+             * `fragments` list, which this count does not cover.
+             *
+             * 94 -> 95 on 2026-11-30 [ORD-008], and a REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B's branch `claude/youthful-heisenberg-02sy7g`.
+             *
+             * THE DELTA, one addition, a POST:
+             *     updateFulfilmentStageUrl   /orders/fulfilment-stage
+             *
+             * The picked/packed fulfilment-stage WRITE. `ORD-008` shipped the read side -- those
+             * four keys on `vieworder` -- and the write only on the web door, which needs a
+             * session, so the admin app could see a stage and not move one. The route is declared
+             * inside `Route::prefix('admin')` in the same change with `custom.auth` +
+             * `AdminApiLog`, so it is `api/admin/orders/fulfilment-stage`, and
+             * `server-api-routes.json` moved 210 -> 211 in step. Repo B's own contract
+             * (`test/contract/endpoint_contract_test.dart`, 86 -> 87) and its published mirror
+             * moved in the same pass.
+             *
+             * 95 -> 95 on 2026-12-13 [P02-K8 / P02-K12 / lane K], and a REGENERATION rather than an
+             * edit: `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B at `611b442` (`claude/admiring-goldberg-74e7u4`).
+             *
+             * THE COUNT DID NOT MOVE AND THAT IS THE INTERESTING PART: seven live constants
+             * ARRIVED and six LEFT, so a count-only pin reads as "nothing happened" over a
+             * thirteen-field change. The map hash below is what moved, which is why this file pins
+             * both and why the delta is written out here rather than inferred from the number.
+             *
+             *     ARRIVED (live)                 LEFT (all six commented out, ruling `D-31`)
+             *     productBrandListUrl            getCodPaymentUrl
+             *     productLabelListUrl            codPaymentUrl
+             *     notificationMarkReadUrl        getBankPaymentUrl
+             *     notificationMarkAllReadUrl     bankPaymentUrl
+             *     recordCodCollectionUrl         getStripePaymentUrl
+             *     recordOrderShipmentUrl         stripePaymentUrl
+             *     updateOrderShipmentStateUrl
+             *
+             * A seventh field CHANGED STATE rather than arriving: `reviewStatusUrl` went
+             * `commented: true` -> `false`, i.e. the app started calling `/reviewstatus`. Its PATH
+             * was already in the map, so the hash below does not move for it — `commented` is not
+             * part of the field-to-path projection. The endpoint-coverage case above is what
+             * covers that transition.
+             *
+             * `server-api-routes.json` moved 211 -> 221 in step: the seven above plus
+             * `/api/admin/cod-collection-confirm` (the courier's own door, which this app does not
+             * call and correctly has no constant for) and two more declared since.
+             *
+             * WHY THE MANIFEST WAS THREE WEEKS STALE AND NOTHING SAID SO: regenerating is a
+             * cross-repo act and the Flutter side cannot do it — `docs/evidence/
+             * api-contract-manifests-2026-12-06/README.md` in repo B records the lane that
+             * measured the drift, could not write this repository, and handed over these two
+             * values. They are the ones measured here.
+             *
+             * 95 -> 97 on 2026-12-13 [P02-K8 / lane K], and a REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/admiring-goldberg-74e7u4`.
+             *
+             * THE DELTA, two additions, both POSTs:
+             *     addProductBrandUrl   /addproductbrand   (multipart: `logo` is required)
+             *     addProductLabelUrl   /addproductlable   (the server's spelling, not a typo here)
+             *
+             * CREATING a brand or a label from the product form. Repo A declared NINE brand/label
+             * routes inside `Route::prefix('admin')` and this app could reach only the two LIST
+             * ones, so a store with no brands showed an empty picker and the merchant had to open
+             * the web admin mid-task. These are the two the form needs; rename, delete and the
+             * status/popular toggles stay unreachable on purpose, which is a scope decision and
+             * not an omission. No route was added on the server side -- the doors already
+             * existed, which is why `server-api-routes.json` does NOT move with this one.
+             *
+             * Repo B's own contract moved in the same pass (`endpoint_contract_test.dart`
+             * 94 -> 96, and `client-endpoints.json` with it), so neither side can drift alone.
+             *
+             * 97 -> 99 on 2026-12-13 [INV-002 / lane K], the same regeneration command against the
+             * same repo on `lane/k-flutter-1797156202`.
+             *
+             * THE DELTA, two additions covering THREE doors:
+             *     stockHoldsUrl         /stock-holds                 (GET lists, POST places --
+             *                                                         one URI, two verbs, which
+             *                                                         the server's route comment
+             *                                                         records as not colliding
+             *                                                         because the replacement rule
+             *                                                         is per method+URI)
+             *     stockHoldReleaseUrl   /stock-holds/{hold}/release   (POST)
+             *
+             * RESERVED STOCK. The server published all three doors with the note that *"no
+             * installed copy of the app calls it yet"*, so a merchant holding only a phone could
+             * not see which units were promised, could not free units a stale reservation was
+             * freezing, and could not promise any -- the whole screen existed in the browser
+             * alone. Again NO route was added here, so `server-api-routes.json` does not move:
+             * it reads 221 before and after, which is itself the evidence that this is a client
+             * closing a gap rather than a new surface.
+             *
+             * THE RELEASE FIELD CARRIES THE SERVER'S `{hold}` PLACEHOLDER VERBATIM, and that is
+             * load-bearing: `ContractChecker::resolve()` matches a route-parameter segment
+             * against anything, so the constant resolves EXACTLY against the registered URI and a
+             * rename on the server reddens `check-contract.php`. A path assembled in Dart from a
+             * bare id would have been invisible to that gate. It is repo B's only parameterised
+             * endpoint constant, which is why the convention is written down here as well as
+             * there.
+             *
+             * 99 -> 102 on 2026-12-13 [MKT-005 / GAP-191 and ORD-008 / lane M], the same
+             * regeneration command against repo B on `claude/admiring-goldberg-74e7u4`.
+             *
+             * THE DELTA, three additions, all GETs:
+             *     customerSegmentsUrl      /customer-segments
+             *     customerSegmentTierUrl   /customer-segments/{segment}/tier
+             *     orderPickListUrl         /orders/pick-list
+             *
+             * **AND `server-api-routes.json` MOVES WITH THIS ONE -- 221 -> 224 -- WHICH IS THE
+             * DIFFERENCE FROM EVERY DELTA ABOVE.** The previous five were a client closing a gap
+             * against doors that already existed; these THREE ROUTES DID NOT EXIST. Both parity
+             * items were reported as residuals by an earlier lane precisely because neither had an
+             * `api/admin` door: the membership tier was declared only inside `routes/web.php`'s
+             * panel group, and the wave pick list was a web GET returning a Blade keyed on
+             * `?orders[]=`. So the route count moving is the evidence that this is a new SURFACE
+             * rather than a new caller, and the two numbers say which kind of change a delta was.
+             *
+             * THREE CONSTANTS FOR TWO ITEMS, and the third is not padding: nothing in repo B
+             * carried a segment id -- measured before either door was written, the string `segment`
+             * occurred in three files of its `lib/` and in none of them as an identifier -- so a
+             * tier endpoint without a LIST endpoint is a screen a merchant cannot open. The list
+             * mirrors `CustomerSegmentController::index()`, which has shipped on the web since
+             * `MKT-004`.
+             *
+             * `customerSegmentTierUrl` CARRIES A `{segment}` PLACEHOLDER for the reason the release
+             * field's note above gives, and it is now repo B's SECOND parameterised constant, so
+             * that note's "only" is history.
+             */
+            'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
             . 'REGENERATION rather than an edit, and this number moves in the same commit. If it '
             . 'DROPPED, find out which endpoint left the gate before accepting it.'
@@ -129,7 +272,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            '433efc06fd20dcfba8b98e39261b8a5d2f6c63cde5a88b5792d50a45bb413aa5',
+            '64b9d9e6426ab3863ada224b19c2a7a6f09cd5bebd1eeb15d5e509962bcde390',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"

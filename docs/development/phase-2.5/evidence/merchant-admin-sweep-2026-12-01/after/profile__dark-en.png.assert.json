@@ -1,0 +1,29 @@
+{
+  "capture": "profile__dark-en.png",
+  "capturedAt": "2026-12-01T01:46:14.359Z",
+  "claimed": {
+    "surface": "/profile",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/profile",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Profile",
+    "h1": "Profile",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 157,
+    "contentInnerTextLen": 157,
+    "contentHead": "Personal Info Change Password Personal Info Picture Choose File Here Name Email Mobile No. Change Password Current Password New Password Re-type New Password",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "d1fe105162a03f42a23022a87876f5e0"
+  }
+}

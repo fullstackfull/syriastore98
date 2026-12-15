@@ -454,9 +454,21 @@
                                                 <div class="col-sm-8">
 
                                                     <p class="mb-0 pt-1 text-sm">
-                                                        {{ __('Requesting manual payment for the planned amount for the subscriptions plan.
-
-                                                        ') }}
+                                                        {{-- ONE LINE, and the newlines that were
+                                                             here are why. The literal used to run
+                                                             over three lines and end in the
+                                                             indentation of the closing `') }}`, so
+                                                             the translation key contained two
+                                                             newlines and 56 spaces -- a key no
+                                                             language file can carry and that any
+                                                             re-indentation of this view silently
+                                                             changes. It also reads identically to
+                                                             the single-line sentence once
+                                                             whitespace is collapsed, which is how
+                                                             it survived: a census that prints keys
+                                                             on one line shows the two as the same
+                                                             string. --}}
+                                                        {{ __('Requesting manual payment for the planned amount for the subscriptions plan.') }}
                                                     </p>
                                                 </div>
                                             </div>

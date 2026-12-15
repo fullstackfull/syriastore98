@@ -83,6 +83,11 @@ class SettingsPanelFreshStoreRenderTest extends TestCase
             'pixel_field'      => ['setting.pixel_field_setting', ['PixelFields' => []]],
             'recaptcha'        => ['setting.recaptcha_setting', ['plan' => null, 'timezones' => []]],
             'refund'           => ['setting.refund_setting', ['plan' => null, 'timezones' => []]],
+            /* `CUST-005` / `J19`. Its only view datum is `$setting`, and the fresh-store
+               state is the one that matters for it: the gate is OFF by default and the
+               panel reads `$setting['review_requires_purchase']` through an `isset`, so a
+               store that has never saved it must still render an unchecked switch. */
+            'review'           => ['setting.review_setting', []],
             'seo'              => ['setting.seo_setting', ['plan' => null, 'timezones' => []]],
             'shopify'          => ['setting.shopify_setting', ['plan' => null, 'timezones' => []]],
             'stock'            => ['setting.stock_setting', ['plan' => null, 'timezones' => []]],

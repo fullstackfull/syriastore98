@@ -111,13 +111,12 @@ class MolliePaymentController extends Controller
                             'price' => $price == null ? 0 : $price,
                             'price_currency' =>!empty($admin_payment_setting['CURRENCY_NAME'])?$admin_payment_setting['CURRENCY_NAME']:'USD',
                             'txn_id' => '',
-                            'payment_type' => __('Mollie'),
+                            'payment_type' => 'Mollie',
                             'payment_status' => 'succeeded',
                             'receipt' => null,
                             'user_id' => $authuser->id,
                         ]
                     );
-                    $assignPlan = $authuser->assignPlan($plan->id);
 
                     return redirect()->route('plan.index')->with('success', __('Plan activated Successfully!'));
                 } else {
@@ -353,7 +352,7 @@ class MolliePaymentController extends Controller
                          * protected nothing while three tests passed; independent review found it.
                          */
                         $planorder->txn_id         = (string) $mollieReference;
-                        $planorder->payment_type   = __('Mollie');
+                        $planorder->payment_type   = 'Mollie';
                         $planorder->payment_status = $payment->status == 'paid' ? 'success' : 'failed';
                         $planorder->receipt        = '';
                         $planorder->user_id        = $user->id;

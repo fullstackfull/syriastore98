@@ -123,10 +123,25 @@ class UserPolicy
      * turn this read into `null` and hand back "yes". A root that cannot be read at all is NOT a
      * merchant, which is the refusing direction.
      */
-    protected static function tenantRootIsAMerchant(int|string $actorTenant): bool
+    /*
+     * PUBLIC since Phase 03 M3-C, for the same reason `isOperator()` below is public: a second copy
+     * of a tenant-root rule is a second thing to get wrong. `App\Support\Theme\ThemeEditorGate`
+     * calls it, after a review found that gate treating a root of `1` as a tenant -- which hands a
+     * demoted merchant the platform operator's own store, because the installer creates it with
+     * `created_by = 1` (`PermissionTableSeeder:41-47`). The behaviour here is unchanged.
+     */
+    public static function tenantRootIsAMerchant(int|string $actorTenant): bool
     {
-        $root = User::withoutGlobalScopes()->whereKey($actorTenant)->first();
+        return self::isMerchantRow(User::withoutGlobalScopes()->whereKey($actorTenant)->first());
+    }
 
+    /**
+     * Is this ROW a merchant tenant root -- a type-`admin` user, the operator excluded? THE one definition of the rule: `tenantRootIsAMerchant()` reads the row by id
+     * and asks it, and a caller that has ALREADY loaded "the employer" asks it directly, so the rule costs no second read (P1-SEC-67c: `getAdminAllSetting()` runs on
+     * every priced cell of a staff member's list pages, and an extra cached read per call is a query per cell). A row that cannot be read is NOT a merchant.
+     */
+    public static function isMerchantRow(?User $root): bool
+    {
         if ($root === null || self::isOperator($root)) {
             return false;
         }
@@ -134,6 +149,27 @@ class UserPolicy
         // Normalised the same way `isOperator()` normalises, for the same reason: MySQL's
         // utf8mb4_unicode_ci ignores a trailing space but not a leading one or a tab.
         return strtolower(rtrim((string) $root->type, ' ')) === 'admin';
+    }
+
+    /**
+     * THE TENANT ROOT A STORE-OWNERSHIP PREDICATE MAY USE -- or NULL when the principal belongs to no merchant tenant (P1-SEC-66 / P1-SEC-67).
+     *
+     * `Store::where('created_by', $user->creatorId())` was copied into ten first-party places as "the stores this user owns" (or "my own key"). It is only that when
+     * `creatorId()` names a MERCHANT. For a user rooted at the platform operator -- a merchant who demoted their own `type`, or staff the operator
+     * created -- `creatorId()` is the operator's id, and the predicate selects the OPERATOR'S stores. One definition, so the next copy cannot be the
+     * wrong one: it is `creatorId()` when `tenantRootIsAMerchant()` says that id is a type-`admin` user, and nothing otherwise.
+     *
+     * The operator is not a tenant and gets null here. Every caller admits the operator BEFORE asking, as `tenantRootIsAMerchant()`'s callers do.
+     */
+    public static function merchantTenantRoot(?User $user): ?int
+    {
+        if ($user === null) {
+            return null;
+        }
+
+        $root = (int) $user->creatorId();
+
+        return $root > 0 && self::tenantRootIsAMerchant($root) ? $root : null;
     }
 
     protected function isPlatformAdmin(?User $actor): bool

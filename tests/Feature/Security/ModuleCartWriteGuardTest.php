@@ -10,6 +10,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Tests\Support\StripsSourceComments;
 
 /**
  * P1-INV-06 / #32 -- the two vendored "frequently bought together" cart writers.
@@ -60,6 +61,7 @@ use Illuminate\Support\Facades\Route;
 class ModuleCartWriteGuardTest extends SecurityTestCase
 {
     use RefreshDatabase;
+    use StripsSourceComments;
 
     /** The two lowercased action names the guard keys on. */
     private const ACTIONS = [
@@ -104,6 +106,34 @@ class ModuleCartWriteGuardTest extends SecurityTestCase
         ]);
 
         return [$owner, $store, $productId];
+    }
+
+    /**
+     * AN OWNED VARIANT, because the customer branch REFUSES `variant_id => 0`.
+     *
+     * Measured while fixing the two positive controls: posting `variant_id => 0` as a signed-in
+     * shopper answers HTTP 200 with
+     * `{"status":0,...,"Please Select a variant in a product."}` and writes NOTHING -- the
+     * handler's own validation, not the guard. So `variant_id => 0` cannot carry a control that
+     * claims a shopper "can still cart"; it only shows they were not refused. With a real variant
+     * this store owns, the same request answers `{"status":1,...,"Products added successfully."}`
+     * and writes one row -- measured, both directions.
+     *
+     * The guard accepts it because `noMatchedRowOutsideStore('product_variants', ...)` finds no
+     * row outside the store, which is the predicate under test on the legitimate side.
+     */
+    private function ownedVariant(Store $store, int $productId): int
+    {
+        return (int) DB::table('product_variants')->insertGetId([
+            'product_id' => $productId,
+            'variant' => 'Red',
+            'sku' => 'sku-' . uniqid(),
+            'price' => 25.0,
+            'stock' => 10,
+            'store_id' => $store->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
     }
 
     /** The two uris, so every negative case is driven through BOTH handlers rather than one. */
@@ -410,7 +440,23 @@ class ModuleCartWriteGuardTest extends SecurityTestCase
         }
     }
 
-    /** Nothing chosen is the handler's own validation message, not an authorization failure. */
+    /**
+     * Nothing chosen is the handler's own validation message, not an authorization failure.
+     *
+     * AND THIS CASE PASSES OVER A 500 ON ONE LEG, which is stated rather than hidden. Measured
+     * 2026-12-01: with nothing chosen and nobody signed in, `frequently_product_cart` answers its
+     * own 'Choose items to buy together.', while `boost-sales-cart` answers **HTTP 500** -- the
+     * anonymous `else` arm reads `->id` on null. `assertNotSame(403, ...)` is satisfied by both,
+     * so for boost-sales this case proves only "not an authorization failure", which is all it
+     * claims in its name.
+     *
+     * NOT ASSERTED AWAY, and not faked green. The 500 is a vendored handler's own fault on a path
+     * carrying no selection to validate, `packages/workdo/` must not be edited, and the guard
+     * deliberately passes an empty selection through because answering 403 to a mis-click is the
+     * live UI defect `LotterySettingProductOwnershipGuard` was corrected for. So the frequently-
+     * product leg now asserts the handler's own message POSITIVELY -- an assertion a crash cannot
+     * satisfy -- and the boost-sales leg keeps the weaker claim with the reason recorded here.
+     */
     public function test_an_empty_selection_is_left_to_the_handlers_own_message(): void
     {
         $this->enableModules();
@@ -422,7 +468,263 @@ class ModuleCartWriteGuardTest extends SecurityTestCase
             $this->assertNotSame(403, $response->getStatusCode(),
                 "{$label}: an empty selection was answered as an authorization failure. Telling a shopper "
                 . "'permission denied' for a mis-click is the live UI defect LotterySettingProductOwnershipGuard was corrected for.");
+
+            if ($label === 'frequently-product') {
+                $this->assertSame(200, $response->getStatusCode(),
+                    "{$label}: the handler's own validation message was expected, so a non-200 "
+                    . 'means the request did not reach it.');
+
+                $this->assertSame(
+                    0,
+                    (int) (($response->json()['status']) ?? -1),
+                    "{$label}: the handler answered something other than its own `status: 0` "
+                    . 'validation envelope for an empty selection.'
+                );
+            }
         }
+    }
+
+    /**
+     * `P4-F003`'S TWIN, AND THE CASE SHAPE THAT WAS MISSING RATHER THAN THE CONTROL.
+     * =============================================================================================
+     *
+     * `test_a_signed_in_shopper_cannot_cart_another_stores_product_either` above drives a shopper
+     * OF THE SLUG STORE carting a FOREIGN PRODUCT — so it exercises the product predicate while
+     * signed in, not the principal. The opposite arrangement was never driven: a shopper of store
+     * B posting store A's slug with **store A's own product**. Every product in that request
+     * belongs to the slug store, so the guard's product and variant checks all pass, and the row
+     * is written into store A under store B's `customer_id`.
+     *
+     * That is `P4-F003` exactly, one directory over: cross-tenant ATTRIBUTION rather than
+     * disclosure — an order in store A from a customer who does not exist in store A. The
+     * first-party writer `CartController::product_cartlist` was fixed for it; these two module
+     * handlers reach the same `carts` table through a different door.
+     *
+     * THE RULE IS `ApiController::resolveStoreCustomer()`'s, not a new one: refuse when the
+     * customer's `store_id` is set and differs. A NULL `store_id` is tolerated, for that helper's
+     * own stated reason — the legacy-row count is a measurement still owed, so narrowing it here
+     * would be a different decision taken quietly.
+     *
+     * DRIVEN ON BOTH ROUTES, and that matters more than it looks: the guard's own docblock records,
+     * measured, that **BoostSales has no reachable customer branch** at all (its braces mis-nest,
+     * so a signed-in customer gets an empty HTTP 200 and no row). So the twin is live on
+     * `frequently_product_cart` only — but the GUARD runs ahead of both and must refuse both,
+     * because the day that brace is fixed is the day the second door opens.
+     */
+    public function test_a_shopper_of_another_store_cannot_cart_this_stores_own_product(): void
+    {
+        $this->enableModules();
+        [, $slugStore, $slugProduct] = $this->storeWithProduct('Slug store product', 50.0);
+        [, $otherStore] = $this->storeWithProduct('Other store product', 1.0);
+        $this->assertNotSame($slugStore->id, $otherStore->id);
+
+        $foreigner = Customer::forceCreate([
+            'first_name' => 'For', 'last_name' => 'Eigner', 'email' => 'foreign' . uniqid() . '@example.test',
+            'password' => bcrypt('secret-not-a-real-password'), 'store_id' => $otherStore->id, 'status' => 1,
+        ]);
+
+        $this->assertNotSame((int) $slugStore->id, (int) $foreigner->store_id,
+            'premise: the shopper must belong to a DIFFERENT store from the slug being posted.');
+
+        foreach ($this->uris($slugStore) as $label => $uri) {
+            DB::table('carts')->delete();
+
+            $response = $this->actingAs($foreigner, 'customers')->withHeaders([
+                'X-Requested-With' => 'XMLHttpRequest', 'Accept' => 'application/json',
+            ])->post($uri, [
+                'product_ids' => [$slugProduct],
+                'enable_product' => ['product_' . $slugProduct],
+            ]);
+
+            $this->assertSame(403, $response->getStatusCode(), sprintf(
+                '%s: a shopper of store %d posted store %d\'s slug with that store\'s OWN product '
+                . 'and was not refused. Every product predicate in the guard passes, because the '
+                . 'product really does belong to the slug store — what is missing is the '
+                . 'comparison between the PRINCIPAL and the slug store. Status: %d',
+                $label,
+                $foreigner->store_id,
+                $slugStore->id,
+                $response->getStatusCode()
+            ));
+
+            $this->assertSame(0, (int) DB::table('carts')->count(), sprintf(
+                '%s: a `carts` row was written into store %d carrying store %d\'s customer id.',
+                $label,
+                $slugStore->id,
+                $foreigner->store_id
+            ));
+
+            /*
+             * THE WORDING IS ASSERTED, NOT JUST THE STATUS, and this became necessary the moment
+             * `deny()` gained its `?? 'Permission denied.'` fallback. Before the fallback, a
+             * reason with no row in `MESSAGES` was an undefined key and an HTTP 500, so the status
+             * assertion above caught a missing row. With the fallback it degrades to a correct
+             * 403 carrying a generic message -- which is the point of the fallback, and which
+             * would have made the "remove the customer-store message row" mutation survive.
+             *
+             * It also guards the narrowed anti-oracle property: the refusal must not say WHICH
+             * limb refused, and 'Permission denied.' is distinguishable from the products wording
+             * that a foreign or nonexistent product returns. A generic fallback here would tell a
+             * caller "this was about your account", which is the fact the shared wording hides.
+             */
+            $this->assertSame(
+                __('These products are not available in this store.'),
+                /* `message`, top level -- `deny()`'s envelope is
+                   `['status' => 0, 'message' => ..., 'data' => []]`. My first version read
+                   `data.message`, which is the shape `CartController`'s refusals use for the
+                   storefront JS; this guard's is not that one, and assuming it cost a red run. */
+                $response->json()['message'] ?? null,
+                sprintf(
+                    '%s: the refusal did not carry the shared products wording, so it names which '
+                    . 'limb refused. Either the `customer-store` row is missing from `MESSAGES` '
+                    . '(now masked by the `?? \'Permission denied.\'` fallback) or the wording '
+                    . 'was made distinct.',
+                    $label
+                )
+            );
+        }
+    }
+
+    /**
+     * POSITIVE CONTROL: the slug store's own shopper must still be able to cart — AND THE FIRST
+     * VERSION OF THIS CONTROL ASSERTED "NOT 403" AGAINST A 500.
+     *
+     * It posted no `variant_id`. `carts.variant_id` is `integer DEFAULT 0` **NOT NULL**, so the
+     * customer branch assigns null and the insert raises — a QueryException, which this file
+     * already records as measured for the guest branch, which is why the liveness case posts
+     * `variant_id => 0`. These two new controls dropped it. They were adequate ratchets for the
+     * widening mutations, because a 500 is not a 403 either, but they did NOT establish what
+     * their names promise: that this shopper can still cart.
+     *
+     * SO THE CONTROL POSTS AN OWNED VARIANT AND ASSERTS THE ROW, which is the only assertion a
+     * crash cannot satisfy. **Not `variant_id => 0`** — an earlier version of this sentence said
+     * so and was wrong by the time it was written: `0` is refused by the handler's own
+     * "Please Select a variant in a product." and writes nothing, which `ownedVariant()`'s own
+     * docblock measures a few hundred lines above. The fix for a vacuous control cannot be
+     * another value that proves nothing.
+     *
+     * Found by independent review, and kept honest by the mutation
+     * `own-shopper control: post variant_id 0 instead of an owned variant` in
+     * `tests/Support/bin/mutate-p4f003-module-twin.py`, which restores exactly that vacuous form
+     * and shows the row assertion fail.
+     *
+     * THE ROW IS ASSERTED ON THE FREQUENTLY-PRODUCT LEG ONLY, and that is not a convenience:
+     * BoostSales has no reachable customer branch, so a signed-in customer gets an empty HTTP 200
+     * and writes nothing there by construction. Asserting a row on that leg would fail for a
+     * reason unrelated to this control.
+     */
+    public function test_this_stores_own_shopper_can_still_cart(): void
+    {
+        $this->enableModules();
+        [, $store, $productId] = $this->storeWithProduct('Own product', 25.0);
+
+        $shopper = Customer::forceCreate([
+            'first_name' => 'Own', 'last_name' => 'Shopper', 'email' => 'own' . uniqid() . '@example.test',
+            'password' => bcrypt('secret-not-a-real-password'), 'store_id' => $store->id, 'status' => 1,
+        ]);
+
+        foreach ($this->uris($store) as $label => $uri) {
+            DB::table('carts')->delete();
+
+            $response = $this->actingAs($shopper, 'customers')->withHeaders([
+                'X-Requested-With' => 'XMLHttpRequest', 'Accept' => 'application/json',
+            ])->post($uri, [
+                'product_ids' => [$productId],
+                'enable_product' => ['product_' . $productId],
+                'variant_id' => $this->ownedVariant($store, (int) $productId),
+                'qty' => 1,
+            ]);
+
+            $this->assertNotSame(403, $response->getStatusCode(), sprintf(
+                '%s: the slug store\'s OWN shopper was refused. Without this control, a guard that '
+                . 'refuses every signed-in customer passes the case above.',
+                $label
+            ));
+
+            $this->assertNotSame(500, $response->getStatusCode(), sprintf(
+                '%s: the request raised. "Not 403" is satisfied by a crash, so a control has to '
+                . 'rule one out explicitly.',
+                $label
+            ));
+
+            if ($label === 'frequently-product') {
+                $this->assertSame(1, (int) DB::table('carts')->count(), sprintf(
+                    '%s: no cart row was written, so this does not show that the slug store\'s own '
+                    . 'shopper can still cart — only that they were not refused.',
+                    $label
+                ));
+            }
+        }
+    }
+
+    /** A LEGACY customer with no store is tolerated, for `resolveStoreCustomer()`'s own reason. */
+    public function test_a_shopper_with_no_store_is_not_refused(): void
+    {
+        $this->enableModules();
+        [, $store, $productId] = $this->storeWithProduct('Own product', 25.0);
+
+        $legacy = Customer::forceCreate([
+            'first_name' => 'Legacy', 'last_name' => 'Shopper', 'email' => 'legacy' . uniqid() . '@example.test',
+            'password' => bcrypt('secret-not-a-real-password'), 'store_id' => null, 'status' => 1,
+        ]);
+
+        $this->assertNull($legacy->store_id, 'premise: this customer row carries no store.');
+
+        $response = $this->actingAs($legacy, 'customers')->withHeaders([
+            'X-Requested-With' => 'XMLHttpRequest', 'Accept' => 'application/json',
+        ])->post($this->uris($store)['frequently-product'], [
+            'product_ids' => [$productId],
+            'enable_product' => ['product_' . $productId],
+            /* An OWNED variant, not `0`. `carts.variant_id` is `integer DEFAULT 0` NOT NULL, so
+               omitting the key makes the customer branch assign null and the insert raise -- and
+               `0` is refused by the handler's own "Please Select a variant in a product."
+               validation, writing nothing. Either way the case would assert "not 403" against a
+               response that proves nothing. Measured; see `ownedVariant()`. */
+            'variant_id' => $this->ownedVariant($store, (int) $productId),
+            'qty' => 1,
+        ]);
+
+        $this->assertNotSame(403, $response->getStatusCode(),
+            'a customer row with a NULL `store_id` was refused, which narrows a tolerance '
+            . '`resolveStoreCustomer()` keeps on purpose because the legacy-row count is a '
+            . 'measurement still owed.');
+
+        $this->assertSame(1, (int) DB::table('carts')->count(),
+            'the legacy shopper was not refused but wrote nothing, so this case does not show the '
+            . 'tolerance works -- only that it did not answer 403.');
+    }
+
+    /**
+     * THE UNKNOWN SLUG ON THE EMPTY-SELECTION PATH, which the slug case above does not reach.
+     *
+     * `handle()` returns `$next($request)` for an empty selection BEFORE it resolves the store, so
+     * `test_an_unknown_store_slug_is_refused` only covers the path where something was chosen.
+     * With nothing chosen and a slug no store owns, the request reaches the handler, which does
+     * `getStore($slug)->id` with no null guard. The handlers are vendored and must not be edited,
+     * so the guard is the only place this can be answered.
+     *
+     * Asserting NOT-500 rather than 403: an empty selection is a mis-click, and answering
+     * "permission denied" to one is the UI defect `LotterySettingProductOwnershipGuard` was
+     * corrected for. What must not happen is a server error.
+     */
+    public function test_an_unknown_slug_with_an_empty_selection_is_not_a_server_error(): void
+    {
+        $this->enableModules();
+        [, $store] = $this->storeWithProduct('Own product', 25.0);
+
+        $unknown = '/no-such-store-' . uniqid() . '/frequently_product_cart';
+
+        $this->assertNull(Store::where('slug', ltrim(dirname($unknown), '/'))->first(),
+            'premise: no store owns this slug.');
+
+        $response = $this->ajax($unknown, ['product_ids' => [], 'enable_product' => []]);
+
+        $this->assertNotSame(500, $response->getStatusCode(), sprintf(
+            'an unknown slug with nothing selected met a server error: the guard returns early for '
+            . 'an empty selection before it resolves the store, so the vendored handler reaches '
+            . '`getStore($slug)->id` on null. Status: %d',
+            $response->getStatusCode()
+        ));
     }
 
     /** The guard must be inert everywhere else: it is appended to the whole `web` group. */
@@ -514,6 +816,107 @@ class ModuleCartWriteGuardTest extends SecurityTestCase
     }
 
     /**
+     * THE F2a ASYMMETRY, FIXED FOR TWO KEYS OUT OF FIVE — and this file's own sentence convicted it.
+     * =============================================================================================
+     *
+     * `enable_product` and `product_ids` were moved onto `$request->all()` because the handlers
+     * read them through `Request::__get`, and `all()` is
+     * `array_replace_recursive($this->input(), $this->allFiles())` — a FILE is in `all()` and is
+     * NOT in `input()`. **`variant_id`, `attribute_id` and `qty` were left on `input()`**, and the
+     * handlers read those through `Request::__get` too. So a multipart POST with a file part named
+     * `variant_id`, `attribute_id` or `qty` and no text field of that name handed the guard `null`
+     * and its variant-ownership and quantity checks were **skipped**, not failed.
+     *
+     * The docblock above says *"a control that is skipped is not a control, and the next change to
+     * either handler decides whether it becomes one"* — which was true of three keys the same
+     * change left behind. Found by independent review.
+     *
+     * DRIVEN, NOT REASONED, because that is F2a's whole history: the reasoned answer was wrong and
+     * the measurement won. These cases assert the REFUSAL, so they fail both if the guard skips
+     * (today) and if it crashes.
+     */
+    public function test_a_file_named_variant_id_does_not_skip_the_variant_check(): void
+    {
+        $this->enableModules();
+        [, $victimStore, $victimProduct] = $this->storeWithProduct('Victim product', 999.0);
+        [, $attackerStore, $ownProduct] = $this->storeWithProduct('Attacker product', 1.0);
+        $this->assertNotSame($victimStore->id, $attackerStore->id);
+
+        foreach (['variant_id', 'attribute_id'] as $key) {
+            foreach ($this->uris($attackerStore) as $label => $uri) {
+                DB::table('carts')->delete();
+
+                $response = $this->call('POST', $uri,
+                    [
+                        'product_ids' => [(string) $ownProduct],
+                        'enable_product' => ['product_' . $ownProduct],
+                        'qty' => '1',
+                    ],
+                    [],
+                    [$key => \Illuminate\Http\UploadedFile::fake()->create('x.txt', 1)],
+                    $this->transformHeadersToServerVars(['Accept' => 'application/json'])
+                );
+
+                /* THE ROW FIRST, because it is the material fact and the status is the control.
+                   A skipped check that still writes is a larger finding than one that raises. */
+                $this->assertSame(0, (int) DB::table('carts')->count(), sprintf(
+                    '%s: a file-valued `%s` WROTE A CART ROW. That is larger than a skipped check: '
+                    . 'the handler bound a file object through to a write. Status was %d.',
+                    $label,
+                    $key,
+                    $response->getStatusCode()
+                ));
+
+                $this->assertSame(403, $response->getStatusCode(), sprintf(
+                    '%s: a file-valued `%s` was read through `input()`, which does not see files, '
+                    . 'so the variant-ownership check was SKIPPED rather than failed while the '
+                    . 'handler sees an UploadedFile. Status: %d',
+                    $label,
+                    $key,
+                    $response->getStatusCode()
+                ));
+            }
+        }
+    }
+
+    /** The same hole on `qty`, which is the one that prices the row. */
+    public function test_a_file_named_qty_does_not_skip_the_quantity_check(): void
+    {
+        $this->enableModules();
+        [, $store, $ownProduct] = $this->storeWithProduct('Own product', 25.0);
+
+        foreach ($this->uris($store) as $label => $uri) {
+            DB::table('carts')->delete();
+
+            $response = $this->call('POST', $uri,
+                [
+                    'product_ids' => [(string) $ownProduct],
+                    'enable_product' => ['product_' . $ownProduct],
+                    'variant_id' => '0',
+                ],
+                [],
+                ['qty' => \Illuminate\Http\UploadedFile::fake()->create('x.txt', 1)],
+                $this->transformHeadersToServerVars(['Accept' => 'application/json'])
+            );
+
+            $this->assertSame(0, (int) DB::table('carts')->count(), sprintf(
+                '%s: a file-valued `qty` WROTE A CART ROW — the handler priced it with '
+                . '`floatval($request->qty)` on an UploadedFile. Status was %d.',
+                $label,
+                $response->getStatusCode()
+            ));
+
+            $this->assertSame(403, $response->getStatusCode(), sprintf(
+                '%s: a file-valued `qty` was read through `input()`, so the quantity check was '
+                . 'SKIPPED. Both handlers then do `floatval($request->qty)` on an UploadedFile to '
+                . 'price the row. Status: %d',
+                $label,
+                $response->getStatusCode()
+            ));
+        }
+    }
+
+    /**
      * F2a -- THE GUARD READ `input()`; THE HANDLERS READ `all()`. A FILE SKIPPED IT ENTIRELY.
      *
      * `all()` is `array_replace_recursive($this->input(), $this->allFiles())`, so a file is in
@@ -588,5 +991,88 @@ class ModuleCartWriteGuardTest extends SecurityTestCase
 
         $this->assertNotSame('', trim($frequently->getContent()),
             'FrequentlyProduct answered nothing, so the asymmetry this test records is gone.');
+    }
+
+    /**
+     * EVERY `deny()` REASON HAS A WORDING, AND EVERY WORDING IS USED — a source census, because
+     * the `?? 'Permission denied.'` fallback took away the detector that used to cover this.
+     * =============================================================================================
+     *
+     * Before the fallback, a `deny()` reason with no row in `MESSAGES` was an undefined key and
+     * `__(null)` — an HTTP **500**, which four existing `assertSame(403, …)` cases caught by
+     * accident. With the fallback it degrades to a correct 403 and **every test stays green**,
+     * while a mis-clicking shopper is told *"Permission denied."* for a missing quantity. The
+     * security property is untouched; the **UI** property was traded away for four of the five
+     * reasons — `'store'`, `'products'`, `'variant'`, `'qty'` — because only `'customer-store'`
+     * has a wording assertion. That is exactly the live defect the `MESSAGES` comment cites
+     * `LotterySettingProductOwnershipGuard` for.
+     *
+     * A CENSUS RATHER THAN FOUR MORE HTTP ASSERTIONS, for a reason worth stating: four cases would
+     * cover four reasons and would not cover the sixth reason somebody adds next year. This
+     * covers every reason that exists and every reason that will exist, and it fails in **both**
+     * directions — a `deny()` with no row, and a row no `deny()` uses (a wording that can never
+     * be shown is dead, and usually means a reason was renamed on one side only).
+     *
+     * COMMENTS ARE STRIPPED, AND THIS IS THE WORST VARIANT OF THAT TRAP RATHER THAN THE ORDINARY
+     * ONE. The guard's own prose contains the literals `deny('variant')` and `deny('qty')`, and
+     * **both name reasons that already have rows** — so an unstripped census gives the same answer
+     * today, passes, and silently starts measuring prose. It would then break, or worse stop
+     * catching a real omission, on a future comment edit that has nothing to do with the table.
+     * Measured both ways while writing this: stripped and unstripped currently yield the identical
+     * five reasons, which is precisely why the unstripped version is dangerous rather than wrong
+     * — it would pass today and nobody would learn otherwise until a prose edit.
+     *
+     * AND THE STRIP IS PROVED LOAD-BEARING BY MEASUREMENT, not by argument. The mutant
+     * `census: a row reachable only from PROSE` adds a `MESSAGES` row whose reason appears only
+     * inside a comment. Run against this census as written: **CAUGHT**. Run against the same
+     * census with `sourceWithoutComments()` swapped for `file_get_contents()`: **SURVIVED, 1
+     * passed** — green over a wording no `deny()` can ever reach. That pair is the only shape that
+     * proves a strip does work; an earlier version of that mutant renamed a row and left a comment
+     * naming the old reason, and it failed with OR without stripping, so it measured nothing.
+     */
+    public function test_every_deny_reason_has_a_message_and_every_message_is_used(): void
+    {
+        $source = $this->sourceWithoutComments('app/Http/Middleware/ModuleCartWriteGuard.php');
+
+        preg_match_all('/deny\(\s*\'([a-z-]+)\'\s*\)/', $source, $calls);
+        $used = array_values(array_unique($calls[1]));
+
+        /* The table's own literal keys, read from the const block rather than from the class, so
+           a renamed constant cannot make this census silently measure nothing. */
+        $tableAt = strpos($source, 'private const MESSAGES = [');
+        $this->assertNotFalse($tableAt, 'the MESSAGES table has been renamed or removed');
+
+        $table = substr($source, $tableAt, strpos($source, '];', $tableAt) - $tableAt);
+        preg_match_all('/\'([a-z-]+)\'\s*=>/', $table, $rows);
+        $declared = array_values(array_unique($rows[1]));
+
+        /* PREMISES. A census that finds nothing passes, and that is the shape that makes a ratchet
+           decoration — so both populations are asserted non-trivial before they are compared. */
+        $this->assertGreaterThanOrEqual(5, count($used),
+            'the census found fewer `deny()` calls than the guard has reasons, so the parse has '
+            . 'drifted from the source and every comparison below is vacuous');
+
+        $this->assertGreaterThanOrEqual(5, count($declared),
+            'the census read fewer rows than the MESSAGES table holds, so the table slice is wrong');
+
+        $missing = array_values(array_diff($used, $declared));
+
+        $this->assertSame([], $missing, sprintf(
+            'these `deny()` reasons have no row in `MESSAGES`: %s. Each now falls through to the '
+            . '`?? \'Permission denied.\'` fallback — a correct 403 with the wrong words, which no '
+            . 'status or row assertion can see. Telling a shopper "Permission denied." for an '
+            . 'ordinary input mistake is the defect that table\'s own comment cites '
+            . '`LotterySettingProductOwnershipGuard` for.',
+            implode(', ', $missing)
+        ));
+
+        $unused = array_values(array_diff($declared, $used));
+
+        $this->assertSame([], $unused, sprintf(
+            'these `MESSAGES` rows are never shown, because no `deny()` names them: %s. A wording '
+            . 'that cannot be reached is dead, and the usual cause is a reason renamed on one side '
+            . 'only — which also leaves the other side falling through to the fallback.',
+            implode(', ', $unused)
+        ));
     }
 }

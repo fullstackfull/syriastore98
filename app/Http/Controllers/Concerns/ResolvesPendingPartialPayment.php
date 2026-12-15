@@ -214,4 +214,92 @@ trait ResolvesPendingPartialPayment
         // Half a cent, so '40' and '40.00' agree and 39.99 does not.
         return abs(round((float) $posted, 2) - $payable) > 0.005;
     }
+
+    /**
+     * THE CAPTURE THAT JUST SETTLED A BALANCE IS RECONCILED HERE, AND NOWHERE ELSE.  `GAP-407`.
+     * =============================================================================================
+     *
+     * **THE DEFECT, measured and pinned before it was fixed.**
+     * `GuardsGatewayReturn::claimGatewayReturn()` runs ABOVE the settle branch in every handler
+     * that has one, so the capture is claimed; the branch then settles an `order_partial_payments`
+     * balance on an order that ALREADY EXISTS and `return`s, writing **no `Order`**. So
+     * `OrderObserver::created()` never fires, `bindPendingGatewayClaim()` never runs, and the
+     * claim's row sits in `GatewayReference::unreconciled()` — D-29.4's *"captures that produced
+     * no order"* queue — **for ever**, because by that same decision there is no settle path.
+     * Every online part payment left the merchant one permanent chore.
+     *
+     * **WHY THIS IS NOT THE OWNER DECISION `J67` WAS WAITING FOR.** `GAP-407` offered three ways
+     * out and all three needed a ruling: leave it (a chore per payment), bind the capture to the
+     * original order (a false financial statement — see `GatewayReference::SETTLED_BALANCE`), or
+     * give the merchant a clear button (the *"new exceptional financial authorisation"* D-29.4
+     * reserves). This is a fourth: the SERVER records what the server just did, in the same
+     * request, from the gateway's own return, with `order_id` left NULL so the row still says no
+     * order came of this capture. No merchant attests to anything, no money moves, no status
+     * changes and no stock is touched — the three things D-29.4 actually forbids. The decision
+     * recorded on `J67` is therefore that the queue should list captures the merchant must act on,
+     * and this one is not one.
+     *
+     * **IT IS CALLED ONLY ON SUCCESS, which is the discriminating half.** A settle branch that
+     * REFUSED must leave the row in the queue: money may have arrived with nothing recorded
+     * against it, and that is precisely what the queue is for. Every call site is inside the
+     * `$return['status'] == 'success'` limb.
+     *
+     * **THE CLAIM IS TAKEN, not peeked at.** `PendingGatewayClaim::take()` is single-use by
+     * construction so that a later order write in the same request cannot inherit a claim already
+     * accounted for. The settle branch returns immediately afterwards, so there is no later write
+     * here — and if one is ever added, taking the claim is the behaviour that keeps the two from
+     * both claiming the same capture.
+     *
+     * **THE STORE COMPARISON IS THE SAME FAIL-CLOSED GUARD `bindPendingGatewayClaim()` MAKES, and
+     * for the same reason.** The claim's store is the stored checkout state's; the balance row's
+     * is the one the handler resolved from the route. Today they cannot diverge, but *"today they
+     * cannot"* is not a control, and what this writes is a financial record. A mismatch leaves the
+     * capture in the queue and logs at `warning` — visible and wrong-way-safe, where a wrong
+     * reconciliation would be silent and permanent.
+     *
+     * @param  object|null  $balanceRow  the `order_partial_payments` row
+     *                                   {@see pendingPartialPaymentRow()} returned — the SERVER's,
+     *                                   never the body's
+     * @return int how many capture rows were reconciled; 0 whenever there was nothing to reconcile
+     */
+    protected function reconcileCaptureAgainstSettledBalance($balanceRow): int
+    {
+        $claim = app(\App\Support\Commerce\PendingGatewayClaim::class)->take();
+
+        if ($claim === null) {
+            /*
+             * NOT AN ERROR, AND THE COMMONEST CASE IN PRODUCTION TODAY: the D-29.3 table is
+             * dev/test-only until the owner authorises it, so `claimState()` answers
+             * `CLAIM_UNPROTECTED_TABLE_ABSENT`, nothing is remembered and there is no queue to
+             * clear. Silent on purpose — a log line per part payment on every production
+             * installation would be noise about a decision that has already been taken.
+             */
+            return 0;
+        }
+
+        $balanceStore = is_object($balanceRow) ? ($balanceRow->store_id ?? null) : null;
+
+        if ($balanceStore === null || (int) $balanceStore !== (int) $claim['store_id']) {
+            /* NO APOSTROPHE IN THIS MESSAGE: the observability census reads a message as the first
+               single-quoted string, so an escaped apostrophe truncates it and the inventory row
+               can never match the source. */
+            Log::warning('Gateway capture not reconciled: the settled balance belongs to another store.', [
+                'site' => static::class . '::' . __FUNCTION__,
+                'claim_store_id' => $claim['store_id'],
+                'balance_store_id' => $balanceStore,
+                'gateway' => $claim['gateway'],
+                'reason' => 'GAP-407. Reconciling a capture against a balance in another store '
+                    . 'would be a cross-tenant financial record. The capture stays visible in '
+                    . 'GatewayReference::unreconciled().',
+            ]);
+
+            return 0;
+        }
+
+        return \App\Services\GatewayReference::settledAgainstBalance(
+            $claim['store_id'],
+            $claim['gateway'],
+            $claim['references']
+        );
+    }
 }

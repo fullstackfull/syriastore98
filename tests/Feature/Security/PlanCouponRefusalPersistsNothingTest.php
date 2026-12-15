@@ -43,7 +43,7 @@ use Illuminate\Support\Facades\Schema;
  * mattered, which is this codebase's most productive false-pass mode.
  *
  * THE ROWS ARE READ WITH `DB::table()`, NOT ELOQUENT, DELIBERATELY. Per the project CLAUDE.md,
- * 79 of the 95 models are `Cachable`, and under `CACHE_STORE=array` a stale read lives for the
+ * most models are `Cachable`, and under `CACHE_STORE=array` a stale read lives for the
  * rest of the test. An "it was not written" assertion made through Eloquent can pass whether or
  * not the fix works. The raw table is the only witness that cannot be cached.
  *
@@ -64,6 +64,34 @@ class PlanCouponRefusalPersistsNothingTest extends PlanPaymentTestCase
     use RefreshDatabase;
 
     /**
+     * THE UNSEAMED INITIATION RAILS THIS CLASS DRIVES, DECLARED SO THE ATTEMPT IS VISIBLE.
+     * =============================================================================================
+     *
+     * **NO PACKET LEAVES EITHER WAY.** `Tests\Support\Security\StrayOutboundCall` refuses every
+     * transfer whatever this says; what the declaration suppresses is the FAILURE, for a transport
+     * with no seam a test can replace.
+     *
+     * MEASURED 2026-12-05, not assumed -- by running this class with the shims installed and
+     * reading the ledger. The recovered branch that added the harness asserted *"the 25
+     * credential-bearing INITIATION calls ... Measured 2026-12-05: no test reaches any of them"*,
+     * and **that sentence is false**: its own measurement covered only the five plan-rail Security
+     * classes. Over the 72 classes that drive a checkout initiation or a plan purchase, four
+     * classes reach six sites, and every one of them is an initiation or a verification written as
+     * a raw handle INSIDE its handler:
+     *
+     *   `App\Coingate\Coingate::coingatePayment()`  ->  `api-sandbox.coingate.com/v2/orders`
+     *
+     * WHY A DECLARATION AND NOT A DOUBLE, which is remedy 1 and always the first answer:
+     *   A `public static` method on a model class, called statically: there is nothing to resolve from
+     *   the container and nothing to subclass at the call site, so remedy 1 does not exist until the
+     *   transport is extracted. The case's subject is that a CONFIGURED install still records the
+     *   coupon use, so the initiation has to be reached.
+     *
+     * @var list<string>
+     */
+    protected array $outboundHostsThisTestMayAttempt = ['api-sandbox.coingate.com'];
+
+    /**
      * The CoinGate settings rows whose ABSENCE makes the request unsatisfiable.
      *
      * `:200` and `:202` are the only two bare-subscript reads of these keys in the repository;
@@ -79,11 +107,13 @@ class PlanCouponRefusalPersistsNothingTest extends PlanPaymentTestCase
      * THE REFUSAL NAMES NOTHING INTERNAL — and this test replaced an obsolete premise.
      *
      * What used to stand here asserted that an unconfigured install reaches
-     * `CoingateController:144` and raises `Undefined array key "coingate_mode"`. That was the
-     * right premise for the UNFIXED code — it proved the negative cases below were measuring the
-     * gateway branch rather than some unrelated early refusal. **The fix deliberately makes it
-     * false**: the request is now refused above the `try` and never reaches `:200`, so the premise
-     * had to go rather than be propped up.
+     * `coingatePaymentPrepare()`'s `try` and raises `Undefined array key "coingate_mode"` at its
+     * `'environment' => $admin_payment_setting['coingate_mode']`. That was the right premise for
+     * the UNFIXED code — it proved the negative cases below were measuring the gateway branch
+     * rather than some unrelated early refusal. **The fix deliberately makes it false**: the
+     * request is now refused above the `try` and never reaches that subscript, so the premise had
+     * to go rather than be propped up. (Cited by LINE until 2026-12-02 and already stale by then;
+     * a one-line deletion in that method moved every number again. CLAUDE.md: cite the symbol.)
      *
      * The negative cases are still protected, by `test_a_configured_install_still_records_the_coupon_use`:
      * if the coupon lookup or the fixture were broken, "no usage persisted" would be true
@@ -423,9 +453,10 @@ class PlanCouponRefusalPersistsNothingTest extends PlanPaymentTestCase
             0,
             DB::table('plan_user_coupons')->where('coupon_id', $coupon->id)->count(),
             'an install with both CoinGate rows but no CURRENCY_NAME still burned a coupon use. '
-            . 'CoingateController:211-212 reads that key as a bare subscript, inside the try and '
-            . 'after the usage is persisted, so leaving it out of the required-key list reproduces '
-            . 'F234 one setting over.'
+            . 'CoingateController::coingatePaymentPrepare() reads that key as a bare subscript in '
+            . 'its `price_currency` and `receive_currency` order fields, inside the try and after '
+            . 'the usage is persisted, so leaving it out of the required-key list reproduces F234 '
+            . 'one setting over.'
         );
 
         $this->assertSame(

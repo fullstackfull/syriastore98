@@ -22,10 +22,38 @@ class Setting extends Model
      */
     protected static function booted(): void
     {
+        /*
+         * `P01-LEDGER-SEC-32` residual (2) / `P1-SEC-31`. THE SEVENTH HOST LOOKUP.
+         *
+         * `HostClaims` fixed six host lookups in `app/` and its own docblock recorded a seventh it
+         * could not reach: `Workdo\ThemeCustomizer\app\Providers\ViewComposer::boot()` runs
+         * `Setting::where('name', 'subdomain')->where('value', $remote)->first()` -- no store
+         * predicate, no flag check, no ORDER BY -- which is the `P1-SEC-29` statement verbatim, so
+         * the lowest-id row of ANY tenant decided whose theme customisation the storefront layout
+         * pushed. The module cannot be edited; the MODEL is host code, so the query is narrowed
+         * where it is built. `HostRowClaimScope` carries the recognition rule, the three other
+         * seams that cannot close it, and the census that says the shape occurs at one live site.
+         */
+        static::addGlobalScope(new \App\Services\HostRowClaimScope());
+
         static::saving(function (Setting $setting) {
             \App\Services\HostClaims::assertFree($setting);
             \App\Services\StoredPathPolicy::setting($setting);   // P1-SEC-28
             \App\Services\SettingOwnership::keep($setting);      // P1-PLT-07
+
+            /*
+             * GAP-104: only the platform operator may write the text published on the company's
+             * own website. A storeless merchant's `getCurrentStore()` is NULL, two HOST settings
+             * handlers write one row per POSTED KEY at that store_id, `where(store_id => null)` is
+             * `whereNull` so it matched the platform's own row, and `SettingOwnership::keep()`
+             * above then RESTORED the operator's `created_by` — so the hijacked row still
+             * satisfied the reader. Driven end to end before this line existed.
+             *
+             * It sits here rather than in the handlers because ten vendored module controllers
+             * have the same `$request->all()` shape and cannot be edited, and every Eloquent
+             * writer passes through this hook.
+             */
+            \App\Services\PlatformContentWriteGuard::assertOperator($setting);
         });
     }
 

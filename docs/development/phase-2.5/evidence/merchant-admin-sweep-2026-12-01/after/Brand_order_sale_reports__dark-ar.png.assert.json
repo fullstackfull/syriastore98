@@ -1,0 +1,29 @@
+{
+  "capture": "Brand_order_sale_reports__dark-ar.png",
+  "capturedAt": "2026-12-01T01:48:03.710Z",
+  "claimed": {
+    "surface": "/Brand-order-sale-reports",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/Brand-order-sale-reports",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - تقرير مبيعات العلامة التجارية",
+    "h1": "تقرير مبيعات العلامة التجارية",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1605,
+    "contentInnerTextLen": 1363,
+    "contentHead": "هذه السنة الشهر الماضي هذا الشهر آخر 7 أيام أو اختر تاريخاً توليد العلامات التجارية تطبيق إعادة تعيين Damascene Silk غير متوفّر هذه السنة (2026) إجمالي قيمة الأ",
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/rtl-style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "c6fcc24585ab8b513f397bbe86486b13"
+  }
+}

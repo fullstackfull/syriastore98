@@ -196,7 +196,10 @@ class LynomiaTemplateTest extends TestCase
         // would be asserting about somebody else's schema.
         $mine = array_filter(
             \Illuminate\Support\Facades\DB::connection()->getSchemaBuilder()->getTableListing(),
-            static fn ($table) => str_starts_with(strtolower(basename((string) $table)), 'lynomia_')
+            // Strip any `schema.` qualifier before matching: Laravel 12's getTableListing()
+            // returns schema-qualified names (e.g. `main.lynomia_x`) where 11 returned bare ones,
+            // and basename() only strips `/`. This works under both; still asserts no local table.
+            static fn ($table) => str_starts_with(strtolower(preg_replace('/^.*\./', '', (string) $table)), 'lynomia_')
         );
         $this->assertNotEmpty($mine, 'the module has tables, so this filter is not vacuous');
 

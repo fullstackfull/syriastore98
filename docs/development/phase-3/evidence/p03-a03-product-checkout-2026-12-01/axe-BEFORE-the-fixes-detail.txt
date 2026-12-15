@@ -1,0 +1,79 @@
+  SS_P3_STORES="damascus-textiles,aleppo-soap" -- NARROWED RUN over 2 of 5 stores. These figures are NOT the published five-store matrix.
+
+  96 page load(s) over 16 store/locale/appearance combinations
+  2 stores x 2 locales x 4 appearance states x 4 fixed routes + /product/{discovered} + /checkout
+  base: http://127.0.0.1:8961
+  every combination yielded a product detail route to scan
+  every load rendered the appearance and text direction it was asked for
+
+  AXE-CORE, tags wcag2a/wcag2aa/wcag21a/wcag21aa
+    rule (impact)                       rows  nodes  where
+    label (critical)                      32     48  stylique/en/light stylique/en/dark stylique/en/auto/os-lt stylique/en/auto/os-dk +12
+    button-name (critical)                16     32  stylique/en/light stylique/en/dark stylique/en/auto/os-lt stylique/en/auto/os-dk +12
+    color-contrast (serious)              16     24  stylique/en/light stylique/en/dark stylique/en/auto/os-lt stylique/en/auto/os-dk +12
+
+  nodes:
+    button-name stylique/en/light/product/woven-panel-no-11  <button type="button" class="quantity-decrement change_price w-10 h-10 bg-gray-100 flex items-center justify-c
+    button-name stylique/en/light/product/woven-panel-no-11  <button type="button" class="quantity-increment change_price w-10 h-10 bg-gray-100 flex items-center justify-c
+    color-contrast stylique/en/light/product/woven-panel-no-11  <span class="stock_status">In Stock</span>  [3.29:1 #16a34a on #ffffff]
+    color-contrast stylique/en/light/product/woven-panel-no-11  <button type="button" class="tab-button md:border-b-2 border-transparent font-semibold md:px-6 md:py-4 p-3 tex  [2.64:1 #f8796c on #ffffff]
+    label stylique/en/light/product/woven-panel-no-11  <input type="text" class="quantity w-14 h-10 border border-gray-300 text-center product-quantity" data-cke-sav
+    label stylique/en/light/checkout  <input type="checkbox" id="register" name="register" value="" class="rounded border-gray-300 text-primary focu
+    label stylique/en/light/checkout  <input type="file" name="payment_receipt" class="form-input max-w-md mb-3 bank_transfer_receipt">
+    button-name stylique/en/dark/product/woven-panel-no-21  <button type="button" class="quantity-decrement change_price w-10 h-10 bg-gray-100 flex items-center justify-c
+    button-name stylique/en/dark/product/woven-panel-no-21  <button type="button" class="quantity-increment change_price w-10 h-10 bg-gray-100 flex items-center justify-c
+    color-contrast stylique/en/dark/product/woven-panel-no-21  <span class="stock_status">In Stock</span>  [4.31:1 #16a34a on #262b33]
+    label stylique/en/dark/product/woven-panel-no-21  <input type="text" class="quantity w-14 h-10 border border-gray-300 text-center product-quantity" data-cke-sav
+    label stylique/en/dark/checkout  <input type="checkbox" id="register" name="register" value="" class="rounded border-gray-300 text-primary focu
+    label stylique/en/dark/checkout  <input type="file" name="payment_receipt" class="form-input max-w-md mb-3 bank_transfer_receipt">
+    button-name stylique/en/auto/os-lt/product/woven-panel-no-08  <button type="button" class="quantity-decrement change_price w-10 h-10 bg-gray-100 flex items-center justify-c
+    button-name stylique/en/auto/os-lt/product/woven-panel-no-08  <button type="button" class="quantity-increment change_price w-10 h-10 bg-gray-100 flex items-center justify-c
+    color-contrast stylique/en/auto/os-lt/product/woven-panel-no-08  <span class="stock_status">In Stock</span>  [3.29:1 #16a34a on #ffffff]
+    color-contrast stylique/en/auto/os-lt/product/woven-panel-no-08  <button type="button" class="tab-button md:border-b-2 border-transparent font-semibold md:px-6 md:py-4 p-3 tex  [2.64:1 #f8796c on #ffffff]
+    label stylique/en/auto/os-lt/product/woven-panel-no-08  <input type="text" class="quantity w-14 h-10 border border-gray-300 text-center product-quantity" data-cke-sav
+    label stylique/en/auto/os-lt/checkout  <input type="checkbox" id="register" name="register" value="" class="rounded border-gray-300 text-primary focu
+    label stylique/en/auto/os-lt/checkout  <input type="file" name="payment_receipt" class="form-input max-w-md mb-3 bank_transfer_receipt">
+    button-name stylique/en/auto/os-dk/product/woven-panel-no-12  <button type="button" class="quantity-decrement change_price w-10 h-10 bg-gray-100 flex items-center justify-c
+    button-name stylique/en/auto/os-dk/product/woven-panel-no-12  <button type="button" class="quantity-increment change_price w-10 h-10 bg-gray-100 flex items-center justify-c
+    color-contrast stylique/en/auto/os-dk/product/woven-panel-no-12  <span class="stock_status">In Stock</span>  [4.31:1 #16a34a on #262b33]
+    label stylique/en/auto/os-dk/product/woven-panel-no-12  <input type="text" class="quantity w-14 h-10 border border-gray-300 text-center product-quantity" data-cke-sav
+    label stylique/en/auto/os-dk/checkout  <input type="checkbox" id="register" name="register" value="" class="rounded border-gray-300 text-primary focu
+    label stylique/en/auto/os-dk/checkout  <input type="file" name="payment_receipt" class="form-input max-w-md mb-3 bank_transfer_receipt">
+    button-name stylique/ar/light/product/woven-panel-no-22  <button type="button" class="quantity-decrement change_price w-10 h-10 bg-gray-100 flex items-center justify-c
+    button-name stylique/ar/light/product/woven-panel-no-22  <button type="button" class="quantity-increment change_price w-10 h-10 bg-gray-100 flex items-center justify-c
+    color-contrast stylique/ar/light/product/woven-panel-no-22  <span class="stock_status">في المخزون</span>  [3.29:1 #16a34a on #ffffff]
+    color-contrast stylique/ar/light/product/woven-panel-no-22  <button type="button" class="tab-button md:border-b-2 border-transparent font-semibold md:px-6 md:py-4 p-3 tex  [2.64:1 #f8796c on #ffffff]
+    label stylique/ar/light/product/woven-panel-no-22  <input type="text" class="quantity w-14 h-10 border border-gray-300 text-center product-quantity" data-cke-sav
+    label stylique/ar/light/checkout  <input type="checkbox" id="register" name="register" value="" class="rounded border-gray-300 text-primary focu
+    label stylique/ar/light/checkout  <input type="file" name="payment_receipt" class="form-input max-w-md mb-3 bank_transfer_receipt">
+    button-name stylique/ar/dark/product/woven-panel-no-24  <button type="button" class="quantity-decrement change_price w-10 h-10 bg-gray-100 flex items-center justify-c
+    button-name stylique/ar/dark/product/woven-panel-no-24  <button type="button" class="quantity-increment change_price w-10 h-10 bg-gray-100 flex items-center justify-c
+    color-contrast stylique/ar/dark/product/woven-panel-no-24  <span class="stock_status">في المخزون</span>  [4.31:1 #16a34a on #262b33]
+    label stylique/ar/dark/product/woven-panel-no-24  <input type="text" class="quantity w-14 h-10 border border-gray-300 text-center product-quantity" data-cke-sav
+    label stylique/ar/dark/checkout  <input type="checkbox" id="register" name="register" value="" class="rounded border-gray-300 text-primary focu
+    label stylique/ar/dark/checkout  <input type="file" name="payment_receipt" class="form-input max-w-md mb-3 bank_transfer_receipt">
+    button-name stylique/ar/auto/os-lt/product/woven-panel-no-12  <button type="button" class="quantity-decrement change_price w-10 h-10 bg-gray-100 flex items-center justify-c
+    button-name stylique/ar/auto/os-lt/product/woven-panel-no-12  <button type="button" class="quantity-increment change_price w-10 h-10 bg-gray-100 flex items-center justify-c
+    color-contrast stylique/ar/auto/os-lt/product/woven-panel-no-12  <span class="stock_status">في المخزون</span>  [3.29:1 #16a34a on #ffffff]
+    color-contrast stylique/ar/auto/os-lt/product/woven-panel-no-12  <button type="button" class="tab-button md:border-b-2 border-transparent font-semibold md:px-6 md:py-4 p-3 tex  [2.64:1 #f8796c on #ffffff]
+    label stylique/ar/auto/os-lt/product/woven-panel-no-12  <input type="text" class="quantity w-14 h-10 border border-gray-300 text-center product-quantity" data-cke-sav
+    label stylique/ar/auto/os-lt/checkout  <input type="checkbox" id="register" name="register" value="" class="rounded border-gray-300 text-primary focu
+    label stylique/ar/auto/os-lt/checkout  <input type="file" name="payment_receipt" class="form-input max-w-md mb-3 bank_transfer_receipt">
+    button-name stylique/ar/auto/os-dk/product/woven-panel-no-27  <button type="button" class="quantity-decrement change_price w-10 h-10 bg-gray-100 flex items-center justify-c
+    button-name stylique/ar/auto/os-dk/product/woven-panel-no-27  <button type="button" class="quantity-increment change_price w-10 h-10 bg-gray-100 flex items-center justify-c
+    color-contrast stylique/ar/auto/os-dk/product/woven-panel-no-27  <span class="stock_status">في المخزون</span>  [4.31:1 #16a34a on #262b33]
+    label stylique/ar/auto/os-dk/product/woven-panel-no-27  <input type="text" class="quantity w-14 h-10 border border-gray-300 text-center product-quantity" data-cke-sav
+    label stylique/ar/auto/os-dk/checkout  <input type="checkbox" id="register" name="register" value="" class="rounded border-gray-300 text-primary focu
+    label stylique/ar/auto/os-dk/checkout  <input type="file" name="payment_receipt" class="form-input max-w-md mb-3 bank_transfer_receipt">
+    button-name stylique-2/en/light/product/p3fixt-gift-trio  <button type="button" class="quantity-decrement change_price w-10 h-10 bg-gray-100 flex items-center justify-c
+    button-name stylique-2/en/light/product/p3fixt-gift-trio  <button type="button" class="quantity-increment change_price w-10 h-10 bg-gray-100 flex items-center justify-c
+    color-contrast stylique-2/en/light/product/p3fixt-gift-trio  <span class="stock_status">In Stock</span>  [3.29:1 #16a34a on #ffffff]
+    color-contrast stylique-2/en/light/product/p3fixt-gift-trio  <button type="button" class="tab-button md:border-b-2 border-transparent font-semibold md:px-6 md:py-4 p-3 tex  [2.64:1 #f8796c on #ffffff]
+    label stylique-2/en/light/product/p3fixt-gift-trio  <input type="text" class="quantity w-14 h-10 border border-gray-300 text-center product-quantity" data-cke-sav
+    label stylique-2/en/light/checkout  <input type="checkbox" id="register" name="register" value="" class="rounded border-gray-300 text-primary focu
+    label stylique-2/en/light/checkout  <input type="file" name="payment_receipt" class="form-input max-w-md mb-3 bank_transfer_receipt">
+    button-name stylique-2/en/dark/product/p3fixt-shampoo-bar  <button type="button" class="quantity-decrement change_price w-10 h-10 bg-gray-100 flex items-center justify-c
+
+  ZERO VIOLATIONS IS NOT AN ACCESSIBILITY PASS: axe automates roughly a third of
+  WCAG. Keyboard order, focus management, whether alt text is meaningful and
+  whether a label describes its control all still need a person.

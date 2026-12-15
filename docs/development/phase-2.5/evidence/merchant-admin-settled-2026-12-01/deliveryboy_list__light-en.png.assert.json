@@ -1,0 +1,29 @@
+{
+  "capture": "deliveryboy_list__light-en.png",
+  "capturedAt": "2026-12-01T10:07:14.382Z",
+  "claimed": {
+    "surface": "/deliveryboy-list",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/deliveryboy-list",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - DeliveryBoy",
+    "h1": "DeliveryBoy",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 157,
+    "contentInnerTextLen": 158,
+    "contentHead": "10 25 50 100 Entries Per Page Avatar Name Email Contact Action Nothing here yet Items appear here once you add them. Showing 0 to 0 of 0 entries Previous Next",
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style.css",
+    "debugbarRoots": 0,
+    "contentSha256": "f8ce14a1f11c94251f6bc915a538a8d1"
+  }
+}

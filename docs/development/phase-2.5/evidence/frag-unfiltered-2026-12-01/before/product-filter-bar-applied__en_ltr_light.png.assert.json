@@ -1,0 +1,30 @@
+{
+  "capture": "product-filter-bar-applied__en_ltr_light.png",
+  "capturedAt": "2026-12-01T03:49:58.842Z",
+  "claimed": {
+    "surface": "product-filter-bar-applied",
+    "route": "/product",
+    "container": "form[data-ss-product-filters]",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/product",
+    "search": "?ss_status=1&ss_stock=low&ss_apply=1",
+    "title": "Ecommercego saas - Product",
+    "status": 200,
+    "landmarkSelector": "form[data-ss-product-filters]",
+    "landmarkFound": true,
+    "contentTextLen": 852,
+    "contentInnerTextLen": 313,
+    "contentHead": "Filters are on. Status: Active · Stock: Low stock Status Any status Active Inactive Stock Any stock level Out of stock Low stock In stock Ca",
+    "visibleControls": 6,
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "be1c392a3997b5e5cc3480997507431e"
+  }
+}

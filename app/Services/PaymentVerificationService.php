@@ -96,6 +96,33 @@ class PaymentVerificationService
          * strtolower(trim($paymentType)) with a strict in_array, and the checkout posts 'khalti'.
          */
         'khalti',
+        /*
+         * 'paypal' JOINS 2026-12-14 WITH THE CAPTURE THAT MAKES IT MEAN ANYTHING — `GAP-483`.
+         *
+         * THE DEFECT IT ARRIVES WITH: the storefront PayPal leg created an order with
+         * `intent: CAPTURE` and NEVER CAPTURED IT, so the shopper was never charged. The capture
+         * now runs in `PaymentController::getProductStatus()`'s `paypal` arm, gated on the store's
+         * own `paypal_mode` being `sandbox` (the owner's ruling: *"Complete PayPal capture safely
+         * in sandbox; keep unverified production payment functionality disabled"*), and a verified
+         * capture is recorded through recordVerification('paypal', ...).
+         *
+         * THIS ENTRY IS WHAT THE `benefit` ARM'S DOCBLOCK DEMANDS OF THAT STEP, in its own words:
+         * adding a recordVerification() call for a type ABSENT from this list lands it on
+         * resolveOrderPaymentStatus()'s *"not in ENFORCED_PAYMENT_TYPES -> PAID, with no amount
+         * comparison"* branch. So the record alone would write Paid for whatever PayPal captured.
+         * Enrolled here, the captured amount must equal the order total or the order stays Pending.
+         *
+         * IT COSTS NOTHING THAT EXISTS TODAY, which is why it is safe to enrol in the same change
+         * rather than later: every storefront PayPal order is Pending NOW (nothing recorded a
+         * verification for this type at all), so the comparison can only hold that outcome or
+         * improve on it. The recorder invariant EnforcedPaymentTypesIntegrityTest asserts is
+         * satisfied by the arm named above.
+         *
+         * Lowercase, for the reason the two comments above give: the comparison is against
+         * strtolower(trim($paymentType)) with a strict in_array, and the checkout posts 'paypal'
+         * (PaymentController::getValidPaymentTypes, and PaymentService::process()'s `case 'paypal'`).
+         */
+        'paypal',
     ];
 
     /**
@@ -119,26 +146,26 @@ class PaymentVerificationService
         'bank_transfer',
         'whatsapp',
         /*
-         * 'pos' AND 'lottery product' ARE NEW HERE, and they are a correction forced by the owner's
-         * no-unverified-Paid decision rather than a widening of it.
+         * 'pos', 'lottery product' AND 'telegram' ARE CORRECTIONS forced by the owner's no-unverified-Paid decision
+         * rather than widenings of it: each settles OFF-GATEWAY, so "not verified by a gateway" is its normal state
+         * rather than a failure, which is this list's whole meaning. Nor is any of them a hole in that decision, which
+         * governs GATEWAY payments: a counter sale, a lottery settlement and a relay message are not gateway payments,
+         * because no gateway ever confirms one. All lowercase, because the comparison in resolveOrderPaymentStatus() is
+         * `strtolower(trim($paymentType))` with a STRICT in_array -- an entry spelled 'Telegram' would be inert.
          *
-         * Both settle OFF-GATEWAY and both write a literal 'Paid' at their own unwired sites --
-         * PosController for money taken at the counter, and the vendored LotteryResultController
-         * for a lottery settlement. While every unenforced type resolved to Paid the derivation
-         * happened to agree with those literals, and PaymentStatusDerivationTest
-         * ::test_the_pos_and_lottery_literals_are_equivalent_to_the_derivation_today existed
-         * precisely to keep that equivalence falsifiable.
+         * 'pos' and 'lottery product' each write a literal 'Paid' at their own unwired site -- PosController for cash
+         * taken at the counter, the vendored LotteryResultController for a lottery settlement. While every unenforced
+         * type resolved to Paid the derivation agreed with those literals by accident, and PaymentStatusDerivationTest
+         * ::test_the_pos_and_lottery_literals_are_equivalent_to_the_derivation_today existed to keep that falsifiable.
+         * Flipping the default to Pending broke it and the test caught it: POS orders would have been recorded Pending
+         * while the cash was in the drawer. Neither site can be edited from here (one is vendored), so the constant is
+         * where the two are reconciled.
          *
-         * Flipping the default to Pending broke it, and the test caught it: POS orders would have
-         * been recorded Pending while the cash was already in the drawer, and the derivation would
-         * have disagreed with the literal the write site uses. Neither site can be edited from here
-         * (one is vendored), so the constant is where the two are reconciled.
-         *
-         * This is not a hole in the decision. The decision governs GATEWAY payments -- "any
-         * unverified GATEWAY payment must remain Pending" -- and a counter sale is not one: no
-         * gateway ever confirms it, which is exactly what this list means. Lowercase, because the
-         * comparison is against `strtolower(trim($paymentType))`.
+         * 'telegram' JOINS 2026-11-30 -- owner decision I15 / GAP-263, verbatim: "Add telegram to the carve-out." SAME
+         * WRITER as 'whatsapp' (both uris reach PaymentController::whatsapp()) and no Telegram payment API exists here,
+         * so it credits wallets for orders that were Pending before; the pair is pinned by TelegramOrderPaymentStatusTest.
          */
+        'telegram',
         'pos',
         'lottery product',
     ];
@@ -193,6 +220,43 @@ class PaymentVerificationService
 
     /**
      * Record that a payment has been positively verified, for one order write.
+     *
+     * OPS-001 (2026-12-05) — AND A PAYMENT THAT FAILED VERIFICATION NOW LEAVES A ROW.
+     * ============================================================================================
+     *
+     * This method is named in `OPS-001`'s gap twice over: *"(ii) `PaymentVerificationService::
+     * recordVerification()` still writes its record to the SESSION, which is gone at end of
+     * request, so a failed VERIFICATION leaves nothing; (iii) a provider that fails AFTER the
+     * payment started — a callback or a webhook — is not recorded."* Both describe the branch
+     * below: the early return was the whole answer to a failed verification, and it wrote nothing
+     * anywhere.
+     *
+     * THIS IS THE SINGLE ANSWER, counted rather than assumed: every `recordVerification()` call
+     * site in `app/` hands it the RESULT rather than branching on the result itself, so one record
+     * here covers every post-start verification in the product.
+     *
+     * **THE COUNT USED TO BE RESTATED HERE AND IS GONE RATHER THAN UPDATED.** It read FIVE and
+     * named four controllers until the storefront `paypal` arm added a sixth on 2026-12-14
+     * (`GAP-483`); this copy and two others went stale in that change while the one copy something
+     * asserts moved correctly with it. Read the figure from
+     * `GatewayClassificationInventoryTest::test_a_verification_path_exists_for_exactly_the_rows_that_claim_one()`,
+     * which censuses the sites over comment-stripped source in both directions and pins the total,
+     * and from `IntegrationFailureRailsTest`'s funnel census, which pins it again per rail. The
+     * property above — one funnel, no caller branching — is what this method rests on, and it does
+     * not need a number.
+     *
+     * NOTHING ELSE CHANGES. The early return still returns; the session record is still written
+     * only on success and still consumed exactly once. `PlatformIntegrationFailureLog::
+     * recordReason()` catches `\Throwable` around everything including its own table check, so it
+     * cannot turn a declined card into a 500 on an order path.
+     *
+     * THE RESULT'S `reason` IS NOT STORED, and this is the rail where that matters most.
+     * `PaymentVerificationResult::rejected()` is handed free text by its producers — the real
+     * shapes name charges, cards and amounts — and these rows render on a cross-tenant operator
+     * screen. What is stored is the OUTCOME, which is one of this class's own two declared
+     * reasons, and the distinction between them is the one `PaymentVerificationResult`'s docblock
+     * calls *"the whole point of the exercise"*: the gateway saying "not paid" and the platform
+     * being unable to tell are different operational facts.
      */
     public function recordVerification(
         string $paymentType,
@@ -201,6 +265,20 @@ class PaymentVerificationService
         ?string $checkoutNonce = null
     ): void {
         if (!$result->isVerified()) {
+            PlatformIntegrationFailureLog::recordReason(
+                /*
+                 * LOWER-CASED, as the session record below already is. Every call site passes a
+                 * hardcoded literal, but they do not agree on case — `recordVerification('Tap',
+                 * ...)` is one of them — and `Tap` and `tap` would otherwise be two providers in
+                 * the screen's per-provider breakdown.
+                 */
+                strtolower(trim($paymentType)),
+                $result->outcome === PaymentVerificationResult::REJECTED
+                    ? PlatformIntegrationFailureLog::REASON_VERIFICATION_REJECTED
+                    : PlatformIntegrationFailureLog::REASON_VERIFICATION_UNVERIFIABLE,
+                PlatformIntegrationFailureLog::KIND_PAYMENT_VERIFICATION
+            );
+
             return;
         }
 
@@ -851,7 +929,10 @@ class PaymentVerificationService
      * side effect of a delivery click. When GATE F lands and the table exists, the event becomes
      * the proper path and that manual assertion becomes the exception rather than the only route.
      *
-     * The draft schema is `database/migrations/_gate_f_pending/0009_draft_create_cod_collection_events_table.php.draft`.
+     * The schema is `database/migrations/2026_12_04_000100_create_cod_collection_events_table.php`
+     * (`P04-COD-01`, 2026-12-04), measured against MariaDB 10.11.14 by
+     * `App\Support\Database\CodCollectionEventSchema`. This line cited the superseded draft under
+     * `_gate_f_pending/` until that promotion; the draft is parked for history only.
      *
      * @param \App\Models\Order $order
      * @param object|null $collectionEvent a verified event, or null -- callers pass what
@@ -859,6 +940,34 @@ class PaymentVerificationService
      */
     public function codMayBeSettled($order, $collectionEvent = null): bool
     {
+        /*
+         * ITS NAME IS THE SETTLEMENT QUESTION AND ITS ANSWER IS ONE LEG OF IT. `J270`, 2026-12-03.
+         *
+         * DO NOT CALL THIS AS THE SETTLEMENT TEST. It asks four things -- the order is COD, it is
+         * not already Paid, the event is for THIS order, and the amount matches what is owed -- and
+         * it asks nothing about WHO attested the collection. The owner's `J270` ruling of 2026-12-03
+         * made that the decisive question (*"Never trust a caller-selected collector type as
+         * authority"*, *"No wallet credit or financial settlement without authoritative
+         * evidence"*), so a true from here is necessary and NOT sufficient.
+         *
+         * THE WHOLE QUESTION IS `App\Services\CodSettlementRule::refusalForCredit()`, which calls
+         * this method as its amount-and-identity leg and then asks the traceable-reference floor
+         * and {@see \App\Services\CodSettlementRule::collectorAuthorityRefusal()}. That is the
+         * only `app/` caller of this method, by design, and it is the chokepoint both credit sites
+         * in `OrderFinancialService` go through.
+         *
+         * WHY THE AUTHORITY CHECK IS NOT FOLDED IN HERE. It needs the ORDER's own courier
+         * assignment as well as the event -- a courier's authority is a property of the two
+         * together -- and this class takes an order that is sometimes a raw projection rather than
+         * a model. Putting it here would have made the answer depend on which columns a caller
+         * happened to select, which is how the same change produced a fail-closed defect at the
+         * other credit site before the suite caught it.
+         *
+         * SO A DIRECT CALLER IS ASKING A NARROWER QUESTION THAN THE METHOD NAME SUGGESTS, and
+         * `CodStateMachineTest` is such a caller on purpose: it pins THIS contract. A test that
+         * wants "will this order be credited" must drive `refusalForCredit()` or the real door.
+         */
+
         if ($order === null || !$this->isCashOnDelivery($order->payment_type ?? null)) {
             return false;
         }

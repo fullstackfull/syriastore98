@@ -1,0 +1,466 @@
+/* =================================================================================================
+   STOREFRONT APPEARANCE — THE TAILWIND UTILITY LAYER.                        Phase 03 M2-B
+   =================================================================================================
+
+   WHY THIS FILE EXISTS, and it is the central finding of M2-B.
+
+   Tokenising a theme's `main-style.css` is necessary and NOT SUFFICIENT. The storefront themes
+   load `tailwind.js` — the runtime JIT CDN build — and their Blade markup carries the colours as
+   UTILITY CLASSES: `bg-white`, `text-black`, `text-gray-600`, `border-gray-200`. Those utilities
+   are generated with fixed palette values and are injected into the document AFTER the theme
+   stylesheet, so they win on source order and no amount of `:root` token work reaches them.
+
+   MEASURED on stylique after its stylesheet was fully tokenised — 25 contrast failures across
+   four routes and two appearances, of which 18 were dark-mode-only and every one traced to a
+   utility class:
+
+       bg-white panels staying #ffffff while text became #e8eaed    1.21:1   (min 4.5)
+       text-black on the dark page #1b1f25                          1.27:1
+       text-gray-600 on the dark page                               2.19:1
+       bg-gray-50 panels staying #f9fafb                            1.15:1
+
+   So the page re-themed and the components did not. That is what "dark mode does not work" looks
+   like when only the stylesheet was tokenised.
+
+   SHARED, NOT PER-THEME, ON PURPOSE. The mapping is from a Tailwind utility to a design-system
+   token; it contains nothing specific to stylique, and all three themes load the same
+   `tailwind.js`. Duplicating it three times would guarantee the copies drift.
+
+   SCOPE. Every rule is inside `[data-ss-theme="dark"]` or the `prefers-color-scheme` arm scoped to
+   `[data-ss-theme="auto"]` — the same two-arm pattern `store-syria-ds.css:618` uses. LIGHT MODE IS
+   NOT TOUCHED BY ANY RULE IN THIS FILE, which is what lets the before/after comparison show zero
+   light-mode differences outside the deliberate ones.
+
+   `!important` is used deliberately and only where a Tailwind utility must be beaten: the
+   utilities themselves ship as single-class selectors, and matching their specificity is not
+   enough when they are injected later in the document.
+   ================================================================================================= */
+
+/* ---------------------------------------------------------------------------------------------
+   0. `color-scheme` — THE ONE DECLARATION THAT NO UTILITY MAPPING CAN REPLACE.
+   
+   After every utility above was mapped, two elements were still painted #ffffff on a dark page:
+   `<input id="desktop-search-input">` and the mobile search field. Neither carries a background
+   utility. They were white because the BROWSER'S OWN stylesheet paints form controls from the
+   `Field` system colour, and that stays light until the document declares which scheme it is in.
+   
+   `color-scheme` is what tells it. It also re-themes scrollbars, the canvas behind a short page,
+   spin buttons, date pickers and the autofill tint — none of which any class-based override can
+   reach. `light dark` on the `auto` state lets the UA follow the OS directly, so no media query
+   is needed for this one.
+   --------------------------------------------------------------------------------------------- */
+[data-ss-theme="light"] { color-scheme: light; }
+[data-ss-theme="dark"]  { color-scheme: dark; }
+[data-ss-theme="auto"]  { color-scheme: light dark; }
+
+/* With the scheme declared, form controls inherit a UA dark grey that does not match the design
+   system's surfaces. These give them the real tokens, scoped so light mode is untouched. */
+[data-ss-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+[data-ss-theme="dark"] select,
+[data-ss-theme="dark"] textarea {
+    background-color: var(--ss-surface) !important;
+    color: var(--ss-fg) !important;
+    border-color: var(--ss-border) !important;
+}
+
+/* ---------------------------------------------------------------------------------------------
+   1. SURFACES. A panel that stays white under a dark page is the single most visible failure.
+   --------------------------------------------------------------------------------------------- */
+[data-ss-theme="dark"] .bg-white      { background-color: var(--ss-surface) !important; }
+[data-ss-theme="dark"] .bg-gray-50    { background-color: var(--ss-surface-sunken) !important; }
+[data-ss-theme="dark"] .bg-gray-100   { background-color: var(--ss-surface-sunken) !important; }
+[data-ss-theme="dark"] .bg-gray-200   { background-color: var(--ss-surface-hover) !important; }
+
+/* ---------------------------------------------------------------------------------------------
+   2. FOREGROUNDS. Tailwind's grey ramp runs dark-to-light, so it has to be INVERTED rather than
+   mapped straight across: `text-gray-900` is the strongest ink in light mode and must become the
+   strongest ink in dark mode, which is the LIGHTEST value, not the darkest.
+   --------------------------------------------------------------------------------------------- */
+[data-ss-theme="dark"] .text-black,
+[data-ss-theme="dark"] .text-gray-900 { color: var(--ss-fg) !important; }
+[data-ss-theme="dark"] .text-gray-800,
+[data-ss-theme="dark"] .text-gray-700 { color: var(--ss-fg) !important; }
+[data-ss-theme="dark"] .text-gray-600,
+[data-ss-theme="dark"] .text-gray-500 { color: var(--ss-fg-muted) !important; }
+[data-ss-theme="dark"] .text-gray-400 { color: var(--ss-fg-subtle) !important; }
+
+/* ---------------------------------------------------------------------------------------------
+   3. BORDERS. Tailwind's light-grey borders vanish entirely on a dark surface.
+   --------------------------------------------------------------------------------------------- */
+[data-ss-theme="dark"] .border-gray-100,
+[data-ss-theme="dark"] .border-gray-200,
+[data-ss-theme="dark"] .border-gray-300 { border-color: var(--ss-border) !important; }
+
+/* ---------------------------------------------------------------------------------------------
+   4. INK ON A BRAND FILL, IN BOTH APPEARANCES — the one block here that is NOT dark-only.
+   
+   `.cart-badge` carries BOTH the theme's own rule and Tailwind's `text-white`, and the utility
+   was winning: measured 2.64:1 white-on-coral at 10–12px, in LIGHT mode, before any of this work.
+   A two-class selector beats a one-class utility, so no `!important` is needed.
+   
+   This is the only rule in this file that changes light mode, and it changes it from an AA
+   failure to a pass. Stated rather than hidden.
+   --------------------------------------------------------------------------------------------- */
+.cart-badge.text-white,
+.btn-primary.text-white { color: var(--on-primary-ink, #1a1d23) !important; }
+
+/* ---------------------------------------------------------------------------------------------
+   4b. A BRAND COLOUR USED AS TEXT, which is a different question from a brand colour used as a
+   FILL and has to be answered separately.
+   
+   MEASURED on techzonix: its violet #9952e0 carries white ink at 4.53:1 as a BUTTON FILL -- a
+   pass -- and simultaneously fails as TEXT, at 4.33:1 on the light sunken surface and 3.14:1 on
+   the dark card. Same colour, two uses, two different answers.
+   
+   The dark figure is WORSE THAN THE LIGHT ONE BECAUSE THE SURFACE GOT DARKER, which makes this a
+   failure that only becomes observable once dark mode exists. It is not a regression from a
+   working state -- the colour never changed -- but shipping a dark mode whose link text fails is
+   not acceptable either, so it is fixed rather than recorded.
+   
+   THEME-AGNOSTIC BY INDIRECTION. `text-primary` means a different colour in each theme, so this
+   layer cannot name a value. Each theme declares `--brand-ink-on-surface` for its own palette and
+   this rule reads it; a theme that declares nothing keeps `currentColor` and is unaffected.
+   `!important` IS REQUIRED HERE, and leaving it off was the first draft's bug: `.text-primary` is
+   a Tailwind utility injected AFTER this sheet, so at equal single-class specificity it wins on
+   source order and the override measured no change at all. Same lesson as section 1. */
+.text-primary { color: var(--brand-ink-on-surface, currentColor) !important; }
+
+/* ---------------------------------------------------------------------------------------------
+   4c. TAILWIND ARBITRARY-VALUE BRAND CLASSES, WHICH AXE FOUND AND MY OWN PROBE MISSED.
+   
+   This section exists because of a measurement failure worth recording. My contrast probe samples
+   about ten elements per route; axe-core checks EVERY text node. So "0 contrast failures" from the
+   probe meant zero among a small sample, and axe then reported 212 failing nodes across 37 page
+   loads. The probe was not wrong about what it measured -- it measured too little, and I presented
+   it as though it had measured everything.
+   
+   What axe found, all at 2.64:1 on stylique:
+   
+       <button class="addtocart-btn ... bg-[var(--primary-color)] text-white">   white on coral
+       <button class="tab-btn active ... border-[var(--primary-color)]">         coral as text
+       <a class="btn-outline">                                                  coral as text
+   
+   `bg-[var(--primary-color)]` is a Tailwind ARBITRARY-VALUE class. M2-B's rule named
+   `.btn-primary` and `.cart-badge` specifically, so it could not reach a button that gets its fill
+   from an arbitrary-value utility instead -- and the "Add to cart" button on every product card is
+   exactly that.
+   
+   THE INK DIFFERS PER THEME AND MUST NOT BE SHARED: dark on stylique's coral (6.39:1 against
+   2.64:1 for white), white on techzonix's violet (4.53:1 against 3.73:1), white on greentic's
+   deepened green (4.63:1). Each theme declares `--ink-on-brand-fill`; this layer only reads it.
+   --------------------------------------------------------------------------------------------- */
+.bg-\[var\(--primary-color\)\],
+.bg-primary,
+.bg-\[var\(--primary-color\)\].text-white,
+.bg-primary.text-white {
+    color: var(--ink-on-brand-fill, currentColor) !important;
+}
+
+/* The brand used as TEXT, via the classes that carry it as a border/accent colour rather than
+   through `.text-primary`. Same token as section 4b. */
+.btn-outline,
+.tab-btn.active,
+.border-\[var\(--primary-color\)\] {
+    color: var(--brand-ink-on-surface, currentColor);
+}
+
+/* ---------------------------------------------------------------------------------------------
+   5. THE `auto` ARM. Required, not optional: `auto` is the DEFAULT state, so a shopper who has
+   never touched the control is on `auto` and everything above would miss them entirely. This is
+   the mistake the stylique page-background fix made first — dark surfaces and a white page.
+   --------------------------------------------------------------------------------------------- */
+@media (prefers-color-scheme: dark) {
+    [data-ss-theme="auto"] .bg-white      { background-color: var(--ss-surface) !important; }
+    [data-ss-theme="auto"] .bg-gray-50    { background-color: var(--ss-surface-sunken) !important; }
+    [data-ss-theme="auto"] .bg-gray-100   { background-color: var(--ss-surface-sunken) !important; }
+    [data-ss-theme="auto"] .bg-gray-200   { background-color: var(--ss-surface-hover) !important; }
+
+    [data-ss-theme="auto"] .text-black,
+    [data-ss-theme="auto"] .text-gray-900 { color: var(--ss-fg) !important; }
+    [data-ss-theme="auto"] .text-gray-800,
+    [data-ss-theme="auto"] .text-gray-700 { color: var(--ss-fg) !important; }
+    [data-ss-theme="auto"] .text-gray-600,
+    [data-ss-theme="auto"] .text-gray-500 { color: var(--ss-fg-muted) !important; }
+    [data-ss-theme="auto"] .text-gray-400 { color: var(--ss-fg-subtle) !important; }
+
+    [data-ss-theme="auto"] .border-gray-100,
+    [data-ss-theme="auto"] .border-gray-200,
+    [data-ss-theme="auto"] .border-gray-300 { border-color: var(--ss-border) !important; }
+
+    [data-ss-theme="auto"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    [data-ss-theme="auto"] select,
+    [data-ss-theme="auto"] textarea {
+        background-color: var(--ss-surface) !important;
+        color: var(--ss-fg) !important;
+        border-color: var(--ss-border) !important;
+    }
+}
+
+/* ---------------------------------------------------------------------------------------------
+   6. GAP-256 / P03-B-07 — THE PRODUCT CARD'S CONVERSION ACTIONS ARE REACHABLE BY A KEYBOARD,
+   ON A TOUCH DEVICE, AND UNCHANGED FOR A MOUSE.                              WCAG 2.1.1 (Level A)
+
+   WHAT WAS WRONG, MEASURED IN CHROMIUM ON A RENDERED `/{store}/home` WITH THE FOUR CONVERSION
+   MODULES REALLY LOADED, not read off a stylesheet. Three of the four modules ship an INLINE
+   `<style>` inside their own `src/resources/views/pages/button.blade.php`:
+
+       ProductQuickView  button.blade.php:25-26   opacity: 0; visibility: hidden
+       ProductCompare    button.blade.php:17-18   opacity: 0; visibility: hidden
+       ProductCSV        button.blade.php:23-24   opacity: 0; visibility: hidden
+
+   each restored only under `.product-box:hover` / `.product-item:hover` / `.product-card:hover`.
+   `visibility: hidden` REMOVES AN ELEMENT FROM THE TAB ORDER, so this was never "three invisible
+   buttons" — it was three conversion actions a keyboard shopper cannot reach at all, and a touch
+   device has no hover state to reveal them with. Tab from the first product card, before this:
+
+       a -> wishlist-btn -> product-pdf-btn -> product-pdf-btn(a) -> a -> addtocart-btn -> next card
+
+   `ProductsPDF` is in that walk; the other three are not, in either direction. It is the one of the
+   four that is reachable, and only because it ships no stylesheet at all.
+
+   WHY THIS IS HOST-SIDE AND WHY IT MUST WIN ON SPECIFICITY. `packages/workdo/` is vendored and must
+   not be edited (CLAUDE.md; `app/Http/Middleware/DisabledModuleRouteGuard.php` is the house
+   precedent for correcting vendored behaviour from the host). And those three `<style>` blocks
+   render in the BODY, inside the product card, while this sheet is linked in `<head>` — asserted
+   both ways by `ProductActionKeyboardReachTest::test_the_host_sheet_is_in_head_and_the_module_
+   styles_come_later`. At EQUAL specificity the later `<style>` wins on source order, so a bare
+   `.quickview-btn { visibility: visible }` here would measure no change whatsoever. Every selector
+   below therefore carries `.ss-product-actions` as well: (0,2,0) against the modules' (0,1,0), and
+   (0,4,0) for the reveal against their (0,3,0) hover rules. NO `!important` IS USED OR NEEDED —
+   the same reason `store-syria-ds.css`'s `.ss-product-actions > button` rule already beats them.
+
+   THE SHAPE THAT WORKS, AND THE TWO THAT DO NOT.
+
+   A `:focus` or `:focus-visible` reveal ALONE IS DEAD CODE. Focus cannot enter an element that
+   `visibility: hidden` has taken out of the tab order, so the selector can never match. That is the
+   trap in this gap: the obvious fix compiles, reads correctly, and changes nothing.
+
+   `visibility: visible` WITH `opacity: 0` ALONE IS A NEW DEFECT. `visibility: hidden` also removes
+   an element from hit testing; `opacity: 0` does not. Lifting the visibility without replacing that
+   would leave a 44x44 invisible control sitting over the product image with `z-index: 2` — a
+   sighted mouse user clicking the photo would fire Quick view, Compare, or a CSV download.
+   Measured: `document.elementFromPoint` at each button's centre, unhovered, now answers
+   `img.w-full.h-80` rather than the button.
+
+   SO THE RESTING STATE IS `visibility: visible; opacity: 0; pointer-events: none`:
+   focusable (which is the fix), unpainted (which is what a mouse user already saw), and not
+   clickable (which is what `visibility: hidden` was also doing and had to be replaced).
+
+   AND EVERY REVEAL IS ONE DECLARATION BLOCK, WHICH IS THE POINT RATHER THAN A TIDINESS. The mouse
+   path, the keyboard path and `pointer-events` are restored by the SAME rule, so it is not possible
+   to fix the keyboard and leave the mouse broken, or to restore paint and forget activation. The
+   register row's own warning — that adding `pointer-events: none` "breaks the mouse, since the
+   modules' own hover rules do not restore it" — is answered by mirroring those three ancestor
+   `:hover` selectors here, with the identical `opacity: 1; visibility: visible;
+   transform: translateX(0)` the modules declare, so what a mouse user sees is byte-identical.
+
+   WHY NOT `clip-path`, OR AN OFF-SCREEN FOCUS-RESTORES PATTERN. Both hide by GEOMETRY, and the
+   modules' own hover rules restore only `opacity`, `visibility` and `transform` — never size,
+   clipping or offset. A geometric resting state would therefore stay clipped or off-screen for the
+   MOUSE user on hover unless this file also re-derived the geometry, and these three buttons are
+   `position: absolute` at three different `top` offsets set by three different modules, one of them
+   as an inline attribute. `opacity` is the one property the modules already restore, so keying off
+   it is the minimal congruent change and the only one whose failure mode is bounded.
+
+   WHAT IS NOT DECIDED HERE. Whether a storefront card SHOULD reveal its conversion actions only on
+   hover at all is a design question, and this rule does not answer it: the resting appearance for a
+   mouse user is left exactly as the modules wrote it. Only reachability is fixed.
+
+   `.product-box` AND `.product-item` ARE MIRRORED THOUGH NO THEME USES THEM TODAY (measured: zero
+   occurrences under every theme's own `views` directory; all three themes and the
+   `resources/views` fallback carry
+   `product-card` on the outer card, which IS an ancestor of the hook). They are here because the
+   modules' own rules name them, and a host override that mirrors two of three selectors would
+   silently stop covering the mouse path for any call site that uses the third.
+
+   SECTIONS 4, 4b, 4c AND THIS ONE CHANGE LIGHT MODE. The header above describes this file as
+   dark-only; that stopped being true at section 4 and is stated here rather than left to be
+   discovered. This section is appearance-independent by design — a tab order is not a colour.
+
+   A WORD ABOUT THIS COMMENT, BECAUSE IT ALREADY BROKE THE RULE BELOW ONCE. The first draft of this
+   block described the mirrored classes as "zero occurrences in themes-star-slash-views" — written
+   with a real glob. A CSS comment ends at its FIRST terminator and the glob contains one, so the
+   comment closed in the middle of a sentence, the remaining prose became live CSS, and Chromium's
+   error recovery consumed the next qualified rule it found: rule 6a, the resting state, the one
+   declaration the whole fix depends on. The file still had 17 openers and 17 terminators and still
+   had balanced braces, `php -l`-style checks would have seen nothing, and the live measurement
+   reported the three buttons still `visibility: hidden` — which reads exactly like "the override
+   does not win on specificity". It won fine; it was not there.
+   CLAUDE.md records this failure mode for Blade and for censuses that read comments; this is the
+   same mistake one layer down, where the prose about a fix deleted the fix.
+   `ProductActionKeyboardReachCssTest` now asserts every selector here is LIVE text rather than
+   commented-out text, and that no comment in this file closes early.
+   --------------------------------------------------------------------------------------------- */
+
+/* 6a. THE RESTING STATE. `visibility: visible` is the whole fix; the other two declarations are
+       what keep the resting experience identical to what it was. */
+.ss-product-actions .quickview-btn,
+.ss-product-actions .compare-btn,
+.ss-product-actions .csv-btn {
+    visibility: visible;
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* 6b. EVERY REVEAL, IN ONE BLOCK: card hover (the mouse path, unchanged), card focus-within (so
+       Tabbing to the product link brings the actions beside it into view before focus arrives at
+       them), the wrapper's own focus-within, and the button's own focus (the fallback for a call
+       site carrying none of the three ancestor classes). */
+.product-box:hover .ss-product-actions .quickview-btn,
+.product-box:hover .ss-product-actions .compare-btn,
+.product-box:hover .ss-product-actions .csv-btn,
+.product-item:hover .ss-product-actions .quickview-btn,
+.product-item:hover .ss-product-actions .compare-btn,
+.product-item:hover .ss-product-actions .csv-btn,
+.product-card:hover .ss-product-actions .quickview-btn,
+.product-card:hover .ss-product-actions .compare-btn,
+.product-card:hover .ss-product-actions .csv-btn,
+.product-box:focus-within .ss-product-actions .quickview-btn,
+.product-box:focus-within .ss-product-actions .compare-btn,
+.product-box:focus-within .ss-product-actions .csv-btn,
+.product-item:focus-within .ss-product-actions .quickview-btn,
+.product-item:focus-within .ss-product-actions .compare-btn,
+.product-item:focus-within .ss-product-actions .csv-btn,
+.product-card:focus-within .ss-product-actions .quickview-btn,
+.product-card:focus-within .ss-product-actions .compare-btn,
+.product-card:focus-within .ss-product-actions .csv-btn,
+.ss-product-actions:focus-within .quickview-btn,
+.ss-product-actions:focus-within .compare-btn,
+.ss-product-actions:focus-within .csv-btn,
+.ss-product-actions .quickview-btn:focus,
+.ss-product-actions .compare-btn:focus,
+.ss-product-actions .csv-btn:focus {
+    visibility: visible;
+    opacity: 1;
+    transform: translateX(0);
+    pointer-events: auto;
+}
+
+/* 6c. TOUCH. `@media (hover: none)` is not a nicety here: a device with no hover state can never
+       satisfy any selector above except the focus ones, and a shopper does not Tab on a phone. The
+       actions are simply present. Measured in a Chromium context with `hasTouch`, which is what
+       makes it answer `(hover: none)` and `(pointer: coarse)` — the CDP
+       `Emulation.setEmulatedMedia` `features` route does NOT change these, measured. */
+@media (hover: none) {
+    .ss-product-actions .quickview-btn,
+    .ss-product-actions .compare-btn,
+    .ss-product-actions .csv-btn {
+        visibility: visible;
+        opacity: 1;
+        transform: translateX(0);
+        pointer-events: auto;
+    }
+}
+
+/* 6d. The modules declare `transition: all 0.3s ease` and no reduced-motion arm, and this change
+       gives that transition a new trigger — focus. A 20px `translateX` on every Tab is motion a
+       shopper who asked for less should not get, so the reveal becomes instant for them. This
+       removes motion and adds none. */
+@media (prefers-reduced-motion: reduce) {
+    .ss-product-actions .quickview-btn,
+    .ss-product-actions .compare-btn,
+    .ss-product-actions .csv-btn {
+        transition: none;
+    }
+}
+
+/* 7. GAP-273 — THE PDF CONVERSION ACTION HAD NO GLYPH AT ALL, WHICH IS NOT WHAT ITS ROW SAYS.
+      -------------------------------------------------------------------------------------------
+      The row records `ProductsPDF`'s printer icon as "1.00:1 white-on-white in light mode", from
+      an inline `style="color: white"` on the icon. The inline style is real. The reading is not:
+      measured on the rendered card with every storefront stylesheet loaded, the icon computes
+
+          content: none      font-family: Roboto, sans-serif      box: 0 x 0
+
+      because `ti ti-printer` is a TABLER class and no storefront stylesheet declares it. Tabler is
+      a merchant-admin asset; the storefront ships Font Awesome. So there is no glyph to be white,
+      in either theme or either direction, and the 1.00:1 was the element's INHERITED colour read
+      on an element with no painted content — the same false positive this project has recorded
+      before, where a probe measured an anchor's inherited colour on an element that had no text.
+      The control was not illegible. It was empty.
+
+      WHY THIS NEEDS NO `!important`, WHICH THE ROW EXPECTED IT TO.
+      An inline style is a declaration for THE ELEMENT. It is not a declaration for the element's
+      `::before`, which merely INHERITS `color` when nothing else sets it. So an author rule on the
+      pseudo-element wins by being the only declaration there, at (0,3,1) against nothing. This is
+      the same remedy this project already uses when a host rule cannot be out-specified — put the
+      ink somewhere the host declaration cannot reach — applied to a pseudo-element instead of to a
+      wrapper element, because the markup here is vendored and may not be edited.
+
+      THE GLYPH COMES FROM THE FONT THE STOREFRONT ALREADY LOADS. `.fa-print` is declared in
+      `themes/stylique/assets/css/all.min.css` as `--fa: "\f02f"`, and a probe injecting
+      `fas fa-print` into the rendered card paints 16x16 in "Font Awesome 6 Free". No new asset, no
+      new request, and nothing added to the vendored module.
+
+      THE COLOUR IS A TOKEN, NOT A HEX, because the storefront card is white in light and
+      rgb(38,43,51) in dark: a fixed ink would repeat the original defect in the other theme.
+      `--ss-fg-muted` is the family the three sibling actions already sit in. */
+.product-pdf-btn i.ti-printer::before {
+    font-family: "Font Awesome 6 Free";
+    font-weight: 900;
+    content: "\f02f";
+    color: var(--ss-fg-muted);
+}
+
+/* ===================================================================================
+   PRODUCT-DETAIL STOCK STATUS — `P03-A-03`, and it failed in BOTH appearances
+   ===================================================================================
+
+   MEASURED by axe over 96 loads, and it was reported in ALL FOUR appearance states, not
+   just light: `text-green-600` (#16a34a) reads 3.30:1 on white and 4.32:1 on
+   rgb(38,43,51), against a 4.5:1 floor for normal text. A first reading of the evidence
+   called this "light only" because 4.31:1 looked like a pass; it is not — 4.5:1 is the
+   floor, and the dark rows are in the same output.
+
+   THE LIGHT FIX IS A UTILITY AND THE DARK FIX CANNOT BE. Light moves to `green-700`
+   (#15803d, 5.02:1) in the view itself, because a Tailwind utility is what paints there
+   and this layer touches no light-mode rule. Dark needs to go the OTHER way — a darker
+   green on a dark surface is worse (green-700 is 2.84:1 on rgb(38,43,51)) — so the dark
+   value is set here, where the two-arm pattern can express it.
+
+   SCOPED TO THE COMPONENT, DELIBERATELY. `text-green-600` appears 10 times and
+   `text-red-500` 51 times across the storefront views, and a blanket override of those
+   utilities would repaint elements nothing in this slice measured. The systemic question
+   is recorded for the owner rather than answered by a wide `!important`.
+
+   AND THE OUT-OF-STOCK BRANCH IS FIXED THOUGH NOTHING MEASURED IT. `text-red-600`
+   (#dc2626) is 4.83:1 on white — a pass, left alone — but 2.95:1 on rgb(38,43,51), a
+   FAIL. axe never saw it because the fixture product was in stock, so that branch never
+   rendered. Fixing the measured twin and leaving this one would have been the defect
+   this project names worst.
+
+   The two dark values: `green-400` (#4ade80) 8.17:1 and `red-400` (#f87171) 5.14:1 on
+   rgb(38,43,51). Both are comfortable enough to hold on the other themes' dark surfaces. */
+[data-ss-theme="dark"] .stock_status_color.text-green-700 { color: #4ade80 !important; }
+[data-ss-theme="dark"] .stock_status_color.text-red-600   { color: #f87171 !important; }
+
+@media (prefers-color-scheme: dark) {
+    [data-ss-theme="auto"] .stock_status_color.text-green-700 { color: #4ade80 !important; }
+    [data-ss-theme="auto"] .stock_status_color.text-red-600   { color: #f87171 !important; }
+}
+
+/* ===================================================================================
+   PRODUCT-DETAIL VERIFIED-PURCHASE MARKER — `CUST-005`
+   ===================================================================================
+
+   The same two-arm problem as the stock status above, and deliberately the same two
+   measured values rather than a second green chosen by eye.
+
+   `front_end/common/product/reviews.blade.php` paints the marker `text-green-700`
+   (#15803d), which `P03-A-03` measured at 5.02:1 on white — a pass. The dark arm cannot
+   be a utility for the reason that block states: a darker green on rgb(38,43,51) is
+   worse, not better (green-700 is 2.84:1 there). `green-400` (#4ade80) is 8.17:1 on the
+   same surface and is what the sibling already uses.
+
+   SCOPED TO THE COMPONENT, for the sibling's reason: `text-green-600` and `text-green-700`
+   appear across the storefront views, and a blanket override would repaint elements
+   nothing in this slice measured. The selector is the marker's own class.
+
+   The marker is the ONLY coloured text this surface adds. Everything else in the review
+   list uses `text-gray-600` / `text-gray-700` / `text-gray-300`, which the layer at the
+   top of this file already remaps, so no further rule is needed. */
+[data-ss-theme="dark"] .storefront-review-verified { color: #4ade80 !important; }
+
+@media (prefers-color-scheme: dark) {
+    [data-ss-theme="auto"] .storefront-review-verified { color: #4ade80 !important; }
+}

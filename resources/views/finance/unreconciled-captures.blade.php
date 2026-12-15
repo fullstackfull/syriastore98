@@ -47,7 +47,7 @@
 
     <div class="card-body">
 
-        <p class="ss-text-muted">
+        <p class="ss-muted">
             {{ __('These payments were collected but no order was recorded against them. They need to be checked with the payment provider before anything is settled.') }}
         </p>
 
@@ -71,7 +71,22 @@
                     <thead>
                         <tr>
                             <th scope="col">{{ __('Payment Provider') }}</th>
-                            <th scope="col">{{ __('Provider Reference') }}</th>
+                            {{--
+                                `F8` of the third independent financial review: this read
+                                "Provider Reference", and since `P01-D2`'s durable replay claim
+                                that is FALSE for two of the three shapes that reach this column.
+                                A gateway that sends no reference of its own is keyed on the
+                                server's own checkout id (`checkout:<uuid>`), and a reference too
+                                long for the column is keyed on a digest (`sha1:<...>`). Calling
+                                all three "Provider Reference" tells the merchant to look for a
+                                value on the gateway's dashboard that is not there.
+
+                                "Payment reference" is true of all three and still says what the
+                                column is FOR -- the thing you quote when chasing a capture. The
+                                shapes are self-describing in the value, which is why the prefix
+                                exists.
+                            --}}
+                            <th scope="col">{{ __('Payment reference') }}</th>
                             <th scope="col">{{ __('Amount') }}</th>
                             <th scope="col">{{ __('Status') }}</th>
                             <th scope="col">{{ __('First Seen') }}</th>
@@ -95,7 +110,7 @@
                 </table>
             </div>
 
-            <p class="ss-text-muted mt-3 mb-0">
+            <p class="ss-muted mt-3 mb-0">
                 {{ __('Nothing on this page changes an order, a payment status or stock. Settling one of these requires confirmation from the payment provider.') }}
             </p>
         @endif

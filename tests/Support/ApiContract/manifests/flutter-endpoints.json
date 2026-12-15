@@ -54,6 +54,36 @@
             "commented": false
         },
         {
+            "field": "productBrandListUrl",
+            "path": "/productbrandlist",
+            "commented": false
+        },
+        {
+            "field": "productLabelListUrl",
+            "path": "/productlabellist",
+            "commented": false
+        },
+        {
+            "field": "addProductBrandUrl",
+            "path": "/addproductbrand",
+            "commented": false
+        },
+        {
+            "field": "addProductLabelUrl",
+            "path": "/addproductlable",
+            "commented": false
+        },
+        {
+            "field": "stockHoldsUrl",
+            "path": "/stock-holds",
+            "commented": false
+        },
+        {
+            "field": "stockHoldReleaseUrl",
+            "path": "/stock-holds/{hold}/release",
+            "commented": false
+        },
+        {
             "field": "orderListUrl",
             "path": "/orderlist",
             "commented": false
@@ -154,11 +184,6 @@
             "commented": false
         },
         {
-            "field": "deleteProductUrl",
-            "path": "/deleteproduct",
-            "commented": false
-        },
-        {
             "field": "addProductUrl",
             "path": "/addproduct",
             "commented": false
@@ -186,7 +211,7 @@
         {
             "field": "reviewStatusUrl",
             "path": "/reviewstatus",
-            "commented": true
+            "commented": false
         },
         {
             "field": "deleteReviewUrl",
@@ -229,36 +254,6 @@
             "commented": false
         },
         {
-            "field": "getCodPaymentUrl",
-            "path": "/get-cod-payment",
-            "commented": true
-        },
-        {
-            "field": "codPaymentUrl",
-            "path": "/cod-payment",
-            "commented": true
-        },
-        {
-            "field": "getBankPaymentUrl",
-            "path": "/get-bank-payment",
-            "commented": true
-        },
-        {
-            "field": "bankPaymentUrl",
-            "path": "/bank-payment",
-            "commented": true
-        },
-        {
-            "field": "getStripePaymentUrl",
-            "path": "/get-stripe-payment",
-            "commented": true
-        },
-        {
-            "field": "stripePaymentUrl",
-            "path": "/stripe-payment",
-            "commented": true
-        },
-        {
             "field": "testMailUrl",
             "path": "/testmail",
             "commented": false
@@ -291,6 +286,16 @@
         {
             "field": "notificationUrl",
             "path": "/notification",
+            "commented": false
+        },
+        {
+            "field": "notificationMarkReadUrl",
+            "path": "/notification/mark-as-read",
+            "commented": false
+        },
+        {
+            "field": "notificationMarkAllReadUrl",
+            "path": "/notification/mark-all-as-read",
             "commented": false
         },
         {
@@ -462,6 +467,51 @@
             "field": "deleteOrderNoteUrl",
             "path": "/orders/notes/delete",
             "commented": false
+        },
+        {
+            "field": "updateFulfilmentStageUrl",
+            "path": "/orders/fulfilment-stage",
+            "commented": false
+        },
+        {
+            "field": "recordCodCollectionUrl",
+            "path": "/orders/cod-collection",
+            "commented": false
+        },
+        {
+            "field": "recordOrderShipmentUrl",
+            "path": "/orders/shipment",
+            "commented": false
+        },
+        {
+            "field": "updateOrderShipmentStateUrl",
+            "path": "/orders/shipment-state",
+            "commented": false
+        },
+        {
+            "field": "announcementsUrl",
+            "path": "/announcements",
+            "commented": false
+        },
+        {
+            "field": "helpTopicsUrl",
+            "path": "/help-topics",
+            "commented": false
+        },
+        {
+            "field": "customerSegmentsUrl",
+            "path": "/customer-segments",
+            "commented": false
+        },
+        {
+            "field": "customerSegmentTierUrl",
+            "path": "/customer-segments/{segment}/tier",
+            "commented": false
+        },
+        {
+            "field": "orderPickListUrl",
+            "path": "/orders/pick-list",
+            "commented": false
         }
     ],
     "fragments": [
@@ -480,6 +530,9 @@
         "pageUrl",
         "andPageUrl",
         "customerIdUrl",
-        "deliveryBoyIdUrl"
+        "deliveryBoyIdUrl",
+        "langUrl",
+        "andSurfaceUrl",
+        "andOrdersUrl"
     ]
 }

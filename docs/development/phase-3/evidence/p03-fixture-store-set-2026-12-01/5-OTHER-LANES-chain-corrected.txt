@@ -1,0 +1,19 @@
+### THE SAME CHAIN, AS NOW PRINTED (APP_ENV=local on the seed step only)
+
+$ migrate --force
+
+exit=0
+
+$ APP_ENV=local ... tinker require seed-p2dev.php
+seeded: merchant=2 store=1 categories=4 tags=3 products=32 orders=7 refunds=1 billing=7 notes=56 attrs=2 attrOptions=6 variants=8 images=6
+seeded: plan_coupons=1 (so plan-coupon/edit.blade.php is reachable as a Tier C surface)
+exit=0
+
+$ (NO APP_ENV) ... tinker require enable-p2dev-modules.php
+BulkDelete: add_on_managers.is_enable=1 user_active_modules=1 owner=2 (type=admin)
+exit=0
+
+$ APP_ENV=local ... php tests/Support/bin/grant-dev-operator-role.php
+role=created id=3 permissions_granted=29 permission_rows_created=21 role_attached=yes operator_isAbleTo(Manage Plan)=true
+permission rows created (absent from this fixture): Create Coupon, Edit Coupon, Delete Coupon, Show Coupon, Manage Plan, Create Plan, Edit Plan, Manage Plan Request, Manage Email Template, Manage CMS, Manage Country, Manage Setting, Manage Language, Create Language, Manage Module, Module Add, Module remove, Manage currency, Create currency, Edit currency, Delete Language
+exit=0

@@ -5,7 +5,8 @@
 @endsection
 
 @section('content')
-<main>
+{{-- GAP-095: this element was a nested main landmark. A document may hold only one, and the one that exists on EVERY storefront page -- and that the skip link targets -- is the layout's, so this one is a div. Nothing in any theme stylesheet or script selects the element: measured zero `main` selectors across all three. --}}
+<div class="ss-page">
     @if ($themeSettings['collection_banner_status'] && $themeSettings['collection_banner_status'] == '1')
     <!-- Common Banner Section -->
     <section class="banner-section relative lg:py-16 py-10 bg-cover bg-center"
@@ -28,7 +29,7 @@
           <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
             @foreach($topCategories as $category)
             <div class="relative group overflow-hidden rounded-xl collection-card">
-              <img src="{{ get_file($category->image_path) }}" alt="{{ $category->name }}"
+              <img loading="lazy" decoding="async" src="{{ storefront_image($category->image_path) }}" alt="{{ $category->name }}"
                 class="w-full h-80 object-cover transition duration-500 transform group-hover:scale-105" />
               <div
                 class="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent flex flex-col justify-end sm:p-6 p-4 text-white">
@@ -59,7 +60,7 @@
             <a href="{{ url($store->slug . '/' . $category->slug) }}" class="group border shadow-md rounded-xl overflow-hidden relative">
               <div class="relative overflow-hidden collection-card">
                 <div class="overflow-hidden">
-                  <img src="{{ get_file($category->image_path) }}" alt="{{ $category->name }}"
+                  <img loading="lazy" decoding="async" src="{{ storefront_image($category->image_path) }}" alt="{{ $category->name }}"
                     class="w-full h-60 object-cover transition duration-500 transform group-hover:scale-105" />
                 </div>
               </div>
@@ -75,5 +76,5 @@
       </div>
       @endif
     </section>
-</main>
+</div>
 @endsection

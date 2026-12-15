@@ -1,11 +1,17 @@
+{{-- J197 / GAP-662 -- `lang` WAS HARDCODED `en` AND THERE WAS NO `dir`, so an Arabic page
+     announced itself as English to every screen reader and to every `:lang()` rule, and laid its
+     text out left to right. Both now come from `App\Support\Html\DocumentDirection`, which is the
+     single place this repository answers the question (it already held seven different spellings).
+     The doctype was already here, so this document was already in standards mode and its box
+     sizing does not move. See `tests/Unit/Ui/PaymentDocumentModeTest`. --}}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ \App\Support\Html\DocumentDirection::lang(null) }}" dir="{{ \App\Support\Html\DocumentDirection::dir(null) }}">
 
 <head>
     <meta charset="UTF-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="author" content="healthcare">
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
 
     <meta name="description" content="healthcare">
     <meta name="keywords" content="healthcare">
@@ -88,7 +94,16 @@
             border: 1px solid transparent;
             box-shadow: 0px 5px 20px rgb(0 0 0 / 13%);
             font-weight: 400;
-            border: 1px solid  #e7e7e7;
+            /* GAP-664 (b). SC 1.4.11, NON-TEXT CONTRAST. This border measured 1.24:1 in Chromium
+               -- the LOWEST of the nine payment surfaces -- white on both sides of a near-white
+               line, against a 3:1 floor, on the five fields of a card-entry form. The
+               replacement is the user agent's own border colour at 4.54:1 on white, the same
+               value the other repaired payment surfaces now carry.
+
+               THE GATEWAY'S TEAL IS UNTOUCHED. #287B78 remains the focus border and the button,
+               and #54C7C3 remains the logo; a neutral resting border keeps the focused state
+               distinguishable by hue as well as by contrast. Nothing the form posts changes. */
+            border: 1px solid #767676;
             line-height: 1;
             color: #46545C;
             border-radius: 5px;
@@ -108,9 +123,9 @@
             font-weight: 500;
             text-transform: capitalize;
             padding: 10px 15px;
-            background-color: #54C7C3;
+            background-color: #287B78;
             color: #ffffff;
-            border: 1px solid #54C7C3;
+            border: 1px solid #287B78;
             border-radius: 5px;
             -webkit-border-radius: 5px;
             -moz-border-radius: 5px;
@@ -123,8 +138,8 @@
             -o-transition: all 500ms ease-in-out 0s;
         }
         .payment-form .btn:hover{
-            border-color: #54C7C3;
-            color: #54C7C3;
+            border-color: #287B78;
+            color: #287B78;
             background-color: #ffffff;
         }
         .Payment-amount span{
@@ -134,7 +149,7 @@
         }
 
         .payment-form .form-control:focus {
-            border-color: #54C7C3;
+            border-color: #287B78;
         }
         .user-name h3{
             text-transform: capitalize;
@@ -292,37 +307,37 @@
                     <input type="hidden" name="total_price" value="{{ $data['total_price'] }}"> --}}
                     <div class="col-12">
                         <div class="form-group">
-                            <label>{{__('Name')}}</label>
+                            <label for="dpo_name">{{__('Name')}}</label>
                             <input type="text" class="form-control" placeholder="Name" required="" maxlength="10"
-                                name="name">
+                                id="dpo_name" name="name">
                         </div>
                     </div>
                     <div class="col-12">
                         <div class="form-group">
-                            <label>{{__('Card number')}}</label>
+                            <label for="dpo_card_number">{{__('Card number')}}</label>
                             <input type="text" class="form-control" placeholder="Card Number" required=""
-                                name="card_number">
+                                id="dpo_card_number" name="card_number">
                         </div>
                     </div>
                     <div class="col-lg-6 col-sm-6 col-12">
                         <div class="form-group">
-                            <label>{{__('Expiry date')}}</label>
+                            <label for="expiryDate">{{__('Expiry date')}}</label>
                             <input type="text" id="expiryDate" class="form-control" placeholder="mm/yy"
                                 maxlength="5" name="expiry" oninput="formatExpiryDate(this)">
                         </div>
                     </div>
                     <div class="col-lg-6 col-sm-6 col-12">
                         <div class="form-group">
-                            <label>{{__('cvv')}}</label>
+                            <label for="dpo_cvv">{{__('cvv')}}</label>
                             <input type="number" class="form-control" placeholder="Cvv" pattern="\d{3,4}"
-                                maxlength="3" name="cvv">
+                                maxlength="3" id="dpo_cvv" name="cvv">
                         </div>
                     </div>
                     <div class="col-12">
                         <div class="form-group">
-                            <label>{{__('pin code')}}</label>
+                            <label for="dpo_pin_code">{{__('pin code')}}</label>
                             <input type="number" class="form-control" placeholder="Pin Code" required=""
-                                name="pin_code">
+                                id="dpo_pin_code" name="pin_code">
                         </div>
                     </div>
                     <div class="text-center col-12">

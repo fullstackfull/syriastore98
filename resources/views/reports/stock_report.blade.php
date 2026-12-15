@@ -11,6 +11,10 @@
 
 @section('action-button')
     <div class="text-end">
+        {{-- `MKT-001` (b) -- THE REVERSE DIRECTION. The traceability row: *"No analytics,
+             report or finance screen links to any marketing screen."* This is the include; the
+             gate is the DESTINATION's own predicate and lives in the partial, never here. --}}
+        @include('marketing._marketing_link')
 
     </div>
 @endsection
@@ -304,8 +308,8 @@
                     searchPlaceholder: "@lang('Search...')", // Optional: Add a placeholder to the search input
                     lengthMenu: " _MENU_ @lang('Entries Per Page')", // Localize the "Per page" dropdown
                     paginate: {
-                        next: '<i class="ti ti-chevron-right"></i>',
-                        previous: '<i class="ti ti-chevron-left"></i>'
+                        next: '<i class="ti ti-chevron-right" aria-hidden="true"></i><span class="ss-visually-hidden">@lang('Next')</span>',
+                        previous: '<i class="ti ti-chevron-left" aria-hidden="true"></i><span class="ss-visually-hidden">@lang('Previous')</span>'
                     },
                     info: "@lang('Showing') _START_ @lang('to') _END_ @lang('of') _TOTAL_ @lang('entries')", // Localize pagination info
                     emptyTable: "@lang('No data available in table')",
@@ -367,8 +371,8 @@
                     searchPlaceholder: "@lang('Search...')", // Optional: Add a placeholder to the search input
                     lengthMenu: " _MENU_ @lang('Entries Per Page')", // Localize the "Per page" dropdown
                     paginate: {
-                        next: '<i class="ti ti-chevron-right"></i>',
-                        previous: '<i class="ti ti-chevron-left"></i>'
+                        next: '<i class="ti ti-chevron-right" aria-hidden="true"></i><span class="ss-visually-hidden">@lang('Next')</span>',
+                        previous: '<i class="ti ti-chevron-left" aria-hidden="true"></i><span class="ss-visually-hidden">@lang('Previous')</span>'
                     },
                     info: "@lang('Showing') _START_ @lang('to') _END_ @lang('of') _TOTAL_ @lang('entries')", // Localize pagination info
                     emptyTable: "@lang('No data available in table')",
@@ -430,8 +434,8 @@
                     searchPlaceholder: "@lang('Search...')", // Optional: Add a placeholder to the search input
                     lengthMenu: " _MENU_ @lang('Entries Per Page')", // Localize the "Per page" dropdown
                     paginate: {
-                        next: '<i class="ti ti-chevron-right"></i>',
-                        previous: '<i class="ti ti-chevron-left"></i>'
+                        next: '<i class="ti ti-chevron-right" aria-hidden="true"></i><span class="ss-visually-hidden">@lang('Next')</span>',
+                        previous: '<i class="ti ti-chevron-left" aria-hidden="true"></i><span class="ss-visually-hidden">@lang('Previous')</span>'
                     },
                     info: "@lang('Showing') _START_ @lang('to') _END_ @lang('of') _TOTAL_ @lang('entries')", // Localize pagination info
                     emptyTable: "@lang('No data available in table')",

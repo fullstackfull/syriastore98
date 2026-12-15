@@ -1,0 +1,12 @@
+MUTATION — ONLY the D-25 ink override removed (the declaration replaced by `color: inherit`,
+the selector list left in place). The three P05-16 target rules are untouched.
+Expectation: the contrast file reddens; the target file stays GREEN.
+
+   FAILED  Tests\Unit\Ui\SharedChromeBrandInkContrastTest > the design syste…   
+   FAILED  Tests\Unit\Ui\SharedChromeBrandInkContrastT…  AssertionFailedError   
+   FAILED  Tests\Unit\Ui\SharedChromeBrandInkContrastT…  AssertionFailedError   
+   FAILED  Tests\Unit\Ui\SharedChromeBrandInkContrastT…  AssertionFailedError   
+   FAILED  Tests\Unit\Ui\SharedChromeBrandInkContrastT…  AssertionFailedError   
+  Tests:    5 failed, 26 passed (208 assertions)
+MUTATION d25 APPLIED   92e44531c7624db7 -> 4f9d40e6cee94a01
+MUTATION d25 RESTORED  92e44531c7624db7 == 92e44531c7624db7  (mtime restored)

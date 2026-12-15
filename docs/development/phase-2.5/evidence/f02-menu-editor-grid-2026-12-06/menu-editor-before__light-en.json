@@ -1,0 +1,107 @@
+{
+  "label": "menu-editor-before__light-en",
+  "claimedState": {
+    "surface": "/menus/1/edit",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "base": "http://127.0.0.1:8217",
+  "route": "/menus/1/edit",
+  "viewportWidth": 1440,
+  "status": 200,
+  "landed": "http://127.0.0.1:8217/menus/1/edit",
+  "premises": [],
+  "facts": {
+    "htmlDir": "ltr",
+    "bodyDir": "ltr",
+    "adminStylesheets": [
+      "http://127.0.0.1:8217/assets/css/plugins/style.css",
+      "http://127.0.0.1:8217/assets/css/style.css"
+    ],
+    "debugBarPresent": false,
+    "h1": "Menus",
+    "mainRowChildren": [
+      {
+        "tag": "div",
+        "cls": "col-xxl-3 col-lg-5 col-md-6 cat-form menu-tab-view",
+        "box": {
+          "x": 300,
+          "y": 221,
+          "w": 274,
+          "h": 366
+        },
+        "childCount": 2
+      },
+      {
+        "tag": "div",
+        "cls": "col-xxl-9 col-lg-7 col-md-6 cat-view",
+        "box": {
+          "x": 574,
+          "y": 221,
+          "w": 821,
+          "h": 366
+        },
+        "childCount": 1
+      }
+    ],
+    "catViews": [
+      {
+        "cls": "col-xxl-9 col-lg-7 col-md-6 cat-view",
+        "chain": [
+          "div.dash-container",
+          "div#ss-main.dash-content",
+          "div.row",
+          "div.col-xl-12",
+          "div.card",
+          "div.card-body",
+          "div.container-fluid",
+          "div#main-row.row",
+          "div.col-xxl-9.col-lg-7.col-md-6.cat-view"
+        ],
+        "box": {
+          "x": 574,
+          "y": 221,
+          "w": 821,
+          "h": 366
+        },
+        "childCount": 1,
+        "textLength": 741
+      },
+      {
+        "cls": "col-sm-9 cat-view",
+        "chain": [
+          "div.dash-container",
+          "div#ss-main.dash-content",
+          "div.row",
+          "div.col-xl-12",
+          "div.card",
+          "div.card-body",
+          "div.container-fluid",
+          "div#main-row.row",
+          "div.col-xxl-9.col-lg-7.col-md-6.cat-view",
+          "div.col-sm-9.cat-view"
+        ],
+        "box": {
+          "x": 586,
+          "y": 221,
+          "w": 598,
+          "h": 191
+        },
+        "childCount": 4,
+        "textLength": 741
+      }
+    ],
+    "pickerColumn": {
+      "box": {
+        "x": 300,
+        "y": 221,
+        "w": 274,
+        "h": 366
+      },
+      "childCount": 2
+    },
+    "nestedCatViews": 1,
+    "documentOverflowsViewport": false
+  }
+}

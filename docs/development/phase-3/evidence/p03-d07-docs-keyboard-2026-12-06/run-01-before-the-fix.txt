@@ -1,0 +1,121 @@
+Capturing the four documentation surfaces through the Feature test...
+
+   PASS  Tests\Feature\Documentation\PlatformDocsKeyboardMeasurementTest
+  ✓ every captured docs surface is the surface and the direction it cla… 0.23s  
+  ✓ every captured docs surface is the surface and the direction it cla… 0.09s  
+
+  Tests:    2 passed (72 assertions)
+  Duration: 0.38s
+
+
+8 captures x 2 appearances = 16 pages.
+
+
+PER PAGE
+  surface/lang/appearance        tabbable stops  noInd weak offs name unre inv  minRing  background
+  article/ar/light                    91    91      0    0    0    0    0   4   3.86:1  rgb(246, 247, 248)
+  article/ar/dark                     91    91      0    0    0    0    0   4   7.60:1  rgb(27, 31, 37)
+  article/en/light                    91    91      0    0    0    0    0   4   3.86:1  rgb(246, 247, 248)
+  article/en/dark                     91    91      0    0    0    0    0   4   7.60:1  rgb(27, 31, 37)
+  category/ar/light                   89    89      0    0    0    0    0   4   3.86:1  rgb(246, 247, 248)
+  category/ar/dark                    89    89      0    1    0    0    0   4   1.15:1  rgb(27, 31, 37)
+  category/en/light                   89    89      0    0    0    0    0   4   3.86:1  rgb(246, 247, 248)
+  category/en/dark                    89    89      0    1    0    0    0   4   1.15:1  rgb(27, 31, 37)
+  index/ar/light                      88    88      0    0    0    0    0   0   3.86:1  rgb(246, 247, 248)
+  index/ar/dark                       88    88      0    1    0    0    0   0   1.15:1  rgb(27, 31, 37)
+  index/en/light                      88    88      0    0    0    0    0   0   3.86:1  rgb(246, 247, 248)
+  index/en/dark                       88    88      0    1    0    0    0   0   1.15:1  rgb(27, 31, 37)
+  search/ar/light                    111   111      0    0    0    0    0   4   3.86:1  rgb(246, 247, 248)
+  search/ar/dark                     111   111      0    1    0    0    0   4   1.15:1  rgb(27, 31, 37)
+  search/en/light                    111   111      0    0    0    0    0   4   3.86:1  rgb(246, 247, 248)
+  search/en/dark                     111   111      0    1    0    0    0   4   1.15:1  rgb(27, 31, 37)
+
+NO FOCUS INDICATOR (WCAG 2.4.7): 0
+
+FOCUS INDICATOR BELOW 3:1 (WCAG 1.4.11): 6
+  category/ar/dark  input#ss-ps-docsearch-q "ابحث في الوثائق"  1.15:1
+      outline offset 0 drawn on the parent: ring 16,16,16 on rgb(27, 31, 37) = 1.15:1
+  category/en/dark  input#ss-ps-docsearch-q "Search the documentation"  1.15:1
+      outline offset 0 drawn on the parent: ring 16,16,16 on rgb(27, 31, 37) = 1.15:1
+  index/ar/dark  input#ss-ps-docsearch-q "ابحث في الوثائق"  1.15:1
+      outline offset 0 drawn on the parent: ring 16,16,16 on rgb(27, 31, 37) = 1.15:1
+  index/en/dark  input#ss-ps-docsearch-q "Search the documentation"  1.15:1
+      outline offset 0 drawn on the parent: ring 16,16,16 on rgb(27, 31, 37) = 1.15:1
+  search/ar/dark  input#ss-ps-docsearch-q "ابحث في الوثائق"  1.15:1
+      outline offset 0 drawn on the parent: ring 16,16,16 on rgb(27, 31, 37) = 1.15:1
+  search/en/dark  input#ss-ps-docsearch-q "Search the documentation"  1.15:1
+      outline offset 0 drawn on the parent: ring 16,16,16 on rgb(27, 31, 37) = 1.15:1
+
+FOCUS LEAVES THE VISIBLE PAGE (WCAG 2.4.3/2.4.7): 0
+
+NO ACCESSIBLE NAME (WCAG 4.1.2/2.4.4): 0
+
+TAB ORDER AGAINST READING ORDER (WCAG 2.4.3): 48
+  article/ar/light  
+      tab moved UP the page, from y=1350 to y=959 (x 1251..1290 -> 1030..1290) — SAME COLUMN (the two boxes overlap horizontally), so this is focus going backwards up one column
+      from a "حسابك"
+      to   a "الموظّفون وما يمكنهم فعله"
+  article/ar/light  
+      tab moved UP the page, from y=1335 to y=968 (x 1030..1290 -> 1258..1290) — SAME COLUMN (the two boxes overlap horizontally), so this is focus going backwards up one column
+      from a "فشل استيراد أو تصدير"
+      to   a "الزبائن"
+  article/ar/light  
+      tab moved UP the page, from y=1336 to y=959 (x 1030..1290 -> 1030..1290) — SAME COLUMN (the two boxes overlap horizontally), so this is focus going backwards up one column
+      from a "تقارير المخزون"
+      to   a "شاشة تحليلاتك"
+  article/ar/light  
+      tab moved UP the page, from y=1335 to y=988 (x 1030..1290 -> 1030..1290) — SAME COLUMN (the two boxes overlap horizontally), so this is focus going backwards up one column
+      from a "مدوّنتك والأسئلة الشائعة"
+      to   a "ما يرسله إليك المتسوّقون"
+  article/ar/dark  
+      tab moved UP the page, from y=1350 to y=959 (x 1251..1290 -> 1030..1290) — SAME COLUMN (the two boxes overlap horizontally), so this is focus going backwards up one column
+      from a "حسابك"
+      to   a "الموظّفون وما يمكنهم فعله"
+  article/ar/dark  
+      tab moved UP the page, from y=1335 to y=968 (x 1030..1290 -> 1258..1290) — SAME COLUMN (the two boxes overlap horizontally), so this is focus going backwards up one column
+      from a "فشل استيراد أو تصدير"
+      to   a "الزبائن"
+  article/ar/dark  
+      tab moved UP the page, from y=1336 to y=959 (x 1030..1290 -> 1030..1290) — SAME COLUMN (the two boxes overlap horizontally), so this is focus going backwards up one column
+      from a "تقارير المخزون"
+      to   a "شاشة تحليلاتك"
+  article/ar/dark  
+      tab moved UP the page, from y=1335 to y=988 (x 1030..1290 -> 1030..1290) — SAME COLUMN (the two boxes overlap horizontally), so this is focus going backwards up one column
+      from a "مدوّنتك والأسئلة الشائعة"
+      to   a "ما يرسله إليك المتسوّقون"
+  article/en/light  
+      tab moved UP the page, from y=1350 to y=959 (x 150..229 -> 150..410) — SAME COLUMN (the two boxes overlap horizontally), so this is focus going backwards up one column
+      from a "Your account"
+      to   a "Staff and what they can do"
+  article/en/light  
+      tab moved UP the page, from y=1335 to y=968 (x 150..410 -> 150..215) — SAME COLUMN (the two boxes overlap horizontally), so this is focus going backwards up one column
+      from a "An import or export failed"
+      to   a "Customers"
+  article/en/light  
+      tab moved UP the page, from y=1336 to y=959 (x 150..410 -> 150..410) — SAME COLUMN (the two boxes overlap horizontally), so this is focus going backwards up one column
+      from a "Stock reports"
+      to   a "Your analytics screen"
+  article/en/light  
+      tab moved UP the page, from y=1335 to y=988 (x 150..410 -> 150..410) — SAME COLUMN (the two boxes overlap horizontally), so this is focus going backwards up one column
+      from a "Your blog and common questions"
+      to   a "What shoppers send you"
+  ... and 36 more
+
+VISIBLE, TABBABLE, NEVER REACHED BY TAB: 0
+
+CLICK-ONLY CONTROL (WCAG 2.1.1): 0
+
+SKIP LINK (WCAG 2.4.1): 0
+
+CONFORMANT, counted and printed, NOT in the failure sum:
+  node left the document during the walk: 0
+  stopped being a keyboard stop during the walk: 0
+
+INSTRUMENT
+  settle: on
+  stops that looked indicator-LESS first and HAD a ring once settled: 0
+  stops that looked indicator-ED first and showed a DIFFERENT ring: 0
+  off-origin requests aborted: 0 (must be 0)
+  checks: 1636
+
+FAIL: 54 finding(s) across 16 pages.

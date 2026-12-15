@@ -4,15 +4,26 @@
         {!! \App\Models\Product::productSalesPage( $store->slug, $product->id, false) !!}
         <div class="relative">
             <a href="{{ url($store->slug . '/product/' . $product->slug) }}">
-                <img src="{{ get_file($product->cover_image_path)}}"
+                {{-- GAP-274: the <img> is UNCHANGED; the <source> offers narrower WebP copies when
+                     they exist and is an empty string when they do not. --}}
+                <picture>
+                {!! storefront_webp_source($product->cover_image_path, \App\Support\Storefront\StorefrontImageSizes::PRODUCT_CARD, $product->store_id) !!}
+                <img src="{{ storefront_image($product->cover_image_path)}}"
                 width="400" height="400"
                 alt="{{ $product->name }}"
-                loading="lazy"
+                loading="lazy" decoding="async"
                 class="w-full h-80 object-cover object-top product-image" />
+                </picture>
             </a>
         
-            <div class="absolute top-4 right-4">
-                <button class="wishlist-btn wishbtn-globaly {{ $product->in_whishlist ? 'active' : ''}} relative flex bg-white rounded p-2 border" 
+            {{-- GAP-220 RTL: `end-4`, the LOGICAL inset, not the physical one. This container holds
+                 the wishlist control AND the conversion-action hook, and it used to compute
+                 `right: 16px` in both directions -- measured 16px from the card's right edge in
+                 Arabic as well, over the mirrored content. The theme's bundled Tailwind runtime JIT
+                 maps `end-*` to `inset-inline-end`, confirmed on a rendered page in Chromium.
+                 Changed in all three themes together. --}}
+            <div class="absolute top-4 end-4">
+                <button aria-label="{{ $product->in_whishlist ? __('Remove from Wishlist') : __('Add to Wishlist') }}" class="wishlist-btn wishbtn-globaly {{ $product->in_whishlist ? 'active' : ''}} relative flex bg-white rounded p-2 border" 
                         product_id="{{ $product->id }}"
                         in_wishlist="{{ $product->in_whishlist ? 'remove' : 'add' }}">
                         <i class="far fa-heart text-gray-600"></i>
@@ -41,7 +52,7 @@
                     <ins>{{ __('In Variant') }}</ins>
                 </span>
                 @endif
-                <button class="addtocart-btn btn addcart-btn-globaly bg-[var(--primary-color)] text-white px-3 py-1 rounded hover:bg-opacity-90 transition-colors duration-300"
+                <button aria-label="{{ __('Add to Cart') }}" class="addtocart-btn btn addcart-btn-globaly bg-[var(--primary-color)] text-white px-3 py-1 rounded hover:bg-opacity-90 transition-colors duration-300"
                 tabindex="0"
                 product_id="{{ $product->id }}"
                 variant_id="0"

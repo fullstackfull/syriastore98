@@ -1,0 +1,44 @@
+{
+  "_README": [
+    "DECLARED FAILING BROWSER CHECKS — the same mechanism, and the same discipline, as",
+    ".github/known-test-outcomes.json carries for the PHPUnit Feature suite: a failure is",
+    "allowed through ONLY if it is named here with a reason, and the gate asserts the set in",
+    "BOTH directions. An undeclared failure fails the run, and so does a declared failure that",
+    "has started passing — which is what makes the list shrink rather than rot.",
+    "",
+    "A declaration is not a repair and must never be used as one. Each entry says what is",
+    "measured, why it is not a defect in the product, and what would close it.",
+    "",
+    "The key is the check's LABEL, exactly as browser-checks.cjs prints it after 'FAIL  ' —",
+    "a label, not a line number, for the reason CLAUDE.md gives at length: an absolute line",
+    "citation goes stale on any insertion above it, and 147 hard-stale citations across 104",
+    "test files are the measured cost of keying a ratchet on one."
+  ],
+
+  "design-system": {
+    "baseline: the ORIGINAL primary action shows no perceptible focus change": {
+      "measured": "outline 4.37:1, where the check requires < 1.5:1",
+      "declared": "2026-12-06",
+      "why_this_is_not_a_product_defect": [
+        "It is a claim about the PRE-DESIGN-SYSTEM screen that this instrument can no longer",
+        "reproduce. The orig-* fixtures are the old MARKUP (rendered from the pilot view at",
+        "c54b4442) served with TODAY's public/css/store-syria-ds.css, and that stylesheet has",
+        "since grown a GLOBAL :focus-visible rule. So the baseline page inherits the design",
+        "system's focus ring and measures 4.37:1 — the original screen in production never had",
+        "it. Nothing about the redesigned screen is failing: the comparative assertion beside",
+        "this one ('every control gets a focus indicator at >= 3:1', 23 -> 23 of 23) passes, and",
+        "that is the assertion the acceptance criterion needs."
+      ],
+      "what_would_close_it": [
+        "A decision by whoever owns this harness, not a code change here, and there are two",
+        "honest options. Either render the orig-* fixtures against the stylesheets AS THEY WERE",
+        "at the baseline revision — which makes the harness depend on a historical public/ tree —",
+        "or retire the historical half of the before/after section and keep the comparative half,",
+        "which is the half the criterion rests on. Picking one is a design-system call; silently",
+        "converting the assertion into a printed note is not, and was refused."
+      ]
+    }
+  },
+
+  "phase-02": {}
+}

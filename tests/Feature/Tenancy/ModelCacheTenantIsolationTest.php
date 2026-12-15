@@ -25,7 +25,7 @@ use Tests\TestCase;
  * ==========================================================================================
  *
  * THE RISK, measured.
- *   - `grep -rln Cachable app/Models/ | wc -l` -> 78 of 95 models use the `Cachable` trait from
+ *   - `grep -rln Cachable app/Models/ | wc -l` -> most models use the `Cachable` trait from
  *     `genealabs/laravel-model-caching`.
  *   - `config/laravel-model-caching.php` does NOT exist, so package defaults apply.
  *   - `config/cache.php:18` with `CACHE_STORE=file` means ONE shared file bucket per host, not a
@@ -57,9 +57,9 @@ use Tests\TestCase;
  * draws any conclusion.
  *
  * A SIDE CONSEQUENCE WORTH THE OWNER'S ATTENTION: if production really does run
- * `CACHE_STORE=file`, then the 78 models carrying `Cachable` are getting no caching whatsoever,
+ * `CACHE_STORE=file`, then the models carrying `Cachable` are getting no caching whatsoever,
  * and any performance expectation resting on that package is not being met. Conversely, moving
- * production to redis or memcached would switch model caching ON for all 78 models at once.
+ * production to redis or memcached would switch model caching ON for every one of them at once.
  * Neither is changed here; both are owner decisions outside this increment.
  */
 class ModelCacheTenantIsolationTest extends TestCase

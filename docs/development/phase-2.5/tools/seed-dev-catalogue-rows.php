@@ -209,7 +209,7 @@ foreach ($tables as $table => $spec) {
 }
 
 /*
- * FLUSH. 79 of the 95 models are `Cachable`, and a raw write leaves Eloquent reads -- route-model
+ * FLUSH. most models are `Cachable`, and a raw write leaves Eloquent reads -- route-model
  * binding included -- serving the pre-write row. Under the harness's CACHE_STORE=file that staleness
  * outlives this process, so the browser would load a page built from the cached, empty result.
  */

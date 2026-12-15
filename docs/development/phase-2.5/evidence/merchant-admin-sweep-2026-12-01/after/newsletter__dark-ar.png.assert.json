@@ -1,0 +1,29 @@
+{
+  "capture": "newsletter__dark-ar.png",
+  "capturedAt": "2026-12-01T01:48:34.092Z",
+  "claimed": {
+    "surface": "/newsletter",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/newsletter",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - الرسائل الإخبارية",
+    "h1": "الرسائل الإخبارية",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 256,
+    "contentInnerTextLen": 225,
+    "contentHead": "المصدر الكل عميل مسجّل بريد إلكتروني فقط من إلى تطبيق المرشّحات 10 25 50 100 إدخالات لكل صفحة البريد الإلكتروني تاريخ الإنشاء الإجراءات لا يوجد شيء هنا بعد تظهر",
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/rtl-style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "5e74bfc94bbd8abed20fc17ff62fe52a"
+  }
+}

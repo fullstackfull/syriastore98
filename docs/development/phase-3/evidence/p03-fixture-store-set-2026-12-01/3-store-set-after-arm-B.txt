@@ -1,0 +1,8 @@
+id   slug                     theme_id     prod   cust   active
+1    my-store                 'stylique'   0      1      1
+2    stylique                 'stylique'   0      1      1
+3    damascus-textiles        'stylique'   32     3      1
+4    aleppo-soap              'stylique'   8      1      1
+5    p3fixt-no-theme          ''           0      1      1
+6    p3fixt-homs-tech         'techzonix'  8      1      1
+7    p3fixt-latakia-green     'greentic'   8      1      1

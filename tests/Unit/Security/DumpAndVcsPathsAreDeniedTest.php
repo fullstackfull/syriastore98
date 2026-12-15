@@ -20,7 +20,7 @@ use Tests\TestCase;
  * database dump blob and, per CLAUDE.md, an unrotated APP_KEY.
  *
  * This test does not need Apache. It extracts the deny patterns from the committed
- * .htaccess files and applies them the way Apache would: <FilesMatch> against the
+ * files and applies them the way Apache would: <FilesMatch> against the
  * basename, RedirectMatch against the URL path. It therefore fails if the block is
  * deleted, commented out, or narrowed so that it stops covering a path we measured
  * as reachable.
@@ -100,20 +100,29 @@ class DumpAndVcsPathsAreDeniedTest extends TestCase
     }
 
     /**
-     * MERGE SAFETY. The live document root is the repository root and the deployed tree
-     * is a git checkout on `main` (.git/HEAD measured 2026-11-11). A deny directive
-     * committed to either served .htaccess therefore goes live on the next `git pull`,
-     * with no deploy pipeline and nobody intending it -- which would breach the owner's
-     * standing instruction not to change public access to the test site or its .git.
+     * THIS TEST USED TO ASSERT THE OPPOSITE, AND THE REVERSAL IS AN OWNER DECISION.
+     * =============================================================================================
      *
-     * An earlier revision of this branch did carry those directives. This test is why
-     * that cannot happen again silently.
+     * Until the owner approved decision `J32` (`docs/development/OWNER-DECISION-PACKAGE.md`) this
+     * method was `test_neither_served_htaccess_activates_the_deferred_deny_rules`, and it asserted
+     * that NEITHER served file carried a deny directive. That was not caution for its own sake: the
+     * rules were held inert on purpose, with both files kept DIRECTIVE-IDENTICAL to `main`, so that
+     * merging this work could not change what a deployed checkout serves.
      *
-     * The pre-existing <Files .env> deny is excluded: it is already live on main and is
-     * not ours to remove.
+     * The owner has now approved arming them in the repository, so the assertion is INVERTED rather
+     * than deleted — the question "do the served files carry the written deny rules?" is still the
+     * question, and a silent return to the inert state is still the regression. Deleting the method
+     * would have left that unwatched.
+     *
+     * The full ratchet, including the half that notices directive-identity with `main` being
+     * restored, is `tests/Unit/Security/DocumentRootDenyRulesAreArmedTest`. This method stays here
+     * so the file that documents the rules also documents their state.
+     *
+     * Arming in the repository is not a deployment. No live host was changed and none is authorised
+     * to be; issue #120 is separate and unresolved.
      */
     #[Test]
-    public function test_neither_served_htaccess_activates_the_deferred_deny_rules(): void
+    public function test_both_served_htaccess_files_now_carry_the_approved_deny_rules(): void
     {
         foreach ([self::ROOT_HTACCESS, self::PUBLIC_HTACCESS] as $file) {
             $this->assertFileExists($file);
@@ -126,8 +135,8 @@ class DumpAndVcsPathsAreDeniedTest extends TestCase
                     continue;
                 }
 
-                // The stock <Files .env> deny predates this branch and is already live on
-                // main, so it is not ours to remove. Skip its whole block, nothing else.
+                // The stock <Files .env> deny predates this branch and is not one of the J32
+                // directives, so it must not be what satisfies this assertion.
                 if (preg_match('/^\s*<Files\s+\.env\s*>/', $line)) {
                     $inStockEnvBlock = true;
                     continue;
@@ -144,18 +153,26 @@ class DumpAndVcsPathsAreDeniedTest extends TestCase
                 }
             }
 
-            $this->assertSame(
+            $this->assertNotSame(
                 [],
                 $directives,
-                basename(dirname($file)) . '/.htaccess has gained an ACTIVE deny directive: '
-                . implode(' | ', $directives) . "\n"
-                . 'The P1-SEC-40 rules are OWNER-DEFERRED. They belong in '
-                . 'docs/security/p1-sec-40-apache-deny.conf, which no server reads. Putting '
-                . 'them here arms them: the deployed tree is a checkout of main, so merging '
-                . 'changes public access on the live host the next time anyone pulls. The '
-                . 'owner asked for the opposite. Move them back to the conf.'
+                basename(dirname($file)) . '/.htaccess carries NO active deny directive. The owner '
+                . 'approved arming the P1-SEC-40 rules in the repository (decision J32), and this '
+                . 'file is one of the two that must carry them. The reviewed rules are in '
+                . 'docs/security/p1-sec-40-apache-deny.conf: GROUP 1 belongs in both files, GROUP 2 '
+                . 'in the repository-root copy. Without them the private identity-document root is '
+                . 'protected by an unguessable filename and nothing else.'
             );
         }
+
+        // And the ROOT copy must carry GROUP 2's storage rule, which is the identity-document one.
+        $this->assertMatchesRegularExpression(
+            '#^\s*RedirectMatch\s+404\s+"\(\?i\)\^/storage/\(logs\|framework\|app\)#m',
+            (string) file_get_contents(self::ROOT_HTACCESS),
+            'The repository-root .htaccess no longer refuses /storage/{logs,framework,app}. That is '
+            . 'the rule covering the private identity-document root (config/filesystems.php), and '
+            . 'it is the one decision J32 was about.'
+        );
     }
 
     #[Test]

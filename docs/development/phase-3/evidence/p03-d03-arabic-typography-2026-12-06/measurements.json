@@ -1,0 +1,94 @@
+{
+  "requirement": "P03-D-03",
+  "what": "the mechanical half of \"preserve correct Arabic typography\" on the platform site",
+  "date": "2026-12-06",
+  "surfaces": [
+    {
+      "surface": "docs index",
+      "locale": "ar",
+      "class": ".ss-ps-eyebrow",
+      "text": "الوثائق",
+      "uppercase_changes_text": false,
+      "letter_spacing_before": "0.48px",
+      "letter_spacing_after": "0.12px",
+      "text_transform_before": "none",
+      "text_transform_after": "none"
+    },
+    {
+      "surface": "docs index",
+      "locale": "en",
+      "class": ".ss-ps-eyebrow",
+      "text": "Documentation",
+      "uppercase_changes_text": true,
+      "letter_spacing_before": "0.48px",
+      "letter_spacing_after": "0.12px",
+      "text_transform_before": "none",
+      "text_transform_after": "none"
+    },
+    {
+      "surface": "docs article",
+      "locale": "ar",
+      "class": ".ss-ps-toc__title",
+      "text": "في هذه الصفحة",
+      "uppercase_changes_text": false,
+      "letter_spacing_before": "0.48px",
+      "letter_spacing_after": "0.12px",
+      "text_transform_before": "uppercase",
+      "text_transform_after": "none"
+    },
+    {
+      "surface": "docs article",
+      "locale": "en",
+      "class": ".ss-ps-toc__title",
+      "text": "On this page",
+      "uppercase_changes_text": true,
+      "letter_spacing_before": "0.48px",
+      "letter_spacing_after": "0.12px",
+      "text_transform_before": "uppercase",
+      "text_transform_after": "none"
+    },
+    {
+      "surface": "docs article",
+      "locale": "ar",
+      "class": ".ss-ps-pager__label",
+      "text": "السابق",
+      "uppercase_changes_text": false,
+      "letter_spacing_before": "0.48px",
+      "letter_spacing_after": "0.12px",
+      "text_transform_before": "uppercase",
+      "text_transform_after": "none"
+    },
+    {
+      "surface": "docs article",
+      "locale": "en",
+      "class": ".ss-ps-pager__label",
+      "text": "Previous",
+      "uppercase_changes_text": true,
+      "letter_spacing_before": "0.48px",
+      "letter_spacing_after": "0.12px",
+      "text_transform_before": "uppercase",
+      "text_transform_after": "none"
+    }
+  ],
+  "refuted_claim": {
+    "claim": "letter-spacing: 0.04em breaks Arabic cursive joining",
+    "verdict": "REFUTED for Chromium with this text",
+    "method": "one document, one method, two scripts; the Latin control proves the method reads",
+    "arabic_width_by_tracking": {
+      "0": 33.55,
+      "0.01em": 33.55,
+      "0.04em": 33.55,
+      "0.5em": 33.55,
+      "2em": 33.55
+    },
+    "latin_width_by_tracking": {
+      "0": 80.72,
+      "0.01em": 82.28,
+      "0.04em": 86.95,
+      "0.5em": 158.72,
+      "2em": 392.72
+    }
+  },
+  "caveat": "page-probe widths race the self-hosted Arabic webfont and are comparable only within one page load; 55.06 and 64.48 were both measured for the same element on the same commit",
+  "outstanding": "human linguistic acceptance of the Arabic; not claimed here"
+}

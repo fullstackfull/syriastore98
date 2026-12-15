@@ -1,0 +1,30 @@
+{
+  "capture": "order-filter-bar__en_ltr_light.png",
+  "capturedAt": "2026-12-01T03:49:59.874Z",
+  "claimed": {
+    "surface": "order-filter-bar",
+    "route": "/order",
+    "container": "form[data-ss-order-filters]",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/order",
+    "search": "?ss_status=1&ss_apply=1",
+    "title": "Ecommercego saas - Order",
+    "status": 200,
+    "landmarkSelector": "form[data-ss-order-filters]",
+    "landmarkFound": true,
+    "contentTextLen": 1343,
+    "contentInnerTextLen": 332,
+    "contentHead": "Filters are on. Status: Delivered Order Status Any status Pending Confirmed Picked Up Shipped Delivered Cancel Return Partially Paid Pre Ord",
+    "visibleControls": 8,
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "562ffca47cca75b0c61e5157728c412f"
+  }
+}

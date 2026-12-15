@@ -16,12 +16,58 @@ use Illuminate\Support\Facades\Cache;
 
 class WishlistController extends Controller
 {
-    public function index(WishlistDataTable $dataTable)
+    /*
+     * `CUST-005` / ITEM 12 -- HOW MANY FAVOURITES GO IN ONE PAGE.
+     *
+     * 12, the same as `HomeController::PRODUCT_GRID_PER_PAGE`, so the two shopper-facing listings
+     * of a store's products page at the same rate rather than at two numbers nobody chose. A
+     * favourites row is heavier than a grid card (image, price, stock badge, two buttons and a
+     * form), so if either figure should differ it is this one going DOWN, which is a UI decision.
+     */
+    public const FAVOURITES_PER_PAGE = 12;
+
+    public function index(Request $request, WishlistDataTable $dataTable)
     {
-        if (auth()->user() && auth()->user()->isAbleTo('Manage Wishlist')) {
+        // GAP-218. `isAbleTo()` alone refuses the platform operator -- Laratrust has no
+        // super-admin bypass and no role holds this name on a database built from source. The
+        // predicate is the one `couponReadRefusal()` has used since 2026-10-28; it deliberately
+        // does NOT admit a tenant owner without the permission (see the class docblock).
+        if ($refusal = \App\Services\MarketingScreenAccess::refusal(auth()->user(), 'Manage Wishlist')) {
+            return redirect()->back()->with('error', __($refusal));
+        }
+
+        {
+            /*
+             * MKT-002. The merchant's filter selection survives navigation and reload.
+             *
+             * INSIDE THE PERMISSION GATE, deliberately: a caller who may not see this list never
+             * reads or writes the memory, and never learns from a redirect that one exists.
+             *
+             * THE RESTORE IS A 302, NOT A CLIENT-SIDE FILL. yajra sets the table's `ajax.url` to
+             * `url()->full()` as evaluated when the page RENDERS, so filling the controls -- or
+             * rewriting the query with `history.replaceState` -- would leave the table's second leg
+             * requesting the UNFILTERED url: the page would look filtered and the rows would not be.
+             * A redirect makes a restored request byte-identical to a typed one. This is
+             * `ProductController::index`'s reasoning, which applies here for the same reason.
+             */
+            if ($request->has(\App\Services\TableFilterMemory::CLEAR)) {
+                \App\Services\TableFilterMemory::forget('wishlist');
+
+                return redirect()->route('wishlist.index');
+            }
+
+            if (\App\Services\TableFilterMemory::shouldRestore($request)) {
+                $remembered = \App\Services\TableFilterMemory::recall('wishlist');
+
+                if ($remembered !== []) {
+                    return redirect()->route('wishlist.index', $remembered)
+                        ->with('ss_filters_restored', true);
+                }
+            }
+
+            \App\Services\TableFilterMemory::remember($request, 'wishlist');
+
             return $dataTable->render('wishlist.index');
-        } else {
-            return redirect()->back()->with('error', __('Permission denied.'));
         }
     }
 
@@ -146,8 +192,51 @@ class WishlistController extends Controller
     {
 
         if (auth()->user() && auth()->user()->isAbleTo('Delete Wishlist')) {
-            $store = Store::find(getCurrentStore());
+
+            /*
+             * P4-F008 -- NO RESOLVABLE STORE IS A REFUSAL, NOT A 500.
+             *
+             * This was `Store::find(getCurrentStore())` followed immediately by `$store->id`, with
+             * nothing between them. Two ordinary principals resolve null from `getCurrentStore()` --
+             * a merchant who owns no store yet, and a staff member whose `current_store` is unset --
+             * `Store::find(null)` compiles to `stores.id is null` and returns null, and the read on
+             * null is an HTTP 500. Unlike the AJAX siblings this screen submits a REAL DELETE FORM,
+             * so the merchant met a full error page rather than a toast.
+             *
+             * IT FAILED CLOSED, so nothing was deleted and this is a robustness fix, not a
+             * containment one -- said plainly because a 500 where a refusal belongs is also the
+             * shape that lets a regression test pass for the wrong reason: a status assertion
+             * cannot tell "refused" from "crashed before it got there".
+             *
+             * THE FINDING'S CART HALF IS STALE. `CartController::abandon_carts_destroy()` already
+             * carries exactly these two guards; this leg is the one that was left, which is the same
+             * way F-SEC-09 survived F-SEC-08 here -- the fix went to the method under review.
+             * `CartStoreResolutionClusterTest` asserts both halves so the refutation cannot decay.
+             *
+             * `$store?->id` IS THE TRAP AND IS DELIBERATELY NOT WHAT THIS DOES: `wishlists.store_id`
+             * is nullable, so `where('store_id', null)` compiles to `store_id IS NULL` and would
+             * DELETE EVERY ORPHANED NULL-STORE WISHLIST ROW IN THE TABLE, across every tenant, for a
+             * caller who resolves no store. Refusing explicitly does not depend on reading
+             * `where(null)` correctly. Same reasoning as the cart twin, which records the same trap.
+             *
+             * The `isAbleTo('Delete Wishlist')` check above is untouched: this grants nobody
+             * anything, and the two predicates on the query below are unchanged, so a caller who
+             * DOES resolve a store sees identical behaviour.
+             */
+            $storeId = getCurrentStore();
+
+            if (empty($storeId)) {
+                return redirect()->back()->with('error', __('Data not found.'));
+            }
+
+            $store = Store::find($storeId);
+
+            if (! $store) {
+                return redirect()->back()->with('error', __('Data not found.'));
+            }
+
             $wishlists = Wishlist::where('customer_id', $wish_id)->where('store_id', $store->id)->get();
+
             foreach ($wishlists as $wishlist) {
                 $wishlist->delete();
             }
@@ -202,9 +291,45 @@ class WishlistController extends Controller
                 $dArr = Wishlist::where('customer_id', $customer_id)->where('store_id', $storeId)->get();
 
                 $order_id = 1;
+
+                /*
+                 * GAP-219 — RESERVE THE NUDGE BEFORE HANDING IT OVER, so a double-click does not send
+                 * twice. This endpoint carries no `throttle` middleware and recorded no sent marker, so
+                 * two clicks were two e-mails. Every one is billable.
+                 *
+                 * The gate asks the cadence rule first (switched off until the owner sets an interval --
+                 * how often a shopper may be nudged is a marketing policy, not an engineering choice)
+                 * and then reserves the logical action by identity. The key has no clock in it, so
+                 * suppressing a double-click invents no frequency.
+                 *
+                 * A REFUSAL IS AN ANSWER, not a silent no-op: the merchant pressed a button and is told
+                 * what happened and when, because a button that does nothing gets clicked again.
+                 */
+                $nudge = app(\App\Services\Marketing\NudgeGate::class)->reserve(
+                    (int) $storeId,
+                    'email',
+                    'Abandon Wishlist',
+                    $email,
+                    'wishlist',
+                    (int) $wish->id
+                );
+
+                if (! $nudge->allowed()) {
+                    return response()->json(['is_success' => false, 'message' => $nudge->message()]);
+                }
+
                 $resp = Utility::sendEmailTemplate('Abandon Wishlist', $email, $dArr, $owner, $store, $product_id, $customer_id);
                 // $return = 'Mail send successfully';
                 if ($resp['is_success'] == false) {
+                /*
+                 * GAP-219 — THE CLAIM IS RELEASED, because nothing went out. `reserve()` writes the
+                 * row BEFORE the send so it can stop a second one; leaving it after a failure would
+                 * block this nudge for ever, since the key has no clock in it. Found by an
+                 * independent review: with SMTP misconfigured the first click claimed the nudge and
+                 * failed, and every later click was told it had already been sent.
+                 */
+                app(\App\Services\Marketing\NudgeGate::class)->release($nudge);
+
                     return response()->json(
                         [
                             'is_success' => false,
@@ -221,6 +346,31 @@ class WishlistController extends Controller
                 }
 
             } catch (\Exception $e) {
+                /*
+                 * GAP-219 — RELEASE THE CLAIM, and LOG WHAT ACTUALLY HAPPENED.
+                 *
+                 * Two things an independent review found here. First, the claim: `reserve()` wrote
+                 * the row before the send, so an exception after it would block this nudge for ever
+                 * unless it is released. `isset()` because the reserve is inside this `try` -- a
+                 * throw before it means there is nothing to release.
+                 *
+                 * Second, the diagnosis. `NudgeLedger` deliberately RETHROWS any query failure that
+                 * is not a unique-key violation, on the stated grounds that swallowing it would turn
+                 * a broken ledger into a silent "allow". That rethrow lands here, and this handler
+                 * reported it to the merchant as an SMTP problem while logging nothing at all -- so
+                 * a broken ledger would have produced a confident wrong diagnosis and no trace. The
+                 * message stays generic (it must not leak internals, and SMTP really is the usual
+                 * cause) but the exception is now recoverable, as it already was on the WhatsApp leg.
+                 */
+                if (isset($nudge)) {
+                    app(\App\Services\Marketing\NudgeGate::class)->release($nudge);
+                }
+
+                \Log::warning('abandoned-wishlist e-mail nudge failed', [
+                    'store_id' => $storeId ?? null,
+                    'exception' => $e->getMessage(),
+                ]);
+
                 $smtp_error = __('E-Mail has been not sent due to SMTP configuration');
                 return response()->json(
                     [
@@ -591,6 +741,32 @@ class WishlistController extends Controller
                 return response()->json(['is_success' => false, 'message' => $blocked]);
             }
 
+
+            /*
+             * GAP-219 — RESERVE THE NUDGE BEFORE HANDING IT OVER, so a double-click does not send
+             * twice. This endpoint carries no `throttle` middleware and recorded no sent marker, so
+             * two clicks were two WhatsApp messages. Every one is billable.
+             *
+             * `subject_type` IS `wishlist` HERE WHILE THE TEMPLATE IS STILL `Abandon Cart`. That
+             * template name is the shipped behaviour and is left alone -- it is the name a merchant
+             * has configured in their own WhatsApp settings, and renaming it would silently stop
+             * their wishlist nudges. The subject is what keeps the two apart in the ledger: a
+             * wishlist nudge and a cart nudge to the same shopper are different actions and must not
+             * deduplicate against each other.
+             */
+            $nudge = app(\App\Services\Marketing\NudgeGate::class)->reserve(
+                (int) $storeId,
+                'whatsapp',
+                'Abandon Cart',
+                $mobile,
+                'wishlist',
+                (int) $cart->id
+            );
+
+            if (! $nudge->allowed()) {
+                return response()->json(['is_success' => false, 'message' => $nudge->message()]);
+            }
+
             $dispatch->handOver('Abandon Cart', (string) $mobile, $msg);
 
             return response()->json(
@@ -600,6 +776,14 @@ class WishlistController extends Controller
                 ]
             );
         } catch (\Exception $e) {
+            /*
+             * GAP-219 — release the claim: `handOver()` threw, so nothing went out, and an
+             * unreleased reservation would block this nudge permanently.
+             */
+            if (isset($nudge)) {
+                app(\App\Services\Marketing\NudgeGate::class)->release($nudge);
+            }
+
             \Log::warning('abandoned-wishlist WhatsApp nudge failed', [
                 'store_id' => $storeId,
                 'wish_id' => $request->wish_id,
@@ -649,11 +833,32 @@ class WishlistController extends Controller
              * ONE QUERY, NOT TWO: the count is taken from the collection just fetched. It is the
              * same number by construction, and it removes the possibility of the two predicates
              * drifting apart -- which is precisely how this surface got here.
+             *
+             * AMENDED 2026-12-06 (ITEM 12) -- STILL ONE BUILDER, AND STILL ONE COUNT. `paginate()`
+             * runs the count itself, over the same builder, so `total()` is the same number from
+             * the same predicates: the paragraph above holds, the collection is simply one page of
+             * it now.
+             *
+             * WHY IT HAD TO PAGE. This handler's `->get()` was the whole favourites list, and the
+             * PHASE 03 `CUST-005` slice moved that straight into the favourites DOCUMENT so the
+             * page works without script -- every row carrying an image, a price lookup, two
+             * buttons and a form. Unbounded, that is the page weight of however many products a
+             * shopper has ever hearted.
+             *
+             * THE SHIPPED CLIENT ALREADY ASKED FOR A PAGE: `front-theme.js`'s `get_wishlist()`
+             * appends `?page=1` to this url, and nothing here read it. So this is the half of a
+             * contract the asset has always held up.
+             *
+             * `count` STAYS THE TOTAL, not the page's size, because `.wishlist-count` -- the header
+             * badge -- is set from it. A paginated page count there would have made the badge
+             * disagree with the list beside it, which is the exact inconsistency the paragraph
+             * above was written about.
              */
             $wishlists = Wishlist::where('customer_id', auth('customers')->user()->id)
                 ->where('store_id', $store->id)
-                ->get();
-            $count = $wishlists->count();
+                ->orderByDesc('id')
+                ->paginate(self::FAVOURITES_PER_PAGE);
+            $count = $wishlists->total();
     
             $return['html'] = view('front_end.common.wish_list', compact('slug', 'wishlists', 'store'))->render();
             $return['count'] = $count;

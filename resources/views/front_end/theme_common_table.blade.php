@@ -15,6 +15,21 @@
             data-tab="product_question_and_answer">
             {{ __('Question & Answer') }}
         </button>
+        {{-- CUST-005. `@isset` AND NOT A `?? collect()` DEFAULT, FOR A REASON WORTH STATING.
+             `packages/workdo/AuctionProduct/.../auction_product_detail.blade.php` includes this
+             same partial and is a vendored file this project does not edit. It has no `$reviews`,
+             so an unguarded read there is an undefined variable, which Laravel's handler promotes
+             to an ErrorException — HTTP 500 on an auction product page. A `?? collect()` default
+             would avoid the crash and then tell that page's shopper "No reviews yet." whether or
+             not the product has any, which is a false statement rather than a missing feature.
+             Guarded instead: the tab exists exactly where a controller supplied the reviews. --}}
+        @isset($reviews)
+            <button type="button"
+                class="tab-button md:border-b-2 border-transparent font-semibold md:px-6 md:py-4 p-3 text-gray-500 hover:text-gray-700 focus:outline-none transition-all duration-300 min-w-fit outline-none"
+                data-tab="product_review_tab">
+                {{ __('Reviews') }}
+            </button>
+        @endisset
         @if (!empty($product->custom_field))
             <button type="button"
                 class="tab-button md:border-b-2 border-transparent font-semibold md:px-6 md:py-4 p-3 text-gray-500 hover:text-gray-700 focus:outline-none transition-all duration-300 min-w-fit outline-none"
@@ -124,6 +139,14 @@
                 </div>
             </div>
         </div>
+        {{-- CUST-005 — the per-review list. See the guard on the tab button above for why this is
+             `@isset` rather than a defaulted read, and `front_end/common/product/reviews.blade.php`
+             for the markup. --}}
+        @isset($reviews)
+            <div id="product_review_tab" class="tab-content hidden">
+                @include('front_end.common.product.reviews')
+            </div>
+        @endisset
         @if (!empty($product->custom_field))
             <!-- Additional Information -->
             <div id="product_additional_information_tab" class="tab-content hidden">
@@ -135,7 +158,16 @@
         @endif
 
         @if ($product->product_attribute !== '[]')
-        @if (!is_null($product->product_attribute))
+        {{-- `GAP-247`'s SECOND STOREFRONT SITE. `!is_null()` admits the EMPTY STRING, which is the
+             other spelling of "no attributes" this column really holds (the API twin's own data
+             provider calls them "the two empty spellings"): `'' !== '[]'` is true, `!is_null('')`
+             is true, and `json_decode('')` is null -- so the loop below raised
+             *"foreach() argument must be of type array|object, null given"* and the shopper got
+             HTTP 500 on the product page. MEASURED 2026-12-13, and found only because the fix to
+             `common/product/variant.blade.php` uncovered it: the same request crashes TWICE and the
+             first exception hides the second. `!empty()` rejects null and '' alike, which is what
+             the guard was plainly written to do. --}}
+        @if (!empty($product->product_attribute))
         
         
             <div id="product_variant_information_tab" class="tab-content hidden">

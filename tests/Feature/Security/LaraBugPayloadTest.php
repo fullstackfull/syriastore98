@@ -493,7 +493,17 @@ class LaraBugPayloadTest extends SecurityTestCase
         $route = $this->app['router']->getRoutes()->match(HttpRequest::create('/larabug-api/javascript-report', 'POST'));
 
         $this->assertSame('larabug-api/javascript-report', $route->uri());
-        $this->assertSame([], array_values(array_diff($route->gatherMiddleware(), ['web', 'api'])), 'no auth middleware is on the route');
+
+        // The claim is "NO AUTH middleware" — the route is deliberately unauthenticated. Laravel 12's
+        // default `api` middleware group applies a `throttle:*` rate limiter (here `throttle:60,1`),
+        // which is rate-limiting, NOT authentication — and rate-limiting a public route is hardening,
+        // not a weakening. Exclude it alongside web/api; anything else (auth, auth:api, verified, …)
+        // still remains and still fails this assertion.
+        $nonAuth = array_values(array_filter(
+            $route->gatherMiddleware(),
+            static fn ($m) => !in_array($m, ['web', 'api'], true) && !str_starts_with((string) $m, 'throttle:')
+        ));
+        $this->assertSame([], $nonAuth, 'no auth middleware is on the route');
     }
 
     /**
@@ -655,15 +665,43 @@ class LaraBugPayloadTest extends SecurityTestCase
     /**
      * LOCAL ERROR LOGGING SURVIVES, which is the half of the decision that is easy to break by
      * "fixing" this with a channel removal instead.
+     *
+     * KEYED ON THE PROPERTY AND NOT ON A CHANNEL NAME, since 2026-12-06, because the name version
+     * reported a lost error record where there was none. It asserted that `single` is one of the
+     * stack's channels; `P01-F7` (`5262daba7`) changed the stack to `['daily', 'larabug']` so that
+     * the log ROTATES, and the test then said "the stack channel no longer writes locally, so
+     * disabling outbound reporting has lost the error record" -- against a change that writes to
+     * the same `storage_path('logs/laravel.log')` and keeps thirty days of it, i.e. strictly MORE
+     * of the record than before, not less.
+     *
+     * The claim this case exists to defend is that the stack still writes to a local file. A
+     * channel name is not that claim; it is one spelling of it, and the two legitimate local-file
+     * drivers Laravel ships are `single` and `daily`. So the driver and the path are asserted
+     * instead, and a future change to rotation, retention or the channel's name cannot make this
+     * announce a data-loss defect that has not happened. Removing local logging altogether still
+     * reddens it, which is the thing it is for.
      */
     public function test_the_local_log_channel_is_untouched_by_the_outbound_decision(): void
     {
-        $stack = config('logging.channels.stack.channels');
+        $stack = (array) config('logging.channels.stack.channels');
 
-        $this->assertContains('single', (array) $stack,
-            'the stack channel no longer writes locally, so disabling outbound reporting has lost '
-            . 'the error record instead of merely not transmitting it.');
-        $this->assertSame('single', config('logging.channels.single.driver'));
+        $this->assertNotEmpty($stack, 'the stack channel has no channels at all.');
+
+        $localFileChannels = [];
+
+        foreach ($stack as $channel) {
+            $driver = config('logging.channels.' . $channel . '.driver');
+            $path = config('logging.channels.' . $channel . '.path');
+
+            if (in_array($driver, ['single', 'daily'], true) && is_string($path) && $path !== '') {
+                $localFileChannels[$channel] = $path;
+            }
+        }
+
+        $this->assertNotSame([], $localFileChannels,
+            'no channel in the stack writes to a local file, so disabling outbound reporting has '
+            . 'lost the error record instead of merely not transmitting it. The stack is: '
+            . implode(', ', array_map('strval', $stack)));
     }
 
     /** Either key alone is not an account: both must be present. */
@@ -707,5 +745,27 @@ class LaraBugPayloadTest extends SecurityTestCase
 
         $this->assertSame('still works', $this->reported['exception']['exception']);
         $this->assertSame(\LogicException::class, $this->reported['exception']['class']);
+    }
+
+    /**
+     * P1-SEC-14 carried onto larabug's CVE scanner. larabug 3.8.x (pulled by the Laravel-12 upgrade,
+     * up from 3.1 which had no such feature) ships a CVE scanner that is ON by default in the PACKAGE
+     * config (`cve.enabled => true`, `cve.trigger => 'both'`), merged in via mergeConfigFrom(). Left
+     * at its default it sends this application's composer.lock to larabug's server DAILY (the
+     * `larabug:scan` scheduled command) AND after every request (the request-piggyback terminating
+     * callback) -- outbound egress of our dependency inventory, which the outbound gate keeps off for
+     * this package. `config/larabug.php` disables it; this asserts the gate so a future larabug bump
+     * that re-enables it fails here instead of silently phoning home.
+     */
+    public function test_the_larabug_cve_scanner_is_disabled_and_not_scheduled(): void
+    {
+        $this->assertFalse((bool) config('larabug.cve.enabled'),
+            'larabug CVE scanning is enabled: it sends composer.lock to larabug and breaks the P1-SEC-14 outbound gate.');
+
+        foreach (app(\Illuminate\Console\Scheduling\Schedule::class)->events() as $event) {
+            $summary = (string) ($event->command ?? $event->getSummaryForDisplay());
+            $this->assertStringNotContainsString('larabug:scan', $summary,
+                'larabug:scan is scheduled, so the CVE scanner phones home despite the P1-SEC-14 outbound gate.');
+        }
     }
 }

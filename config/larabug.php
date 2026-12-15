@@ -188,4 +188,26 @@ return [
     */
     'verify_ssl' => env('LB_VERIFY_SSL', true),
 
+    /*
+    |--------------------------------------------------------------------------
+    | CVE scanning — DISABLED (P1-SEC-14)
+    |--------------------------------------------------------------------------
+    |
+    | larabug 3.8.x (pulled by the Laravel-12 upgrade, up from 3.1 which had no
+    | such feature) added a CVE scanner that ships `cve.enabled => true` and
+    | `cve.trigger => 'both'` in the PACKAGE config, merged in via
+    | mergeConfigFrom(). Left at its default it sends this application's
+    | composer.lock to larabug's server — daily (the `larabug:scan` scheduled
+    | command) AND after every request (the request-piggyback terminating
+    | callback). That is outbound egress of our dependency inventory, which the
+    | P1-SEC-14 decision keeps OFF for this package (see `outbound_enabled`
+    | above). Disabled explicitly here so the scheduler entry is not registered
+    | and no per-request trigger fires. Ratcheted by LaraBugPayloadTest.
+    |
+    */
+    'cve' => [
+        'enabled' => (bool) env('LB_CVE_ENABLED', false),
+        'trigger' => env('LB_CVE_TRIGGER', 'schedule'),
+    ],
+
 ];

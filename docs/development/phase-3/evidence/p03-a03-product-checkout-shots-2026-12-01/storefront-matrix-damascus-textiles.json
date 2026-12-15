@@ -1,0 +1,280 @@
+{
+ "store": "damascus-textiles",
+ "guest": false,
+ "customer": "layla.haddad@example.test",
+ "rows": [
+  {
+   "store": "damascus-textiles",
+   "path": "/product/silk-wall-hanging",
+   "locale": "en",
+   "viewport": "desktop",
+   "appearance": "light",
+   "http": 200,
+   "pageBg": "rgb(255, 255, 255)",
+   "pageFg": "rgb(26, 29, 35)",
+   "dir": "ltr",
+   "lang": "en",
+   "title": "Products",
+   "themeSheets": 3,
+   "themesSeen": [
+    "stylique"
+   ],
+   "expectTheme": "stylique",
+   "text": 1451,
+   "images": {
+    "total": 21,
+    "broken": 2
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Silk Wall Hanging",
+    "Best Sellers"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  },
+  {
+   "store": "damascus-textiles",
+   "path": "/checkout",
+   "locale": "en",
+   "viewport": "desktop",
+   "appearance": "light",
+   "http": 200,
+   "pageBg": "rgb(255, 255, 255)",
+   "pageFg": "rgb(26, 29, 35)",
+   "dir": "ltr",
+   "lang": "en",
+   "title": "Checkout Page",
+   "themeSheets": 3,
+   "themesSeen": [
+    "stylique"
+   ],
+   "expectTheme": "stylique",
+   "text": 850,
+   "images": {
+    "total": 9,
+    "broken": 0
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Checkout Page",
+    "1. Customer Information"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  },
+  {
+   "store": "damascus-textiles",
+   "path": "/product/silk-wall-hanging",
+   "locale": "en",
+   "viewport": "desktop",
+   "appearance": "dark",
+   "http": 200,
+   "pageBg": "rgb(27, 31, 37)",
+   "pageFg": "rgb(232, 234, 237)",
+   "dir": "ltr",
+   "lang": "en",
+   "title": "Products",
+   "themeSheets": 3,
+   "themesSeen": [
+    "stylique"
+   ],
+   "expectTheme": "stylique",
+   "text": 1445,
+   "images": {
+    "total": 21,
+    "broken": 2
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Silk Wall Hanging",
+    "Best Sellers"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  },
+  {
+   "store": "damascus-textiles",
+   "path": "/checkout",
+   "locale": "en",
+   "viewport": "desktop",
+   "appearance": "dark",
+   "http": 200,
+   "pageBg": "rgb(27, 31, 37)",
+   "pageFg": "rgb(232, 234, 237)",
+   "dir": "ltr",
+   "lang": "en",
+   "title": "Checkout Page",
+   "themeSheets": 3,
+   "themesSeen": [
+    "stylique"
+   ],
+   "expectTheme": "stylique",
+   "text": 849,
+   "images": {
+    "total": 9,
+    "broken": 0
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Checkout Page",
+    "1. Customer Information"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  },
+  {
+   "store": "damascus-textiles",
+   "path": "/product/silk-wall-hanging",
+   "locale": "ar",
+   "viewport": "desktop",
+   "appearance": "light",
+   "http": 200,
+   "pageBg": "rgb(255, 255, 255)",
+   "pageFg": "rgb(26, 29, 35)",
+   "dir": "rtl",
+   "lang": "ar",
+   "title": "المنتجات",
+   "themeSheets": 3,
+   "themesSeen": [
+    "stylique"
+   ],
+   "expectTheme": "stylique",
+   "text": 1466,
+   "images": {
+    "total": 21,
+    "broken": 2
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Silk Wall Hanging",
+    "Best Sellers"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  },
+  {
+   "store": "damascus-textiles",
+   "path": "/checkout",
+   "locale": "ar",
+   "viewport": "desktop",
+   "appearance": "light",
+   "http": 200,
+   "pageBg": "rgb(255, 255, 255)",
+   "pageFg": "rgb(26, 29, 35)",
+   "dir": "rtl",
+   "lang": "ar",
+   "title": "صفحة الدفع",
+   "themeSheets": 3,
+   "themesSeen": [
+    "stylique"
+   ],
+   "expectTheme": "stylique",
+   "text": 834,
+   "images": {
+    "total": 9,
+    "broken": 0
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Checkout Page",
+    "1. معلومات العملاء"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  },
+  {
+   "store": "damascus-textiles",
+   "path": "/product/silk-wall-hanging",
+   "locale": "ar",
+   "viewport": "desktop",
+   "appearance": "dark",
+   "http": 200,
+   "pageBg": "rgb(27, 31, 37)",
+   "pageFg": "rgb(232, 234, 237)",
+   "dir": "rtl",
+   "lang": "ar",
+   "title": "المنتجات",
+   "themeSheets": 3,
+   "themesSeen": [
+    "stylique"
+   ],
+   "expectTheme": "stylique",
+   "text": 1469,
+   "images": {
+    "total": 21,
+    "broken": 2
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Silk Wall Hanging",
+    "Best Sellers"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  },
+  {
+   "store": "damascus-textiles",
+   "path": "/checkout",
+   "locale": "ar",
+   "viewport": "desktop",
+   "appearance": "dark",
+   "http": 200,
+   "pageBg": "rgb(27, 31, 37)",
+   "pageFg": "rgb(232, 234, 237)",
+   "dir": "rtl",
+   "lang": "ar",
+   "title": "صفحة الدفع",
+   "themeSheets": 3,
+   "themesSeen": [
+    "stylique"
+   ],
+   "expectTheme": "stylique",
+   "text": 834,
+   "images": {
+    "total": 9,
+    "broken": 0
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Checkout Page",
+    "1. معلومات العملاء"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  }
+ ],
+ "negatives": []
+}

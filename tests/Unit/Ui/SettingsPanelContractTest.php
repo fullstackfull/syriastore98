@@ -84,14 +84,61 @@ class SettingsPanelContractTest extends TestCase
         'stock_setting' => ['stock.settings', [
             'low_stock_threshold', 'notification', 'out_of_stock_threshold', 'stock_management',
         ]],
-        'refund_setting' => ['refund.settings', ['attachment', 'manage_stock', 'shiping_deduct']],
+        /* `require_inspection` RESTORED AT INTEGRATION, 2026-12-02: `J40`'s optional inspection
+           policy adds a fourth toggle to this panel. The returns lane declared it on its branch; I
+           took HEAD when resolving this file's conflict and re-derived, which dropped it, and this
+           census named it -- which is why resolving a two-directional census by measurement is safe
+           where resolving a figure by arithmetic would not be. The handler writes every posted name
+           into `settings` for the caller's store, so a new one is a schema decision and belongs
+           here in the same change. */
+        /* BOTH NAMES ARRIVED ON 2026-12-05, FROM TWO LANES, AND THIS CELL IS THE UNION OF THEIR
+           TWO CONFLICTING EDITS -- resolved by the integrator, with both reasons kept, because each
+           explains a different property of the field it names and neither is derivable from the
+           other.
+
+           `shipping_policy_confirmed` (`J371`/`J332`, owner Decision 2): the owner ruled that
+           merchants must confirm their actual shipping-refund policy once, because the
+           `shiping_deduct` switch's label was BACKWARDS in both languages until `GAP-1114` and a
+           stored value may be the opposite of what the merchant intended. The panel posts the name
+           only while the confirmation is outstanding, so the field is CONDITIONAL in the rendered
+           screen and UNCONDITIONAL in this file's scan -- which is the right way round: this census
+           reads the source, and a name the source can post is contract whether or not today's state
+           renders it. `OrderRefundController::updateStatus()` needed no change; it writes one row
+           per posted name.
+
+           `return_window_days` (`P04-RET-02`, owner Decision 10): the per-store return window joins
+           this panel and is the one field here that does NOT go to `refund.settings` -- that
+           handler writes every posted name into `order_refund_settings.is_active`, a boolean-ish
+           column for a switch, and a window is a number of days in `settings`. It posts to
+           `return.window.settings` (`ReturnPolicySettingController`), which validates a real range.
+           The route assertion above is a `contains`, so the panel's two forms do not disturb it; the
+           field set is one set per panel file, which is why the name is declared here. */
+        'refund_setting' => ['refund.settings', [
+            'attachment', 'manage_stock', 'require_inspection', 'shiping_deduct',
+            'shipping_policy_confirmed', 'return_window_days',
+        ]],
+        /* `display_tax_option` LEFT THIS LIST BECAUSE IT LEFT THE PRODUCT (`J183`, 2026-12-02).
+           The owner ruled the control redundant: `TaxOptionController::taxSettings()`'s assignment
+           was the only occurrence of the name anywhere under `app/`, so the value was written and
+           read by nothing. Both the select and the assignment are gone, which is why dropping the
+           name here does NOT risk what this test's message warns about -- the handler no longer
+           reads it, so there is nothing to write an empty string over.
+           `Tests\Feature\Merchant\TaxOptionSaveKeepsPriceBehaviourTest` asserts the absence from
+           the panel, the absence of the write, and that the `price_type` rewrite beside it is
+           intact in all four combinations. */
         'tax_opt_setting' => ['tax-option.settings', [
-            'checkout_price', 'display_tax_option', 'price_suffix', 'price_type', 'shop_price',
+            'checkout_price', 'price_suffix', 'price_type', 'shop_price',
             'tax_id',
         ]],
         'loyality_pro_setting' => ['loyality.program.settings', [
             'loyality_program_enabled', 'reward_point',
         ]],
+        /* `CUST-005` / owner question `J19`, 2026-12-06. ONE switch, and it is declared here in the
+           same change for the reason this file's own message gives: `ReviewSettings()` writes a
+           `settings` row for the caller's store, so the posted name is a schema decision. It is
+           also the field whose ABSENCE would be silent -- an unchecked switch posts nothing, so a
+           rename leaves the handler writing `off` forever and the panel still rendering. */
+        'review_setting' => ['review.settings', ['review_requires_purchase']],
     ];
 
     /**

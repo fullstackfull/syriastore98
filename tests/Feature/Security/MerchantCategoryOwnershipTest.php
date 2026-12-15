@@ -58,6 +58,57 @@ class MerchantCategoryOwnershipTest extends SecurityTestCase
 {
     use RefreshDatabase;
 
+    /**
+     * THIS FILE KEEPS THE REAL `theme` DISK, AND ONE ASSERTION IN IT IS THE WHOLE REASON.
+     * =============================================================================================
+     *
+     * `Tests\TestCase::setUp()` fakes that disk for every test, because its production root is the
+     * repository working tree (`config/filesystems.php`), so an upload driven by a test lands in
+     * the checkout. That default is right and this class is the exception to it.
+     *
+     * WHICH ASSERTION, AND WHY THE FAKE MAKES IT VACUOUS. The last one in
+     * `test_a_cross_store_update_with_an_image_unlinks_nothing_and_debits_nobody()` reads
+     * `base_path('uploads/<store A id>')` through `snapshotOf()` to prove the REFUSED cross-store
+     * update did not leave the attacker's image in their OWN media tree -- i.e. that
+     * `Utility::upload_file()` never ran. With the disk faked, `CategoryController::update()`'s
+     * upload goes to `storage/framework/testing/disks/theme...`, nothing EVER appears in that
+     * directory, and the assertion holds whether or not the uploader ran.
+     *
+     * MEASURED 2026-12-01, not argued. One mutation in `CategoryController::update()` -- an
+     * unconditional `Utility::upload_file(...)` inserted immediately ABOVE the ownership guard,
+     * which is exactly the "guard placed too late" shape the assertion was written for -- driven
+     * twice with nothing else changed:
+     *
+     *     fake disk (the harness default)   -> 1 passed, 6 assertions   <- THE DEFECT IS INVISIBLE
+     *     real disk (this declaration)      -> 1 FAILED, 5 assertions
+     *       "A cross-store update wrote 1 file(s) into the caller's own upload directory, so
+     *        Utility::upload_file ran before the refusal. Paths: .../uploads/1/31_..._attacker.jpg"
+     *
+     * SO THE PREVIOUS NOTE ON `Tests\Unit\Ci\TestUploadsStayOutOfTheWorkingTreeTest` WAS A FALSE
+     * READING, and it is worth naming because the shape recurs. It declared the opt-out set
+     * **empty** on the evidence that "623 tests passed and the working tree stayed clean", and that
+     * is a different question from the one that matters: a suite still passing does not tell you
+     * whether an assertion stopped being able to fail. `CLAUDE.md` §3 lists this as one of the four
+     * ways a test passes for the wrong reason, and the only instrument that separates them is a
+     * mutation, which is what the figures above are.
+     *
+     * WHY NO OTHER CLASS NEEDS IT. The READERS and DELETERS of a stored upload --
+     * `App\Services\StoredUpload`, `App\Services\StoredPathPolicy` -- work on `base_path()` and
+     * `File::` with the `Storage` facade nowhere in their path, so faking the disk cannot change
+     * what they answer; only where a WRITE lands. This class is the one that asserts about where a
+     * write landed, on the real tree, as the proxy for whether a guard ran.
+     *
+     * AND IT OWNS THE CONSEQUENCE, which is the condition of the opt-out. `$uploadBaselines` is
+     * swept in `tearDown()` whatever the outcome -- see its own note, which records the leak that
+     * taught it. Measured on the FAILING run above: `find uploads -type f` stayed at 443 and
+     * `git status --short uploads/` was empty, so the mutation run left nothing behind.
+     *
+     * Declared in
+     * `Tests\Unit\Ci\TestUploadsStayOutOfTheWorkingTreeTest::DECLARED_REAL_DISK_USERS`, which
+     * ratchets the set in both directions.
+     */
+    protected bool $usesTheRealThemeDisk = true;
+
     /** @var list<string> */
     private array $scratchFiles = [];
 

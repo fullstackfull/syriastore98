@@ -136,23 +136,45 @@ class CheckoutPreflightStockTest extends TestCase
     // -----------------------------------------------------------------
 
     /**
-     * BACKORDERS ARE PRESERVED. Only `stock_order_status === 'not_allow'` forbids
-     * ordering below stock -- the same test App\Models\Cart, ApiController and
-     * ProductStockService::mustNotOversell() already use. A backorder product is
-     * orderable at any quantity and must stay so; tightening it here would
-     * silently remove a merchant-facing feature.
+     * BACKORDERS ARE PRESERVED — **AND "NO VALUE AT ALL" IS NO LONGER ONE OF THEM, BY THE OWNER'S
+     * `J74` RULING OF 2026-12-02.** This docblock read:
+     *
+     *     BACKORDERS ARE PRESERVED. Only `stock_order_status === 'not_allow'` forbids
+     *     ordering below stock -- the same test App\Models\Cart, ApiController and
+     *     ProductStockService::mustNotOversell() already use. A backorder product is
+     *     orderable at any quantity and must stay so; tightening it here would
+     *     silently remove a merchant-facing feature.
+     *
+     * and the case asserted that `null` was orderable with the message *"no stock_order_status at
+     * all is also a backorder product"*.
+     *
+     * The ruling is *"Overselling must require explicit permission"*, so a row nobody chose for now
+     * refuses. **The last sentence of the old note still governs and is why this case keeps both
+     * explicit words:** `notify_customer` and `allow` ARE merchant-facing choices and tightening
+     * them away would remove the feature. What changed is only the answer for silence.
+     *
+     * **AND THIS GUARD IS THE ONE THAT DECIDES.** The sentence *"the same test ...
+     * ProductStockService::mustNotOversell() already use"* was the load-bearing fact: the two are a
+     * declared pair, and all 36 `decrementStockOrFail()` sites force their decrement, so inverting
+     * the service alone changed no checkout outcome. `GAP-1002` carries the measurement.
      */
     public function test_a_backorder_product_is_never_refused(): void
     {
         $this->createStockSchema();
 
         $notify = $this->makeProduct(['product_stock' => 0, 'stock_order_status' => 'notify_customer']);
+        $allow = $this->makeProduct(['product_stock' => 0, 'stock_order_status' => 'allow']);
         $unset = $this->makeProduct(['product_stock' => 0, 'stock_order_status' => null]);
 
         $this->assertNull($this->preflight([$this->line($notify->id, 0, 99)], null, self::ON),
             'notify_customer is a backorder product and must remain orderable');
-        $this->assertNull($this->preflight([$this->line($unset->id, 0, 99)], null, self::ON),
-            'no stock_order_status at all is also a backorder product');
+        $this->assertNull($this->preflight([$this->line($allow->id, 0, 99)], null, self::ON),
+            'allow is a backorder product and must remain orderable');
+
+        $this->assertNotNull($this->preflight([$this->line($unset->id, 0, 99)], null, self::ON),
+            'a product nobody recorded a choice for was still orderable 99 below its stock. Under '
+            . 'J74 only an EXPLICIT permission may oversell, and this pre-flight is the reader that '
+            . 'actually refuses a checkout -- the decrement itself is forced at all 36 call sites.');
 
         $this->dropStockSchema();
     }

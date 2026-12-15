@@ -1,0 +1,29 @@
+{
+  "capture": "product_brand__dark-en.png",
+  "capturedAt": "2026-12-01T01:46:06.876Z",
+  "claimed": {
+    "surface": "/product-brand",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/product-brand",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Product Brand",
+    "h1": "Product Brand",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 237,
+    "contentInnerTextLen": 244,
+    "contentHead": "10 25 50 100 Entries Per Page Name Slug Logo Status Popular Action Homs Cotton homs-cotton - Enabled Popular Aleppo Weave aleppo-weave - Enabled Popular Damasce",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "eb624ef46e4b17fe69df0bdf1b14a8f1"
+  }
+}

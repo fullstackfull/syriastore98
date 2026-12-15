@@ -76,18 +76,57 @@ class PaystackPaymentController extends Controller
     }
 
     /**
-     * The existing plan order for this provider reference, under any spelling of `payment_type`.
+     * WHAT A REPLAYED PAYSTACK REFERENCE IS ANSWERED WITH — `GAP-442`.
      *
-     * Deliberately NOT scoped to the current user: scoping the LOOKUP would let a second account
-     * present the same reference, find nothing, and have its own plan activated on a stranger's
-     * payment. One reference, one activation, whoever presents it — the caller's identity only
-     * decides the RESPONSE.
+     * =============================================================================================
+     * THIS RAIL HELD A PRIVATE COPY OF THE SHARED ARM, AND THE COPY IS WHERE THE DEFECT LIVED.
+     * =============================================================================================
+     *
+     * This method used to be `paystackExistingPlanOrder()`, a lookup, with the DECISION written out
+     * inline in `getPaymentStatus()`: `if ($paystackSameBuyer && $paystackSamePlan)` then
+     * `$user->assignPlan` **unconditionally**, then *"Plan activated Successfully."* (The call
+     * parens are omitted wherever this file names that method in prose: several censuses here are
+     * text searches over `app/`, and to them a docblock naming a call site is indistinguishable
+     * from one.)
+     * `GAP-1180` put the two missing tests into `GuardsPlanActivation::refusePlanActivationReplay()`
+     * for Cashfree, Mollie, Tap and Paytm — `$alreadyHoldsIt`, then the `PaidPeriod` gate — and this
+     * copy was not touched, so the rail that built the control FIRST (the locale sweep under
+     * `D-12`/`F87`, which the trait later generalised) was the last one still carrying the defect.
+     * A merchant who completed one genuine Paystack purchase re-opened their own return URL and was
+     * granted a fresh `plan_expire_date` from the moment of the replay, repeatably, with **no second
+     * `plan_orders` row** — so the unique index on `order_id` never fired, and the amount and
+     * currency refusals below sit on the first-purchase branch and were never reached.
+     * `docs/development/phase-2/E14-GATEWAY-MATRIX-2026-10-31.md` had measured it five weeks
+     * earlier, under *"FREE UNBOUNDED RENEWAL"*.
+     *
+     * So there is now ONE implementation of the rule and this is a delegation to it. The not-scoped-
+     * to-the-caller reasoning this method used to document, and the whose-replay-it-is response
+     * reasoning the handler used to document, both live on
+     * `GuardsPlanActivation::refusePlanActivationReplay()` and
+     * `existingPlanOrderForProviderReference()` with the rest of the rule.
+     *
+     * WHY IT IS A METHOD AND NOT A CALL AT THE SITE. The same reason `paystackVerificationOutcome()`
+     * is one: so it can be DRIVEN. The handler reaches Paystack with a raw `curl_init()`, so the
+     * whole accept branch — this decision included — is unreachable from a test in this container,
+     * and the FIRST form of `PaystackPlanReplayRenewalTest` reached for the trait method instead and
+     * **passed 6 of its 7 cases against the live defect**: it was measuring `GAP-1180`'s fix, which
+     * was already correct, rather than this rail's wiring to it. Driving a seam declared on THIS
+     * controller is what makes the revert red.
+     *
+     * WHY THE CALL SITE STAYS BELOW THE OUTBOUND VERIFICATION, against the trait's own advice to
+     * call it first. Two reasons specific to this rail. (a) A settled Paystack transaction that is
+     * later `reversed` or refunded is still a recorded row; re-verifying on every arrival is what
+     * refuses a replay of a refunded payment, and answering from the row instead would lose that.
+     * (b) Answering a recorded reference with no outbound call while an unrecorded one costs a
+     * round trip is a timing distinguisher on a reference that is a route parameter — the
+     * enumeration oracle `E14` records as closed here. The cost is that the arm cannot be driven
+     * over HTTP, which is what this seam is for.
+     *
+     * @return mixed a redirect to answer with, or null to carry on to the first purchase
      */
-    private function paystackExistingPlanOrder($reference)
+    private function paystackReplayAnswer($reference, $plan, $user)
     {
-        // Delegated with the sweep above; the not-scoped-to-the-caller rule this method documented
-        // is now stated on GuardsPlanActivation::existingPlanOrderForProviderReference().
-        return $this->existingPlanOrderForProviderReference(self::PAYMENT_TYPE, $reference);
+        return $this->refusePlanActivationReplay(self::PAYMENT_TYPE, $reference, $plan, $user);
     }
 
     public static function paystackVerificationOutcome($result, $expectedReference): array
@@ -299,92 +338,52 @@ class PaystackPaymentController extends Controller
                     if($paystackAccepted)
                     {
                         /*
-                         * REPLAY IS A NO-OP, NOT A SECOND PURCHASE. The reference is a route
-                         * parameter, so the same URL can be opened any number of times, and nothing
-                         * stopped a second PlanOrder and a second assignPlan().
+                         * ONE PROVIDER REFERENCE, ONE PLAN ACTIVATION — `GAP-442`, through the
+                         * SHARED guard rather than a private copy of it.
                          *
-                         * THE KEY MUST NOT BE A TRANSLATED STRING, and this is the trap that makes
-                         * the existing callers of this helper weaker than they look. `payment_type`
-                         * was written as `__('Paystack')`, and `resources/lang/ar.json` translates
-                         * it to `كومة الدفع` -- executed, not assumed. A row written while the
-                         * locale was Arabic is invisible to a lookup made while the locale is
-                         * English, so a locale switch between two arrivals defeats the guard
-                         * entirely. The canonical English literal is now used for BOTH the lookup
-                         * and the stored value, with the translated spelling checked as a fallback
-                         * so rows already written under the current locale are still found. Rows
-                         * written under some OTHER locale stay unmatched: a bounded residue
-                         * recorded in the ledger, which needs a data decision rather than more code.
+                         * The reference is a route parameter, so the same URL can be opened any
+                         * number of times; it sits in browser history, in the access log and in any
+                         * referer, and Paystack keeps answering `success` for a settled transaction
+                         * indefinitely. What this arm must decide is therefore the whole of the
+                         * replay rule, and that rule now lives in exactly one place:
+                         * `GuardsPlanActivation::refusePlanActivationReplay()`. It answers with a
+                         * redirect, or null to carry on to the first purchase below.
+                         *
+                         * WHAT THE PRIVATE COPY THAT USED TO BE HERE GOT WRONG. It compared the
+                         * recorded order's buyer and plan with the caller's — correctly — and then
+                         * called `$user->assignPlan` (parens omitted in prose, as above) with no
+                         * further test at all. The two tests `GAP-1180` added for the four sibling
+                         * rails were missing: `$alreadyHoldsIt`, and the
+                         * `App\Support\Saas\PaidPeriod` gate that stops a replay re-granting a
+                         * period once the one the payment bought has ended. Measured on this rail
+                         * in `E14` five weeks before it was fixed: `plan_expire_date` moved to a
+                         * month after the replay, from an expired state, with zero new
+                         * `plan_orders` rows.
+                         *
+                         * AND THE LOCALE SWEEP GOES WITH IT, which is the half this rail invented.
+                         * `payment_type` was written as `__('Paystack')` before `D-12`, so a row
+                         * written while the UI was Arabic is invisible to a lookup made while the UI
+                         * is English — and the CALLER chooses the locale, through the ordinary
+                         * language switcher. The guard keys on `self::PAYMENT_TYPE` and
+                         * `GuardsPlanActivation::planProviderTypeSpellings()` sweeps every shipped
+                         * locale plus the historical spellings, so the switch cannot defeat it;
+                         * `PaystackPlanReplayRenewalTest` drives a row carrying the historical
+                         * Arabic spelling so the property cannot be lost in this conversion.
+                         *
+                         * THE DECISION IS IN A SEAM, NOT WRITTEN OUT HERE, so that it can be
+                         * driven: everything inside `if ($paystackAccepted)` is downstream of a raw
+                         * `curl_init()` and is unreachable from a test in this container.
+                         * `paystackReplayAnswer()`'s own docblock has the rest, including why the
+                         * call stays BELOW the verification on this rail.
+                         *
+                         * The arguments come from the principal and the route — `$user` is
+                         * `Auth::user()` and `$plan` is the decrypted route segment resolved to a
+                         * row — never from the request body.
                          */
-                        $paystackExistingOrder = $this->paystackExistingPlanOrder($pay_id);
+                        $paystackReplayAnswer = $this->paystackReplayAnswer($pay_id, $plan, $user);
 
-                        if ($paystackExistingOrder !== null) {
-                            /*
-                             * WHOSE REPLAY IT IS DECIDES WHAT TO SAY, and the guard is deliberately
-                             * NOT scoped to the current user.
-                             *
-                             * Scoping the LOOKUP by user would be actively dangerous: a second
-                             * account presenting the same reference would find nothing, fall
-                             * through, and get its own plan activated on someone else's payment.
-                             * So the lookup stays global -- one reference, one activation, whoever
-                             * presents it -- and only the RESPONSE depends on who is asking.
-                             *
-                             * The buyer re-opening their own return URL is the ordinary case and
-                             * gets the success they expect. Anyone else is told the transaction
-                             * was unsuccessful rather than "Plan activated Successfully", which
-                             * would otherwise confirm to a stranger that a guessed reference is a
-                             * real payment -- a reference-enumeration oracle, and the reference is
-                             * a route parameter.
-                             */
-                            $paystackSameBuyer = (int) ($paystackExistingOrder->user_id ?? 0) === (int) ($user->id ?? -1);
-                            $paystackSamePlan = (int) ($paystackExistingOrder->plan_id ?? 0) === (int) ($plan->id ?? -1);
-
-                            if ($paystackSameBuyer && $paystackSamePlan) {
-                                /*
-                                 * RE-RUN THE ACTIVATION RATHER THAN JUST CLAIMING IT HAPPENED.
-                                 *
-                                 * The PlanOrder row is written BEFORE `assignPlan()`, so anything
-                                 * that kills the request between them leaves a row and no
-                                 * entitlement — and a bare "already recorded, report success"
-                                 * guard would then strand that buyer permanently: every retry,
-                                 * including a perfectly clean one, would be told the plan was
-                                 * activated while it never was. A reachable trigger exists today:
-                                 * `?coupon=` with no `coupon_id` dereferences a null `$coupons`
-                                 * below, which raises an `Error` that `catch (\Exception)` does
-                                 * not catch.
-                                 *
-                                 * `assignPlan()` is idempotent in the way that matters here — it
-                                 * sets the plan and recomputes the expiry from now, rather than
-                                 * accumulating — so re-running it for the SAME buyer and the SAME
-                                 * plan repairs that state and is a no-op otherwise. No second
-                                 * PlanOrder row is written, which is what the guard is for.
-                                 */
-                                $assignPlan = $user->assignPlan($plan->id);
-
-                                if ($assignPlan['is_success']) {
-                                    return redirect()->route('plan.index')->with('success', __('Plan activated Successfully.'));
-                                }
-
-                                return redirect()->route('plan.index')->with('error', $assignPlan['error']);
-                            }
-
-                            /*
-                             * SAME BUYER, DIFFERENT PLAN is the substitution attempt, not a
-                             * retry: one paid reference being presented a second time against a
-                             * more expensive plan. It is refused and logged like any other
-                             * stranger's replay.
-                             */
-
-                            \Illuminate\Support\Facades\Log::warning('Paystack plan activation refused: this reference is already recorded against a different buyer or plan.', [
-                                'plan_order_id' => $paystackExistingOrder->id ?? null,
-                                'owner_user_id' => $paystackExistingOrder->user_id ?? null,
-                                'presenting_user_id' => $user->id ?? null,
-                                'recorded_plan_id' => $paystackExistingOrder->plan_id ?? null,
-                                'requested_plan_id' => $plan->id ?? null,
-                                'same_buyer' => $paystackSameBuyer,
-                                'same_plan' => $paystackSamePlan,
-                            ]);
-
-                            return redirect()->route('plan.index')->with('error', __('Transaction Unsuccesfull'));
+                        if ($paystackReplayAnswer !== null) {
+                            return $paystackReplayAnswer;
                         }
 
                         /*

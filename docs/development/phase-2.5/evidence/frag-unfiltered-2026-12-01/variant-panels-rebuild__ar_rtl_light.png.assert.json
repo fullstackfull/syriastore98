@@ -1,0 +1,30 @@
+{
+  "capture": "variant-panels-rebuild__ar_rtl_light.png",
+  "capturedAt": "2026-12-01T02:50:09.129Z",
+  "claimed": {
+    "surface": "variant-panels-rebuild",
+    "route": "/product/1/edit",
+    "container": ".attribute_combination",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/product/1/edit",
+    "search": "",
+    "title": "Ecommercego saas - المنتج",
+    "status": 200,
+    "landmarkSelector": ".attribute_combination",
+    "landmarkFound": true,
+    "contentTextLen": 17337,
+    "contentInnerTextLen": 120,
+    "contentHead": "لا توجد تركيبات متغيرات بعد لقد اخترت سمة للتنويع حسبها. اختر الآن قيم الخيارات التي تبيعها فعلاً، وسيظهر كل تركيب هنا.",
+    "visibleControls": 0,
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "b201450b515f40954c49f51e4d7741b6"
+  }
+}

@@ -42,14 +42,26 @@
                             @endforeach
                         </div>
                     @else
-                        <div class="text-muted">
-                            {{ __('No wallet balance is available.') }}
-                        </div>
+                        {{-- P02-I3 residual. A PANEL IS A LIST FOR THIS PURPOSE: the requirement is
+                             "every list AND PANEL has an empty state saying what to do next", and
+                             this one said only that there was nothing. Nine of this screen's 28
+                             translation keys were missing from `ar.json` -- including this
+                             sentence, both tab labels and five of the parcels table's headers --
+                             because `ArabicUiCoverageTest::SURFACES` did not glob this directory.
+                             The list is widened in the same change. --}}
+                        <x-ss.empty
+                            :title="__('No wallet balance is available.')"
+                            :body="__('A balance appears here once Delivery Syria has settled a collected-on-delivery payment to your account.')"
+                            icon="wallet" />
                     @endif
 
                     @if (!empty($walletDetails))
                         <div class="table-responsive mt-3">
-                            <table class="table table-bordered">
+                            {{-- P2.5-TBL-RESIDUAL: see the note on the second table below. `table-bordered` is
+                                 dropped: the design system rules the rows instead of boxing
+                                 every cell, and a full grid of borders fights the stacked
+                                 card this table becomes on a phone. --}}
+                            <table class="table ss-table ss-table--stack">
                                 <thead>
                                     <tr>
                                         <th>{{ __('Type') }}</th>
@@ -113,7 +125,12 @@
                     @endif
 
                     <div class="table-responsive">
-                        <table class="table table-hover align-middle">
+                        {{-- P2.5-TBL-RESIDUAL: static markup no library initialises, so the vehicle is the design
+                     system's own `.ss-table` (mirrors with `text-align: start`, dark-safe row
+                     rule, sentence-case header) plus `.ss-table--stack`, which turns each row
+                     into one labelled block below 768px and is what observeStackedTables()
+                     selects to state the ARIA roles `display: block` would otherwise destroy. --}}
+                        <table class="table ss-table ss-table--stack align-middle">
                             <thead>
                                 <tr>
                                     <th>{{ __('Tracking ID') }}</th>
@@ -185,9 +202,15 @@
                                         </td>
                                     </tr>
                                 @empty
+                                    {{-- P02-I3 residual: the sentence said there were no parcels
+                                         and not how one gets here. Both strings were also absent
+                                         from `ar.json` -- see the panel above. --}}
                                     <tr>
-                                        <td colspan="12" class="text-center py-4 text-muted">
-                                            {{ __('No parcels found.') }}
+                                        <td colspan="12">
+                                            <x-ss.empty
+                                                :title="__('No parcels found.')"
+                                                :body="__('A parcel appears here once an order is handed to Delivery Syria. Use the two tabs above to switch between parcels awaiting transfer and those already transferred.')"
+                                                icon="package" />
                                         </td>
                                     </tr>
                                 @endforelse

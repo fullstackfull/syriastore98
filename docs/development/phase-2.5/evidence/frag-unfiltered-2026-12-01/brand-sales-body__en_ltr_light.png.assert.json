@@ -1,0 +1,30 @@
+{
+  "capture": "brand-sales-body__en_ltr_light.png",
+  "capturedAt": "2026-12-01T02:46:01.999Z",
+  "claimed": {
+    "surface": "brand-sales-body",
+    "route": "/Brand-order-sale-reports",
+    "container": ".chart_data",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/Brand-order-sale-reports",
+    "search": "",
+    "title": "Ecommercego saas - Sales Brand Report",
+    "status": 200,
+    "landmarkSelector": ".chart_data",
+    "landmarkFound": true,
+    "contentTextLen": 6739,
+    "contentInnerTextLen": 1457,
+    "contentHead": "Damascene Silk Not available This year (2026) The total value of items ordered. This is not payments received, and not profit. This figure i",
+    "visibleControls": 0,
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "67bf92de92eb29ae366df408d0663019"
+  }
+}

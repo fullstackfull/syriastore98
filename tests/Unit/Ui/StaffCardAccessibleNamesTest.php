@@ -357,15 +357,47 @@ class StaffCardAccessibleNamesTest extends TestCase
         return $this->elementAt($card, $at, 'button');
     }
 
-    /** The avatar `<a>` and the `<img>` it wraps, as outer HTML. */
-    private function avatarLink(): string
+    /**
+     * The avatar `<span class="ss-avatar">` and the `<img>` it wraps, as outer HTML.
+     *
+     * P2.5-F-02 CHANGED THE SHAPE THIS READS, AND THE RULE IT FEEDS GOT STRONGER RATHER THAN
+     * WEAKER. The wrapper was `<div class="img-fluid rounded-circle card-avatar">` holding an
+     * `<a target="_blank">` to the raw upload, and this helper returned that anchor. The
+     * composition redesign removed the anchor -- which is the structural answer to the naming
+     * defect the test below was written for -- so the helper returns the avatar container, and
+     * `test_the_avatar_image_has_a_real_alt_and_names_the_staff_member` now asserts BOTH that the
+     * image still carries its descriptive `alt` AND that the card contains no nameless link at
+     * all, which the old shape could never assert about itself.
+     */
+    private function avatarImage(): string
     {
         $card = $this->card();
 
-        $this->assertSame(1, preg_match('/<div class="img-fluid rounded-circle card-avatar[^"]*">\s*(<a\b)/', $card, $m, PREG_OFFSET_CAPTURE),
-            'premise: the avatar wrapper is gone from the staff card');
+        $this->assertSame(1, preg_match('/<span class="ss-avatar[^"]*">/', $card, $m, PREG_OFFSET_CAPTURE),
+            'premise: the avatar container is gone from the staff card, so the image rule below is '
+            . 'vacuous -- the card was restructured and this row needs re-measuring');
 
-        return $this->elementAt($card, (int) $m[1][1], 'a');
+        return $this->elementAt($card, (int) $m[0][1], 'span');
+    }
+
+    /**
+     * Every `<a>` in the card, as outer HTML, so "no link is nameless" can be asked of all of them
+     * rather than of the one the old shape happened to expose.
+     *
+     * @return list<string>
+     */
+    private function cardLinks(): array
+    {
+        $card = $this->card();
+        $links = [];
+        $offset = 0;
+
+        while (($at = strpos($card, '<a ', $offset)) !== false) {
+            $links[] = $this->elementAt($card, $at, 'a');
+            $offset = $at + 3;
+        }
+
+        return $links;
     }
 
     /**
@@ -667,11 +699,28 @@ class StaffCardAccessibleNamesTest extends TestCase
             'premise: the staff card\'s dropdown menu was not found');
 
         $menu = $m[1];
-        preg_match_all('/<i class="ti ti-[a-z-]+"[^>]*>/', $menu, $icons);
 
-        $this->assertGreaterThanOrEqual(4, count($icons[0]), sprintf(
-            'premise: expected at least the Edit / Reset Password / Delete / Login-enable icons in '
-            . 'the staff menu, found %d', count($icons[0])));
+        /*
+         * P2.5-F-02 MOVED EDIT OUT OF THE MENU AND THIS PREMISE FOLLOWED IT RATHER THAN BEING
+         * LOWERED. Edit is the action a merchant takes most on this screen and it was three
+         * interactions away, so the redesign made it a visible control in the card's footer; the
+         * credential reset, the sign-in switch and the deletion stayed in the menu. Asserting "at
+         * least four icons in the MENU" would now fail for a reason that is not a defect, and
+         * simply lowering it to three would stop checking the icon that moved. So the rule is asked
+         * of every icon in the CARD -- menu items and footer controls alike -- which is where the
+         * glyph-leak defect can occur at all, and the four are still four.
+         */
+        preg_match_all('/<i class="ti ti-[a-z-]+"[^>]*>/', $menu, $menuIcons);
+
+        $this->assertGreaterThanOrEqual(3, count($menuIcons[0]), sprintf(
+            'premise: expected at least the Reset Password / sign-in switch / Delete icons in the '
+            . 'staff menu, found %d', count($menuIcons[0])));
+
+        preg_match_all('/<i class="ti ti-[a-z-]+"[^>]*>/', $this->card(), $icons);
+
+        $this->assertGreaterThanOrEqual(5, count($icons[0]), sprintf(
+            'premise: expected at least the kebab / Edit / Reset Password / sign-in switch / Delete '
+            . 'icons in the staff card, found %d', count($icons[0])));
 
         foreach ($icons[0] as $icon) {
             $this->assertStringContainsString('aria-hidden="true"', $icon, sprintf(
@@ -684,9 +733,9 @@ class StaffCardAccessibleNamesTest extends TestCase
     // (b) THE AVATAR
     // ---------------------------------------------------------------------------------------
 
-    public function test_the_avatar_image_has_a_real_alt_and_so_the_link_is_named(): void
+    public function test_the_avatar_image_has_a_real_alt_and_names_the_staff_member(): void
     {
-        $link = $this->avatarLink();
+        $link = $this->avatarImage();
 
         /*
          * MATCHED AS A LITERAL, not with `/<img\b[^>]*alt=/`. Both this tag's `src` and the
@@ -705,16 +754,35 @@ class StaffCardAccessibleNamesTest extends TestCase
         $expected = 'Profile photo of ' . self::FIXTURE_NAME;
 
         $this->assertSame($expected, $this->accessibleName($link), sprintf(
-            'the avatar link computes the accessible name %s; it must be named after the staff '
-            . 'member whose photo it opens, so that the three cards\' links are distinguishable',
+            'the avatar computes the accessible name %s; it must be named after the staff member '
+            . 'whose photo it shows, so that the cards\' images are distinguishable in an image '
+            . 'list',
             var_export($this->accessibleName($link), true)));
 
-        // And the name must come from the image's alt, not from an aria-label on the anchor: the
-        // <img> itself is announced in image lists and must not be the nameless one.
-        $this->assertSame(0, preg_match('/<a\b[^>]*aria-label/', $link),
-            'the avatar link is named by an aria-label on the anchor, which leaves the <img> '
-            . 'itself nameless in an image list — put the name in the img\'s alt, where it names '
-            . 'both');
+        /*
+         * P2.5-F-02, AND THIS IS THE STRONGER HALF. The original defect was a LINK with no
+         * accessible name: the `<a target="_blank">` to the raw upload whose only child was an
+         * `<img>` with no `alt`. Naming the image repaired it; the redesign removed the anchor,
+         * because viewing a colleague's photo full-size is not a task a staff roster exists for and
+         * the link also opened a new tab with no warning (SC 3.2.5).
+         *
+         * So the rule is no longer "that one anchor is named" but "NO anchor in this card is
+         * nameless", which is a claim about every link the card grows from here on rather than
+         * about the one the old markup happened to have. Each of Edit, Reset Password, the sign-in
+         * switch and Delete is checked by it.
+         */
+        foreach ($this->cardLinks() as $anchor) {
+            $name = $this->accessibleName($anchor);
+
+            $this->assertNotSame('', $name, sprintf(
+                'a link in the staff card has no accessible name (SC 4.1.2, SC 2.4.4): %s',
+                var_export(mb_substr(preg_replace('/\s+/', ' ', $anchor) ?? '', 0, 200), true)));
+        }
+
+        $this->assertSame(0, preg_match('/<img\b[^>]*\balt=""/', $link),
+            'the avatar image was given alt="" — correct markup for decoration and wrong here, '
+            . 'because the image is announced in an image list and alt="" leaves it the nameless '
+            . 'one while LOOKING deliberate, so the next reviewer reads it as considered');
     }
 
     // ---------------------------------------------------------------------------------------
@@ -784,22 +852,50 @@ class StaffCardAccessibleNamesTest extends TestCase
             implode(', ', array_map(fn ($l) => "h{$l}", $levels))));
     }
 
-    public function test_the_type_badge_is_no_longer_a_heading(): void
+    /**
+     * P2.5-F-02 RETIRED ONE OF THIS METHOD'S TWO CLAIMS BY REMOVING WHAT IT WAS ABOUT, AND THE
+     * RETIREMENT IS RECORDED HERE RATHER THAN DELETED.
+     *
+     * THE CLAIM THAT STANDS: no badge may be wrapped in a heading. It is widened, not narrowed —
+     * it now also refuses the design system's `<span class="ss-badge">`, which is the shape a badge
+     * takes on this card today, so the defect cannot return in the new vocabulary.
+     *
+     * THE CLAIM THAT NO LONGER HAS A SUBJECT: *"the badge wrapper still carries `.h6`, so the
+     * badge's `0.75em` keeps resolving against the same parent size"*. That was true of Bootstrap's
+     * `.badge`, whose font-size is relative to its parent, and the `.h6` was kept deliberately so a
+     * semantics fix could not shrink every badge on the screen. There is no `.badge` on this card
+     * now: the type moved into the facts list as text, and the one badge is `x-ss.status-badge`,
+     * whose `.ss-badge` is `--ss-text-sm` — an absolute token, so it does not resolve against a
+     * parent at all and there is nothing left for an `.h6` to protect.
+     *
+     * WHAT REPLACES IT, so that "the badge moved" cannot mean "the type silently disappeared": the
+     * type must still be SHOWN on the card. That is the substance the old assertion was protecting
+     * — a merchant can still see what kind of account this is — asserted about the information
+     * rather than about the markup that carried it.
+     */
+    public function test_no_badge_on_the_staff_card_is_wrapped_in_a_heading(): void
     {
         $card = $this->card();
 
-        $this->assertSame(0, preg_match('/<h[1-6][^>]*>\s*<div class="badge/s', $card),
-            'the type badge is still wrapped in a heading. It is a status badge, not a section '
-            . 'heading — and a <div> inside an <h6> is not even valid, since a heading\'s content '
-            . 'model is phrasing content.');
+        $this->assertSame(0, preg_match('/<h[1-6][^>]*>\s*<(?:div|span) class="[^"]*\bbadge\b/s', $card),
+            'a badge is wrapped in a heading. It is a status badge, not a section heading — and a '
+            . '<div> inside an <h6> is not even valid, since a heading\'s content model is phrasing '
+            . 'content. The measured outline was (h6 "Staff", h4 "<name>") per card.');
 
-        // The badge itself must survive, at the same typographic scale: Bootstrap's `.badge`
-        // font-size is `0.75em`, i.e. relative to its PARENT, so dropping the h6 without keeping
-        // its scale would shrink every badge on the screen.
-        $this->assertSame(1, preg_match('/<div class="h6 mb-0">\s*<div class="badge p-2 px-3 rounded-1 bg-primary">/s', $card),
-            'the badge wrapper no longer carries the .h6 utility, so the badge\'s 0.75em font-size '
-            . 'resolves against a different parent size and the badge changes size on screen — a '
-            . 'visual regression smuggled in by a semantics fix');
+        $this->assertSame(0, preg_match('/<h[1-6][^>]*>\s*<x-ss\.status-badge/s', $card),
+            'the design-system status badge is wrapped in a heading — the same defect in the new '
+            . 'vocabulary');
+
+        $this->assertSame(1, preg_match('/\{\{\s*ucfirst\(\$user->type\)\s*\}\}/', $card),
+            'the staff card no longer shows the account type at all. The badge that carried it was '
+            . 'replaced by a facts row in the P2.5-F-02 redesign; dropping the information itself '
+            . 'is a different change, and not one any finding asked for.');
+
+        $this->assertSame(0, preg_match('/class="[^"]*\bbg-primary\b/', $card),
+            'the staff card paints a fill from the merchant\'s own brand colour again. The role '
+            . 'badge was `bg-primary` with the host\'s default white ink, which fails on 4 of the '
+            . '10 shipped presets (theme-2 2.19:1, theme-3 — the default — 2.59:1, theme-6 3.66:1, '
+            . 'theme-8 2.49:1); the design system\'s badge paints from tokens instead.');
     }
 
     // ---------------------------------------------------------------------------------------

@@ -1,0 +1,29 @@
+{
+  "capture": "customer_create__light-ar.png",
+  "capturedAt": "2026-12-01T10:10:53.694Z",
+  "claimed": {
+    "surface": "/customer/create",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/customer/create",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - إنشاء عميل",
+    "h1": "إنشاء عميل",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 338,
+    "contentInnerTextLen": 338,
+    "contentHead": "معلومات العملاء الهوية الاسم الأول * الاسم الأخير * الاتصال البريد الإلكتروني * يُستخدم لتسجيل الدخول إلى متجرك. ويجب ألّا يكون مملوكاً لعميل آخر. رقم الهاتف اخ",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "241ea0ecb217008f2d47be8bc9a6a836"
+  }
+}

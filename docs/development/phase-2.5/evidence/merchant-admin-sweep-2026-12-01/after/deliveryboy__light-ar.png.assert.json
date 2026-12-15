@@ -1,0 +1,29 @@
+{
+  "capture": "deliveryboy__light-ar.png",
+  "capturedAt": "2026-12-01T01:47:03.803Z",
+  "claimed": {
+    "surface": "/deliveryboy",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/deliveryboy",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - فتى التسليم",
+    "h1": "فتى التسليم",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 85,
+    "contentInnerTextLen": 85,
+    "contentHead": "لا يوجد مندوبو توصيل بعد يظهر المندوبون الذين تضيفهم هنا، جاهزين للإسناد إلى الطلبات.",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "fb89483718d1f71da0d150c0360bb8f0"
+  }
+}

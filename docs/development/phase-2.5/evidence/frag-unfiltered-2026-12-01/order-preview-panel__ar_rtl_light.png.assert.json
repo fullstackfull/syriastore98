@@ -1,0 +1,30 @@
+{
+  "capture": "order-preview-panel__ar_rtl_light.png",
+  "capturedAt": "2026-12-01T02:48:54.283Z",
+  "claimed": {
+    "surface": "order-preview-panel",
+    "route": "/order",
+    "container": "#ss-order-preview-panel",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/order",
+    "search": "",
+    "title": "Ecommercego saas - الطلبات",
+    "status": 200,
+    "landmarkSelector": "#ss-order-preview-panel",
+    "landmarkFound": true,
+    "contentTextLen": 1587,
+    "contentInnerTextLen": 369,
+    "contentHead": "معاينة الطلب إغلاق الطلب #P25PROBE-55 تاريخ الطلب 30 نوفمبر 2026 الزبون الوضع التنفيذ معلق الدفع معلق طريقة الدفع الدفع الآخر طريقة الشحن غي",
+    "visibleControls": 2,
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "69fbab6f2f2aec218f819fda3e8704f2"
+  }
+}

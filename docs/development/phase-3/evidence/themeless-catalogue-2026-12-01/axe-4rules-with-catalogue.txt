@@ -1,0 +1,22 @@
+
+  240 page load(s) over 40 store/locale/appearance combinations
+  5 stores x 2 locales x 4 appearance states x 4 fixed routes + /product/{discovered} + /checkout
+  base: http://127.0.0.1:8947
+  every combination yielded a product detail route to scan
+
+  !! 6 load(s) did not render the appearance or direction asked for. Every number below is about the WRONG state and must not be reported as a pass:
+     stylique/en/dark/home: asked for dark, page says auto
+     stylique/en/dark/product-list: asked for dark, page says auto
+     stylique/en/dark/cart: asked for dark, page says auto
+     stylique/en/dark/login: asked for dark, page says auto
+     stylique/en/dark/product/woven-panel-no-19: asked for dark, page says auto
+     stylique/en/dark/checkout: asked for dark, page says auto
+
+  AXE-CORE, rules region,heading-order,landmark-unique,landmark-one-main
+    asked for 4 rule(s); 0 produced findings, 4 clean: region heading-order landmark-unique landmark-one-main
+    no violations of the rules axe can automate.
+
+  ZERO VIOLATIONS IS NOT AN ACCESSIBILITY PASS: axe automates roughly a third of
+  WCAG. Keyboard order, focus management, whether alt text is meaningful and
+  whether a label describes its control all still need a person.
+BP exit=1

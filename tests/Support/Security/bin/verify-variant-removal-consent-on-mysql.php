@@ -58,7 +58,14 @@ if (!preg_match('/(fresh|verify)/i', $database)) {
     exit(2);
 }
 
-$socket = getenv('CONSENT_MYSQL_SOCKET') ?: '/var/run/mysqld/mysqld.sock';
+// `=== false`, NOT `?:`, AND IT IS THE SAME ONE-CHARACTER BUG THE ROSTER'S RUNNER HAD.
+// `?:` substitutes the default for an EMPTY value as well as an unset one, so passing
+// `CONSENT_MYSQL_SOCKET=` -- the only way to ask this harness for TCP -- still produced a socket path.
+// On a CI runner no mysqld socket exists, so that path made PDO answer
+// SQLSTATE[HY000] [2002] No such file or directory and the harness measured nothing.
+// Unset still gets the default, so a hand-run on a developer machine is unchanged.
+$socketEnv = getenv('CONSENT_MYSQL_SOCKET');
+$socket = $socketEnv === false ? '/var/run/mysqld/mysqld.sock' : $socketEnv;
 $host = getenv('CONSENT_MYSQL_HOST') ?: '127.0.0.1';
 $port = (int) (getenv('CONSENT_MYSQL_PORT') ?: 3306);
 $username = getenv('CONSENT_MYSQL_USERNAME') ?: 'root';

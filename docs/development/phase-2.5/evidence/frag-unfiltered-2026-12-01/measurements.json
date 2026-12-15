@@ -1,0 +1,453 @@
+{
+  "findings": [
+    {
+      "slug": "customer-status-guest",
+      "combo": "en-ltr-light",
+      "kind": "premise",
+      "detail": "container #customer-table td:has(.ss-badge__dot) is not in the DOM"
+    },
+    {
+      "slug": "flash-sale-status-cell",
+      "combo": "en-ltr-light",
+      "kind": "premise",
+      "detail": "landed on /customer, asked for /flash-sale"
+    },
+    {
+      "slug": "variant-panels-rebuild",
+      "combo": "en-ltr-light",
+      "kind": "premise",
+      "detail": "the screenshot was refused, so there is no evidence for this combination: page.screenshot: Clipped area is either empty or outside the resulting image  (clip {\"x\":272,\"y\":907.5625,\"width\":663.90625,\"height\":269.5})"
+    },
+    {
+      "slug": "customer-status-guest",
+      "combo": "en-ltr-dark",
+      "kind": "premise",
+      "detail": "container #customer-table td:has(.ss-badge__dot) is not in the DOM"
+    },
+    {
+      "slug": "flash-sale-status-cell",
+      "combo": "en-ltr-dark",
+      "kind": "premise",
+      "detail": "landed on /customer, asked for /flash-sale"
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Other Payment\" in \"Other Payment\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Soaps\" in \"Soaps\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Homeware\" in \"Homeware\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Scarves Shawls\" in \"Scarves & Shawls\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Damascene Silk\" in \"Damascene Silk\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Aleppo Weave\" in \"Aleppo Weave\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Homs Cotton\" in \"Homs Cotton\""
+    },
+    {
+      "slug": "stock-low-rows",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Hand-loomed Table Runner\" in \"Hand-loomed Table Runner\""
+    },
+    {
+      "slug": "stock-out-rows",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Brocade Cushion Cover\" in \"Brocade Cushion Cover\""
+    },
+    {
+      "slug": "stock-out-rows",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Soaps\" in \"Soaps\""
+    },
+    {
+      "slug": "stock-most-rows",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Linen Tea Towel Set\" in \"Linen Tea Towel Set\""
+    },
+    {
+      "slug": "customer-status-guest",
+      "combo": "ar-rtl-light",
+      "kind": "premise",
+      "detail": "container #customer-table td:has(.ss-badge__dot) is not in the DOM"
+    },
+    {
+      "slug": "flash-sale-status-cell",
+      "combo": "ar-rtl-light",
+      "kind": "premise",
+      "detail": "landed on /customer, asked for /flash-sale"
+    },
+    {
+      "slug": "finance-withdrawal-actions",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"account\" in \"Probe account\""
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"S-Natural\" in \"S-Natural\""
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"S-Indigo\" in \"S-Indigo\""
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"M-Natural\" in \"M-Natural\""
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"M-Indigo\" in \"M-Indigo\""
+    },
+    {
+      "slug": "variant-panels-create",
+      "combo": "ar-rtl-light",
+      "kind": "latin",
+      "detail": "\"Indigo\" in \"Indigo\""
+    },
+    {
+      "slug": "order-view-modal",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Other Payment\" in \"Other Payment\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Soaps\" in \"Soaps\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Homeware\" in \"Homeware\""
+    },
+    {
+      "slug": "category-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Scarves Shawls\" in \"Scarves & Shawls\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Damascene Silk\" in \"Damascene Silk\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Aleppo Weave\" in \"Aleppo Weave\""
+    },
+    {
+      "slug": "brand-sales-body",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Homs Cotton\" in \"Homs Cotton\""
+    },
+    {
+      "slug": "stock-low-rows",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Hand-loomed Table Runner\" in \"Hand-loomed Table Runner\""
+    },
+    {
+      "slug": "stock-out-rows",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Brocade Cushion Cover\" in \"Brocade Cushion Cover\""
+    },
+    {
+      "slug": "stock-out-rows",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Soaps\" in \"Soaps\""
+    },
+    {
+      "slug": "stock-most-rows",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Linen Tea Towel Set\" in \"Linen Tea Towel Set\""
+    },
+    {
+      "slug": "customer-status-guest",
+      "combo": "ar-rtl-dark",
+      "kind": "premise",
+      "detail": "container #customer-table td:has(.ss-badge__dot) is not in the DOM"
+    },
+    {
+      "slug": "flash-sale-status-cell",
+      "combo": "ar-rtl-dark",
+      "kind": "premise",
+      "detail": "landed on /customer, asked for /flash-sale"
+    },
+    {
+      "slug": "finance-withdrawal-actions",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"account\" in \"Probe account\""
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"S-Natural\" in \"S-Natural\""
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"S-Indigo\" in \"S-Indigo\""
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"M-Natural\" in \"M-Natural\""
+    },
+    {
+      "slug": "variant-panels-saved",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"M-Indigo\" in \"M-Indigo\""
+    },
+    {
+      "slug": "variant-panels-create",
+      "combo": "ar-rtl-dark",
+      "kind": "latin",
+      "detail": "\"Indigo\" in \"Indigo\""
+    }
+  ],
+  "surfaces": [
+    [
+      "order-preview-panel",
+      {
+        "combos": 4,
+        "chars": 369
+      }
+    ],
+    [
+      "product-preview-panel",
+      {
+        "combos": 4,
+        "chars": 277
+      }
+    ],
+    [
+      "order-view-modal",
+      {
+        "combos": 4,
+        "chars": 256
+      }
+    ],
+    [
+      "category-sales-body",
+      {
+        "combos": 4,
+        "chars": 840
+      }
+    ],
+    [
+      "brand-sales-body",
+      {
+        "combos": 4,
+        "chars": 1271
+      }
+    ],
+    [
+      "product-sales-body",
+      {
+        "combos": 4,
+        "chars": 441
+      }
+    ],
+    [
+      "stock-low-rows",
+      {
+        "combos": 4,
+        "chars": 273
+      }
+    ],
+    [
+      "stock-out-rows",
+      {
+        "combos": 4,
+        "chars": 252
+      }
+    ],
+    [
+      "stock-most-rows",
+      {
+        "combos": 4,
+        "chars": 491
+      }
+    ],
+    [
+      "x-datatable",
+      {
+        "combos": 4,
+        "chars": 916
+      }
+    ],
+    [
+      "product-filter-bar",
+      {
+        "combos": 4,
+        "chars": 245
+      }
+    ],
+    [
+      "product-filter-bar-applied",
+      {
+        "combos": 4,
+        "chars": 313
+      }
+    ],
+    [
+      "order-filter-bar",
+      {
+        "combos": 4,
+        "chars": 307
+      }
+    ],
+    [
+      "order-saved-views",
+      {
+        "combos": 4,
+        "chars": 32
+      }
+    ],
+    [
+      "customer-status-toggle",
+      {
+        "combos": 4,
+        "chars": 0
+      }
+    ],
+    [
+      "customer-status-toggle-off",
+      {
+        "combos": 4,
+        "chars": 0
+      }
+    ],
+    [
+      "order-note-author",
+      {
+        "combos": 4,
+        "chars": 156
+      }
+    ],
+    [
+      "finance-add-balance-modal",
+      {
+        "combos": 4,
+        "chars": 49
+      }
+    ],
+    [
+      "finance-deduct-balance-modal",
+      {
+        "combos": 4,
+        "chars": 75
+      }
+    ],
+    [
+      "finance-withdrawal-request-modal",
+      {
+        "combos": 4,
+        "chars": 129
+      }
+    ],
+    [
+      "finance-payment-status-inline",
+      {
+        "combos": 4,
+        "chars": 57
+      }
+    ],
+    [
+      "finance-withdrawal-actions",
+      {
+        "combos": 4,
+        "chars": 102
+      }
+    ],
+    [
+      "finance-withdrawal-reject-modal",
+      {
+        "combos": 4,
+        "chars": 90
+      }
+    ],
+    [
+      "variant-panels-saved",
+      {
+        "combos": 4,
+        "chars": 79
+      }
+    ],
+    [
+      "variant-panels-create",
+      {
+        "combos": 4,
+        "chars": 6
+      }
+    ],
+    [
+      "variant-delete-dialog",
+      {
+        "combos": 4,
+        "chars": 146
+      }
+    ],
+    [
+      "variant-panels-rebuild",
+      {
+        "combos": 3,
+        "chars": 120
+      }
+    ]
+  ]
+}

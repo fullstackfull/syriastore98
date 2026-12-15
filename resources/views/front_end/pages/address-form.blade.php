@@ -9,9 +9,14 @@
         <div>
             <label for="address_type" class="block mb-2 font-medium md:text-base text-sm text-left rtl:text-right">{{ __('Address Label') }}</label>
             <select name="address_type" id="address_type" class="w-full rounded-md border focus:ring-primary focus:border-primary" required>
-                <option value="0" {{ isset($address) && $address->address_type == '0' ? 'selected' : '' }}>Home</option>
-                <option value="1" {{ isset($address) && $address->address_type == '1' ? 'selected' : '' }}>Work</option>
-                <option value="2" {{ isset($address) && $address->address_type == '2' ? 'selected' : '' }}>Other</option>
+                {{-- P4-F097. These read `$address->address_type`, an attribute the model does not
+                     have, so the comparison was `null == '0'` -- FALSE in PHP 8 -- and NO option
+                     carried `selected`. The browser fell back to the first, so every stored address
+                     re-opened as Home and a shopper editing their phone number silently relabelled
+                     it. The column is `type`; the label text comes from the model's one map. --}}
+                <option value="0" {{ isset($address) && (int) $address->type === 0 ? 'selected' : '' }}>Home</option>
+                <option value="1" {{ isset($address) && (int) $address->type === 1 ? 'selected' : '' }}>Work</option>
+                <option value="2" {{ isset($address) && (int) $address->type === 2 ? 'selected' : '' }}>Other</option>
             </select>
         </div>
     </div>
@@ -86,7 +91,10 @@
     <!-- Delivery Instructions -->
     <div>
         <label for="instructions" class="block mb-2 font-medium md:text-base text-sm text-left rtl:text-right">{{ __('Delivery Instructions') }}</label>
-        <textarea name="instructions" id="instructions" class="form-input text-left rtl:text-right" rows="3">{{ $address->instructions ?? old('instructions') }}</textarea>
+        {{-- P4-F098. This read `$address->instructions`; the column is `delivery_instructions`, so
+             the box always re-opened EMPTY and an edit of any other field lost the shopper's
+             guidance. The posted NAME stays `instructions`: the controller maps it. --}}
+        <textarea name="instructions" id="instructions" class="form-input text-left rtl:text-right" rows="3">{{ $address->delivery_instructions ?? old('instructions') }}</textarea>
     </div>
 
     <!-- Form Actions -->

@@ -53,12 +53,16 @@ class WoocomCategoryController extends Controller
                         return DataTables::of($jsonData)
                             ->addColumn('cover_image', function ($data) {
                                 $imgSrc = !empty($data->image) ? get_file($data->image->src) : asset(Storage::url('uploads/woocommerce.png'));
-                                return '<img src="' . $imgSrc . '" alt="" width="100" class="cover_img">';
+                                return '<img src="' . e($imgSrc) . '" alt="" width="100" class="cover_img">';
                             })
+                            // P1-SEC-80. WordPress returns a term's name entity-encoded (`Hats &amp; Caps`), so the name is DECODED to text here and then escaped once, by yajra, as every column that
+                            // is not raw is. Without the decode the list would show the entity literally.
+                            ->editColumn('name', fn ($data) => html_entity_decode((string) ($data->name ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'))
                             ->addColumn('action', function ($data) use ($upddata) {
                                 return view('woocommerce.category_action', compact('data','upddata'));
                             })
-                            ->rawColumns(['cover_image','name','action'])
+                            // P1-SEC-80. The category name comes from the merchant's WooCommerce shop: plain text, escaped by yajra.
+                            ->rawColumns(['cover_image','action'])
                             ->make(true);
                     }
                    
@@ -98,21 +102,35 @@ class WoocomCategoryController extends Controller
      */
     public function store(Request $request)
     {
-        // P1-SEC-06. THE ONE FETCH THE AUDIT VERIFIED, and the only one where the whole base address
-        // is the merchant's. `woocommerceBase()` returns null for an address this server may not dial,
-        // and concatenating null would issue `\Http::get('/wp-json/...')` -- a request to nowhere rather
-        // than a refusal, so this limb is explicit rather than relying on fail-closed concatenation.
-        //
-        // Note for the record: this handler assigns $jsonData and returns NOTHING, so it is a BLIND
-        // SSRF, not one that serves the response as the task row states.
-        $woocommerce_store_url =\App\Services\ImportStoreUrl::woocommerceBase(Utility::GetValueByName('woocommerce_store_url', getCurrentStore()));
-
-        if ($woocommerce_store_url === null) {
-            return redirect()->back()->with('error', __('The WooCommerce store URL is not a valid public address.'));
-        }
-
-        $response = \Http::get($woocommerce_store_url . '/wp-json/wc/v3/products/categories');
-        $jsonData = $response->json();
+        /*
+         * P1-SEC-57 -- THE FETCH THAT WAS JUDGED AND NOT PINNED IS GONE, NOT HARDENED.
+         *
+         * This method used to run the stored WooCommerce base address through
+         * `ImportStoreUrl::woocommerceBase()` -- which resolves the host, refuses private, loopback,
+         * link-local and metadata answers, and then returns THE ORIGINAL STRING -- and hand that
+         * string to `\Http::get()`. So the name was resolved a SECOND time by the client (rebinding),
+         * and `\Http::get()` sets no redirect options, so Guzzle followed up to five hops and a
+         * public host the caller controls could `302` the request onto any private address. That is
+         * the P01-SEC-45 shape `OtpTransport` was written to end.
+         *
+         * IT WAS SCAFFOLDING, NOT A FEATURE, which is why it is removed rather than pinned.
+         * Established before touching it: this method assigned `$jsonData` and returned NOTHING, so
+         * the body reached no caller, view or table; `create()` above is an empty stub, so no form
+         * posts here; no Blade names `woocom_category.store`; the three sibling importers' `store()`
+         * -- coupon, customer, product -- are empty stubs too; and the category import the product
+         * actually ships is `index()` and `show()`, both through the SDK and both behind their own
+         * permission. This handler also carries NO permission check, so hardening the request would
+         * have preserved a permission-free outbound dial that nothing consumes.
+         *
+         * The route is kept: `POST woocom_category` answered an empty 200 before and answers one
+         * now, which is exactly what its three siblings answer.
+         *
+         * IF THE IMPORT IS EVER FINISHED HERE, the fetch must go through
+         * `App\Services\SafeRemoteFetch::contents()` -- the house control, which judges and PINS
+         * every hop and follows redirects by hand -- and never through `\Http` or `curl_init`
+         * directly. `tests/Feature/Security/ImportStoreUrlPinnedFetchTest` holds this method's body
+         * to that, and records what the eleven SDK read sites still carry.
+         */
     }
 
     /**

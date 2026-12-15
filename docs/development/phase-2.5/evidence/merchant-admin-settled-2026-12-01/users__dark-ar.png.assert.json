@@ -1,0 +1,29 @@
+{
+  "capture": "users__dark-ar.png",
+  "capturedAt": "2026-12-01T10:14:29.985Z",
+  "claimed": {
+    "surface": "/users",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/users",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - المستخدمون",
+    "h1": "المستخدمون",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 323,
+    "contentInnerTextLen": 170,
+    "contentHead": "Staff Rami Haddad staff.rami@example.test Staff Lina Khoury staff.lina@example.test Staff Jad Mansour staff.jad@example.test إنشاء مستخدم جديد اضغط هنا لإنشاء م",
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/rtl-style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "184c870c73e1069be7d4ddcfee565d99"
+  }
+}

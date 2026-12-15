@@ -1,0 +1,29 @@
+{
+  "capture": "verification__light-ar.png",
+  "capturedAt": "2026-12-01T01:47:56.239Z",
+  "claimed": {
+    "surface": "/verification",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/verification",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - التوثيق",
+    "h1": "التوثيق",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 913,
+    "contentInnerTextLen": 913,
+    "contentHead": "يُحفظ كل نوع من التوثيق على حدة. فتوثيق ستور سوريا، وتوثيق مزوّد الدفع، والترخيص الحكومي ثلاثة سجلات مختلفة، والموافقة على أحدها ليست موافقة على غيره. الوثائق ا",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "cd33f49c96999ba5a2d2a8efe256c53a"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "capture": "order_kanban__light-en.png",
+  "capturedAt": "2026-12-01T01:44:47.752Z",
+  "claimed": {
+    "surface": "/order-kanban",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/order-kanban",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Order board",
+    "h1": "Order board",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 7013,
+    "contentInnerTextLen": 6987,
+    "contentHead": "Order Status Any status Pending Confirmed Picked Up Shipped Delivered Cancel Return Partially Paid Pre Order Returns Any Awaiting a decision Payment Status Any ",
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style.css",
+    "debugbarRoots": 0,
+    "contentSha256": "97509ce45aa55cb84763007b8334721e"
+  }
+}

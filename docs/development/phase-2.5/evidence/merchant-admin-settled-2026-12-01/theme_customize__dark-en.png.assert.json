@@ -1,0 +1,29 @@
+{
+  "capture": "theme_customize__dark-en.png",
+  "capturedAt": "2026-12-01T10:10:14.473Z",
+  "claimed": {
+    "surface": "/theme-customize",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/theme-customize",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Themes",
+    "h1": "Themes",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 113,
+    "contentInnerTextLen": 113,
+    "contentHead": "No themes available No storefront theme is installed for your plan yet. Contact support if you expected one here.",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "b89e4473b29fc1cc8d68107d5a7323ba"
+  }
+}

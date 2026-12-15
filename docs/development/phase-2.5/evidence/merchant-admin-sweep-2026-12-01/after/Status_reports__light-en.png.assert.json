@@ -1,0 +1,29 @@
+{
+  "capture": "Status_reports__light-en.png",
+  "capturedAt": "2026-12-01T01:44:20.875Z",
+  "claimed": {
+    "surface": "/Status-reports",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/Status-reports",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Order Status Report",
+    "h1": "Order Status Report",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 713,
+    "contentInnerTextLen": 558,
+    "contentHead": "Period All time last 7 days last 30 days last 90 days last 365 days this month (December 2026) last month (November 2026) this year (2026) a period I choose Fro",
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style.css",
+    "debugbarRoots": 0,
+    "contentSha256": "896ab9d1befb89397c055b4ffd4cda8c"
+  }
+}

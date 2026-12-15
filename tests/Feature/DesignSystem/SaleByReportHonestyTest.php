@@ -177,10 +177,36 @@ class SaleByReportHonestyTest extends TestCase
 
         $this->assertStringNotContainsString('$7', $html, 'the order COUNT is being printed as money');
         $this->assertStringNotContainsString('$9', $html, 'the item COUNT is being printed as money');
-        /* Whitespace-normalised: the component renders the value on its own line inside the
-           span, so a tight `>7</span>` never matches. */
-        $this->assertStringContainsString('ss-stat__value"> 7 </span>',
-            preg_replace('/\s+/', ' ', $html), 'Premise: the order count renders.');
+        /*
+         * THE PROPERTY, NOT THE LITERAL -- AND THIS IS THE SECOND TIME THE LITERAL BROKE.
+         *
+         * It was `assertStringContainsString('ss-stat__value"> 7 </span>', ...)` over
+         * whitespace-normalised html. `StatHintIsVisibleTest::test_a_tile_without_a_hint_emits_no_stray_space_before_the_bracket`
+         * exists BECAUSE of the first break: a Blade `@if` written one character loose emitted
+         * `class="ss-stat__value" >` on every hintless tile and killed this assertion, and that
+         * docblock records the verdict -- *"the behaviour was never wrong; the markup was"*.
+         *
+         * IT BROKE AGAIN FOR THE OPPOSITE REASON, and this time the markup was not wrong either.
+         * `P5-11` made the hint visible and ASSOCIATED it with the value via `aria-describedby`,
+         * so a tile WITH a hint now renders
+         * `<span class="ss-stat__value" aria-describedby="ss-stat-hint-...">`. Every tile on this
+         * report carries a hint -- that is the whole point of `P5-11` -- so the old literal, which
+         * assumed the class attribute was the LAST thing before the bracket, can never match here
+         * again. Three of its six sibling assertions were unaffected, which is why the failure read
+         * as a product regression rather than as a pin.
+         *
+         * So the assertion is now the property it was written for: **the order COUNT renders inside
+         * a stat VALUE as a bare number**. Attributes may come and go between the class and the
+         * bracket; a `$` in front of the 7 may not, and the two `assertStringNotContainsString`
+         * calls above are what hold that. CLAUDE.md: rewrite such a pin to the property it was
+         * written for, and check it both ways -- the regex requires the digit to BE there, so a
+         * count that stopped rendering still fails.
+         */
+        $this->assertMatchesRegularExpression(
+            '/class="ss-stat__value"[^>]*>\s*7\s*<\/span>/',
+            $html,
+            'Premise: the order count renders as a stat VALUE and as a bare number.'
+        );
         $this->assertStringContainsString('$120.00', $html, 'Premise: the money figures still render.');
 
         $this->assertStringNotContainsString('Net sale in this period', $html,

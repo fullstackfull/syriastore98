@@ -4,6 +4,7 @@ namespace Tests\Feature\Commerce;
 
 use ReflectionClassConstant;
 use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\StripsSourceComments;
 
 /**
  * EVERY HANDLER THAT CAN WRITE AN ORDER FROM A STORED CHECKOUT STATE EITHER SETTLES A PENDING
@@ -35,9 +36,25 @@ use Tests\Feature\Security\SecurityTestCase;
  * THE LIMIT, STATED. This is a TEXT census. It proves a handler carries the construct, not that the
  * construct is reached on every path through it. The behavioural half is
  * PendingPaymentAmountSourceTest, which drives the real routes.
+ *
+ * AND IT READS CODE, NOT PROSE ABOUT CODE -- added after this census was BROKEN by a docblock.
+ * `filesContaining()` was a raw `str_contains` over the file, so a comment naming either needle
+ * counted. A new support class whose docblock explains why it does NOT create a checkout state
+ * mentioned `storedCheckoutState()` in that sentence and was reported as an unclassified order
+ * writer, which it is not -- it writes no order and answers no request.
+ *
+ * THE OTHER DIRECTION IS THE DANGEROUS ONE, and it is the reason this is a fix rather than a
+ * convenience: a handler that does NOT settle a pending balance could have been classified as a
+ * SETTLER by a comment mentioning `PartialPayments::ManagePartialPayment()` -- the khalti defect
+ * passing the census that exists to find it. Both needles now run over comment-stripped source
+ * (`Tests\Support\StripsSourceComments`), which is this project's standing remedy for a census
+ * whose subject its own prose names.
  */
 class PendingPaymentGatewayCensusTest extends SecurityTestCase
 {
+    /* A census over source must not be satisfied -- or broken -- by prose about what it measures. */
+    use StripsSourceComments;
+
     /** Files that define the mechanism rather than answer a request. */
     private const MECHANISM = [
         'app/Http/Controllers/Concerns/GuardsGatewayReturn.php',
@@ -71,8 +88,12 @@ class PendingPaymentGatewayCensusTest extends SecurityTestCase
                 continue;
             }
 
-            if (str_contains((string) file_get_contents($file->getPathname()), $needle)) {
-                $found[] = ltrim(str_replace($root, '', $file->getPathname()), '/');
+            $relative = ltrim(str_replace($root, '', $file->getPathname()), '/');
+
+            /* COMMENT-STRIPPED, see the header: a docblock naming either needle is prose about
+               the mechanism, not a use of it, and counting it is wrong in both directions. */
+            if (str_contains($this->sourceWithoutComments($relative), $needle)) {
+                $found[] = $relative;
             }
         }
 

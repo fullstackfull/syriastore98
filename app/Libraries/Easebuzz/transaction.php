@@ -504,8 +504,20 @@
                 CURLOPT_POST => true, 
                 CURLOPT_RETURNTRANSFER => true, 
                 CURLOPT_USERAGENT => 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/36.0.1985.125 Safari/537.36', 
-                CURLOPT_SSL_VERIFYHOST => 0, 
-                CURLOPT_SSL_VERIFYPEER => 0 
+                /*
+                 * TLS VERIFICATION IS ON, AND BOTH HALVES ARE PASSED EXPLICITLY. `#137` audit; owner
+                 * ruling 2026-12-04: *"Require valid certificate verification for payment and settlement
+                 * channels. Do not disable certificate validation as a compatibility workaround. Use
+                 * provider-supported trust configuration."* This site set `CURLOPT_SSL_VERIFYHOST => 0` and `CURLOPT_SSL_VERIFYPEER => 0`, so any interceptor
+                 * could present their own certificate and both read the merchant's credential and REWRITE
+                 * the answer. libcurl's defaults are already these two values, but a default is not
+                 * evidence: `Tests\Unit\Security\OutboundTlsVerificationCensusTest` reads this source, and
+                 * `VERIFYHOST` is the half that would otherwise be silently absent. No `CURLOPT_CAINFO` is
+                 * set, so the trust anchor is the operating system's own store -- the provider-supported
+                 * configuration, and the one thing a deployment can manage without a code change.
+                 */
+                CURLOPT_SSL_VERIFYHOST => 2,
+                CURLOPT_SSL_VERIFYPEER => true
             ) 
         );
 

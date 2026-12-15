@@ -1,0 +1,98 @@
+GAP-962: THE PREPARED REFERRAL PRECISION MIGRATION, ON A REAL ENGINE
+============================================================================================
+server   : 10.11.14-MariaDB-0ubuntu0.24.04.1
+database : referral_precision_verify  (created by this script, dropped at the end)
+sql_mode : NO_ENGINE_SUBSTITUTION
+strict?  : no  <- production's mode
+--------------------------------------------------------------------------------------------
+
+[0] Build the referral substrate from the repository's OWN migrations
+  ok    the default connection resolves to MySQL, so the migrations and the service under test use it
+  ok    PREMISE: `customers.deleted_at` exists, so the SoftDeletingScope every Customer read appends can resolve and a grant of 0.00 would mean the logic refused and not the schema
+  ok    PREMISE: ReferralRewards::available() is true, so the service will not refuse for a missing substrate
+
+[1] THE PREMISE -- `integer` columns, a rounding engine, and a blind test engine
+  ok    PREMISE: `affiliate_settings`.`percentage` starts as an integer type, built by the repository's own migration
+  ok    PREMISE: `affiliate_settings`.`minimum_threshold_amount` starts as an integer type, built by the repository's own migration
+  ok    PREMISE: `affiliate_transactions`.`commission` starts as an integer type, built by the repository's own migration
+  ok    PREMISE: `customers`.`commission_amount` starts as an integer type, built by the repository's own migration
+        on the integer column: 2.50 -> 3   0.01 -> 0
+  ok    PREMISE: a 2.50 balance does not survive the integer column -- the engine ROUNDS, so the error has no direction
+  ok    PREMISE: a one-cent commission is stored as ZERO, so the smallest real payout vanishes
+        the SAME Blueprint on SQLite: 2.50 -> 2.5
+  ok    the two engines genuinely disagree on this write, which is why no test in the suite could see the column half of this finding
+        BEFORE the migration, a merchant posting 2.5% has stored: 3%
+  ok    PREMISE AND REFUTATION: on the unmigrated schema a 2.5% rate CANNOT be stored, so `rewardRule()` can read only a whole number and the code half of this change cannot write a fractional rate into the integer log column -- the deploy-order hazard is not reachable in either consistent state
+
+[2] RUN THE PREPARED MIGRATION, then read the types back from information_schema
+  ok    `affiliate_settings`.`percentage` is now decimal(5,2) -- the merchant's configured reward RATE
+  ok    `affiliate_settings`.`minimum_threshold_amount` is now decimal(15,2) -- the merchant's configured payout minimum
+  ok    `affiliate_transactions`.`commission` is now decimal(5,2) -- the RATE recorded on a rewarded order, which the reversal recomputes from
+  ok    `customers`.`commission_amount` is now decimal(15,2) -- a referrer's earned balance
+
+[3] «DO NOT ROUND A 2.5% CONFIGURED RATE INTO 3%» -- the owner's clause, measured
+        a merchant posting 2.5 and 10.50 now stores: 2.50% and 10.50
+  ok    A 2.5% CONFIGURED RATE IS STORED AS 2.50 AND NOT 3 -- the owner's clause, through the unmodified vendored writer
+  ok    a 10.50 payout minimum survives, so a merchant can set a threshold with cents
+        balances now: 2.50 -> 2.50   0.01 -> 0.01   12.35 -> 12.35
+  ok    a 2.50 balance round-trips exactly
+  ok    A ONE-CENT COMMISSION SURVIVES, which is the smallest real payout the product can owe anybody
+  ok    and 12.35 -- the amount the sibling harness measured recovering as 12 -- round-trips exactly
+
+[4] THE DEFAULT AND THE NULLABILITY SURVIVED `change()` -- the thing that breaks silently
+        customers.commission_amount: default='0.00' nullable=NO
+  ok    the `->default(0)` is still there. Laravel's `change()` REPLACES the whole definition and drops any modifier not restated, and every `Customer::create()` in the product omits this column -- losing the default would have broken customer creation everywhere
+  ok    and the column is still NOT NULL, so no row can hold an unreadable balance
+  ok    a customer created WITHOUT the column -- which is what the product does everywhere -- still gets a 0.00 balance
+
+[5] THE MONEY, END TO END, THROUGH `ReferralRewards` ON THIS ENGINE
+        2.5% of 123.50: granted 3.09, log rate 2.50, recovered 3.09, balance 0, shortfall rows 0
+  ok    PREMISE: the fractional commission is granted at 3.09, so the reversal below measures the recovery and not the grant
+  ok    the reward log records the RATE at full precision, so the reversal recomputes the amount that was actually granted
+  ok    A FRACTIONAL COMMISSION IS NOW RECOVERED IN FULL on a real engine
+  ok    and the referrer keeps nothing from a reversed order -- the sibling harness measured 0.35 of 12.35 staying behind on the integer column
+  ok    AND NO `referral.commission.shortfall` ROW IS WRITTEN. That row is, by its own constant's docblock, the SOLE evidence behind the owner question `J310`; `GAP-1142` measured the integer column salting it with rows for orders that were in substance fully recovered
+
+[6] THE CONTROL -- a whole-unit commission on the same server
+        10% of 250.00: granted 25, recovered 25, balance 0, shortfall rows 0
+  ok    a WHOLE-unit commission behaves identically, so section [5] is about the fraction and not about the reversal being fixed for everything at once
+
+[7] THE GUARD. A row the target type cannot hold makes the migration REFUSE, not clamp
+  ok    PREMISE: the targets table still names both a narrowing rate column and a widening money column, so this section measures both directions
+  ok    the rate column's target NARROWS the range (an `int` reaches 2,147,483,647 and decimal(5,2) stops at 999.99), so it is the one that needs asking about
+  ok    the money column's target does NOT narrow -- decimal(15,2) holds every value an `int` can -- so the guard does not query it, which is a cost avoided rather than a check forgotten
+  ok    PREMISE: a 5000 rate really is stored on the integer column, so the guard has something to find
+  ok    THE MIGRATION REFUSED rather than changing the column
+  ok    the refusal names [5000], so a reader can act on it without reading the migration
+  ok    the refusal names [999.99], so a reader can act on it without reading the migration
+  ok    the refusal names [percentage], so a reader can act on it without reading the migration
+  ok    the refusal names [preserve historical financial evidence], so a reader can act on it without reading the migration
+  ok    AND NOTHING WAS CHANGED -- the column is still an integer type, so the refusal is a refusal and not a half-applied migration
+  ok    and the 5000 row still reads 5000. Under production's non-strict mode the engine would have CLAMPED it to 999.99 with only a warning -- silently rewriting a merchant's stored configuration, which is the historical evidence the authorisation reserves
+  ok    with the offending row gone the SAME migration proceeds, so the guard refuses a ROW and does not simply refuse
+  ok    and the column is decimal(5,2) afterwards
+
+[8] THE VENDORED CONSUMERS' OWN ARITHMETIC, on what PDO actually hands them
+        PDO hands the balance back as string '42.35'
+  ok    the module's `$user->commission_amount - $paidAmount` gives 30.35, so its net-entitlement arithmetic is correct on the new type with no vendored change
+  ok    and its `commission_amount > $paidAmount` comparison still answers numerically, in both directions
+  ok    and the module's own transaction-list cell -- `($t->final_price * $t->commission) / 100` -- now prints 3.09 for the 2.5% order, where the integer rate made it print 2.47
+
+[9] THE REFUSAL IS ALL-OR-NOTHING, measured on target 3 and not on target 1
+  ok    PREMISE: a 5000 historical rate really is stored on target 3's integer column
+  ok    PREMISE: target 1 is back to `int(11)`, so an alteration of it would be visible
+  ok    the migration refuses, naming the TARGET-3 column
+  ok    ALL-OR-NOTHING: a refusal on target 3 left NO OTHER TARGET ALTERED, so the refusal cannot produce the `percentage` decimal + `commission` int half state in which a referrer is over-debited for a grant they never received
+  ok    and with that row gone the same migration proceeds, so target 3's refusal was about a ROW too
+  ok    and both rate columns are decimal(5,2) once nothing is in the way
+
+(dropped throwaway database referral_precision_verify)
+
+============================================================================================
+51 checks, 0 failed
+
+DISPOSITION. The migration is PREPARED AND VERIFIED ON A THROWAWAY ENGINE. It has NOT been
+run against production and no retrospective adjustment has been made: no historical balance
+was recomputed, no compensation amount was invented, and the guard above exists so that a
+promotion cannot silently rewrite a stored rate. Independent financial review is required
+before any production change, which the owner reserves.

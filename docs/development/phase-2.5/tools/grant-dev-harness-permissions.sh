@@ -121,7 +121,7 @@ App\Models\Setting::updateOrCreate(
 echo "setting taxes=on (created_by=", $u->creatorId(), ")\n";
 '
 
-# 79 of the 95 models are Cachable and the file cache was populated before these writes, so a
+# most models are Cachable and the file cache was populated before these writes, so a
 # stale User row would keep the old role set for every later request.
 rm -rf storage/framework/cache/data/* 2>/dev/null || true
 

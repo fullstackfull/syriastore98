@@ -197,7 +197,11 @@ class DashboardStatusChipLinkTest extends SecurityTestCase
 
         $query = array_merge($filters, ['draw' => 1, 'start' => 0, 'length' => 100]);
 
-        foreach (['order_id', 'price'] as $i => $column) {
+        // REAL order datatable columns (OrderDataTable::getColumns()). Index 0 is sorted by
+        // `order[0][column]=0`, so it must be a real DB column: yajra-datatables v12 applies the
+        // requested ordering by name and errors on a non-column (v11 ignored it). See
+        // OrderListFilterTest::references() for the full note.
+        foreach (['product_order_id', 'final_price'] as $i => $column) {
             $query["columns[{$i}][data]"] = $column;
             $query["columns[{$i}][name]"] = $column;
             $query["columns[{$i}][searchable]"] = 'true';

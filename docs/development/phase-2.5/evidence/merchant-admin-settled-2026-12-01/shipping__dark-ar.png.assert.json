@@ -1,0 +1,29 @@
+{
+  "capture": "shipping__dark-ar.png",
+  "capturedAt": "2026-12-01T10:14:08.064Z",
+  "claimed": {
+    "surface": "/shipping",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/shipping",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - فئة السفن",
+    "h1": "فئة السفن",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 138,
+    "contentInnerTextLen": 139,
+    "contentHead": "10 25 50 100 إدخالات لكل صفحة الاسم وصف الإجراءات لا يوجد شيء هنا بعد تظهر العناصر هنا بعد إضافتها. تظهر 0 إلى 0 من 0 إدخالات السابق التالي",
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/rtl-style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "8e1136dc930698458c7344bbd116e820"
+  }
+}

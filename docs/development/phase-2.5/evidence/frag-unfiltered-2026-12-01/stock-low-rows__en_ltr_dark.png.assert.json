@@ -1,0 +1,30 @@
+{
+  "capture": "stock-low-rows__en_ltr_dark.png",
+  "capturedAt": "2026-12-01T02:47:37.191Z",
+  "claimed": {
+    "surface": "stock-low-rows",
+    "route": "/stock-reports",
+    "container": "#low-stock-table",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/stock-reports",
+    "search": "",
+    "title": "Ecommercego saas - Stock Reports",
+    "status": 200,
+    "landmarkSelector": "#low-stock-table",
+    "landmarkFound": true,
+    "contentTextLen": 414,
+    "contentInnerTextLen": 268,
+    "contentHead": "Product Name Category Stock Status Stock Quntity Action Hand-loomed Table Runner Soaps Low stock 3 Woven Panel No. 01 Homeware Low stock 4 W",
+    "visibleControls": 5,
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "debugbarRoots": 0,
+    "contentSha256": "c6be54e3695de458726a339e21ddb4ed"
+  }
+}

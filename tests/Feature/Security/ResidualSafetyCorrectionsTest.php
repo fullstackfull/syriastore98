@@ -863,6 +863,18 @@ class ResidualSafetyCorrectionsTest extends SecurityTestCase
      *
      * This test is the reason the guard is in three handlers rather than two: the same fixture is
      * driven through confirm-order and order-save and the two figures must match.
+     *
+     * WHICH TWO FIGURES, MEASURED 2026-12-06, BECAUSE THIS CASE SPENT ITS WHOLE LIFE COMPARING THE
+     * WRONG PAIR AND READING AS A LIVE MONEY DEFECT. On this fixture the handlers answer
+     * `preview.final_price` 93.00, `preview.subtotal` 100.00, `order.final_price` 93.0,
+     * `order.product_price` 100.0, `order.coupon_price` 7.0 -- so the payable agrees, the subtotal
+     * agrees, and the discount is recorded. Pairing `preview.final_price` with
+     * `orders.product_price` compared the payable against the merchant's pre-coupon subtotal and
+     * failed `93.0 !== 100.0` against entirely correct behaviour, at every commit back to and
+     * including the start point `e1009576a`. The test directly above this one asserts
+     * `product_price === 100.0` for the SAME fixture, so the two cases contradicted each other.
+     * All three pairings are asserted now, and the coupon limb stops the first two from agreeing
+     * because the coupon was ignored twice over.
      */
     public function test_the_confirmation_preview_agrees_with_what_the_order_records(): void
     {
@@ -893,6 +905,7 @@ class ResidualSafetyCorrectionsTest extends SecurityTestCase
 
         $preview = $this->callApi($store, 'confirm-order', $payload, $token);
         $previewed = (float) $preview->json('data.final_price');
+        $previewedSubtotal = (float) $preview->json('data.subtotal');
 
         $this->assertGreaterThan(0.0, $previewed,
             'The confirmation preview showed ' . $previewed . ' for an accepted coupon, so the '
@@ -903,9 +916,29 @@ class ResidualSafetyCorrectionsTest extends SecurityTestCase
             ->where('customer_id', $customer->id)->first();
 
         $this->assertNotNull($order, 'order-save did not complete, so there is nothing to compare.');
-        $this->assertSame((float) $order->product_price, $previewed,
-            'The preview said ' . $previewed . ' and the order recorded '
+
+        // THE PAYABLE AGAINST THE PAYABLE. This is the figure the docblock is about: the number the
+        // confirmation screen shows the shopper, against the number the order says they owe.
+        $this->assertSame((float) $order->final_price, $previewed,
+            'The preview told the shopper they owe ' . $previewed . ' and the order recorded '
+            . $order->final_price . ' as the amount owed.');
+
+        // AND THE REPORTING COLUMN AGAINST THE PREVIEW'S OWN REPORTING FIGURE. `product_price` is
+        // the merchant's pre-coupon merchandise subtotal, not the payable -- measured through this
+        // very handler, whose own comment at the `shipping_final_price` discard records a request
+        // that moved `product_price` to -800.0 while `final_price` stayed at the 100.0 owed. The
+        // preview's counterpart is `subtotal`, NOT `final_price`, and pairing it with `final_price`
+        // is what made this case read as a money regression for its whole life: it compared 93
+        // against 100 and both were right.
+        $this->assertSame((float) $order->product_price, $previewedSubtotal,
+            'The preview reported a subtotal of ' . $previewedSubtotal . ' and the order recorded '
             . $order->product_price . '.');
+
+        // AND THE DISCOUNT IS ACTUALLY ON THE ORDER, so neither column above can agree by both
+        // of them silently ignoring the coupon.
+        $this->assertSame(7.0, (float) $order->coupon_price,
+            'The order recorded coupon_price ' . $order->coupon_price . ', so the 7.00 the preview '
+            . 'deducted is not written anywhere on the order the merchant will be paid for.');
     }
 
     /**

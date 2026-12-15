@@ -210,17 +210,26 @@ $low_stock_threshold = \App\Models\Utility::GetValueByName('low_stock_threshold'
                             </div>
                         </div>
                  
-                              <div class="col-md-6 col-12 product-weight">
+                 {{-- ANA-006(c). THIS COLUMN IS NOT `product-weight`, AND THAT IS THE WHOLE UI
+                      HALF OF THE FIX. Variant mode hides every `product-weight` column, which is
+                      right for price and sale price -- a variant product's money lives per
+                      variant -- and was wrong for cost, which lives once on the parent row and is
+                      what the inventory valuation reads for every variant. The field was hidden
+                      from exactly the merchants whose cost it records. The required marker and
+                      the `required` attribute are dropped by the variant toggle, because the rule
+                      on that branch is `nullable`: see ProductController::update(). --}}
+                              <div class="col-md-6 col-12 product-cost">
     {!! Form::label('cost_price', __('Cost Price'), ['class' => 'form-label']) !!}
-    <span class="ss-text-danger">*</span>
+    <span class="ss-text-danger cost-price-required">*</span>
     {!! Form::number('cost_price', null, [
         'class' => 'form-control',
+        'id' => 'cost_price',
         'min' => '0',
         'step' => '0.01',
         'required' => true,
         'aria-describedby' => 'cost_price-help',
     ]) !!}
-    <x-ss.field-help for="cost_price">{{ __('What the item costs you. Required, cannot exceed the price, and never shown to customers.') }}</x-ss.field-help>
+    <x-ss.field-help for="cost_price">{{ __('What the item costs you, and never shown to customers. On a product with variants it applies to every variant.') }}</x-ss.field-help>
 </div>
                  
                  
@@ -261,7 +270,7 @@ $low_stock_threshold = \App\Models\Utility::GetValueByName('low_stock_threshold'
                         <div class="row row-gap">
                             <div class="col-12 stock_stats">
                                 <x-ss.choice-group name="stock_status" :legend="__('Stock Status:')"
-                                  :hint= + HINT1 + >
+                                  :hint="__('This is what customers see on the product page. It does not change the quantity you hold.')">
                                 <div class="col-mb-9 d-flex flex-wrap row-gap">
                                 <div class="form-check form-check-inline">
                                     <input class="form-check-input code" type="radio" id="in_stock" value="in_stock" name="stock_status" {{ $product->stock_status == 'in_stock' ? 'checked' : '' }}>
@@ -301,8 +310,11 @@ $low_stock_threshold = \App\Models\Utility::GetValueByName('low_stock_threshold'
                                         <x-ss.field-help for="low_stock_threshold">{{ __('The product list shows Low stock at or below this number. Leave 0 to use the store default.') }}</x-ss.field-help>
                                     </div>
                                     <div class="col-12 mb-3">
+                                        {{-- `J58` / `INV-006`: see the matching note in create.blade.php. The
+                                             third sentence is the one thing the ruling asks a merchant to be
+                                             able to read: enabling pre-orders does not enable backorders. --}}
                                         <x-ss.choice-group name="stock_order_status" :legend="__('Allow BackOrders:')"
-                                          :hint= + HINT2 + >
+                                          :hint="__('Decide what happens when this product runs out of stock.') . ' ' . __('Allowing backorders means customers can still order and pay for it.') . ' ' . __('Pre-orders are a separate setting. Turning them on does not allow backorders here.')">
                                         <div class="form-check m-1">
                                             <input type="radio" id="not_allow" value="not_allow" name="stock_order_status" class="form-check-input code" {{ $product->stock_order_status == 'not_allow' ? 'checked' : '' }}>
                                             <label class="form-check-label" for="not_allow">{{ __('Do Not Allow') }}</label>
@@ -793,6 +805,10 @@ $low_stock_threshold = \App\Models\Utility::GetValueByName('low_stock_threshold'
                             </div>
                             @endif
                         </div>
+                        {{-- `J61` / `PRD-002`: the product-template region. Renders NOTHING while the
+                             owner-supplied business-type allowlist is empty, which is its shipped state.
+                             See the partial's own note and BusinessTypeTemplateSurfaceTest. --}}
+                        @include('product.partials.business-type-template')
                         @stack('CustomFieldsEditView')
 
                     </div>
@@ -865,6 +881,22 @@ $low_stock_threshold = \App\Models\Utility::GetValueByName('low_stock_threshold'
                 $('.product-price-div').hide();
                 $('.product-stock-div').hide();
                 $('.product-weight').hide();
+                // ANA-006(c). The cost field STAYS; only its `required` marker goes, because
+                // the variant rule is `nullable` and an asterisk here would promise a refusal the
+                // server does not make. This runs on load because an existing variant product
+                // opens with the switch already on.
+                //
+                // THE BACKTICKS AROUND `required` ARE LOAD-BEARING, AND SO IS EVERY OTHER PAIR IN
+                // THIS PARAGRAPH. `RequiredFieldMarkerTest` scans this file for the bare word
+                // followed by whitespace, and strips Blade and HTML comments only -- not
+                // JavaScript ones. An earlier draft of this note wrote the word as prose twice,
+                // and that alone put the repeater-delete block at the foot of this file into that
+                // census as a field owing a marker: a red ratchet naming `__('Delete')`, nowhere
+                // near this line and nothing to do with the cost control. CLAUDE.md records that
+                // family in four syntaxes; a `//` comment inside a Blade <script> is a fifth, and
+                // the paragraph that warned about it was the thing that tripped it.
+                $('.cost-price-required').hide();
+                $('#cost_price').removeAttr('required');
             }
 
             // tag
@@ -1035,6 +1067,8 @@ $low_stock_threshold = \App\Models\Utility::GetValueByName('low_stock_threshold'
         // display variant hide show
         $(document).on("change", "#enable_product_variant", function() {
             $('.product-weight').show();
+            $('.cost-price-required').show();                 // ANA-006(c)
+            $('#cost_price').attr('required', 'required');     // ANA-006(c)
             $('.product-stock-div').show();
             $('#Product_Variant_Select').hide();
             $('.Product_Variant_atttt').hide();
@@ -1044,6 +1078,8 @@ $low_stock_threshold = \App\Models\Utility::GetValueByName('low_stock_threshold'
                 $('.product-price-div').hide();
                 $('.product-stock-div').hide();
                 $('.product-weight').hide();
+                $('.cost-price-required').hide();                 // ANA-006(c)
+                $('#cost_price').removeAttr('required');          // ANA-006(c)
                 $('#Product_Variant_Select').show();
                 $('.Product_Variant_atttt').show();
                 $(".use_for_variation").removeClass("d-none");
@@ -1135,8 +1171,7 @@ $low_stock_threshold = \App\Models\Utility::GetValueByName('low_stock_threshold'
                         $('#loader').fadeOut();
                         $.each(data, function(key, value) {
                             $('.attribute_options_datas').empty();
-                            $(".attribute").append('<option value="' + value + '">' +
-                                value + '</option>');
+                            $(".attribute").append($('<option>').val(value).text(value)); // P1-SEC-80: an attribute option's name is text
 
                         });
 

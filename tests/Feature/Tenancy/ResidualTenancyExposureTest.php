@@ -5,6 +5,7 @@ namespace Tests\Feature\Tenancy;
 use App\Scopes\StoreScope;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\ScansPhpMethods;
 use Tests\TestCase;
 
 /**
@@ -17,10 +18,17 @@ use Tests\TestCase;
  *
  * NOTHING HERE IS A FIX. It is a measurement of what is still open, deliberately kept adjacent to
  * the thing being measured so it cannot quietly drift out of date.
+ *
+     * ANCHOR DRIFT, 2026-11-16 (P4-F123): the six `SET FOREIGN_KEY_CHECKS` sites moved +38 in
+     * app/Models/Utility.php when CustomerAuthCheck()'s docblock was written. VERIFIED site by site
+     * that each new line holds the IDENTICAL statement (3368->3406, 3370->3408, 3393->3431,
+     * 3395->3433, 3409->3447, 3411->3449), so this is a coordinate change and no raw-query entry
+     * point moved. Same keying caveat as its sibling: `file:line` is a coordinate, not a fact.
  */
 class ResidualTenancyExposureTest extends TestCase
 {
     use RefreshDatabase;
+    use ScansPhpMethods;
 
     private const BULK_DELETE_CONTROLLER =
         'packages/workdo/BulkDelete/src/app/Http/Controllers/BulkDeleteController.php';
@@ -388,7 +396,17 @@ class ResidualTenancyExposureTest extends TestCase
     }
 
     /**
-     * Every raw query-builder entry point in the owned files, as `relative/path.php:line`.
+     * Every raw query-builder entry point in the owned files, as
+     * `relative/path.php::method() -> statement` (`ScansPhpMethods::siteName()`).
+     *
+     * THE LINE IS GONE FROM EVERY SITE NAME SINCE 2026-12-01, finishing what the 2026-11-08
+     * conversion of `test_the_single_db_raw_expression_site_is_inside_an_eloquent_query` started.
+     * That change set out the reasoning in full -- ask what each component DETECTS -- and the
+     * answer is the same for the six entry-point rows: the count catches a new site, the file
+     * catches a move, the STATEMENT catches a dropped predicate or a changed table, and the LINE
+     * catches nothing the file does not while raising a false positive on every comment added
+     * above it. Those six rows had accumulated eleven dated re-pointing notes between them, the
+     * last of which recorded SIX rows being removed by a commit about SQLite compatibility.
      *
      * `DB::table()`, `DB::select()` and friends bypass Eloquent entirely, so NO global scope
      * reaches them -- proven by execution, not assumed, in
@@ -414,7 +432,7 @@ class ResidualTenancyExposureTest extends TestCase
                 }
 
                 if (preg_match($pattern, $line)) {
-                    $sites[] = $relative . ':' . ($index + 1);
+                    $sites[] = $this->siteName($relative, $index + 1, $line);
                 }
             }
         }
@@ -454,14 +472,31 @@ class ResidualTenancyExposureTest extends TestCase
      * instead -- same strictness (a third raw query in that class still fails the count), no
      * sensitivity to prose above them.
      */
-    public function test_the_raw_query_entry_points_in_the_owned_models_are_exactly_these_twelve(): void
+    public function test_the_raw_query_entry_points_in_the_owned_models_are_exactly_these_twelve(): void   // the name is an identity; it is SIX since e0133187d -- see the 2026-12-01 note below
     {
         $sites = array_values(array_filter(
             $this->rawSqlSites(self::RAW_ENTRY_POINT_PATTERN),
-            fn (string $site) => ! str_starts_with($site, 'app/Scopes/StoreScope.php:')
+            fn (string $site) => ! str_starts_with($site, 'app/Scopes/StoreScope.php::')
         ));
 
         $this->assertSame([
+            // KEYED ON THE SYMBOL SINCE 2026-12-01, AND ELEVEN DATED RE-POINTING NOTES WENT WITH
+            // THE LINE NUMBERS.
+            //
+            // Those notes recorded +56, +58, +2, +22, +19 and +56 across these six rows, plus
+            // three "RE-READ AT THE MOVE" paragraphs, plus one removal of six rows -- and only the
+            // removal was a finding. Every other note was a human reading the previous revision
+            // out of git to confirm that a construct had MOVED and not CHANGED. Each one says so
+            // in its own words: "the SET is unchanged -- same method, same DB::table() call, and
+            // NO store predicate was added". The method and the statement were therefore the real
+            // key all along, and five of those notes even say it outright: "the line is only how a
+            // site is named".
+            //
+            // THE KEY NOW SAYS WHAT THE DOCBLOCK USED TO HAVE TO EXPLAIN. All five slug rows read
+            // `getRelatedSlugs() -> return DB::table($table)->select()->where('slug', 'like', ...)`
+            // -- one method, five copies, no `store_id` anywhere in it -- which is the finding,
+            // visible in the assertion instead of only in the prose around it.
+            //
             // ------------------------------------------------------------------------------
             // THE SLUG-UNIQUENESS HELPER. Five live copies of one method, each
             //     DB::table($table)->where('slug','like',$slug.'%')->where('id','<>',$id)->get()
@@ -477,26 +512,19 @@ class ResidualTenancyExposureTest extends TestCase
             // is the exact class of change that has already broken this storefront twice, so it
             // is recorded rather than attempted.
             //
-            // NOTE on the two models that are NOT here: ProductBrand.php:43 and
-            // ProductLabel.php:43 declare the same method but implement it with ELOQUENT
-            // (`ProductBrand::select()->...`), so they do carry global scopes and are not
-            // bypasses. Found by measuring, after a name-based assumption put them on this list.
-            'app/Models/Customer.php:150',
-            // ^ and this one is UNREACHABLE: Customer.php declares getRelatedSlugs() but contains
-            //   no `self::getRelatedSlugs(` caller, unlike the four below. Dead code -- which is
-            //   why the one model in this group that IS now scoped has no live bypass.
-            'app/Models/Product.php:108',
-            'app/Models/ProductAttribute.php:48',
-            // :47 -> :76 when F62/F62b added the empty-slug guard and the non-null
-            //   fallthrough ABOVE this method in Tag::slugs(). The SET is unchanged -- same
-            //   method, same DB::table() call, and NO store predicate was added, so the
-            //   deliberate decision recorded above still stands. The line is only how a site
-            //   is named, exactly as the User.php note below says.
-            'app/Models/Tag.php:76',
-            // :155 -> :160 when B4 added the `mobile_verified_at` cast above it. The SET is
-            // unchanged -- same method, same DB::table() call, five lines down -- which is what
-            // this census measures; the line is only how a site is named.
-            'app/Models/User.php:163',
+            // NOTE on the two models that are NOT here: ProductBrand and ProductLabel declare the
+            // same method but implement it with ELOQUENT (`ProductBrand::select()->...`), so they
+            // do carry global scopes and are not bypasses. Found by measuring, after a name-based
+            // assumption put them on this list.
+            //
+            // AND Customer's copy is UNREACHABLE: Customer.php declares getRelatedSlugs() but
+            // contains no `self::getRelatedSlugs(` caller, unlike the four below. Dead code --
+            // which is why the one model in this group that IS now scoped has no live bypass.
+            'app/Models/Customer.php::getRelatedSlugs() -> return DB::table($table)->select()->where(\'slug\', \'like\', $slug . \'%\')->where(\'id\', \'<>\', $id)->get();',
+            'app/Models/Product.php::getRelatedSlugs() -> return DB::table($table)->select()->where(\'slug\', \'like\', $slug . \'%\')->where(\'id\', \'<>\', $id)->get();',
+            'app/Models/ProductAttribute.php::getRelatedSlugs() -> return DB::table($table)->select()->where(\'slug\', \'like\', $slug . \'%\')->where(\'id\', \'<>\', $id)->get();',
+            'app/Models/Tag.php::getRelatedSlugs() -> return \DB::table($table)->select()->where(\'slug\', \'like\', $slug . \'%\')->where(\'id\', \'<>\', $id)->get();',
+            'app/Models/User.php::getRelatedSlugs() -> return DB::table($table)->select()->where(\'slug\', \'like\', $slug . \'%\')->where(\'id\', \'<>\', $id)->get();',
 
             // ------------------------------------------------------------------------------
             // Utility::cookies(). `DB::table('settings')` filtered on `created_by`, NOT on
@@ -508,26 +536,29 @@ class ResidualTenancyExposureTest extends TestCase
             // across all of them.
             // DELIBERATELY NOT FIXED here: the correct store id on the anonymous branch has to
             // come from the slug-resolved store, which is plumbing in app/Http/** and themes/**.
-            'app/Models/Utility.php:910',
+            'app/Models/Utility.php::cookies() -> $data = DB::table(\'settings\');',
 
             // ------------------------------------------------------------------------------
-            // FOREIGN_KEY_CHECKS toggles around the country/state/city reference-data import.
-            // Platform-global data with no store_id at all, so tenancy does not apply. Listed so
-            // this inventory is exhaustive rather than curated -- a filtered inventory is how a
-            // site gets missed.
-            // LINE NUMBERS SHIFTED BY 56 on 2026-10-23 (P1-ORD-01): a docblock was added to
-            // Utility::paymentWebhook() above these sites. The SITES ARE UNCHANGED -- each
-            // entry below was verified to point at the same construct it named before -- and
-            // nothing was added to or removed from this inventory. A census keyed on line
-            // numbers moves whenever a comment does, which is why the D13 store-less
-            // declaration in OwnedPathRawQueryInventoryTest keys on a statement fragment
-            // instead.
-            'app/Models/Utility.php:3368',
-            'app/Models/Utility.php:3370',
-            'app/Models/Utility.php:3393',
-            'app/Models/Utility.php:3395',
-            'app/Models/Utility.php:3409',
-            'app/Models/Utility.php:3411',
+            // THE SIX FOREIGN_KEY_CHECKS ROWS THAT USED TO SIT HERE ARE GONE, AND THAT IS A
+            // FINDING DISCHARGED RATHER THAN A ROW RE-POINTED -- the one note of the eleven that
+            // was about the code and not about arithmetic, so it is kept.
+            //
+            // `e0133187d` ("A clean database could not be seeded on the documented dev path")
+            // replaced all six `DB::statement('SET FOREIGN_KEY_CHECKS=0/1;')` calls in
+            // `Utility::country_insert()`, `state_insert()` and `city_insert()` with
+            // `\Schema::disableForeignKeyConstraints()` / `::enableForeignKeyConstraints()`,
+            // because SQLite -- which CLAUDE.md names as the dev and test database -- rejects that
+            // statement as a syntax error and `migrate:fresh --seed` aborted on it. Laravel 11's
+            // `MySqlGrammar` emits the same string verbatim, so MySQL receives byte-identical SQL;
+            // the change is equivalent on the engine and removes the raw ENTRY POINT, which is
+            // what this inventory counts. `Schema::` calls are not scope bypasses in this
+            // inventory's sense -- they issue DDL and touch no model and no row.
+            //
+            // FOUND BY A DIFFERENT LANE'S FOCUSED RUN: `e0133187d` did not update this inventory,
+            // so the dev branch carried a RED required-gate ratchet from that commit. The sharp
+            // half of the lesson is that a REMOVAL breaks a line-keyed inventory too, and a
+            // removal looks like a tidy-up rather than like a census edit. The same commit's
+            // author was the integrator and did not notice.
 
         ], $sites, 'The raw-query inventory in the owned models changed. A NEW site here is '
             . 'invisible to every global scope and needs an explicit predicate written at the '
@@ -536,10 +567,11 @@ class ResidualTenancyExposureTest extends TestCase
     }
 
     /**
-     * THE SCOPE'S OWN TWO RAW LOOKUPS, asserted by what they query rather than by line number.
+     * THE SCOPE'S OWN RAW LOOKUPS -- TWO WHEN THIS WAS WRITTEN, THREE SINCE P1-SEC-67b -- asserted by what they
+     * query rather than by line number. (The method name keeps its original wording: it is an identity.)
      *
-     * Both are raw ON PURPOSE and the reasons are worth stating, because "the tenancy scope
-     * contains two unscoped raw queries" reads like a contradiction until you see why:
+     * Each is raw ON PURPOSE and the reasons are worth stating, because "the tenancy scope
+     * contains unscoped raw queries" reads like a contradiction until you see why:
      *   - no Eloquent, so neither can re-enter this scope from inside query compilation;
      *   - no `Cachable`, so neither can re-enter the model-cache key machinery either;
      *   - and `stores` is the tenant REGISTRY -- a `stores` row has no tenant above it, so there
@@ -549,26 +581,36 @@ class ResidualTenancyExposureTest extends TestCase
      *
      * The COUNT is what makes this a real ratchet: a third raw query appearing in this class
      * fails here regardless of what it does.
+     *
+     * P1-SEC-67b MADE IT THREE, ON PURPOSE, AND THE RATCHET DID ITS JOB BY FIRING. The third is one read of `users.type` for the principal's own
+     * tenant root (`rootIsAMerchant()`): without it the owned-store set could not refuse a root that is not a merchant, so a merchant who demoted
+     * their own `type` -- or staff the operator created -- had `creatorId()` = the OPERATOR'S id and "the stores this principal owns" held the
+     * operator's stores (executed: with the check reverted, the test that drives `DELETE /menus/{id}` as a self-demoted merchant fails -- the handler answers a
+     * redirect where the narrowed scope answers 404). It is NOT a read of a
+     * TENANT-OWNED table, which is what this ratchet exists to prevent: `users` is the principals' registry on the do-not-scope list, and the
+     * statement reads a single column of the single row `creatorId()` already names. It is raw for the SECOND reason above (no `Cachable`: a cached `type` could be
+     * stale, and the cache-key machinery would run inside query compilation), NOT the first: `User` carries no `store_id` and is on the do-not-scope list, so a
+     * model read could not re-enter this scope. The first review of this change called that reason unsupported for `users`; it is.
      */
-    public function test_the_scopes_own_raw_lookups_are_exactly_two_and_both_read_the_store_registry(): void
+    public function test_the_scopes_own_raw_lookups_are_exactly_two_and_both_read_the_store_registry(): void   // the name is an identity; it now allows three -- see above
     {
         $file = 'app/Scopes/StoreScope.php';
 
         $sites = array_values(array_filter(
             $this->rawSqlSites(self::RAW_ENTRY_POINT_PATTERN),
-            fn (string $site) => str_starts_with($site, $file . ':')
+            fn (string $site) => str_starts_with($site, $file . '::')
         ));
 
-        $this->assertCount(2, $sites,
-            'App\Scopes\StoreScope must contain EXACTLY two raw queries. A third one is a new '
+        $this->assertCount(3, $sites,
+            'App\Scopes\StoreScope must contain EXACTLY three raw queries (two on the `stores` registry, one on the principals\' `users` registry). A fourth one is a new '
             . 'scope bypass written inside the scope itself. Found: ' . implode(', ', $sites));
 
-        $statements = [];
-
-        foreach ($sites as $site) {
-            $line = (int) substr($site, strlen($file) + 1);
-            $statements[] = trim(preg_replace('/\s+/', ' ', (file(base_path($file)) ?: [])[$line - 1] ?? ''));
-        }
+        /* THE STATEMENT IS IN THE SITE NAME NOW, so it no longer has to be read back out of the
+           file by line -- which was the last place in this test that still resolved a coordinate. */
+        $statements = array_map(
+            static fn (string $site) => substr($site, strpos($site, ' -> ') + 4),
+            $sites
+        );
 
         sort($statements);
 
@@ -577,10 +619,12 @@ class ResidualTenancyExposureTest extends TestCase
             // StoreScope::storeIdForSlug() -- slug => store id, i.e. the STOREFRONT tenant. This
             // one is new in this increment and is what makes per-context resolution possible.
             "\$id = DB::table('stores')->where('slug', \$slug)->value('id');",
+            // StoreScope::rootIsAMerchant() -- the type of the principal's own tenant root (P1-SEC-67b). `users`, the principals' registry.
+            "\$type = DB::table('users')->where('id', \$rootId)->value('type');",
             // StoreScope::ownedStoreIds() -- creatorId => the stores this principal owns.
             "DB::table('stores')->where('created_by', \$creatorId)->pluck('id')->all()",
-        ], $statements, 'The two raw lookups inside the scope changed shape. Both must read the '
-            . '`stores` registry and nothing else -- a raw read of a TENANT-OWNED table from '
+        ], $statements, 'The raw lookups inside the scope changed shape. Two must read the '
+            . '`stores` registry and one the `users` registry (one column of the principal\'s own root) and nothing else -- a raw read of a TENANT-OWNED table from '
             . 'inside the scope would be an unscoped cross-tenant query in the one place that '
             . 'cannot be defended by adding a predicate.');
     }
@@ -647,17 +691,12 @@ class ResidualTenancyExposureTest extends TestCase
             'There must be EXACTLY ONE DB::raw EXPRESSION site in the owned tree. A second one is '
             . 'a new raw expression that has not been argued for. Found: ' . implode(', ', $sites));
 
-        $this->assertStringStartsWith('app/Models/ActivityLog.php:', $sites[0],
+        $this->assertStringStartsWith('app/Models/ActivityLog.php::totalspend() -> ', $sites[0],
             'The single raw expression moved out of ActivityLog::totalspend(). Wherever it went, '
             . 'the argument that it is a select expression on a scoped Eloquent builder has to be '
             . 'made again there. Found: ' . $sites[0]);
 
-        $line = (int) substr($sites[0], strrpos($sites[0], ':') + 1);
-        $statement = trim(preg_replace(
-            '/\s+/',
-            ' ',
-            (file(base_path('app/Models/ActivityLog.php')) ?: [])[$line - 1] ?? ''
-        ));
+        $statement = substr($sites[0], strpos($sites[0], ' -> ') + 4);
 
         $this->assertSame(
             "->select(\\DB::raw('SUM(final_price) as total_price ,COUNT(*) as order_count'))",
@@ -679,7 +718,7 @@ class ResidualTenancyExposureTest extends TestCase
                 $this->rawSqlSites(self::RAW_ENTRY_POINT_PATTERN),
                 $this->rawSqlSites(self::RAW_EXPRESSION_PATTERN)
             ),
-            static fn (string $site) => str_starts_with($site, 'app/Helper/helper.php:')
+            static fn (string $site) => str_starts_with($site, 'app/Helper/helper.php::')
         ));
 
         $this->assertSame([], $helperSites);

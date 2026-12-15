@@ -1,0 +1,30 @@
+{
+  "capture": "product-preview-panel__ar_rtl_light.png",
+  "capturedAt": "2026-12-01T02:48:55.723Z",
+  "claimed": {
+    "surface": "product-preview-panel",
+    "route": "/product",
+    "container": "#ss-product-preview-panel",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/product",
+    "search": "",
+    "title": "Ecommercego saas - المنتج",
+    "status": 200,
+    "landmarkSelector": "#ss-product-preview-panel",
+    "landmarkFound": true,
+    "contentTextLen": 1089,
+    "contentInnerTextLen": 277,
+    "contentHead": "معاينة المنتج إغلاق المنتج Woven Panel No. 27 الوضع نشط المخزون 24 في المخزون التسعير السعر $39.00 هذا هو السعر المعروض. وهو ليس إيراداً، ول",
+    "visibleControls": 2,
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "986fa4826f4529f982f0d3e3f280c6ef"
+  }
+}

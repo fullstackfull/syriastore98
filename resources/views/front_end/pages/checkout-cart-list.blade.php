@@ -1,6 +1,17 @@
 <div class="bg-gray-50 border md:p-6 p-4 rounded-lg shadow-sm sticky top-[20px]">
     <h2 class="font-bold text-xl mb-6">{{ __('Order Summary') }}: <span class="checkout-cartcount">[{{ $response->data->cart_total_product }}]</span></h2>
 
+    {{-- THE SAME NOTICE, AND THIS IS THE PLACE IT MATTERS MOST: this block is the last thing a
+         shopper reads before paying, so a line that vanished without explanation is a trust
+         failure here rather than a cosmetic one. Same shared partial as the cart page, so the two
+         cannot drift. See GAP-241 / GAP-245. --}}
+    @include('front_end.partials.cart-unavailable-notice')
+    {{-- `J62` / `PRD-005` clause (ii): every bundle in the basket, re-validated
+         against the merchant's CURRENT definition, with a one-click remove. Renders
+         nothing when the basket holds no bundle, and nothing where
+         `carts.bundle_selection` has not been created. --}}
+    @include('front_end.partials.cart-bundle-notice')
+
     <!-- Order Items -->
     <div class="space-y-4 mb-6">
         @if (!empty($response->data->cart_total_product))
@@ -10,7 +21,13 @@
                     <input type="hidden" id="product_qty" value="{{ $product->qty }}">
                     <div class="h-20 w-20 flex-shrink-0 border bg-gray-100 rounded-lg">
                         <a href="{{ route('page.product', [$slug, getProductSlug($product->product_id)]) }}">
-                            <img src="{{ get_file($product->image) }}" alt="cart-image" class="h-full w-full object-contain rounded-lg">
+                            <picture>
+                            {{-- GAP-274 second half: the <img> is UNCHANGED; the <source> offers
+                                 narrower WebP copies when they exist and is an empty string when
+                                 they do not. --}}
+                            {!! storefront_webp_source($product->image, \App\Support\Storefront\StorefrontImageSizes::LINE_THUMBNAIL, $store->id ?? null) !!}
+                            <img loading="lazy" decoding="async" src="{{ storefront_image($product->image) }}" alt="cart-image" class="h-full w-full object-contain rounded-lg">
+                            </picture>
                         </a>
                     </div>
                     <div class="flex-grow">
@@ -21,6 +38,11 @@
                             @endif
                         </p>
                         <p class="text-sm text-gray-500">{{ $product->qty . ' x ' . currency_format_with_sym($product->final_price / $product->qty, $store->id) }}</p>
+                        {{-- `INV-006`: the LAST screen before payment. If the note is anywhere, it
+                             has to be here. --}}
+                        @include('front_end.partials.cart-line-availability')
+                        @include('front_end.partials.cart-line-bundle')
+                        @include('front_end.partials.cart-line-customisation')
                     </div>
                     <div class="price">
                         {!! \App\Models\Product::ManageCheckoutPrice($product, $store) !!}
@@ -54,6 +76,11 @@
         </div>
     @endif
 
+    {{-- `PRD-005` clause (iii): the same suggestions as the cart page, from the same partial, so
+         the two surfaces cannot drift. Last chance to add something that goes with the order --
+         and still an offer, so it carries no urgency and no pre-ticked anything. --}}
+    @include('front_end.partials.complement-rail')
+
     <!-- Coupon Code -->
     <div class="pb-4 mb-4 border-b">
         <div class="flex">
@@ -78,6 +105,38 @@
             </div>
         @endif
         @stack('clubPointPriceShow')
+        {{--
+            MKT-003 -- THE PROMOTION, SAID WHERE THE SHOPPER PAYS.
+
+            SHOWN ONLY WHEN IT TOOK SOMETHING OFF. A permanent "Promotion 0.00" row on every basket
+            is noise that teaches a shopper to stop reading the total, and this project also records
+            the opposite failure: a figure that moves with no line to explain it reads as a pricing
+            mistake. `total_bogo_price` is additive -- `total_coupon_price` below is still the COUPON
+            alone -- and `total_final_price` already has the promotion taken off.
+
+            THIS IS A SAVINGS LINE, NOT A SUBTRACTION, AND THE MINUS FORM WAS WITHDRAWN AFTER BEING
+            MEASURED. The `Subtotal` row above prints `final_price`, which the promotion has ALREADY
+            been taken off: rendered with a leading minus this column read
+            `Subtotal 200.00 / Promotion -100.00 / Total 200.00` on a real three-unit basket, i.e. a
+            shopper adding it up finds themselves overcharged by exactly the discount. Printing the
+            pre-promotion figure in `Subtotal` instead would need `get_shipping_data`'s `sub_total`
+            to move with it -- `front-theme.js` rewrites `.subtotal` from that response on every
+            shipping change, so the column would go incoherent again on the first refresh -- and that
+            figure is on live screens this slice has no business moving. So the saving is STATED
+            rather than subtracted, which is coherent on every refresh path and tells the shopper
+            exactly what the promotion gave them.
+        --}}
+        @if (($response->data->total_bogo_price ?? 0) > 0)
+            <div class="flex justify-between">
+                <span>
+                    {{ __('Promotion') }}
+                    @if (! empty($response->data->bogo_sentence))
+                        <span class="text-sm opacity-75">({{ $response->data->bogo_sentence }})</span>
+                    @endif
+                </span>
+                <span class="font-semibold bogo_amount_currency">{{ __('You saved') }} {{ currency_format_with_sym(($response->data->total_bogo_price ?? 0), $store->id) ?? SetNumberFormat($response->data->total_bogo_price ?? 0) }}</span>
+            </div>
+        @endif
         <input type="hidden" value="{{ $response->data->total_coupon_price ?? 0 }}" id="coupon_amount">
         <div class="flex justify-between">
             <span>{{ __('Coupon') }}</span>
@@ -91,6 +150,41 @@
         <div class="flex justify-between text-lg font-bold pt-2 border-t">
             <span>{{ __('Total') }}</span>
             <span class="text-primary-dark final_amount_currency shipping_total_price" final_total="{{ $response->data->total_sub_price  }}">{{ currency_format_with_sym(($response->data->total_sub_price ?? 0), $store->id) ?? SetNumberFormat($response->data->total_sub_price) }}</span>
+        </div>
+
+        {{--
+            `PRICE-006` (owner ruling 2026-12-13) -- HOW THAT TOTAL IS MADE UP, on the last screen
+            before payment. The same partial and the same service call as the cart page and the
+            cart sidebar, so the three can never show different breakdowns of the same basket.
+
+            BELOW the total and not above it, deliberately: the total is what the shopper came to
+            this column for, and a breakdown that pushes it down the page makes the important
+            figure harder to find. It is a collapsed `<details>` for the same reason.
+
+            IT DOES NOT MOVE THE TOTAL, AND IT CANNOT GO STALE BEHIND ONE. Two separate
+            properties, and the second needed work rather than a claim.
+
+            Nothing in the partial carries `.subtotal`, `.final_tax_price`,
+            `.discount_amount_currency`, `.shipping_total_price` or `.final_amount_currency`, so
+            `getshippingdata()` cannot rewrite a figure inside it -- that is the first property,
+            and it is why this panel cannot corrupt the column it sits in.
+
+            But `getshippingdata()` does not re-render this view either: it rewrites those spans
+            IN PLACE. Measured by reading `public/assets/js/front-theme.js` -- `checkout_html_2`
+            is swapped only by `get_cartlist()`, not by the shipping handler. A panel rendered
+            once would therefore have kept stating the old delivery charge beside a total the
+            shopper had just watched change. So `CartController::get_shipping_method()` returns
+            `price_breakdown_html` built from the figures that response publishes, and the script
+            replaces `.ss-pricebreak-slot` with it. Where those figures and the rows disagree the
+            service returns no rows and the slot empties, which is the honest answer.
+        --}}
+        {{-- THE SLOT. `getshippingdata()` replaces the contents of this element with the panel
+             the server re-renders for the new delivery charge, so the breakdown and the total
+             above it are always the same server computation. An empty slot is a valid state:
+             it means the service could not reconcile the rows against the new payable and
+             declined to show a breakdown at all. --}}
+        <div class="ss-pricebreak-slot">
+            @include('front_end.partials.price-breakdown')
         </div>
     </div>
 

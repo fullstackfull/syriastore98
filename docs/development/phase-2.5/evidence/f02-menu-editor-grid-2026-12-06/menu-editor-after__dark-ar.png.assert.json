@@ -1,0 +1,29 @@
+{
+  "capture": "menu-editor-after__dark-ar.png",
+  "capturedAt": "2026-12-06T11:47:04.559Z",
+  "claimed": {
+    "surface": "/menus/1/edit",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/menus/1/edit",
+    "search": "",
+    "status": 200,
+    "title": "Store Syria - القوائم",
+    "h1": "القوائم",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 337,
+    "contentInnerTextLen": 337,
+    "contentHead": "إضافة عناصر القائمة إضافة عناصر القائمة تتطلّب صلاحية يمكنك تغيير اسم هذه القائمة وإعادة ترتيب العناصر الموجودة فيها. لإضافة التصنيفات أو الصفحات أو العلامات ال",
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8217/assets/css/rtl-style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "64a2f293e77c28fbc958aecb450ab72f"
+  }
+}

@@ -55,7 +55,9 @@ use Illuminate\Http\Request;
  * and P2-06-3 had already met this exact problem on the notification screen and recorded the
  * answer: "the notification gates on `Manage Order`; the preview gates on `Show Order`. A caller
  * can hold the first and not the second, and without this the button answered 403."
- * `MerchantNotificationController:122` is that decision in code. This reuses it rather than
+ * `MerchantNotificationController::index()`'s `mayOpenOrders` is that decision in code -- cited by
+ * METHOD because the line key was already stale (`:122` landed in an unrelated comment) and
+ * `P02-K12` moved the file again. This reuses it rather than
  * inventing a second answer -- and because a principal really can hold `Manage Order` alone, an
  * order row offered to them must not carry a preview affordance that refuses them.
  *

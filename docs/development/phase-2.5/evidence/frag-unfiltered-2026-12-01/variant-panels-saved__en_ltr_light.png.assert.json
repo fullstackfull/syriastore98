@@ -1,0 +1,30 @@
+{
+  "capture": "variant-panels-saved__en_ltr_light.png",
+  "capturedAt": "2026-12-01T02:47:01.023Z",
+  "claimed": {
+    "surface": "variant-panels-saved",
+    "route": "/product/1/edit",
+    "container": ".attribute_combination",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/product/1/edit",
+    "search": "",
+    "title": "Ecommercego saas - Product",
+    "status": 200,
+    "landmarkSelector": ".attribute_combination",
+    "landmarkFound": true,
+    "contentTextLen": 75741,
+    "contentInnerTextLen": 79,
+    "contentHead": "S-Natural S-Indigo M-Natural M-Indigo L-Natural L-Indigo M/L-Natural M/L-Indigo",
+    "visibleControls": 16,
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "1c8f775e479fe04a902d44cf23bbbec2"
+  }
+}

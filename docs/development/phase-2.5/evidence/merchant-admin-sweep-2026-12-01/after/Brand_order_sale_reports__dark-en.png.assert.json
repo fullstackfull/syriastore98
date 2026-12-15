@@ -1,0 +1,29 @@
+{
+  "capture": "Brand_order_sale_reports__dark-en.png",
+  "capturedAt": "2026-12-01T01:45:27.323Z",
+  "claimed": {
+    "surface": "/Brand-order-sale-reports",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/Brand-order-sale-reports",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Sales Brand Report",
+    "h1": "Sales Brand Report",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1773,
+    "contentInnerTextLen": 1534,
+    "contentHead": "This year Last month This month Last 7 days Or pick a date Generate Brands Apply Reset Damascene Silk Not available This year (2026) The total value of items or",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "7b783a1b7d65fd790696c1739ddaea84"
+  }
+}

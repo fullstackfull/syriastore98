@@ -51,7 +51,10 @@ class DeliverySyriaController extends Controller
                     throw: false
                 )
                 ->get(
-                    'https://jingle-name-buddhism.ngrok-free.dev/api/parcel/list-with-security',
+                    /* GAP-447: one resolver, shared with `PaymentService`'s parcel push, which
+                       warns whenever the hardcoded tunnel is still the destination. This request
+                       carries the merchant's bearer token. */
+                    \App\Support\Delivery\DeliverySyriaEndpoint::url('/api/parcel/list-with-security'),
                     [
                         'visible' => $visible,
                         'page' => $page,

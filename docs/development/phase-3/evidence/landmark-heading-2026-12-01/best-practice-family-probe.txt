@@ -1,0 +1,4 @@
+
+  8 load(s), axe tag best-practice, ALL rules in it
+    image-redundant-alt                   3 node(s)  1 page(s)
+        e.g. <img src="http://127.0.0.1:8947/images/product-placeholder.png" alt="Herbs" class="w-full h-full obj

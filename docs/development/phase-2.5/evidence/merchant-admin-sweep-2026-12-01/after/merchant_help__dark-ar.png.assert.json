@@ -1,0 +1,29 @@
+{
+  "capture": "merchant_help__dark-ar.png",
+  "capturedAt": "2026-12-01T01:48:32.213Z",
+  "claimed": {
+    "surface": "/merchant-help",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/merchant-help",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - مساعدة",
+    "h1": "مساعدة",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 445,
+    "contentInnerTextLen": 445,
+    "contentHead": "جميع الأدلّة مركز التوثيق الكامل، مُجمَّعاً حسب الجزء الذي يغطّيه من متجرك. البداية أنشئ متجرك الأول اختر باقة المنتجات أضف منتجاً الخيارات والمتغيّرات المخزون ",
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/rtl-style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "a8cff705f75b7d50029013ff80da146f"
+  }
+}

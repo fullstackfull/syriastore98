@@ -1,0 +1,79 @@
+D-25 LIGHT ARM -- MUTATIONS, each one applied to ONE RULE BODY and restored byte-for-byte.
+
+WHY PER RULE BODY. The dark rule and the light rule carry the SAME six selectors and the SAME
+value, so an assertion written over the whole sheet is satisfied by either one and a mutation to
+one of them survives. That is the same-rule masking this repository has already been bitten by
+-- a dropped 44px target survived because another component carried the same rule. M3 is the
+control for it: .btn-primary is removed from the LIGHT rule only, while the DARK rule still
+names it, and the assertion still reddens.
+
+Each mutation asserts its own premise: the search string must match EXACTLY ONCE or nothing is
+changed and the run says so. Every one below matched once, was applied, and was restored.
+
+mutation                                   what reddens
+------------------------------------------ ------------
+=== M1-drop-light-repoint   (mutated sha 2c8b393356be)
+      ⨯ the design system declares exactly one chrome re point per appearan… 0.01s  
+      ⨯ both arms of every re point clear aa on the shipped brand            0.01s  
+      ⨯ the ink the stylesheet resolves clears aa on every brand in both ap… 1.30s  
+      ⨯ seven brands keep the exact light ink they had and four change       0.04s  
+      Tests:    4 failed, 19 passed (1101 assertions)
+    restore: public/css/store-syria-ds.css: OK
+
+=== M2-drop-light-rail-ink   (mutated sha 692a89871c76)
+      ⨯ every family takes its ink from the token in both appearances        0.13s  
+      Tests:    1 failed, 22 passed (1066 assertions)
+    restore: public/css/store-syria-ds.css: OK
+
+=== M3-drop-btn-primary-from-light-repoint   (mutated sha b4b1bf75cf1c)
+      ⨯ every re point names every selector family that carries the host br… 0.01s  
+      ⨯ the ink the stylesheet resolves clears aa on every brand in both ap… 0.81s  
+      ⨯ seven brands keep the exact light ink they had and four change       0.03s  
+      Tests:    3 failed, 20 passed (1026 assertions)
+    restore: public/css/store-syria-ds.css: OK
+
+=== M4-light-repoint-literal-white   (mutated sha ab51265da50d)
+      ⨯ both arms of every re point clear aa on the shipped brand            0.01s  
+      ⨯ the ink the stylesheet resolves clears aa on every brand in both ap… 0.77s  
+      ⨯ seven brands keep the exact light ink they had and four change       0.02s  
+      Tests:    3 failed, 20 passed (923 assertions)
+    restore: public/css/store-syria-ds.css: OK
+
+=== M5-light-repoint-on-theme-light   (mutated sha a55933e74bb6)
+      ⨯ the design system declares exactly one chrome re point per appearan… 0.02s  
+      ⨯ no re point reaches outside the admin shell or a dark scope          0.01s  
+      ⨯ the ink the stylesheet resolves clears aa on every brand in both ap… 1.16s  
+      ⨯ seven brands keep the exact light ink they had and four change       0.03s  
+      Tests:    4 failed, 19 passed (1132 assertions)
+    restore: public/css/store-syria-ds.css: OK
+
+=== M6-light-repoint-dark-fallback   (mutated sha 1a1cd9f73e09)
+      ⨯ both arms of every re point clear aa on the shipped brand            0.01s  
+      Tests:    1 failed, 22 passed (1051 assertions)
+    restore: public/css/store-syria-ds.css: OK
+
+=== M7-drop-dark-repoint   (mutated sha f7d491d5dd8a)
+      ⨯ the design system declares exactly one chrome re point per appearan… 0.01s  
+      ⨯ both arms of every re point clear aa on the shipped brand            0.01s  
+      Tests:    2 failed, 21 passed (1019 assertions)
+    restore: public/css/store-syria-ds.css: OK
+
+READING THE TABLE
+
+M1 drops the light re-point. The INERT-DECLARATION guard stays GREEN, because the tab-rail
+   ink rule is still there -- the two rules are independently load-bearing and the tests say
+   which is which rather than failing as one block.
+M2 drops ONLY the tab-rail ink rule. Exactly one test reddens: the guard. Everything about the
+   re-point stays green, which is precisely the 'declared and inert' shape this project has
+   shipped twice before and the reason that guard exists at all.
+M3 removes .btn-primary from the LIGHT rule while the DARK rule still names it. Caught.
+M5 is the mistake a later author would really make: [data-ss-theme="light"] instead of
+   [data-ss-admin]. It parses, it looks right, and the attribute does not exist in light mode.
+   FOUR tests redden, including the resolution test -- so the inertness is ENFORCED and not
+   merely documented in a comment.
+M7 drops the DARK rule. The resolution test stays GREEN, honestly: the light rule is
+   appearance-neutral and covers the dark admin shell too. What holds the dark rule is the
+   per-appearance count and the confinement set, which both redden. Said here rather than
+   left for a reader to discover, because a green resolution test after dropping the dark
+   rule could be mistaken for the dark rule being dead code. It is not: it reaches a dark
+   page that is not the admin shell.

@@ -6,8 +6,13 @@
     $workspacepriceyearly = !empty($plan) ? $plan->price_per_workspace_yearly : 0;
     $planprice = !empty($plan) ? $plan->package_price_monthly : 0;
     $planpriceyearly = !empty($plan) ? $plan->package_price_yearly : 0;
-    $currancy_symbol = admin_setting('defult_currancy_symbol');
-    $admin_settings = getAdminAllSetting();
+    // GAP-480: this is a PUBLIC, auth-free page. `admin_setting()` and `getAdminAllSetting()` fall
+    // through to the lowest-id merchant's bag with no store predicate (P01-LEDGER-SEC-26), so every
+    // value shown here is read from the platform operator's bag instead (getSuperAdminAllSetting) --
+    // see HomeController::Pricing(). Defined first so the derived values below can use it.
+    $admin_settings = getSuperAdminAllSetting();
+    $currancy_symbol = $admin_settings['defult_currancy_symbol'] ?? '';
+    $currancy_code = $admin_settings['defult_currancy'] ?? '';
 @endphp
 @extends($layout)
 @section('page-title')
@@ -57,14 +62,14 @@
                         <div class="package-card">
                             <div class="package-card-inner">
                                 <div class="package-itm">
-                                    <img src="{{ (!empty(admin_setting('favicon')) && check_file(admin_setting('favicon'))) ? get_file(admin_setting('favicon')) : get_file('uploads/logo/favicon.png')}}{{'?'.time()}}" alt="">
+                                    <img src="{{ (!empty($admin_settings['favicon'] ?? '') && check_file($admin_settings['favicon'])) ? get_file($admin_settings['favicon']) : get_file('uploads/logo/favicon.png')}}{{'?'.time()}}" alt="">
                                 </div>
                                 <div class="package-content flex-grow-1  px-3">
                                     <h4>{{ __('Basic Package')}}</h4>
                                     <div class="text-muted">{{ __('+'.count($modules).' Premium Add-on')}}</div>
                                 </div>
                                 <div class="price text-end">
-                                    <ins class="plan-price-text">{{ $planprice . ' ' . admin_setting('defult_currancy')  }}</ins>
+                                    <ins class="plan-price-text">{{ $planprice . ' ' . $currancy_code  }}</ins>
                                     <span class="time-lbl text-muted plan-time-text">{{ __('/Month') }}</span>
                                 </div>
                             </div>
@@ -941,7 +946,7 @@
             var userpricetext = userprice * user;
             var workspacepricetext = workspaceprice * workspace;
 
-            $(".plan-price-text").text(planprice + ' {{ admin_setting("defult_currancy") }}');
+            $(".plan-price-text").text(planprice + ' {{ $currancy_code }}');
             $(".plan-time-text").text(time);
 
             $(".planpricetext").text(planprice + currancy_symbol);
@@ -954,6 +959,11 @@
             ChangePrice()
         });
     </script>
+    {{-- GAP-480: this fire-and-forget module-selection preview POSTs to `guest.module.selection`,
+         a route no file in this repo declares; calling route() on it throws and 500s the whole
+         public pricing page. Guard it so the page renders, and so the block revives automatically
+         if a module (e.g. LandingPage) that declares the route is active. --}}
+    @if(\Illuminate\Support\Facades\Route::has('guest.module.selection'))
     <script>
        $(document).on("click",".user-register-btn",function()
        {
@@ -992,6 +1002,7 @@
             });
        });
     </script>
+    @endif
     <script>
         $(document).on("click",".register-form-btn",function()
         {

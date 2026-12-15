@@ -3561,7 +3561,7 @@ no tenant resolves**) and writes `$note->store_id = $order->store_id` — the **
 |---|---|---|
 | `OrderMutationTest::test_merchant_cannot_assign_another_stores_order` | a foreign **order** | `Manage Order` |
 | `DeliveryBoyScopeTest::test_an_order_cannot_be_assigned_to_another_stores_driver` | a foreign **driver** | `Manage Order` |
-| `DeliveryBoyScopeTest::test_the_merchants_own_driver_passes_the_guard...` | the positive case | `Manage Order` |
+| `DeliveryBoyScopeTest::test_the_merchants_own_driver_passes_the_guard_and_the_handler_completes` | the positive case | `Manage Order` |
 
 Every one grants the permission and varies only the tenancy. So **nothing asserted the permission
 was required at all**: `OrderPolicy::assign()` delegating to `allow($actor, $order, 'Manage Order')`
@@ -4470,12 +4470,12 @@ PROBE staticsdata    200
 needed a fixture to tell the truth.
 
 Two changes followed. Every "is served" assertion is now `assertSame(200, ...)`, so a crash cannot
-read as success. And `SecurityTestCase::requireCurrencyRatesStandIn()` supplies the **test-local
+read as success. And `SecurityTestCase`'s `requireCurrencyRatesStandIn()` supplied the **test-local
 minimum** — copied verbatim from `WebSettingsSecretsTest::setUp()` and `ChatgptKeyDisclosureTest`,
-the two tests that already face this, so the suite has one shape rather than three. That is **not**
+the two tests that already faced this, so the suite had one shape rather than three. That is **not**
 inventing the production schema, which `GateFSchemaContainmentTest` forbids outright and which is
 why the parked draft keeps its columns commented out; the measured production columns live in
-`docs/GATE-F-VERIFIED-SCHEMA.md`.
+`docs/GATE-F-VERIFIED-SCHEMA.md`. **SUPERSEDED 2026-11-02, AND THE DEFENCE IN THE TWO SENTENCES ABOVE IS REFUTED — recorded 2026-12-02: GATE F wave 5 DELETED that stand-in *because* it DID invent a money schema (columns only, none of production's unique or foreign keys), and renamed it `assertCurrencyRatesIsMigrated()`, which creates nothing, asserts the migration, and says in its own message "Do NOT answer this by creating the table here".**
 
 **The rule:** `assertNotSame($bad, $actual)` is a weak assertion wherever the endpoint can fail in
 a third way. On a surface with an unmanaged table under it, there is always a third way.
@@ -8867,7 +8867,7 @@ all three.
    cache. A probe inside the request printed `cover_image_path=''` and
    `StoredUpload::resolve()=NULL`, so the file deletion the case existed to detect was a silent
    no-op — and the case passed against a live bite. CLAUDE.md said only `User` was cached; the real
-   census is **79 of the 95** models in `app/Models/`, and that section now names the 16 exceptions
+   census is most models in `app/Models/` are `Cachable`, and CLAUDE.md §1 names every exception
    instead of the rule.
 
 A fourth, smaller one: a column-only assertion is not a witness for a branch having *run*. Under the
@@ -9885,11 +9885,11 @@ was ever written for a real Paytm purchase**.
 `pending` intents but not `consumed` ones whose `plan_order_id` is still null — precisely
 requirement 5's "payment succeeded but entitlement assignment failed" state. Now both.
 
-**F240, recorded and deliberately not fixed.** See the handoff's findings table. A third member of
-the F234 family that F234's own census missed, because the census asked a narrower question than
-the family's name. Its premise is pinned by
-`PlanCouponRefusalPersistsNothingTest::test_premise_f240_the_paytm_free_plan_branch_writes_a_column_that_does_not_exist`,
-so if anyone adds `users.plan` the finding dissolves loudly rather than rotting.
+**F240, recorded and deliberately not fixed AT THE TIME — FIXED SINCE [2026-11-01].** See the
+handoff's findings table. A third member of the F234 family that F234's own census missed, because
+the census asked a narrower question than the family's name. Its premise was pinned by
+`PlanCouponRefusalPersistsNothingTest` → `test_premise_f240_the_paytm_free_plan_branch_writes_a_column_that_does_not_exist`;
+the live case is `PlanCouponRefusalPersistsNothingTest::test_f240_the_free_plan_coupon_is_consumed_only_after_the_plan_activates`, which still asserts `users.plan` is absent.
 
 A probe of that branch through the real route is worth recording for the reason it failed:
 **302, nothing written.** The branch's coupon lookup is `PlanCoupon::whereRaw('BINARY \`code\` = ?')`,
@@ -9925,7 +9925,7 @@ and the activation is refused permanently with no order, no entitlement and no r
 plan purchase, every time**, the moment the migration ran.
 
 **The repository had already decided this exact question, in the opposite direction.**
-`PaystackPaymentController:436-441`:
+`PaystackPaymentController::getPaymentStatus()`:
 
 > *"Both non-empty and different is a real mismatch; an empty one means the platform has not
 > configured a currency, and refusing every purchase over a missing setting would be the wrong
@@ -10546,3 +10546,55 @@ control's passing condition is an *empty result*, the empty result has to be pro
 measurement and not an error. The `.env` guard keyed success on an **absence**; these two keyed
 success on an **unchecked emptiness**; the translation baseline keyed success on a **declaration**
 nobody re-checked. Same family, three different disguises.
+
+---
+
+## 2026-12-13 — the Phase 02 browser suite, run for the first time since the handover
+
+`P01-LEDGER-OWN-05` left `browser-checks-p02.cjs` wired behind `SS_RUN_P02=1` and out of CI behind
+one named cause: `fixtures/dashboard-after.php` supplied no `$ssRevenueFigure`, so
+`CaveatedFigure`'s guard threw *"Received NULL for Order value"* on all twelve dashboard renders.
+Repairing that uncovered three more, and the order they were found in is the evidence:
+
+| # | what it was | how it presented | measured before → after |
+|---|---|---|---|
+| 1 | the fixture builds no `CaveatedFigure` | `render-all-fixtures.sh` **exit 255** | 0 of 12 dashboard fixtures → 12 of 12 |
+| 2 | the expander cannot see past `<?php echo e_($attributes); ?>` inside an opening tag, so `figure.blade.php`'s nested `<x-ss.stat ... />` was "unclosed" and DROPPED | **exit 0**, a literal ` />` in the page, no tile | `.ss-stat__hint` 0 → 1; `SYP 1,284,500.00` absent → present |
+| 3 | the preview head omits `assets/css/customizer.css`, which the real layout loads unconditionally | ten contrast FAILs on a surface the product does not render | 150 passed / **10 failed** → 160 / 0 |
+| 4 | the suite takes an ORIGIN but the runner hands both suites `…/preview/` | `page.frames()[1]` undefined; **zero checks**, caught by the non-vacuity floor as a crash rather than a verdict | runner exit 1 → `browser checks: all suites passed` |
+
+Two of the four are the shapes this document keeps returning to. #2 is **exit 0 with less
+measured** — the render succeeded and the thing under test was simply not on the page. #3 is a
+**harness measuring something the product does not paint**: `customizer.css` carries
+`.dash-sidebar.light-sidebar { background: #fff }` at (0,2,0), which beats `.dash-sidebar` at
+(0,1,0), and `partision/sidebar.blade.php` writes both classes unconditionally — so the real drawer
+is white below 1025px and the preview's was `#1c232f`. That also explains why ledger F8's
+light-on-dark repair was removed by P2.5-PKG-A-02 and why its removal looked like a regression here.
+
+Two further false signals were standing in front of all of this and are now gone: **two permanent
+"unclosed component: x-ss.figure" warnings**, emitted because `figure.blade.php` names
+`<x-ss.figure>` inside its own exception strings (the census-reads-comments trap, in a component
+expander), and **eleven "Array to string conversion" warnings per render** from the `route()`
+stand-in concatenating an array of named parameters.
+
+### What was run
+
+```
+php artisan test tests/Feature/Merchant/DashboardPreviewFigureCarriesTheRealCaveatsTest.php
+                                                           4 passed, 15 assertions
+php artisan test tests/Unit/Ui/DashboardPreviewMutationRosterIsLiveTest.php
+                                                           2 passed, 4 assertions
+python3 tests/Support/bin/mutate-p01-own-05-dashboard-preview-figure.py
+                                                           5 of 5 CAUGHT
+php artisan test tests/Unit/Governance                     172 passed, 2,163 assertions
+bash docs/design-system/tools/run-browser-checks.sh        design-system 67 passed, 1 declared
+                                                           Phase 02    160 passed, 0 failed
+                                                           browser checks: all suites passed
+```
+
+The fixture's caveat list is a DUPLICATE of `GrossMerchandiseValue::for()`'s inline
+`[MetricCaveat::FLOAT_PRECISION]` — the metric exposes no accessor and the preview harness has no
+database or autoloader — so per `CLAUDE.md` it is only safe because something checks it. The check
+RUNS the shipped metric against a seeded store and compares the two lists as sets in both
+directions, and carries a control (a store whose `currency_code` is unrecorded produces a LONGER
+list) so that the agreement cannot be two empty arrays agreeing.

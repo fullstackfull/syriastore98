@@ -28,8 +28,9 @@ use Tests\Feature\Security\SecurityTestCase;
  * -------------------------------------------------------------------------------------------------
  * WHY THE CLEAR ALONE IS NOT THE FIX, which is the half this file exists to measure.
  *
- * The POS screen fires BOTH requests from ONE click — `pos/index.blade.php:829` posts the sale,
- * `:866` gets the receipt — and nothing orders them. Sessions are read-modify-write with no lock:
+ * The POS screen fires BOTH requests from ONE click — the `.payment-done-btn` click handler in `pos/index.blade.php`
+ * posts the sale, that view's `[data-pos-ajax-popup]` click handler gets the receipt — and nothing orders
+ * them. Sessions are read-modify-write with no lock:
  * each request loads the session when it starts and saves it when it ends, so the last writer
  * wins. Two presses in flight together both read the basket before either writes, both pass any
  * `isset($sales)` test, and the save of whichever finishes last puts the basket BACK for a third.
@@ -335,7 +336,8 @@ class PosSaleIdempotencyTest extends SecurityTestCase
          * reads `data.code == 200` and `== 404`; anything else is swallowed without a word to the
          * cashier, who would press again believing the till is dead. A 4xx routes into the
          * screen's existing `error:` callback, which already shows `data.error` as a toast
-         * (`resources/views/pos/index.blade.php:857-861`) — so the refusal is visible with no
+         * (the `error:` callback of that view's `.payment-done-btn` click handler) — so the refusal is
+         * visible with no
          * front-end change at all.
          */
         $this->assertSame(409, $response->getStatusCode(),

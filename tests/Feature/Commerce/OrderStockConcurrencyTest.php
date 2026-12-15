@@ -252,9 +252,37 @@ class OrderStockConcurrencyTest extends TestCase
      * exists so the oversell guard is never widened into a silent removal of
      * the backorder feature.
      */
+    /**
+     * **PREMISE REVISED 2026-12-02 BY THE OWNER'S `J74` RULING, AND THE OLD ONE IS KEPT VERBATIM
+     * BELOW RATHER THAN DELETED.**
+     *
+     * This case read:
+     *
+     *     foreach ([null, 'notify_customer'] as $status) {
+     *         $product = $this->makeProduct(['product_stock' => 1, 'stock_order_status' => $status]);
+     *         $result = $this->stock->decrementProductStock($product, 3);
+     *         $this->assertTrue($result['applied'], 'backorder must still be allowed');
+     *         $this->assertSame(-2, $this->stockOf($product->id));
+     *     }
+     *
+     * The `'notify_customer'` half is unchanged and is the whole of what it was written to protect:
+     * a merchant who explicitly permits a backorder must keep getting one, and tightening that away
+     * would silently remove a shipped merchant-facing feature.
+     *
+     * **`null` was in that list as a THIRD backorder configuration, and it is not one any more.**
+     * The owner's `J74` of 2026-12-02 is *"Overselling must require explicit permission"*, so a row
+     * nobody chose for now REFUSES rather than overselling — `INV-004`'s *«منع البيع فوق المتاح
+     * افتراضياً»*, prevent selling above available **by default**. `null` has therefore moved to
+     * {@see test_a_product_with_no_recorded_backorder_choice_no_longer_decrements_below_zero()},
+     * which asserts the opposite outcome on the same fixture, so the vocabulary change reads as
+     * deliberate rather than as this case quietly losing an element.
+     *
+     * The full measurement, and the compatibility clause that keeps untracked products selling, is
+     * `tests/Feature/Commerce/J74LegacyBackorderNullMeasurementTest`.
+     */
     public function test_backorder_products_still_decrement_below_zero(): void
     {
-        foreach ([null, 'notify_customer'] as $status) {
+        foreach (['notify_customer', 'allow'] as $status) {
             $product = $this->makeProduct(['product_stock' => 1, 'stock_order_status' => $status]);
 
             $result = $this->stock->decrementProductStock($product, 3);
@@ -262,6 +290,29 @@ class OrderStockConcurrencyTest extends TestCase
             $this->assertTrue($result['applied'], 'backorder must still be allowed');
             $this->assertSame(-2, $this->stockOf($product->id));
         }
+    }
+
+    /**
+     * `J74` — THE HALF THAT MOVED, ASSERTED HERE SO THE CHANGE IS NOT SILENT.
+     *
+     * The fixture is the one the case above used: `track_stock = 1`, one unit in stock, three
+     * ordered, `stock_order_status` NULL. It oversold to **-2** before the ruling and refuses now.
+     * The stock figure is asserted as well as the outcome, because a refusal that still decremented
+     * would satisfy the outcome string and oversell the shop anyway.
+     */
+    public function test_a_product_with_no_recorded_backorder_choice_no_longer_decrements_below_zero(): void
+    {
+        $product = $this->makeProduct(['product_stock' => 1, 'stock_order_status' => null]);
+
+        $result = $this->stock->decrementProductStock($product, 3);
+
+        $this->assertFalse(
+            $result['applied'],
+            'a product nobody recorded a backorder choice for still oversold; it answered -2 before '
+            . 'the J74 ruling and must refuse now'
+        );
+        $this->assertSame(ProductStockService::INSUFFICIENT, $result['reason']);
+        $this->assertSame(1, $this->stockOf($product->id), 'and the unit must not have left');
     }
 
     /**

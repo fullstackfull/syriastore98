@@ -248,6 +248,59 @@ list · visually-hidden and skip-link utilities.
 
 See the gallery for every variant and state rendered live.
 
+### Which table vehicle — the one decision this system makes twice
+
+**The merchant admin has two table systems, and picking the wrong one leaves a class that is
+inert.** Both are part of the design system; neither is a fallback for the other. The question
+that decides it is not how the table looks, it is **whether a library initialises it**.
+
+| | the table is initialised by a library | the table is static markup |
+|---|---|---|
+| vehicle | **`.ss-dt-card-body` on an ancestor** of the table | **`.ss-table ss-table--stack` on the table itself** |
+| why | every rule is keyed `` `.ss-dt-card-body table.dataTable` ``, and `dataTable` only exists at run time — simple-datatables adds it via `public/js/custom.js`, jQuery DataTables via `.DataTable()` | `table.dataTable` never matches static markup, so `.ss-dt-card-body` would be a class that does nothing |
+| what it brings | 13px semibold sentence-case headers, dark-safe row rule, row hover, tabular figures, pinned action column, themed empty state | `text-align: start` (mirrors with no RTL arm), sticky muted header, dark-safe row rule, `.ss-table__num` for money, `.ss-table__sort` as a real `<button>` |
+| phone | `--stack` is implicit: `observeStackedTables()` selects `.ss-dt-card-body table` | `--stack` is explicit and must be asked for |
+
+Three rules come with it, each of which has cost a defect here:
+
+- **The class must be on an ANCESTOR in the parsed tree, not merely present in the file.** A
+  wrapper added to the wrong element reads identically to a grep and does nothing on the page.
+- **Never `ss-table--stack` without the `ss-table` base.** The stacked CSS keys on
+  `.ss-table.ss-table--stack` and goes inert, while `observeStackedTables()` still matches
+  `.ss-table--stack` and states ARIA roles on a table that was never set to `display: block`.
+- **A scroll wrapper holding a visually hidden element needs `.ss-table-wrap`, not only
+  Bootstrap's `.table-responsive`.** `.ss-visually-hidden` is `position: absolute`, so inside a
+  static scroll container its containing block sits *outside* the scroller: measured at +484px of
+  document overflow at 390px from one hidden label. `.ss-table-wrap` is the positioning context.
+  Add it alongside `.table-responsive`; do not replace Bootstrap's class, which the vendored
+  modules' escaping dropdowns rely on.
+
+- **A COLUMN table stacks; a LABEL/VALUE table must not.** `labelTableCells()` reads a cell's
+  label from `thead tr` — not from `scope`, which it never looks at. So a table with a
+  `<thead><tr>` stacks correctly and every card cell carries its column name, while a table whose
+  rows are `<th scope="row">` label + value has no column headings to read and stacking it
+  produces cards of unlabelled values. Those get `.ss-table` for the typography and deliberately
+  **not** `--stack`; they are already two columns wide and fit a phone. And write the `<tr>`
+  explicitly: the HTML parser inserts one for a bare `<th>` inside `<thead>`, so the browser is
+  fine either way, but a stacked table whose headings depend on parser error recovery is a
+  contract no source census — and no reader — can verify from the markup.
+
+Both vehicles are deliberately **scoped**. An unscoped table rule reaches every table in all 70
+vendored WorkDo modules, which `DesignSystemStylesheetScopeTest` refuses — so joining a table to
+the system is always an opt-in, one table at a time.
+
+**The census is `tests/Unit/Ui/EveryTableIsOnATableVehicleTest`, and this paragraph used to name
+the wrong one.** It said `MerchantResidualTablesUseDesignSystemTest` *"enumerates the safe set, so
+a merchant table added tomorrow is a finding by default"*, which was not true of it: its
+population is **fifteen file names**, so a table on a sixteenth screen was invisible to it. That
+was measured, not argued — the operator's Phase 05 and 06 dashboards were carrying **twenty**
+tables on neither vehicle, `/platform/analytics` among them, on screens that list was never going
+to name. The replacement walks **every Blade file under `resources/views`** and requires each
+table to be on a vehicle or its file to be declared in an exemption list with a written reason, so
+a new screen with a bare table fails without anybody remembering the test exists. The older test
+is kept: it holds the fifteen screens' other properties (numeric alignment, `scope`, the
+`ss-dt-num` treatment) that the wider census does not ask about.
+
 ### Conventions worth knowing
 
 - **State comes from ARIA, not from classes.** Invalid fields key off `aria-invalid="true"`,
@@ -298,3 +351,126 @@ paragraph colour and its runtime toggle, and a before/after comparison against t
 2. Add the new foreground/background pair to the contrast checker and re-run it.
 3. Use logical properties only. If you type `left` or `right`, stop.
 4. Render it in the gallery in all four combinations (LTR/RTL × light/dark) before committing.
+
+---
+
+## `.ss-iconbadge` — a decorative tinted tile for a section glyph (`P2.5-C-01`, 2026-12-06)
+
+```html
+<div class="ss-iconbadge ss-iconbadge--info" aria-hidden="true">
+    <svg viewBox="0 0 36 36" fill="none">…</svg>
+</div>
+<h5 class="mb-0">{{ __('Shipping Information') }}</h5>
+```
+
+A 2.75rem square, `border-radius: var(--ss-radius-sm)`, holding a 2.25rem inline `<svg>`. Two
+variants, `--info` and `--danger`, which take their tint from `--ss-*-bg` and their ink from
+`--ss-*-fg`; both pairs have values in `:root`, `[data-ss-theme="dark"]` and the
+`prefers-color-scheme: dark` block, so the tile follows the scheme with nothing per-screen.
+
+**Three rules, each of which exists because its absence shipped.**
+
+1. **`aria-hidden="true"` on the tile.** The glyph is decorative; the section name is in the
+   heading beside it. Without it a screen reader announces an unnamed graphic.
+2. **The ink comes from CSS, not from the markup's paint attribute.** A CSS declaration beats an
+   SVG presentation attribute at any specificity, so the component sets `fill: currentColor` on
+   every paintable child (`path`, `circle`, `rect`, `polyline`, `polygon`, `line`) and `stroke:
+   currentColor` only on `[stroke]`. The narrowing is deliberate: a filled glyph that declares no
+   stroke gains one at the initial `stroke-width: 1` and visibly thickens. Change the attribute in
+   the markup as well, so it does not name a colour it no longer paints — but the CSS is what makes
+   it true.
+3. **`fill` must be set on the elements, not inherited.** An `<svg fill="none">` root sets an
+   inherited CSS property at zero specificity, so a child that declares no fill of its own inherits
+   `none` and paints nothing.
+
+**NEVER PUT `!important` IN A PRESENTATION ATTRIBUTE.** `/order/view` carried
+`fill="rgba(255, 174, 189, 0.41) !important"` on a `<circle>`. `!important` is a CSS *declaration*
+keyword and is not part of the `<color>` grammar an attribute accepts, so the whole value is
+invalid, the attribute is dropped, and — by rule 3 — the element paints nothing at all rather than
+falling back to black. One tag away, in the `style` ATTRIBUTE of the wrapping `<div>`, the same two
+words are valid and that tile did paint, so a reader "fixing" the obvious one would have changed
+the one that worked. Nothing in the suite could see it: this project's contrast instrument is a
+text-node compositing walk, and a glyph has no text node.
+`OrderScreenIconBadgeTest::test_no_view_voids_an_svg_presentation_attribute_with_important` is now a
+default-deny census over every Blade file in `resources/views`, in all six SVG paint attributes.
+
+Measured ink-on-tile, computed from the declared tokens by that test rather than quoted:
+
+| | light | dark |
+|---|---|---|
+| `--info` | `#3f3a8f` on `#f0eefb` — **8.28:1** | `#b6b1ef` on `#1d1b3d` — **8.25:1** |
+| `--danger` | `#8c1d17` on `#fdeeee` — **8.09:1** | `#f3a9a4` on `#2c1413` — **9.06:1** |
+
+WCAG 1.4.11 does **not** apply to these glyphs — they are `aria-hidden` and carry no information —
+so the figures are a design floor rather than a success criterion. They are computed anyway because
+a tile whose ink does not follow the scheme is a visible defect whether or not a criterion names it,
+and because a number nobody computes is how a hard-coded `#E8F8FF` survived a dark-mode sweep: the
+tile is its own background, so the glyph on it never failed a check while the pale square sat on a
+`#262b33` surface. The tile against the page surface is deliberately 1.15:1 to 1.21:1 — it is a
+tint, not a boundary.
+
+**Not measured in a browser.** Both screens were checked by source census and by arithmetic over the
+stylesheet. No capture was taken and no human has looked at them; visual acceptance is outstanding.
+
+### Choosing between the two table systems, and the third option
+
+`docs/design-system/README.md` already records `.ss-dt-card-body table.dataTable` versus
+`.ss-table` / `.ss-table--stack`, and the COLUMN-vs-LABEL/VALUE rule for which takes `--stack`.
+Two further facts, both measured on 2026-12-06:
+
+- **`.ss-table--stack` needs the table to be in the document at `DOMContentLoaded`.**
+  `observeStackedTables()` runs once from `init()`, queries `.ss-table--stack` at that moment and
+  observes only the subtrees of the tables it finds; there is no document-level observer. So a
+  table injected later — an AJAX fragment loaded into a modal — is never labelled and never gets
+  its `role` attributes, and `--stack` on one is **worse** than leaving it alone, because
+  `display: block` destroys the implicit table semantics with nothing to restore them.
+- **A label/value table in a narrow container wants `<dl class="ss-deflist">`, not a table class.**
+  `.ss-deflist` is a two-column grid that collapses to one column below the breakpoint in pure CSS,
+  so it reflows where a two-column table cannot, and `<dt>`/`<dd>` give the pairing that a `<th>`
+  without `scope` did not. `/order/show` (the operator's bank-transfer approval modal) was
+  converted on exactly these two grounds.
+
+And a token that matches **no** selector is not a vehicle: `class="table datatable"` with a
+lower-case `t` appeared on two views and nothing in `public/` matches `.datatable` — `custom.js`
+selects `.dataTable`. Remove such a token rather than correcting its case, or simple-datatables
+rebuilds a label/value table as a sortable column grid.
+
+## The primary action is a different hue in each theme, on purpose (P2.5-C-03)
+
+`--ss-brand` resolves to the logo's blue `#335da8` in light and to the cyan `#2ac3e5` in dark. That
+is a **recorded disposition**, not a drift, and the two ends are the brand mark's own anchors: the
+gradient's stops measure **218.5°** and **190.7°**, and the dark brand sits at **190.9° — within
+0.2°** of the logo's cyan. Do not "fix" it by pinning one value:
+
+- Pinning the light blue into dark measures **2.01:1 to 2.58:1** against the five dark grounds, so
+  the button's boundary fails WCAG 1.4.11 on every one of them.
+- The same-hue alternative is reachable only at `--ss-blue-400` or lighter — two steps lighter than
+  the logo's blue, a **tint**, which cannot carry white ink (2.84:1) and has less margin than the
+  cyan on both axes (4.53 / 5.83 against **6.15 / 7.92**).
+
+So each theme takes the anchor its ground can carry. The pair, the refusal arithmetic and both
+premises are ratcheted by `tests/Unit/Ui/BrandHuePairAcrossThemesTest`; the full costing is
+`docs/development/phase-2.5/PHASE-2.5-C-03-BRAND-HUE-DISPOSITION-2026-12-06.md`. If you lighten a
+dark surface token, that test tells you whether the disposition still holds.
+
+## The focus ring on the host's form controls (a11y sheet §4)
+
+`public/css/store-syria-a11y.css` §1 restores a ring with `*:focus-visible`, which has no selector
+hole — but the vendored WorkDo theme suppresses the outline on `.form-control`, `.form-select`,
+`.form-check-input`, `.form-range`, `.form-control-plaintext`, `.custom-select`, the dataTable
+inputs, `.btn-close` and the Choices.js trio at **(0,2,0)**, which beats §1's (0,1,0) whatever the
+load order. What the theme leaves instead fails in dark: a focused field's border takes
+`var(--theme-color)`, the merchant's own colour, and **six of the host's ten swatches plus the
+design-system default `#335da8` (2.41:1)** are under 3:1 against the field's `#22242c`; the select
+and checkbox take a fixed `#51459d` at **1.82:1**; the 25%-alpha glow composites to **1.15:1**. In
+light the same border reads 7.81:1, so one scheme looked correct.
+
+§4 restores the design system's ring on those controls — **outline only**, never a resolved
+background or shadow, because P2.5-WAVE-31 proved that writing resolved properties over the host's
+state rules from the last-loaded sheet cancels them. The ring stays single-tone: at a positive
+`outline-offset` it is painted outside the border edge, so its adjacent colour is the field's parent
+surface (4.44:1 light on the white card, 7.60:1 dark), never the merchant's colour.
+
+If you add a control, do not put a completeness claim in a comment:
+`tests/Unit/Ui/MerchantFocusRingPaintsOnFormControlsTest` enumerates every focus-outline suppression
+in the four theme sheets and fails if one is neither restored nor declared with its arithmetic.

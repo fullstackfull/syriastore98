@@ -337,9 +337,22 @@ class PaymentStatusNormalizationTest extends SecurityTestCase
 
         // 'succeeded' is the spelling this file exists for: twenty order-write sites use it, and
         // the normaliser's match arms did not name it.
+        /*
+         * `J57` -- AN EXPLICIT PREPAID `payment_type`, AND THE FIXTURE WAS `cod` ONLY BECAUSE
+         * `makeOrder()` DEFAULTS TO IT.
+         *
+         * `createForOrder()` now withholds the credit and writes an UNPAID record for a
+         * cash-on-delivery order whose collection nobody has recorded
+         * (`CodSettlementRule::refusalForCredit()`), so on the default fixture the row below would
+         * read `unpaid` and this case would report that the NORMALISER had stopped naming
+         * 'succeeded' -- a false reading on the one subject this file exists for. The `succeeded`
+         * spelling belongs to twenty GATEWAY order writers in any case, so naming the type makes
+         * the fixture say what it already meant.
+         */
         $order = $this->makeOrder($store, [
             'price' => 250,
             'final_price' => 250,
+            'payment_type' => 'stripe',
             'payment_status' => 'succeeded',
         ]);
 

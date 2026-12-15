@@ -1,0 +1,651 @@
+
+=== light-en  (theme=light dir=ltr lang=en) ===
+    state: store=1 cust_darklayout=off SITE_RTL=off users.language=en (merchant@example.test, type=admin, current_store=1)
+  /dashboard                         theme=null dir=ltr | text-fail=0 control-fail=0/20 icon-fail=0/1 | target-fail=5 | .btn-primary=3 .ss-btn--primary=1 nav-active=1 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#ffffff  --ss-onbrand=#ffffff  --ss-brand=#335da8
+        TGT   sidebar search   188x39 UNDER 44px  #sideBarsearch  "Search here..."
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "Collapse menu"
+        TGT   breadcrumb link  40.5x19 UNDER 44px  a.ss-breadcrumb__link  "Orders"
+        TGT   breadcrumb link  64.23x19 UNDER 44px  a.ss-breadcrumb__link  "Customers"
+        TGT   breadcrumb link  53.31x19 UNDER 44px  a.ss-breadcrumb__link  "Products"
+        chrome-small  .dash-sidebar input.form-control 188x39 "Search here..."
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "Collapse menu"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Dashboard"
+        chrome-small  .dash-sidebar a.dash-link 224x26 "Dashboard"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Orders"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Finance"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Customers"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Delivery Boy"
+  /order                             theme=null dir=ltr | text-fail=0 control-fail=0/5 icon-fail=0/36 | target-fail=3 | .btn-primary=0 .ss-btn--primary=2 nav-active=1 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#ffffff  --ss-onbrand=#ffffff  --ss-brand=#335da8
+        TGT   sidebar search   188x39 UNDER 44px  #sideBarsearch  "Search here..."
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "Collapse menu"
+        TGT   breadcrumb link  34.97x19.5 UNDER 44px  a.ss-breadcrumb__link  "Home"
+        chrome-small  .dash-sidebar input.form-control 188x39 "Search here..."
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "Collapse menu"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Dashboard"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Orders"
+        chrome-small  .dash-sidebar a.dash-link 224x26 "Orders"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Finance"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Customers"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Delivery Boy"
+  /product-list                      theme=null dir=ltr | text-fail=0 control-fail=0/3 icon-fail=0/14 | target-fail=3 | .btn-primary=4 .ss-btn--primary=0 nav-active=0 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#ffffff  --ss-onbrand=#ffffff  --ss-brand=#335da8
+        TGT   sidebar search   188x39 UNDER 44px  #sideBarsearch  "Search here..."
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "Collapse menu"
+        TGT   breadcrumb link  34.97x19.5 UNDER 44px  a.ss-breadcrumb__link  "Home"
+        chrome-small  .dash-sidebar input.form-control 188x39 "Search here..."
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "Collapse menu"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Dashboard"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Orders"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Finance"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Customers"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Delivery Boy"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Products"
+  /product                           theme=null dir=ltr | text-fail=0 control-fail=0/2 icon-fail=0/37 | target-fail=3 | .btn-primary=2 .ss-btn--primary=1 nav-active=1 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#ffffff  --ss-onbrand=#ffffff  --ss-brand=#335da8
+        TGT   sidebar search   188x39 UNDER 44px  #sideBarsearch  "Search here..."
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "Collapse menu"
+        TGT   breadcrumb link  34.97x19.5 UNDER 44px  a.ss-breadcrumb__link  "Home"
+        chrome-small  .dash-sidebar input.form-control 188x39 "Search here..."
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "Collapse menu"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Dashboard"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Orders"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Finance"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Customers"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Delivery Boy"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Products"
+  /customer                          theme=null dir=ltr | text-fail=0 control-fail=0/2 icon-fail=0/14 | target-fail=3 | .btn-primary=3 .ss-btn--primary=1 nav-active=1 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#ffffff  --ss-onbrand=#ffffff  --ss-brand=#335da8
+        TGT   sidebar search   188x39 UNDER 44px  #sideBarsearch  "Search here..."
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "Collapse menu"
+        TGT   breadcrumb link  34.97x19.5 UNDER 44px  a.ss-breadcrumb__link  "Home"
+        chrome-small  .dash-sidebar input.form-control 188x39 "Search here..."
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "Collapse menu"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Dashboard"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Orders"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Finance"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Customers"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Delivery Boy"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Products"
+  /finance                           theme=null dir=ltr | text-fail=0 control-fail=0/6 icon-fail=0/0 | target-fail=3 | .btn-primary=11 .ss-btn--primary=0 nav-active=1 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#ffffff  --ss-onbrand=#ffffff  --ss-brand=#335da8
+        TGT   sidebar search   188x39 UNDER 44px  #sideBarsearch  "Search here..."
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "Collapse menu"
+        TGT   breadcrumb link  34.97x19.5 UNDER 44px  a.ss-breadcrumb__link  "Home"
+        chrome-small  .dash-sidebar input.form-control 188x39 "Search here..."
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "Collapse menu"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Dashboard"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Orders"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Finance"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Customers"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Delivery Boy"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Products"
+  /product-brand                     theme=null dir=ltr | text-fail=0 control-fail=0/1 icon-fail=0/11 | target-fail=3 | .btn-primary=0 .ss-btn--primary=0 nav-active=1 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#ffffff  --ss-onbrand=#ffffff  --ss-brand=#335da8
+        TGT   sidebar search   188x39 UNDER 44px  #sideBarsearch  "Search here..."
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "Collapse menu"
+        TGT   breadcrumb link  34.97x19.5 UNDER 44px  a.ss-breadcrumb__link  "Home"
+        chrome-small  .dash-sidebar input.form-control 188x39 "Search here..."
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "Collapse menu"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Dashboard"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Orders"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Finance"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Customers"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Delivery Boy"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Products"
+  /profile                           theme=null dir=ltr | text-fail=0 control-fail=0/3 icon-fail=0/0 | target-fail=3 | .btn-primary=0 .ss-btn--primary=2 nav-active=0 tab-rail-active=1
+        tokens  --theme-color=#335da8  --ss-on-brand=#ffffff  --ss-onbrand=#ffffff  --ss-brand=#335da8
+        TGT   sidebar search   188x39 UNDER 44px  #sideBarsearch  "Search here..."
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "Collapse menu"
+        TGT   breadcrumb link  34.97x19.5 UNDER 44px  a.ss-breadcrumb__link  "Home"
+        chrome-small  .dash-sidebar input.form-control 188x39 "Search here..."
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "Collapse menu"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Dashboard"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Orders"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Finance"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Customers"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Delivery Boy"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Products"
+  /setting                           theme=null dir=ltr | text-fail=0 control-fail=0/24 icon-fail=0/0 | target-fail=3 | .btn-primary=0 .ss-btn--primary=2 nav-active=0 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#ffffff  --ss-onbrand=#ffffff  --ss-brand=#335da8
+        TGT   sidebar search   188x39 UNDER 44px  #sideBarsearch  "Search here..."
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "Collapse menu"
+        TGT   breadcrumb link  34.97x19.5 UNDER 44px  a.ss-breadcrumb__link  "Home"
+        chrome-small  .dash-sidebar input.form-control 188x39 "Search here..."
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "Collapse menu"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Dashboard"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Orders"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Finance"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Customers"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Delivery Boy"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Products"
+  /stock-reports                     theme=null dir=ltr | text-fail=0 control-fail=0/1 icon-fail=0/7 | target-fail=3 | .btn-primary=0 .ss-btn--primary=0 nav-active=1 tab-rail-active=1
+        tokens  --theme-color=#335da8  --ss-on-brand=#ffffff  --ss-onbrand=#ffffff  --ss-brand=#335da8
+        TGT   sidebar search   188x39 UNDER 44px  #sideBarsearch  "Search here..."
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "Collapse menu"
+        TGT   breadcrumb link  34.97x19.5 UNDER 44px  a.ss-breadcrumb__link  "Home"
+        chrome-small  .dash-sidebar input.form-control 188x39 "Search here..."
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "Collapse menu"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Dashboard"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Orders"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Finance"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Customers"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Delivery Boy"
+        chrome-small  .dash-sidebar a.dash-link 224x43 "Products"
+    off-origin aborted: https://unpkg.com x11, https://cdnjs.cloudflare.com x22, https://www.googletagmanager.com x2
+
+=== dark-en  (theme=dark dir=ltr lang=en) ===
+    state: store=1 cust_darklayout=on SITE_RTL=off users.language=en (merchant@example.test, type=admin, current_store=1)
+  /dashboard                         theme=dark dir=ltr | text-fail=3 control-fail=2/20 icon-fail=0/1 | target-fail=5 | .btn-primary=3 .ss-btn--primary=1 nav-active=1 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#04222a  --ss-onbrand=#ffffff  --ss-brand=#2ac3e5
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Dashboard"
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.card-badge.btn.btn-sm.btn-primary.btn-badge  "Damascus Textiles"
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span  "Quick Add"
+        CTRL  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  a.btn.btn-primary.d-flex.align-items-center.justify-content-ce  "Manage Themes"
+        CTRL  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  a.btn.btn-primary.btn-sm.btn-q-add.btn-badge.gap-1  "Quick Add"
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "Search here..."
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "Collapse menu"
+        TGT   breadcrumb link  40.5x19 UNDER 44px  a.ss-breadcrumb__link  "Orders"
+        TGT   breadcrumb link  64.23x19 UNDER 44px  a.ss-breadcrumb__link  "Customers"
+        TGT   breadcrumb link  53.31x19 UNDER 44px  a.ss-breadcrumb__link  "Products"
+        chrome-small  .dash-sidebar input.form-control 189x39 "Search here..."
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "Collapse menu"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Dashboard"
+        chrome-small  .dash-sidebar a.dash-link 225x26 "Dashboard"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Orders"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Finance"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Customers"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Delivery Boy"
+  /order                             theme=dark dir=ltr | text-fail=1 control-fail=0/5 icon-fail=0/36 | target-fail=3 | .btn-primary=0 .ss-btn--primary=2 nav-active=1 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#04222a  --ss-onbrand=#ffffff  --ss-brand=#2ac3e5
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Orders"
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "Search here..."
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "Collapse menu"
+        TGT   breadcrumb link  34.97x19.5 UNDER 44px  a.ss-breadcrumb__link  "Home"
+        chrome-small  .dash-sidebar input.form-control 189x39 "Search here..."
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "Collapse menu"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Dashboard"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Orders"
+        chrome-small  .dash-sidebar a.dash-link 225x26 "Orders"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Finance"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Customers"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Delivery Boy"
+  /product-list                      theme=dark dir=ltr | text-fail=0 control-fail=0/3 icon-fail=0/14 | target-fail=3 | .btn-primary=4 .ss-btn--primary=0 nav-active=0 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#04222a  --ss-onbrand=#ffffff  --ss-brand=#2ac3e5
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "Search here..."
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "Collapse menu"
+        TGT   breadcrumb link  34.97x19.5 UNDER 44px  a.ss-breadcrumb__link  "Home"
+        chrome-small  .dash-sidebar input.form-control 189x39 "Search here..."
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "Collapse menu"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Dashboard"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Orders"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Finance"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Customers"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Delivery Boy"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Products"
+  /product                           theme=dark dir=ltr | text-fail=1 control-fail=0/2 icon-fail=0/37 | target-fail=3 | .btn-primary=2 .ss-btn--primary=1 nav-active=1 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#04222a  --ss-onbrand=#ffffff  --ss-brand=#2ac3e5
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Products"
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "Search here..."
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "Collapse menu"
+        TGT   breadcrumb link  34.97x19.5 UNDER 44px  a.ss-breadcrumb__link  "Home"
+        chrome-small  .dash-sidebar input.form-control 189x39 "Search here..."
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "Collapse menu"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Dashboard"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Orders"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Finance"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Customers"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Delivery Boy"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Products"
+  /customer                          theme=dark dir=ltr | text-fail=1 control-fail=0/2 icon-fail=0/14 | target-fail=3 | .btn-primary=3 .ss-btn--primary=1 nav-active=1 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#04222a  --ss-onbrand=#ffffff  --ss-brand=#2ac3e5
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Customers"
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "Search here..."
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "Collapse menu"
+        TGT   breadcrumb link  34.97x19.5 UNDER 44px  a.ss-breadcrumb__link  "Home"
+        chrome-small  .dash-sidebar input.form-control 189x39 "Search here..."
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "Collapse menu"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Dashboard"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Orders"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Finance"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Customers"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Delivery Boy"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Products"
+  /finance                           theme=dark dir=ltr | text-fail=1 control-fail=2/6 icon-fail=0/0 | target-fail=3 | .btn-primary=11 .ss-btn--primary=0 nav-active=1 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#04222a  --ss-onbrand=#ffffff  --ss-brand=#2ac3e5
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Finance"
+        CTRL  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  button.btn.btn-primary  "Request Withdrawal"
+        CTRL  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  button.btn.btn-primary.w-100  "Filter"
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "Search here..."
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "Collapse menu"
+        TGT   breadcrumb link  34.97x19.5 UNDER 44px  a.ss-breadcrumb__link  "Home"
+        chrome-small  .dash-sidebar input.form-control 189x39 "Search here..."
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "Collapse menu"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Dashboard"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Orders"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Finance"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Customers"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Delivery Boy"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Products"
+  /product-brand                     theme=dark dir=ltr | text-fail=1 control-fail=0/1 icon-fail=0/11 | target-fail=3 | .btn-primary=0 .ss-btn--primary=0 nav-active=1 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#04222a  --ss-onbrand=#ffffff  --ss-brand=#2ac3e5
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Products"
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "Search here..."
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "Collapse menu"
+        TGT   breadcrumb link  34.97x19.5 UNDER 44px  a.ss-breadcrumb__link  "Home"
+        chrome-small  .dash-sidebar input.form-control 189x39 "Search here..."
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "Collapse menu"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Dashboard"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Orders"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Finance"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Customers"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Delivery Boy"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Products"
+  /profile                           theme=dark dir=ltr | text-fail=1 control-fail=0/3 icon-fail=0/0 | target-fail=3 | .btn-primary=0 .ss-btn--primary=2 nav-active=0 tab-rail-active=1
+        tokens  --theme-color=#335da8  --ss-on-brand=#04222a  --ss-onbrand=#ffffff  --ss-brand=#2ac3e5
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  a.list-group-item.list-group-item-action.border-0.active  "Personal Info"
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "Search here..."
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "Collapse menu"
+        TGT   breadcrumb link  34.97x19.5 UNDER 44px  a.ss-breadcrumb__link  "Home"
+        chrome-small  .dash-sidebar input.form-control 189x39 "Search here..."
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "Collapse menu"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Dashboard"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Orders"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Finance"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Customers"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Delivery Boy"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Products"
+  /setting                           theme=dark dir=ltr | text-fail=0 control-fail=0/24 icon-fail=0/0 | target-fail=3 | .btn-primary=0 .ss-btn--primary=2 nav-active=0 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#04222a  --ss-onbrand=#ffffff  --ss-brand=#2ac3e5
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "Search here..."
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "Collapse menu"
+        TGT   breadcrumb link  34.97x19.5 UNDER 44px  a.ss-breadcrumb__link  "Home"
+        chrome-small  .dash-sidebar input.form-control 189x39 "Search here..."
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "Collapse menu"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Dashboard"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Orders"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Finance"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Customers"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Delivery Boy"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Products"
+  /stock-reports                     theme=dark dir=ltr | text-fail=1 control-fail=0/1 icon-fail=0/7 | target-fail=3 | .btn-primary=0 .ss-btn--primary=0 nav-active=1 tab-rail-active=1
+        tokens  --theme-color=#335da8  --ss-on-brand=#04222a  --ss-onbrand=#ffffff  --ss-brand=#2ac3e5
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Reports"
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "Search here..."
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "Collapse menu"
+        TGT   breadcrumb link  34.97x19.5 UNDER 44px  a.ss-breadcrumb__link  "Home"
+        chrome-small  .dash-sidebar input.form-control 189x39 "Search here..."
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "Collapse menu"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Dashboard"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Orders"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Finance"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Customers"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Delivery Boy"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "Products"
+    off-origin aborted: https://unpkg.com x11, https://cdnjs.cloudflare.com x22, https://www.googletagmanager.com x2
+
+=== light-ar  (theme=light dir=rtl lang=ar) ===
+    state: store=1 cust_darklayout=off SITE_RTL=on users.language=ar (merchant@example.test, type=admin, current_store=1)
+  /dashboard                         theme=null dir=rtl | text-fail=0 control-fail=0/20 icon-fail=0/1 | target-fail=5 | .btn-primary=3 .ss-btn--primary=1 nav-active=1 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#ffffff  --ss-onbrand=#ffffff  --ss-brand=#335da8
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "ابحث هنا"
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "طي القائمة"
+        TGT   breadcrumb link  38.91x19 UNDER 44px  a.ss-breadcrumb__link  "الطلبات"
+        TGT   breadcrumb link  31.48x19 UNDER 44px  a.ss-breadcrumb__link  "الزبائن"
+        TGT   breadcrumb link  45.64x19 UNDER 44px  a.ss-breadcrumb__link  "المنتجات"
+        chrome-small  .dash-sidebar input.form-control 189x39 "ابحث هنا"
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "طي القائمة"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "لوحة التحكم"
+        chrome-small  .dash-sidebar a.dash-link 225x26 "لوحة التحكم"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الطلبات"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المالية"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الزبائن"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "فتى التوصيل"
+  /order                             theme=null dir=rtl | text-fail=0 control-fail=0/5 icon-fail=0/36 | target-fail=3 | .btn-primary=0 .ss-btn--primary=2 nav-active=1 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#ffffff  --ss-onbrand=#ffffff  --ss-brand=#335da8
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "ابحث هنا"
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "طي القائمة"
+        TGT   breadcrumb link  38.86x22.09 UNDER 44px  a.ss-breadcrumb__link  "الرئيسية"
+        chrome-small  .dash-sidebar input.form-control 189x39 "ابحث هنا"
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "طي القائمة"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "لوحة التحكم"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الطلبات"
+        chrome-small  .dash-sidebar a.dash-link 225x26 "الطلبات"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المالية"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الزبائن"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "فتى التوصيل"
+  /product-list                      theme=null dir=rtl | text-fail=0 control-fail=0/3 icon-fail=0/14 | target-fail=3 | .btn-primary=4 .ss-btn--primary=0 nav-active=0 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#ffffff  --ss-onbrand=#ffffff  --ss-brand=#335da8
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "ابحث هنا"
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "طي القائمة"
+        TGT   breadcrumb link  38.86x22.09 UNDER 44px  a.ss-breadcrumb__link  "الرئيسية"
+        chrome-small  .dash-sidebar input.form-control 189x39 "ابحث هنا"
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "طي القائمة"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "لوحة التحكم"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الطلبات"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المالية"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الزبائن"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "فتى التوصيل"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المنتجات"
+  /product                           theme=null dir=rtl | text-fail=0 control-fail=0/2 icon-fail=0/37 | target-fail=3 | .btn-primary=2 .ss-btn--primary=1 nav-active=1 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#ffffff  --ss-onbrand=#ffffff  --ss-brand=#335da8
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "ابحث هنا"
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "طي القائمة"
+        TGT   breadcrumb link  38.86x22.09 UNDER 44px  a.ss-breadcrumb__link  "الرئيسية"
+        chrome-small  .dash-sidebar input.form-control 189x39 "ابحث هنا"
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "طي القائمة"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "لوحة التحكم"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الطلبات"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المالية"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الزبائن"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "فتى التوصيل"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المنتجات"
+  /customer                          theme=null dir=rtl | text-fail=0 control-fail=0/2 icon-fail=0/14 | target-fail=3 | .btn-primary=3 .ss-btn--primary=1 nav-active=1 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#ffffff  --ss-onbrand=#ffffff  --ss-brand=#335da8
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "ابحث هنا"
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "طي القائمة"
+        TGT   breadcrumb link  38.86x22.09 UNDER 44px  a.ss-breadcrumb__link  "الرئيسية"
+        chrome-small  .dash-sidebar input.form-control 189x39 "ابحث هنا"
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "طي القائمة"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "لوحة التحكم"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الطلبات"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المالية"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الزبائن"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "فتى التوصيل"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المنتجات"
+  /finance                           theme=null dir=rtl | text-fail=0 control-fail=0/6 icon-fail=0/0 | target-fail=3 | .btn-primary=11 .ss-btn--primary=0 nav-active=1 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#ffffff  --ss-onbrand=#ffffff  --ss-brand=#335da8
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "ابحث هنا"
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "طي القائمة"
+        TGT   breadcrumb link  38.86x22.09 UNDER 44px  a.ss-breadcrumb__link  "الرئيسية"
+        chrome-small  .dash-sidebar input.form-control 189x39 "ابحث هنا"
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "طي القائمة"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "لوحة التحكم"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الطلبات"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المالية"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الزبائن"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "فتى التوصيل"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المنتجات"
+  /product-brand                     theme=null dir=rtl | text-fail=0 control-fail=0/1 icon-fail=0/11 | target-fail=3 | .btn-primary=0 .ss-btn--primary=0 nav-active=1 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#ffffff  --ss-onbrand=#ffffff  --ss-brand=#335da8
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "ابحث هنا"
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "طي القائمة"
+        TGT   breadcrumb link  38.86x22.09 UNDER 44px  a.ss-breadcrumb__link  "الرئيسية"
+        chrome-small  .dash-sidebar input.form-control 189x39 "ابحث هنا"
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "طي القائمة"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "لوحة التحكم"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الطلبات"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المالية"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الزبائن"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "فتى التوصيل"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المنتجات"
+  /profile                           theme=null dir=rtl | text-fail=0 control-fail=0/3 icon-fail=0/0 | target-fail=3 | .btn-primary=0 .ss-btn--primary=2 nav-active=0 tab-rail-active=1
+        tokens  --theme-color=#335da8  --ss-on-brand=#ffffff  --ss-onbrand=#ffffff  --ss-brand=#335da8
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "ابحث هنا"
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "طي القائمة"
+        TGT   breadcrumb link  38.86x22.09 UNDER 44px  a.ss-breadcrumb__link  "الرئيسية"
+        chrome-small  .dash-sidebar input.form-control 189x39 "ابحث هنا"
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "طي القائمة"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "لوحة التحكم"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الطلبات"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المالية"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الزبائن"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "فتى التوصيل"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المنتجات"
+  /setting                           theme=null dir=rtl | text-fail=0 control-fail=0/24 icon-fail=0/0 | target-fail=3 | .btn-primary=0 .ss-btn--primary=2 nav-active=0 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#ffffff  --ss-onbrand=#ffffff  --ss-brand=#335da8
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "ابحث هنا"
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "طي القائمة"
+        TGT   breadcrumb link  38.86x22.09 UNDER 44px  a.ss-breadcrumb__link  "الرئيسية"
+        chrome-small  .dash-sidebar input.form-control 189x39 "ابحث هنا"
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "طي القائمة"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "لوحة التحكم"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الطلبات"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المالية"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الزبائن"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "فتى التوصيل"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المنتجات"
+  /stock-reports                     theme=null dir=rtl | text-fail=0 control-fail=0/1 icon-fail=0/7 | target-fail=3 | .btn-primary=0 .ss-btn--primary=0 nav-active=1 tab-rail-active=1
+        tokens  --theme-color=#335da8  --ss-on-brand=#ffffff  --ss-onbrand=#ffffff  --ss-brand=#335da8
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "ابحث هنا"
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "طي القائمة"
+        TGT   breadcrumb link  38.86x22.09 UNDER 44px  a.ss-breadcrumb__link  "الرئيسية"
+        chrome-small  .dash-sidebar input.form-control 189x39 "ابحث هنا"
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "طي القائمة"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "لوحة التحكم"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الطلبات"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المالية"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الزبائن"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "فتى التوصيل"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المنتجات"
+    off-origin aborted: https://unpkg.com x11, https://cdnjs.cloudflare.com x22, https://www.googletagmanager.com x2
+
+=== dark-ar  (theme=dark dir=rtl lang=ar) ===
+    state: store=1 cust_darklayout=on SITE_RTL=on users.language=ar (merchant@example.test, type=admin, current_store=1)
+  /dashboard                         theme=dark dir=rtl | text-fail=3 control-fail=2/20 icon-fail=0/1 | target-fail=5 | .btn-primary=3 .ss-btn--primary=1 nav-active=1 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#04222a  --ss-onbrand=#ffffff  --ss-brand=#2ac3e5
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "لوحة التحكم"
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.card-badge.btn.btn-sm.btn-primary.btn-badge  "Damascus Textiles"
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span  "إضافة سريعة"
+        CTRL  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  a.btn.btn-primary.d-flex.align-items-center.justify-content-ce  "إدارة القوالب"
+        CTRL  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  a.btn.btn-primary.btn-sm.btn-q-add.btn-badge.gap-1  "إضافة سريعة"
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "ابحث هنا"
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "طي القائمة"
+        TGT   breadcrumb link  38.91x19 UNDER 44px  a.ss-breadcrumb__link  "الطلبات"
+        TGT   breadcrumb link  31.48x19 UNDER 44px  a.ss-breadcrumb__link  "الزبائن"
+        TGT   breadcrumb link  45.64x19 UNDER 44px  a.ss-breadcrumb__link  "المنتجات"
+        chrome-small  .dash-sidebar input.form-control 189x39 "ابحث هنا"
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "طي القائمة"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "لوحة التحكم"
+        chrome-small  .dash-sidebar a.dash-link 225x26 "لوحة التحكم"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الطلبات"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المالية"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الزبائن"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "فتى التوصيل"
+  /order                             theme=dark dir=rtl | text-fail=1 control-fail=0/5 icon-fail=0/36 | target-fail=3 | .btn-primary=0 .ss-btn--primary=2 nav-active=1 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#04222a  --ss-onbrand=#ffffff  --ss-brand=#2ac3e5
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "الطلبات"
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "ابحث هنا"
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "طي القائمة"
+        TGT   breadcrumb link  38.86x22.09 UNDER 44px  a.ss-breadcrumb__link  "الرئيسية"
+        chrome-small  .dash-sidebar input.form-control 189x39 "ابحث هنا"
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "طي القائمة"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "لوحة التحكم"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الطلبات"
+        chrome-small  .dash-sidebar a.dash-link 225x26 "الطلبات"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المالية"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الزبائن"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "فتى التوصيل"
+  /product-list                      theme=dark dir=rtl | text-fail=0 control-fail=0/3 icon-fail=0/14 | target-fail=3 | .btn-primary=4 .ss-btn--primary=0 nav-active=0 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#04222a  --ss-onbrand=#ffffff  --ss-brand=#2ac3e5
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "ابحث هنا"
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "طي القائمة"
+        TGT   breadcrumb link  38.86x22.09 UNDER 44px  a.ss-breadcrumb__link  "الرئيسية"
+        chrome-small  .dash-sidebar input.form-control 189x39 "ابحث هنا"
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "طي القائمة"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "لوحة التحكم"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الطلبات"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المالية"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الزبائن"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "فتى التوصيل"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المنتجات"
+  /product                           theme=dark dir=rtl | text-fail=1 control-fail=0/2 icon-fail=0/37 | target-fail=3 | .btn-primary=2 .ss-btn--primary=1 nav-active=1 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#04222a  --ss-onbrand=#ffffff  --ss-brand=#2ac3e5
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "المنتجات"
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "ابحث هنا"
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "طي القائمة"
+        TGT   breadcrumb link  38.86x22.09 UNDER 44px  a.ss-breadcrumb__link  "الرئيسية"
+        chrome-small  .dash-sidebar input.form-control 189x39 "ابحث هنا"
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "طي القائمة"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "لوحة التحكم"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الطلبات"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المالية"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الزبائن"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "فتى التوصيل"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المنتجات"
+  /customer                          theme=dark dir=rtl | text-fail=1 control-fail=0/2 icon-fail=0/14 | target-fail=3 | .btn-primary=3 .ss-btn--primary=1 nav-active=1 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#04222a  --ss-onbrand=#ffffff  --ss-brand=#2ac3e5
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "الزبائن"
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "ابحث هنا"
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "طي القائمة"
+        TGT   breadcrumb link  38.86x22.09 UNDER 44px  a.ss-breadcrumb__link  "الرئيسية"
+        chrome-small  .dash-sidebar input.form-control 189x39 "ابحث هنا"
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "طي القائمة"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "لوحة التحكم"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الطلبات"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المالية"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الزبائن"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "فتى التوصيل"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المنتجات"
+  /finance                           theme=dark dir=rtl | text-fail=1 control-fail=2/6 icon-fail=0/0 | target-fail=3 | .btn-primary=11 .ss-btn--primary=0 nav-active=1 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#04222a  --ss-onbrand=#ffffff  --ss-brand=#2ac3e5
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "المالية"
+        CTRL  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  button.btn.btn-primary  "طلب سحب"
+        CTRL  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  button.btn.btn-primary.w-100  "مرشح"
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "ابحث هنا"
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "طي القائمة"
+        TGT   breadcrumb link  38.86x22.09 UNDER 44px  a.ss-breadcrumb__link  "الرئيسية"
+        chrome-small  .dash-sidebar input.form-control 189x39 "ابحث هنا"
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "طي القائمة"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "لوحة التحكم"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الطلبات"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المالية"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الزبائن"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "فتى التوصيل"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المنتجات"
+  /product-brand                     theme=dark dir=rtl | text-fail=1 control-fail=0/1 icon-fail=0/11 | target-fail=3 | .btn-primary=0 .ss-btn--primary=0 nav-active=1 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#04222a  --ss-onbrand=#ffffff  --ss-brand=#2ac3e5
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "المنتجات"
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "ابحث هنا"
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "طي القائمة"
+        TGT   breadcrumb link  38.86x22.09 UNDER 44px  a.ss-breadcrumb__link  "الرئيسية"
+        chrome-small  .dash-sidebar input.form-control 189x39 "ابحث هنا"
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "طي القائمة"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "لوحة التحكم"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الطلبات"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المالية"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الزبائن"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "فتى التوصيل"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المنتجات"
+  /profile                           theme=dark dir=rtl | text-fail=1 control-fail=0/3 icon-fail=0/0 | target-fail=3 | .btn-primary=0 .ss-btn--primary=2 nav-active=0 tab-rail-active=1
+        tokens  --theme-color=#335da8  --ss-on-brand=#04222a  --ss-onbrand=#ffffff  --ss-brand=#2ac3e5
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  a.list-group-item.list-group-item-action.border-0.active  "معلومات شخصية"
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "ابحث هنا"
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "طي القائمة"
+        TGT   breadcrumb link  38.86x22.09 UNDER 44px  a.ss-breadcrumb__link  "الرئيسية"
+        chrome-small  .dash-sidebar input.form-control 189x39 "ابحث هنا"
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "طي القائمة"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "لوحة التحكم"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الطلبات"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المالية"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الزبائن"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "فتى التوصيل"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المنتجات"
+  /setting                           theme=dark dir=rtl | text-fail=0 control-fail=0/24 icon-fail=0/0 | target-fail=3 | .btn-primary=0 .ss-btn--primary=2 nav-active=0 tab-rail-active=0
+        tokens  --theme-color=#335da8  --ss-on-brand=#04222a  --ss-onbrand=#ffffff  --ss-brand=#2ac3e5
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "ابحث هنا"
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "طي القائمة"
+        TGT   breadcrumb link  38.86x22.09 UNDER 44px  a.ss-breadcrumb__link  "الرئيسية"
+        chrome-small  .dash-sidebar input.form-control 189x39 "ابحث هنا"
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "طي القائمة"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "لوحة التحكم"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الطلبات"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المالية"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الزبائن"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "فتى التوصيل"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المنتجات"
+  /stock-reports                     theme=dark dir=rtl | text-fail=1 control-fail=0/1 icon-fail=0/7 | target-fail=3 | .btn-primary=0 .ss-btn--primary=0 nav-active=1 tab-rail-active=1
+        tokens  --theme-color=#335da8  --ss-on-brand=#04222a  --ss-onbrand=#ffffff  --ss-brand=#2ac3e5
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "تقارير"
+        TGT   sidebar search   189x39 UNDER 44px  #sideBarsearch  "ابحث هنا"
+        TGT   rail toggle      30x30 UNDER 44px  #vertical-nav-toggle  "طي القائمة"
+        TGT   breadcrumb link  38.86x22.09 UNDER 44px  a.ss-breadcrumb__link  "الرئيسية"
+        chrome-small  .dash-sidebar input.form-control 189x39 "ابحث هنا"
+        chrome-small  .dash-sidebar button.ss-rail-toggle 30x30 "طي القائمة"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "لوحة التحكم"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الطلبات"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المالية"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "الزبائن"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "فتى التوصيل"
+        chrome-small  .dash-sidebar a.dash-link 225x43 "المنتجات"
+    off-origin aborted: https://unpkg.com x11, https://cdnjs.cloudflare.com x22, https://www.googletagmanager.com x2
+
+================ GROUPED CENSUS (colour, background, theme) ================
+
+DARK  TEXT    rgb(4,34,42) on rgb(51,93,168)  2.58:1 (needs 4.5)  x20 on 8 surfaces
+      surfaces: /dashboard /order /product /customer /finance /product-brand /profile /stock-reports
+      selectors: span.dash-mtext | span.card-badge.btn.btn-sm.btn-primary.btn-badge | span | a.list-group-item.list-group-item-action.border-0.active
+      e.g.: "Dashboard" "Damascus Textiles" "Quick Add" "Orders"
+
+DARK  CONTROL rgb(4,34,42) on rgb(51,93,168)  2.58:1 (needs 4.5)  x8 on 2 surfaces
+      surfaces: /dashboard /finance
+      selectors: a.btn.btn-primary.d-flex.align-items-center.justify-content-ce | a.btn.btn-primary.btn-sm.btn-q-add.btn-badge.gap-1 | button.btn.btn-primary | button.btn.btn-primary.w-100
+      e.g.: "Manage Themes" "Quick Add" "Request Withdrawal" "Filter"
+
+================ NAMED CHROME TARGETS (per control, never aggregated) ================
+
+breadcrumb link   31.48x19       UNDER  x2 on 1 surfaces, 2 combos   a.ss-breadcrumb__link
+breadcrumb link   34.97x19.5     UNDER  x18 on 9 surfaces, 2 combos   a.ss-breadcrumb__link
+breadcrumb link   38.86x22.09    UNDER  x18 on 9 surfaces, 2 combos   a.ss-breadcrumb__link
+breadcrumb link   38.91x19       UNDER  x2 on 1 surfaces, 2 combos   a.ss-breadcrumb__link
+breadcrumb link   40.5x19        UNDER  x2 on 1 surfaces, 2 combos   a.ss-breadcrumb__link
+breadcrumb link   45.64x19       UNDER  x2 on 1 surfaces, 2 combos   a.ss-breadcrumb__link
+breadcrumb link   53.31x19       UNDER  x2 on 1 surfaces, 2 combos   a.ss-breadcrumb__link
+breadcrumb link   64.23x19       UNDER  x2 on 1 surfaces, 2 combos   a.ss-breadcrumb__link
+rail toggle       30x30          UNDER  x40 on 10 surfaces, 4 combos   #vertical-nav-toggle
+sidebar search    188x39         UNDER  x10 on 10 surfaces, 1 combos   #sideBarsearch
+sidebar search    189x39         UNDER  x30 on 10 surfaces, 3 combos   #sideBarsearch
+
+================ CAPTURES (sha256 prefix) ================
+  2286d7f4297e46a7  dashboard__light-en.png
+  25d24ade3a0235a5  order__light-en.png
+  ee43af30ccb49797  product_list__light-en.png
+  bde4d396b20f377b  product__light-en.png
+  6f3eb0a89f4e9034  customer__light-en.png
+  2cd6b24dd57ea5cf  finance__light-en.png
+  e747e408776631fb  product_brand__light-en.png
+  80f9f32841e3d115  profile__light-en.png
+  dd515daa7c732e7c  setting__light-en.png
+  5e1b9fe99c2b4ee6  stock_reports__light-en.png
+  5b809f6698b36cbb  dashboard__dark-en.png
+  3fa1cb2fb9c84224  order__dark-en.png
+  01bb3e34630a21bb  product_list__dark-en.png
+  b91ec23c78218cd6  product__dark-en.png
+  9b7c8c9f176808f2  customer__dark-en.png
+  502e42437cce42e0  finance__dark-en.png
+  eea5051b9dea9695  product_brand__dark-en.png
+  d6b74710468d1a5c  profile__dark-en.png
+  458880545b1474cb  setting__dark-en.png
+  c1b92d01368a47e6  stock_reports__dark-en.png
+  1d84296dc38ed596  dashboard__light-ar.png
+  204611a6a5e4501a  order__light-ar.png
+  68eb890b95d955e4  product_list__light-ar.png
+  1c38d60f1ce37efd  product__light-ar.png
+  e0a813cbe5c13612  customer__light-ar.png
+  59f58875491e1612  finance__light-ar.png
+  7e173dbee510b0c7  product_brand__light-ar.png
+  fac027d149edf2f9  profile__light-ar.png
+  b7ea25075e36b0d4  setting__light-ar.png
+  6af9c99d7d6ef168  stock_reports__light-ar.png
+  3cd169c319a8206f  dashboard__dark-ar.png
+  4ce78495cb1838db  order__dark-ar.png
+  9d419da1ac5a472b  product_list__dark-ar.png
+  4571c654381ba08c  product__dark-ar.png
+  6e5812b8caa6e852  customer__dark-ar.png
+  0a94f6368f4efa54  finance__dark-ar.png
+  02f6437dd05fdbe5  product_brand__dark-ar.png
+  52415872724b025c  profile__dark-ar.png
+  1e314ff0cad36993  setting__dark-ar.png
+  8e41138acde2eca4  stock_reports__dark-ar.png
+
+================ RESULT ================
+principal               merchant@example.test
+surfaces requested      10
+combinations            4 (light-en, dark-en, light-ar, dark-ar)
+measured (surface x combo) 40 of 40
+premise failures        0
+unreachable             0
+contrast findings       28 in 2 groups
+target findings         128
+FAIL (0 premise, 0 unreachable, 28 contrast, 128 target)

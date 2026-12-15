@@ -121,6 +121,11 @@ class UnguardedOrderWriterTrustBoundaryTest extends SecurityTestCase
             'created_at' => now(), 'updated_at' => now(),
         ]);
 
+        /* `GAP-389`: the relay order writer refuses a `payment_type` naming a channel the store
+           has not enabled, so a fixture that drives `POST {slug}/whatsapp` is a merchant who
+           offers it. The gate's own two directions are `RelayChannelOrderGateTest`'s. */
+        $this->enableRelayChannel($store);
+
         return [$merchant, $store];
     }
 
@@ -404,6 +409,141 @@ class UnguardedOrderWriterTrustBoundaryTest extends SecurityTestCase
         $this->assertSame('Paid', $order->payment_status,
             'The derived status changed the behaviour of a verified NMI capture.');
         $this->assertSame(49, self::stockOf($product), 'A completed order did not consume its stock.');
+    }
+
+    /**
+     * AND THE COUPON FIGURE THIS WRITER RECORDS IS THE STORED CART'S, NOT THE STORED
+     * `coupon_info`'S — `GAP-1401` / `P01-C2`, 2026-12-05.
+     *
+     * `order_coupon_details.applied_discount_amount` is read only through
+     * `AppliedCouponDiscount::capFor()`, where it CAPS how much a refund withholds for a coupon. A
+     * figure a caller could influence would lower that cap and so raise what is paid back, which is
+     * why `AppliedCouponDiscount::fromServerCart()` takes it from the cart payload the server
+     * priced rather than from `coupon_info` — request-writable on the sibling web branch
+     * (`GAP-413`) and, on a percentage coupon, the configured RATE rather than the money.
+     *
+     * THIS CASE IS A BETTER PROVENANCE PROOF THAN THE COD ONE, AND THAT IS WHY IT IS HERE RATHER
+     * THAN BESIDE IT. `CodAppliedCouponDiscountCoverageTest` drives a real checkout, so the two
+     * figures are whatever one basket produces and the difference between them is the fixture's.
+     * Here the state IS the fixture: `coupon_info.coupon_discount_amount` is set to 10.00 and
+     * `cartlist.total_coupon_price` to 22.00 independently, so a writer reading the wrong one
+     * records 10.00 and fails. **It is also the only test that drives the NMI half of that change
+     * at all** — an independent review pointed out that reverting the `NMIPayController` assignment
+     * alone reddened nothing, and this case is the answer to that.
+     *
+     * The state is server-written on this path (`PaymentService::getNMIProductview()` stores
+     * `$request->except(...)` AFTER `prepareFinalRequestData()` has merged the server cart), so
+     * neither figure is a caller's in production; the fixture sets them apart only to tell which
+     * one the writer read.
+     */
+    public function test_the_nmi_writer_records_the_coupon_figure_the_stored_cart_applied(): void
+    {
+        [, $store] = $this->tenant();
+        $product = $this->productIn($store, 100.00, 50);
+        $sid = $this->guestCart($store, $product);
+        $gateway = $this->fakeNmi();
+
+        $couponId = DB::table('coupons')->insertGetId([
+            'coupon_name' => 'UOW Percent', 'coupon_code' => 'UOWPCT', 'coupon_type' => 'percentage',
+            'discount_amount' => 10.00, 'coupon_limit' => 0, 'status' => 1,
+            'coupon_expiry_date' => now()->addYear()->toDateString(),
+            'minimum_spend' => null, 'maximum_spend' => null,
+            'store_id' => $store->id,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $state = $this->nmiCheckoutState($store, $product);
+
+        /* `coupon_code` IS NOT OPTIONAL IN THIS FIXTURE, and leaving it out read exactly like the
+           writer ignoring the cart: the applied column came back NULL. The coupon block is gated on
+           `if (! empty($requests_data['coupon_code']))` while the `order_coupon_details` writer
+           further down is gated only on `coupon_info` -- so a state with the info and no code writes
+           the row and derives nothing, which is a fourth combination neither the handler's comments
+           nor this file's other cases name. A real checkout always carries it (it is the code the
+           shopper typed, and `processOrder()` merges `coupon_info` beside it). */
+        $state['coupon_code'] = 'UOWPCT';
+
+        /* The posted-shaped figure: the configured RATE, which is what `apply_coupon()` answers in
+           this key for every type but `fixed product discount`. */
+        $state['coupon_info'] = [
+            'coupon_id' => $couponId,
+            'coupon_name' => 'UOW Percent',
+            'coupon_code' => 'UOWPCT',
+            'coupon_discount_type' => 'percentage',
+            'coupon_discount_number' => '10.00',
+            'coupon_discount_amount' => 10.00,
+            'coupon_final_amount' => '0.00',
+        ];
+
+        /* And the server's own: what the allocator really took off the basket it priced. Set to a
+           DIFFERENT number from the one above, which is the whole instrument. */
+        $state['cartlist']['total_coupon_price'] = 22.00;
+
+        $response = $this->withCookie('cart', $sid)
+            ->withSession(['request_data' => $state])
+            ->post('/' . $store->slug . '/get-payment-NMI', $this->nmiCardFields());
+
+        $this->assertCount(1, $gateway->calls,
+            'premise: the handler never reached the gateway, so nothing below is about its coupon '
+            . 'writer. Response: ' . $response->getStatusCode());
+
+        $order = DB::table('orders')->orderByDesc('id')->first();
+        $this->assertNotNull($order, 'premise: the charge wrote no order');
+
+        $printed = DB::table('order_coupon_details')->where('order_id', $order->id)->first();
+        $this->assertNotNull($printed,
+            'premise: no coupon row, so the figure has nowhere to be recorded. The writer is gated '
+            . 'on `coupon_info.coupon_id` resolving IN THIS STORE (`GAP-410`), which is why this '
+            . 'fixture inserts a real coupon rather than naming an id.');
+
+        $this->assertSame(22.00, (float) $printed->applied_discount_amount,
+            'the NMI writer must record what the STORED CART applied (22.00), not the figure beside '
+            . 'it in `coupon_info` (10.00). Reading the wrong one lowers a refund-withholding cap, '
+            . 'which raises what is paid back.');
+
+        $this->assertSame(10.00, (float) $printed->coupon_discount_amount,
+            'and the column that has always held the posted figure is untouched, so this is a new '
+            . 'column being established rather than an existing one being rewritten');
+
+        $this->assertSame(
+            round(100.00 - 22.00, 2),
+            round((float) $printed->coupon_final_amount, 2),
+            'and the total left to pay is `apply_coupon()`\'s own formula over the same payload -- '
+            . 'the cart\'s `final_price` less what the coupon took -- rather than the 0.00 this '
+            . 'column held on every such order before'
+        );
+
+        $redeemed = DB::table('user_coupons')->where('order_id', $order->id)->first();
+        $this->assertNotNull($redeemed, 'premise: the redemption row exists');
+        $this->assertSame(22.00, (float) $redeemed->amount,
+            'and the redemption records the money every spend cap would count, not the rate');
+
+        $this->assertSame(100.00, round((float) $gateway->calls[0]['amount'], 2),
+            'AND NO CHARGE MOVED: the card is asked for the state\'s own server total, exactly as '
+            . 'the sibling case above asserts without a coupon. The coupon figures measured above '
+            . 'are a LEDGER correction. If this assertion ever fails, the change has stopped being '
+            . 'safe in the one way its review cleared it.');
+
+        /*
+         * AND THE RECORDED TOTAL IS 90.00 HERE, WHICH IS NEITHER A FINDING NOR A REGRESSION, AND
+         * SAYING WHICH IS THE POINT OF ASSERTING IT.
+         *
+         * On the shipping-off branch this writer records
+         * `$order->final_price = $final_price - $coupon_price`, and `$coupon_price` on this branch
+         * is `coupon_info.coupon_discount_amount` -- the 10.00 this fixture put there. So the
+         * recorded total is 90.00 against a card asked for 100.00.
+         *
+         * It is NOT a defect this fixture can establish, because the fixture is DELIBERATELY
+         * INCOHERENT: `cartlist.final_price` (100.00) and `cartlist.total_coupon_price` (22.00) were
+         * set independently so that reading the wrong one is visible, and no real basket produces
+         * that pair. A coherent one would have the allocator's drop already inside `final_price`.
+         * What the assertion does establish is that the new columns moved NOTHING here: 90.00 is
+         * what this branch recorded before the change and after it, and the only values that moved
+         * are the three asserted above.
+         */
+        $this->assertSame(round(100.00 - 10.00, 2), round((float) $order->final_price, 2),
+            'the recorded total is still `$final_price - $coupon_price` on this branch, unchanged by '
+            . 'the new columns. Read the comment above before treating this number as a finding.');
     }
 
     /**

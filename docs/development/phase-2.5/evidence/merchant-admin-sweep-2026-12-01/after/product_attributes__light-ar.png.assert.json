@@ -1,0 +1,29 @@
+{
+  "capture": "product_attributes__light-ar.png",
+  "capturedAt": "2026-12-01T01:47:30.428Z",
+  "claimed": {
+    "surface": "/product-attributes",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/product-attributes",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - سمات",
+    "h1": "سمات",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 171,
+    "contentInnerTextLen": 176,
+    "contentHead": "10 25 50 100 إدخالات لكل صفحة الاسم المعرّف القيم الإجراءات Colour colour NaturalIndigoتكوين المصطلحات Size size SMLM/Lتكوين المصطلحات تظهر 1 إلى 2 من 2 إدخالات",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "29d31ac85eb8a0e36c56859ae854672b"
+  }
+}

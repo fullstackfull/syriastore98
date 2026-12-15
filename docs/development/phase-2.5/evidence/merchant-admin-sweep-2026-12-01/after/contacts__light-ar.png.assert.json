@@ -1,0 +1,29 @@
+{
+  "capture": "contacts__light-ar.png",
+  "capturedAt": "2026-12-01T01:46:55.151Z",
+  "claimed": {
+    "surface": "/contacts",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/contacts",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - اتصل بنا",
+    "h1": "اتصل بنا",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 187,
+    "contentInnerTextLen": 192,
+    "contentHead": "10 25 50 100 إدخالات لكل صفحة الاسم الأول الاسم الأخير البريد الإلكتروني الاتصال الموضوع وصف الإجراءات لا يوجد شيء هنا بعد تظهر العناصر هنا بعد إضافتها. تظهر 0 ",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "372e5a6a5e4a035023c440861d708d32"
+  }
+}

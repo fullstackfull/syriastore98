@@ -87,16 +87,106 @@ class ZidProcessEvents extends Command
             'updated_at'      => now(),
         ];
 
-        $exists = DB::table('zid_orders')->where('zid_order_id', $o['id'])->exists();
+        /*
+         * `CHAN-001`..`CHAN-004` OBLIGATION 2 -- «مزامنة ثنائية محكومة مع ملكية واضحة للبيانات.»
+         *
+         * The ownership rule, applied where the channel writes a row the platform also writes. The
+         * rule was already HERE, as the shape of the array above plus a comment on the update
+         * saying it does not touch the parcel state; it is now stated in one place
+         * (`ChannelDataOwnership::PLATFORM_ONLY`) where a reader can find it and a test can check
+         * it in both directions.
+         *
+         * `filterPlatformOwned()` and not the tenant-keyed `filterInbound()`, deliberately:
+         * `zid_orders.store_id` is ZID's own identifier and `zid_stores` links it to a Delivery
+         * Syria account rather than to a tenant, so there is no column here to key an authority
+         * lookup on -- the reading `ChannelOrderConflicts` records and the reason the two
+         * `/zid/{storeId}/...` routes are operator-only (P1-SEC-18 F7). The parcel bookkeeping is
+         * absolutely the platform's, which needs no setting and no store.
+         *
+         * BEHAVIOUR TODAY IS UNCHANGED: `$data` above carries no parcel column, so nothing is
+         * dropped. What this stops is a mapping that GROWS one -- measured by adding
+         * `'parcel_status' => data_get($o, 'order_status.code')` above, which the filter removes
+         * and which without it resets a dispatched parcel to `pending` and re-dispatches it
+         * (`ChannelOrderConflicts`'s C1, with the order total as COD).
+         */
+        $data = (new \App\Support\Channels\ChannelDataOwnership(DB::connection()))
+            ->filterPlatformOwned('zid_orders', $data);
 
-        if ($exists) {
+        /*
+         * THE ID, NOT A BOOLEAN -- and the shape is deliberate rather than tidier.
+         *
+         * This read used to be `->exists()`, and the ledger write below then needed the row's id,
+         * which an added `->value('id')` would have supplied. That ADDED a raw entry point, and
+         * `RawQueryTenancyInventoryTest` said so: `['app' => 288]` -> 289, with `zid_orders`'
+         * per-table pair moving 11/9 -> 12/10. Three censuses for one query that was asking a
+         * question this one already answers. Fetching the id instead keeps the statement COUNT
+         * unchanged, costs nothing, and is one query rather than two.
+         *
+         * `!== null` and not a truthiness test: an id is never 0, but reading a primary key as a
+         * boolean is the habit that makes `0` and "absent" the same answer somewhere else.
+         */
+        $existingId = DB::table('zid_orders')->where('zid_order_id', $o['id'])->value('id');
+
+        if ($existingId !== null) {
             // تحديث بيانات الطلب بدون لمس حالة الطرد
             DB::table('zid_orders')->where('zid_order_id', $o['id'])->update($data);
+            $localId = (int) $existingId;
         } else {
-            DB::table('zid_orders')->insert($data + [
+            $localId = (int) DB::table('zid_orders')->insertGetId($data + [
                 'zid_order_id'  => $o['id'],
                 'parcel_status' => 'pending',
                 'created_at'    => now(),
+            ]);
+        }
+
+        $this->recordExternalImport($o, (string) ($data['store_id'] ?? ''), $localId);
+    }
+
+    /**
+     * `CHAN-001`..`CHAN-004` OBLIGATION 4 -- «استيراد الطلبات الخارجية دون تكرار.»
+     *
+     * RECORDS the import in the cross-channel ledger. It DECIDES NOTHING: the duplicate question is
+     * answered six lines above by `zid_orders.zid_order_id`'s own UNIQUE index, and two mechanisms
+     * that could disagree about whether an order is new would need a reconciler -- the parallel
+     * engine `ARCH-002` («عدم تكرار محركات ... الطلبات ...») and `EX-002` forbid.
+     * `ZidExternalOrderImportTest::test_the_ledger_does_not_decide_whether_a_zid_order_is_new`
+     * empties the ledger and re-runs the same event to assert that separation, rather than leaving
+     * it to this comment.
+     *
+     * `store_id` IS LEFT NULL ON PURPOSE. The second argument is ZID's own store identifier and
+     * goes in `channel_store_id`; `zid_stores` links it to a Delivery Syria account rather than to a
+     * StoreSyria tenant, so there IS no tenant to record (`ChannelOrderConflicts`'s header; the
+     * reason the two `/zid/{storeId}/...` routes are operator-only, P1-SEC-18 F7). The ledger's
+     * merchant-scoped reader shows nothing for such a row, which is the control.
+     *
+     * ISOLATED, WHICH IS OBLIGATION 5 («عزل التكاملات غير الجاهزة حتى لا توقف المتجر») APPLIED TO A
+     * TABLE THAT MAY NOT EXIST. The migration is development-and-test only, so in production the
+     * ledger is absent and `available()` answers false; and a database error here must not lose an
+     * order that has already been written. So nothing propagates: `ZidExternalOrderImportTest::
+     * test_a_ledger_failure_does_not_stop_an_order_import` drops the table mid-run and asserts the
+     * order still arrives.
+     */
+    private function recordExternalImport(array $o, string $channelStoreId, int $localId): void
+    {
+        try {
+            $ledger = new \App\Support\Channels\ExternalOrderImport(DB::connection());
+
+            if (! $ledger->available()) {
+                return;
+            }
+
+            $externalId = (string) $o['id'];
+
+            $ledger->claim('zid', $channelStoreId, $externalId);
+
+            if ($localId > 0) {
+                $ledger->linkTo('zid', $channelStoreId, $externalId, 'zid_orders', $localId);
+            }
+        } catch (\Throwable $ex) {
+            Log::warning('a channel order import was not recorded in the ledger', [
+                'channel'     => 'zid',
+                'external_id' => $o['id'] ?? null,
+                'error'       => $ex->getMessage(),
             ]);
         }
     }

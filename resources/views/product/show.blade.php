@@ -171,13 +171,39 @@
                                 </div>
                                 <div class="row">
                                     <div class="form-group col-12 stock_stats stock_div_status">
-                                        {!! Form::label('', __('Stock Status:'), ['class' => 'form-label']) !!}
+                                        {{-- GAP-521 -- THREE DEFECTS WHERE THERE SHOULD HAVE BEEN
+                                             ONE GROUP, and the editor carries this same choice on
+                                             `x-ss.choice-group` with a translated legend and hint.
+
+                                             (1) NO GROUP OF ANY KIND: no fieldset, no legend, so
+                                             nothing announced "Stock Status, 1 of 3".
+                                             (2) WHAT LOOKED LIKE THE GROUP'S NAME WAS AN ORPHAN --
+                                             `Form::label('', __('Stock Status:'))` renders
+                                             `<label for="">`, a label associated with nothing. It
+                                             drew a heading in every screenshot and named no
+                                             control. Same shape CLAUDE.md records for the category
+                                             forms.
+                                             (3) `for="   "` -- A `for` OF THREE SPACES on the
+                                             first option, so "In Stock" was associated with no
+                                             control and that radio had no accessible name from any
+                                             source, while its two siblings were correct. The screen
+                                             announced two of three options.
+
+                                             THE HINT IS THE EDITOR'S OWN SENTENCE VERBATIM because
+                                             that sentence is DESCRIPTIVE, which is what this screen
+                                             needs: `ssLockProductShow()` disables every radio here
+                                             and this view has no form at all, so a sentence telling
+                                             the merchant to choose would be a false affordance. See
+                                             the backorder group below, where the editor's hint had
+                                             to be cut for exactly that reason. --}}
+                                        <x-ss.choice-group name="stock_status" :legend="__('Stock Status:')"
+                                          :hint="__('This is what customers see on the product page. It does not change the quantity you hold.')">
                                         <div class="col-mb-9">
                                             <div class="form-check form-check-inline">
                                                 <input class="form-check-input code" type="radio" id="in_stock"
                                                     value="in_stock" name="stock_status"
                                                     {{ $product->stock_status == 'in_stock' ? 'checked' : '' }}>
-                                                <label class="form-check-label" for="   ">
+                                                <label class="form-check-label" for="in_stock">
                                                     {{ __('In Stock') }}
                                                 </label>
                                             </div>
@@ -198,6 +224,7 @@
                                                 </label>
                                             </div>
                                         </div>
+                                        </x-ss.choice-group>
                                     </div>
                                 </div>
                                 @if ($stock_management == 'on')
@@ -211,7 +238,18 @@
                                             {!! Form::number('low_stock_threshold', $low_stock_threshold, ['class' => 'form-control', 'min' => '0']) !!}
                                         </div>
                                         <div class="col-12 mb-3">
-                                            {!! Form::label('', __('Allow BackOrders:'), ['class' => 'form-label']) !!}
+                                            {{-- GAP-521, the same three defects as the stock-status
+                                                 group above, and ONE DIFFERENCE THAT IS THE WHOLE
+                                                 DECISION. The editor's hint for this group is two
+                                                 sentences and the FIRST is an instruction --
+                                                 "Decide what happens when this product runs out of
+                                                 stock." On a screen with no form and disabled
+                                                 radios that is a false affordance, so only the
+                                                 second, descriptive sentence is used here. Both are
+                                                 separate translation keys already, so this is a
+                                                 narrower quotation and not new copy. --}}
+                                            <x-ss.choice-group name="stock_order_status" :legend="__('Allow BackOrders:')"
+                                              :hint="__('Allowing backorders means customers can still order and pay for it.')">
                                             <div class="form-check m-1">
                                                 <input type="radio" id="not_allow" value="not_allow"
                                                     name="stock_order_status" class="form-check-input code"
@@ -232,6 +270,7 @@
                                                     {{ $product->stock_order_status == 'allow' ? 'checked' : '' }}>
                                                 <label class="form-check-label" for="allow">{{ __('Allow') }}</label>
                                             </div>
+                                            </x-ss.choice-group>
                                         </div>
                                     </div>
                                 @endif

@@ -155,7 +155,7 @@ class StripePaymentController extends Controller
                             'price' => $price,
                             'price_currency' => $currency,
                             'txn_id' => isset($data['balance_transaction']) ? $data['balance_transaction'] : '',
-                            'payment_type' => __('STRIPE'),
+                            'payment_type' => 'STRIPE',
                             'payment_status' => isset($data['status']) ? $data['status'] : 'succeeded',
                             'receipt' => isset($data['receipt_url']) ? $data['receipt_url'] : 'free coupon',
                             'user_id' => $objUser->id,

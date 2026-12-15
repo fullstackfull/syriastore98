@@ -182,7 +182,9 @@ $COLUMN_DRAFTS = [
 
 // cod_collection_events is draft 0009 and reconstructs nothing -- its columns are owner decision.
 $COD_EVENT_TABLE = 'cod_collection_events';
-$COD_EVENT_COLS  = ['order_id', 'store_id', 'collector_type', 'collector_id', 'amount', 'collected_at', 'evidence', 'recorded_by'];
+/* `recorded_by_type` added 2026-12-03 for the owner's `J270` ruling -- see the draft's own
+   comment at that column for why the recorder's KIND cannot be derived from `recorded_by`. */
+$COD_EVENT_COLS  = ['order_id', 'store_id', 'collector_type', 'collector_id', 'amount', 'collected_at', 'evidence', 'recorded_by', 'recorded_by_type'];
 
 echo "GATE F SCHEMA VERIFICATION — read-only, against a RESTORED COPY\n";
 echo str_repeat('=', 78) . "\n";

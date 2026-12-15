@@ -1,0 +1,29 @@
+{
+  "capture": "product__dark-en.png",
+  "capturedAt": "2026-12-01T10:09:38.646Z",
+  "claimed": {
+    "surface": "/product",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/product",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Product",
+    "h1": "Product",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1021,
+    "contentInnerTextLen": 1052,
+    "contentHead": "Status Any status Active Inactive Stock Any stock level Out of stock Low stock In stock Category Any category Homeware Scarves & Shawls Soaps Textiles Variants ",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "c06edf54b6930b6306302d79c4b02efa"
+  }
+}

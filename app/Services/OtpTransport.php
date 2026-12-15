@@ -125,7 +125,7 @@ final class OtpTransport
 
         if ($result === null) {
             // Refused by SafeRemoteFetch::check. NOTHING was sent, so no secret left the server.
-            return self::outcome(self::REFUSED);
+            return self::recorded(self::outcome(self::REFUSED));
         }
 
         $response = $result['body'];
@@ -134,7 +134,7 @@ final class OtpTransport
         if ($response === false) {
             // cURL failed. The error text is NOT propagated: it is the thing that turned this
             // endpoint into a port scanner ("cURL error 7: ... port 6379 ... Connection refused").
-            return self::outcome(self::FAILED, null, $httpStatus);
+            return self::recorded(self::outcome(self::FAILED, null, $httpStatus));
         }
 
         $decoded = json_decode((string) $response, true);
@@ -143,18 +143,70 @@ final class OtpTransport
             // A body that is not the provider's JSON contract is not a message to repeat. A
             // remote service banner arrives exactly this way. The HTTP status is still reported,
             // because the caller's success test needs it and it carries no remote text.
-            return self::outcome(self::ANSWERED, null, $httpStatus);
+            //
+            // IT IS ALSO A FAILED SEND, and this return was the one `recorded()` was first added
+            // without -- see `IntegrationFailureRailsTest::test_a_provider_body_that_is_not_json_
+            // is_recorded_as_a_rejection`. `succeeded()` refuses it (the provider's `status` is
+            // null), so the callers already treat it as a failure; before this wrapper it was the
+            // only failure shape in this class that left nothing behind.
+            return self::recorded(self::outcome(self::ANSWERED, null, $httpStatus));
         }
 
         $status = $decoded['status'] ?? null;
         $message = $decoded['message'] ?? null;
 
-        return self::outcome(
+        return self::recorded(self::outcome(
             self::ANSWERED,
             is_numeric($status) ? (int) $status : null,
             $httpStatus,
             is_string($message) ? $message : null
+        ));
+    }
+
+    /**
+     * OPS-001 (2026-12-05) — AN OTP SEND THAT DID NOT SUCCEED NOW LEAVES A ROW.
+     * ============================================================================================
+     *
+     * `GAP-368` closed the payment-start rail and left the SMS rail recording nothing, so *"is
+     * this platform delivering one-time codes"* was answerable only as "a provider is configured".
+     * This class is the one place to answer it: its own header calls itself *"the ONE place a
+     * merchant-configured OTP provider URL becomes a network request"*, and all four call sites in
+     * `app/` go through `post()`.
+     *
+     * THE PREDICATE IS `succeeded()` AND NOT A SECOND COPY OF IT. A "successful send" in this
+     * codebase is HTTP 2xx **and** the provider's own `status: 200` — the owner caught a change
+     * that dropped the first half, and `succeeded()` exists so the two call sites could not
+     * disagree. Keying the record on the same method means the record and the callers can never
+     * disagree either: anything the callers treat as a failure is recorded as one.
+     *
+     * NEITHER THE MERCHANT'S URL NOR THE PROVIDER'S MESSAGE IS STORED. The whole point of this
+     * class is that transport detail never leaves it; the row carries a fixed label
+     * (`otp_provider`), one of three declared reasons, and the time. A base URL is one tenant's
+     * own configuration and these rows render on a screen spanning every tenant, so storing it
+     * would undo P1-SEC-55's reason for existing on the observability side.
+     *
+     * @param  array{outcome: string, status: int|null, http_status: int|null, provider_message: string|null}  $sent
+     * @return array{outcome: string, status: int|null, http_status: int|null, provider_message: string|null}
+     */
+    private static function recorded(array $sent): array
+    {
+        if (self::succeeded($sent)) {
+            return $sent;
+        }
+
+        $reason = match ($sent['outcome']) {
+            self::REFUSED => PlatformIntegrationFailureLog::REASON_OTP_ADDRESS_REFUSED,
+            self::FAILED => PlatformIntegrationFailureLog::REASON_OTP_TRANSPORT_FAILED,
+            default => PlatformIntegrationFailureLog::REASON_OTP_PROVIDER_REJECTED,
+        };
+
+        PlatformIntegrationFailureLog::recordReason(
+            PlatformIntegrationFailureLog::OTP_PROVIDER_LABEL,
+            $reason,
+            PlatformIntegrationFailureLog::KIND_SMS
         );
+
+        return $sent;
     }
 
     /**

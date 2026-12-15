@@ -42,6 +42,33 @@ fi
 
 cd "${ROOT}"
 
+# ------------------------------------------------------------------------------------------
+# A PATHSPEC THAT CANNOT MATCH IS NOT AN EMPTY DIFF EITHER.
+#
+# `git diff -- 'packages/workdo/'` resolves its pathspec RELATIVE TO THE CURRENT DIRECTORY, and
+# ROOT defaults to `.`. So a run from anywhere but the repository root diffed a path that cannot
+# exist and printed "OK: no changes under packages/workdo/", exit 0, with a vendored file really
+# modified. MEASURED in a synthetic repository rather than reasoned about: from `app/`, with one
+# vendored file edited and the correct base ref, this guard said OK.
+#
+# `ci.yml` passes `.` from the checkout root, so the SHIPPED invocation was never wrong. What was
+# wrong is the one this guard'"'"'s evidence actually rests on: `P05-21` records the guard as having
+# been *"run by hand against the merge-base on this head"*, and a by-hand run is made from wherever
+# the operator happens to be standing. It is the third cause of the failure the block below names
+# twice -- a pathspec that cannot match, rather than a diff that cannot be computed.
+#
+# Held in both directions by tests/Unit/Ci/WorkdoGuardRefusesWhatItClaimsTest, which executes this
+# script against repositories it builds: the subdirectory run must refuse a vendored edit AND must
+# still pass a clean tree.
+# ------------------------------------------------------------------------------------------
+if ! TOPLEVEL="$(git rev-parse --show-toplevel 2>/dev/null)" || [[ -z "${TOPLEVEL}" ]]; then
+    printf '  FAIL: %s is not inside a git work tree, so the diff this guard needs cannot be\n' "$(pwd)" >&2
+    printf '        computed. A guard that cannot see the diff must not report success.\n' >&2
+    exit 1
+fi
+
+cd "${TOPLEVEL}"
+
 if ! git rev-parse --verify --quiet "${BASE}" >/dev/null; then
     printf '  FAIL: base ref %s is not available. Fetch it before running this guard;\n' "${BASE}" >&2
     printf '        a guard that cannot see the diff must not report success.\n' >&2

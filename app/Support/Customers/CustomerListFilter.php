@@ -49,15 +49,24 @@ use Illuminate\Database\Eloquent\Builder;
  * `CLAUDE.md` records four separate defects from exactly that. The three values it does take are
  * the field name, the operator and the threshold — none of which can name a store.
  *
- * IT DOES NOT CHANGE THE MONEY. `total_spend()` and `Ordercount()` are called exactly as before,
- * through `Customer::ownStoreOrders()`, and the AOV expression keeps its `number_format(..., 2)`
- * then strip-commas round trip verbatim. Owner decision D-40 forbids changing financial
- * calculations to repair a filter, so the arithmetic is copied, not improved.
+ * IT DOES NOT CHANGE THE MONEY, AND THAT CLAIM NOW MEANS SOMETHING SLIGHTLY DIFFERENT (`P05-04`,
+ * 2026-12-06). It used to read *"`total_spend()` and `Ordercount()` are called exactly as before …
+ * and the AOV expression keeps its `number_format(..., 2)` then strip-commas round trip
+ * verbatim"*, under owner decision D-40, which forbids changing financial calculations to repair a
+ * filter. That is still the rule this class follows: **it owns no arithmetic.** What changed is
+ * that the arithmetic it used to COPY is now a method -- `Customer::aov()` -- so this axis and the
+ * column a merchant reads it in cannot disagree, which was the one thing the copy could not
+ * guarantee. The round trip is gone because `CustomerOrderValue::averageOrderValue()` rounds to two
+ * decimals itself; the figure a comparison sees is unchanged for every customer the old expression
+ * produced one for.
  *
- * IT DOES NOT CHANGE WHICH CUSTOMERS PARTICIPATE IN AN AVERAGE. A customer with no orders is
- * skipped by every AOV operator, as before: an average over zero orders is undefined, not zero.
- * That is a semantic choice with money in it, so it is preserved and pinned by a test rather than
- * silently "fixed".
+ * IT STILL DOES NOT DECIDE WHICH CUSTOMERS PARTICIPATE IN AN AVERAGE, but the rule is now stated
+ * where the figure is. A customer with no average is skipped by every AOV operator, in BOTH
+ * directions, because an unknown figure must not be compared either way. `P05-04` widened what
+ * counts as "no average" and narrowed it in one place each, deliberately and with the reasons at
+ * `figureFor()`: a customer who trades only in another currency now has none, and a customer whose
+ * orders really come to exactly `0.00` now has one. Both were previously `0`, which is the single
+ * value the old truthiness guard could not tell three facts apart with.
  *
  * IT DOES NOT RENAME THE REQUEST KEYS. The list sends `field_name` and the grid sends
  * `customer_field`; both spellings are live in bookmarks and in the shipped markup. Each caller
@@ -104,10 +113,21 @@ use Illuminate\Database\Eloquent\Builder;
 final class CustomerListFilter
 {
     /**
-     * The three fields whose operators are numeric, and which therefore have to be evaluated in
+     * GAP-156. THE TWO LEDGER FIELDS, which a merchant can now segment on.
+     *
+     * `Total Spend` stays exactly as it is and keeps selecting exactly the customers it always
+     * did. THAT IS DELIBERATE AND IT IS THE WHOLE REASON THESE ARE SEPARATE FIELDS. Repointing
+     * `Total Spend` at the ledger would have changed, silently, which customers a live saved
+     * segment returns -- and a merchant cannot see an absence. Adding fields changes nothing that
+     * exists and lets the two questions be asked apart, which is what they are.
+     */
+    public const LEDGER_FIELDS = ['Payments Collected', 'Net Retained'];
+
+    /**
+     * The fields whose operators are numeric, and which therefore have to be evaluated in
      * PHP because their figures come from methods rather than columns.
      */
-    public const NUMERIC_FIELDS = ['AOV', 'No. of Orders', 'Total Spend'];
+    public const NUMERIC_FIELDS = ['AOV', 'No. of Orders', 'Total Spend', ...self::LEDGER_FIELDS];
 
     /**
      * Both spellings of the last-active field. `Customer::customer_field()` offers the option value
@@ -263,12 +283,39 @@ final class CustomerListFilter
         $threshold = $field === 'No. of Orders' ? (int) $value : (float) $value;
 
         $matched = [];
+        $customers = $query->get();
 
-        foreach ($query->get() as $customer) {
-            $figure = self::figureFor($customer, $field);
+        /*
+         * GAP-156. THE LEDGER FIELDS RESOLVE IN BULK, and this is the one place in the product
+         * where that is both possible and necessary.
+         *
+         * Possible, because this method already holds the WHOLE filtered collection -- it has to,
+         * since these figures come from methods rather than columns and cannot be expressed as
+         * SQL. Necessary, because the alternative is `forCustomer()` per row over an unbounded
+         * set: a store with 5,000 customers would issue four queries each. `forCustomers()` still
+         * costs one `exists()` per customer to choose the attribution limb -- so it is N + a
+         * handful, NOT a flat constant, and the first version of this comment overstated it. What
+         * it does remove is the per-customer AGGREGATION: the two money reads and the coverage
+         * count become one grouped query each per store, which is where the cost actually was.
+         *
+         * The display column cannot do this -- a DataTable row callback never sees its own page --
+         * and that asymmetry is exactly why both go through `CustomerMoneyFigures`. Two code paths
+         * for performance reasons, ONE definition of the figure, so the list cannot select on a
+         * number different from the one it prints.
+         */
+        $ledger = in_array($field, self::LEDGER_FIELDS, true)
+            ? CustomerMoneyFigures::forCustomers($customers)
+            : [];
+
+        foreach ($customers as $customer) {
+            $figure = self::figureFor($customer, $field, $ledger);
 
             // AOV returns null for a customer with no orders: no orders means no average, not an
-            // average of zero. Preserved from the original, pinned by test.
+            // average of zero. Preserved from the original, pinned by test. A LEDGER field returns
+            // null for a different reason -- orders the financial record cannot see -- and the
+            // same skip is right for it: an unknown figure must not be compared in EITHER
+            // direction. `CustomerMoneyFigures::filterValue()` carries that distinction and the
+            // reason it is not simply zero.
             if ($figure === null) {
                 continue;
             }
@@ -289,8 +336,16 @@ final class CustomerListFilter
      * decimals, which is what makes an `Equal` comparison meaningful at all, so it is load-bearing
      * rather than incidental formatting.
      */
-    private static function figureFor($customer, string $field): int|float|null
+    private static function figureFor($customer, string $field, array $ledger = []): int|float|null
     {
+        if ($field === 'Payments Collected') {
+            return self::ledgerFigure($ledger, (int) $customer->id, 'collected');
+        }
+
+        if ($field === 'Net Retained') {
+            return self::ledgerFigure($ledger, (int) $customer->id, 'retained');
+        }
+
         if ($field === 'No. of Orders') {
             return $customer->Ordercount();
         }
@@ -299,15 +354,44 @@ final class CustomerListFilter
             return (float) $customer->total_spend();
         }
 
-        // AOV
-        $spend = $customer->total_spend();
-        $orders = $customer->Ordercount();
+        /*
+         * AOV -- `P05-04` (`D-L-AOV-2`). THE THIRD COPY OF THE QUOTIENT, AND THE SHARPEST: this
+         * one SELECTS PEOPLE. `Customer::aov()` now owns the arithmetic, so the axis a merchant
+         * segments on and the column they read it in cannot disagree.
+         *
+         * `null` STILL MEANS "DO NOT COMPARE", and the caller above still skips it in BOTH
+         * directions -- which is why this is a repoint and not a behaviour change for the two
+         * cases the old expression refused. The old guard was `$spend == 0 || $orders == 0`; the
+         * new one is "no order whose money this figure can count", which adds the
+         * foreign-currency-only customer to the refusal and removes the customer whose orders
+         * really come to 0.00 from it. The first was previously selected into "less than" as if
+         * their average were zero; the second was excluded from "equal 0" although it is true of
+         * them.
+         *
+         * THE ROUNDING IS KEPT AND IS STILL LOAD-BEARING: `averageOrderValue()` rounds to two
+         * decimals, which is what makes an `Equal` comparison against a figure a merchant types
+         * meaningful at all. The `number_format`/comma-strip round trip is gone because it was
+         * doing the rounding by accident -- and on a figure above 999 it also produced a grouped
+         * string whose comma strip was the only thing keeping the cast honest.
+         */
+        return $customer->aov();
+    }
 
-        if ($spend == 0 || $orders == 0) {
-            return null;
-        }
+    /**
+     * One customer's ledger figure out of the bulk-resolved set, or null when it has none.
+     *
+     * A MISSING ENTRY IS null, NOT ZERO, and the distinction is not theoretical: if the resolver
+     * ever returns a shorter map than the collection it was handed, treating the gap as 0.0 would
+     * quietly select every absent customer into "less than" and quietly drop them from "more
+     * than". A figure nobody computed is not a figure of zero.
+     */
+    private static function ledgerFigure(array $ledger, int $customerId, string $which): ?float
+    {
+        $figures = $ledger[$customerId] ?? null;
 
-        return (float) str_replace(',', '', number_format($spend / $orders, 2));
+        return $figures === null
+            ? null
+            : CustomerMoneyFigures::filterValue($figures, $which);
     }
 
     /**

@@ -7,6 +7,16 @@
 # uploads"; this makes it hold for the symlink as well.
 /public/uploads
 
+# `/public/storage` for the SAME reason, and because it was TRACKED until 2026-11-24 -- at mode
+# 100755, holding 62 bytes of the vendor's own build path (`/var/www/html/Product/EcommerceGo/...`).
+# A symlink serialised as text by the WorkDo release packaging. So in every checkout `public/storage`
+# was a FILE, nothing under `/storage/...` resolved (30 views and 24 PHP files use `Storage::url`),
+# and `php artisan storage:link` printed "The [public/storage] link already exists." and changed
+# nothing -- the documented remedy defeated by the committed file. Laravel's own shipped .gitignore
+# ignores this path; so does the `/public/uploads` rule above, for the same per-environment reason.
+# Each environment runs `php artisan storage:link` once.
+/public/storage
+
 # The DEV FIXTURE's own uploads. `database/seed-p2dev.php` creates store 1 and writes its images
 # to the repo-root `uploads/` where the application's `theme` disk really writes, and a browser
 # test that uploads a cover image lands there too. Store 1 exists only in a developer's local
@@ -25,6 +35,37 @@
 # branch execute -- left two files there that `git status` reported as untracked and a `git add -A`
 # would have committed. 105 files under OTHER store ids are tracked at this path and stay tracked.
 /uploads/uploads/1/
+
+# AND THE FIXTURE IS NO LONGER ONE STORE, SO THE TWO RULES ABOVE DO NOT COVER IT.
+# Measured 2026-11-26: `seed-p2dev.php` creates TWO stores -- id 1 `Damascus Textiles` AND id 2
+# `Aleppo Soap Co` -- so a fixture rebuild writes cover and gallery images under `uploads/2/` and
+# `uploads/uploads/2/` as well, which the store-1 rules let straight through. 156 such files were
+# found untracked after this session's agents drove real screens against the fixture.
+#
+# THERE IS DELIBERATELY NO `/uploads/2/` RULE, and adding one would be a defect. Store 2 is also a
+# REAL store id: 188 files are tracked at `uploads/2/` and 84 at `uploads/uploads/2/`, product
+# content that a blanket ignore would mask the next genuine addition to. The fixture's artefacts
+# there are `*_cover.jpg` and `*_one.jpg` and are regenerable, so they must be DELETED rather than
+# ignored. Deleting the 156 left the tracked count at 407, unchanged, and none of their names
+# collided with a tracked file -- check both before removing any more.
+# AND NOW NEITHER OF THOSE ID RULES COVERS IT EITHER, BECAUSE THE FIXTURE'S STORE ID MOVED.
+# Measured 2026-12-01 while making the Phase 03 store set reproducible: the documented rebuild
+# recipe needs `APP_ENV=local`, and with it `seed-p2dev.php` runs AFTER `DatabaseSeeder` has
+# already issued stores 1 (`my-store`) and 2 (`stylique`) -- so `Damascus Textiles` is store 3 and
+# `Aleppo Soap Co` is store 4, not 1 and 2. A rebuild therefore writes its images under
+# `uploads/3/p2dev/`, which the `/uploads/1/` and `/uploads/uploads/1/` rules above let straight
+# through, and `uploads/3/` holds 8 TRACKED product files -- so the store-2 remedy ("delete them,
+# never ignore the id") would apply here as well if the id were the discriminator.
+#
+# IT IS NOT. `seed-p2dev.php:905,914` writes into its own `p2dev/` segment --
+# `uploads/<store id>/p2dev/...` -- and MEASURED: `git ls-files uploads/ | grep -c p2dev` is **0**,
+# so no tracked product content has ever lived under that segment at any store id. Ignoring the
+# SEGMENT rather than the id is therefore both safe and id-independent: the next time the vendor's
+# seeder shifts the fixture's id, this rule still holds and no further measurement is needed.
+# 6 files (3 swatches + 3 webp variants) were untracked under it when this was written.
+/uploads/*/p2dev/
+/uploads/uploads/*/p2dev/
+
 /vendor/
 /node_modules/
 
@@ -118,3 +159,44 @@ __pycache__/
 *.sql.gz
 *.dump
 *.bak
+
+# Phase 03 dev-only: /themes resolves from the repo root in production (docroot == repo root),
+# so this bridge exists for `php artisan serve` alone and must never be committed.
+/public/themes
+
+# PHASE 03 M3-D. The storefront fixture's 44 synthetic tiles, same pattern as `/uploads/1/` above
+# and for the same reason. They WERE committed under the repository-root `uploads/` tree, and the
+# first Phase 03 CI run refused them: `.htaccess:33-36` rewrites `/uploads/...` to
+# `public/uploads/...` only when the file does NOT exist at the root, so a committed one is served
+# directly by the webserver with no application and no authorisation (P1-OWN-10, owner decision 11).
+#
+# The bytes now live in `docs/development/phase-3/fixtures/media/` -- outside anything served -- and
+# `docs/development/phase-3/tools/seed-storefront-fixture.php` copies them here when a developer
+# seeds. Note `public/uploads` is a SYMLINK to this same directory (see the top of this file), so
+# these rules cover both spellings of the destination.
+#
+# THE STORE-ID RULES WERE `/uploads/{2,5,6}/p3fixt/` UNTIL 2026-12-01 AND THAT WAS THE SAME DEFECT
+# THE SEEDER HAD. Those three ids are what a particular developer's database happened to issue. A
+# clean `migrate` + `db:seed` gives stores 1 and 2 and the fixture then creates 3/4/5, so seeding a
+# fresh environment wrote `uploads/4/p3fixt/` -- untracked, NOT ignored, and one `git add -A` away
+# from being committed back into the served root. Measured: `git status` reported `?? uploads/4/`.
+# The seeder now resolves a store SLUG to whatever id it has, so the destination id is
+# database-dependent by design and an enumeration of ids cannot cover it. One segment wildcard does.
+/uploads/p3fixt/
+/uploads/*/p3fixt/
+
+# GAP-274. The two store folders the image-variant tests write REAL files into.
+#
+# `ImageVariants` resolves through `realpath(base_path(...))` and `gd` reads and writes with
+# ordinary file functions -- the `Storage` facade is not in that path at all -- so `Storage::fake()`
+# would put the fixture where `base_path()` cannot see it and every assertion would be satisfied by
+# "the original was not found". The tests therefore write into `base_path('uploads')`, under store
+# ids no store has, and remove them in `tearDown()`; each also asserts in `setUp()` that its folder
+# did not already exist, so a leftover cannot make a later run read a previous one's files. These
+# two rules are insurance against a crashed run leaving artefacts staged.
+/uploads/987321/
+/uploads/987654/
+
+# Workflow-tool git worktrees. These are live checkouts created by the Workflow tool for
+# isolated subagents; they are embedded git repositories and must never be committed.
+.claude/worktrees/

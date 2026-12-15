@@ -51,11 +51,18 @@ use Tests\TestCase;
  * computed there and simply never passed), and that is outside this display-only authorisation.
  *
  * WHICH ROUTES ARE REAL HERE. Four of the five callers are driven END TO END through their real
- * routes, against real rows. The fifth, `order_bar_chart_data`, cannot be: its handler
- * `order_reports_chart_data()` builds its series with `MONTH(order_date)`, which SQLite does not
- * have, so `/order-reports-chart-data` returns 500 in this suite on every window — MEASURED on
- * `this-month` and `seven-day`. It is rendered as a partial through a route instead, which is the
- * pattern `SaleByReportHonestyTest` established for the same reason.
+ * routes, against real rows. The fifth, `order_bar_chart_data`, was rendered as a partial instead,
+ * and the reason was stated as a measurement: *"its handler `order_reports_chart_data()` builds its
+ * series with `MONTH(order_date)`, which SQLite does not have, so `/order-reports-chart-data`
+ * returns 500 in this suite on every window — MEASURED on `this-month` and `seven-day`."*
+ *
+ * THAT STOPPED BEING TRUE ON 2026-12-01. The `GAP-221` dialect rewrite removed all 43
+ * `MONTH()`/`YEAR()` projections from the three chart handlers — the month is read by
+ * `ReportController::monthOf()` — with the 18 (handler, arm) figures proved identical on MariaDB
+ * before and after by `verify-report-chart-dialect-equivalence-on-mysql.php`. The partial render is
+ * kept as the vehicle for THIS file's claim, which is about the component's number formatting and
+ * is better served by a render it controls exactly; what the note no longer says is that the route
+ * cannot run. It can, and `ChartReportsSuiteReachabilityTest` drives it in all six of its arms.
  */
 class ChartMoneyPrecisionTest extends TestCase
 {
@@ -213,9 +220,13 @@ class ChartMoneyPrecisionTest extends TestCase
     }
 
     /**
-     * `/order-reports-chart?chart_data=seven-day` → `reports.order_chart_data`. The only window of
-     * that handler that runs on SQLite: `last-month` and `this-month` both use
-     * `selectRaw('… MONTH(order_date) …')` and return 500 here.
+     * `/order-reports-chart?chart_data=seven-day` → `reports.order_chart_data`.
+     *
+     * This note read *"the only window of that handler that runs on SQLite: `last-month` and
+     * `this-month` both use `selectRaw('… MONTH(order_date) …')` and return 500 here"*. Every
+     * window of it runs as of 2026-12-01 (`GAP-221`). `seven-day` is kept as the window this case
+     * drives because it is the one whose fixture is a single recent order, which is what the cents
+     * assertion below needs; the choice is now a fixture convenience rather than a limitation.
      */
     public function test_the_sales_report_route_shows_the_cents_it_was_given(): void
     {

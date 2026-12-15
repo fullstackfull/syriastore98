@@ -1,0 +1,29 @@
+{
+  "capture": "roles__dark-ar.png",
+  "capturedAt": "2026-12-01T10:14:03.788Z",
+  "claimed": {
+    "surface": "/roles",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/roles",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - الأدوار",
+    "h1": "الأدوار",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1339,
+    "contentInnerTextLen": 687,
+    "contentHead": "10 25 50 100 إدخالات لكل صفحة الدور الصلاحيات الإجراءات dev-finance-role-2 عرض لوحة المالية إضافة رصيد مالي خصم رصيد مالي طلب سحب رصيد عرض طلبات السحب تعديل حال",
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/rtl-style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "fba9b9c88b9a3e331b02910104751d99"
+  }
+}

@@ -191,7 +191,21 @@ These are the only three that are genuinely owner decisions about the product.
 
 ### D1 — COD / Stripe / Bank-transfer gateway editors
 
-**Recommended disposition: leave inactive, and record why in the code. Do not revive in Phase 2.5.**
+**DISPOSITION: DECLINED BY OWNER DECISION `J50`/`I11` (2026-12-02), NOT DEFERRED.** The decision's
+words: *"Payment gateway credential configuration remains web-only. Do not revive sensitive Flutter
+gateway editors under the current authentication model."* The six files were **deleted** under it the
+same day — 815 lines, 100% commented, 0 live — after a repository-wide verification of zero live
+references, and the ratchet they carried was replaced by a safe-set guard rather than removed with them
+(`test/security/flutter_gateway_credential_surface_test.dart`; recorded in `GAP-1083`). **Re-dispositioned
+here on 2026-12-06 because "SCHEDULED — Phase 06" is now wrong in the direction that matters:** it reads
+as work still owed and it was the one engineering schedule the owner was asked to replace, which is the
+last clause of the decision's own recommendation. `P06-07` and `GAP-180` are closed `ACCEPTED OUT OF
+SCOPE`. Nine commented-out lines remain inside LIVE files (six endpoint declarations in
+`lib/utils/base_api.dart`, three getters in `lib/config/repository/payment_setting_repository.dart`): the
+permission covers dead FILES, so they were left and made the subject of the new guard instead.
+
+**The recommendation this section carried, kept because the decision went with it:** *leave inactive, and
+record why in the code. Do not revive in Phase 2.5.*
 
 Not merely unreachable — **inactive**. All six files are **100% commented out: 815 lines, 0 live**
 (screen and controller for each of cod, stripe, bank_transfer). An earlier note cited class names
@@ -292,7 +306,7 @@ decision**; the matrix status is unchanged and stated beside it so the two are n
 | 5 | Shopify import (5 screens) | B | **DEFERRED — external sandbox coverage.** Needs an owner-provided Shopify credential; not a Phase 2.5 obligation | BLOCKED | a credential, if and when the owner wants these verified |
 | 6 | WooCommerce import (4 screens) | B | **DEFERRED — external sandbox coverage.** Same, and the surface has no pixels of its own: both refusal arms `redirect()->back()` | BLOCKED | as above |
 | 7 | Invoice PDF viewer (Flutter) | C | **ACCEPTED ON EXISTING EVIDENCE.** Behaviour is test-pinned and the page format was corrected to A4 while there; a device capture is optional, not required | BLOCKED (no device capture) | nothing |
-| 8 | COD / Stripe / Bank-transfer gateway editors (Flutter) | D | **SCHEDULED — Phase 06 (SaaS & Super Admin).** All six files are 100% commented out, 815 lines, 0 live. Reviving them exposes financial configuration, which Phase 2.5 reserves | BLOCKED | a product decision in Phase 06 |
+| 8 | COD / Stripe / Bank-transfer gateway editors (Flutter) | D | **DECLINED BY OWNER DECISION `J50`/`I11` (2026-12-02) — re-dispositioned from "SCHEDULED — Phase 06" on 2026-12-06, per the decision's own last clause.** Gateway credential configuration stays web-only; the six files (815 lines, 100% commented, 0 live) were deleted under the decision and their ratchet replaced by a safe-set guard (`GAP-1083`) | BLOCKED (the surface no longer exists) | nothing. `P06-07` and `GAP-180` are `ACCEPTED OUT OF SCOPE`. The matrix status is left as this document says it is left — reporting the coverage matrix rather than the disposition — and that row now describes six files that are gone, which is the 2.5 matrix's to re-read, not this decision's |
 | 9 | Edit customer (web) | D | **SCHEDULED — Phase 04 (Commerce).** The update backend ships and Flutter already uses it; the web screen is new merchant functionality, which Phase 2.5 is not authorised to build | BLOCKED | the screen, in Phase 04 |
 | 10 | Wishlist create / edit / store / update | D | **SCHEDULED — Phase 04 (Commerce).** `create()` and `store()` have bodies that are literally `//`; nothing on any merchant screen targets them | BLOCKED | a product decision on whether merchant-authored wishlists exist at all |
 

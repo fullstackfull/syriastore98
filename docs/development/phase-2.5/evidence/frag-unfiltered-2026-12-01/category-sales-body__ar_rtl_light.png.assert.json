@@ -1,0 +1,30 @@
+{
+  "capture": "category-sales-body__ar_rtl_light.png",
+  "capturedAt": "2026-12-01T02:48:58.613Z",
+  "claimed": {
+    "surface": "category-sales-body",
+    "route": "/category-order-sale-reports",
+    "container": ".chart_data",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/category-order-sale-reports",
+    "search": "",
+    "title": "Ecommercego saas - تقرير فئة المبيعات",
+    "status": 200,
+    "landmarkSelector": ".chart_data",
+    "landmarkFound": true,
+    "contentTextLen": 6118,
+    "contentInnerTextLen": 840,
+    "contentHead": "Textiles ⁦462.00 USD⁩ هذه السنة (2026) إجمالي قيمة الأصناف المطلوبة. ليست مبالغ محصّلة، وليست ربحاً. هذا الرقم مخزَّن بدقة محدودة وقد يختلف ",
+    "visibleControls": 0,
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "fb80e3cc947e6f43d0f4691a99269a33"
+  }
+}

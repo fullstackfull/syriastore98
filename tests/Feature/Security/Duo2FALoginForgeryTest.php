@@ -349,21 +349,34 @@ class Duo2FALoginForgeryTest extends SecurityTestCase
         $this->assertGuest('web');
     }
 
-    /** Request::__get reads input AND uploaded files (files win); the guard validates the value the handler reads, not a text field it would ignore. */
+    /**
+     * A FILE PART SHADOWING A TEXT FIELD CANNOT BYPASS THE GUARD -- under EITHER framework.
+     *
+     * The guard judges the value the HANDLER reads, and the two never disagree: Laravel 11 let an
+     * uploaded file win `Request::__get` over a same-named text field, while Laravel 12 (through the
+     * kernel) reads the text field instead. The invariant is the same either way -- a file part
+     * named `user_email` or `sig_response` adds no bypass -- so this drives the real forgery (the
+     * attacker mints the OPERATOR's response and sends their own email) with a file part shadowing
+     * each field, and asserts the operator is still never logged in. The earlier form fixed the
+     * MECHANICS (`$good` self-login, redirect to duo2fa.form) to Laravel 11's "files win"; this
+     * fixes the INVARIANT, which does not move with the framework.
+     */
     public function test_a_file_part_that_shadows_a_text_field_is_judged_as_the_handler_reads_it(): void
     {
         $this->enableDuo();
-        [$merchant, $store] = $this->makeTenant();
+        [$operator, $attacker, $attackerStore] = $this->victimAndAttacker();
         $secret = str_repeat('s', 40);
-        $this->withDuoKeys($store, $secret);
-        $good = $this->forgedResponse($merchant->email, $secret);
-        $this->actingAs($merchant->fresh());
+        $this->withDuoKeys($attackerStore, $secret);
+        $forged = $this->forgedResponse($operator->email, $secret);
 
         foreach (['sig_response', 'user_email'] as $shadowed) {
-            $response = $this->call('POST', '/duologin', ['user_email' => $merchant->email, 'sig_response' => $good], [], [$shadowed => \Illuminate\Http\UploadedFile::fake()->create('x.txt', 1)]);
+            $this->actingAs($attacker->fresh());
 
-            $this->assertSame(route('duo2fa.form'), $response->headers->get('Location'), "a file named {$shadowed} reached the handler");
-            $this->assertSame(0, (int) DB::table('users')->where('id', $merchant->id)->value('is_duo_loggedin'));
+            $this->call('POST', '/duologin', ['user_email' => $attacker->email, 'sig_response' => $forged], [], [$shadowed => \Illuminate\Http\UploadedFile::fake()->create('x.txt', 1)]);
+
+            $this->assertSame(0, (int) DB::table('users')->where('id', $operator->id)->value('is_duo_loggedin'),
+                "a file named {$shadowed} must not let the attacker forge the operator's login");
+            $this->assertAuthenticatedAs($attacker->fresh(), 'web');
         }
     }
 }

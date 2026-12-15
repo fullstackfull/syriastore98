@@ -34,6 +34,47 @@
 require __DIR__ . '/../vendor/autoload.php';
 
 use Tests\Support\TestDatabaseGuard;
+use Tests\Support\TestStorageIsolation;
+
+/**
+ * LAYER 0c -- THIS PROCESS GETS ITS OWN FAKE-DISK ROOTS.
+ *
+ * `Storage::fake()` roots at `storage/framework/testing/disks/<disk>`, shared by every PHPUnit
+ * process in this worktree, and empties it on each call. Two runs in one tree therefore clear each
+ * other's fixtures and the failure reads exactly like a regression (`CLAUDE.md` §3, `GAP-314`).
+ * `TestStorageIsolation` sets the framework's own `TEST_TOKEN`, which `Storage::fake()` appends to
+ * the root, so each process writes somewhere of its own. See that class for why it is `$_SERVER`
+ * only, and for the measurement showing no parallel-testing hook can fire off the back of it.
+ *
+ * HERE RATHER THAN IN `Tests\TestCase` because it is once per PROCESS, not once per test, and
+ * because the shutdown handler that removes the directory must be registered before anything
+ * creates one.
+ *
+ * It does NOT weaken the one-run-per-worktree rule `CLAUDE.md` §3 states for other reasons -- a
+ * `git merge` under a running suite still corrupts the measurement, and that is a separate hazard
+ * this cannot touch.
+ */
+TestStorageIsolation::isolateFakeDisksPerProcess(dirname(__DIR__));
+
+/**
+ * LAYER 0d -- NO RAW `curl_exec()` IN `app/` LEAVES THIS CONTAINER DURING A TEST.
+ *
+ * Measured 2026-12-05: the five plan-rail Security classes alone reached `api-checkout.cinetpay.com`,
+ * `khalti.com` and `api.tap.company` on every run, each carrying a fabricated credential, and all
+ * 147 tests passed with and without the answers -- so not one was load-bearing. CLAUDE.md §3 records
+ * the same class of incident reaching `api.paystack.co` after a document claimed this container had
+ * no egress. It has egress.
+ *
+ * This file declares a `curl_exec()` inside each `app/` namespace that holds a raw curl site; PHP
+ * resolves an unqualified call against the current namespace first, so those shadow the real
+ * function. The attempt is RECORDED and refused -- no packet leaves -- and `Tests\TestCase::tearDown()`
+ * fails the test that caused it. See `Tests\Support\Security\StrayOutboundCall` for the full
+ * derivation and for what this cannot see.
+ *
+ * HERE RATHER THAN IN `Tests\TestCase` because a function declaration is once per PROCESS, and
+ * because it must be in place before the first test class is loaded.
+ */
+require __DIR__ . '/Support/Security/outbound-curl-shims.php';
 
 $fail = static function (string $detail, ?string $connection, ?string $database): void {
     fwrite(STDERR, PHP_EOL . str_repeat('=', 78) . PHP_EOL);

@@ -1,0 +1,1327 @@
+{
+  "probedAt": "2026-12-01T01:09:59.906Z",
+  "email": "merchant@example.test",
+  "probed": 251,
+  "surfaces": [
+    "/Brand-order-sale-reports",
+    "/Status-reports",
+    "/analytics",
+    "/app-setting",
+    "/blog",
+    "/blog-category",
+    "/category",
+    "/category-order-sale-reports",
+    "/contacts",
+    "/coupon",
+    "/customer",
+    "/customer-grid",
+    "/customer-segments",
+    "/customer/create",
+    "/dashboard",
+    "/deliveryboy",
+    "/deliveryboy-list",
+    "/finance",
+    "/finance-reports",
+    "/finance/unreconciled-captures",
+    "/finance/withdrawals",
+    "/menus",
+    "/merchant-announcements",
+    "/merchant-help",
+    "/merchant-notifications",
+    "/newsletter",
+    "/order",
+    "/order-country-reports",
+    "/order-grid",
+    "/order-kanban",
+    "/order-reports",
+    "/order-reports-data",
+    "/order/create",
+    "/pages",
+    "/product",
+    "/product-attributes",
+    "/product-brand",
+    "/product-label",
+    "/product-list",
+    "/product-order-sale-reports",
+    "/product/create",
+    "/profile",
+    "/recovery-queue",
+    "/reports",
+    "/roles",
+    "/setting",
+    "/shipping",
+    "/shipping-zone",
+    "/stock-report",
+    "/stock-reports",
+    "/stores/create",
+    "/support-access",
+    "/support_ticket",
+    "/taxes",
+    "/theme-customize",
+    "/top-all-reports",
+    "/user-list",
+    "/users",
+    "/verification",
+    "/warehouses",
+    "/warehouses/stock"
+  ],
+  "titles": [
+    {
+      "uri": "/Brand-order-sale-reports",
+      "title": "Ecommercego saas - Sales Brand Report",
+      "h1": "Sales Brand Report"
+    },
+    {
+      "uri": "/Status-reports",
+      "title": "Ecommercego saas - Order Status Report",
+      "h1": "Order Status Report"
+    },
+    {
+      "uri": "/analytics",
+      "title": "Ecommercego saas - Analytics",
+      "h1": "Analytics"
+    },
+    {
+      "uri": "/app-setting",
+      "title": "Ecommercego saas - Store Settings",
+      "h1": "Store Settings"
+    },
+    {
+      "uri": "/blog",
+      "title": "Ecommercego saas - Blogs",
+      "h1": "Blogs"
+    },
+    {
+      "uri": "/blog-category",
+      "title": "Ecommercego saas - Blog Category",
+      "h1": "Blog Category"
+    },
+    {
+      "uri": "/category",
+      "title": "Ecommercego saas - Category",
+      "h1": "Category"
+    },
+    {
+      "uri": "/category-order-sale-reports",
+      "title": "Ecommercego saas - Sales Category Report",
+      "h1": "Sales Category Report"
+    },
+    {
+      "uri": "/contacts",
+      "title": "Ecommercego saas - Contact-us",
+      "h1": "Contact-us"
+    },
+    {
+      "uri": "/coupon",
+      "title": "Ecommercego saas - Coupon",
+      "h1": "Coupon"
+    },
+    {
+      "uri": "/customer",
+      "title": "Ecommercego saas - Customer",
+      "h1": "Customer"
+    },
+    {
+      "uri": "/customer-grid",
+      "title": "Ecommercego saas - Customer",
+      "h1": "Customer"
+    },
+    {
+      "uri": "/customer-segments",
+      "title": "Ecommercego saas - Customer Segments",
+      "h1": "Customer Segments"
+    },
+    {
+      "uri": "/customer/create",
+      "title": "Ecommercego saas - Create Customer",
+      "h1": "Create Customer"
+    },
+    {
+      "uri": "/dashboard",
+      "title": "Ecommercego saas - Dashboard",
+      "h1": "Dashboard"
+    },
+    {
+      "uri": "/deliveryboy",
+      "title": "Ecommercego saas - DeliveryBoy",
+      "h1": "DeliveryBoy"
+    },
+    {
+      "uri": "/deliveryboy-list",
+      "title": "Ecommercego saas - DeliveryBoy",
+      "h1": "DeliveryBoy"
+    },
+    {
+      "uri": "/finance",
+      "title": "Ecommercego saas - Finance",
+      "h1": "Finance"
+    },
+    {
+      "uri": "/finance-reports",
+      "title": "Ecommercego saas - Finance Report",
+      "h1": "Finance Report"
+    },
+    {
+      "uri": "/finance/unreconciled-captures",
+      "title": "Ecommercego saas - Payments Awaiting Review",
+      "h1": "Payments Awaiting Review"
+    },
+    {
+      "uri": "/finance/withdrawals",
+      "title": "Ecommercego saas - Withdrawal Requests",
+      "h1": "Withdrawal Requests"
+    },
+    {
+      "uri": "/menus",
+      "title": "Ecommercego saas - Menus",
+      "h1": "Menus"
+    },
+    {
+      "uri": "/merchant-announcements",
+      "title": "Ecommercego saas - Announcements from Store Syria",
+      "h1": "Announcements from Store Syria"
+    },
+    {
+      "uri": "/merchant-help",
+      "title": "Ecommercego saas - Help",
+      "h1": "Help"
+    },
+    {
+      "uri": "/merchant-notifications",
+      "title": "Ecommercego saas - Notifications",
+      "h1": "Notifications"
+    },
+    {
+      "uri": "/newsletter",
+      "title": "Ecommercego saas - Newsletters",
+      "h1": "Newsletters"
+    },
+    {
+      "uri": "/order",
+      "title": "Ecommercego saas - Orders",
+      "h1": "Orders"
+    },
+    {
+      "uri": "/order-country-reports",
+      "title": "Ecommercego saas - Top Selling By Country Report",
+      "h1": "Top Selling By Country Report"
+    },
+    {
+      "uri": "/order-grid",
+      "title": "Ecommercego saas - Order cards",
+      "h1": "Order cards"
+    },
+    {
+      "uri": "/order-kanban",
+      "title": "Ecommercego saas - Order board",
+      "h1": "Order board"
+    },
+    {
+      "uri": "/order-reports",
+      "title": "Ecommercego saas - Sales Report",
+      "h1": "Sales Report"
+    },
+    {
+      "uri": "/order-reports-data",
+      "title": "Ecommercego saas - Sales Report",
+      "h1": "Sales Report"
+    },
+    {
+      "uri": "/order/create",
+      "title": "Ecommercego saas - Create Order",
+      "h1": "Create Order"
+    },
+    {
+      "uri": "/pages",
+      "title": "Ecommercego saas - Pages",
+      "h1": "Pages"
+    },
+    {
+      "uri": "/product",
+      "title": "Ecommercego saas - Product",
+      "h1": "Product"
+    },
+    {
+      "uri": "/product-attributes",
+      "title": "Ecommercego saas - Attributes",
+      "h1": "Attributes"
+    },
+    {
+      "uri": "/product-brand",
+      "title": "Ecommercego saas - Product Brand",
+      "h1": "Product Brand"
+    },
+    {
+      "uri": "/product-label",
+      "title": "Ecommercego saas - Product Label",
+      "h1": "Product Label"
+    },
+    {
+      "uri": "/product-list",
+      "title": "Ecommercego saas - Product",
+      "h1": "Product"
+    },
+    {
+      "uri": "/product-order-sale-reports",
+      "title": "Ecommercego saas - Sales Product Report",
+      "h1": "Sales Product Report"
+    },
+    {
+      "uri": "/product/create",
+      "title": "Ecommercego saas - Product",
+      "h1": "Product"
+    },
+    {
+      "uri": "/profile",
+      "title": "Ecommercego saas - Profile",
+      "h1": "Profile"
+    },
+    {
+      "uri": "/recovery-queue",
+      "title": "Ecommercego saas - Recovery Queue",
+      "h1": "Recovery Queue"
+    },
+    {
+      "uri": "/reports",
+      "title": "Ecommercego saas - Customer Reports",
+      "h1": "Customer Reports"
+    },
+    {
+      "uri": "/roles",
+      "title": "Ecommercego saas - Roles",
+      "h1": "Roles"
+    },
+    {
+      "uri": "/setting",
+      "title": "Ecommercego saas - Settings",
+      "h1": "Settings"
+    },
+    {
+      "uri": "/shipping",
+      "title": "Ecommercego saas - Shipping Class",
+      "h1": "Shipping Class"
+    },
+    {
+      "uri": "/shipping-zone",
+      "title": "Ecommercego saas - Shipping Zone",
+      "h1": "Shipping Zone"
+    },
+    {
+      "uri": "/stock-report",
+      "title": "Ecommercego saas - Stock Reports",
+      "h1": "Stock Reports"
+    },
+    {
+      "uri": "/stock-reports",
+      "title": "Ecommercego saas - Stock Reports",
+      "h1": "Stock Reports"
+    },
+    {
+      "uri": "/stores/create",
+      "title": "Ecommercego saas - Store Create",
+      "h1": "Store Create"
+    },
+    {
+      "uri": "/support-access",
+      "title": "Ecommercego saas - Support access",
+      "h1": "Support access"
+    },
+    {
+      "uri": "/support_ticket",
+      "title": "Ecommercego saas - Support Ticket",
+      "h1": "Support Ticket"
+    },
+    {
+      "uri": "/taxes",
+      "title": "Ecommercego saas - Tax Class",
+      "h1": "Tax Class"
+    },
+    {
+      "uri": "/theme-customize",
+      "title": "Ecommercego saas - Themes",
+      "h1": "Themes"
+    },
+    {
+      "uri": "/top-all-reports",
+      "title": "Ecommercego saas - Top Sales Report",
+      "h1": "Top Sales Report"
+    },
+    {
+      "uri": "/user-list",
+      "title": "Ecommercego saas - Users",
+      "h1": "Users"
+    },
+    {
+      "uri": "/users",
+      "title": "Ecommercego saas - Users",
+      "h1": "Users"
+    },
+    {
+      "uri": "/verification",
+      "title": "Ecommercego saas - Verification",
+      "h1": "Verification"
+    },
+    {
+      "uri": "/warehouses",
+      "title": "Ecommercego saas - Warehouses",
+      "h1": "Warehouses"
+    },
+    {
+      "uri": "/warehouses/stock",
+      "title": "Ecommercego saas - Where your stock is",
+      "h1": "Where your stock is"
+    }
+  ],
+  "excluded": [
+    {
+      "uri": "/",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/abandon-carts-handled",
+      "why": "redirected-to-/Status-reports",
+      "title": "Ecommercego saas - Order Status Report"
+    },
+    {
+      "uri": "/add-on",
+      "why": "http-500",
+      "title": "Server Error"
+    },
+    {
+      "uri": "/add-ownercustom-link",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/add-page-to-ownermenu",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/addon",
+      "why": "http-403",
+      "title": "Forbidden"
+    },
+    {
+      "uri": "/addon-apps",
+      "why": "http-403",
+      "title": "Forbidden"
+    },
+    {
+      "uri": "/addon/create",
+      "why": "http-403",
+      "title": "Forbidden"
+    },
+    {
+      "uri": "/app-setting/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/apply-coupon",
+      "why": "http-500",
+      "title": "Server Error"
+    },
+    {
+      "uri": "/blog-category/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/blog/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/brand-order-reports",
+      "why": "not-html(application/json)",
+      "title": ""
+    },
+    {
+      "uri": "/buildtech",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/buildtech/create",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/category-order-reports",
+      "why": "not-html(application/json)",
+      "title": ""
+    },
+    {
+      "uri": "/category/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/city",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/city/create",
+      "why": "redirected-to-/city",
+      "title": ""
+    },
+    {
+      "uri": "/confirm-password",
+      "why": "no-admin-landmark",
+      "title": "Ecommercego saas - Confirm Password"
+    },
+    {
+      "uri": "/contacts/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/cookie-consent",
+      "why": "not-html(application/json)",
+      "title": ""
+    },
+    {
+      "uri": "/countries",
+      "why": "redirected-to-/cookie-consent",
+      "title": ""
+    },
+    {
+      "uri": "/countries/create",
+      "why": "redirected-to-/cookie-consent",
+      "title": ""
+    },
+    {
+      "uri": "/coupon/create",
+      "why": "redirected-to-/coupon",
+      "title": "Ecommercego saas - Coupon"
+    },
+    {
+      "uri": "/create-language",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/currency",
+      "why": "redirected-to-/create-language",
+      "title": ""
+    },
+    {
+      "uri": "/currency-rates",
+      "why": "http-500",
+      "title": "Server Error"
+    },
+    {
+      "uri": "/currency/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/custom_page",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/custom_page/create",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/customer-filter",
+      "why": "not-html(application/json)",
+      "title": ""
+    },
+    {
+      "uri": "/customer-filter-data",
+      "why": "not-html(application/json)",
+      "title": ""
+    },
+    {
+      "uri": "/dedicated",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/dedicated/create",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/delivery-syria",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/deliveryboy/create",
+      "why": "redirected-to-/deliveryboy-list",
+      "title": "Ecommercego saas - DeliveryBoy"
+    },
+    {
+      "uri": "/discover",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/discover/create",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/faq",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/faq/create",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/faqs",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/faqs/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/feature/create",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/features",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/features/create",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/flash-sale",
+      "why": "redirected-to-/finance/withdrawals",
+      "title": "Ecommercego saas - Withdrawal Requests"
+    },
+    {
+      "uri": "/flash-sale/create",
+      "why": "redirected-to-/finance/withdrawals",
+      "title": "Ecommercego saas - Withdrawal Requests"
+    },
+    {
+      "uri": "/footer",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/footer/create",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/forgot-password",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/get-all-city",
+      "why": "not-html(application/json)",
+      "title": ""
+    },
+    {
+      "uri": "/get-products-variant-quantity",
+      "why": "not-html(application/json)",
+      "title": ""
+    },
+    {
+      "uri": "/homesection",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/homesection/create",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/join_us",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/join_us/create",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/landingpage",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/landingpage/create",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/login",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/lynomia",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/lynomia/audiences",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/lynomia/audiences/api",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/lynomia/audiences/api/references",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/lynomia/automation",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/lynomia/automation/api/channels",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/lynomia/automation/api/consents",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/lynomia/automation/api/consents/contacts",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/lynomia/automation/api/flows",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/lynomia/automation/api/references",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/lynomia/automation/api/rules",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/lynomia/automation/api/starters",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/lynomia/automation/api/store-consents",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/lynomia/automation/commerce",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/lynomia/campaigns",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/lynomia/campaigns/api",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/lynomia/campaigns/api/allowance",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/lynomia/inbox",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/lynomia/inbox/api/agents",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/lynomia/inbox/api/conversations",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/lynomia/inbox/api/events",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/lynomia/open",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/lynomia/templates",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/lynomia/templates/api",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/menu-pages",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/menu-pages/create",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/menus/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/merchant-notifications/feed",
+      "why": "not-html(application/json)",
+      "title": ""
+    },
+    {
+      "uri": "/merchant-search",
+      "why": "not-html(application/json)",
+      "title": ""
+    },
+    {
+      "uri": "/mobile-screen-content",
+      "why": "landmark-rendered-no-text",
+      "title": "Ecommercego saas - Mobile App Setting"
+    },
+    {
+      "uri": "/module-review",
+      "why": "http-403",
+      "title": "Forbidden"
+    },
+    {
+      "uri": "/modules/add",
+      "why": "http-403",
+      "title": "Forbidden"
+    },
+    {
+      "uri": "/modules/list",
+      "why": "http-403",
+      "title": "Forbidden"
+    },
+    {
+      "uri": "/myfatoorah",
+      "why": "http-404",
+      "title": "Not Found"
+    },
+    {
+      "uri": "/myfatoorah/checkout",
+      "why": "http-404",
+      "title": "Not Found"
+    },
+    {
+      "uri": "/nepalste/status",
+      "why": "http-403",
+      "title": "Forbidden"
+    },
+    {
+      "uri": "/newsletter/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/order-reports-chart",
+      "why": "http-500",
+      "title": "Server Error"
+    },
+    {
+      "uri": "/order-reports-chart-data",
+      "why": "http-500",
+      "title": "Server Error"
+    },
+    {
+      "uri": "/otp-integration",
+      "why": "http-500",
+      "title": "Server Error"
+    },
+    {
+      "uri": "/ownermenus",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/ownermenus/create",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/packagedetails",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/packagedetails/create",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/pages/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/pixel-setting",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/pixel-setting/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/plan",
+      "why": "redirected-to-/pixel-setting/create",
+      "title": ""
+    },
+    {
+      "uri": "/plan-coupon",
+      "why": "http-403",
+      "title": "Forbidden"
+    },
+    {
+      "uri": "/plan-coupon/create",
+      "why": "http-403",
+      "title": "Forbidden"
+    },
+    {
+      "uri": "/plan-get-paddle",
+      "why": "navigation-error",
+      "detail": "page.goto: net::ERR_TOO_MANY_REDIRECTS at http://127.0.0.1:8931/plan-get-paddle\nCall log:\n\u001b[2m  - navigating to \"http://"
+    },
+    {
+      "uri": "/plan-request",
+      "why": "navigation-error",
+      "detail": "page.goto: net::ERR_TOO_MANY_REDIRECTS at http://127.0.0.1:8931/plan-request\nCall log:\n\u001b[2m  - navigating to \"http://127"
+    },
+    {
+      "uri": "/plan/create",
+      "why": "navigation-error",
+      "detail": "page.goto: net::ERR_TOO_MANY_REDIRECTS at http://127.0.0.1:8931/plan/create\nCall log:\n\u001b[2m  - navigating to \"http://127."
+    },
+    {
+      "uri": "/plan/prepare-amount",
+      "why": "http-404",
+      "title": "Not Found"
+    },
+    {
+      "uri": "/pos",
+      "why": "http-404",
+      "title": "Not Found"
+    },
+    {
+      "uri": "/pos/create",
+      "why": "not-html(application/json)",
+      "title": ""
+    },
+    {
+      "uri": "/pricing",
+      "why": "http-404",
+      "title": "Not Found"
+    },
+    {
+      "uri": "/pricing_plan",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/pricing_plan/create",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/printview/pos",
+      "why": "not-html(application/json)",
+      "title": ""
+    },
+    {
+      "uri": "/product-attributes/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/product-brand/create",
+      "why": "redirected-to-/product-brand",
+      "title": "Ecommercego saas - Product Brand"
+    },
+    {
+      "uri": "/product-categories",
+      "why": "not-html(application/json)",
+      "title": ""
+    },
+    {
+      "uri": "/product-label/create",
+      "why": "redirected-to-/product-label",
+      "title": "Ecommercego saas - Product Label"
+    },
+    {
+      "uri": "/product-order-reports",
+      "why": "not-html(application/json)",
+      "title": ""
+    },
+    {
+      "uri": "/product-question",
+      "why": "redirected-to-/product-order-sale-reports",
+      "title": "Ecommercego saas - Sales Product Report"
+    },
+    {
+      "uri": "/product-question/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/products/attribute_combination_data/edit",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/profile/edit",
+      "why": "redirected-to-/profile",
+      "title": "Ecommercego saas - Profile"
+    },
+    {
+      "uri": "/refund-request",
+      "why": "redirected-to-/recovery-queue",
+      "title": "Ecommercego saas - Recovery Queue"
+    },
+    {
+      "uri": "/register",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/reports-chart",
+      "why": "http-500",
+      "title": "Server Error"
+    },
+    {
+      "uri": "/review",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/review/create",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/roles/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/screenshots",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/screenshots/create",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/search-products",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/search-products-sku",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/seo-data",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/setting/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/shipping-method",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/shipping-method/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/shipping-zone/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/shipping/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/shopify_category",
+      "why": "redirected-to-/shipping/create",
+      "title": ""
+    },
+    {
+      "uri": "/shopify_coupon",
+      "why": "redirected-to-/shipping/create",
+      "title": ""
+    },
+    {
+      "uri": "/shopify_coupon/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/shopify_customer",
+      "why": "redirected-to-/shopify_coupon/create",
+      "title": ""
+    },
+    {
+      "uri": "/shopify_customer/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/shopify_product",
+      "why": "redirected-to-/shopify_customer/create",
+      "title": ""
+    },
+    {
+      "uri": "/state",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/state/create",
+      "why": "redirected-to-/state",
+      "title": ""
+    },
+    {
+      "uri": "/stock-report/low-stock",
+      "why": "not-html(application/json)",
+      "title": ""
+    },
+    {
+      "uri": "/stock-report/most-stocked",
+      "why": "not-html(application/json)",
+      "title": ""
+    },
+    {
+      "uri": "/stock-report/out-stock",
+      "why": "not-html(application/json)",
+      "title": ""
+    },
+    {
+      "uri": "/store/customdomain",
+      "why": "redirected-to-/stock-reports",
+      "title": "Ecommercego saas - Stock Reports"
+    },
+    {
+      "uri": "/store/list",
+      "why": "redirected-to-/stock-reports",
+      "title": "Ecommercego saas - Stock Reports"
+    },
+    {
+      "uri": "/store/subdomain",
+      "why": "redirected-to-/stock-reports",
+      "title": "Ecommercego saas - Stock Reports"
+    },
+    {
+      "uri": "/stores",
+      "why": "redirected-to-/stock-reports",
+      "title": "Ecommercego saas - Stock Reports"
+    },
+    {
+      "uri": "/stores/user/create",
+      "why": "redirected-to-/stores/create",
+      "title": "Ecommercego saas - Store Create"
+    },
+    {
+      "uri": "/super-admin/lynomia-integration",
+      "why": "http-403",
+      "title": "Forbidden"
+    },
+    {
+      "uri": "/tag",
+      "why": "redirected-to-/support_ticket",
+      "title": "Ecommercego saas - Support Ticket"
+    },
+    {
+      "uri": "/tag/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/taxes-method",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/taxes/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/testimonial",
+      "why": "redirected-to-/taxes/create",
+      "title": ""
+    },
+    {
+      "uri": "/testimonial/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/testimonials",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/testimonials/create",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/themean-alytic",
+      "why": "http-500",
+      "title": "Server Error"
+    },
+    {
+      "uri": "/up",
+      "why": "no-admin-landmark",
+      "title": "Laravel"
+    },
+    {
+      "uri": "/update-ownermenu",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/update-whatsapp-notification",
+      "why": "http-500",
+      "title": "Server Error"
+    },
+    {
+      "uri": "/users/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/verify-email",
+      "why": "redirected-to-/dashboard",
+      "title": "Ecommercego saas - Dashboard"
+    },
+    {
+      "uri": "/verify-user-email",
+      "why": "no-admin-landmark",
+      "title": "Ecommercego saas - Varify-Email"
+    },
+    {
+      "uri": "/webhook",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/webhook/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/wishlist",
+      "why": "redirected-to-/webhook/create",
+      "title": ""
+    },
+    {
+      "uri": "/wishlist/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/woocom_category",
+      "why": "redirected-to-/wishlist/create",
+      "title": ""
+    },
+    {
+      "uri": "/woocom_category/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/woocom_coupon",
+      "why": "redirected-to-/woocom_category/create",
+      "title": ""
+    },
+    {
+      "uri": "/woocom_coupon/create",
+      "why": "http-500",
+      "title": "Server Error"
+    },
+    {
+      "uri": "/woocom_customer",
+      "why": "http-500",
+      "title": "Server Error"
+    },
+    {
+      "uri": "/woocom_customer/create",
+      "why": "no-admin-landmark",
+      "title": ""
+    },
+    {
+      "uri": "/woocom_product",
+      "why": "redirected-to-/woocom_customer/create",
+      "title": ""
+    },
+    {
+      "uri": "/zid/connect/return",
+      "why": "http-400",
+      "title": "An Error Occurred: Bad Request"
+    },
+    {
+      "uri": "/zid/oauth/redirect",
+      "why": "http-404",
+      "title": "الصفحة غير موجودة"
+    }
+  ]
+}

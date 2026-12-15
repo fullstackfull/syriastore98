@@ -40,7 +40,7 @@ use Tests\TestCase;
  * would have caught the coupon defect fixed alongside it (product_price 200.00, coupon_price 50.00,
  * final_price 200.00 -- a row that does not add up).
  *
- * WHAT THIS TEST DOES NOT CLAIM: that the eleven uncovered writers are correct. They are
+ * WHAT THIS TEST DOES NOT CLAIM: that the writers in `DECLARED_UNCOVERED` are correct. They are
  * uncovered, which is a different and weaker statement, and it is written down here rather than
  * left to be rediscovered.
  *
@@ -66,10 +66,40 @@ class OrderTotalReconcilerCoverageTest extends TestCase
     /**
      * Files that persist an order total and do NOT reconcile it. Declared, not approved.
      *
-     * The six gateway controllers are the group the ledger records as undrivable here: a full
-     * checkout per provider needs that provider's sandbox. The other five are reachable but each
+     * The seven gateway controllers are the group the ledger records as undrivable here: a full
+     * checkout per provider needs that provider's sandbox. The rest are reachable but each
      * carries its own base question, and the cutover for them is P1-ORD-02 criterion 1 (one seam),
      * which stays open.
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *  `Models/Utility.php` LEFT THIS LIST ON 2026-12-02, AND A **REMOVAL** IS HOW A CENSUS BREAKS.
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * `3d9fef1dc` (`J37`, the referral scope) replaced the body of `Utility::affiliateTransaction()`
+     * with a delegation to `App\Support\Referrals\ReferralRewards::grantFor()`, and the line this
+     * census was keyed on — `$transaction->final_price = $order->final_price;` — went with it. The
+     * file now holds **zero** `->final_price =` assignments (measured with the tokenizer below), so
+     * `test_no_declared_writer_has_disappeared` failed on an entry describing a tree that no longer
+     * exists. CLAUDE.md §3 records this half as the one nobody expects: a removal reads as a
+     * tidy-up rather than as a census edit, and the commit's own author did not notice.
+     *
+     * **THE WRITE SURVIVED, AND IT WAS NEVER AN ORDER TOTAL.** It is at
+     * `ReferralRewards::grantFor()`, as `'final_price' => $finalPrice` in the `affiliate_transactions`
+     * insert payload — a copy of the order's total onto a COMMISSION LEDGER row, which is what
+     * `AffiliateTransaction::$final_price` has always been. The order's own total is not written
+     * anywhere in either file, before or after. So this entry was a **false positive of the
+     * construct** from the start: `/->\s*final_price\s*=(?!=)/` matches that property on ANY model,
+     * and the census's own comment calls it *"an assignment TO an order's final_price"*. Removing
+     * the entry therefore loses no coverage of a payable total, and nothing on the money path
+     * changed — which is the question a disappeared order-total writer has to be asked before its
+     * declaration is edited away.
+     *
+     * **AND THE NEW SITE IS INVISIBLE TO THIS SCAN, WHICH IS STATED RATHER THAN LEFT TO BE FOUND.**
+     * `writers()` requires the PROPERTY form before it will classify a file, so a payload-only
+     * writer (`'final_price' =>` with no `->final_price =`) is skipped — 13 files in `app/` are in
+     * that shape today, `ReferralRewards` among them. That is the construct's deliberate boundary
+     * (an array key alone is "a response or an update() payload"), and it is the reason this
+     * particular departure is safe; it is not a claim that every payload writer is.
      */
     private const DECLARED_UNCOVERED = [
         // the seven gateway returns -- the group the ledger records as undrivable here, because a
@@ -86,7 +116,6 @@ class OrderTotalReconcilerCoverageTest extends TestCase
         'Http/Controllers/OrderRefundController.php',
         'Http/Controllers/PosController.php',
         'Models/Order.php',
-        'Models/Utility.php',
         'Services/StoreCurrencyConversionService.php',
     ];
 

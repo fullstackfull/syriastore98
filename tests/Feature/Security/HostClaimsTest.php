@@ -6,6 +6,8 @@ use App\Models\Setting;
 use App\Services\HostClaims;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\Security\ProvesHostControl;
+use Tests\Support\StripsSourceComments;
 
 /**
  * P1-SEC-29 -- a merchant could claim another merchant's custom domain or sub-domain.
@@ -26,6 +28,9 @@ use Illuminate\Support\Facades\DB;
  */
 class HostClaimsTest extends SecurityTestCase
 {
+    use ProvesHostControl;
+    use StripsSourceComments;
+
     use RefreshDatabase;
 
     private const HOST = 'victim-shop.example.test';
@@ -53,6 +58,16 @@ class HostClaimsTest extends SecurityTestCase
             DB::table('settings')->insert(['name' => $name, 'value' => $value, 'created_by' => $owner->id, 'store_id' => $store->id, 'created_at' => now(), 'updated_at' => now()]);
         }
     }
+
+    /*
+     * `proveControl()` LIVED HERE AND IS NOW `Tests\Support\Security\ProvesHostControl`, moved on
+     * 2026-12-06 rather than copied. `P01-LEDGER-SEC-32` (c) made a DNS-control proof a
+     * precondition of any live custom-domain write (owner decision `D-07`), so this suite needed a
+     * fixture for it -- and then two cases in `StorelessChromeRendersTest`, about
+     * `HomeController::getThemeUrl()` and nothing to do with domain claims, needed the identical
+     * one. The trait carries the whole argument, including why it writes raw and merges. Every
+     * `proveHostControl()` call below is the same fixture it always was.
+     */
 
     private function hostResolvesTo(string $name, string $host): ?int
     {
@@ -114,6 +129,8 @@ class HostClaimsTest extends SecurityTestCase
 
     public function test_premise_the_victim_resolves_to_the_victim_and_the_older_owner_can_write_their_own_domain(): void
     {
+        $this->proveHostControl($this->olderStore, 'another-older.example.test');
+
         $this->assertSame($this->victimStore->id, $this->hostResolvesTo('domains', self::HOST));
 
         $this->actingAs($this->olderOwner)->post('/customize-settings', ['domains' => 'another-older.example.test'])->assertSessionHasNoErrors();
@@ -203,6 +220,8 @@ class HostClaimsTest extends SecurityTestCase
 
     public function test_theme_settings_still_saves_a_free_custom_domain_for_its_owner(): void
     {
+        $this->proveHostControl($this->olderStore, 'brand-new.example.test');
+
         $fake = $this->recordingWebuzo();
 
         $this->actingAs($this->olderOwner)->post('/theme-settings', ['enable_domain' => 'enable_domain', 'domains' => 'brand-new.example.test'])->assertSessionMissing('error');
@@ -221,6 +240,12 @@ class HostClaimsTest extends SecurityTestCase
     /** "Holds" is the row AND the flag: a host a store has switched off is free, and cannot then be taken back from the new holder. */
     public function test_a_host_a_store_has_switched_off_is_free_and_cannot_be_taken_back_from_its_new_holder(): void
     {
+        // The older store is the one legitimately taking a freed host, so it is the one that has
+        // proven control. The victim deliberately has NOT -- which is beside the point of this
+        // test and is why its re-enable assertion below still fails on (a)/(b): the refusal names
+        // `enable_domain` either way, so the stored flag is asserted too.
+        $this->proveHostControl($this->olderStore, self::HOST);
+
         DB::table('settings')->where('store_id', $this->victimStore->id)->where('name', 'enable_domain')->update(['value' => 'off']);
 
         // the older store may now take it
@@ -287,7 +312,23 @@ class HostClaimsTest extends SecurityTestCase
      * request by request here -- they render themes -- so this pins that none of them has gone back to the unscoped
      * `where('name', 'domains'|'subdomain')->where('value', $host)->first()` and that every one goes through HostClaims::row(). It scans app/
      * only: a seventh, unscoped lookup lives in the vendored ThemeCustomizer module's view composer
-     * (packages/workdo/ThemeCustomizer/src/app/Providers/ViewComposer.php), which cannot be edited -- recorded under P1-SEC-31.
+     * (packages/workdo/ThemeCustomizer/src/app/Providers/ViewComposer.php), which cannot be edited. `P01-LEDGER-SEC-32` residual (2),
+     * 2026-12-06: that seventh lookup now applies the same predicate without the module being edited -- `App\Services\HostRowClaimScope`
+     * is a global scope on the host's own `Setting` model that recognises the host question and narrows the query through
+     * `HostClaims::enabledHolderExists()`, so all seven are one rule. `ThemeCustomizerHostLookupTest` drives it.
+     *
+     * -------------------------------------------------------------------------------------------------------------------------------
+     * IT NOW READS COMMENT-STRIPPED SOURCE, AND THE REASON IS THAT IT CAUGHT THE WRONG TWO FILES
+     * -------------------------------------------------------------------------------------------------------------------------------
+     *
+     * This census read raw bytes, so the change above reddened it by writing PROSE about the defect: the docblock of the scope and the
+     * comment on `Setting::booted()` each QUOTE the offending statement in order to say what they prevent, and both were reported as
+     * offenders. That is `CLAUDE.md`'s census-reads-comments trap arriving in the paragraph that warns about it -- hit an eighth time.
+     *
+     * The fix STRENGTHENS the census rather than exempting the two files: a comment can no longer satisfy it OR break it, so a real
+     * lookup hidden under a `//` is still found and an explanation of one is not. The raw pre-narrowing is kept for a second reason
+     * recorded in `ThemeCustomizerHostLookupTest`: `sourceWithoutComments()` refuses a file that strips to nothing -- correctly, since a
+     * stripper that eats a file turns a census into a free pass -- and `app/` contains files that are nothing but a comment.
      */
     public function test_no_host_lookup_in_app_bypasses_hostclaims(): void
     {
@@ -298,7 +339,14 @@ class HostClaimsTest extends SecurityTestCase
                 continue;
             }
 
-            $source = (string) file_get_contents($file->getPathname());
+            $raw = (string) file_get_contents($file->getPathname());
+
+            // Narrowed on the raw bytes, then DECIDED on the stripped ones: the raw match is a superset, so nothing is missed, and the
+            // stripper is never asked about a file that cannot be a site (see the docblock).
+            $source = str_contains($raw, "'name'") || str_contains($raw, 'HostClaims::row(')
+                ? $this->sourceWithoutComments($file->getPathname())
+                : $raw;
+
             // two shapes: `where('name', 'domains')->where('value', ...)` and `whereIn('name', [..., 'domains', ...])->where('value', ...)`
             // (landing_page's, which the first shape did not see and the first review found still unconverted)
             if (preg_match("/where\(\s*'name'\s*,\s*'(?:domains|subdomain)'\s*\)\s*->where\(\s*'value'/", $source)
@@ -317,7 +365,13 @@ class HostClaimsTest extends SecurityTestCase
             'app/Helper/helper.php' => 4,
             'app/Http/Controllers/HomeController.php' => 4,
             'app/Providers/StoreRedirectServiceProvider.php' => 2,
+            /* `P01-LEDGER-SEC-32` (d), 2026-12-06: the operator's host-claim screen asks the same
+               question this census exists to keep in one place -- `claims()` calls `row()` to say
+               whether each saved claim is LIVE, and `release()` calls it to record whether the
+               previous holder was serving the host. Going through `HostClaims::row()` is the point
+               rather than an exception to it. */
             'app/Providers/ViewServiceProvider.php' => 2,
+            'app/Services/HostClaimRelease.php' => 2,
         ], $users, 'The set of host lookups changed; each must go through HostClaims::row().');
     }
 
@@ -391,6 +445,8 @@ class HostClaimsTest extends SecurityTestCase
             }
         });
 
+        $this->proveHostControl($this->victimStore, self::HOST);
+
         Setting::create(['name' => 'theme_color', 'value' => '#fff', 'created_by' => $this->olderOwner->id, 'store_id' => $this->olderStore->id]);
         Setting::create(['name' => 'Enable_Domain ', 'value' => ' ON', 'created_by' => $this->olderOwner->id, 'store_id' => $this->victimStore->id]);
 
@@ -405,6 +461,9 @@ class HostClaimsTest extends SecurityTestCase
     public function test_a_store_already_in_a_duplicate_can_resave_what_it_already_has(): void
     {
         // data from before this fix: both stores are enabled holders of the host (P1-OWN-11)
+        $this->proveHostControl($this->olderStore, self::HOST, 'brand-new.example.test');
+        $this->proveHostControl($this->victimStore, self::HOST);
+
         DB::table('settings')->where('store_id', $this->olderStore->id)->where('name', 'domains')->update(['value' => self::HOST]);
 
         $this->actingAs($this->olderOwner)->post('/customize-settings', ['domains' => self::HOST, 'enable_domain' => 'on'])->assertSessionHasNoErrors();
@@ -448,6 +507,8 @@ class HostClaimsTest extends SecurityTestCase
     /** Request order puts the flag first; the host row has to be written first, or the flag is judged against the stale host it replaces. */
     public function test_theme_settings_writes_the_host_before_the_flag_that_switches_it_on(): void
     {
+        $this->proveHostControl($this->olderStore, 'brand-new.example.test');
+
         $this->recordingWebuzo();
         DB::table('settings')->where('store_id', $this->olderStore->id)->where('name', 'enable_domain')->update(['value' => 'off']);
         DB::table('settings')->where('store_id', $this->olderStore->id)->where('name', 'domains')->update(['value' => self::HOST]);   // stale, held by the victim
@@ -554,6 +615,8 @@ class HostClaimsTest extends SecurityTestCase
     /** The domain CHANGES while the old one is also another store's: the new one is added, the old one is left at the panel. */
     public function test_replacing_a_stale_domain_another_store_now_holds_does_not_delete_it_at_the_panel(): void
     {
+        $this->proveHostControl($this->olderStore, 'brand-new.example.test');
+
         $fake = $this->recordingWebuzo();
         DB::table('settings')->where('store_id', $this->olderStore->id)->where('name', 'enable_domain')->update(['value' => 'off']);
         DB::table('settings')->where('store_id', $this->olderStore->id)->where('name', 'domains')->update(['value' => self::HOST]);
@@ -615,6 +678,11 @@ class HostClaimsTest extends SecurityTestCase
                 $asked[] = $query->bindings;
             }
         });
+
+        // `x` is the VALUE, i.e. the host this write would claim, and the older store's flag is
+        // on from the fixture -- so (c) would refuse the write before the engine was ever asked
+        // the question this test is about.
+        $this->proveHostControl($this->olderStore, 'x');
 
         Setting::create(['name' => $name, 'value' => 'x', 'created_by' => $this->olderOwner->id, 'store_id' => $this->olderStore->id]);
 
@@ -1003,6 +1071,8 @@ class HostClaimsTest extends SecurityTestCase
      */
     public function test_a_host_that_is_not_the_platforms_is_still_free(string $host): void
     {
+        $this->proveHostControl($this->olderStore, $host);
+
         $this->withPlatformUrl('https://platform.example.test', function () use ($host) {
             $this->assertFalse(HostClaims::isReserved($host), "'{$host}' was wrongly treated as reserved.");
 

@@ -2,7 +2,13 @@
 
 @section('page-title', __('Dashboard'))
 
+{{-- `action-button` was OPENED AND NEVER CLOSED: the next line began another section and the
+     single `@endsection` below closed that one. Each open section holds an output buffer, so
+     every render of this dashboard leaked one. The page still drew, by accident -- the layout is
+     echoed into whichever buffer is on top -- and PHPUnit reported any test that rendered it as
+     risky ("did not close its own output buffers"), which is why no test ever had. --}}
 @section('action-button')
+@endsection
 @section('breadcrumb')
 @endsection
 
@@ -19,26 +25,304 @@
     @endphp
     <div class="row">
         <div class="col-sm-12 superadmin-wrp">
+            {{-- ADM-001 / OWNER DECISION `J35` (DECIDED 2026-12-06) — WHAT NEEDS THE OPERATOR TODAY,
+                 ABOVE THE COUNTS.
+                 =================================================================================
+                 `J35` asked whether this dashboard must carry decision queues. Its own entry named
+                 the gap precisely: *"every one of the six dashboard cards is a count or a name
+                 linking to a list; nothing says what needs the operator's decision today."* This
+                 block is that sentence, and the full list is `platform/decisions`.
+
+                 THE PRODUCER IS CALLED HERE RATHER THAN PASSED IN BY `HomeController::index()`,
+                 deliberately: that handler is the shared surface where `GAP-355` lived (an
+                 operator sent to the merchant branch and shown an empty merchant dashboard), it is
+                 edited by several lanes at once, and this block needs nothing from it. The same
+                 shape is already in use on `superadmin/store_360.blade.php` and the subscription
+                 invoice view.
+
+                 NO BLOCK WHEN NOTHING IS WAITING. `x-ss.attention`'s own docblock makes that the
+                 caller's job: a permanent "0 items need attention" panel teaches the operator to
+                 stop looking at this part of the screen. --}}
+            @php($ssDecisions = \App\Support\Operator\OperatorDecisionQueue::counts())
+            @php($ssDecisionTotal = array_sum($ssDecisions))
+
+            @if ($ssDecisionTotal > 0)
+                <x-ss.attention :title="__(':count waiting for your decision', ['count' => $ssDecisionTotal])"
+                    severity="warning" class="mb-4">
+                    @foreach ($ssDecisions as $ssSource => $ssCount)
+                        @if ($ssCount > 0)
+                            <x-ss.attention-item :count="$ssCount"
+                                :text="\App\Support\Operator\OperatorDecisionQueue::sourceLabel($ssSource)"
+                                :href="route('platform.decisions.index')"
+                                :action="__('Open the queue')" />
+                        @endif
+                    @endforeach
+                </x-ss.attention>
+            @endif
+
             <div class="row g-4 mb-4">
-                <x-dashboard-card :count="$user->total_user" :label="__('Total Store')" :icon="$total_user_icon"
+                {{-- `$platformTotals['stores']` is `User::countCompany()` -- `where('type','admin')
+                     ->where('created_by', creatorId())->count()`, a count of MERCHANT user rows.
+                     `stores` is a separate table and `User::stores()` is a `hasMany`, so one
+                     merchant owns N stores and the two numbers differ by construction.
+
+                     THE LABEL WAS WHAT WAS WRONG, NOT THE FIGURE. This card opens `stores.index`,
+                     whose handler lists type-`admin` USERS, and whose own breadcrumb already reads
+                     `__('Users')`; so the number, the destination and that screen's own heading all
+                     describe merchants. Changing the figure to `Store::count()` would have made the
+                     card disagree with the screen it opens and dropped the merchant count, which
+                     nothing else here states. The per-merchant tiles further down DO count real
+                     stores and keep the words "Total Store" for that reason. --}}
+                <x-dashboard-card :count="$platformTotals['stores']" :label="__('Total Merchants')" :icon="$total_user_icon"
                     :url="route('stores.index')" columnClass="col-xl-4 col-md-6 col-12" />
-                <x-dashboard-card :count="$user->total_orders" :label="__('Total Orders')" :icon="$total_order_icon"
+                {{-- `PlanOrder::total_orders()` is a bare row count of the SaaS SUBSCRIPTION table, and this
+                     card links to `plan.index`, not to any customer order screen. On an operator
+                     dashboard "Total Orders" reads as the customer orders placed across the platform,
+                     which this is not -- and no money counterpart can ever be built for it, because
+                     `store_order_financials.order_id` is a foreign key to the CUSTOMER `orders` table,
+                     so a `plan_orders` row can never have a ledger row. --}}
+                <x-dashboard-card :count="$platformTotals['orders']" :label="__('Total Plan Orders')" :icon="$total_order_icon"
                     :url="route('plan.index')" columnClass="col-xl-4 col-md-6 col-12" />
-                <x-dashboard-card :count="$user->total_plan" :label="__('Total Plans')" :icon="$total_plan_icon"
+                <x-dashboard-card :count="$platformTotals['plans']" :label="__('Total Plans')" :icon="$total_plan_icon"
                     :url="route('plan.index')" columnClass="col-xl-4 col-md-6 col-12" />
-                <x-dashboard-card :count="$couponName" :label="__('Total Coupon')" :icon="$coupon_icon"
+                {{-- `$couponName` is a coupon NAME, not a count, so "Total Coupon" described
+                     neither its value nor anything on this screen. Relabelled to match the
+                     `Popular Plan` sibling immediately below, which is the same idiom -- a card
+                     whose value is the name of the most-used row -- and is already labelled that
+                     way. Every other "Total X" card here really is a count. --}}
+                <x-dashboard-card :count="$couponName" :label="__('Popular Coupon')" :icon="$coupon_icon"
                     :url="route('plan-coupon.index')" columnClass="col-xl-4 col-md-6 col-12" />
                 <x-dashboard-card :count="$plan_order" :label="__('Popular Plan')" :icon="$plan_order_icon"
                     :url="route('plan.index')" columnClass="col-xl-4 col-md-6 col-12" />
                 <x-dashboard-card :count="$plan_requests" :label="__('Total Plan Request')" :icon="$plan_requests_icon"
                     :url="route('plan-request.index')" columnClass="col-xl-4 col-md-6 col-12" />
             </div>
+
+            {{--
+                J48 — WHAT THESE THREE CARDS COUNT, AND THE ONE THING THEY LEAVE OUT.
+
+                OWNER DECISION, 2026-11-29: both rankings MIRROR `F257`. `F257` is the merchant
+                dashboard's Order value — cancelled orders out, every other order in regardless of
+                payment status — and GAP-231 had narrowed these two cards to SETTLED purchases,
+                which also dropped pending, failed and rejected. That narrowing is overruled, so
+                all three cards now count every purchase whatever its payment status. A plan
+                purchase has no cancelled state, measured, so the one approved exclusion has
+                nothing to exclude; the derivation is in
+                App\Support\Operator\OperatorPlanRankings.
+
+                THE SECOND PARAGRAPH IS THE OWNER'S THIRD SENTENCE, and it is a figure rather than
+                a caveat. A redemption whose `order` names no existing plan order is not an unpaid
+                purchase — it is not a purchase — so it cannot be ranked, and it is the only thing
+                Popular Coupon still excludes. On the J48 fixture one coupon held seven such rows,
+                was ranked SECOND on the platform, and then vanished with nothing on the screen
+                telling that exclusion from "unpaid". It is printed even when it is zero: a line
+                that disappears cannot be told from one nobody built.
+
+                NOT A `:hint` ON A CARD. `x-dashboard-card`'s shape is a label and a count and it
+                has no hint slot, and `DashboardCardIconLinkHasANameTest` asserts this dashboard
+                renders EXACTLY SIX of them — so a disclosure cannot be a seventh card, and
+                `x-ss.stat` is not what these are. A standalone `ss-stat__hint` beside the row is
+                the shape the analytics screens already use for a disclosure that belongs to a
+                group rather than to one tile.
+            --}}
+            <p class="ss-stat__hint mb-1">
+                {{ __('Total Plan Orders, Popular Plan and Popular Coupon count every purchase attempt, whatever its payment status. Cancelled purchases are excluded, and a subscription purchase has no cancelled state, so none is excluded today.') }}
+            </p>
+            <p class="ss-stat__hint mb-4">
+                {{ __('Redemptions excluded from Popular Coupon because they name no existing subscription order: :count', ['count' => $orphanedRedemptions]) }}
+            </p>
+
+            {{--
+                THE THREE CROSS-TENANT SCREENS, REACHABLE. Until this panel existed, none of them
+                was linked from anywhere: `grep -rn 'platform.analytics' resources/views/` found
+                exactly one hit, the export button INSIDE the analytics screen, so P5-7's screen
+                had been reachable only by typing its URL since it shipped — and GAP-195's and
+                GAP-192's would have shipped the same way. A built screen nobody can find is not
+                delivered.
+
+                THE OPERATOR'S SIDEBAR IS SOMEBODY ELSE'S FILE. It is built by
+                `app/Listeners/SuperAdminMenuListener.php` and `app/Services/MerchantPageDirectory.php`,
+                neither of which belongs to this workstream in this phase, so the links go where
+                they can be put correctly today and a sidebar entry is recorded as a cross-agent
+                dependency.
+
+                NOT `<x-dashboard-card>`, for two reasons. A card's shape is a LABEL and a COUNT,
+                and these are not figures — a borrowed number or a zero in that typography would
+                state something false. And `tests/Unit/Ui/DashboardCardIconLinkHasANameTest`
+                asserts this dashboard renders EXACTLY SIX of them as the premise for its
+                accessible-name assertions, so a seventh would redden another workstream's ratchet
+                to add a navigation link.
+
+                EACH LINK CARRIES THE SENTENCE THAT TELLS IT FROM ITS NEIGHBOUR. "Platform
+                revenue" and "Platform analytics" are one word apart and measure different money,
+                from different payers, in different currencies, out of different tables. Keeping
+                them apart is the recovered requirement SAAS-007 itself, so the distinction is
+                stated where an operator chooses between them, not only on the screens.
+            --}}
+            <div class="row g-4 mb-4 ss-platform-links">
+                <div class="col-12">
+                    <h2 class="h5 mb-1">{{ __('Across the whole platform') }}</h2>
+
+                    <p class="ss-muted mb-3">
+                        {{-- THE COUNT IS GONE RATHER THAN CORRECTED, and that is the point of this
+                             note. It read "Three screens" and OPS-001 made it four; OPS-003 then
+                             made it five, and the fifth is not a cross-tenant READ at all — the
+                             incident log is about the platform itself. A counted noun in prose
+                             beside a list is a figure, a figure that disagrees with the list
+                             beneath it is the smallest and commonest kind of thing this product
+                             says that is not true, and the third slice to have to correct it is
+                             evidence that the count should not have been there. --}}
+                        {{ __('Screens that read every tenant at once, or the platform itself. Each is for the platform operator only.') }}
+                    </p>
+
+                    <ul class="list-unstyled mb-0">
+                        {{-- NAV-004. THE TWO WORK QUEUES FIRST, and they are a different kind of
+                             entry from everything under them: these two can be WAITING FOR THE
+                             OPERATOR. A merchant cannot trade until their identity papers are
+                             reviewed, and a dangerous platform action does not take effect until a
+                             second operator approves it, so a queue an operator forgets to visit is
+                             a queue that stalls. Everything below is something to go and read.
+
+                             Both were reachable only by typing the URI until NAV-004: the
+                             verification queue and the approval queue were built by two different
+                             workstreams and neither added a navigation entry, which is what
+                             `OperatorPlatformNavigationTest`'s computed census found. The order
+                             here matches `SuperAdminMenuListener`'s group, so the dashboard and the
+                             sidebar do not disagree about where a screen sits.
+
+                             EACH SENTENCE NAMES WHAT ONLY THAT SCREEN DOES, for the reason the note
+                             above gives about the two money screens: "approvals" beside
+                             "verification" reads as one subject, and they are opposite ones -- one
+                             is a merchant's papers reviewed BY the operator, the other is an
+                             operator's own action reviewed by ANOTHER operator. --}}
+                        <li class="mb-3">
+                            <a class="ss-link" href="{{ route('kyc.queue') }}">{{ __('Verification queue') }}</a>
+                            <span class="ss-field__hint d-block">
+                                {{ __('Identity and licence papers merchants have submitted, awaiting a platform decision. A merchant can never approve their own.') }}
+                            </span>
+                        </li>
+                        <li class="mb-3">
+                            <a class="ss-link" href="{{ route('platform.approvals.index') }}">{{ __('Dangerous action approvals') }}</a>
+                            <span class="ss-field__hint d-block">
+                                {{ __('Platform actions one operator has requested and a different operator must approve before they take effect. Nobody can approve their own request.') }}
+                            </span>
+                        </li>
+                        {{-- SUPPORT-004 / SUPPORT-005. The THIRD work queue, beside the other two and
+                             above the reporting screens for the reason the note at the top of this
+                             block gives: a queue nobody is pointed at is a queue that stalls, and
+                             an emergency request does nothing until OTHER operators approve it, so
+                             the people who must act are the people reading this.
+
+                             The sentence names what only this screen does, as its neighbours'
+                             do: "verification" is a merchant's papers reviewed by the operator,
+                             "approvals" is an operator's own action reviewed by another operator,
+                             and this is a reach into a merchant's DATA that the merchant themselves
+                             has to allow -- three different subjects that all read as "approvals"
+                             if the sentences do not separate them. --}}
+                        <li class="mb-3">
+                            <a class="ss-link" href="{{ route('platform.support_access.index') }}">{{ __('Support access') }}</a>
+                            <span class="ss-field__hint d-block">
+                                {{ __('Requests to reach a merchant\'s data. A support request waits for that merchant\'s own consent; emergency access waits for other operators, and nobody can approve their own.') }}
+                            </span>
+                        </li>
+                        <li class="mb-3">
+                            <a class="ss-link" href="{{ route('platform.revenue') }}">{{ __('Platform revenue') }}</a>
+                            <span class="ss-field__hint d-block">
+                                {{ __('MRR and ARR: what merchants pay Store Syria for their plans.') }}
+                            </span>
+                        </li>
+                        <li class="mb-3">
+                            <a class="ss-link" href="{{ route('platform.analytics') }}">{{ __('Platform analytics') }}</a>
+                            <span class="ss-field__hint d-block">
+                                {{ __('Orders, buyers and payments across every store: what shoppers pay merchants.') }}
+                            </span>
+                        </li>
+                        <li class="mb-3">
+                            <a class="ss-link" href="{{ route('platform.resources') }}">{{ __('Platform resources') }}</a>
+                            <span class="ss-field__hint d-block">
+                                {{ __('What the machine reports about itself: load, memory and disk.') }}
+                            </span>
+                        </li>
+                        {{-- OPS-001. The other three subjects of the recovered monitoring
+                             requirement whose SERVERS half is the link above, and linked here for
+                             the reason the note at the top of this file records: a screen nothing
+                             links to is a screen only somebody who already knows the URL can
+                             reach. The sentence names QUEUES, because "Platform resources" and
+                             "Platform operations" are one word apart and measure different
+                             things — one host's load against the shared database and queue. --}}
+                        <li class="mb-3">
+                            <a class="ss-link" href="{{ route('platform.operations') }}">{{ __('Platform operations') }}</a>
+                            <span class="ss-field__hint d-block">
+                                {{ __('The shared database, the queues and which integrations are configured, switched on or failing.') }}
+                            </span>
+                        </li>
+                        {{-- OPS-003. The only one of these that is WRITTEN rather than measured,
+                             and the only operational history the platform has. Linked here for the
+                             same reason as its neighbours: a screen nothing links to is a screen
+                             only somebody who already knows the URL can reach. --}}
+                        <li class="mb-3">
+                            <a class="ss-link" href="{{ route('platform.incidents.index') }}">{{ __('Platform incidents') }}</a>
+                            <span class="ss-field__hint d-block">
+                                {{ \App\Support\Operations\PlatformIncidentPolicy::howIncidentsAreOpenedSummary() }}
+                            </span>
+                        </li>
+                        {{-- GAP-104. Linked here for the reason the note at the top of this file
+                             records about `platform.analytics`: a screen nothing links to is a
+                             screen only somebody who already knows the URL can reach. --}}
+                        <li class="mb-3">
+                            <a class="ss-link" href="{{ route('platform.site_content.index') }}">{{ __('Official website content') }}</a>
+                            <span class="ss-field__hint d-block">
+                                {{ __('The text on the official Store Syria website, changed here rather than in a release. Plan prices and limits are not editable: they are read from the plans the subscription flow charges against.') }}
+                            </span>
+                        </li>
+                        {{-- PHASE 06 CTRL-001/002/003. Linked for the reason the note at the top of
+                             this file records: a screen nothing links to is a screen only somebody
+                             who already knows the URL can reach, and a control plane nobody can
+                             reach is not a capability. The `mb-3` moved to the row above because
+                             the margin belongs on every item but the last. --}}
+                        <li class="mb-3">
+                            <a class="ss-link" href="{{ route('platform.feature_control.index') }}">{{ __('Feature control') }}</a>
+                            <span class="ss-field__hint d-block">
+                                {{ __('Which features reach which stores: by plan, by one store, or by a pilot group. Widen a release gradually, or switch one off without losing where it had got to.') }}
+                            </span>
+                        </li>
+                        <li class="mb-3">
+                            <a class="ss-link" href="{{ route('platform.maintenance.index') }}">{{ __('Maintenance announcements and the record of them') }}</a>
+                            <span class="ss-field__hint d-block">
+                                {{ __('What the platform tells every merchant, or one plan, one store or one internal group: a maintenance window, written in both languages, published and withdrawn on a schedule you set.') }}
+                            </span>
+                        </li>
+                        {{-- PHASE 06 CTRL-003 / OWNER RULING J46. The second of J46's two surfaces,
+                             linked for the reason the note at the top of this file records: a screen
+                             nothing links to is a screen only somebody who already knows the URL can
+                             reach, and `DeliveredScreenReachabilityTest` names the owner's standard
+                             for it -- "Backend code, an unreachable screen, or a passing isolated
+                             test is not complete product delivery."
+
+                             THE HINT SAYS WHICH SURFACE IS WHICH, because the whole risk with J46 is
+                             a reader taking the release notes for the change history or the other way
+                             round. The `mb-3` moved to the row above for the reason recorded there:
+                             the margin belongs on every item but the last. --}}
+                        <li>
+                            <a class="ss-link" href="{{ route('platform.release_notes.index') }}">{{ __('Release notes for merchants') }}</a>
+                            <span class="ss-field__hint d-block">
+                                {{ __('What changed in the product, written for merchants to read. Not the change history on these screens, which is the platform\'s own record of what an operator did and which no merchant reads.') }}
+                            </span>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+            <!-- ss-platform-links-end -->
+
             <div class="row g-4 mb-4">
                 <div class="col-xl-4 col-12">
                     {{-- orders chart --}}
                     <div class="dashboard-card">
                        
-                            <h4>{{ __('Orders') }}</h5>
+                            {{-- All four card headings on this screen opened `<h4>` and closed with the
+                                 wrong tag. Browsers recover; a validator and a screen reader's
+                                 heading outline do not have to. --}}
+                            <h4>{{ __('Orders') }}</h4>
                      
                         <div class="card-body">
                             <div id="traffic-chart"></div>
@@ -47,23 +331,28 @@
                 </div>
                 <div class="col-xl-4 col-12">
                     <div class="dashboard-card">
-                            <h4>{{__('Most Popular Store')}}</h5>
+                            <h4>{{__('Most Popular Store')}}</h4>
                         <div class="card-body">
                             <div class="">
-                                @if (count($visitors) > 0)
-                                    @foreach ($visitors as $key => $visit)
-                                        @php
-                                            $stores = \App\Models\Store::find($key);
-                                            if (!$stores) {
-                                                continue;
-                                            }
-                                        @endphp
+                                {{--
+                                    P05-19 (GAP-167). The rows arrive ranked and named: this loop used to
+                                    call `Store::find()` once per row and `continue` past any store it could
+                                    not find -- after the five had already been chosen, so a page view logged
+                                    against a deleted store cost the panel a place.
+
+                                    The number is PAGE VIEWS, and the sentence says so. Beside a heart, under
+                                    "Most Popular Store", it read as people or as likes.
+                                --}}
+                                @if (count($popularStores) > 0)
+                                    <p class="ss-field__hint">
+                                        {{ __('Storefront page views recorded for each store since recording began. A page view is one request, not one person, and automated traffic is included.') }}
+                                    </p>
+                                    @foreach ($popularStores as $row)
                                         <div class="popular-store d-flex align-items-center justify-content-between gap-2">
-                                            <span class="store-name">{{ $stores->name }}</span>
+                                            <span class="store-name">{{ $row['name'] }}</span>
                                             <div class="store-like d-flex align-items-center gap-2">
-                                                <span class="f-w-600 f-14">
-                                                    {{ $visit }}</span>
-                                                <svg width="23" height="19" viewBox="0 0 23 19" fill="none"
+                                                <span class="f-w-600 f-14 ss-num">{{ number_format($row['views']) }}</span>
+                                                <svg aria-hidden="true" focusable="false" width="23" height="19" viewBox="0 0 23 19" fill="none"
                                                     xmlns="http://www.w3.org/2000/svg">
                                                     <path fill-rule="evenodd" clip-rule="evenodd"
                                                         d="M11.5 19C7.62459 16.7896 0.099763 11.4409 0.00129405 6.10398C-0.106294 0.277333 6.51722 -2.36518 11.5 2.64458C16.4821 -2.36447 23.1053 0.276311 22.9987 6.10296C22.9012 11.4402 15.3756 16.7895 11.5 19Z"
@@ -84,22 +373,42 @@
                 </div>
                 <div class="col-xl-4 col-12">
                     <div class="dashboard-card">
-                            <h4>{{__('Top Selling Store')}}</h5>
+                            <h4>{{__('Top Selling Store')}}</h4>
                         <div class="card-body">
                             <div class="">
-                                @if (count($allStores) > 0)
-                                    @foreach ($allStores as $store)
-                                        @php
-                                            $store_name = \App\Models\Store::find($store->store_id);
-                                            if (!$store_name) {
-                                                continue;
-                                            }
-                                        @endphp
+                                {{--
+                                    P05-14 / P05-19 (GAP-162, GAP-167).
+
+                                    THE AMOUNT IS PRINTED IN THE CURRENCY IT IS DENOMINATED IN. This cell
+                                    used to be `currency_format_with_sym($store->total_amount,
+                                    getCurrentStore())` -- and `getCurrentStore()` is the SIGNED-IN
+                                    OPERATOR's store, not the row's. A store that took five million Syrian
+                                    pounds was shown as "$5,000,000".
+
+                                    ONE LIST PER CURRENCY, never one list: two amounts in different
+                                    currencies are not comparable, so they are not ranked against each
+                                    other. The currency is a heading only when there is more than one,
+                                    so a single-currency platform sees the panel it always had.
+
+                                    `$row['value']` is `MoneyText::amount()`: already an isolated
+                                    left-to-right unit, so the figure and its code stay together on an
+                                    Arabic page. It is built from a number and a currency code, never
+                                    from input, and is escaped here regardless.
+                                --}}
+                                @if (count($topStoresByCurrency) > 0)
+                                    <p class="ss-field__hint">
+                                        {{ __('Order value: every order placed and not cancelled, including unpaid orders. Stores are ranked only against stores in the same currency.') }}
+                                    </p>
+                                    @foreach ($topStoresByCurrency as $currency => $rows)
+                                        @if (count($topStoresByCurrency) > 1)
+                                            <h5 class="f-14 f-w-600 mt-3 mb-1">{{ $currency }}</h5>
+                                        @endif
+                                    @foreach ($rows as $row)
                                         <div class="popular-store d-flex align-items-center justify-content-between">
-                                            <span>{{ $store_name->name }}</span>
+                                            <span>{{ $row['name'] }}</span>
                                             <div>
                                                 <span
-                                                    class="badge rounded p-0 pe-2 f-w-600 text-dark f-14">{{  currency_format_with_sym($store->total_amount, getCurrentStore()) ?? SetNumberFormat($store->total_amount) }}</span>
+                                                    class="badge rounded p-0 pe-2 f-w-600 text-dark f-14">{{ $row['value'] }}</span>
                                                 <svg xmlns="http://www.w3.org/2000/svg" width="17" height="15" viewBox="0 0 17 15"
                                                     fill="none">
                                                     <mask id="path-1-outside-1_835_1300" maskUnits="userSpaceOnUse" x="0"
@@ -118,6 +427,7 @@
                                             </div>
                                         </div>
                                     @endforeach
+                                    @endforeach
                                 @else
                                     <div class="popular-store d-flex align-items-center justify-content-center">
                                         <span>{{ __('No Data Found') }}</span>
@@ -131,19 +441,23 @@
             <div class="row">
             <div class="col-12">
                 <div class="dashboard-card">
-                        <h4 class="mb-3">{{__('Top Customers')}}</h5>
+                        <h4 class="mb-3">{{__('Top Customers')}}</h4>
                     <div class="card-body">
                         <div class="customers-wrp row">
-                            @foreach ($topAdmins as $user)
+                            {{-- `$topAdmin`, not `$user`: the loop used to reuse the name of the
+                                 authenticated principal, so everything after it in this view -- and the
+                                 layout it extends -- saw the LAST top merchant as `$user`. Inert today
+                                 (found by review, 2026-11-22), and a trap for the next reader. --}}
+                            @foreach ($topAdmins as $topAdmin)
                                 <div class="col-xxl-3 col-md-6 col-12">
                                     <div class="dashboard-card d-flex gap-3">
-                                        <img src="{{ !empty($user->profile_image) ? asset($user->profile_image) : asset('storage/uploads/profile/avatar.png') }}"
+                                        <img src="{{ !empty($topAdmin->profile_image) ? asset($topAdmin->profile_image) : asset('images/avatar-placeholder.svg') }}"
                                             class=" " width="60px" height="60px">
                                         <div>
-                                            <h5 class="f-16 f-w-600 mb-2">{{ $user->name }}</h5>
-                                            <p class="f-12 user-mail">{{ $user->email }}</p>
+                                            <h5 class="f-16 f-w-600 mb-2">{{ $topAdmin->name }}</h5>
+                                            <p class="f-12 user-mail">{{ $topAdmin->email }}</p>
                                             <span class="badge  py-2 px-3 f-w-600 rounded-1 bg-primary">{{ __('Total Store') }} :
-                                                {{ $user->stores_count ?? 0 }}</span>
+                                                {{ $topAdmin->stores_count ?? 0 }}</span>
                                         </div>
                                     </div>
                                 </div>

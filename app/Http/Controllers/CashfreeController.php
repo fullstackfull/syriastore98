@@ -117,7 +117,6 @@ class CashfreeController extends Controller
                                         'user_id' => $authuser->id,
                                     ]
                                 );
-                                $assignPlan = $authuser->assignPlan($plan->id);
                                 return redirect()->route('plan.index')->with('success', __('Plan Successfully Activated'));
                             }
                         }
@@ -219,7 +218,17 @@ class CashfreeController extends Controller
 
                 } catch (\Exception $e) {
 
-                    return \App\Services\PaymentFailure::redirectBack($e, 'cashfree');
+                    /*
+                     * `GAP-1189` -- THE CREDENTIALS THIS HANDLER IS HOLDING.
+                     *
+                     * Both travel in the `x-client-id` / `x-client-secret` request headers built
+                     * above, so either can be echoed back by cashfree. They are read through
+                     * `config()` rather than from `$payment_setting` because `paymentConfig()` is
+                     * what put them there and that is the pair actually on the wire; a null (no
+                     * `\Auth::check()`, so `paymentConfig()` set nothing) is dropped by the
+                     * funnel's own `is_scalar` guard rather than blanking the message.
+                     */
+                    return \App\Services\PaymentFailure::redirectBack($e, 'cashfree', [config('services.cashfree.secret'), config('services.cashfree.key')]);
                 }
 
         } else {
@@ -370,7 +379,7 @@ class CashfreeController extends Controller
                     $order->plan_id = $plan->id;
                     $order->price = $getAmount;
                     $order->price_currency = !empty($payment_setting['CURRENCY_NAME']) ? $payment_setting['CURRENCY_NAME'] : 'USD';
-                    $order->payment_type = __('Cashfree');
+                    $order->payment_type = 'Cashfree';
                     $order->payment_status = 'success';
                     /*
                      * THE RECORDED REFERENCE MUST BE THE ONE THE GUARD LOOKS UP. Upstream recorded
@@ -416,7 +425,7 @@ class CashfreeController extends Controller
                     return redirect()->route('plan.index')->with('error', __('Your Transaction is fail please try again'));
                 }
             } else {
-                return redirect()->route('plan.index')->with('error', 'Payment Failed.');
+                return redirect()->route('plan.index')->with('error', __('Payment Failed.'));
             }
             return redirect()->route('plan.index')->with('success', __('Plan activated Successfully.'));
         } catch (\Exception $e) {

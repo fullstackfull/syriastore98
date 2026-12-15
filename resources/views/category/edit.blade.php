@@ -63,17 +63,34 @@
     </div>
     <div class="ss-field col-md-12">
         <label class="ss-label" for="parent_id">{{ __('Parents Category') }}</label>
-        <select name="parent_id" id="parent_id" class="form-select select2">
+        <select name="parent_id" id="parent_id" class="form-select select2"
+                aria-describedby="parent_id-help">
             <option value="">{{ __('None') }}</option>
             @foreach ($categoryTree as $cat)
+                {{-- GAP-524. `$disabledParentIds` is the set `CategoryController::edit()` computed
+                     with `parentChainReaches()` -- THE SAME METHOD `resolveParentId()` refuses
+                     with. It is NOT recomputed here, and it must not be: this loop used to spell
+                     its own version of the rule (`$cat['id'] == $category->id`), which named only
+                     the category ITSELF, so every DESCENDANT stayed selectable and was refused on
+                     submit. There is no `$category->id` test left here on purpose -- the id is in
+                     the set already, and restating it would re-open the chance to disagree. --}}
                 <option value="{{ $cat['id'] }}"
                     {{ $cat['id'] ==  $category->parent_id ? 'selected' : ''}}
-                    {{ $cat['id'] ==  $category->id ? 'disabled' : '' }}>{!! $cat['name'] !!}
+                    @disabled(in_array((int) $cat['id'], $disabledParentIds, true))>{!! $cat['name'] !!}
                 </option>
             @endforeach
         </select>
-        <small class="ss-field__hint d-block">{{ __('Assign a parent category to create a hierarchy.') }}
-        </small>
+        {{-- P02-D9 / P02-I2 / P02-I5 -- THIS WAS A `<small class="ss-field__hint d-block">` WITH NO
+             `id` AND NOTHING POINTING AT IT: the design system's hint CLASS, so it looked like
+             help in every screenshot, and `aria-describedby` on nothing, so a screen reader
+             announced the select with no description at all. The sentence it carried
+             ("Assign a parent category to create a hierarchy.") also said less than the form needs
+             to say, because it did not state the rule the SERVER enforces --
+             `CategoryController::resolveParentId()` walks UP from the proposed parent and refuses
+             `The parent category is not valid.` if the walk reaches this category. The edit
+             screen's own `<option>` loop disables only the category ITSELF, so a DESCENDANT is
+             selectable and is refused on submit. --}}
+        <x-ss.field-help for="parent_id">{{ __('Leave this as None for a top level category. A category cannot be placed under itself or under one of its own sub categories.') }}</x-ss.field-help>
     </div>
     <div class="ss-field col-md-6">
         {!! Form::label('upload_image', __('Image'), ['class' => 'ss-label']) !!}

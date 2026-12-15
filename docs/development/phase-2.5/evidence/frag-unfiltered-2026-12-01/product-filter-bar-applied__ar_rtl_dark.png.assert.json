@@ -1,0 +1,30 @@
+{
+  "capture": "product-filter-bar-applied__ar_rtl_dark.png",
+  "capturedAt": "2026-12-01T02:50:33.351Z",
+  "claimed": {
+    "surface": "product-filter-bar-applied",
+    "route": "/product",
+    "container": "form[data-ss-product-filters]",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/product",
+    "search": "?ss_status=1&ss_stock=low&ss_apply=1",
+    "title": "Ecommercego saas - المنتج",
+    "status": 200,
+    "landmarkSelector": "form[data-ss-product-filters]",
+    "landmarkFound": true,
+    "contentTextLen": 911,
+    "contentInnerTextLen": 313,
+    "contentHead": "المرشّحات مُفعّلة. الوضع: نشط · المخزون: مخزون منخفض الوضع أي حالة نشط غير نشط المخزون أي مستوى مخزون لم يعد في المخزون مخزون منخفض في المخز",
+    "visibleControls": 7,
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "debugbarRoots": 0,
+    "contentSha256": "a9642f7bb6aa6338ce1b054407938af2"
+  }
+}

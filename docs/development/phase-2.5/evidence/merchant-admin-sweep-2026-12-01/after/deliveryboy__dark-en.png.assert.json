@@ -1,0 +1,29 @@
+{
+  "capture": "deliveryboy__dark-en.png",
+  "capturedAt": "2026-12-01T01:45:43.970Z",
+  "claimed": {
+    "surface": "/deliveryboy",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/deliveryboy",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - DeliveryBoy",
+    "h1": "DeliveryBoy",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 84,
+    "contentInnerTextLen": 84,
+    "contentHead": "No delivery drivers yet Drivers you add appear here, ready to be assigned to orders.",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "cdbbc5abcabe9a2c1028d44581665f99"
+  }
+}

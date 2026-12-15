@@ -39,7 +39,8 @@ use Illuminate\Support\Facades\Storage;
  * and the web's generic writers (`POST /customize-settings`, `/system-settings`, ... take every posted name/value into `settings`
  * for the caller's store, no allow-list) let any tenant set `cod_image=.env`; the delete would then aim at the application's own
  * files. So the delete also goes through App\Services\StoredUpload::delete(), which unlinks only a file that resolves INSIDE
- * `base_path('uploads')` -- the precedent is ProductController::isInsideUploadsRoot().
+ * `base_path('uploads')` -- the precedent was a private `isInsideUploadsRoot()` inside `ProductController`, deleted by
+ * P1-INV-09 once this was the only implementation, so there is no such method to grep for today.
  *
  * C. (found by the same review, outside the ticket) `updateStoreOwnerInfo` admits a STAFF member through resolveOwnedStore() and
  * then writes `owner_name`, `owner_email` and `owner_mobile` onto the OWNER's user row -- the owner's login email, i.e. the
@@ -116,6 +117,24 @@ class AdminApiSettingsSecretsTest extends SecurityTestCase
         return $this->getJson($uri . '?store_id=' . ($store ?? $this->store)->id, $this->headers($as));
     }
 
+    /**
+     * D-32. The permitted-principal premise for the Stripe read, AFTER the secret was masked.
+     *
+     * It still has to prove the route ANSWERS for this principal, or the 403 refusals below pass
+     * because the route never ran. So it asserts the handler reached THIS store's stored settings
+     * (`stripe_secret_set` is true only because setUp() stored a secret) -- a stronger premise than
+     * the old one, which read the value back -- while asserting the value itself is now masked to
+     * '', never returned. `get-stripe-payment` is the one read whose value was a LIVE credential;
+     * `getemailsetting` (MAIL_PASSWORD) is a live client contract and is handled separately.
+     */
+    private function assertStripeReadAnswersWithoutLeaking(User $as): void
+    {
+        $this->read($as, '/api/admin/get-stripe-payment')
+            ->assertOk()
+            ->assertJsonPath('data.stripe_secret_set', true)
+            ->assertJsonPath('data.stripe_secret', '');
+    }
+
     private function write(User $as, string $uri, array $data)
     {
         return $this->postJson($uri, $data + ['store_id' => $this->store->id], $this->headers($as));
@@ -149,7 +168,7 @@ class AdminApiSettingsSecretsTest extends SecurityTestCase
         $this->grantPermission($this->merchant, self::PERMISSION);
 
         $this->read($this->merchant, '/api/admin/getemailsetting')->assertOk()->assertJsonPath('data.MAIL_PASSWORD', self::SMTP_SECRET);
-        $this->read($this->merchant, '/api/admin/get-stripe-payment')->assertOk()->assertJsonPath('data.stripe_secret', self::STRIPE_SECRET);
+        $this->assertStripeReadAnswersWithoutLeaking($this->merchant);
     }
 
     public function test_the_platform_operator_is_admitted_without_holding_the_permission(): void
@@ -158,7 +177,7 @@ class AdminApiSettingsSecretsTest extends SecurityTestCase
         $this->assertFalse($this->operator->isAbleTo(self::PERMISSION), 'Premise: the operator holds no role here.');
 
         $this->read($this->operator, '/api/admin/getemailsetting')->assertOk()->assertJsonPath('data.MAIL_PASSWORD', self::SMTP_SECRET);
-        $this->read($this->operator, '/api/admin/get-stripe-payment')->assertOk()->assertJsonPath('data.stripe_secret', self::STRIPE_SECRET);
+        $this->assertStripeReadAnswersWithoutLeaking($this->operator);
     }
 
     /**
@@ -181,7 +200,7 @@ class AdminApiSettingsSecretsTest extends SecurityTestCase
         $this->assertFalse($this->merchant->isAbleTo(self::PERMISSION), 'Premise: this merchant holds no role.');
 
         $this->read($this->merchant, '/api/admin/getemailsetting')->assertOk()->assertJsonPath('data.MAIL_PASSWORD', self::SMTP_SECRET);
-        $this->read($this->merchant, '/api/admin/get-stripe-payment')->assertOk()->assertJsonPath('data.stripe_secret', self::STRIPE_SECRET);
+        $this->assertStripeReadAnswersWithoutLeaking($this->merchant);
         $this->assertNotContains($this->write($this->merchant, '/api/admin/emailsetting', $this->emailPayload())->getStatusCode(), [401, 403]);
     }
 
@@ -190,7 +209,7 @@ class AdminApiSettingsSecretsTest extends SecurityTestCase
         $this->grantPermission($this->staff, self::PERMISSION);
 
         $this->read($this->staff, '/api/admin/getemailsetting')->assertOk()->assertJsonPath('data.MAIL_PASSWORD', self::SMTP_SECRET);
-        $this->read($this->staff, '/api/admin/get-stripe-payment')->assertOk()->assertJsonPath('data.stripe_secret', self::STRIPE_SECRET);
+        $this->assertStripeReadAnswersWithoutLeaking($this->staff);
 
         foreach ([['emailsetting', $this->emailPayload()], ['stripe-payment', $this->stripePayload()]] as [$uri, $payload]) {
             $this->assertNotContains($this->write($this->staff, "/api/admin/$uri", $payload)->getStatusCode(), [401, 403], "A permitted staff member was refused on $uri.");
@@ -427,14 +446,37 @@ class AdminApiSettingsSecretsTest extends SecurityTestCase
         $this->assertSame($before, User::find($this->merchant->id)->{$column});
     }
 
-    /** A prefilled form resubmits the owner's CURRENT values next to a changed store name: that is not a change to the owner. */
+    /**
+     * A prefilled form resubmits the owner's CURRENT values next to a changed store name: that is
+     * not a change to the owner, and `mayChangeOwnerIdentity()` must not refuse it. That is the
+     * PREMISE of the P1-SEC-18 fix -- a change detector rather than a blanket refusal -- and it is
+     * what this case exists to pin.
+     *
+     * THE ACTOR MOVED ON 2026-12-03 AND THE PROPERTY DID NOT. The handler's store-profile fields
+     * are now behind `StoreSettingsAccess::permitsStoreScreen()`, so a staff member holding
+     * NOTHING no longer reaches this write at all and the old actor would have measured the new
+     * door instead of the change detector. Moving the actor to a principal that can still reach
+     * the write is the same repair S45/S46 record making to a neighbouring P1-SEC-18 test when
+     * P1-SEC-27 landed; the first leg below pins the new door so the move is visible rather than
+     * silent.
+     */
     public function test_staff_may_resubmit_the_owners_current_values_with_a_store_level_change(): void
     {
         $owner = User::find($this->merchant->id);
-
-        $response = $this->postJson('/api/admin/updateStoreOwnerInfo?store_id=' . $this->store->id, [
+        $payload = [
             'owner_name' => $owner->name, 'owner_email' => $owner->email, 'owner_mobile' => (string) $owner->mobile, 'store_name' => 'Prefilled Form Save',
-        ], $this->headers($this->staff));
+        ];
+
+        // The new door, on the principal that used to be this case's actor.
+        $atTheDoor = $this->postJson('/api/admin/updateStoreOwnerInfo?store_id=' . $this->store->id, $payload, $this->headers($this->staff));
+        $atTheDoor->assertStatus(403);
+        $this->assertNotSame('Prefilled Form Save', Store::find($this->store->id)->name, 'the store-profile gate did not hold');
+
+        // And the change detector, on a principal the door admits.
+        $permitted = $this->makeStaff($this->merchant);
+        $this->grantPermission($permitted, self::PERMISSION);
+
+        $response = $this->postJson('/api/admin/updateStoreOwnerInfo?store_id=' . $this->store->id, $payload, $this->headers(User::find($permitted->id)));
 
         $this->assertNotContains($response->getStatusCode(), [401, 403], $response->getContent());
         $this->assertSame('Prefilled Form Save', Store::find($this->store->id)->name);
@@ -449,13 +491,32 @@ class AdminApiSettingsSecretsTest extends SecurityTestCase
         $this->assertSame('Renamed Owner', User::find($this->merchant->id)->name, 'Premise: the owner\'s own update must still work. ' . substr($response->getContent(), 0, 200));
     }
 
-    public function test_staff_can_still_update_the_store_fields_that_are_not_the_owners_identity(): void
+    /**
+     * P1-SEC-18 REFUSED THE OWNER'S IDENTITY AND NOT THE STORE, and this case is the half that
+     * proves the refusal was scoped. The actor is a staff member holding the settings-screen name
+     * since 2026-12-03, because the store-profile fields are now behind
+     * `StoreSettingsAccess::permitsStoreScreen()` -- so "staff keep the store-level fields" is now
+     * "PERMITTED staff keep the store-level fields", which is what the merchant web has always
+     * said (`AppSettingController::ThemeSettings()` writes `$store->name` behind exactly that
+     * predicate). Both halves are driven, so the narrowing is measured rather than assumed.
+     */
+    public function test_permitted_staff_can_still_update_the_store_fields_that_are_not_the_owners_identity(): void
     {
+        $refused = $this->postJson('/api/admin/updateStoreOwnerInfo?store_id=' . $this->store->id,
+            ['store_name' => 'Renamed By Unpermissioned Staff'], $this->headers($this->staff));
+
+        $refused->assertStatus(403);
+        $this->assertNotSame('Renamed By Unpermissioned Staff', Store::find($this->store->id)->name,
+            'a staff member holding nothing still renamed the store');
+
+        $permitted = $this->makeStaff($this->merchant);
+        $this->grantPermission($permitted, self::PERMISSION);
+
         $response = $this->postJson('/api/admin/updateStoreOwnerInfo?store_id=' . $this->store->id,
-            ['store_name' => 'Renamed By Staff'], $this->headers($this->staff));
+            ['store_name' => 'Renamed By Staff'], $this->headers(User::find($permitted->id)));
 
         $this->assertNotContains($response->getStatusCode(), [401, 403], $response->getContent());
-        $this->assertSame('Renamed By Staff', Store::find($this->store->id)->name, 'Premise: staff keep the store-level fields. ' . substr($response->getContent(), 0, 200));
+        $this->assertSame('Renamed By Staff', Store::find($this->store->id)->name, 'Premise: permitted staff keep the store-level fields. ' . substr($response->getContent(), 0, 200));
     }
 
     public function test_the_operator_can_update_an_owners_info(): void

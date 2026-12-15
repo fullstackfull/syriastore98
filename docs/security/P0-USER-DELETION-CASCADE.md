@@ -360,7 +360,7 @@ rather than its owner. **That is a product decision and is not taken here.**
 
 ### The childless-user test no longer stands as evidence
 
-`ProfileTest::test_user_can_delete_their_account` was green only because `User::factory()` creates
+`ProfileTest`’s former `test_user_can_delete_their_account` was green only because `User::factory()` creates
 a user with no store, no subscription and no orders — the blast radius was empty, so the cascade
 was invisible rather than absent. It is renamed
 `test_a_dependency_free_user_can_delete_their_account` and now **asserts its own scope**: that the

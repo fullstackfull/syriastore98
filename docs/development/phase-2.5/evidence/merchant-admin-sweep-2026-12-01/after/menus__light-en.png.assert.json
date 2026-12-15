@@ -1,0 +1,29 @@
+{
+  "capture": "menus__light-en.png",
+  "capturedAt": "2026-12-01T01:44:39.659Z",
+  "claimed": {
+    "surface": "/menus",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/menus",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Menus",
+    "h1": "Menus",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 149,
+    "contentInnerTextLen": 148,
+    "contentHead": "10 25 50 100 Entries Per Page Name Created At Action Nothing here yet Items appear here once you add them. Showing 0 to 0 of 0 entries Previous Next",
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style.css",
+    "debugbarRoots": 0,
+    "contentSha256": "eaa54f943b2669a1a9bef144ba1cfff8"
+  }
+}

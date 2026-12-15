@@ -103,8 +103,8 @@ refuted it: the twelve queries cross-join a 1..100 series with nothing bounding 
 of elements in `orders.product_id`, so a **single-product order joins one hundred times** and its
 price is summed a hundred times. The division is a compensation for that fan-out, not a currency
 conversion, and removing it would have multiplied every figure on both cards by 100. The division
-is restored, and `DashboardFigureHonestyTest::test_the_sales_figure_keeps_its_compensation_for_the_query_fan_out`
-is the ratchet that stops it being "corrected" again.
+was restored here, and `DashboardFigureHonestyTest` → `test_the_sales_figure_keeps_its_compensation_for_the_query_fan_out`
+was the ratchet. **SUPERSEDED [2026-11-01, F242, owner-approved]: the fan-out itself is gone, so the divisor is gone and the live case is `DashboardFigureHonestyTest::test_the_sales_figure_is_printed_as_real_money_with_no_divisor`.**
 
 Worth stating plainly: **no amount of browser evidence could have caught that.** These cards
 render empty on SQLite in all eight configurations, in the before set and the after set alike.

@@ -1,0 +1,29 @@
+{
+  "capture": "finance_reports__dark-ar.png",
+  "capturedAt": "2026-12-01T10:13:05.811Z",
+  "claimed": {
+    "surface": "/finance-reports",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/finance-reports",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - تقرير مالي",
+    "h1": "تقرير مالي",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1322,
+    "contentInnerTextLen": 1322,
+    "contentHead": "الفترة كل الفترات آخر 7 يوم آخر 30 يوم آخر 90 يوم آخر 365 يوم هذا الشهر (ديسمبر 2026) الشهر الماضي (نوفمبر 2026) هذه السنة (2026) فترة أختارها من إلى تطبيق يُست",
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/rtl-style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "3ca7d92f94d578002903a77455ad144c"
+  }
+}

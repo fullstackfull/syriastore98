@@ -1,0 +1,30 @@
+{
+  "capture": "stock-out-rows__ar_rtl_dark.png",
+  "capturedAt": "2026-12-01T02:50:28.434Z",
+  "claimed": {
+    "surface": "stock-out-rows",
+    "route": "/stock-reports",
+    "container": "#out-of-stock-table",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/stock-reports",
+    "search": "",
+    "title": "Ecommercego saas - تقارير المخزون",
+    "status": 200,
+    "landmarkSelector": "#out-of-stock-table",
+    "landmarkFound": true,
+    "contentTextLen": 367,
+    "contentInnerTextLen": 252,
+    "contentHead": "اسم المنتج فئة حالة المخزون كمية المخزون الإجراءات Brocade Cushion Cover Homeware لم يعد في المخزون 0 Woven Panel No. 07 Homeware لم يعد في ",
+    "visibleControls": 4,
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "debugbarRoots": 0,
+    "contentSha256": "16bd0863c1fc2eb32c29acaa3be7afb5"
+  }
+}

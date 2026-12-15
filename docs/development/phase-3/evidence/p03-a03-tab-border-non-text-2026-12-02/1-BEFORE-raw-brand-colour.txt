@@ -1,0 +1,78 @@
+  base http://127.0.0.1:8921   settle 900ms   floor 3:1 (WCAG 1.4.11)
+
+  32 product page load(s), 32 measured row(s), 0 premise failure(s)
+
+store                 theme       loc state      rendered border-bottom           w    backdrop            ratio   verdict
+-------------------------------------------------------------------------------------------------------------------------------
+damascus-textiles     stylique    en  light      light    rgb(248, 121, 108)      2px  rgb(255, 255, 255)  2.64    FAIL < 3:1
+damascus-textiles     stylique    en  dark       dark     rgb(248, 121, 108)      2px  rgb(38, 43, 51)     5.38    pass
+damascus-textiles     stylique    en  auto/os-lt light    rgb(248, 121, 108)      2px  rgb(255, 255, 255)  2.64    FAIL < 3:1
+damascus-textiles     stylique    en  auto/os-dk dark     rgb(248, 121, 108)      2px  rgb(38, 43, 51)     5.38    pass
+damascus-textiles     stylique    ar  light      light    rgb(248, 121, 108)      2px  rgb(255, 255, 255)  2.64    FAIL < 3:1
+damascus-textiles     stylique    ar  dark       dark     rgb(248, 121, 108)      2px  rgb(38, 43, 51)     5.38    pass
+damascus-textiles     stylique    ar  auto/os-lt light    rgb(248, 121, 108)      2px  rgb(255, 255, 255)  2.64    FAIL < 3:1
+damascus-textiles     stylique    ar  auto/os-dk dark     rgb(248, 121, 108)      2px  rgb(38, 43, 51)     5.38    pass
+aleppo-soap           stylique-2  en  light      light    rgb(248, 121, 108)      2px  rgb(255, 255, 255)  2.64    FAIL < 3:1
+aleppo-soap           stylique-2  en  dark       dark     rgb(248, 121, 108)      2px  rgb(38, 43, 51)     5.38    pass
+aleppo-soap           stylique-2  en  auto/os-lt light    rgb(248, 121, 108)      2px  rgb(255, 255, 255)  2.64    FAIL < 3:1
+aleppo-soap           stylique-2  en  auto/os-dk dark     rgb(248, 121, 108)      2px  rgb(38, 43, 51)     5.38    pass
+aleppo-soap           stylique-2  ar  light      light    rgb(248, 121, 108)      2px  rgb(255, 255, 255)  2.64    FAIL < 3:1
+aleppo-soap           stylique-2  ar  dark       dark     rgb(248, 121, 108)      2px  rgb(38, 43, 51)     5.38    pass
+aleppo-soap           stylique-2  ar  auto/os-lt light    rgb(248, 121, 108)      2px  rgb(255, 255, 255)  2.64    FAIL < 3:1
+aleppo-soap           stylique-2  ar  auto/os-dk dark     rgb(248, 121, 108)      2px  rgb(38, 43, 51)     5.38    pass
+p3fixt-homs-tech      techzonix   en  light      light    rgb(153, 82, 224)       2px  rgb(255, 255, 255)  4.53    pass
+p3fixt-homs-tech      techzonix   en  dark       dark     rgb(153, 82, 224)       2px  rgb(38, 43, 51)     3.14    pass
+p3fixt-homs-tech      techzonix   en  auto/os-lt light    rgb(153, 82, 224)       2px  rgb(255, 255, 255)  4.53    pass
+p3fixt-homs-tech      techzonix   en  auto/os-dk dark     rgb(153, 82, 224)       2px  rgb(38, 43, 51)     3.14    pass
+p3fixt-homs-tech      techzonix   ar  light      light    rgb(153, 82, 224)       2px  rgb(255, 255, 255)  4.53    pass
+p3fixt-homs-tech      techzonix   ar  dark       dark     rgb(153, 82, 224)       2px  rgb(38, 43, 51)     3.14    pass
+p3fixt-homs-tech      techzonix   ar  auto/os-lt light    rgb(153, 82, 224)       2px  rgb(255, 255, 255)  4.53    pass
+p3fixt-homs-tech      techzonix   ar  auto/os-dk dark     rgb(153, 82, 224)       2px  rgb(38, 43, 51)     3.14    pass
+p3fixt-latakia-green  greentic    en  light      light    rgb(57, 132, 60)        2px  rgb(255, 255, 255)  4.63    pass
+p3fixt-latakia-green  greentic    en  dark       dark     rgb(57, 132, 60)        2px  rgb(38, 43, 51)     3.08    pass
+p3fixt-latakia-green  greentic    en  auto/os-lt light    rgb(57, 132, 60)        2px  rgb(255, 255, 255)  4.63    pass
+p3fixt-latakia-green  greentic    en  auto/os-dk dark     rgb(57, 132, 60)        2px  rgb(38, 43, 51)     3.08    pass
+p3fixt-latakia-green  greentic    ar  light      light    rgb(57, 132, 60)        2px  rgb(255, 255, 255)  4.63    pass
+p3fixt-latakia-green  greentic    ar  dark       dark     rgb(57, 132, 60)        2px  rgb(38, 43, 51)     3.08    pass
+p3fixt-latakia-green  greentic    ar  auto/os-lt light    rgb(57, 132, 60)        2px  rgb(255, 255, 255)  4.63    pass
+p3fixt-latakia-green  greentic    ar  auto/os-dk dark     rgb(57, 132, 60)        2px  rgb(38, 43, 51)     3.08    pass
+
+  rows measured ........ 32
+  below 3:1 ............ 8
+  no indicator at all .. 0  (border-bottom-color is transparent)
+  premise failures ..... 0
+
+DETAIL — the inactive tab's border, for comparison (1.4.11 is about the
+information that DISTINGUISHES the state):
+  damascus-textiles     light      active=rgb(248, 121, 108)      inactive=rgba(0, 0, 0, 0)   tabs=4
+  damascus-textiles     dark       active=rgb(248, 121, 108)      inactive=rgba(0, 0, 0, 0)   tabs=4
+  damascus-textiles     auto/os-lt active=rgb(248, 121, 108)      inactive=rgba(0, 0, 0, 0)   tabs=4
+  damascus-textiles     auto/os-dk active=rgb(248, 121, 108)      inactive=rgba(0, 0, 0, 0)   tabs=4
+  damascus-textiles     light      active=rgb(248, 121, 108)      inactive=rgba(0, 0, 0, 0)   tabs=4
+  damascus-textiles     dark       active=rgb(248, 121, 108)      inactive=rgba(0, 0, 0, 0)   tabs=4
+  damascus-textiles     auto/os-lt active=rgb(248, 121, 108)      inactive=rgba(0, 0, 0, 0)   tabs=4
+  damascus-textiles     auto/os-dk active=rgb(248, 121, 108)      inactive=rgba(0, 0, 0, 0)   tabs=4
+  aleppo-soap           light      active=rgb(248, 121, 108)      inactive=rgba(0, 0, 0, 0)   tabs=4
+  aleppo-soap           dark       active=rgb(248, 121, 108)      inactive=rgba(0, 0, 0, 0)   tabs=4
+  aleppo-soap           auto/os-lt active=rgb(248, 121, 108)      inactive=rgba(0, 0, 0, 0)   tabs=4
+  aleppo-soap           auto/os-dk active=rgb(248, 121, 108)      inactive=rgba(0, 0, 0, 0)   tabs=4
+  aleppo-soap           light      active=rgb(248, 121, 108)      inactive=rgba(0, 0, 0, 0)   tabs=4
+  aleppo-soap           dark       active=rgb(248, 121, 108)      inactive=rgba(0, 0, 0, 0)   tabs=4
+  aleppo-soap           auto/os-lt active=rgb(248, 121, 108)      inactive=rgba(0, 0, 0, 0)   tabs=4
+  aleppo-soap           auto/os-dk active=rgb(248, 121, 108)      inactive=rgba(0, 0, 0, 0)   tabs=4
+  p3fixt-homs-tech      light      active=rgb(153, 82, 224)       inactive=rgba(0, 0, 0, 0)   tabs=4
+  p3fixt-homs-tech      dark       active=rgb(153, 82, 224)       inactive=rgba(0, 0, 0, 0)   tabs=4
+  p3fixt-homs-tech      auto/os-lt active=rgb(153, 82, 224)       inactive=rgba(0, 0, 0, 0)   tabs=4
+  p3fixt-homs-tech      auto/os-dk active=rgb(153, 82, 224)       inactive=rgba(0, 0, 0, 0)   tabs=4
+  p3fixt-homs-tech      light      active=rgb(153, 82, 224)       inactive=rgba(0, 0, 0, 0)   tabs=4
+  p3fixt-homs-tech      dark       active=rgb(153, 82, 224)       inactive=rgba(0, 0, 0, 0)   tabs=4
+  p3fixt-homs-tech      auto/os-lt active=rgb(153, 82, 224)       inactive=rgba(0, 0, 0, 0)   tabs=4
+  p3fixt-homs-tech      auto/os-dk active=rgb(153, 82, 224)       inactive=rgba(0, 0, 0, 0)   tabs=4
+  p3fixt-latakia-green  light      active=rgb(57, 132, 60)        inactive=rgba(0, 0, 0, 0)   tabs=4
+  p3fixt-latakia-green  dark       active=rgb(57, 132, 60)        inactive=rgba(0, 0, 0, 0)   tabs=4
+  p3fixt-latakia-green  auto/os-lt active=rgb(57, 132, 60)        inactive=rgba(0, 0, 0, 0)   tabs=4
+  p3fixt-latakia-green  auto/os-dk active=rgb(57, 132, 60)        inactive=rgba(0, 0, 0, 0)   tabs=4
+  p3fixt-latakia-green  light      active=rgb(57, 132, 60)        inactive=rgba(0, 0, 0, 0)   tabs=4
+  p3fixt-latakia-green  dark       active=rgb(57, 132, 60)        inactive=rgba(0, 0, 0, 0)   tabs=4
+  p3fixt-latakia-green  auto/os-lt active=rgb(57, 132, 60)        inactive=rgba(0, 0, 0, 0)   tabs=4
+  p3fixt-latakia-green  auto/os-dk active=rgb(57, 132, 60)        inactive=rgba(0, 0, 0, 0)   tabs=4

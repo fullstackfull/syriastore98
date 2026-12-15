@@ -25,6 +25,34 @@
     <a href="{{ route('order.kanban', request()->query()) }}" aria-label="{{ __('Board View') }}" data-bs-toggle="tooltip" data-bs-original-title="{{ __('Board View') }}" class="ss-btn ss-btn--sm ss-btn--icon ss-btn--secondary">
         <i class="ti ti-layout-kanban" aria-hidden="true"></i>
     </a>
+    {{--
+        ORD-008 - THE WAVE PICK LIST FOR THE FILTERED SET.
+        `order.pick_list` had exactly ONE merchant door, the board's per-column link, whose own
+        note says the route "otherwise has no door onto it". A merchant who triages on the CARDS
+        view - the screen P2.5-ORD-10 gave the list's own filter bar to - had to switch to the
+        board to print a wave. This is the second door, onto the same handler, with no new
+        contract: the ids go in `orders[]` exactly as the board sends them, and
+        `OrderPickListController::index()` re-filters them against the PRINCIPAL's store.
+
+        OFFERED ONLY WHEN THE PAGE IS THE WHOLE FILTERED SET, which is the board link's
+        "only when the column is whole" rule transposed. `$orders` is `paginate(16)`, so on a
+        filtered set of 40 this page is an arbitrary SLICE and a link here would hand a picker a
+        wave silently short of 24 orders - the exact failure `PickList`'s `refused` count exists
+        to surface. `hasPages()` is the paginator's own answer to "is there more than this page",
+        so the control appears once the merchant has narrowed the filter until the wave IS a wave.
+        The second bound is `PickList::MAX_ORDERS`, which the handler enforces anyway; checked
+        here too so the control is never offered for a request it would trim.
+
+        An `<a>`, never a form: the pick list writes nothing at all, which
+        `Ord008PickListDoorTest::test_printing_the_wave_changes_no_order_state` pins.
+        `__('Pick list')` is the board's own key and is already translated in both languages, so
+        this adds no string and cannot land untranslated.
+    --}}
+    @if ($orders->count() > 0 && ! $orders->hasPages() && $orders->count() <= \App\Support\Orders\PickList::MAX_ORDERS)
+        <a href="{{ route('order.pick_list', ['orders' => $orders->pluck('id')->all()]) }}" aria-label="{{ __('Pick list') }}" data-bs-toggle="tooltip" data-bs-original-title="{{ __('Pick list') }}" class="ss-btn ss-btn--sm ss-btn--icon ss-btn--secondary" data-pick-list-wave="cards">
+            <i class="ti ti-printer" aria-hidden="true"></i>
+        </a>
+    @endif
 </div>
 @endsection
 

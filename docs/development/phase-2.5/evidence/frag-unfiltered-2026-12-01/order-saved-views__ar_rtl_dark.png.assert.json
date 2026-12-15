@@ -1,0 +1,30 @@
+{
+  "capture": "order-saved-views__ar_rtl_dark.png",
+  "capturedAt": "2026-12-01T02:50:35.931Z",
+  "claimed": {
+    "surface": "order-saved-views",
+    "route": "/order",
+    "container": ".ss-filterbar__saved",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/order",
+    "search": "?ss_status=1&ss_apply=1",
+    "title": "Ecommercego saas - الطلبات",
+    "status": 200,
+    "landmarkSelector": ".ss-filterbar__saved",
+    "landmarkFound": true,
+    "contentTextLen": 75,
+    "contentInnerTextLen": 32,
+    "contentHead": "احفظ هذه المرشحات باسم حفظ العرض",
+    "visibleControls": 2,
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "debugbarRoots": 0,
+    "contentSha256": "78dea163c2a962fa040b62d189aa283e"
+  }
+}

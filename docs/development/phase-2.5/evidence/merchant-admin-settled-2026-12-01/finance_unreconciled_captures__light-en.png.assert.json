@@ -1,0 +1,29 @@
+{
+  "capture": "finance_unreconciled_captures__light-en.png",
+  "capturedAt": "2026-12-01T10:07:20.264Z",
+  "claimed": {
+    "surface": "/finance/unreconciled-captures",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/finance/unreconciled-captures",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Payments Awaiting Review",
+    "h1": "Payments Awaiting Review",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 221,
+    "contentInnerTextLen": 221,
+    "contentHead": "Payments Awaiting Review Back to Finance These payments were collected but no order was recorded against them. They need to be checked with the payment provider",
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style.css",
+    "debugbarRoots": 0,
+    "contentSha256": "c669fc9fe3787156fa6907657f6d375b"
+  }
+}

@@ -177,3 +177,82 @@
     outline: var(--ss-focus-width, 2px) solid var(--ss-focus-ring, #0f766e);
     outline-offset: var(--ss-focus-offset, 2px);
 }
+
+/* =================================================================================================
+   §4 — THE RING ON THE HOST'S FORM CONTROLS, WHICH §1 NEVER REACHED
+   -------------------------------------------------------------------------------------------------
+   §1's `*:focus-visible` is unconfined, so it has no SELECTOR hole: it matches an `<input>`, a
+   `<select>` and a `<textarea>` as readily as a `<button>`. The hole is SPECIFICITY. The vendored
+   host theme suppresses the outline on each form-control family at (0,2,0) in all four of its
+   sheets, and (0,2,0) beats §1's (0,1,0) whatever the load order:
+
+       .form-control:focus, .custom-select:focus,
+       .dataTable-selector:focus, .dataTable-input:focus   border-color + a 25%-alpha glow
+       .form-select:focus                                  border-color + the same glow
+       .form-check-input:focus                              border-color + the same glow
+       .form-control-plaintext:focus                        NOTHING
+       .form-range:focus                                    a thumb shadow only
+       .btn-close:focus                                     the glow only
+       .choices:focus, .choices__input:focus,
+       .choices__button:focus                               NOTHING, in BOTH schemes
+
+   The `.choices*` trio is the Choices.js multi-select the admin's forms use for tags, categories
+   and every "select several" field; it loses its indicator in light as well as dark, so that one is
+   not a dark-only defect at all. It is restorable here for the same reason the rest are: the
+   suppression is (0,2,0) and this sheet loads last.
+
+   The design system's own file cannot repair this -- `DesignSystemStylesheetScopeTest` requires
+   every selector in it to be confined by an `.ss-` class or a `data-ss-` attribute, and these are
+   the host's classes -- which is why the repair is here, beside the other one that could not live
+   there either.
+
+   MEASURED 2026-12-06, and the substitute fails in DARK ONLY, which is why four combinations are
+   the discipline and a single-appearance check would have cleared it:
+
+     .form-control:focus in dark recolours the border to `var(--theme-color)` -- THE MERCHANT'S OWN
+     COLOUR -- against the field's own #22242c:
+         #335da8 (the default)   2.41:1      #584ed2   2.53:1      #145388   1.93:1
+         #b9406b                 2.95:1      #51459d   1.98:1
+         only #75c251 (7.07:1) and #10B77F (5.97:1) of the host's swatches clear 3:1
+     .form-select:focus and .form-check-input:focus recolour to a fixed #51459d, which is
+         1.82:1 on the dark select surface -- failing in every configuration, with nothing
+         configurable about it
+     the 25%-alpha glow composites to #31324e on that surface: 1.15:1, i.e. not an indicator
+     in light the same border reads 7.81:1 on white, so the product looked fine in one scheme
+
+   THE RESTORED RING IS SINGLE-TONE AND THAT IS NOT AN OVERSIGHT. A positive `outline-offset`
+   paints outside the border edge, so the ring's adjacent colour is the FIELD'S PARENT surface, not
+   the merchant's border: light #4f77c0 reads 4.44:1 on the white card and 3.21:1 on the darkest
+   one it can meet; dark #68cbe1 reads 7.60:1 to 8.84:1. The storefront needed a two-tone pair
+   because a shopper's ring is drawn on a merchant-configured BACKGROUND; here it never is.
+
+   WHAT THIS DELIBERATELY DOES NOT CLAIM. `.btn`, `.btn-check:focus-visible + .btn`, `.page-link`,
+   `.accordion-button`, `.navbar-toggler`, the `.bootstrap-select` dropdown toggle and the card
+   header's kebab are NOT restored here. The last two could not be reached from this sheet anyway:
+   the bootstrap-select rule is `outline: none !important` and the kebab's is (0,4,0), so both need
+   a deliberate escalation rather than a ring added to a list. `.btn`'s focus state is a whole
+   button inversion to `var(--theme-color)` with white ink, which is recorded and ratcheted
+   elsewhere, and P2.5-WAVE-31 already proved that writing resolved properties over the host's
+   state rules from a later sheet CANCELS them. The other four substitute through `--bs-*`
+   variables whose resolved values have not been measured, and a restoration without the
+   arithmetic is how a ring with ideal contrast ends up somewhere it is not needed while the real
+   hole stays open. `MerchantFocusRingPaintsOnFormControlsTest` holds that list: the completeness
+   claim is an enumerate-and-compare test, not this comment, because a comment claiming it covers
+   "every interactive element" is exactly what made the platform site's hole invisible.
+   ============================================================================================== */
+
+.form-control:focus-visible,
+.form-control-plaintext:focus-visible,
+.custom-select:focus-visible,
+.dataTable-input:focus-visible,
+.dataTable-selector:focus-visible,
+.form-select:focus-visible,
+.form-check-input:focus-visible,
+.form-range:focus-visible,
+.btn-close:focus-visible,
+.choices:focus-visible,
+.choices__input:focus-visible,
+.choices__button:focus-visible {
+    outline: var(--ss-focus-width, 2px) solid var(--ss-focus-ring, #0f766e);
+    outline-offset: var(--ss-focus-offset, 2px);
+}

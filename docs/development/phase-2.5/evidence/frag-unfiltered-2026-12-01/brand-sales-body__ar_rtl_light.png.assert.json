@@ -1,0 +1,30 @@
+{
+  "capture": "brand-sales-body__ar_rtl_light.png",
+  "capturedAt": "2026-12-01T02:48:59.755Z",
+  "claimed": {
+    "surface": "brand-sales-body",
+    "route": "/Brand-order-sale-reports",
+    "container": ".chart_data",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/Brand-order-sale-reports",
+    "search": "",
+    "title": "Ecommercego saas - تقرير مبيعات العلامة التجارية",
+    "status": 200,
+    "landmarkSelector": ".chart_data",
+    "landmarkFound": true,
+    "contentTextLen": 6556,
+    "contentInnerTextLen": 1271,
+    "contentHead": "Damascene Silk غير متوفّر هذه السنة (2026) إجمالي قيمة الأصناف المطلوبة. ليست مبالغ محصّلة، وليست ربحاً. هذا الرقم مخزَّن بدقة محدودة وقد يخ",
+    "visibleControls": 0,
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "139be24dccdb5809245f774da40af077"
+  }
+}

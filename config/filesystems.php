@@ -71,6 +71,29 @@ return [
             'endpoint' => env('WAS_URL')
         ],
 
+        /*
+         * KYC-002 — private identity documents. NOT a public disk, and deliberately WITHOUT a
+         * `url` key so `Storage::disk('kyc')->url()` throws instead of minting a public address
+         * for somebody's passport. `App\Services\Kyc\KycDocumentStore::assertPrivateRoot()`
+         * additionally refuses a root that resolves inside `public/`, `uploads/` or
+         * `storage/app/public`, which is what a well-meaning deployment change would do.
+         *
+         * `storage/app/` is also the one tree the deny rules cover:
+         * docs/security/p1-sec-40-apache-deny.conf GROUP 2 refuses `^/storage/(logs|framework|app)`,
+         * and the owner has approved ARMING those rules in the repository's .htaccess (decision
+         * `J32`). The document root is the repository root, so that refusal is what a direct
+         * request meets -- wherever the armed configuration is the one in use; arming in the
+         * repository is not a deployment. The file's own protection remains its 64-hex-character
+         * server-generated name rather than its directory. See KycDocumentStore's docblock for
+         * what that does and does not buy.
+         */
+        'kyc' => [
+            'driver' => 'local',
+            'root' => env('KYC_DISK_ROOT', storage_path('app/private/kyc')),
+            'visibility' => 'private',
+            'throw' => false,
+        ],
+
     ],
 
     /*

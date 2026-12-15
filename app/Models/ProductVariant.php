@@ -100,6 +100,29 @@ class ProductVariant extends Model
         return SetNumber($price);
     }
 
+    /**
+     * The variant's attribute names and values, AS MARKUP, for the cart and the order pages.
+     *
+     * `GAP-370` / `J43`. EVERY STORED VALUE THIS INTERPOLATES GOES THROUGH `e()`, and before that
+     * none of them did. Eight views print the return value with `{!! !!}` -- `front_end/pages/`
+     * `cart-list`, `cart-list-sidebar`, `checkout-cart-list`, `order-detail`, `order_list_filter`
+     * and `refund_order`, plus two vendored `SkipCart` views -- so an attribute name of
+     * `<img src=x onerror=...>` executed in a shopper's cart and in the merchant's own order
+     * detail. The name is written by the merchant or by any staff member holding the attribute
+     * permission, through a panel route; the readers are shoppers.
+     *
+     * MEASURED before the fix, by `StorefrontFreeTextEscapingTest`:
+     * `<div class="cart-variable"><p><strong><img src=x onerror=confirm(1)>:</strong> ...`
+     *
+     * THE ESCAPE IS HERE AND NOT IN THE VIEWS, for the reason `CategoryTreeEscapingTest` gives for
+     * `buildCategoryTree()`: the returned string is part markup BY DESIGN, so a view cannot escape
+     * it without printing `<strong>` as text in every cart. It is also the only place that reaches
+     * the two vendored views, which must not be edited.
+     *
+     * The `xss` middleware is not what was protecting this and is not what changed: it deletes the
+     * lowercase words `javascript` and `alert` from panel input and leaves `onerror=confirm(1)`
+     * alone (`UnescapedOutputCensusTest`).
+     */
     public static function variantlist($product_variant_id = 0)
     {
         $return = '';
@@ -116,7 +139,7 @@ class ProductVariant extends Model
 
                 $ProductStock_variant = explode('-',$ProductStock->variant);
                 $varian_value = !empty($ProductStock_variant[$key]) ? $ProductStock_variant[$key] : '';
-                $return .= '<p><strong>'.$varian_name.':</strong> '.$varian_value.'</p>';
+                $return .= '<p><strong>'.e($varian_name).':</strong> '.e($varian_value).'</p>';
             }
         }
         return '<div class="cart-variable">'.$return.'</div>';

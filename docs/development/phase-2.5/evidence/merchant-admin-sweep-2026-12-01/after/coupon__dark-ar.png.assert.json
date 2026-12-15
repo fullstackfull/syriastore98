@@ -1,0 +1,29 @@
+{
+  "capture": "coupon__dark-ar.png",
+  "capturedAt": "2026-12-01T01:48:15.018Z",
+  "claimed": {
+    "surface": "/coupon",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/coupon",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - كوبون",
+    "h1": "كوبون",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 376,
+    "contentInnerTextLen": 351,
+    "contentHead": "الوضع الكل نشط غير نشط نوع الكل نسبة مئوية مبلغ ثابت على منتج مبلغ ثابت على السلة انتهاء الصلاحية الكل انتهت صلاحيته ما زال صالحًا من إلى تطبيق المرشّحات 10 25 ",
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/rtl-style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "21709e16d315c6de0de4915723dc22b1"
+  }
+}

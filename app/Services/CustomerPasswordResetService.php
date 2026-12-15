@@ -59,8 +59,9 @@ use Illuminate\Support\Str;
  *      cannot serialise.
  *
  * WHY THE STATE LIVES IN THE CACHE AND NOT IN A COLUMN. `customers.password_otp` is declared
- * `integer()` (database/migrations/2023_12_15_112855_create_customers_table.php:39) and NO
- * migration alters it. The web flow in Customer\Auth\CustomerLoginController:154 nevertheless
+ * `integer()` (`database/migrations/2023_12_15_112855_create_customers_table.php`, the
+ * `password_otp` column of its `customers` blueprint) and NO migration alters it. The web flow in
+ * `CustomerLoginController::sendPasswordOtp()` nevertheless
  * writes `Hash::make($otp)` -- a 60-character bcrypt string -- into it. SQLite's dynamic typing
  * accepts that, which is why it passes in tests; MySQL stores 0 (or errors in strict mode), so
  * `Hash::check()` can never match and THE SECURE WEB RESET IS BROKEN ON THE PRODUCTION ENGINE.
@@ -156,6 +157,26 @@ class CustomerPasswordResetService
     private function otpKey(int $storeId, int $customerId): string
     {
         return "pwreset:otp:{$storeId}:{$customerId}";
+    }
+
+    /**
+     * Destroy an account's live OTP record. `P1-MIG-02`.
+     *
+     * ADDED FOR THE WEB FLOW, which has a SHORTER window than this service's own: the storefront
+     * screen expires a code after five minutes, read off `customers.password_otp_datetime`, while
+     * `OTP_TTL_MINUTES` here is ten. So when that screen declares a code dead -- expired, or its
+     * own attempt budget exhausted -- the cache record has to go with it, or a code the customer
+     * was told was expired would still verify if the flow were re-entered. It is the same
+     * destroy-rather-than-let-them-keep-guessing posture `verifyOtp()` takes when the attempt
+     * limit is reached.
+     *
+     * The SEND counter is deliberately NOT cleared: it bounds the account per window and clearing
+     * it on a failed verification would hand the budget back for free, which is defect 5 in the
+     * list above.
+     */
+    public function forgetOtp(int $customerId, int $storeId): void
+    {
+        Cache::forget($this->otpKey($storeId, $customerId));
     }
 
     /**

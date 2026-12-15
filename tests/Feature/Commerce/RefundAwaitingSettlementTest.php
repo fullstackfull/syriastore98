@@ -78,24 +78,53 @@ class RefundAwaitingSettlementTest extends SecurityTestCase
     }
 
     /**
-     * THE PREMISE, and it is the finding rather than a detail: EVERY online refund is in this
-     * queue, because no gateway refund driver exists anywhere in the platform.
+     * THE PREMISE, and it is the finding rather than a detail: an online refund reaches this queue
+     * unless a PROVIDER has confirmed it.
+     *
+     * **IT USED TO BE "EVERY online refund is in this queue, because no gateway refund driver
+     * exists anywhere in the platform", AND ITS MESSAGE SAID WHAT TO CHECK WHEN THAT CHANGED:**
+     * *"a refund driver now exists. This queue should be getting SHORTER — re-read D-15 condition 6
+     * and check that `resolveRefundStatus()` returns `STATUS_SETTLED` for it."* Both halves done.
+     * `P04-P6-05` gave Stripe a rail on 2026-12-06, so the queue IS getting shorter — by exactly
+     * the refunds Stripe confirms, and by nothing else.
+     *
+     * AND `resolveRefundStatus()` STILL DOES NOT RETURN `STATUS_SETTLED` FOR STRIPE, WHICH IS
+     * CORRECT AND IS THE SUBTLE HALF. That method is handed a payment type and an amount and is
+     * never handed the provider's answer, so it cannot know whether money moved — its own docblock
+     * says so, and `GAP-1107` is the defect that arose from reading a driver's EXISTENCE as
+     * evidence it ran. The method that can know is `settlementStatusFor()`, which the live refund
+     * door now calls with the outcome `GatewayRefundExecutor` obtained. So this queue shortens
+     * through THAT door and not through this method, and the assertion below pins the distinction
+     * rather than resyncing it away.
      */
-    public function test_premise_no_online_refund_can_settle_so_the_queue_is_every_one_of_them(): void
+    public function test_premise_an_online_refund_queues_unless_a_provider_confirmed_it(): void
     {
         $service = $this->service();
 
-        $this->assertFalse(
+        $this->assertTrue(
             $service->hasGatewayRefundDriver('stripe'),
-            'a refund driver now exists. This queue should be getting SHORTER — re-read D-15 '
-            . 'condition 6 and check that resolveRefundStatus() returns STATUS_SETTLED for it.'
+            'PREMISE: stripe has a rail since P04-P6-05, so this queue is no longer "every online '
+            . 'refund" -- it is every one a provider has not confirmed.'
         );
 
         $this->assertSame(
             RefundIntegrityService::STATUS_APPROVED_NOT_SETTLED,
             $service->resolveRefundStatus('stripe', '50.00', __METHOD__),
-            'an online refund resolved to a settled status with no driver to settle it, which '
-            . 'would assert that money moved when none did'
+            'and a driver EXISTING is not it settling: this method never sees a provider answer, '
+            . 'so a settled status here would assert that money moved when nobody had asked'
+        );
+
+        $this->assertSame(
+            RefundIntegrityService::STATUS_SETTLED,
+            $service->settlementStatusFor(
+                'stripe',
+                \App\Services\Payments\Refunds\RefundOutcome::settled('re_premise_1', 5000, 'USD'),
+                __METHOD__,
+                5000,
+                'USD'
+            ),
+            'while the gate that IS handed the provider\'s answer settles it -- which is how a '
+            . 'refund leaves this queue, and the only way it can'
         );
     }
 

@@ -1,0 +1,224 @@
+Capturing the storefront surfaces through the Feature test...
+
+   PASS  Tests\Feature\Storefront\StorefrontKeyboardMeasurementTest
+  ✓ every measured surface is the surface the theme and the direction i… 1.19s  
+  ✓ every measured surface is the surface the theme and the direction i… 0.47s  
+  ✓ every measured surface is the surface the theme and the direction i… 0.54s  
+  ✓ every measured surface is the surface the theme and the direction i… 0.73s  
+  ✓ every measured surface is the surface the theme and the direction i… 0.53s  
+  ✓ every measured surface is the surface the theme and the direction i… 0.67s  
+
+  Tests:    6 passed (210 assertions)
+  Duration: 4.21s
+
+
+42 captures. Self-test: off
+
+
+PER PAGE
+surface/theme/lang/appearance            dir  inj  tabbable stops  noInd weak offsc namel inver unre rrad click  minRing
+cart greentic/ar/light                  rtl  216  16       16     0     0    0     0     1     0    0    0      4.00:1
+cart greentic/ar/dark                   rtl  216  16       16     0     0    0     0     1     0    0    0      7.60:1
+cart greentic/en/light                  ltr  216  16       16     0     0    0     0     1     0    0    0      4.00:1
+cart greentic/en/dark                   ltr  216  16       16     0     0    0     0     1     0    0    0      7.60:1
+cart stylique/ar/light                  rtl  218  17       17     0     0    0     0     0     0    0    0      4.00:1
+cart stylique/ar/dark                   rtl  218  17       17     0     2    0     0     0     0    0    0      1.32:1
+cart stylique/en/light                  ltr  218  17       17     0     0    0     0     0     0    0    0      4.00:1
+cart stylique/en/dark                   ltr  218  17       17     0     2    0     0     0     0    0    0      1.32:1
+cart techzonix/ar/light                 rtl  221  17       17     0     2    0     0     1     0    0    0      1.02:1
+cart techzonix/ar/dark                  rtl  221  17       17     0     2    0     0     1     0    0    0      2.42:1
+cart techzonix/en/light                 ltr  221  17       17     0     2    0     0     1     0    0    0      1.02:1
+cart techzonix/en/dark                  ltr  221  17       17     0     2    0     0     1     0    0    0      2.42:1
+checkout greentic/ar/light              rtl  231  28       27     2     0    0     0     2     0    1    0      4.00:1
+checkout greentic/ar/dark               rtl  231  28       27     2     0    0     0     2     0    1    0      7.60:1
+checkout greentic/en/light              ltr  231  28       27     2     0    0     0     2     0    1    0      4.00:1
+checkout greentic/en/dark               ltr  231  28       27     2     0    0     0     2     0    1    0      7.60:1
+checkout stylique/ar/light              rtl  234  29       28     2     0    0     0     1     0    1    0      4.00:1
+checkout stylique/ar/dark               rtl  234  29       28     2     2    0     0     1     0    1    0      1.32:1
+checkout stylique/en/light              ltr  234  29       28     2     0    0     0     1     0    1    0      4.00:1
+checkout stylique/en/dark               ltr  234  29       28     2     2    0     0     1     0    1    0      1.32:1
+checkout techzonix/ar/light             rtl  239  29       28     0     4    0     0     2     0    1    0      1.02:1
+checkout techzonix/ar/dark              rtl  239  29       28     0     4    0     0     2     0    1    0      2.32:1
+checkout techzonix/en/light             ltr  239  29       28     0     4    0     0     2     0    1    0      1.02:1
+checkout techzonix/en/dark              ltr  239  29       28     0     4    0     0     2     0    1    0      2.32:1
+collections greentic/ar/light           rtl  240  18       18     0     0    0     0     1     0    0    0      4.00:1
+collections greentic/ar/dark            rtl  240  18       18     0     0    0     0     1     0    0    0      7.60:1
+collections greentic/en/light           ltr  240  18       18     0     0    0     0     1     0    0    0      4.00:1
+collections greentic/en/dark            ltr  240  18       18     0     0    0     0     1     0    0    0      7.60:1
+collections stylique/ar/light           rtl  244  19       19     0     0    0     0     0     0    0    0      4.00:1
+collections stylique/ar/dark            rtl  244  19       19     0     3    0     0     0     0    0    0      1.32:1
+collections stylique/en/light           ltr  244  19       19     0     0    0     0     0     0    0    0      4.00:1
+collections stylique/en/dark            ltr  244  19       19     0     3    0     0     0     0    0    0      1.32:1
+collections techzonix/ar/light          rtl  248  19       19     0     3    0     0     1     0    0    0      1.00:1
+collections techzonix/ar/dark           rtl  248  19       19     0     2    0     0     1     0    0    0      2.42:1
+collections techzonix/en/light          ltr  248  19       19     0     3    0     0     1     0    0    0      1.00:1
+collections techzonix/en/dark           ltr  248  19       19     0     2    0     0     1     0    0    0      2.42:1
+home greentic/ar/light                  rtl  287  39       39     0     3    0     0     1     1    0    0      1.00:1
+home greentic/ar/dark                   rtl  287  39       39     0     1    0     0     1     1    0    0      2.47:1
+home greentic/en/light                  ltr  287  39       39     0     3    0     0     1     1    0    0      1.00:1
+home greentic/en/dark                   ltr  287  39       39     0     1    0     0     1     1    0    0      2.47:1
+home stylique/ar/light                  rtl  265  35       35     0     1    0     0     0     0    0    0      2.64:1
+home stylique/ar/dark                   rtl  265  35       35     0     6    0     0     0     0    0    0      1.13:1
+home stylique/en/light                  ltr  265  35       35     0     1    0     0     0     0    0    0      2.64:1
+home stylique/en/dark                   ltr  265  35       35     0     6    0     0     0     0    0    0      1.13:1
+home techzonix/ar/light                 rtl  289  46       47     0     8    0     0     1     0    0    0      1.00:1
+home techzonix/ar/dark                  rtl  289  46       47     0     2    0     0     1     0    0    0      2.42:1
+home techzonix/en/light                 ltr  289  46       47     0     8    0     0     1     0    0    0      1.00:1
+home techzonix/en/dark                  ltr  289  46       47     0     2    0     0     1     0    0    0      2.42:1
+login greentic/ar/light                 rtl  224  22       22     0     0    0     0     1     0    0    0      4.00:1
+login greentic/ar/dark                  rtl  224  22       22     0     0    0     0     1     0    0    0      7.60:1
+login greentic/en/light                 ltr  224  22       22     0     0    0     0     1     0    0    0      4.00:1
+login greentic/en/dark                  ltr  224  22       22     0     0    0     0     1     0    0    0      7.60:1
+login stylique/ar/light                 rtl  228  23       23     0     0    0     0     0     0    0    0      4.00:1
+login stylique/ar/dark                  rtl  228  23       23     0     3    0     0     0     0    0    0      1.19:1
+login stylique/en/light                 ltr  228  23       23     0     0    0     0     0     0    0    0      4.00:1
+login stylique/en/dark                  ltr  228  23       23     0     3    0     0     0     0    0    0      1.19:1
+login techzonix/ar/light                rtl  232  23       23     0     3    0     0     1     0    0    0      1.02:1
+login techzonix/ar/dark                 rtl  232  23       23     0     2    0     0     1     0    0    0      2.42:1
+login techzonix/en/light                ltr  232  23       23     0     3    0     0     1     0    0    0      1.02:1
+login techzonix/en/dark                 ltr  232  23       23     0     2    0     0     1     0    0    0      2.42:1
+product greentic/ar/light               rtl  269  29       29     4     1    0     0     1     0    0    0      1.00:1
+product greentic/ar/dark                rtl  269  29       29     4     0    0     0     1     0    0    0      6.17:1
+product greentic/en/light               ltr  269  29       29     4     1    0     0     1     0    0    0      1.00:1
+product greentic/en/dark                ltr  269  29       29     4     0    0     0     1     0    0    0      6.17:1
+product-list greentic/ar/light          rtl  238  22       22     0     0    0     0     2     0    0    0      4.00:1
+product-list greentic/ar/dark           rtl  238  22       22     0     0    0     0     2     0    0    0      7.60:1
+product-list greentic/en/light          ltr  238  22       22     0     0    0     0     2     0    0    0      4.00:1
+product-list greentic/en/dark           ltr  238  22       22     0     0    0     0     2     0    0    0      7.60:1
+product-list stylique/ar/light          rtl  247  23       23     0     0    0     0     1     0    0    0      4.00:1
+product-list stylique/ar/dark           rtl  247  23       23     0     3    0     0     1     0    0    0      1.32:1
+product-list stylique/en/light          ltr  247  23       23     0     0    0     0     1     0    0    0      4.00:1
+product-list stylique/en/dark           ltr  247  23       23     0     3    0     0     1     0    0    0      1.32:1
+product-list techzonix/ar/light         rtl  245  23       23     0     3    0     0     2     0    0    0      1.00:1
+product-list techzonix/ar/dark          rtl  245  23       23     0     2    0     0     2     0    0    0      2.42:1
+product-list techzonix/en/light         ltr  245  23       23     0     3    0     0     2     0    0    0      1.00:1
+product-list techzonix/en/dark          ltr  245  23       23     0     2    0     0     2     0    0    0      2.42:1
+product stylique/ar/light               rtl  270  29       29     4     0    0     0     0     0    0    0      4.00:1
+product stylique/ar/dark                rtl  270  29       29     4     3    0     0     0     0    0    0      1.32:1
+product stylique/en/light               ltr  270  29       29     4     0    0     0     0     0    0    0      4.00:1
+product stylique/en/dark                ltr  270  29       29     4     3    0     0     0     0    0    0      1.32:1
+product techzonix/ar/light              rtl  269  30       30     0     5    0     0     1     0    0    0      1.00:1
+product techzonix/ar/dark               rtl  269  30       30     0     2    0     0     1     0    0    0      2.42:1
+product techzonix/en/light              ltr  269  30       30     0     5    0     0     1     0    0    0      1.00:1
+product techzonix/en/dark               ltr  269  30       30     0     2    0     0     1     0    0    0      2.42:1
+
+NOINDICATOR — 48 finding(s), first 12:
+  checkout greentic/ar/light: button "×" — changed outline with no measurable indicator colour
+  checkout greentic/ar/light: button "×" — changed outline with no measurable indicator colour
+  checkout greentic/ar/dark: button "×" — changed outline with no measurable indicator colour
+  checkout greentic/ar/dark: button "×" — changed outline with no measurable indicator colour
+  checkout greentic/en/light: button "×" — changed outline with no measurable indicator colour
+  checkout greentic/en/light: button "×" — changed outline with no measurable indicator colour
+  checkout greentic/en/dark: button "×" — changed outline with no measurable indicator colour
+  checkout greentic/en/dark: button "×" — changed outline with no measurable indicator colour
+  checkout stylique/ar/light: button "×" — changed outline with no measurable indicator colour
+  checkout stylique/ar/light: button "×" — changed outline with no measurable indicator colour
+  checkout stylique/ar/dark: button "×" — changed outline with no measurable indicator colour
+  checkout stylique/ar/dark: button "×" — changed outline with no measurable indicator colour
+  -- every one of the 48, by subject (the list above is capped at 12 and a cap sorts by capture name, so one surface can take the whole list):
+       16  button "×"
+        4  button "وصف"
+        4  button "المواصفات"
+        4  button "سؤال و جواب"
+        4  button "معلومات المتغير"
+        4  button "Description"
+        4  button "Specification"
+        4  button "Question & Answer"
+        4  button "Variant Information"
+
+WEAKINDICATOR — 144 finding(s), first 12:
+  cart stylique/ar/dark: button "البحث" 1.32:1 — outline offset 0 drawn on the parent: ring 11,18,31 on rgb(38, 43, 51) = 1.32:1 (against the element it would read 7.09:1)
+  cart stylique/ar/dark: button "تصفح جميع الفئات" 1.32:1 — outline offset 0 drawn on the parent: ring 11,18,31 on rgb(38, 43, 51) = 1.32:1 (against the element it would read 7.09:1)
+  cart stylique/en/dark: button "Search" 1.32:1 — outline offset 0 drawn on the parent: ring 11,18,31 on rgb(38, 43, 51) = 1.32:1 (against the element it would read 7.09:1)
+  cart stylique/en/dark: button "Browse All Categories" 1.32:1 — outline offset 0 drawn on the parent: ring 11,18,31 on rgb(38, 43, 51) = 1.32:1 (against the element it would read 7.09:1)
+  cart techzonix/ar/light: a "Shop now" 1.02:1 — outline offset 2 drawn on the parent: ring 79,119,192 on rgb(153, 82, 224) = 1.02:1 (against the element it would read 1.02:1)
+  cart techzonix/ar/light: button "AR" 1.02:1 — outline offset 2 drawn on the parent: ring 79,119,192 on rgb(153, 82, 224) = 1.02:1 (against the element it would read 1.02:1)
+  cart techzonix/ar/dark: a "Shop now" 2.42:1 — outline offset 2 drawn on the parent: ring 104,203,225 on rgb(153, 82, 224) = 2.42:1 (against the element it would read 2.42:1)
+  cart techzonix/ar/dark: button "AR" 2.42:1 — outline offset 2 drawn on the parent: ring 104,203,225 on rgb(153, 82, 224) = 2.42:1 (against the element it would read 2.42:1)
+  cart techzonix/en/light: a "Shop now" 1.02:1 — outline offset 2 drawn on the parent: ring 79,119,192 on rgb(153, 82, 224) = 1.02:1 (against the element it would read 1.02:1)
+  cart techzonix/en/light: button "EN" 1.02:1 — outline offset 2 drawn on the parent: ring 79,119,192 on rgb(153, 82, 224) = 1.02:1 (against the element it would read 1.02:1)
+  cart techzonix/en/dark: a "Shop now" 2.42:1 — outline offset 2 drawn on the parent: ring 104,203,225 on rgb(153, 82, 224) = 2.42:1 (against the element it would read 2.42:1)
+  cart techzonix/en/dark: button "EN" 2.42:1 — outline offset 2 drawn on the parent: ring 104,203,225 on rgb(153, 82, 224) = 2.42:1 (against the element it would read 2.42:1)
+  -- every one of the 144, by subject (the list above is capped at 12 and a cap sorts by capture name, so one surface can take the whole list):
+       28  a "Shop now"
+       14  button "AR"
+       14  button "EN"
+       10  a "Shop Now"
+        8  button "×"
+        8  button "إضافة إلى السلة"
+        7  button "البحث"
+        7  button "تصفح جميع الفئات"
+        7  button "Search"
+        7  button "Browse All Categories"
+        6  button "Add to Cart"
+        4  button "Login"
+        2  input "إدخال البريد الإلكتروني"
+        2  input "enter email"
+        2  div "Next slide"
+        2  a "التسوق الآن"
+        2  a "إضافة إلى قائمة الأمنيات"
+        2  button "Shop the Sale"
+        2  button "Subscribe Now"
+        2  a "Add to Wishlist"
+        2  button#product_filter_btn "تطبيق المرشحات"
+        2  button#product_filter_btn "Apply Filters"
+        2  button "Add to cart"
+        1  a "مجموعة المتاجر"
+        1  a "Shop Collection"
+
+ORDER — 80 finding(s), first 12:
+  cart greentic/ar/light:  — tab moved UP the page, from y=701 to y=648 (x 1241..1256 -> 251..360) [a "وسائل التواصل الاجتماعي" -> a "(555) 123-4567"]
+  cart greentic/ar/dark:  — tab moved UP the page, from y=701 to y=648 (x 1241..1256 -> 251..360) [a "وسائل التواصل الاجتماعي" -> a "(555) 123-4567"]
+  cart greentic/en/light:  — tab moved UP the page, from y=701 to y=648 (x 184..200 -> 1080..1189) [a "Social media" -> a "(555) 123-4567"]
+  cart greentic/en/dark:  — tab moved UP the page, from y=701 to y=648 (x 184..200 -> 1080..1189) [a "Social media" -> a "(555) 123-4567"]
+  cart techzonix/ar/light:  — tab moved UP the page, from y=699 to y=651 (x 1287..1306 -> 138..256) [a "وسائل التواصل الاجتماعي" -> a "(555) 123-4567"]
+  cart techzonix/ar/dark:  — tab moved UP the page, from y=699 to y=651 (x 1287..1306 -> 138..256) [a "وسائل التواصل الاجتماعي" -> a "(555) 123-4567"]
+  cart techzonix/en/light:  — tab moved UP the page, from y=699 to y=651 (x 134..153 -> 1184..1302) [a "Social media" -> a "(555) 123-4567"]
+  cart techzonix/en/dark:  — tab moved UP the page, from y=699 to y=651 (x 134..153 -> 1184..1302) [a "Social media" -> a "(555) 123-4567"]
+  checkout greentic/ar/light:  — tab moved UP the page, from y=1924 to y=1871 (x 1241..1256 -> 251..360) [a "وسائل التواصل الاجتماعي" -> a "(555) 123-4567"]
+  checkout greentic/ar/light:  — tab moved UP the page, from y=1903 to y=1116 (x 218..360 -> 1397..1413) [a "hello@greentic.com" -> button "×"]
+  checkout greentic/ar/dark:  — tab moved UP the page, from y=1924 to y=1871 (x 1241..1256 -> 251..360) [a "وسائل التواصل الاجتماعي" -> a "(555) 123-4567"]
+  checkout greentic/ar/dark:  — tab moved UP the page, from y=1903 to y=1116 (x 218..360 -> 1393..1409) [a "hello@greentic.com" -> button "×"]
+  -- every one of the 80, by subject (the list above is capped at 12 and a cap sorts by capture name, so one surface can take the whole list):
+       28  a "وسائل التواصل الاجتماعي" -> a "(555) 123-4567"
+       28  a "Social media" -> a "(555) 123-4567"
+        6  button#product_filter_btn "تطبيق المرشحات" -> button#grid-view-btn "عرض الشبكة"
+        6  button#product_filter_btn "Apply Filters" -> button#grid-view-btn "Grid View"
+        4  a "hello@greentic.com" -> button "×"
+        4  a "hello@techzonix.com" -> button "×"
+        2  button "اشترك" -> button "×"
+        2  button "Subscribe" -> button "×"
+
+ROVING RADIO GROUP MEMBERS (CONFORMANT, arrow path measured) — 12, first 12:
+  checkout greentic/ar/light: input#bank_transfer "تحويل مصرفي" — radio group "payment_setting_id" (2 members): Tab reaches the group once and ArrowDown was MEASURED to move inside it, so skipping this member is conformant
+  checkout greentic/ar/dark: input#bank_transfer "تحويل مصرفي" — radio group "payment_setting_id" (2 members): Tab reaches the group once and ArrowDown was MEASURED to move inside it, so skipping this member is conformant
+  checkout greentic/en/light: input#bank_transfer "Bank Transfer" — radio group "payment_setting_id" (2 members): Tab reaches the group once and ArrowDown was MEASURED to move inside it, so skipping this member is conformant
+  checkout greentic/en/dark: input#bank_transfer "Bank Transfer" — radio group "payment_setting_id" (2 members): Tab reaches the group once and ArrowDown was MEASURED to move inside it, so skipping this member is conformant
+  checkout stylique/ar/light: input#bank_transfer "تحويل مصرفي" — radio group "payment_setting_id" (2 members): Tab reaches the group once and ArrowDown was MEASURED to move inside it, so skipping this member is conformant
+  checkout stylique/ar/dark: input#bank_transfer "تحويل مصرفي" — radio group "payment_setting_id" (2 members): Tab reaches the group once and ArrowDown was MEASURED to move inside it, so skipping this member is conformant
+  checkout stylique/en/light: input#bank_transfer "Bank Transfer" — radio group "payment_setting_id" (2 members): Tab reaches the group once and ArrowDown was MEASURED to move inside it, so skipping this member is conformant
+  checkout stylique/en/dark: input#bank_transfer "Bank Transfer" — radio group "payment_setting_id" (2 members): Tab reaches the group once and ArrowDown was MEASURED to move inside it, so skipping this member is conformant
+  checkout techzonix/ar/light: input#bank_transfer "تحويل مصرفي" — radio group "payment_setting_id" (2 members): Tab reaches the group once and ArrowDown was MEASURED to move inside it, so skipping this member is conformant
+  checkout techzonix/ar/dark: input#bank_transfer "تحويل مصرفي" — radio group "payment_setting_id" (2 members): Tab reaches the group once and ArrowDown was MEASURED to move inside it, so skipping this member is conformant
+  checkout techzonix/en/light: input#bank_transfer "Bank Transfer" — radio group "payment_setting_id" (2 members): Tab reaches the group once and ArrowDown was MEASURED to move inside it, so skipping this member is conformant
+  checkout techzonix/en/dark: input#bank_transfer "Bank Transfer" — radio group "payment_setting_id" (2 members): Tab reaches the group once and ArrowDown was MEASURED to move inside it, so skipping this member is conformant
+  -- every one of the 12, by subject (the list above is capped at 12 and a cap sorts by capture name, so one surface can take the whole list):
+        6  input#bank_transfer "تحويل مصرفي"
+        6  input#bank_transfer "Bank Transfer"
+
+LEFT THE TAB ORDER DURING THE WALK (CONFORMANT, end state measured) — 4, first 12:
+  home greentic/ar/light: div "Next slide" — it was a keyboard stop when the page was enumerated and is tabindex="-1" at the end of the walk — class="swiper-button-next swiper-button-disabled" — so Tab did not skip a control, the control left the tab order while the walk was running. The enumeration applies exactly these tests; it just applies them earlier.
+  home greentic/ar/dark: div "Next slide" — it was a keyboard stop when the page was enumerated and is tabindex="-1" at the end of the walk — class="swiper-button-next swiper-button-disabled" — so Tab did not skip a control, the control left the tab order while the walk was running. The enumeration applies exactly these tests; it just applies them earlier.
+  home greentic/en/light: div "Next slide" — it was a keyboard stop when the page was enumerated and is tabindex="-1" at the end of the walk — class="swiper-button-next swiper-button-disabled" — so Tab did not skip a control, the control left the tab order while the walk was running. The enumeration applies exactly these tests; it just applies them earlier.
+  home greentic/en/dark: div "Next slide" — it was a keyboard stop when the page was enumerated and is tabindex="-1" at the end of the walk — class="swiper-button-next swiper-button-disabled" — so Tab did not skip a control, the control left the tab order while the walk was running. The enumeration applies exactly these tests; it just applies them earlier.
+
+PER APPEARANCE
+  light  pages=42  stops=1068  no-indicator=24   weak-indicator=66   offscreen=0    nameless=0    order-inversions=40   click-only=0    unreached=2    roving-radio=6    worst-ring=1.00:1
+  dark   pages=42  stops=1068  no-indicator=24   weak-indicator=78   offscreen=0    nameless=0    order-inversions=40   click-only=0    unreached=2    roving-radio=6    worst-ring=1.13:1
+
+2854 checks on 84 pages (2 appearances x 42 captures). 0 premise/structural failure(s), of which 0 are captures that did not re-theme. 288 off-origin request(s) aborted.
+FINDINGS  no-indicator=48  weak-indicator=144  offscreen-focus=0  nameless=0  order-inversions=80  click-only=0  unreached=0
+CONFORMANT (not counted above)  roving-radio-group-members=12  grid-column-advances=0  replaced-nodes=0  left-the-tab-order=4  viewport-fixed-ends=0
+INSTRUMENT  settle: OFF (SS_SF_NO_SETTLE=1 -- same-tick read, the pre-2026-12-01 instrument)
+INSTRUMENT  focus stops that looked indicator-LESS on the first read and HAD a ring once their own transition landed: 0  (these would have been reported as no-indicator by a same-tick read)
+INSTRUMENT  focus stops that already looked indicator-ED on the first read and showed a DIFFERENT ring once it landed: 0  (these were measured at their START colour by a same-tick read)

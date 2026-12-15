@@ -18,7 +18,7 @@ use Tests\TestCase;
  * It has produced four distinct defects in this codebase:
  *   - `order-view/{id}` was declared inside the administrative `auth` group AND in a
  *     public block; the UNAUTHENTICATED copy survived
- *     (UnauthenticatedRouteBoundaryTest::test_order_view_is_registered_exactly_once...).
+ *     (UnauthenticatedRouteBoundaryTest::test_order_view_is_registered_exactly_once_and_is_the_authenticated_copy).
  *   - `profile.edit` was lost, so every successful merchant profile save wrote the record
  *     and then 500ed (NEW-ROUTE-SHADOW-01).
  *   - `contact.us` was lost latently (NEW-ROUTE-SHADOW-02).
@@ -171,23 +171,80 @@ class RouteShadowingTest extends TestCase
 
         foreach (glob(base_path('routes') . '/*.php') ?: [] as $path) {
             $stripped = '';
+            $depthAt  = [0 => 0];   // line index (0-based) => brace depth at the START of that line
+            $line     = 0;
+            $depth    = 0;
 
             foreach (token_get_all((string) file_get_contents($path)) as $token) {
                 if (is_array($token)) {
-                    $stripped .= ($token[0] === T_COMMENT || $token[0] === T_DOC_COMMENT)
+                    $text = ($token[0] === T_COMMENT || $token[0] === T_DOC_COMMENT)
                         ? str_repeat("\n", substr_count($token[1], "\n"))
                         : $token[1];
+                } else {
+                    $text = $token;
+                    if ($token === '{') {
+                        $depth++;
+                    } elseif ($token === '}') {
+                        $depth--;
+                    }
+                }
+
+                $stripped .= $text;
+
+                /* The depth is taken from the TOKEN stream, not from the text: a route URI such as
+                   '{storeSlug?}' carries braces inside a string, and PHP's tokenizer keeps those
+                   inside T_CONSTANT_ENCAPSED_STRING where they are correctly invisible here. A
+                   single-character `{` / `}` token never contains a newline, so recording the depth
+                   after applying it is right for every token shape. */
+                $newlines = substr_count($text, "\n");
+                for ($n = 0; $n < $newlines; $n++) {
+                    $line++;
+                    $depthAt[$line] = $depth;
+                }
+            }
+
+            /*
+             * GROUP NAME PREFIXES. Kept IDENTICAL to the copy in
+             * tests/Feature/Platform/RouteRegistrationIntegrityTest::declaredRouteNames(); the two
+             * guards are duplicated on purpose and one of them being updated alone is the precise
+             * failure this duplication exists to catch, so both were changed together.
+             *
+             * `Route::name('platform.')->group(function () { ... ->name('home') ... })` registers
+             * `platform.home`. A scan that took every `->name()` literal at face value would report
+             * `home` as a LOST NAME -- a false positive claiming a live route is missing. Measured
+             * when the Phase 03 M5 platform-site group was added: eight names reported lost, all
+             * eight registered under their prefixed names.
+             *
+             * This is not a weakening. A name that genuinely disappears inside a prefixed group is
+             * still reported, now under the name it was really given.
+             */
+            $prefixes = [];
+
+            foreach (explode("\n", $stripped) as $i => $text) {
+                $depthHere = $depthAt[$i] ?? 0;
+
+                while ($prefixes !== [] && $depthHere <= end($prefixes)['depth']) {
+                    array_pop($prefixes);
+                }
+
+                if (! preg_match_all('/->name\(\s*[\'"]([^\'"]+)[\'"]\s*\)/', $text, $m)) {
                     continue;
                 }
 
-                $stripped .= $token;
-            }
+                $opensGroup = str_contains($text, '->group(');
 
-            foreach (explode("\n", $stripped) as $i => $line) {
-                if (preg_match_all('/->name\(\s*[\'"]([^\'"]+)[\'"]\s*\)/', $line, $m)) {
-                    foreach ($m[1] as $name) {
-                        $declared[$name][] = basename($path) . ':' . ($i + 1);
+                foreach ($m[1] as $name) {
+                    if ($opensGroup) {
+                        $prefixes[] = ['prefix' => $name, 'depth' => $depthHere];
+                        continue;
                     }
+
+                    $full = '';
+                    foreach ($prefixes as $prefix) {
+                        $full .= $prefix['prefix'];
+                    }
+
+                    $declared[$full . $name][] = basename($path) . ':' . ($i + 1);
                 }
             }
         }
@@ -474,49 +531,108 @@ class RouteShadowingTest extends TestCase
     public function test_no_duplicate_method_and_uri_is_declared_in_the_route_files(): void
     {
         $accepted = [
-            // DIFFERENT URIs, not a collision: api.php:47 is `api/adminlogin` and :134 is
-            // inside Route::prefix('admin')->as('admin.'), i.e. `api/admin/adminlogin`.
-            'post adminlogin' => 'api.php:47 is api/adminlogin, api.php:134 is api/admin/adminlogin',
+            // FOUR ENTRIES LEFT THIS LIST ON 2026-12-13, and they left because the SCANNER was
+            // fixed rather than because the routes changed -- which is the useful part. The prefix
+            // pass above matched only `->prefix(`, and this file's admin group is written
+            // `Route::prefix('admin')->as('admin.')->group(...)`: a STATIC first call in the chain.
+            // So every one of the ~140 `api/admin` declarations was keyed on its BARE path, and the
+            // four entries that used to sit here -- `post adminlogin`, `get product-brand-status`,
+            // `get product-brand-popular`, `get product-label-status` -- were hand-written
+            // exemptions for collisions that do not exist. Their own comments blamed the `api`
+            // prefix that comes from `bootstrap/app.php` and is genuinely invisible here; that was
+            // only half the reason, and the invisible half was fixable. The regex now accepts
+            // `::prefix(` as well, which STRENGTHENS this guard twice over: it stops inventing
+            // collisions between an admin API route and a same-named merchant web route, and it
+            // stops four fabricated exemptions from sitting in the project's own shadowing ledger
+            // looking like inspected findings. Measured before and after: 961 declarations scanned,
+            // the duplicate set goes from eight keys to the FOUR below, and no new one appears.
+            // It surfaced because `MKT-005`'s `api/admin/customer-segments` is the first admin path
+            // whose bare spelling collides with a `routes/web.php` declaration -- the next lane to
+            // add one would have hit it too.
+            //
             // IDENTICAL declarations -- same controller action, same middleware, no name.
-            // The later one wins and nothing is lost; copy-paste, not a shadow.
-            'post updateStoreLanguage' => 'identical declaration repeated (api.php:217, :283)',
-            'get getAvailableLanguages' => 'identical declaration repeated (api.php:218, :286)',
-            // api.php vs web.php: the api group carries the `api` prefix, so
-            // `api/product-brand-status` and `product-brand-status` are different URIs.
-            'get product-brand-status' => 'api.php:370 is api-prefixed, web.php:1061 is not',
-            'get product-brand-popular' => 'api.php:371 is api-prefixed, web.php:1062 is not',
-            'get product-label-status' => 'api.php:377 is api-prefixed, web.php:1066 is not',
-            // IDENTICAL declarations, same action AND same name, inside one group.
-            'post products/attribute_combination' => 'identical declaration repeated (web.php:982, :999)',
-            // RE-CITED by P2.5-PKG-C: these were web.php:931/:949 when the exemption was
-            // written and are now :1128/:1146. The test keys on verb+URI so it stayed
-            // green either way -- which is exactly why a stale citation survives in the
-            // project's own shadowing ledger until somebody reads the lines. Still
-            // genuinely harmless: same controller action, same name, same middleware
+            // The later one wins and nothing is lost; copy-paste, not a shadow. RE-KEYED with the
+            // `admin/` prefix the scanner can now see, and re-cited: the old citations read
+            // api.php:217/:283 and :218/:286 against a real 431/504 and 432/507.
+            'post admin/updateStoreLanguage' => 'identical declaration repeated (api.php:431, :504)',
+            'get admin/getAvailableLanguages' => 'identical declaration repeated (api.php:432, :507)',
+            // IDENTICAL declarations, same action AND same name, inside one group. Re-cited
+            // 2026-12-13: these read web.php:982/:999 against a real 1196/1213.
+            'post products/attribute_combination' => 'identical declaration repeated (web.php:1196, :1213)',
+            // RE-CITED TWICE NOW, which is the point of keeping the history: web.php:931/:949
+            // when the exemption was written, :1128/:1146 when P2.5-PKG-C re-pointed it, and
+            // :2456/:2474 measured 2026-12-13. The test keys on verb+URI, so it stayed green
+            // through every drift -- which is exactly why a stale citation survives in the
+            // project's own shadowing ledger until somebody reads the lines, and why three of
+            // the four citations in this list were stale when they were re-measured today.
+            // Still genuinely harmless: same controller action, same name, same middleware
             // group, later declaration wins.
-            'post abandon-wish-emailsend' => 'identical declaration repeated (web.php:1128, :1146)',
+            'post abandon-wish-emailsend' => 'identical declaration repeated (web.php:2456, :2474)',
         ];
 
         $seen = [];
 
         foreach (glob(base_path('routes') . '/*.php') ?: [] as $path) {
             $stripped = '';
+            $depthAt  = [0 => 0];
+            $line     = 0;
+            $depth    = 0;
 
             foreach (token_get_all((string) file_get_contents($path)) as $token) {
                 if (is_array($token)) {
-                    $stripped .= ($token[0] === T_COMMENT || $token[0] === T_DOC_COMMENT)
+                    $text = ($token[0] === T_COMMENT || $token[0] === T_DOC_COMMENT)
                         ? str_repeat("\n", substr_count($token[1], "\n"))
                         : $token[1];
+                } else {
+                    $text = $token;
+                    if ($token === '{') {
+                        $depth++;
+                    } elseif ($token === '}') {
+                        $depth--;
+                    }
+                }
+
+                $stripped .= $text;
+
+                $newlines = substr_count($text, "\n");
+                for ($n = 0; $n < $newlines; $n++) {
+                    $line++;
+                    $depthAt[$line] = $depth;
+                }
+            }
+
+            /*
+             * GROUP URI PREFIXES, the same mechanism this file already applies to group NAME
+             * prefixes above. A declaration inside `Route::prefix('platform')->group(...)` is
+             * registered at `platform/pricing`, not at `pricing`, so keying it on the bare literal
+             * made it collide with the unrelated `Route::get('pricing', ...)` at web.php:460 and
+             * reported a duplicate that does not exist. Measured when the Phase 03 M5 platform-site
+             * group was added.
+             *
+             * This STRENGTHENS the guard rather than relaxing it: before, two genuinely identical
+             * declarations in two DIFFERENT prefixed groups were reported as a collision they are
+             * not, and the exemption list below carries three hand-written entries of exactly that
+             * kind. Those three stay, because their prefix comes from `bootstrap/app.php`'s api
+             * routing and not from a `->prefix()` in the file, so this pass cannot see it.
+             */
+            $prefixes = [];
+
+            foreach (explode("\n", $stripped) as $i => $text) {
+                $depthHere = $depthAt[$i] ?? 0;
+
+                while ($prefixes !== [] && $depthHere <= end($prefixes)['depth']) {
+                    array_pop($prefixes);
+                }
+
+                if (str_contains($text, '->group(')
+                    && preg_match('/(?:->|::)prefix\(\s*[\x27"]([^\x27"]*)[\x27"]\s*\)/', $text, $pm) === 1) {
+                    $prefixes[] = ['prefix' => trim($pm[1], '/'), 'depth' => $depthHere];
                     continue;
                 }
 
-                $stripped .= $token;
-            }
-
-            foreach (explode("\n", $stripped) as $i => $line) {
                 $matched = preg_match(
                     '/Route::(get|post|put|patch|delete|any|match|options)\s*\(\s*(\[[^\]]*\]\s*,\s*)?[\x27"]([^\x27"]*)[\x27"]/',
-                    $line,
+                    $text,
                     $m
                 );
 
@@ -524,7 +640,12 @@ class RouteShadowingTest extends TestCase
                     continue;
                 }
 
-                $key = strtolower($m[1]) . ' ' . trim($m[3], '/');
+                $uri = trim($m[3], '/');
+                foreach (array_reverse($prefixes) as $prefix) {
+                    $uri = trim($prefix['prefix'] . '/' . $uri, '/');
+                }
+
+                $key = strtolower($m[1]) . ' ' . $uri;
                 $seen[$key][] = basename($path) . ':' . ($i + 1);
             }
         }
@@ -565,6 +686,58 @@ class RouteShadowingTest extends TestCase
         $expected = [
             // Laravel's own health endpoint, declared by the framework in
             // ApplicationBuilder, intentionally public.
+            /*
+             * THE FOUR MyFatoorah PACKAGE ROUTES, WITHDRAWN AS 404 CLOSURES.
+             *
+             * They are not declared in this directory. `vendor/myfatoorah/laravel-package`'s
+             * service provider registers them (auto-discovered -- `extra.laravel.dont-discover`
+             * is empty) and they named methods on a controller WorkDo overwrote, so each answered
+             * HTTP 500. They are now closures that answer 404 unconditionally.
+             *
+             * GATE: NONE, deliberately -- `->withoutMiddleware('web')` reproduces the package's
+             * own empty middleware exactly. That is not a hole: the closure takes no input, reads
+             * nothing and answers 404 to every caller, so there is nothing to gate. The
+             * alternative was worse: inside the `web` group, CSRF runs BEFORE the action and
+             * `myfatoorah/webhook` is not in `validateCsrfTokens(except:)`, so a provider's
+             * tokenless POST would answer 419 and the declared 404 would never be reached -- a
+             * route table that says one thing and does another. Driven, not assumed, by
+             * `MyFatoorahPackageRoutesWithdrawnTest::test_the_webhook_answers_404_to_a_tokenless_post`.
+             *
+             * WHY THE NAMES ARE KEPT: nothing references them (measured across app/, resources/,
+             * routes/, packages/, themes/, config/, database/, bootstrap/, .github/ AND tests/ --
+             * the suite was missing from the first pass of that census and cost five Feature
+             * assertions elsewhere), but `route()` on an undeclared name throws at RENDER time,
+             * which turns one dead click into a blank page.
+             *
+             * THEY ARE LISTED HERE BECAUSE THE CHANGE THAT WITHDREW THEM MOVED THEM BETWEEN TWO
+             * CENSUSES: a route rewritten from `Controller@action` to a closure LEAVES the
+             * controller-action sweep (which is how `DEAD_ROUTE_ACTIONS` reached 0) and JOINS this
+             * one. The first inventory was updated and this one was not, so the branch carried two
+             * undeclared Feature failures. That is this test working as designed.
+             */
+            'GET|HEAD myfatoorah' => [],
+            // myfatoorah/laravel-package 2.2.6 (Laravel-12 upgrade, up from 2.2.4) added this fifth
+            // sample route pointing at MyFatoorahController@process, which does not exist. Withdrawn
+            // as a 404 closure in routes/web.php exactly like its siblings. Registration order puts
+            // it between `myfatoorah` and `myfatoorah/callback` (the vendor provider's own order).
+            'GET|HEAD myfatoorah/process' => [],
+            'GET|HEAD myfatoorah/callback' => [],
+            'GET|HEAD myfatoorah/checkout' => [],
+            'POST myfatoorah/webhook' => [],
+            /*
+             * LIVEWIRE v4 FRAMEWORK ASSET ROUTES. The Laravel-12 upgrade bumped livewire/livewire
+             * 3.8 -> 4.4 (it is a TRANSITIVE dependency of yajra/laravel-datatables-export, whose
+             * constraint `^2.12.8|^3.5.6|^4.0` resolves to Livewire 4 — the only line that supports
+             * Laravel 12). Livewire 4 registers these closure routes to serve its compiled component
+             * JS/CSS runtime. They are PUBLIC by design — a browser fetches the runtime before any
+             * session exists, the same category as any static asset — take NO tenant input and read
+             * NO tenant data (`{component}` selects a compiled asset, never a record). The live URL
+             * prefix carries a per-build hash (`livewire-<hex>/`) which the loop below canonicalises
+             * to `livewire/`, so a future Livewire release cannot silently break this census.
+             */
+            'GET|HEAD livewire/js/{component}.js' => [],
+            'GET|HEAD livewire/css/{component}.css' => [],
+            'GET|HEAD livewire/css/{component}.global.css' => [],
             'GET|HEAD up' => [],
             // Settings -> Cache "Clear Cache" button. Any authenticated user can run it
             // and Artisan::call('optimize') is process-global on a shared-database SaaS,
@@ -589,7 +762,12 @@ class RouteShadowingTest extends TestCase
                 continue;
             }
 
-            $key = implode('|', $route->methods()) . ' ' . $route->uri();
+            // Canonicalise Livewire v4's asset-route prefix: it carries a per-build hash
+            // (`livewire-<hex>/...`) that changes across Livewire releases. Pin the stable form so
+            // this census tracks the ROUTE, not the hash. See the Livewire note in $expected above.
+            $uri = preg_replace('#^livewire-[0-9a-f]+/#', 'livewire/', $route->uri());
+
+            $key = implode('|', $route->methods()) . ' ' . $uri;
             $actual[$key] = $route->gatherMiddleware();
         }
 

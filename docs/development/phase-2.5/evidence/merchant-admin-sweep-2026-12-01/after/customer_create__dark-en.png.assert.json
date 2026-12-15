@@ -1,0 +1,29 @@
+{
+  "capture": "customer_create__dark-en.png",
+  "capturedAt": "2026-12-01T01:45:41.628Z",
+  "claimed": {
+    "surface": "/customer/create",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/customer/create",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Create Customer",
+    "h1": "Create Customer",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 373,
+    "contentInnerTextLen": 373,
+    "contentHead": "Customer Information Identity First Name * Last Name * Contact Email * Used to sign in to your storefront. It must not already belong to another customer. Mobil",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "b33d03a6c40cabc072e478a112d18cb6"
+  }
+}
