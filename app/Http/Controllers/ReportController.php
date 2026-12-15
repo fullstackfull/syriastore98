@@ -13,7 +13,11 @@ use App\Models\User;
 use App\Models\Customer;
 use App\Models\ProductBrand;
 use App\Models\Utility;
+use App\Support\Metrics\FigureCsv;
 use App\Support\Metrics\FinanceLedgerFigures;
+use App\Support\Reports\CarrierPerformanceCsv;
+use App\Support\Reports\FinanceReportCsv;
+use App\Support\Reports\StockReportCsv;
 use App\Support\Reports\AppliedCouponDiscountPerOrder;
 use App\Support\Reports\CalendarPeriod;
 use App\Support\Tenancy\OperatorStoreSelection;
@@ -964,7 +968,75 @@ class ReportController extends Controller
             'periodTo' => $period === null ? '' : $period->to()->toDateString(),
             'periodToday' => \Carbon\CarbonImmutable::now()->toDateString(),
             'periodClamped' => $period === null ? null : $period->clampNote(),
+            /*
+             * `ANA-003`(c). WHAT THE DOWNLOAD LINK SENDS. The period as it was ASKED for, so the
+             * file is the screen -- `AnalyticsPeriod::asAsked()` carries the measured defect this
+             * prevents: a merchant who filtered to a week and pressed Download got thirty days,
+             * because the handler resolved a period and the PAGE never sent one.
+             */
+            'exportQuery' => \App\Support\Analytics\AnalyticsPeriod::asAsked($request),
         ] + \App\Support\Analytics\ReportSavedPeriod::viewData(\App\Support\Analytics\ReportSavedPeriod::FINANCE));
+    }
+
+    /**
+     * `ANA-003`(c) — THE FINANCE REPORT AS A FILE, behind the SAME TWO GATES as the screen.
+     * =============================================================================================
+     *
+     * THE AUTHORIZATION IS THE POINT OF THIS HANDLER. `financeReport()` is the one report action
+     * mapped to `View Finance Dashboard` rather than `Manage Reports` -- `ReportPermission`'s own
+     * note explains that putting tenant money behind a reports permission would show it to a
+     * strictly WIDER audience than the `/finance` screen it came from. An export is the same figures
+     * in a file, so it takes the same permission, and its route carries the same
+     * `finance.permission:View Finance Dashboard` middleware on top. An export route with a weaker
+     * guard than the surface it exports is how a control gets lost.
+     *
+     * THE REFUSALS ARE THE SCREEN'S, IN THE SAME ORDER. An operator who has chosen no store is
+     * refused rather than shown store 1 -- `getCurrentStore()` returns the hardcoded literal 1 for a
+     * `super admin`, so without this the platform operator would DOWNLOAD one particular merchant's
+     * money as though it were "the" figures, which is worse than seeing it on a screen because the
+     * file outlives the session. The refusal is logged by the same `logRefusal()` call.
+     *
+     * THE FIGURES ARE ASSEMBLED ONCE, BY THE SAME TWO ASSEMBLERS, WITH THE SAME PERIOD. Nothing here
+     * re-reads the ledger and nothing re-implements the clamp -- `FinanceLedgerFigures::forStore()`
+     * clamps a requested window to the ledger's verified coverage and refuses, in words, a period
+     * ending before the records begin. A second copy of that rule is how two screens start
+     * disagreeing about the same money, and the file would be the copy nobody checks.
+     */
+    public function finance_report_export(Request $request)
+    {
+        if (OperatorStoreSelection::unchosen()) {
+            OperatorStoreSelection::logRefusal('finance_report_export');
+
+            return redirect()->route('dashboard')->with('error', __('No store is selected.'));
+        }
+
+        $storeId = OperatorStoreSelection::reportStoreId();
+
+        if ($storeId <= 0) {
+            return redirect()->route('dashboard')->with('error', __('No store is selected.'));
+        }
+
+        $currencyCode = (string) (Setting::where('store_id', $storeId)
+            ->where('name', 'defult_currancy')
+            ->value('value') ?? 'USD');
+
+        $period = \App\Support\Analytics\ReportSavedPeriod::periodFor(
+            \App\Support\Analytics\ReportSavedPeriod::FINANCE, $request
+        );
+
+        return $this->csvDownload(
+            FinanceReportCsv::rows(
+                FinanceLedgerFigures::forStore(
+                    $storeId,
+                    $currencyCode,
+                    $period?->window(),
+                    $period?->label(),
+                ),
+                \App\Support\Metrics\WalletEntitlementFigure::forStore($storeId, $currencyCode),
+                $currencyCode,
+            ),
+            'finance-report.csv'
+        );
     }
 
     public function OrderReport(Request $request)
@@ -4679,6 +4751,35 @@ class ReportController extends Controller
     public function getLowStockProducts(Request $request)
     {
         session()->put('stock_active_tab', 'pills-low-stock-tab');
+
+        return datatables()->of($this->lowStockRows())
+            ->addColumn('stock_status', function ($product) {
+                return view('reports.low_stock_status', compact('product'));
+            })->addColumn('action', function ($product) {
+                return view('reports.low_stock_action', compact('product'));
+            })
+            ->rawColumns(['action'])->make(true);
+    }
+
+    /**
+     * `ANA-003`(c) — THE ROWS, SPLIT OFF THE HTTP HANDLER SO THE FILE AND THE SCREEN CANNOT DISAGREE.
+     *
+     * This body was the handler's. The server-side CSV export is a SECOND reader of it, and a second
+     * copy of the predicate would be a FOURTH answer to "is this product low" -- P2-05-3 exists
+     * because there were three (the catalogue said LOW, this report omitted the row, and the
+     * out-of-stock report listed it as out, for one row of one table). So there is one body and two
+     * callers.
+     *
+     * WHAT STAYED IN THE HANDLER, deliberately: `session()->put('stock_active_tab', ...)`. The tab
+     * the merchant last looked at is a property of VISITING the screen, and an export must not move
+     * it -- downloading the out-of-stock file would otherwise leave the page reopening on a tab the
+     * merchant did not choose. Nothing else moved: the queries, the thresholds, the predicate and
+     * every note below are unchanged, line for line.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function lowStockRows(): array
+    {
         $products = Product::where('store_id', OperatorStoreSelection::reportStoreId())
             ->get();
 
@@ -4778,18 +4879,40 @@ class ReportController extends Controller
             }
         }
 
-        return datatables()->of($low_stock_products)
-            ->addColumn('stock_status', function ($product) {
-                return view('reports.low_stock_status', compact('product'));
-            })->addColumn('action', function ($product) {
-                return view('reports.low_stock_action', compact('product'));
-            })
-            ->rawColumns(['action'])->make(true);
+        return $low_stock_products;
     }
 
     public function getOutOfStockProducts(Request $request)
     {
         session()->put('stock_active_tab', 'pills-out-of-stock-tab');
+
+        return datatables()->of($this->outOfStockRows())->editColumn('stock_status', function ($product) {
+            return view('reports.out_stock_status', compact('product'));
+        })->addColumn('action', function ($product) {
+            return view('reports.out_stock_action', compact('product'));
+        })
+            ->rawColumns(['action'])->make(true);
+    }
+
+    /**
+     * `ANA-003`(c) — THE ROWS, SPLIT OFF THE HTTP HANDLER SO THE FILE AND THE SCREEN CANNOT DISAGREE.
+     *
+     * This body was the handler's. The server-side CSV export is a SECOND reader of it, and a second
+     * copy of the predicate would be a FOURTH answer to "is this product low" -- P2-05-3 exists
+     * because there were three (the catalogue said LOW, this report omitted the row, and the
+     * out-of-stock report listed it as out, for one row of one table). So there is one body and two
+     * callers.
+     *
+     * WHAT STAYED IN THE HANDLER, deliberately: `session()->put('stock_active_tab', ...)`. The tab
+     * the merchant last looked at is a property of VISITING the screen, and an export must not move
+     * it -- downloading the out-of-stock file would otherwise leave the page reopening on a tab the
+     * merchant did not choose. Nothing else moved: the queries, the thresholds, the predicate and
+     * every note below are unchanged, line for line.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function outOfStockRows(): array
+    {
         $products = Product::where('store_id', OperatorStoreSelection::reportStoreId())
             ->get();
         $out_of_stock_products = [];
@@ -4874,17 +4997,40 @@ class ReportController extends Controller
         }
 
 
-        return datatables()->of($out_of_stock_products)->editColumn('stock_status', function ($product) {
-            return view('reports.out_stock_status', compact('product'));
-        })->addColumn('action', function ($product) {
-            return view('reports.out_stock_action', compact('product'));
-        })
-            ->rawColumns(['action'])->make(true);
+        return $out_of_stock_products;
     }
 
     public function getMostStockedProducts(Request $request)
     {
         session()->put('stock_active_tab', 'pills-most-stocked-tab');
+
+        return datatables()->of($this->mostStockedRows())->editColumn('stock_status', function ($product) {
+            return view('reports.most_stock_status', compact('product'));
+        })->addColumn('action', function ($product) {
+            return view('reports.most_stock_action', compact('product'));
+        })
+            ->rawColumns(['action'])->make(true);
+    }
+
+    /**
+     * `ANA-003`(c) — THE ROWS, SPLIT OFF THE HTTP HANDLER SO THE FILE AND THE SCREEN CANNOT DISAGREE.
+     *
+     * This body was the handler's. The server-side CSV export is a SECOND reader of it, and a second
+     * copy of the predicate would be a FOURTH answer to "is this product low" -- P2-05-3 exists
+     * because there were three (the catalogue said LOW, this report omitted the row, and the
+     * out-of-stock report listed it as out, for one row of one table). So there is one body and two
+     * callers.
+     *
+     * WHAT STAYED IN THE HANDLER, deliberately: `session()->put('stock_active_tab', ...)`. The tab
+     * the merchant last looked at is a property of VISITING the screen, and an export must not move
+     * it -- downloading the out-of-stock file would otherwise leave the page reopening on a tab the
+     * merchant did not choose. Nothing else moved: the queries, the thresholds, the predicate and
+     * every note below are unchanged, line for line.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function mostStockedRows(): array
+    {
         $products = Product::where('store_id', OperatorStoreSelection::reportStoreId())
             ->get();
         $most_stocked_products = [];
@@ -4956,12 +5102,92 @@ class ReportController extends Controller
 
         $most_stocked_products = array_slice($product_data, 0, 10);
 
-        return datatables()->of($most_stocked_products)->editColumn('stock_status', function ($product) {
-            return view('reports.most_stock_status', compact('product'));
-        })->addColumn('action', function ($product) {
-            return view('reports.most_stock_action', compact('product'));
-        })
-            ->rawColumns(['action'])->make(true);
+        return $most_stocked_products;
+    }
+
+    /**
+     * `ANA-003`(c) — THE STOCK REPORT AS A FILE. One route, one tab at a time.
+     * =============================================================================================
+     *
+     * WHY THE SCREEN HAD NONE. Measured by grep over `resources/views/reports/`: thirteen report
+     * views carry a download control and three carry none -- this one, the delivery-performance
+     * report and the finance report. The stock tables' DataTables `buttons` arrays hold reset and
+     * reload only. A merchant could read a low-stock list and had no way to take it to a supplier.
+     *
+     * ONE TAB PER DOWNLOAD, NOT ALL THREE IN ONE FILE. The three tabs answer three DIFFERENT
+     * questions over three different populations -- and the third is a top-ten ranking rather than a
+     * warning list. Stacking them would produce a file whose rows mean different things depending on
+     * which block they sit in, which is the one thing a spreadsheet reader cannot see. Each tab's
+     * card therefore carries its own control, exactly as each carries its own table.
+     *
+     * AN UNKNOWN `tab` IS REFUSED, NOT DEFAULTED. Silently exporting the low-stock list for
+     * `?tab=anything` would hand back a file whose first row names a report the merchant did not
+     * ask for -- "a true number under a false label", which is the defect the sibling report
+     * handlers' notes keep recording. `StockReportCsv::knows()` is an ALLOWLIST of three keys, so an
+     * unthought-of spelling is refused by default rather than matched by a denylist.
+     *
+     * THE ROWS COME FROM THE SCREEN'S OWN BUILDERS -- `lowStockRows()`, `outOfStockRows()`,
+     * `mostStockedRows()`, the same methods the three datatable handlers call. Nothing is queried,
+     * filtered or re-judged here. The store is resolved inside them by
+     * `OperatorStoreSelection::reportStoreId()`, which is also why this handler adds no store
+     * refusal of its own: the datatable handlers have none either, so an operator with no store
+     * chosen gets an empty table AND an empty file, which agree.
+     *
+     * THE FILENAME IS A LITERAL FROM THIS FILE AND NEVER THE QUERY STRING -- see `csvDownload()`.
+     */
+    public function stock_report_export(Request $request)
+    {
+        $tab = (string) $request->query('tab', '');
+
+        if (! StockReportCsv::knows($tab)) {
+            return redirect()->route('reports.stock_report')
+                ->with('error', __('That stock report does not exist.'));
+        }
+
+        /*
+         * THE FILENAME IS TAKEN FROM THE MATCHED ARM, NOT FROM `$tab`. The two hold the same three
+         * characters after the allowlist above, so this is belt and braces -- but it means a reader
+         * can see that no request byte reaches the header without having to trace the guard.
+         */
+        [$productRows, $filename] = match ($tab) {
+            StockReportCsv::LOW => [$this->lowStockRows(), 'stock-report-low-stock.csv'],
+            StockReportCsv::OUT => [$this->outOfStockRows(), 'stock-report-out-of-stock.csv'],
+            StockReportCsv::MOST => [$this->mostStockedRows(), 'stock-report-most-stocked.csv'],
+        };
+
+        return $this->csvDownload(StockReportCsv::rows($tab, $productRows), $filename);
+    }
+
+    /**
+     * ONE CSV RESPONSE SHAPE FOR THE THREE EXPORTS `ANA-003`(c) ADDS.
+     *
+     * `MerchantAnalyticsController::exportCustomReport()` is the precedent and this is its response,
+     * verbatim: `FigureCsv::render()` for the bytes (RFC 4180 through PHP's own writer, a UTF-8 BOM
+     * so Excel on Windows reads Arabic as Arabic, and the formula guard), `text/csv; charset=UTF-8`,
+     * and an `attachment` disposition.
+     *
+     * A FIXED FILENAME, AND THE GUARD IS WHAT MAKES THAT CHECKABLE. That precedent's note explains
+     * the rule -- a merchant-typed name in a `Content-Disposition` header is a header-injection
+     * surface and a cross-browser encoding problem at once, and neither is worth solving to save a
+     * reader one glance at row 1. Here the rule is ENFORCED rather than observed: a filename that is
+     * not lowercase letters, digits and hyphens followed by `.csv` throws, so no future caller can
+     * interpolate a product name, a period or a store name into the header by accident. A CR or LF
+     * -- the whole of header injection -- cannot pass that pattern.
+     *
+     * @param  list<list<string>>  $rows
+     */
+    private function csvDownload(array $rows, string $filename): \Illuminate\Http\Response
+    {
+        if (preg_match('/^[a-z0-9-]+\.csv$/', $filename) !== 1) {
+            throw new \InvalidArgumentException(
+                'A report download filename must be a literal of this controller, not caller text.'
+            );
+        }
+
+        return response(FigureCsv::render($rows), 200, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+        ]);
     }
     /**
      * NARROW A REPORT CHART'S CALLER-SUPPLIED ID SELECTION TO THE CURRENT STORE, IN SQL.
@@ -5150,6 +5376,55 @@ class ReportController extends Controller
             'periodTo' => $period === null ? '' : $period->to()->toDateString(),
             'periodToday' => \Carbon\CarbonImmutable::now()->toDateString(),
             'periodClamped' => $period === null ? null : $period->clampNote(),
+            /*
+             * `ANA-003`(c). WHAT THE DOWNLOAD LINK SENDS. The period as it was ASKED for, so the
+             * file is the screen -- `AnalyticsPeriod::asAsked()` carries the measured defect this
+             * prevents: a merchant who filtered to a week and pressed Download got thirty days,
+             * because the handler resolved a period and the PAGE never sent one.
+             */
+            'exportQuery' => \App\Support\Analytics\AnalyticsPeriod::asAsked($request),
         ]);
+    }
+
+    /**
+     * `ANA-003`(c) — THE CARRIER TABLE AS A FILE. The report a merchant most wants off the screen.
+     * =============================================================================================
+     *
+     * SAME STORE, SAME PERIOD, SAME SERVICE, SAME REFUSAL LOG as `deliveryPerformanceReport()` --
+     * the four lines above the view call are reproduced exactly, including the `logRefusal()` for an
+     * operator with no store chosen and the OPT-IN period. A period applied unconditionally would
+     * answer a narrower question than the merchant asked: `AnalyticsPeriod::fromRequest([])` falls
+     * through to `last_30_days`, so a bare export would quietly be a 30-day export while the screen
+     * beside it showed all time.
+     *
+     * THE PERIOD LABEL TRAVELS INTO THE FILE, because the caption must follow the window. A true
+     * number under a false label is the defect this screen's siblings keep recording, and in a file
+     * it is worse: the page is gone and the label is all that is left.
+     *
+     * `CarrierPerformanceCsv` does the rest and computes nothing -- see its docblock for why every
+     * one of the screen's hints becomes a column of its own.
+     */
+    public function delivery_performance_export(Request $request)
+    {
+        $storeId = OperatorStoreSelection::reportStoreId();
+
+        if ($storeId === OperatorStoreSelection::NO_STORE) {
+            OperatorStoreSelection::logRefusal('delivery_performance_export');
+        }
+
+        $period = $request->filled(\App\Support\Analytics\AnalyticsPeriod::KEY_PERIOD)
+            ? \App\Support\Analytics\AnalyticsPeriod::fromRequest($request->query())
+            : null;
+
+        $rows = \App\Support\Shipping\CarrierPerformance::forStore($storeId, $period);
+
+        return $this->csvDownload(
+            CarrierPerformanceCsv::rows(
+                $rows,
+                \App\Support\Shipping\CarrierPerformance::totals($rows),
+                $period === null ? __('All time') : $period->label(),
+            ),
+            'delivery-performance-report.csv'
+        );
     }
 }

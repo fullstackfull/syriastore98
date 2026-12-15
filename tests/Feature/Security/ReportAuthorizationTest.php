@@ -67,6 +67,31 @@ class ReportAuthorizationTest extends SecurityTestCase
             'low stock' => ['/stock-report/low-stock', 'Manage Stock Reports'],
             'out of stock' => ['/stock-report/out-stock', 'Manage Stock Reports'],
             'most stocked' => ['/stock-report/most-stocked', 'Manage Stock Reports'],
+
+            /* `ANA-003`(c)'s server-side exports, added to THIS provider for the reason the
+               carrier entry above gives: these three cases -- refused without the permission,
+               opened by the matching one and not by a different report permission, admitted for
+               the owner and the operator -- are what every sibling report gets, and a second copy
+               of them in the exports' own suite would drift from these.
+
+               THE STOCK EXPORT IS LISTED ONCE PER TAB. The three share one action and one
+               permission, so one entry would gate-test the action adequately -- but the `?tab=`
+               allowlist is the only thing standing between a merchant and a file labelled as a
+               report they did not ask for, and a provider that drove one tab would leave the other
+               two unproven against the gate. The `tab` value also has to be a REAL one: an unknown
+               tab is refused by the handler with the same redirect-plus-error shape this file's
+               `refused()` helper looks for, so a bad tab would read as a gate refusal and the
+               permissionless case would pass for the wrong reason.
+
+               THE FINANCE EXPORT IS DELIBERATELY NOT HERE, exactly as `financeReport` is not: it
+               carries `finance.permission` on top of the group's middleware and refuses an operator
+               with no store chosen, so neither the `different report permission` arm nor the
+               operator arm below describes it. It is driven by `ReportExportDoorsTest` beside the
+               screen's own `FinanceReportInTheCentreTest`. */
+            'carrier performance export' => ['/delivery-performance-report-export', 'Manage Order Reports'],
+            'stock export (low)' => ['/stock-report-export?tab=low-stock', 'Manage Stock Reports'],
+            'stock export (out)' => ['/stock-report-export?tab=out-of-stock', 'Manage Stock Reports'],
+            'stock export (most)' => ['/stock-report-export?tab=most-stocked', 'Manage Stock Reports'],
         ];
     }
 

@@ -169,8 +169,26 @@
                             <div class="card mb-3">
                                 <div class="card-header">
                                     <div class="row align-items-center">
-                                        <div class="col-12">
-                                            <h5 class="state-set">{{ __('Low in Stock Products') }}</h5>
+                                        <div class="col-12 d-flex align-items-center justify-content-between gap-2">
+                                            <h5 class="state-set mb-0">{{ __('Low in Stock Products') }}</h5>
+                                            {{-- `ANA-003`(c). THE TAB'S OWN DOWNLOAD, AND ITS OWN ACCESSIBLE NAME.
+                                                 Three controls on one page reading "Export to CSV"
+                                                 would be three identical names for three different
+                                                 files -- the defect `orderStatusReport`'s docblock
+                                                 records for its three identically-titled cards. The
+                                                 visible control is the icon; the name says which
+                                                 report it downloads.
+
+                                                 AN ANCHOR AND NOT A BUTTON, because the export is a
+                                                 GET of a URL: a middle-click or a bookmark is a
+                                                 legitimate way to take one of these, and the gate is
+                                                 the route's, not this markup's. --}}
+                                            <a href="{{ route('reports.stock_report.export', ['tab' => 'low-stock']) }}"
+                                               class="btn btn-sm btn-primary btn-icon"
+                                               title="{{ __('Export to CSV') }}" data-bs-toggle="tooltip" data-bs-placement="top">
+                                                <i class="ti ti-file-export" aria-hidden="true"></i>
+                                                <span class="ss-visually-hidden">{{ __('Export :report to CSV', ['report' => __('Low in Stock Products')]) }}</span>
+                                            </a>
                                         </div>
                                     </div>
                                 </div>
@@ -200,8 +218,26 @@
                         <div class="card mb-3">
                             <div class="card-header">
                                 <div class="row align-items-center">
-                                    <div class="col-12">
-                                        <h5 class="state-set">{{ __('Out of Stock Products') }}</h5>
+                                    <div class="col-12 d-flex align-items-center justify-content-between gap-2">
+                                        <h5 class="state-set mb-0">{{ __('Out of Stock Products') }}</h5>
+                                        {{-- `ANA-003`(c). THE TAB'S OWN DOWNLOAD, AND ITS OWN ACCESSIBLE NAME.
+                                             Three controls on one page reading "Export to CSV"
+                                             would be three identical names for three different
+                                             files -- the defect `orderStatusReport`'s docblock
+                                             records for its three identically-titled cards. The
+                                             visible control is the icon; the name says which
+                                             report it downloads.
+
+                                             AN ANCHOR AND NOT A BUTTON, because the export is a
+                                             GET of a URL: a middle-click or a bookmark is a
+                                             legitimate way to take one of these, and the gate is
+                                             the route's, not this markup's. --}}
+                                        <a href="{{ route('reports.stock_report.export', ['tab' => 'out-of-stock']) }}"
+                                           class="btn btn-sm btn-primary btn-icon"
+                                           title="{{ __('Export to CSV') }}" data-bs-toggle="tooltip" data-bs-placement="top">
+                                            <i class="ti ti-file-export" aria-hidden="true"></i>
+                                            <span class="ss-visually-hidden">{{ __('Export :report to CSV', ['report' => __('Out of Stock Products')]) }}</span>
+                                        </a>
                                     </div>
                                 </div>
                             </div>
@@ -229,8 +265,26 @@
                         <div class="card mb-3">
                             <div class="card-header">
                                 <div class="row align-items-center">
-                                    <div class="col-12">
-                                        <h5 class="state-set">{{ __('Most Stocked Products') }}</h5>
+                                    <div class="col-12 d-flex align-items-center justify-content-between gap-2">
+                                        <h5 class="state-set mb-0">{{ __('Most Stocked Products') }}</h5>
+                                        {{-- `ANA-003`(c). THE TAB'S OWN DOWNLOAD, AND ITS OWN ACCESSIBLE NAME.
+                                             Three controls on one page reading "Export to CSV"
+                                             would be three identical names for three different
+                                             files -- the defect `orderStatusReport`'s docblock
+                                             records for its three identically-titled cards. The
+                                             visible control is the icon; the name says which
+                                             report it downloads.
+
+                                             AN ANCHOR AND NOT A BUTTON, because the export is a
+                                             GET of a URL: a middle-click or a bookmark is a
+                                             legitimate way to take one of these, and the gate is
+                                             the route's, not this markup's. --}}
+                                        <a href="{{ route('reports.stock_report.export', ['tab' => 'most-stocked']) }}"
+                                           class="btn btn-sm btn-primary btn-icon"
+                                           title="{{ __('Export to CSV') }}" data-bs-toggle="tooltip" data-bs-placement="top">
+                                            <i class="ti ti-file-export" aria-hidden="true"></i>
+                                            <span class="ss-visually-hidden">{{ __('Export :report to CSV', ['report' => __('Most Stocked Products')]) }}</span>
+                                        </a>
                                     </div>
                                 </div>
                             </div>

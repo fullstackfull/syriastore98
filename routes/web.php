@@ -2419,6 +2419,18 @@ Route::get(
     Route::get('finance-reports', [ReportController::class, 'financeReport'])
         ->middleware('finance.permission:View Finance Dashboard')
         ->name('reports.finance');
+
+    /*
+     * `ANA-003`(c). The same figures as a file, behind BOTH of the same gates -- the group's
+     * `ReportPermission` (which maps this action to `View Finance Dashboard` too) and
+     * `finance.permission` on top. An export route with a weaker guard than the surface it exports
+     * is how a control gets lost, and this is the one report whose permission is narrower than
+     * `Manage Reports`, so inheriting the fallback here would have WIDENED the audience for a
+     * tenant's money.
+     */
+    Route::get('finance-report-export', [ReportController::class, 'finance_report_export'])
+        ->middleware('finance.permission:View Finance Dashboard')
+        ->name('reports.finance.export');
     Route::get('report-export', [ReportController::class, 'export'])->name('reports.export');
     Route::get('order-reports', [ReportController::class, 'OrderReport'])->name('reports.order_report');
     Route::get('order-reports-chart', [ReportController::class, 'order_reports_chart'])->name('reports.order.chart');
@@ -2428,6 +2440,12 @@ Route::get(
     Route::get('order-reports-chart-data', [ReportController::class, 'order_reports_chart_data'])->name('reports.order.chart.data');
     Route::get('stock-reports', [ReportController::class, 'StockReport'])->name('reports.stock_report');
     Route::get('/stock-report', [ReportController::class, 'StockReport'])->name('stock.report');
+
+    /* `ANA-003`(c). The three stock tabs as files, one tab per request (`?tab=`), gated by
+       `ReportPermission` from the controller's constructor -- its action is mapped to
+       `Manage Stock Reports` beside the three datatable handlers it exports. An unknown tab is
+       refused rather than defaulted; see the handler. */
+    Route::get('stock-report-export', [ReportController::class, 'stock_report_export'])->name('reports.stock_report.export');
 
     Route::get('product-order-sale-reports', [ReportController::class, 'OrderSaleProductReport'])->name('reports.order_product_report');
     Route::get('product-order-reports', [ReportController::class, 'order_product_reports'])->name('reports.product.order.chart');
@@ -2451,6 +2469,11 @@ Route::get(
        fails if a routed report action is ever left out of that map. */
     Route::get('delivery-performance-reports', [ReportController::class, 'deliveryPerformanceReport'])
         ->name('reports.delivery_performance');
+
+    /* `ANA-003`(c). The carrier table as a file. Same group, so the same `ReportPermission`; its
+       action is mapped to `Manage Order Reports` beside the screen's. */
+    Route::get('delivery-performance-report-export', [ReportController::class, 'delivery_performance_export'])
+        ->name('reports.delivery_performance.export');
 
     Route::resource('wishlist', WishlistController::class);
     Route::post('abandon-wish-emailsend', [WishlistController::class, 'abandon_wish_emailsend'])->name('wish.emailsend');

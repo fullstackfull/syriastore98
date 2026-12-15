@@ -258,6 +258,44 @@ final class CarrierPerformance
     }
 
     /**
+     * THE NAME A CARRIER ROW IS GIVEN — THREE DIFFERENT FACTS, AND ONE PLACE THAT SAYS WHICH.
+     *
+     * `delivery_performance.blade.php` decided this inline, in a three-arm `@if` carrying the
+     * reasoning below. `ANA-003`(c)'s server-side export is a SECOND reader, and a file that
+     * resolved a carrier differently from the screen would be a file about different carriers --
+     * the worst of the drift classes this report's own docblocks keep recording, because the rows
+     * would still reconcile on every count column while naming the wrong carrier.
+     *
+     * The three facts, unchanged from the view:
+     *
+     *   * A NAMED METHOD of this store. `namesFor()` resolved it against `shipping_methods.store_id`.
+     *   * NO METHOD AT ALL. `delivery_id` is 0 and every writer spells it `?? 0`, so this is a real
+     *     and common row rather than a data fault, and it is named as such.
+     *   * AN ID THAT NAMES NO METHOD OF THIS STORE. It really happens: nothing validates the pair
+     *     when the order is written. It is never resolved to a name, because the only row it could
+     *     name belongs to ANOTHER MERCHANT -- which is the tenancy reason, not a cosmetic one, and
+     *     is why the id is shown bare instead.
+     *
+     * `__()` HAS ALREADY RUN when this returns, in the request's own locale, exactly as in the
+     * view -- so an Arabic session exports Arabic, and the file and the page cannot differ by a
+     * translation.
+     *
+     * @param  array{carrier_id: int, name: ?string}  $row
+     */
+    public static function displayName(array $row): string
+    {
+        if (($row['name'] ?? null) !== null) {
+            return (string) $row['name'];
+        }
+
+        if ((int) ($row['carrier_id'] ?? self::NO_CARRIER) === self::NO_CARRIER) {
+            return __('No carrier recorded');
+        }
+
+        return __('Unknown carrier (:id)', ['id' => $row['carrier_id']]);
+    }
+
+    /**
      * This store's own method names, keyed by id.
      *
      * `shipping_methods.store_id` is named explicitly — see the class docblock for why an order's

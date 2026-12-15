@@ -128,19 +128,14 @@ class MerchantAnalyticsController extends Controller
      */
     private function periodAsAsked(Request $request): array
     {
-        $period = \App\Support\Analytics\AnalyticsPeriod::class;
-
-        $asked = [];
-
-        foreach ([$period::KEY_PERIOD, $period::KEY_FROM, $period::KEY_TO, 'ss_view'] as $key) {
-            $value = $request->query($key);
-
-            if (is_scalar($value) && (string) $value !== '') {
-                $asked[$key] = (string) $value;
-            }
-        }
-
-        return $asked;
+        /*
+         * THE BODY MOVED TO `AnalyticsPeriod::asAsked()` under `ANA-003`(c), unchanged, because it
+         * now has four callers: this screen, the custom-report screen, and the carrier and finance
+         * exports that `ANA-003`(c) added. The docblock above is the measurement that produced it
+         * and stays here; the reasoning for the key set is in that method. A fourth copy of a
+         * four-element list is how one of them ends up with three.
+         */
+        return \App\Support\Analytics\AnalyticsPeriod::asAsked($request);
     }
 
     /**

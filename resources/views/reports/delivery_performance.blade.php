@@ -34,6 +34,31 @@
     <li aria-current="page" class="ss-breadcrumb__item">{{ __('Delivery Performance Report') }}</li>
 @endsection
 
+@section('action-button')
+    {{-- THIS SCREEN HAD NO `action-button` SECTION AT ALL, so the section is created here rather
+         than an existing action area reused. The layout yields this section, so a view that defines
+         none simply renders no action area — adding one is additive and changes nothing else on the
+         page. (`finance_report.blade.php` records the same thing for the same reason.) --}}
+    <div class="text-end d-flex all-button-box justify-content-md-end justify-content-center">
+        {{-- `ANA-003`(c). THE DOWNLOAD, CARRYING THE PERIOD THE SCREEN IS SHOWING.
+             `$exportQuery` is built in the handler by `AnalyticsPeriod::asAsked()` from NAMED keys
+             only -- never a forwarded query string, which would put whatever a caller put in the
+             URL into a link the merchant then clicks. It is the period as ASKED rather than as
+             resolved, so a request longer than the cap is shortened once, by the export, and the
+             file says so; sending resolved dates would produce the right rows and drop that
+             sentence. The measured defect both rules come from is quoted in that method.
+
+             AN ANCHOR AND NOT A BUTTON: the export is a GET of a URL, and the gate is the route's.
+             The accessible name says WHICH report, because an icon alone does not. --}}
+        <a href="{{ route('reports.delivery_performance.export', $exportQuery) }}"
+           class="btn btn-sm btn-primary btn-icon"
+           title="{{ __('Export to CSV') }}" data-bs-toggle="tooltip" data-bs-placement="top">
+            <i class="ti ti-file-export" aria-hidden="true"></i>
+            <span class="ss-visually-hidden">{{ __('Export :report to CSV', ['report' => __('Delivery Performance Report')]) }}</span>
+        </a>
+    </div>
+@endsection
+
 @section('content')
     @include('layouts.includes.store-syria-ds')
 
@@ -88,13 +113,28 @@
                                                  nothing validates the pair when the order is
                                                  written. The third is never resolved to a name,
                                                  since the only row it could name belongs to
-                                                 another merchant. --}}
+                                                 another merchant.
+
+                                                 THE WORDS THEMSELVES moved to
+                                                 `CarrierPerformance::displayName()` under
+                                                 `ANA-003`(c): the server-side export is a second
+                                                 reader, and a file that resolved a carrier
+                                                 differently from this screen would be a file about
+                                                 DIFFERENT CARRIERS — reconciling on every count
+                                                 column while naming the wrong one, which is the
+                                                 drift class this screen's other notes keep
+                                                 recording. The reasoning for all three arms is
+                                                 there now.
+
+                                                 THE MUTING STAYS HERE, because it is a
+                                                 presentational decision and not part of the name:
+                                                 an unresolved carrier is typeset as secondary
+                                                 text, which a CSV cell cannot express and must not
+                                                 try to. --}}
                                             @if ($carrierRow['name'] !== null)
-                                                {{ $carrierRow['name'] }}
-                                            @elseif ($carrierRow['carrier_id'] === \App\Support\Shipping\CarrierPerformance::NO_CARRIER)
-                                                <span class="ss-muted">{{ __('No carrier recorded') }}</span>
+                                                {{ \App\Support\Shipping\CarrierPerformance::displayName($carrierRow) }}
                                             @else
-                                                <span class="ss-muted">{{ __('Unknown carrier (:id)', ['id' => $carrierRow['carrier_id']]) }}</span>
+                                                <span class="ss-muted">{{ \App\Support\Shipping\CarrierPerformance::displayName($carrierRow) }}</span>
                                             @endif
                                         </th>
                                         <td><span class="ss-num">{{ number_format($carrierRow['orders']) }}</span></td>

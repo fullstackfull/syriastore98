@@ -357,4 +357,59 @@ final class AnalyticsPeriod
     {
         return array_merge(array_keys(self::PRESETS), [self::CUSTOM]);
     }
+
+    /**
+     * WHAT A DOWNLOAD LINK MUST SEND SO THE FILE IS THE SCREEN. P5-8, moved here by `ANA-003`(c).
+     * =============================================================================================
+     *
+     * THIS BODY WAS `MerchantAnalyticsController::periodAsAsked()` AND IT IS HERE BECAUSE IT NOW HAS
+     * FOUR CALLERS. That method's docblock records the measured defect, and it is worth quoting
+     * rather than paraphrasing, because it is the exact mistake a new export screen makes:
+     *
+     *     "`export()` has resolved its period through `chosenPeriod()` since ANA-002, and its
+     *      comment calls a file that ignores the filter 'the worst available outcome'. The handler
+     *      was right and the PAGE never asked: the screen's only download control was the bare
+     *      export address, so a merchant who filtered to a week and pressed Download got thirty
+     *      days. Both export tests typed the query string by hand, which is why they passed. Found
+     *      2026-11-22 by following the link."
+     *
+     * `ANA-003`(c) added export controls to two more period-filtered screens (the carrier report and
+     * the finance report). Each would have had to rebuild this list, and a fourth copy of a
+     * four-element list is how one of them ends up with three.
+     *
+     * THE PERIOD AS IT WAS ASKED FOR, NOT AS IT WAS RESOLVED. Sending the resolved dates would give
+     * the right rows and LOSE A DISCLOSURE: when a request is longer than the cap, the screen says
+     * the period was shortened, and the file only says so if the export shortens it AGAIN. So the
+     * link carries the same inputs the handler reads, and the export reaches the same answer by the
+     * same route.
+     *
+     * NOTHING ELSE TRAVELS, AND NOTHING THAT IS NOT A PLAIN VALUE. This becomes a URL on a page, so
+     * every key is NAMED here rather than forwarded from `query()` wholesale -- which is the
+     * safe-set discipline this codebase applies to censuses, for the same reason: a forwarded query
+     * string carries whatever an attacker put in it into a link the merchant then clicks. Each key
+     * is re-validated by the export exactly as it would be had the merchant typed it, a saved view
+     * through its own ownership predicate.
+     *
+     * `ss_view` IS IN THE LIST THOUGH IT IS NOT ONE OF THIS CLASS'S THREE KEYS. It is the saved
+     * view's id, and a saved view RESOLVES a period -- so a link that dropped it would download the
+     * default period while the screen showed the saved one, which is the same defect in a different
+     * input. It is named here rather than in a second helper so that the set a link carries is one
+     * list in one place. A screen with no saved views simply never has the key.
+     *
+     * @return array<string, string>
+     */
+    public static function asAsked(\Illuminate\Http\Request $request): array
+    {
+        $asked = [];
+
+        foreach ([self::KEY_PERIOD, self::KEY_FROM, self::KEY_TO, 'ss_view'] as $key) {
+            $value = $request->query($key);
+
+            if (is_scalar($value) && (string) $value !== '') {
+                $asked[$key] = (string) $value;
+            }
+        }
+
+        return $asked;
+    }
 }

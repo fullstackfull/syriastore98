@@ -89,10 +89,24 @@ class ReportPermission
            than under the broader `Manage Reports`. An unmapped action would fall back to
            `Manage Reports`, which is fail-closed but answers a different question. */
         'deliveryPerformanceReport' => self::ORDERS,
+        /* `ANA-003`(c)'s server-side export of that same table. Named explicitly for the
+           reason every entry here is: the fallback would answer `Manage Reports`, which is a
+           DIFFERENT permission from the screen's, so an unmapped export would have been
+           admitted by the wrong one rather than refused. */
+        'delivery_performance_export' => self::ORDERS,
 
         'financeReport' => self::FINANCE,
+        /* `ANA-003`(c). THE EXPORT TAKES THE FINANCE PERMISSION TOO, and this is the entry
+           the fallback would have got most wrong: `Manage Reports` would have let every
+           principal holding a reports permission DOWNLOAD a tenant's money, which outlives
+           the session in a way a screen does not. Its route carries `finance.permission` as
+           well, for the reason the route's own note gives. */
+        'finance_report_export' => self::FINANCE,
 
         'StockReport' => self::STOCK, 'getLowStockProducts' => self::STOCK, 'getOutOfStockProducts' => self::STOCK, 'getMostStockedProducts' => self::STOCK,
+        /* `ANA-003`(c). The three tabs as files. One action, one `?tab=` per request, the
+           same permission as the three datatable handlers whose rows it writes. */
+        'stock_report_export' => self::STOCK,
     ];
 
     public function handle(Request $request, Closure $next): Response

@@ -237,18 +237,33 @@ final class FigureCsv
      * It changes the bytes ONLY for a field containing a backslash, and in that case the old bytes
      * were unparseable, so there is no reader this breaks. Pinned by FigureCsvEscapingTest.
      *
-     * NOT FIXED HERE, because it is not this class's to fix and must not be left implicit:
-     * `parse_url` also accepts `=cmd.test` as a host, and a leading `=` is a FORMULA in Excel. The
-     * only reason that is harmless today is that every breakdown cell is prefixed with its label
-     * (`'Referring pages — ' . $host`), so no cell this class writes can BEGIN with `=`. Any future
-     * caller that writes an unprefixed value into the label column reopens it.
+     * THE FORMULA CASE IS NOW FIXED HERE, AND THIS NOTE USED TO SAY IT WAS NOT. What it said was:
+     *
+     *     "NOT FIXED HERE, because it is not this class's to fix and must not be left implicit:
+     *      `parse_url` also accepts `=cmd.test` as a host, and a leading `=` is a FORMULA in Excel.
+     *      The only reason that is harmless today is that every breakdown cell is prefixed with its
+     *      label (`'Referring pages — ' . $host`), so no cell this class writes can BEGIN with `=`.
+     *      Any future caller that writes an unprefixed value into the label column reopens it."
+     *
+     * `FigureCsvEscapingTest::test_no_exported_label_can_begin_with_a_formula_character` said the
+     * same thing in its own docblock -- *"if a caller stops prefixing, it needs its own guard"*.
+     * BOTH WERE DESCRIBING A CALLER THAT ALREADY EXISTED: `CustomReportCsv::rows()` writes
+     * `$row['label']` into column 1 with NO prefix, and that label is a GROUPING KEY -- a product
+     * or category name the merchant or their staff typed. `ANA-003`(c) then added three more such
+     * callers (a product name, a category name, a carrier name). Four unprefixed callers is the
+     * point at which "each caller needs its own guard" becomes four copies of one rule, which is
+     * how this codebase loses a rule.
+     *
+     * SO THE GUARD IS IN THE WRITER, where there is exactly one of it -- see `neutralise()` for the
+     * rule and for why `-1,240.00` is left alone. Every caller is covered, including the one that
+     * was already exposed, and a future caller is covered before it is written.
      */
     public static function render(array $rows): string
     {
         $handle = fopen('php://temp', 'r+');
 
         foreach ($rows as $row) {
-            fputcsv($handle, $row, escape: '');
+            fputcsv($handle, array_map(self::neutralise(...), $row), escape: '');
         }
 
         rewind($handle);
@@ -275,5 +290,64 @@ final class FigureCsv
     private static function plain(string $value): string
     {
         return (string) preg_replace('/[\x{2066}-\x{2069}]/u', '', $value);
+    }
+
+    /**
+     * STOP A SPREADSHEET EVALUATING A CELL THAT CAME FROM A PERSON.
+     * =============================================================================================
+     *
+     * Excel and LibreOffice evaluate a cell whose text begins with `=`, `+`, `-` or `@`, and both
+     * treat a leading TAB or CARRIAGE RETURN as a way of smuggling one of those past a naive check.
+     * Several cells this writer is handed are typed by a human: a custom report's grouping key is a
+     * product or category name, and `ANA-003`(c)'s three files add a product name, a category name
+     * and a shipping-method name. A merchant's own staff, or a supplier feed, can therefore put a
+     * formula into a file the OWNER opens -- `=HYPERLINK` to exfiltrate the row, or the `cmd|` DDE
+     * form to start a process. One tenant, so not a tenancy break; a code-execution surface all the
+     * same, and the cheapest possible fix.
+     *
+     * THE RULE, and the second half of it is the part that matters:
+     *
+     *   * `=`, `@`, TAB and CR at the start are ALWAYS neutralised. None of them can begin a number.
+     *   * `+` and `-` are neutralised ONLY when what follows is not a digit or a decimal point. So
+     *     `-1,240.00` and `+5` pass through UNCHANGED and stay numbers a spreadsheet can total,
+     *     while `-cmd|'...'` and `+HYPERLINK(...)` do not. A blanket guard on `-` would quote every
+     *     negative money cell this class writes, which would turn real figures into text -- the
+     *     exact failure the bidi-isolate note above exists to prevent, introduced by the fix for a
+     *     different one.
+     *
+     * NEUTRALISED HOW: a leading apostrophe, which is what both spreadsheets read as "the rest of
+     * this cell is text". It is VISIBLE in some readers, and that is the accepted cost: a stray
+     * apostrophe in front of a product name is a cosmetic flaw, and the alternative is a formula
+     * running on the reader's machine. Nothing else about the cell changes.
+     *
+     * EVERY CELL GOES THROUGH THIS, not just the first column. A formula in any column is a formula.
+     * It is a no-op for every cell that does not begin with one of those characters, so no existing
+     * file's bytes change -- measured: the whole analytics, platform and custom-report row sets
+     * render byte-identically, because each of their cells begins with a letter, a digit, a quote
+     * or a minus-then-digit.
+     *
+     * THE CAST IS DELIBERATE. `fputcsv` accepted ints and nulls here before and still must; `(string)`
+     * reproduces exactly what it wrote for them (`5` and ``), so this adds no behaviour of its own.
+     */
+    private static function neutralise(mixed $value): string
+    {
+        $value = (string) $value;
+
+        if ($value === '') {
+            return $value;
+        }
+
+        $first = $value[0];
+
+        if ($first === '=' || $first === '@' || $first === "\t" || $first === "\r") {
+            return "'" . $value;
+        }
+
+        if (($first === '+' || $first === '-')
+            && ! preg_match('/^[+-][0-9.]/', $value)) {
+            return "'" . $value;
+        }
+
+        return $value;
     }
 }

@@ -28,24 +28,25 @@
     is precisely how the previous version hid its own failure.
 --}}
 @php
-    $state = $product['stock_state'] ?? null;
-    $count = $product['stock'] ?? null;
-    $low = $product['stock_effective_low'] ?? null;
+    /*
+        `ANA-003`(c). THE WORDS MOVED TO `App\Support\Reports\StockLevelWords`, AND THAT IS THE
+        ONLY CHANGE HERE: the four arms, their tones and their sentences are byte-identical to the
+        ones this file held, so nothing a merchant sees moves.
+
+        WHY. This file and its two siblings -- `out_stock_status.blade.php` and
+        `most_stock_status.blade.php` -- held BYTE-IDENTICAL bodies from `@php` to end of file,
+        measured with `diff`, which reported no difference at all for either pair. Three copies of
+        one rule; and `ANA-003`(c)'s server-side export is a FOURTH reader of it. A file whose
+        badge wording drifts from the screen's states a different verdict about the same row, which
+        is the defect the whole of Phase 05's export rule exists to prevent.
+
+        The docblock above is this partial's own measured history and stays where it is. The
+        extraction's reasoning, and why the default arm is not dead code, are in that class.
+    */
+    $ssLevel = \App\Support\Reports\StockLevelWords::describe(
+        $product['stock_state'] ?? null,
+        $product['stock'] ?? null,
+        $product['stock_effective_low'] ?? null,
+    );
 @endphp
-@if ($state === 'low')
-    {!! \App\Support\DsBadge::render('warning', __('Low stock'),
-        __(':count left, at or below the low-stock level of :threshold.', [
-            'count' => (int) $count, 'threshold' => (int) $low,
-        ])) !!}
-@elseif ($state === 'out')
-    {!! \App\Support\DsBadge::render('danger', __('Out of stock'),
-        __('None left. :count in stock.', ['count' => (int) $count])) !!}
-@elseif ($state === 'in')
-    {!! \App\Support\DsBadge::render('success', __('In stock'),
-        __(':count left, above the low-stock level of :threshold.', [
-            'count' => (int) $count, 'threshold' => (int) $low,
-        ])) !!}
-@else
-    {!! \App\Support\DsBadge::render('neutral', __('Level unknown'),
-        __('This row reached the report without a stock level, which is a defect rather than a state.')) !!}
-@endif
+{!! \App\Support\DsBadge::render($ssLevel['tone'], $ssLevel['label'], $ssLevel['detail']) !!}

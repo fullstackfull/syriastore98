@@ -63,7 +63,22 @@ use Tests\TestCase;
  * against five new sites because only `collection-list.blade.php` is new to that set. So the
  * pre-viewport reading was *"1,996 of the 2,388 ... 392 are named here"* out of 508 files.
  *
- * **1,996 of the 2,393 raw-print sites are safe by shape. 397 are named here**, out of 1,456 Blade
+ * SUPERSEDED READING [pre ANA-003 (c)]: *"1,996 of the 2,393 raw-print sites are safe by shape.
+ * 397 are named here, out of 1,456 Blade files of which 509 hold a raw print at all."* **AND THAT
+ * SENTENCE'S BLADE TOTAL WAS ALREADY WRONG WHEN IT WAS WRITTEN** -- the measurement below it says
+ * 1,462 and the integration note further down this docblock says 1,462 too, so the assertion that
+ * the docblock quotes every measured figure was satisfied by the OTHER copy while the sentence a
+ * reader actually reads carried 1,456. Corrected here rather than left, because this is the
+ * sentence the owner-facing report quotes.
+ *
+ * ANA-003 (c) then took NINE raw prints OUT on 2026-12-15, which is the first fall here that is
+ * not a deletion: `reports/{low,out,most}_stock_status.blade.php` each held FOUR
+ * `DsBadge::render()` calls, one per verdict arm, in three BYTE-IDENTICAL bodies, and the arms
+ * moved into `StockLevelWords::describe()` so each view renders ONE. All nine were safe by shape
+ * and the survivors are the same shape, so `unsafe` HELD at 397 and safe-by-shape fell by exactly
+ * nine. `scannableFiles` did not move: all three files still hold a raw print.
+ *
+ * **1,987 of the 2,384 raw-print sites are safe by shape. 397 are named here**, out of 1,462 Blade
  * files of which 509 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
  * **1,996 of the 2,376 raw-print sites are safe by shape. 380 are named here**, out of 1,458 Blade
  * files of which 507 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
@@ -1792,7 +1807,29 @@ final class UnescapedOutputCensusTest extends TestCase
            thumbnail, which the cart slice had named as NOT DONE for a reason that measured false.
            `E` again, safe-by-shape HELD at 1,996 once more, `scannableFiles` unmoved (that file
            already held a `ProductVariant::variantlist()` raw print). RE-MEASURED, not summed. */
-        $this->assertSame(2393, count($sites),
+        /* 2,393 -> 2,384 and SAFE-BY-SHAPE 1,996 -> 1,987 [2026-12-15, ANA-003 (c)]: NINE raw
+           prints LEAVE, three from each of `reports/{low,out,most}_stock_status.blade.php`, and
+           this is the first entry here whose cause is a de-duplication rather than a deletion --
+           no view was removed and no surface lost a badge. Each partial held FOUR
+           `{!! \App\Support\DsBadge::render(...) !!}` calls, one per verdict arm (low / out /
+           in / unknown), and the three files' bodies were BYTE-IDENTICAL -- measured with `diff`,
+           no difference for either pair. The arms moved into
+           `App\Support\Reports\StockLevelWords::describe()`, which returns the tone, the label
+           and the threshold sentence, so each view now renders ONE call: 4 + 4 + 4 -> 1 + 1 + 1.
+           ALL NINE WERE SAFE BY SHAPE and the one that remains is the same shape, matching the
+           `App\Support\DsBadge::render(` rule already in `Census::safeShapes()`, so `unsafe`
+           HOLDS AT 397, the inventory needs no entry and no disposition changes -- safe-by-shape
+           falls by exactly the nine that left. `scannableFiles` does NOT move either: each of the
+           three files still holds a raw print, which is the figure a reader expects to fall by
+           three and does not. The `Form::`/`Html::` figure is untouched. RE-MEASURED on this
+           tree, not summed -- and it was the FULL UNIT SUITE that measured it, not this slice:
+           the change that caused it ran `tests/Unit/Reports`, `Metrics`, `Ui`, `Localisation`,
+           `tests/Feature/Reports` and `ReportAuthorizationTest` and NOT `tests/Unit/Security`,
+           so this census went red exactly as CLAUDE.md's `tests/Feature/Tenancy` paragraph
+           predicts for a census outside the slice's own set. It went red DOWNWARD, which is the
+           direction nobody watches for: a reader scanning for "did I add an unescaped print"
+           would have read a falling count as nothing to answer for. */
+        $this->assertSame(2384, count($sites),
             'the number of raw-print sites changed. Update the docblock figure and read the new ones');
         $this->assertSame(397, count($unsafe),
             'the number of sites needing a disposition changed. Update the docblock figure');
@@ -1805,7 +1842,10 @@ final class UnescapedOutputCensusTest extends TestCase
         // 2,006 -> 1,996 [2026-12-06, lane p-k-premium integration]: the ten safe-by-shape
         // `Form::`/`Html::` sites in the two deleted coupon views (GAP-523); `unsafe` held at 380,
         // so safe-by-shape falls with `sites` 2,386 -> 2,376. RE-MEASURED on the merged tree, not summed.
-        $this->assertSame(1996, count($sites) - count($unsafe), 'safe-by-shape vs named');
+        // 1,996 -> 1,987 [2026-12-15, ANA-003 (c)]: the nine de-duplicated `DsBadge::render()`
+        // sites named beside `sites` above. `unsafe` held at 397, so safe-by-shape falls with
+        // `sites` 2,393 -> 2,384. RE-MEASURED, not summed.
+        $this->assertSame(1987, count($sites) - count($unsafe), 'safe-by-shape vs named');
 
         /*
          * And the one safe shape whose figure is quoted: `Form::`/`Html::`. It carries four fifths

@@ -19,6 +19,22 @@
          else on the page. The gate is the DESTINATION's own predicate and lives in the partial. --}}
     <div class="text-end d-flex all-button-box justify-content-md-end justify-content-center">
         @include('marketing._marketing_link')
+        {{-- `ANA-003`(c). THE DOWNLOAD, CARRYING THE PERIOD THE SCREEN IS SHOWING.
+             `$exportQuery` is built in the handler by `AnalyticsPeriod::asAsked()` from NAMED keys
+             only -- never a forwarded query string, which would put whatever a caller put in the
+             URL into a link the merchant then clicks. It is the period as ASKED rather than as
+             resolved, so a request longer than the cap is shortened once, by the export, and the
+             file says so; sending resolved dates would produce the right rows and drop that
+             sentence. The measured defect both rules come from is quoted in that method.
+
+             AN ANCHOR AND NOT A BUTTON: the export is a GET of a URL, and the gate is the route's.
+             The accessible name says WHICH report, because an icon alone does not. --}}
+        <a href="{{ route('reports.finance.export', $exportQuery) }}"
+           class="btn btn-sm btn-primary btn-icon"
+           title="{{ __('Export to CSV') }}" data-bs-toggle="tooltip" data-bs-placement="top">
+            <i class="ti ti-file-export" aria-hidden="true"></i>
+            <span class="ss-visually-hidden">{{ __('Export :report to CSV', ['report' => __('Finance Report')]) }}</span>
+        </a>
     </div>
 @endsection
 
