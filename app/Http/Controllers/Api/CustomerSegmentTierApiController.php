@@ -98,6 +98,12 @@ class CustomerSegmentTierApiController extends Controller
     public const REFUSED_NOT_FOUND = 'Segment not found.';
 
     /**
+     * The merged-state invariant's refusal. The web spells the same sentence as a `required_if`
+     * message; this door checks the RESULT rather than the request, for the reason `update()` gives.
+     */
+    public const REFUSED_PUBLISHED_WITHOUT_NAME = 'A tier shoppers can see needs a name written for them.';
+
+    /**
      * The page size, which is the WEB SCREEN'S OWN and not a number chosen here.
      *
      * `CustomerSegmentController::index()` paginates at 25 for a stated reason: the loop below runs
@@ -339,6 +345,179 @@ class CustomerSegmentTierApiController extends Controller
      * the web door's behaviour by `Mkt005SegmentTierApiDoorTest`, in both directions, so the two
      * cannot silently drift.
      */
+
+    /**
+     * Write the merchant's four tier fields — the Flutter admin's counterpart to the web's
+     * `CustomerSegmentController::updateTier()`.
+     *
+     * WHY THIS DOOR EXISTS AT ALL: the read half shipped as `show()` and the write half did not, so
+     * the app could print a tier label and not change it while the web could. That asymmetry was
+     * recorded as the one residual of the parity lane.
+     *
+     * THE REASON IT WAS HELD BACK, AND WHY THIS HANDLER IS NOT A COPY OF THE WEB ONE. `updateTier()`
+     * reads all four fields unconditionally — `boolean('tier_published')`, `input('tier_public_name')`,
+     * `input('tier_benefit')`, `input('tier_rank', 0)` — and that is CORRECT THERE, because the form is
+     * rendered with the current values in it, so a browser always posts all four. An HTTP client does
+     * not. A phone sending `tier_benefit` alone would have `boolean()` answer **false** for an absent
+     * `tier_published` and silently take a live storefront label down, blank the benefit and zero the
+     * rank: three unasked-for writes from one asked-for one. That is the defect `updateTier()` was
+     * built to prevent, arriving through the door that mirrors it.
+     *
+     * SO THE WIRE CONTRACT HERE IS A PARTIAL UPDATE, keyed on KEY EXISTENCE and not on truthiness
+     * (`has()`, not `filled()` — `filled()` would make `""` and `0` unsendable, and `""` is how a
+     * merchant CLEARS a benefit and `0` is a real rank). A key the request does not carry is not
+     * written. `App\Support\Commerce\ProductBundle::pricingRuleIn()` takes the same decision for the
+     * same reason and is the in-repo precedent: `array_key_exists` rather than `??`, because a key
+     * the caller omitted and a key they sent badly are different facts and must not collapse into
+     * one. (THIS SENTENCE CITED `definitionFrom()` UNTIL `CitedMethodsExistTest` REFUSED IT — a
+     * method of that name exists nowhere on that class, and the citation read as verified while
+     * naming nothing. The plausible-sounding wrong name is the failure mode that test exists for.)
+     *
+     * AND THE PUBLISHED-WITH-NO-NAME INVARIANT IS CHECKED ON THE RESULT, NOT ON THE REQUEST, which is
+     * the one place this door is deliberately STRICTER than the web's. The web rule is
+     * `required_if:tier_published,1,true,on`, i.e. a statement about what was POSTED; under a partial
+     * update the published flag and the name can arrive in different requests, so a request carrying
+     * only `tier_published=1` would satisfy that rule and still leave a row `ProgrammeTier` refuses to
+     * show. The merged values are what a shopper is affected by, so the merged values are what is
+     * validated — the same predicate `ProgrammeTier::publishedFor()` applies (`published` AND a
+     * non-blank public name), asked of the state this request would create.
+     */
+    public function update(Request $request, $id): JsonResponse
+    {
+        $principal = auth('web')->user();
+
+        if (! $principal instanceof User) {
+            return $this->error([], __(self::REFUSED_NOT_AUTHORISED));
+        }
+
+        if (! $this->permits($principal)) {
+            return $this->error([], __(self::REFUSED_NOT_AUTHORISED));
+        }
+
+        $storeId = AdminApiStore::forPrincipal($request, $principal);
+
+        if ($storeId === null) {
+            return $this->error([], __(self::REFUSED_NO_STORE));
+        }
+
+        /* NO ROUTE-MODEL BINDING, for `show()`'s reason: a bound model resolves before any gate runs. */
+        $segment = CustomerSegment::forStore($storeId)->where('id', (int) $id)->first();
+
+        if ($segment === null) {
+            return $this->error([], __(self::REFUSED_NOT_FOUND));
+        }
+
+        /*
+         * THE TYPES OF WHATEVER ARRIVED. Every rule is `nullable`, because absence is meaningful here
+         * and is handled below rather than by a rule; what these refuse is a key that IS present and
+         * is the wrong shape. The `max:` figures are the web's, so the two doors cannot disagree about
+         * what fits in the column.
+         */
+        $validator = \Validator::make($request->all(), [
+            'tier_published' => 'nullable|boolean',
+            'tier_public_name' => 'nullable|string|max:60',
+            'tier_benefit' => 'nullable|string|max:255',
+            'tier_rank' => 'nullable|integer|min:0|max:65535',
+        ]);
+
+        if ($validator->fails()) {
+            return $this->error([], $validator->getMessageBag()->first());
+        }
+
+        /*
+         * THE MERGE. `has()` asks whether the key is in the payload at all — a `null` value counts as
+         * sent, which is how a merchant clears the public name or the benefit.
+         */
+        $published = $request->has('tier_published')
+            ? $request->boolean('tier_published')
+            : (bool) $segment->tier_published;
+
+        $publicName = $request->has('tier_public_name')
+            ? self::trimmedOrNull($request->input('tier_public_name'))
+            : ($segment->tier_public_name === null ? null : (string) $segment->tier_public_name);
+
+        $benefit = $request->has('tier_benefit')
+            ? self::trimmedOrNull($request->input('tier_benefit'))
+            : ($segment->tier_benefit === null ? null : (string) $segment->tier_benefit);
+
+        $rank = $request->has('tier_rank')
+            ? (int) $request->input('tier_rank')
+            : (int) $segment->tier_rank;
+
+        /*
+         * THE INVARIANT, ON THE MERGED STATE. A published tier with no shopper-facing name is a row
+         * `ProgrammeTier` will not show, so accepting it would store a state the product then lies
+         * about — `show()`'s `shown_to_shoppers` would answer false while `published` answered true.
+         * The message is the web's own, so a merchant reads one sentence on both surfaces.
+         */
+        if ($published && ($publicName === null || $publicName === '')) {
+            return $this->error([], __(self::REFUSED_PUBLISHED_WITHOUT_NAME));
+        }
+
+        $wasPublished = (bool) $segment->tier_published;
+
+        $segment->tier_published = $published;
+        $segment->tier_public_name = $publicName;
+        $segment->tier_benefit = $benefit;
+        $segment->tier_rank = $rank;
+        $segment->save();
+
+        /*
+         * WHICH WAY IT WENT, in the web handler's four cases and its words. "Saved" is true of every
+         * transition and tells a merchant nothing about whether a label is now live on their
+         * storefront, which is the one thing they opened this screen to change.
+         */
+        if ($published) {
+            $message = $wasPublished
+                ? __('The tier shoppers see has been updated.')
+                : __('The tier is now shown to the shoppers in it.');
+        } else {
+            $message = $wasPublished
+                ? __('The tier is no longer shown to shoppers.')
+                : __('Saved. This tier is not shown to shoppers.');
+        }
+
+        /*
+         * THE REPLY IS THE ROW AS IT NOW STANDS, including `shown_to_shoppers` from the authoritative
+         * query rather than from the boolean just written — so an app re-renders from the server's
+         * view of the world and cannot drift from it. `show()`'s payload shape is reused key for key,
+         * because an app that can parse one of these must be able to parse the other.
+         */
+        $live = ProgrammeTier::publishedFor($storeId)
+            ->contains(static fn (CustomerSegment $row): bool => (int) $row->id === (int) $segment->id);
+
+        return $this->success([
+            'store_id' => $storeId,
+            'message' => $message,
+            'segment' => [
+                'id' => (int) $segment->id,
+                'name' => (string) $segment->name,
+            ],
+            'tier' => [
+                'published' => (bool) $segment->tier_published,
+                'public_name' => $segment->tier_public_name === null ? null : (string) $segment->tier_public_name,
+                'benefit' => $segment->tier_benefit === null ? null : (string) $segment->tier_benefit,
+                'rank' => (int) $segment->tier_rank,
+                'shown_to_shoppers' => $live,
+            ],
+        ], 'customer segment tier updated');
+    }
+
+    /**
+     * Trim to null, so `""` and `"   "` both clear the column rather than storing whitespace that
+     * `ProgrammeTier`'s `!= ''` predicate would then treat as a name.
+     */
+    private static function trimmedOrNull($value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        $trimmed = trim((string) $value);
+
+        return $trimmed === '' ? null : $trimmed;
+    }
+
     private function permits(User $principal): bool
     {
         if (UserPolicy::isOperator($principal)) {

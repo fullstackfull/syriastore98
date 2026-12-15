@@ -72,6 +72,265 @@ class Mkt005SegmentTierApiDoorTest extends SecurityTestCase
 
     private const RESOLVER = 'app/Support/Api/AdminApiStore.php';
 
+
+    /*
+     * ============================================================================================
+     * THE WRITE DOOR. `POST api/admin/customer-segments/{id}/tier`.
+     *
+     * The read half of this door shipped and the write half did not, so the Flutter admin could print
+     * a tier label and not change it while the web could. These cases are its AUTHORIZATION, keyed on
+     * the refusal REASON rather than the status -- a gateless handler's own "not found" branch answers
+     * with the same envelope as a gate, so a status assertion photographs both as one fact.
+     * ============================================================================================
+     */
+
+    public function test_the_write_route_is_declared_once_inside_the_admin_group_with_the_family_middleware(): void
+    {
+        $routes = collect(\Route::getRoutes()->getRoutes())
+            ->filter(static fn ($r): bool => $r->uri() === 'api/admin/customer-segments/{id}/tier')
+            ->values();
+
+        /*
+         * TWO ROUTES ON ONE URI IS THE CORRECT ANSWER HERE, and asserting it is the point: the read is
+         * a GET and the write is a POST, so neither shadows the other. A single route on this URI
+         * would mean the write was never registered; three would mean a duplicate declaration, which
+         * silently drops the earlier middleware.
+         */
+        $this->assertCount(2, $routes, 'the read and the write must both be declared on this URI, once each');
+
+        $write = $routes->first(static fn ($r): bool => in_array('POST', $r->methods(), true));
+
+        $this->assertNotNull($write, 'no POST is declared on the tier URI, so the app cannot write a tier');
+        $this->assertSame(
+            CustomerSegmentTierApiController::class . '@update',
+            $write->getActionName()
+        );
+
+        foreach (['custom.auth', 'AdminApiLog'] as $required) {
+            $this->assertContains(
+                $required,
+                $write->gatherMiddleware(),
+                "the write door lost the {$required} middleware the rest of this family carries"
+            );
+        }
+    }
+
+    /**
+     * EACH LIMB OF THE THREE-LIMB GATE, PINNED BY THE PRINCIPAL THAT ONLY THAT LIMB ADMITS.
+     *
+     * The list door's own case records why: on the sibling `index()`, nine mutants were run and two
+     * survived every one of 31 green cases, both in this gate, because the fixtures each satisfied a
+     * second limb. A three-limb gate needs a principal per limb or two of the three are unasserted
+     * while the suite reads green. The same fixtures are used here, for the same reason.
+     */
+    public function test_the_write_admits_each_principal_by_the_limb_that_alone_admits_them(): void
+    {
+        // ---- LIMB 2 ALONE: the tenant owner, holding no permission.
+        $f = $this->tenant(permitted: false);
+        $segment = $this->segment($f['store'], ['tier_public_name' => 'Gold members']);
+
+        $this->assertFalse(
+            (bool) $f['merchant']->isAbleTo(CustomerSegmentTierApiController::PERMISSION),
+            'the owner fixture holds the permission, so limb 3 would admit it and limb 2 would again be untested'
+        );
+
+        $owned = $this->bearer($f['merchant'])
+            ->postJson($this->path((int) $segment->id), ['tier_benefit' => 'Owner wrote this.']);
+
+        $this->assertSame(1, $owned->json('status'));
+        $this->assertSame('Owner wrote this.', $owned->json('data.tier.benefit'));
+
+        // ---- LIMB 1 ALONE: the `'Super Admin'` spelling. `isOperator()` folds case so this IS the
+        // operator; `creatorId()` compares `type` with a case-SENSITIVE `==` so it is NOT its own
+        // tenant root; and it holds no role at all. Neither limb 2 nor limb 3 can admit it.
+        $operator = User::find($this->makeMerchant(['type' => 'Super Admin'])->id);
+        Cache::forget('admin_details');
+
+        $this->assertTrue(\App\Policies\UserPolicy::isOperator($operator));
+        $this->assertNotSame(
+            (int) $operator->id,
+            (int) $operator->creatorId(),
+            'this spelling is its own tenant root, so limb 2 would admit it and limb 1 would again be untested'
+        );
+        $this->assertFalse((bool) $operator->isAbleTo(CustomerSegmentTierApiController::PERMISSION));
+
+        $byOperator = $this->bearer($operator)->postJson(
+            $this->path((int) $segment->id, '?store_id=' . $f['store']->id),
+            ['tier_benefit' => 'Operator wrote this.']
+        );
+
+        $this->assertSame(1, $byOperator->json('status'));
+        $this->assertSame('Operator wrote this.', $byOperator->json('data.tier.benefit'));
+
+        // ---- LIMB 3 ALONE: permitted staff. `created_by` is their employer, so `creatorId()` is not
+        // their own id and limb 2 cannot admit them; they are not an operator either.
+        $staff = $this->staffOf($f['merchant'], $f['store'], permitted: true);
+        Cache::forget('admin_details');
+
+        $this->assertFalse(\App\Policies\UserPolicy::isOperator($staff));
+        $this->assertNotSame(
+            (int) $staff->id,
+            (int) $staff->creatorId(),
+            'the staff fixture is its own tenant root, so limb 2 would admit it and limb 3 would again be untested'
+        );
+
+        $byStaff = $this->bearer($staff)
+            ->postJson($this->path((int) $segment->id), ['tier_benefit' => 'Staff wrote this.']);
+
+        $this->assertSame(1, $byStaff->json('status'));
+        $this->assertSame('Staff wrote this.', $byStaff->json('data.tier.benefit'));
+    }
+
+    public function test_a_merchant_without_the_permission_cannot_write_and_is_refused_by_reason(): void
+    {
+        $f = $this->tenant(permitted: false);
+        $segment = $this->segment($f['store'], ['tier_benefit' => 'Untouched.']);
+
+        /*
+         * NOT THE TENANT OWNER, so limb 2 cannot admit them either -- a staff member of the tenant
+         * holding no permission is the only principal all three limbs refuse.
+         */
+        $staff = $this->staffOf($f['merchant'], $f['store'], permitted: false);
+        Cache::forget('admin_details');
+
+        $response = $this->bearer($staff)
+            ->postJson($this->path((int) $segment->id), ['tier_benefit' => 'Should not land.']);
+
+        $response->assertStatus(200);
+        $this->assertSame(0, $response->json('status'));
+        $this->assertSame(
+            CustomerSegmentTierApiController::REFUSED_NOT_AUTHORISED,
+            $response->json('message'),
+            'the refusal must name the REASON: a "not found" here would be the gateless branch'
+        );
+
+        $this->assertSame(
+            'Untouched.',
+            (string) CustomerSegment::withoutGlobalScopes()->findOrFail($segment->id)->tier_benefit,
+            'a refused caller still wrote'
+        );
+    }
+
+    public function test_another_tenants_segment_cannot_be_written_and_is_not_found_rather_than_served(): void
+    {
+        $victim = $this->tenant();
+        $foreign = $this->segment($victim['store'], [
+            'tier_published' => true,
+            'tier_public_name' => 'Victim gold',
+            'tier_benefit' => 'Victim benefit.',
+            'tier_rank' => 11,
+        ]);
+
+        /* A fully permitted merchant of a DIFFERENT tenant: the permission limb admits them to the
+           handler, so only the store predicate stands between them and another store's row. */
+        $attacker = $this->tenant();
+
+        $response = $this->bearer($attacker['merchant'])->postJson(
+            $this->path((int) $foreign->id),
+            ['tier_published' => false, 'tier_public_name' => 'Taken over', 'tier_rank' => 99]
+        );
+
+        $response->assertStatus(200);
+        $this->assertSame(0, $response->json('status'));
+        $this->assertSame(
+            CustomerSegmentTierApiController::REFUSED_NOT_FOUND,
+            $response->json('message')
+        );
+
+        /*
+         * THE ROW ITSELF, READ PAST EVERY SCOPE. `CustomerSegment` IS in `scoped_models`, so a plain
+         * `find()` here answers against whichever tenant happens to be resolved and would report the
+         * row unchanged whether or not the predicate works -- the assertion that passes for the wrong
+         * reason this codebase records.
+         */
+        $stored = CustomerSegment::withoutGlobalScopes()->findOrFail($foreign->id);
+        $this->assertSame(1, (int) $stored->tier_published, 'another tenant unpublished this tier');
+        $this->assertSame('Victim gold', (string) $stored->tier_public_name);
+        $this->assertSame('Victim benefit.', (string) $stored->tier_benefit);
+        $this->assertSame(11, (int) $stored->tier_rank);
+    }
+
+    public function test_an_operator_who_names_no_store_cannot_write_into_store_one(): void
+    {
+        /*
+         * `getCurrentStore()` answers a literal `1` for a `super admin` who has chosen nothing, so an
+         * operator naming no store must be REFUSED rather than silently writing into whichever tenant
+         * happens to hold store id 1. The decoy in `tenant()` burns that id for exactly this.
+         */
+        $f = $this->tenant();
+        $segment = $this->segment($f['store'], ['tier_benefit' => 'Untouched.']);
+
+        $operator = User::find($this->makeMerchant(['type' => 'super admin', 'current_store' => 1])->id);
+        Cache::forget('admin_details');
+
+        $response = $this->bearer($operator)
+            ->postJson($this->path((int) $segment->id), ['tier_benefit' => 'Should not land.']);
+
+        $response->assertStatus(200);
+        $this->assertSame(0, $response->json('status'));
+        $this->assertContains(
+            $response->json('message'),
+            [CustomerSegmentTierApiController::REFUSED_NO_STORE, CustomerSegmentTierApiController::REFUSED_NOT_FOUND],
+            'an operator naming no store was neither refused for want of a store nor told the row is absent'
+        );
+
+        $this->assertSame(
+            'Untouched.',
+            (string) CustomerSegment::withoutGlobalScopes()->findOrFail($segment->id)->tier_benefit
+        );
+    }
+
+    public function test_a_customer_token_and_a_driver_token_cannot_write(): void
+    {
+        /*
+         * BOTH PASS `custom.auth` ON THIS ROUTE AND BOTH LEAVE `auth('web')` EMPTY. A customer-token
+         * probe alone proves nothing -- it takes the safe branch -- so the driver is driven too. This
+         * is the single most productive defect pattern in this codebase.
+         */
+        $f = $this->tenant();
+        $segment = $this->segment($f['store'], ['tier_benefit' => 'Untouched.']);
+
+        foreach ([$this->customerIn($f['store']), $this->driverIn($f['store'])] as $principal) {
+            $response = $this->bearer($principal)
+                ->postJson($this->path((int) $segment->id), ['tier_benefit' => 'Should not land.']);
+
+            $response->assertStatus(200);
+            $this->assertSame(0, $response->json('status'));
+            $this->assertSame(
+                CustomerSegmentTierApiController::REFUSED_NOT_AUTHORISED,
+                $response->json('message'),
+                $principal::class . ' was not refused by reason'
+            );
+        }
+
+        $this->assertSame(
+            'Untouched.',
+            (string) CustomerSegment::withoutGlobalScopes()->findOrFail($segment->id)->tier_benefit
+        );
+    }
+
+    public function test_the_write_handler_never_answers_401(): void
+    {
+        /*
+         * THE SHIPPED FLUTTER APP FORCE-CLEARS ITS SESSION ON ANY 401, so a 401 from a refusal is a
+         * user-visible logout. Every refusal in this family is a 200 carrying `status: 0`.
+         */
+        $f = $this->tenant(permitted: false);
+        $segment = $this->segment($f['store']);
+        $staff = $this->staffOf($f['merchant'], $f['store'], permitted: false);
+        Cache::forget('admin_details');
+
+        foreach ([
+            [$staff, (int) $segment->id],
+            [$staff, 0],
+            [$f['merchant'], 999999],
+        ] as [$principal, $id]) {
+            $this->bearer($principal)
+                ->postJson($this->path($id), ['tier_benefit' => 'x'])
+                ->assertStatus(200);
+        }
+    }
+
     private function path(int $segmentId, string $query = ''): string
     {
         return 'api/admin/customer-segments/' . $segmentId . '/tier' . $query;
@@ -204,19 +463,32 @@ class Mkt005SegmentTierApiDoorTest extends SecurityTestCase
             }
         }
 
-        $this->assertSame(['GET'], array_keys($seen), 'the tier door is not a single GET');
+        /*
+         * THIS READ `['GET']` UNTIL THE WRITE DOOR WAS BUILT, and the change is deliberate rather than
+         * a relaxation. The URI now answers a GET (`show`) and a POST (`update`); asserting the SET
+         * exactly still fails on a third method, on a missing one, and on a duplicate declaration
+         * replacing either action -- which is everything the single-GET form caught, plus the write.
+         */
+        $this->assertSame(['GET', 'POST'], array_keys($seen), 'the tier door is not exactly a GET and a POST');
 
         $this->assertSame(
             CustomerSegmentTierApiController::class . '@show',
             $seen['GET']['action']
         );
 
-        foreach (['custom.auth', 'AdminApiLog'] as $expected) {
-            $this->assertContains(
-                $expected,
-                $seen['GET']['middleware'],
-                'the tier door lost the middleware pair every sibling in this group carries'
-            );
+        $this->assertSame(
+            CustomerSegmentTierApiController::class . '@update',
+            $seen['POST']['action']
+        );
+
+        foreach (['GET', 'POST'] as $method) {
+            foreach (['custom.auth', 'AdminApiLog'] as $expected) {
+                $this->assertContains(
+                    $expected,
+                    $seen[$method]['middleware'],
+                    "the tier door's {$method} lost the middleware pair every sibling in this group carries"
+                );
+            }
         }
     }
 

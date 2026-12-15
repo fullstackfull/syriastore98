@@ -803,6 +803,23 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
+     * THE WRITE HALF OF THE DOOR ABOVE. The read shipped and the write did not, so the app could print
+     * a tier label and not change it while the web could -- the asymmetry recorded as the parity lane's
+     * one residual.
+     *
+     * SAME URI, DIFFERENT VERB, so it shadows nothing: Laravel keys a route on method+URI, and the
+     * `{slug}` concern the GET's own note records is about GET paths. Declared immediately beside its
+     * reader deliberately -- the two must move together, and a future reader looking for "is there a
+     * write door" finds the answer in one place.
+     *
+     * NOT a `Route::resource` and not `PUT`: this is a PARTIAL update whose absent keys mean "leave
+     * alone", which is `update()`'s whole contract, and POST is what the web form already posts, so
+     * the two surfaces stay spelled the same.
+     */
+    Route::post('customer-segments/{id}/tier', [\App\Http\Controllers\Api\CustomerSegmentTierApiController::class, 'update'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
      * THE LIST THE TIER DOOR ABOVE NEEDS IN ORDER TO BE REACHABLE AT ALL.
      *
      * MEASURED BEFORE IT WAS WRITTEN: nothing in the shipped admin app carries a segment id. The

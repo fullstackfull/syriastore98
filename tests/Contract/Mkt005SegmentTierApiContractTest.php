@@ -113,6 +113,211 @@ class Mkt005SegmentTierApiContractTest extends SecurityTestCase
         return [User::find($merchant->id), $store, $segment];
     }
 
+
+    /*
+     * ============================================================================================
+     * THE WRITE DOOR (`POST api/admin/customer-segments/{id}/tier`).
+     *
+     * The read half shipped and the write half did not, so the app could print a tier label and not
+     * change it while the web could. These cases are the WIRE CONTRACT of the write, and the first
+     * three are the reason the door was held back rather than built with the read.
+     * ============================================================================================
+     */
+
+    /** The write envelope's keys, exactly. `message` is the one key the read does not carry. */
+    private const WRITE_ENVELOPE = ['store_id', 'message', 'segment', 'tier'];
+
+    /** The write's segment block: the two fields needed to say WHICH row was written, and no more. */
+    private const WRITE_SEGMENT = ['id', 'name'];
+
+    public function test_the_write_envelope_carries_exactly_these_keys(): void
+    {
+        [$merchant, , $segment] = $this->scenario();
+
+        $response = $this->bearer($merchant)
+            ->postJson($this->path($segment), ['tier_benefit' => 'Free returns.']);
+
+        $response->assertStatus(200);
+        $this->assertSame(1, $response->json('status'));
+
+        $payload = $response->json('data');
+
+        $this->assertSame(self::WRITE_ENVELOPE, array_keys($payload));
+        $this->assertSame(self::WRITE_SEGMENT, array_keys($payload['segment']));
+
+        /*
+         * THE TIER BLOCK IS THE *SAME* SHAPE AS THE READ DOOR'S, asserted against the read's own
+         * constant rather than a second list. One client model parses both responses; a write that
+         * answered a different shape would make the app need two, and the drift would be silent.
+         */
+        $this->assertSame(self::TIER, array_keys($payload['tier']));
+    }
+
+    public function test_an_absent_key_is_left_alone_rather_than_cleared(): void
+    {
+        /*
+         * THIS IS THE WHOLE REASON THE WRITE DOOR IS NOT A COPY OF THE WEB HANDLER. The web reads all
+         * four fields unconditionally, which is right there because the form is rendered with the
+         * current values in it. A phone sending ONE field must not clear the other three: an absent
+         * `tier_published` through `boolean()` would answer false and take a live storefront label
+         * down, which is the very thing the web handler exists to make deliberate.
+         */
+        [$merchant, , $segment] = $this->scenario([
+            'tier_published' => true,
+            'tier_public_name' => 'Gold members',
+            'tier_benefit' => 'Free delivery on every order.',
+            'tier_rank' => 30,
+        ]);
+
+        $tier = $this->bearer($merchant)
+            ->postJson($this->path($segment), ['tier_benefit' => 'Free returns as well.'])
+            ->json('data.tier');
+
+        $this->assertTrue($tier['published'], 'an absent tier_published unpublished a live tier');
+        $this->assertSame('Gold members', $tier['public_name'], 'an absent name was cleared');
+        $this->assertSame(30, $tier['rank'], 'an absent rank was zeroed');
+        $this->assertSame('Free returns as well.', $tier['benefit'], 'the field that WAS sent did not land');
+
+        /* And the stored row agrees with what was reported, read past any scope. */
+        $stored = CustomerSegment::withoutGlobalScopes()->findOrFail($segment->id);
+        $this->assertSame(1, (int) $stored->tier_published);
+        $this->assertSame('Gold members', (string) $stored->tier_public_name);
+        $this->assertSame(30, (int) $stored->tier_rank);
+    }
+
+    public function test_a_key_sent_as_null_clears_the_field(): void
+    {
+        /*
+         * THE OTHER HALF OF THE SAME CONTRACT, and the reason the handler asks `has()` rather than
+         * `filled()`. If absence means "leave alone", a merchant needs SOME way to clear a benefit —
+         * and `filled()` would treat an explicit `null` and an explicit `""` as absent, making the
+         * field unclearable through the API while the web clears it with an empty input.
+         */
+        [$merchant, , $segment] = $this->scenario(['tier_benefit' => 'Free delivery on every order.']);
+
+        $tier = $this->bearer($merchant)
+            ->postJson($this->path($segment), ['tier_benefit' => null])
+            ->json('data.tier');
+
+        $this->assertNull($tier['benefit'], 'an explicit null did not clear the benefit');
+
+        /* `""` and whitespace clear it too, rather than storing a blank that reads as a value. */
+        [$merchant2, , $segment2] = $this->scenario(['tier_benefit' => 'Something.']);
+        $this->assertNull(
+            $this->bearer($merchant2)->postJson($this->path($segment2), ['tier_benefit' => '   '])->json('data.tier.benefit'),
+            'whitespace was stored instead of clearing the field'
+        );
+    }
+
+    public function test_publishing_without_a_shopper_facing_name_is_refused_on_the_merged_state(): void
+    {
+        /*
+         * THE ONE PLACE THIS DOOR IS DELIBERATELY STRICTER THAN THE WEB. The web rule is
+         * `required_if:tier_published,...`, a statement about what was POSTED. Under a partial update
+         * the flag and the name can arrive in separate requests, so a payload carrying only
+         * `tier_published=1` satisfies that rule and still stores a row `ProgrammeTier` refuses to
+         * show — `published` true while `shown_to_shoppers` is false, which is the single most
+         * expensive thing this family can get wrong. The merged state is what a shopper is affected
+         * by, so the merged state is what is checked.
+         */
+        [$merchant, , $segment] = $this->scenario([
+            'tier_published' => false,
+            'tier_public_name' => null,
+        ]);
+
+        $response = $this->bearer($merchant)
+            ->postJson($this->path($segment), ['tier_published' => true]);
+
+        $response->assertStatus(200);
+        $this->assertSame(0, $response->json('status'));
+        $this->assertSame(
+            CustomerSegmentTierApiController::REFUSED_PUBLISHED_WITHOUT_NAME,
+            $response->json('message')
+        );
+
+        /* And nothing was written — a refused request must not half-apply. */
+        $stored = CustomerSegment::withoutGlobalScopes()->findOrFail($segment->id);
+        $this->assertSame(0, (int) $stored->tier_published, 'a refused publish was stored anyway');
+
+        /*
+         * THE SAME REQUEST SUCCEEDS WHEN THE NAME ARRIVES WITH IT, which is what proves the refusal
+         * above is about the merged state and not about `tier_published` being unwritable at all.
+         */
+        $ok = $this->bearer($merchant)->postJson($this->path($segment), [
+            'tier_published' => true,
+            'tier_public_name' => 'Silver members',
+        ]);
+
+        $this->assertSame(1, $ok->json('status'));
+        $this->assertTrue($ok->json('data.tier.published'));
+        $this->assertTrue($ok->json('data.tier.shown_to_shoppers'));
+    }
+
+    public function test_every_written_field_carries_the_type_the_client_will_parse(): void
+    {
+        [$merchant, , $segment] = $this->scenario();
+
+        $payload = $this->bearer($merchant)->postJson($this->path($segment), [
+            'tier_published' => true,
+            'tier_public_name' => 'Gold members',
+            'tier_benefit' => 'Free delivery.',
+            'tier_rank' => 7,
+        ])->json('data');
+
+        $this->assertIsInt($payload['store_id']);
+        $this->assertIsString($payload['message']);
+        $this->assertIsInt($payload['segment']['id']);
+        $this->assertIsString($payload['segment']['name']);
+        $this->assertIsBool($payload['tier']['published']);
+        $this->assertIsString($payload['tier']['public_name']);
+        $this->assertIsString($payload['tier']['benefit']);
+        $this->assertIsInt($payload['tier']['rank']);
+        $this->assertIsBool($payload['tier']['shown_to_shoppers']);
+
+        /* `"0"` is truthy in both languages; the rank must be a real integer on the wire. */
+        $this->assertSame(7, $payload['tier']['rank']);
+    }
+
+    public function test_the_write_reports_which_way_the_label_went(): void
+    {
+        /*
+         * `message` IS ON THE WIRE BECAUSE "SAVED" IS TRUE OF EVERY TRANSITION AND SAYS NOTHING. The
+         * web handler's docblock takes this decision for the same reason; the four sentences are its
+         * own, so a merchant reads the same words on both surfaces.
+         */
+        [$merchant, , $segment] = $this->scenario(['tier_published' => false, 'tier_public_name' => 'Gold members']);
+
+        $turnedOn = $this->bearer($merchant)
+            ->postJson($this->path($segment), ['tier_published' => true])
+            ->json('data.message');
+        $this->assertSame(__('The tier is now shown to the shoppers in it.'), $turnedOn);
+
+        $turnedOff = $this->bearer($merchant)
+            ->postJson($this->path($segment), ['tier_published' => false])
+            ->json('data.message');
+        $this->assertSame(__('The tier is no longer shown to shoppers.'), $turnedOff);
+    }
+
+    public function test_a_bad_type_on_the_write_is_a_200_carrying_status_zero(): void
+    {
+        [$merchant, , $segment] = $this->scenario();
+
+        /* Never a 422 and never a 401 on this family: the shipped app force-clears its session on a 401. */
+        $response = $this->bearer($merchant)
+            ->postJson($this->path($segment), ['tier_rank' => 'not-a-number']);
+
+        $response->assertStatus(200);
+        $this->assertSame(0, $response->json('status'));
+        $this->assertIsString($response->json('message'));
+    }
+
+    public function test_a_missing_token_on_the_write_is_the_familys_own_401(): void
+    {
+        [, , $segment] = $this->scenario();
+
+        $this->postJson($this->path($segment), ['tier_benefit' => 'x'])->assertStatus(401);
+    }
+
     private function bearer(object $owner)
     {
         return $this->withHeader(
