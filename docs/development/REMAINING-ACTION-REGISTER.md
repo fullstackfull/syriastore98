@@ -348,6 +348,19 @@ stopped there.
   values in it — so a phone omitting a key would reproduce the very defect `updateTier()` exists to
   correct, a merchant re-saving one field and silently taking a storefront label down. **That is a
   separate decision with its own refusal set and is the one residual this lane leaves.**
+  **THAT RESIDUAL IS CLOSED (2026-12-15, `a67724222` + Flutter `96bc67c`), AND THE DECISION THIS
+  PARAGRAPH RESERVED WAS TAKEN THE WAY IT FRAMED IT:** the door is a PARTIAL update keyed on `has()`
+  -- key existence, not `filled()`, because `""` is how a merchant clears a benefit and `0` is a real
+  rank -- so a key the request does not carry is not written and the defect named above cannot occur.
+  The published-with-no-name invariant is checked on the MERGED state rather than the request, which
+  is deliberately stricter than the web's `required_if`. 8 contract cases, 6 write-door authorization
+  cases with a principal per gate limb, three reverted mutations each caught. **The Flutter half
+  carried its own finding, found by this project's own guard rather than by review:** the controller
+  wrote the server's refusal sentence into a field no view read, so five different refusals -- the
+  permission, a foreign segment, a bad type, the invariant, a dropped connection -- all printed one
+  generic *"could not save"*. `test/security/denial_not_empty_success_test.dart` calls that a log-only
+  handler and its own docblock forbids widening the safe set to admit a new file, so the handler was
+  made to report instead.
   **Two mutation findings worth carrying, because 31 green cases did not see either.** Nine mutants
   on the new `index()`; seven caught at once, **two survived the whole file**, both in that gate:
   dropping the OPERATOR limb left 31 green, because the only operator the list cases drove is
@@ -365,6 +378,29 @@ stopped there.
   `kMinInteractiveDimension`, not suppressed. A second refusal (`fixed_header_above_list_shape_test`,
   80.1dp of list left at text scale 2.0 with a 300dp keyboard) was answered by **fully reverting**
   the file and moving the entry to a screen with no flexible child.
+
+- **`INV-001` / `INV-002` — the warehouse WRITE doors (`allocate`, `transfer`) are deliberately NOT
+  published on the admin API, 2026-12-15.** The two READ doors are built and the app calls them
+  (`GET api/admin/warehouses`, `GET api/admin/warehouses/stock`; `P04-P4-02` gap (b)). The two MOVE
+  doors are not, and the reason is a property of this repository's test environment rather than of
+  the feature: `WarehouseInventory::allocate()` and the transfer path rest on `lockForUpdate()`,
+  which **compiles to nothing on SQLite** (CLAUDE.md §1, measured), so no Feature or Contract test
+  here can fail for the concurrency guarantee a published stock-move door would rest on. The web
+  panel's equivalents run against MySQL, where the lock is real.
+  **WHAT IT WOULD TAKE, stated so the next reader does not have to re-derive it:** a real-engine
+  harness under `tests/Support/Security/bin/` in the shape of
+  `verify-coupon-redemption-cap-on-mysql.php` — concurrent allocations against one warehouse row,
+  asserting that the sum never exceeds the source figure — plus that file's own lesson applied
+  before anything is written: **the lock goes on the COUNTS the decision rests on, and the snapshot
+  is pinned by whatever the caller read FIRST**, so `lockForUpdate()` on the warehouse row followed
+  by plain reads of its allocations is the shape that wrote 8 of 1 in that harness. `apt-get update`
+  then `apt-get install -y mariadb-server` brings an engine up in this container (CLAUDE.md §3), so
+  this is not environment-blocked — it is unbuilt, and bounded.
+  **WHY THIS IS A RESIDUAL AND NOT A GAP IN THE JOURNEY.** The merchant journey §04-B asks for is
+  *knowing where the units are*; the web panel keeps the MOVE. A phone that can read the breakdown
+  and not move stock is a coherent surface, which is why the reads shipped alone rather than waiting
+  for an engine harness. If the writes are later built, `FlutterEndpointManifestTest`'s count moves
+  again and its docblock is where that delta belongs.
 
 ## 3.5 The five handed-back residuals, each with its disposition
 

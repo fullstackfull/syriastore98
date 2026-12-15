@@ -57,8 +57,14 @@ use Tests\TestCase;
  * customer's own order list, the sixth `h-20 w-20` thumbnail -- so the pre-order-list reading was
  * *"1,996 of the 2,387 ... 391 are named here"* and only `sites` and `unsafe` moved again.
  *
- * **1,996 of the 2,388 raw-print sites are safe by shape. 392 are named here**, out of 1,456 Blade
- * files of which 508 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
+ * AN EIGHTH SLICE OF THE SAME FEATURE FOLLOWED ON 2026-12-15 -- GAP-274's viewport-fraction half,
+ * five wraps across the collection page's two grids and the three themes' blog cards. `E` again,
+ * safe by shape HELD at 1,996 for the fourth consecutive slice, and `scannableFiles` moved by one
+ * against five new sites because only `collection-list.blade.php` is new to that set. So the
+ * pre-viewport reading was *"1,996 of the 2,388 ... 392 are named here"* out of 508 files.
+ *
+ * **1,996 of the 2,393 raw-print sites are safe by shape. 397 are named here**, out of 1,456 Blade
+ * files of which 509 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
  * **1,996 of the 2,376 raw-print sites are safe by shape. 380 are named here**, out of 1,458 Blade
  * files of which 507 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
  * 1,429, then 1,430, then 1,433, then 1,434, then 1,437, then 1,439 when lane `p-c-fulfil` added the
@@ -472,6 +478,15 @@ final class UnescapedOutputCensusTest extends TestCase
         'resources/views/front_end/pages/cart-list-sidebar.blade.php :: storefront_webp_source($product->image, \\App\\Support\\Storefront\\StorefrontImageSizes::DRAWER_THUMBNAIL, $store->id ?? null)' => 'E',
         'resources/views/front_end/pages/cart-list.blade.php :: storefront_webp_source($product->image, \\App\\Support\\Storefront\\StorefrontImageSizes::LINE_THUMBNAIL, $store->id ?? null)' => 'E',
         'resources/views/front_end/pages/checkout-cart-list.blade.php :: storefront_webp_source($product->image, \\App\\Support\\Storefront\\StorefrontImageSizes::LINE_THUMBNAIL, $store->id ?? null)' => 'E',
+        /* THE TWO COLLECTION GRIDS, `E` for the same reason as the nineteen wraps around
+           them and recorded here rather than left to the shape rule: these are the first
+           `storefront_webp_source()` sites whose `sizes` is a VIEWPORT FRACTION rather than a
+           fixed width, and a reader checking whether that changed the escaping should find the
+           question already asked. It does not -- the helper percent-encodes each path segment
+           and `e()`s the whole URL it builds, and the `sizes` string never reaches the path.
+           The constants are class constants, so no request byte reaches either attribute. */
+        'resources/views/front_end/pages/collection-list.blade.php :: storefront_webp_source($category->image_path, \\App\\Support\\Storefront\\StorefrontImageSizes::COLLECTION_FEATURE_TILE, $store->id ?? null)' => 'E',
+        'resources/views/front_end/pages/collection-list.blade.php :: storefront_webp_source($category->image_path, \\App\\Support\\Storefront\\StorefrontImageSizes::COLLECTION_TILE, $store->id ?? null)' => 'E',
         'resources/views/front_end/partials/complement-rail.blade.php :: storefront_webp_source($ssSuggestedProduct->cover_image_path ?? null, \\App\\Support\\Storefront\\StorefrontImageSizes::COMPLEMENT_THUMBNAIL, $store->id ?? null)' => 'E',
         'resources/views/front_end/pages/product-detail.blade.php :: storefront_webp_source($item->image_path, \\App\\Support\\Storefront\\StorefrontImageSizes::PRODUCT_MAIN, $product->store_id)' => 'E',
         'resources/views/front_end/pages/product-detail.blade.php :: storefront_webp_source($item->image_path, \\App\\Support\\Storefront\\StorefrontImageSizes::PRODUCT_THUMBNAIL, $product->store_id)' => 'E',
@@ -540,6 +555,7 @@ final class UnescapedOutputCensusTest extends TestCase
         'themes/greentic/views/components/product-card.blade.php :: \\App\\Models\\Product::getProductPrice($product, $store)' => 'V',
         'themes/greentic/views/components/product-card.blade.php :: \\App\\Models\\Product::productSalesPage( $store->slug, $product->id, false)' => 'V',
         'themes/greentic/views/components/product-card.blade.php :: storefront_webp_source($product->cover_image_path, \\App\\Support\\Storefront\\StorefrontImageSizes::PRODUCT_CARD, $product->store_id)' => 'E',
+        'themes/greentic/views/components/blog-card.blade.php :: storefront_webp_source($blog->cover_image_path, \\App\\Support\\Storefront\\StorefrontImageSizes::BLOG_CARD, $store->id ?? null)' => 'E',
         'themes/greentic/views/components/product-card.blade.php :: strip_tags($product->description)' => 'S',
         'themes/greentic/views/front_end/common/offer.blade.php :: $themeSettings[\'offer_title\'] ?? __(\'Limited Time Offer\')' => 'T',
         'themes/greentic/views/front_end/common/offer.blade.php :: \\App\\Models\\Product::getProductPrice($item, $store)' => 'V',
@@ -586,6 +602,7 @@ final class UnescapedOutputCensusTest extends TestCase
         'themes/stylique/views/components/product-card.blade.php :: \\App\\Models\\Product::getProductPrice($product, $store)' => 'V',
         'themes/stylique/views/components/product-card.blade.php :: \\App\\Models\\Product::productSalesPage( $store->slug, $product->id, false)' => 'V',
         'themes/stylique/views/components/product-card.blade.php :: storefront_webp_source($product->cover_image_path, \\App\\Support\\Storefront\\StorefrontImageSizes::PRODUCT_CARD, $product->store_id)' => 'E',
+        'themes/stylique/views/components/blog-card.blade.php :: storefront_webp_source($blog->cover_image_path, \\App\\Support\\Storefront\\StorefrontImageSizes::BLOG_CARD, $store->id ?? null)' => 'E',
         /*
          * `$admin_css` IS GONE FROM THIS LAYOUT AND ITS ROW IS REMOVED WITH IT -- P01-OWN-12 /
          * owner decision D10. stylique carried TWO `storecss` print sites: `$storecss`, reading
@@ -626,6 +643,7 @@ final class UnescapedOutputCensusTest extends TestCase
         'themes/techzonix/views/components/product-card.blade.php :: \\App\\Models\\Product::getProductPrice ($product, $store)' => 'V',
         'themes/techzonix/views/components/product-card.blade.php :: \\App\\Models\\Product::productSalesPage( $store->slug, $product->id, false)' => 'V',
         'themes/techzonix/views/components/product-card.blade.php :: storefront_webp_source($product->cover_image_path, \\App\\Support\\Storefront\\StorefrontImageSizes::PRODUCT_CARD, $product->store_id)' => 'E',
+        'themes/techzonix/views/components/blog-card.blade.php :: storefront_webp_source($blog->cover_image_path, \\App\\Support\\Storefront\\StorefrontImageSizes::BLOG_CARD, $store->id ?? null)' => 'E',
         'themes/techzonix/views/front_end/common/offer.blade.php :: \\App\\Models\\Product::getProductPrice($product, $store)' => 'V',
         'themes/techzonix/views/front_end/common/sale.blade.php :: $themeSettings[\'more_offer_big_text\'] ?? __(\'Summer Sale is Live!\')' => 'T',
         'themes/techzonix/views/front_end/common/sale.blade.php :: $themeSettings[\'more_offer_button\'] ?? __(\'Shop the Sale\')' => 'T',
@@ -1741,7 +1759,17 @@ final class UnescapedOutputCensusTest extends TestCase
            and `unsafe` held, and the test answered 385. Only ONE file is new to `scannableFiles`
            (`front_end/partials/complement-rail.blade.php`); the other four already held a raw print,
            which is why that figure moves by one while `sites` moves by five. RE-MEASURED, not summed. */
-        $this->assertSame(508, count(Census::scannableFiles($this->root())),
+        /* 508 -> 509, 2,388 -> 2,393 and NAMED 392 -> 397 [2026-12-15, GAP-274 viewport-fraction
+           half]: FIVE more `storefront_webp_source()` wraps -- the collection page's two grids
+           (its featured tile and its tile grid) and one blog card per theme. ALL FIVE take `E`,
+           the same disposition as the twenty before them, so safe-by-shape HOLDS AT 1,996 for the
+           fourth time running and the `Form::`/`Html::` figure does not move at all. These are the
+           first wraps whose `sizes` is a viewport fraction rather than a fixed width; that changes
+           what the BROWSER picks and nothing about what the helper escapes. ONE file is new to
+           `scannableFiles` -- `front_end/pages/collection-list.blade.php` -- while the three
+           blog-card files each already held a raw print, which is again why that figure moves by
+           one against five new sites. RE-MEASURED on this tree, not summed. */
+        $this->assertSame(509, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
         /* 2,380 -> 2,382 ON 2026-12-06 AT INTEGRATION: exactly the two `{!! nl2br(e($body)) !!}`
            sites named beside `scannableFiles` above. Both are safe BY SHAPE, so `unsafe` stays at
@@ -1764,9 +1792,9 @@ final class UnescapedOutputCensusTest extends TestCase
            thumbnail, which the cart slice had named as NOT DONE for a reason that measured false.
            `E` again, safe-by-shape HELD at 1,996 once more, `scannableFiles` unmoved (that file
            already held a `ProductVariant::variantlist()` raw print). RE-MEASURED, not summed. */
-        $this->assertSame(2388, count($sites),
+        $this->assertSame(2393, count($sites),
             'the number of raw-print sites changed. Update the docblock figure and read the new ones');
-        $this->assertSame(392, count($unsafe),
+        $this->assertSame(397, count($unsafe),
             'the number of sites needing a disposition changed. Update the docblock figure');
         // 2,005 safe by shape on the merged tree: `p-c-fulfil`'s two new sites were both safe (377
         // unmoved then), and lane `p-a-bundles` moved `unsafe` 377 -> 380 (three `V` sites, in the
@@ -1852,7 +1880,7 @@ final class UnescapedOutputCensusTest extends TestCase
         ksort($byCode);
 
         $this->assertSame(
-            ['C' => 59, 'E' => 58, 'F' => 10, 'J' => 30, 'L' => 30, 'M' => 63, 'R' => 19, 'S' => 15, 'T' => 71, 'V' => 37],
+            ['C' => 59, 'E' => 63, 'F' => 10, 'J' => 30, 'L' => 30, 'M' => 63, 'R' => 19, 'S' => 15, 'T' => 71, 'V' => 37],
             $byCode,
             'the disposition distribution changed. If a site was re-dispositioned, say why in the '
             . 'entry or in NOTES and update the J43 report, which quotes these figures'

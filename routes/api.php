@@ -895,6 +895,39 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     Route::get('orders/pick-list', [\App\Http\Controllers\Api\OrderPickListApiController::class, 'index'])
         ->middleware(['custom.auth', 'AdminApiLog']);
 
+    /*
+     * `INV-001` / `INV-002` — WHERE THE UNITS ARE. THE TWO WAREHOUSE READ DOORS.
+     *
+     * The web panel has shipped `warehouses`, `warehouses/stock`, the allocation SET and `INV-003`'s
+     * MOVE since `INV-001`, and this file declared NO warehouse route at all -- which the two
+     * comments above, at `random-product` and at the pick-list, had each described in passing: a
+     * merchant standing in their own warehouse holding a phone could see what was RESERVED and what
+     * was being PICKED and not where anything IS. These are the read half, mirroring the two web
+     * SCREENS one for one.
+     *
+     * READ ONLY, AND THE WRITES ARE NOT HERE BY DECISION RATHER THAN BY OMISSION. `INV-003`'s MOVE
+     * and the allocation SET carry their own refusal set and two MySQL concurrency harnesses whose
+     * guarantees are about a REAL engine -- `lockForUpdate()` compiles to nothing on SQLite, so no
+     * Feature test in this repository can fail for a concurrency defect in a new write door. A read
+     * door cannot oversell anything.
+     *
+     * THE GATE IS THE WEB TWIN'S OWN METHOD, `WarehouseController::permits()`, called rather than
+     * copied: operator first (`isAbleTo()` alone refuses the platform operator), then the tenant
+     * root, then `Manage Products` EVALUATED IN THIS STORE. The store comes from the PRINCIPAL
+     * ({@see \App\Support\Api\AdminApiStore}) and an operator who has named no merchant is
+     * refused rather than served store 1. Both refusal sentences are that controller's constants.
+     *
+     * THERE IS NO `GET warehouses/{id}` HERE, so `warehouses/stock` has no literal-versus-placeholder
+     * ordering question to get wrong -- the same note the web declarations carry, and worth repeating
+     * because later declarations REPLACE earlier ones for the same method+URI in this codebase and
+     * silently drop the earlier middleware.
+     */
+    Route::get('warehouses', [\App\Http\Controllers\Api\WarehouseApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    Route::get('warehouses/stock', [\App\Http\Controllers\Api\WarehouseApiController::class, 'stock'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
 });
 
 

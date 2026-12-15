@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            102,
+            104,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -252,6 +252,32 @@ class FlutterEndpointManifestTest extends TestCase
              * `customerSegmentTierUrl` CARRIES A `{segment}` PLACEHOLDER for the reason the release
              * field's note above gives, and it is now repo B's SECOND parameterised constant, so
              * that note's "only" is history.
+             *
+             * 102 -> 104 on 2026-12-15 [INV-001 / INV-002, P04-P4-02 gap (b)], the same
+             * regeneration command against repo B on `claude/admiring-goldberg-74e7u4`.
+             *
+             * THE DELTA, two additions, both GETs:
+             *     warehousesUrl        /warehouses
+             *     warehouseStockUrl    /warehouses/stock
+             *
+             * `server-api-routes.json` MOVES WITH THIS ONE -- 224 -> 226 -- so by the rule the
+             * previous delta wrote down, this is a new SURFACE rather than a new caller. It is:
+             * `routes/api.php` held ZERO warehouse routes before this change (measured by grep
+             * over the whole file), while the web panel has shipped `warehouses.index`,
+             * `.stock`, `.allocate` and `.transfer` since Phase 04. A merchant holding only the
+             * app could not see WHICH warehouse held the units they were selling.
+             *
+             * THE WRITES ARE ABSENT BY DECISION, NOT BY OVERSIGHT, and the route file records it
+             * beside the two declarations: `warehouses.allocate` and `.transfer` rest on
+             * `lockForUpdate()`, which compiles to NOTHING on SQLite, so no test in this
+             * repository can fail for the concurrency guarantee those doors would be published
+             * on. Two GET doors are the part that can be measured here. If a later change adds
+             * the writes, this count moves again and that is the right place to say so.
+             *
+             * NEITHER CONSTANT IS PARAMETERISED. `/warehouses/stock` takes `?page=` and
+             * `?product_id=` as QUERY values, which `ContractChecker::resolve()` never sees --
+             * the path resolves exactly, and the pagination contract is pinned by
+             * `Inv001WarehouseApiContractTest` instead.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -272,7 +298,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            '64b9d9e6426ab3863ada224b19c2a7a6f09cd5bebd1eeb15d5e509962bcde390',
+            '4736c8069e550136a011060010088acc679c1294353ac94f0dbe7b690d76152b',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"

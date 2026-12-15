@@ -38,7 +38,7 @@ it is better than the web panel.
 
 ## 2. The shared API surface
 
-**102 endpoint fields** are declared in `lib/utils/base_api.dart` — **101 the app calls and 1
+**104 endpoint fields** are declared in `lib/utils/base_api.dart` — **103 the app calls and 1
 commented out** — all under `routes/api.php`'s single `Route::prefix('admin')->as('admin.')->group(...)`
 declaration. The storefront API (`api/{slug}/...`)
 is called by **no client in either repository**.
@@ -85,10 +85,39 @@ The list door mirrors `CustomerSegmentController::index()`, which has shipped on
 constant does, which makes it the app's **second** parameterised constant — the paragraph above says
 "only", and that was true when it was written.
 
-All three are **read-only GETs**. The web's tier door is a POST and is deliberately not mirrored: its
+All three arrived as **read-only GETs**, and **THIS PARAGRAPH SAID THE WRITE WAS "deliberately not
+mirrored" UNTIL 2026-12-15, WHEN `MKT-005` MIRRORED IT** — `POST api/admin/customer-segments/{id}/tier`
+now exists beside the GET, on the SAME URI, which is why the endpoint count did not move for it (the
+app reuses `customerSegmentTierUrl`, exactly as `stockHoldsUrl` carries two verbs). The reason the
+paragraph gave for not mirroring it was real and became the DOOR'S OWN CONTRACT rather than an
+argument against building it: the API door is a **partial update keyed on key EXISTENCE**
+(`$request->has()`, never `filled()` — `""` is how a merchant clears a benefit and `0` is a real
+rank), so a key the phone does not send is not written, and the published-with-no-public-name
+invariant is checked on the MERGED state rather than on the request, which makes it stricter than the
+web's `required_if`. The original wording, kept because it is what a reader of this section believed: its
 handler records why a blank field may mean *"clear this"* there (that form is rendered with the
 current values in it), so a phone omitting a key would reproduce the defect `updateTier()` exists to
 correct — a merchant re-saving one field and silently taking a storefront label down.
+
+**102 -> 104 on 2026-12-15, AND THE SERVER ROUTE COUNT MOVES AGAIN — `server-api-routes.json`
+224 -> 226.** The two constants are `warehousesUrl` (`GET /warehouses`) and `warehouseStockUrl`
+(`GET /warehouses/stock`). By the rule the delta above established, the pair of numbers says this is a
+new SURFACE: `routes/api.php` held **zero** warehouse routes before this change, while the web panel
+has shipped `warehouses.index`, `.stock`, `.allocate`, `.transfer`, `.edit`, `.update` and `.destroy`
+since Phase 04. A merchant holding only the app could see a product's total stock and never which
+warehouse held it — and `routes/api.php` contains the sentence *"a merchant standing in their
+warehouse with a phone"* twice, in prose about other doors, which is the shape of the gap.
+
+**THE WRITES ARE ABSENT BY DECISION AND THE ROUTE FILE RECORDS IT.** `warehouses.allocate` and
+`.transfer` rest on `lockForUpdate()`, which compiles to **nothing** on SQLite — CLAUDE.md §1's own
+measurement — so no test in this repository can fail for the concurrency guarantee those doors would
+be published on, and publishing a stock MOVE whose guarantee cannot be measured here is a worse
+outcome than publishing neither. The two reads are the part that can be measured. Both are declared
+inside the admin group with `['custom.auth', 'AdminApiLog']`, and the installation check runs AFTER
+the permission gate so an unauthorised caller learns nothing about whether the dimension exists.
+`WarehouseInventory::available()` is **false in production** until an owner runs the migration, which
+is why both payloads carry `installed` and the app renders a named not-installed state rather than an
+error.
 
 **The authority for the figure is the generated manifest, not this sentence.**
 `tests/Support/ApiContract/manifests/flutter-endpoints.json` is produced by

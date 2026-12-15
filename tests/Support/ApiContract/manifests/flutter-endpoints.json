@@ -84,6 +84,16 @@
             "commented": false
         },
         {
+            "field": "warehousesUrl",
+            "path": "/warehouses",
+            "commented": false
+        },
+        {
+            "field": "warehouseStockUrl",
+            "path": "/warehouses/stock",
+            "commented": false
+        },
+        {
             "field": "orderListUrl",
             "path": "/orderlist",
             "commented": false

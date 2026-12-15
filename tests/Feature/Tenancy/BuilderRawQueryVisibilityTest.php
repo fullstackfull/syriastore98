@@ -820,7 +820,19 @@ class BuilderRawQueryVisibilityTest extends TestCase
                move the `projection` figure below AND be refused by `Metric::AMOUNT_EXPRESSIONS`'
                closed allowlist, which exists to stop exactly that copy. So the blind-spot
                `builder` figure does not move and no new dynamic fragment needs declaring. */
-            ['app' => 575, 'packages' => 45],
+            /* 575 -> 576 in app/ on 2026-12-15 [`INV-001` / `INV-002`]: the one
+               `DB::table('product_variants')` statement in
+               `Api\WarehouseApiController::variantBreakdowns()`. The attribution and the
+               scoped/unscoped reading are recorded against `RawQueryTenancyInventoryTest`'s own
+               per-directory assertion rather than restated here -- this file's premise exists to
+               AGREE with that census, and a second copy of the reasoning is a second thing to go
+               stale.
+               RELEVANT TO THIS FILE'S OWN SUBJECT: it is not builder-raw. It is
+               `where`/`orderBy`/`get` with bound parameters, and the whole controller contains no
+               `DB::raw`, `selectRaw`, `whereRaw`, `havingRaw` or `orderByRaw` -- so the
+               invisible-site count below does not move and no new dynamic fragment needs
+               declaring. */
+            ['app' => 576, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

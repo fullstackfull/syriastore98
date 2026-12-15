@@ -104,7 +104,28 @@ use Illuminate\Support\Facades\Validator;
 class WarehouseController extends Controller
 {
     /** Seeded by `Utility::addNewData()`. See the class docblock before changing this. */
-    private const PERMISSION = 'Manage Products';
+    public const PERMISSION = 'Manage Products';
+
+    /*
+     * THE THREE REFUSALS, AS CONSTANTS, BECAUSE A SECOND DOOR NOW GIVES THEM.
+     * `Api\WarehouseApiController` is the phone's twin of this screen and imports these rather than
+     * re-typing them, so the browser and the app cannot come to describe one refusal differently --
+     * the discipline `OrderPickListApiController` records and the reason its web twin carries
+     * constants too. The SENTENCES are unchanged; only their spelling here moved, and they are
+     * already in `resources/lang/ar.json` because this file is one of
+     * `WarehouseStringsAreTranslatedTest`'s SOURCES.
+     *
+     * The third has no site in THIS class -- the two screens print it from their own Blade, where
+     * the dimension's absence is a rendering decision rather than a refusal. It lives here so the
+     * API door, which has no Blade, says the same thing; `WarehouseApiDoorTest` asserts the two
+     * views and this constant carry one sentence, so they cannot drift.
+     */
+    public const REFUSED_NOT_AUTHORISED = 'Permission denied.';
+
+    public const REFUSED_NO_STORE = 'No store is selected.';
+
+    public const REFUSED_NOT_INSTALLED =
+        'Warehouses are not available on this installation yet. Ask your administrator to enable them.';
 
     /** How many products the breakdown screen shows at once. */
     private const PER_PAGE = 20;
@@ -121,7 +142,32 @@ class WarehouseController extends Controller
      * corrected form and it is REUSED rather than copied, so this screen cannot drift from the
      * answer the rest of the product gives.
      */
-    private function permits(User $user, int $storeId): bool
+    /*
+     * PUBLIC AND STATIC AS OF 2026-12-15, so the admin-API door evaluates THIS method rather than a
+     * copy of it. The docblock above already argued that `allows()` is reused and not copied "so
+     * this screen cannot drift from the answer the rest of the product gives"; a second door
+     * re-typing the three limbs would be exactly that drift, one level up. Nothing about the limbs
+     * or their ORDER changed -- and the order IS the control, because `isAbleTo()` alone refuses the
+     * platform operator.
+     *
+     * **THE PRECONDITION A CALLER MUST MEET, written down because `public` made it a contract.** Limb
+     * 2 (`creatorId() === id`) says NOTHING about `$storeId`, so `permits($anyTenantRoot, <any store
+     * id>)` answers true. This method decides *may this principal manage products*, never *does this
+     * store belong to them*. **Call it only with a store you have already bounded to the principal**
+     * -- `OperatorStoreSelection::reportStoreId()` here, `AdminApiStore::forPrincipal()` at the API
+     * door, each of which intersects a requested id with the stores the principal actually owns
+     * before this is reached. A caller passing `$request->store_id` straight through would be
+     * reproducing the defect class CLAUDE.md records four separate instances of: a tenant predicate
+     * built from caller input is not a tenant check.
+     *
+     * AND LIMB 1 IS A SHORT-CIRCUIT, NOT A DISTINCT DECISION -- measured 2026-12-15 by deleting it
+     * and finding all 15 door cases still green. `MerchantPermissions::names()` answers `[WILDCARD]`
+     * for any principal `UserPolicy::isOperator()` accepts, so limb 3 admits the operator too. Keep
+     * it (it saves a role query on every operator request) but do not expect a test to isolate it;
+     * `WarehouseApiDoorTest::test_each_gate_limb_is_driven_by_the_principal_that_alone_admits_it()`
+     * records the mutation run and why the survival is correct rather than a coverage hole.
+     */
+    public static function permits(User $user, int $storeId): bool
     {
         if (UserPolicy::isOperator($user)) {
             return true;
@@ -156,7 +202,7 @@ class WarehouseController extends Controller
         $user = auth('web')->user();
 
         if (! $user instanceof User) {
-            return redirect()->route('dashboard')->with('error', __('Permission denied.'));
+            return redirect()->route('dashboard')->with('error', __(self::REFUSED_NOT_AUTHORISED));
         }
 
         $storeId = OperatorStoreSelection::reportStoreId();
@@ -171,11 +217,11 @@ class WarehouseController extends Controller
                merchant's store-scoped roles against a store that matches none of them, and answer
                "no" for a reason that has nothing to do with the grant. Both outcomes are a refusal
                to the same place, so the order costs the caller nothing. */
-            return redirect()->route('dashboard')->with('error', __('No store is selected.'));
+            return redirect()->route('dashboard')->with('error', __(self::REFUSED_NO_STORE));
         }
 
-        if (! $this->permits($user, $storeId)) {
-            return redirect()->route('dashboard')->with('error', __('Permission denied.'));
+        if (! self::permits($user, $storeId)) {
+            return redirect()->route('dashboard')->with('error', __(self::REFUSED_NOT_AUTHORISED));
         }
 
         return $storeId;

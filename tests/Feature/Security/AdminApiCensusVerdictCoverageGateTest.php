@@ -476,6 +476,77 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'proves nothing about the type), and a `store_id` naming another tenant resolves '
                 . 'nothing.',
         ],
+        /*
+         * `INV-001` / `INV-002` -- the two warehouse READ doors. ONE door test carries both, because
+         * both evaluate ONE resolver (`WarehouseApiController::resolve()`) and every authorization
+         * case below drives BOTH paths in a loop -- so splitting the verdict across two files would
+         * be two records of one measurement.
+         */
+        'warehouses' => [
+            'file' => 'tests/Feature/Commerce/WarehouseApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\WarehouseApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_the_product_permission_is_refused_by_reason',
+            'owner' => 'test_the_owning_merchant_is_served_their_warehouses_and_the_breakdown',
+            'tenancy' => 'test_another_tenants_warehouse_and_product_are_absent_from_both_doors',
+            'reason' => '2026-12-15. `INV-001`/`INV-002`\'s warehouse READ doors, the fourth and fifth added after the'
+                . 'censuses. The web panel has shipped the whole warehouse surface since `INV-001` and this API'
+                . 'declared NONE of it, so a merchant standing in their own warehouse holding a phone could see'
+                . 'what was RESERVED and what was being PICKED and not where anything IS. The gate is the web'
+                . 'twin\'s OWN method -- `WarehouseController::permits()`, made public static for this door rather'
+                . 'than copied -- so the three limbs and their ORDER cannot drift between the browser and the'
+                . 'phone: operator first (`isAbleTo()` alone refuses the platform operator), then the tenant root,'
+                . 'then `Manage Products` EVALUATED IN THIS STORE through `MerchantPermissions::allows()`, because'
+                . '`allPermissions()` unions every role with no store predicate anywhere in it. THAT is why this'
+                . 'door resolves the store BEFORE the permission, the opposite of `orders/pick-list` above, which'
+                . 'asks a question with no store in it. The verdict leg is an unpermissioned member of the owning'
+                . 'store refused BY REASON on both doors; the owner leg is served the list in the service\'s own'
+                . 'automatic-selection order and the breakdown with the authoritative total beside it; the tenancy'
+                . 'leg is the one worth reading -- `Product` carries a `StoreScope` and is NOT in `scoped_models`,'
+                . 'so the scope adds no predicate for ANY principal and the handler\'s own store_id predicate is the'
+                . 'whole control, with a `product_id` filter naming another tenant\'s product yielding an EMPTY page'
+                . 'rather than that product. Beyond the three: a shopper\'s and a driver\'s token each pass'
+                . '`custom.auth` and are refused by the `instanceof User` guard before any permission is asked, an'
+                . 'operator naming no merchant is refused rather than served store 1 with a decoy burning id 1, a'
+                . 'merchant naming another tenant\'s `store_id` is refused for want of a STORE rather than for want'
+                . 'of a permission, and the dimension\'s absence is a REFUSAL carrying `installed: false` rather'
+                . 'than an empty list. READ ONLY by decision: the allocation SET and `INV-003`\'s MOVE carry their'
+                . 'own refusal set and two MySQL concurrency harnesses whose guarantees are about a REAL engine,'
+                . 'and `lockForUpdate()` compiles to nothing on SQLite, so no Feature test here could fail for a'
+                . 'concurrency defect in a new write door. A read door cannot oversell.',
+        ],
+        'warehouses/stock' => [
+            'file' => 'tests/Feature/Commerce/WarehouseApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\WarehouseApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_the_product_permission_is_refused_by_reason',
+            'owner' => 'test_the_owning_merchant_is_served_their_warehouses_and_the_breakdown',
+            'tenancy' => 'test_another_tenants_warehouse_and_product_are_absent_from_both_doors',
+            'reason' => '2026-12-15. `INV-001`/`INV-002`\'s warehouse READ doors, the fourth and fifth added after the'
+                . 'censuses. The web panel has shipped the whole warehouse surface since `INV-001` and this API'
+                . 'declared NONE of it, so a merchant standing in their own warehouse holding a phone could see'
+                . 'what was RESERVED and what was being PICKED and not where anything IS. The gate is the web'
+                . 'twin\'s OWN method -- `WarehouseController::permits()`, made public static for this door rather'
+                . 'than copied -- so the three limbs and their ORDER cannot drift between the browser and the'
+                . 'phone: operator first (`isAbleTo()` alone refuses the platform operator), then the tenant root,'
+                . 'then `Manage Products` EVALUATED IN THIS STORE through `MerchantPermissions::allows()`, because'
+                . '`allPermissions()` unions every role with no store predicate anywhere in it. THAT is why this'
+                . 'door resolves the store BEFORE the permission, the opposite of `orders/pick-list` above, which'
+                . 'asks a question with no store in it. The verdict leg is an unpermissioned member of the owning'
+                . 'store refused BY REASON on both doors; the owner leg is served the list in the service\'s own'
+                . 'automatic-selection order and the breakdown with the authoritative total beside it; the tenancy'
+                . 'leg is the one worth reading -- `Product` carries a `StoreScope` and is NOT in `scoped_models`,'
+                . 'so the scope adds no predicate for ANY principal and the handler\'s own store_id predicate is the'
+                . 'whole control, with a `product_id` filter naming another tenant\'s product yielding an EMPTY page'
+                . 'rather than that product. Beyond the three: a shopper\'s and a driver\'s token each pass'
+                . '`custom.auth` and are refused by the `instanceof User` guard before any permission is asked, an'
+                . 'operator naming no merchant is refused rather than served store 1 with a decoy burning id 1, a'
+                . 'merchant naming another tenant\'s `store_id` is refused for want of a STORE rather than for want'
+                . 'of a permission, and the dimension\'s absence is a REFUSAL carrying `installed: false` rather'
+                . 'than an empty list. READ ONLY by decision: the breakdown half of the same pair, sharing the'
+                . 'resolver and therefore the three cases. Its own additions are the per-variant breakdown -- a'
+                . 'variant sells from `product_variants.stock` and not from the product\'s row, which is the defect'
+                . '`P04-P4-02` gap (c) fixed on the web -- and the `product_id` filter, which is caller input'
+                . 'narrowing a set the store predicate has already bounded.',
+        ],
         'orders/pick-list' => [
             'file' => 'tests/Feature/Commerce/Ord008PickListApiDoorTest.php',
             'class' => \Tests\Feature\Commerce\Ord008PickListApiDoorTest::class,

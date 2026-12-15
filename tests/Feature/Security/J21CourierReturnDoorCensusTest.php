@@ -241,8 +241,39 @@ class J21CourierReturnDoorCensusTest extends SecurityTestCase
      * entry (which it then proves, since it now runs). The three doors' own three-principal verdicts
      * -- including a driver token that passes the middleware and is still refused -- live in
      * `Inv002StockHoldPlaceDoorTest` and `Inv002StockHoldReleaseDoorTest`.
+     *
+     * 213 -> 216 on 2026-12-15, AND THE DELTA IS THREE WHERE THE CHANGE IN FRONT OF ME ADDED TWO.
+     * **THE PREDICTION WAS +2, THIS CENSUS MEASURED +3, AND THE THIRD ROUTE HAD ALREADY BEEN PUSHED
+     * WITH THIS FIGURE LEFT AT 213 -- so the branch was carrying a red test before today's work
+     * touched it.** That is the whole argument for the docblock above saying MEASURED, NOT
+     * INCREMENTED, arriving as a correction to the person writing the next entry.
+     *
+     *   +1  `POST api/admin/customer-segments/{id}/tier` [`MKT-005`, commit `a67724222`]. The segment
+     *       tier WRITE door. Its own commit did not re-run `tests/Feature/Security` -- CLAUDE.md
+     *       records the same shape for `tests/Feature/Tenancy` ("the red landed on the integrator two
+     *       merges later, because it is in no lane's per-slice set") and this is that paragraph's
+     *       sibling. Attributed by execution: `git show a67724222 -- routes/api.php` adds exactly one
+     *       `Route::post` and nothing else.
+     *   +2  `GET api/admin/warehouses` and `GET api/admin/warehouses/stock` [`INV-001` / `INV-002`,
+     *       `P04-P4-02` gap (b)], each declared with `['custom.auth', 'AdminApiLog']`.
+     *
+     * READ FOR THIS CENSUS'S OWN QUESTION, ALL THREE, before being counted. The tier door writes four
+     * columns of `customer_segments` through one `$segment->save()` and names `orders`,
+     * `delivered_status` and `return_status` ZERO times, so a courier reaches no return through it
+     * either; it joins the safe set for the same reason the stock-hold trio did, not by being a GET.
+     *
+     * READ FOR THIS CENSUS'S OWN QUESTION BEFORE BEING COUNTED, which is the discipline the 203 -> 207
+     * entry above argues for. A `DeliveryBoy` token DOES pass `custom.auth` at both -- which is why
+     * they belong in the safe set and why `Inv001WarehouseApiContractTest` and `WarehouseApiDoorTest`
+     * each drive one -- and NEITHER can reach a return. `Api\WarehouseApiController` is read-only: it
+     * holds no `update`, `insert`, `save` or `delete` anywhere, names the `orders` table nowhere, and
+     * its only writes-adjacent dependency, `App\Services\WarehouseInventory`, touches
+     * `warehouses`, `product_warehouse_stock`, `products` and `product_variants` and no column of
+     * `orders` at all -- so `delivered_status`, `return_status` and the whole return vocabulary are
+     * unreachable through it. The HALF-TWO classification below therefore gains no entry, which it
+     * then proves by running.
      */
-    private const DECLARED_DRIVER_REACHABLE_ROUTE_COUNT = 213;
+    private const DECLARED_DRIVER_REACHABLE_ROUTE_COUNT = 216;
 
     /** The sentence J21 answers — the one the three gated doors already carried. */
     private const REFUSED_BY_J21 = 'You do not have permission to perform this action.';
