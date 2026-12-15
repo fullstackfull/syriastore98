@@ -543,8 +543,35 @@ final class PriceExplanationTest extends SecurityTestCase
         preg_match_all('/return \[\$reason, \'([a-z_]+)\'\]/', $source, $viaReason);
         preg_match_all('/\'notes\' => \[\'([a-z_]+)\', \'([a-z_]+)\'\]/', $source, $inline);
 
+        /* A CONDITIONAL PUSH IS A FOURTH SHAPE, AND IT WAS A BLIND SPOT UNTIL `PRICE-002`'s MARKET
+           AXIS WALKED INTO IT (2026-12-15). `$pushed` requires the literal to follow `=` directly,
+           so
+               $notes[] = $ssListMarketName !== null ? 'price_list_market_applied' : 'price_list_applied';
+           emitted TWO codes and the census saw NEITHER. The failure it produced was the
+           reverse-direction one — *"`price_list_market_applied` has prose but nothing emits it, so
+           it is dead text a translator is paying to maintain"* — which is exactly backwards from
+           what had happened, and a reader who believed it would have DELETED a live sentence.
+           That is the general hazard: a census blind to a shape does not fall silent, it makes a
+           confident claim in the opposite direction.
+
+           The shape is matched rather than the code rewritten, because rewriting the push into an
+           if/else to please the instrument would leave the instrument blind for the next one and
+           would make this regex dead code. BOTH arms are captured: a ternary that named a code in
+           only one arm would otherwise half-register. */
+        preg_match_all(
+            '/\$notes\[\]\s*=\s*[^;\']*\?\s*\'([a-z_]+)\'\s*:\s*\'([a-z_]+)\'/',
+            $source,
+            $ternary
+        );
+
+        $this->assertNotSame([], $ternary[1], 'premise: the conditional-push branch of this census '
+            . 'matches nothing, so it is dead instrument code rather than a closed blind spot. If '
+            . 'the last ternary push was genuinely removed from the class, delete this branch and '
+            . 'this premise together — do not leave a regex standing over nothing.');
+
         $emitted = array_unique(array_merge(
             $pushed[1], $viaReason[1], $inline[1] ?? [], $inline[2] ?? [],
+            $ternary[1], $ternary[2],
             // The two `unexplainable()` reasons are passed in by the callers rather than written
             // at the push site, so they are enumerated from the call sites' own literals.
             self::reasonsPassedToUnexplainable($source)

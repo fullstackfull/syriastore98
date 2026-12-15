@@ -19,6 +19,10 @@ namespace App\Support\Commerce;
  * `customerGroupId` is `null` for a STORE-WIDE list (every customer of the store) and a positive int
  * (a `customer_segments.id`, MKT-004) for a group-specific one — the distinction a merchant screen
  * states and `PriceExplanation` reports.
+ *
+ * `marketId` is the same shape on the OTHER axis (`PRICE-002` markets): `null` for a rate that
+ * applies in EVERY market — which is what every row configured before markets existed is, and why
+ * adding the axis changed no charge — and a positive `store_markets.id` for one region's rate.
  */
 final class PriceListRate
 {
@@ -26,6 +30,7 @@ final class PriceListRate
         private readonly float $unitPrice,
         private readonly ?int $customerGroupId,
         private readonly int $variantId,
+        private readonly ?int $marketId = null,
     ) {
     }
 
@@ -33,7 +38,7 @@ final class PriceListRate
      * A resolved rate. The reader has already established that `$unitPrice` is positive and that the
      * row belongs to the store it asked for.
      */
-    public static function of(float $unitPrice, ?int $customerGroupId, int $variantId = 0): self
+    public static function of(float $unitPrice, ?int $customerGroupId, int $variantId = 0, ?int $marketId = null): self
     {
         return new self(
             $unitPrice,
@@ -41,6 +46,8 @@ final class PriceListRate
             // passed `(int) null` cannot confuse the two.
             ($customerGroupId !== null && $customerGroupId > 0) ? $customerGroupId : null,
             max(0, $variantId),
+            // The same collapse on the market axis: a 0 is "every market", never market number zero.
+            ($marketId !== null && $marketId > 0) ? $marketId : null,
         );
     }
 
@@ -61,9 +68,21 @@ final class PriceListRate
         return $this->variantId;
     }
 
+    /** The market this rate is for, or `null` when it applies in every market the store sells into. */
+    public function marketId(): ?int
+    {
+        return $this->marketId;
+    }
+
     /** True when this rate applies to every customer of the store rather than to one segment. */
     public function isStoreWide(): bool
     {
         return $this->customerGroupId === null;
+    }
+
+    /** True when this rate applies in every market — the shape of every row that predates `PRICE-002`. */
+    public function appliesToEveryMarket(): bool
+    {
+        return $this->marketId === null;
     }
 }

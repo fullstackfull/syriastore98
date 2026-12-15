@@ -193,6 +193,20 @@ Route::post(
 
 
 
+    /*
+     * `PRICE-002` — THE SHOPPER PICKS THE REGION THEY ARE SHOPPING IN.
+     *
+     * Declared in this group because it is a storefront form like the cart posts beside it: it needs
+     * `ActiveTheme` and `themelanguage` (the confirmation flash is shown in the store's language) and
+     * the `web` group's session and CSRF.
+     *
+     * A POST and not a GET: it changes which price this session is quoted for every product. The
+     * handler takes the store from the ROUTE (`getRouteStoreId()`), never from the session guard, and
+     * `ShopperMarket::choose()` refuses any market that is not that store's own.
+     */
+    Route::post('{storeSlug?}/market', [\App\Http\Controllers\Storefront\ShopperMarketController::class, 'choose'])
+        ->name('storefront.market.choose');
+
     Route::post('{storeSlug?}/product_cart', [CartController::class, 'product_cartlist'])->name('product.cart');
     Route::post('{storeSlug?}/change-cart', [CartController::class, 'change_cart'])->name('change.cart');
     // GAP-267. `Route::post('{storeSlug?}/place-order', [OrderController::class, 'place_order'])

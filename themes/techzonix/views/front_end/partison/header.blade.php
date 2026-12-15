@@ -84,6 +84,7 @@
                  its own <li> (axe list). `display:contents` leaves the flex layout untouched. --}}
             <li style="display: contents;">
             @include('front_end.partials.appearance-toggle')
+            @include('front_end.partials.market-switcher')
             </li>
                 @if(isset($themeSettings['header_wishlist_status']) && $themeSettings['header_wishlist_status'] == 1)
                     <li>

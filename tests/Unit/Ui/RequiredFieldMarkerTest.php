@@ -439,11 +439,23 @@ class RequiredFieldMarkerTest extends TestCase
            the per-row inline-edit `unit_price` on the LIST table, is labelled only by a
            visually-hidden label (its visible name is the "Price" column header), so it is excused a
            marker and counted in the hidden-labelled set below rather than here. */
-        $this->assertSame(208, $withMarker + count($without), sprintf(
+        /* 208 -> 210 ON 2026-12-15 [`PRICE-002`, the MARKETS axis]: the two controls of the "New
+           market" form on `store_markets/index.blade.php` -- `market_name` and `market_code`, the
+           region's display name and its per-store handle -- each carrying a visible `*` marker
+           beside a visible label. The screen's THIRD required control, the inline rename on the
+           list row, is labelled only by a visually-hidden label (its visible name is the "Market"
+           column header) and so is counted in the hidden-labelled set below instead, exactly as
+           `price_lists/index.blade.php`'s inline `unit_price` is. MEASURED, not summed from the
+           two-field intent: the create form's `is_active` checkbox and the per-row active
+           checkbox are NOT required and do not appear here, which is the half of the count a
+           reader would get wrong by reading the view's `required` greps alone (four hits, two
+           countable here). */
+        $this->assertSame(210, $withMarker + count($without), sprintf(
             'The detector now finds %d required merchant fields on the merged tree, RE-MEASURED at '
             . 'the Laravel-12 consolidation (2026-12-12) where PRICE-002 added two on '
             . 'price_lists/index.blade.php (the product select and price input of the "New price '
-            . 'list" form), on top of '
+            . 'list" form) and two more on 2026-12-15 on store_markets/index.blade.php (the market '
+            . 'name and handle of the "New market" form), on top of '
             . 'the p-k-premium integration (2026-12-06), not summed: the integration branch grew the '
             . 'count through INV-002, lanes G/M/L, ANA-003, IAM-001 and J31, and p-k DELETED two '
             . 'unreachable coupon-form copies in order/ (GAP-523, minus eight) and LABELLED two '
@@ -539,7 +551,18 @@ class RequiredFieldMarkerTest extends TestCase
     {
         [, , , $hiddenLabelled] = $this->census();
 
-        $this->assertSame(['channels/imports.blade.php', 'price_lists/index.blade.php'], $hiddenLabelled,
+        /* `store_markets/index.blade.php` JOINED ON 2026-12-15 [`PRICE-002`, markets] and it is the
+           SAME shape as the `price_lists` entry above it rather than a new kind of excuse: the
+           inline rename input on each list row is required, and its only label is
+           `ss-visually-hidden` because the control sits under a visible "Market" column header that
+           already names it. READ before accepting, which is what this message asks for: the field
+           is `name` on `store-markets.update`, the row's own market is its visible context, and a
+           second visible "Market *" beside every row would be noise rather than information. */
+        $this->assertSame([
+            'channels/imports.blade.php',
+            'price_lists/index.blade.php',
+            'store_markets/index.blade.php',
+        ], $hiddenLabelled,
             'The set of required fields excused a visible marker by a visually-hidden label has '
             . 'changed. A NEW entry means somebody hid a label that used to be visible, or added a '
             . 'control whose only label is hidden -- read the field before accepting it. An entry '

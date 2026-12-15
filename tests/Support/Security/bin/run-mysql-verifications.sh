@@ -422,6 +422,19 @@ run_one verify-price002-migration-on-mysql \
   "PRICE002_MYSQL_SOCKET=${SOCK}" "PRICE002_MYSQL_HOST=${HOST}" "PRICE002_MYSQL_PORT=${PORT}" \
   "PRICE002_MYSQL_DATABASE=price002_verify" "PRICE002_MYSQL_USERNAME=${USER_NAME}" "PRICE002_MYSQL_PASSWORD=${PASS}"
 
+# PRICE-002's FOURTH AXIS -- markets (2026-12-15). The sibling above covers the `price_lists` table;
+# this one covers `store_markets`, the nullable `price_lists.market_id` and the resolution ladder.
+# What only a real engine can answer here: whether the per-store handle UNIQUE key is actually
+# enforced past the PHP pre-check (SQLite would accept a composite index of the same shape but the
+# refusal message, the duplicate-entry error, is the control), and whether the summed-specificity
+# resolution picks the same row the Feature suite picks on SQLite. It shares the `PRICE002_MYSQL_*`
+# prefix with the sibling and is handed a DIFFERENT throwaway database on purpose, so the two cannot
+# tread on each other when the roster runs them back to back. Measured on this container's MariaDB
+# 10.11.14: 37 checks, 0 failed.
+run_one verify-price002-markets-on-mysql \
+  "PRICE002_MYSQL_SOCKET=${SOCK}" "PRICE002_MYSQL_HOST=${HOST}" "PRICE002_MYSQL_PORT=${PORT}" \
+  "PRICE002_MYSQL_DATABASE=price002_markets_verify" "PRICE002_MYSQL_USERNAME=${USER_NAME}" "PRICE002_MYSQL_PASSWORD=${PASS}"
+
 run_one verify-coupon-code-matching-on-mysql \
   "COUPON_MYSQL_SOCKET=${SOCK}" "COUPON_MYSQL_HOST=${HOST}" "COUPON_MYSQL_PORT=${PORT}" \
   "COUPON_MYSQL_DATABASE=coupon_verify" "COUPON_MYSQL_USERNAME=${USER_NAME}" "COUPON_MYSQL_PASSWORD=${PASS}"

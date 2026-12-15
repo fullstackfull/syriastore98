@@ -57,6 +57,7 @@
                                 <tr>
                                     <th scope="col">{{ __('Product') }}</th>
                                     <th scope="col">{{ __('Customer group') }}</th>
+                                    <th scope="col">{{ __('Market') }}</th>
                                     <th scope="col">{{ __('Price') }}</th>
                                     <th scope="col">{{ __('Priority') }}</th>
                                     <th scope="col">{{ __('Active') }}</th>
@@ -75,10 +76,26 @@
                                             @endif
                                         </td>
                                         <td>
+                                            @if (($row->market_id ?? null))
+                                                {{ $marketNames[(int) $row->market_id] ?? __('Unknown market') }}
+                                            @else
+                                                {{ __('All markets') }}
+                                            @endif
+                                        </td>
+                                        <td>
                                             <form method="POST" action="{{ route('price-lists.update', $row->id) }}"
                                                   class="d-inline-flex align-items-center gap-2">
                                                 @csrf
                                                 @method('PUT')
+                                                @if (count($markets) > 0)
+                                                    <label class="ss-visually-hidden" for="market_{{ $row->id }}">{{ __('Market') }}</label>
+                                                    <select class="form-control" style="max-width:10rem" id="market_{{ $row->id }}" name="market_id">
+                                                        <option value="">{{ __('All markets') }}</option>
+                                                        @foreach ($markets as $market)
+                                                            <option value="{{ $market->id }}" {{ (int) ($row->market_id ?? 0) === (int) $market->id ? 'selected' : '' }}>{{ $market->name }}</option>
+                                                        @endforeach
+                                                    </select>
+                                                @endif
                                                 <label class="ss-visually-hidden" for="price_{{ $row->id }}">{{ __('Price') }}</label>
                                                 <input class="form-control ss-num" style="max-width:9rem" type="number"
                                                        step="0.0001" min="0.0001" id="price_{{ $row->id }}"
@@ -147,6 +164,18 @@
                                 </select>
                             </div>
 
+                            @if (count($markets) > 0)
+                                <div class="col-sm-3">
+                                    <label class="ss-field__label" for="pl_market">{{ __('Market') }}</label>
+                                    <select class="form-control" id="pl_market" name="market_id">
+                                        <option value="">{{ __('All markets') }}</option>
+                                        @foreach ($markets as $market)
+                                            <option value="{{ $market->id }}">{{ $market->name }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                            @endif
+
                             <div class="col-sm-2">
                                 <label class="ss-field__label" for="pl_price">{{ __('Price') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
                                 <input class="form-control ss-num" type="number" step="0.0001" min="0.0001"
@@ -171,6 +200,16 @@
                         <p class="ss-muted mt-2">
                             {{ __('A customer group is one of your customer segments. Leave it as “All customers” for a price everyone in your store pays. A group price is charged only to a signed-in customer who is a member of that segment.') }}
                         </p>
+
+                        @if (count($markets) > 0)
+                            <p class="ss-muted">
+                                {{ __('A market is a region a shopper chooses in your storefront. Leave it as “All markets” for a price that applies everywhere you sell. When two prices could apply, a customer group wins over a market — so a price you agreed with a group is never replaced by a regional one.') }}
+                            </p>
+                        @else
+                            <p class="ss-muted">
+                                {{ __('You have not named any markets yet, so every price here applies everywhere you sell. Add a market to set a different price for a region.') }}
+                            </p>
+                        @endif
                     </form>
                 @endif
             </div>

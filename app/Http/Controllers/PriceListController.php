@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\CustomerSegment;
 use App\Models\Product;
 use App\Policies\UserPolicy;
+use App\Support\Commerce\MarketDirectory;
 use App\Support\Commerce\PriceListDirectory;
 use Illuminate\Http\Request;
 
@@ -29,7 +30,14 @@ use Illuminate\Http\Request;
  * row the directory writes names it. `Product` and `CustomerSegment` are NOT globally scoped here,
  * so a posted `product_id` / `customer_group_id` is verified to belong to the resolved store with an
  * explicit predicate before it is stored; a posted row `{id}` is made safe by the directory's own
- * `where('store_id', …)` on update/delete.
+ * `where('store_id', …)` on update/delete. A posted `market_id` is checked the same way, through
+ * {@see \App\Support\Commerce\MarketDirectory::knows()} — `store_markets` carries no global scope
+ * either, so without that predicate a merchant could point their own price row at another store's
+ * market and the two stores' price screens would read each other's region names.
+ *
+ * THE MARKET AXIS (`PRICE-002`): a row may name one of this store's markets, or none — and none
+ * means EVERY market, which is what every row written before this axis existed is. The form's
+ * default is therefore "All markets", so saving an untouched row never narrows it.
  */
 class PriceListController extends Controller
 {
@@ -91,6 +99,12 @@ class PriceListController extends Controller
         $segments = CustomerSegment::forStore($resolved)->orderBy('name')->get(['id', 'name']);
         $segmentNames = $segments->pluck('name', 'id');
 
+        // The store's markets. `forStore()` for the NAMES (so a row naming a market the merchant has
+        // since deactivated still renders its name rather than "unknown"), and the ACTIVE ones for
+        // the selects — an inactive market must not be offered as a new choice.
+        $marketNames = MarketDirectory::namesFor($resolved);
+        $markets = MarketDirectory::activeForStore($resolved);
+
         // The store's products, for the create form's select.
         $products = Product::where('store_id', $resolved)
             ->where('status', 1)
@@ -103,6 +117,8 @@ class PriceListController extends Controller
             'segmentNames' => $segmentNames,
             'products' => $products,
             'segments' => $segments,
+            'markets' => $markets,
+            'marketNames' => $marketNames,
         ]);
     }
 
@@ -118,6 +134,7 @@ class PriceListController extends Controller
             'product_id' => 'required|integer|min:1',
             'unit_price' => 'required|numeric|gt:0',
             'customer_group_id' => 'nullable|integer|min:1',
+            'market_id' => 'nullable|integer|min:1',
             'priority' => 'nullable|integer',
             'is_active' => 'nullable|boolean',
         ]);
@@ -132,6 +149,12 @@ class PriceListController extends Controller
             return redirect()->route('price-lists.index')->with('error', __('That customer group is not in this store.'));
         }
 
+        $marketId = isset($data['market_id']) ? (int) $data['market_id'] : null;
+
+        if ($marketId !== null && ! MarketDirectory::knows($resolved, $marketId)) {
+            return redirect()->route('price-lists.index')->with('error', __('That market is not in this store.'));
+        }
+
         // ROUND TO 2 dp BEFORE STORING. The column is decimal(14,4), but money is 2-dp here; a
         // sub-cent unit times a large wholesale quantity would diverge from the 2-dp display and can
         // flip `PriceExplanation` to `reconciled => false`. The validator only checks `numeric|gt:0`.
@@ -142,6 +165,7 @@ class PriceListController extends Controller
             round((float) $data['unit_price'], 2),
             (int) ($data['priority'] ?? 0),
             (bool) ($data['is_active'] ?? true),
+            $marketId,
         );
 
         return $id > 0
@@ -159,9 +183,16 @@ class PriceListController extends Controller
 
         $data = $request->validate([
             'unit_price' => 'required|numeric|gt:0',
+            'market_id' => 'nullable|integer|min:1',
             'priority' => 'nullable|integer',
             'is_active' => 'nullable|boolean',
         ]);
+
+        $marketId = isset($data['market_id']) ? (int) $data['market_id'] : null;
+
+        if ($marketId !== null && ! MarketDirectory::knows($resolved, $marketId)) {
+            return redirect()->route('price-lists.index')->with('error', __('That market is not in this store.'));
+        }
 
         // The directory's own `where('store_id', $resolved)` is the control: a posted id that is not
         // this store's updates NOTHING and returns false. Branch the flash on that bool so a no-op
@@ -173,6 +204,10 @@ class PriceListController extends Controller
             round((float) $data['unit_price'], 2),
             (int) ($data['priority'] ?? 0),
             (bool) ($data['is_active'] ?? true),
+            // The screen's row form ALWAYS submits this field, so a null here is the merchant
+            // choosing "All markets" rather than a caller that forgot to mention the market —
+            // which is the distinction `PriceListDirectory::update()`'s `false` default preserves.
+            $marketId,
         );
 
         return $ok

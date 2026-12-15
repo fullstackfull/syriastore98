@@ -2648,6 +2648,27 @@ Route::get(
         ->name('price-lists.destroy');
 
     /*
+     * `PRICE-002` — the markets a store sells into, the fourth axis of the price-list requirement.
+     * The same panel group and the same handler gate as `price-lists` above (operator -> tenant
+     * owner -> `Manage Product`), deliberately: a market is a pricing concept, and a staff member
+     * who may set prices must be able to name the regions those prices are for.
+     *
+     * `store-markets.default` is a PUT and not a GET, because it CHANGES WHICH PRICE EVERY SHOPPER
+     * OF THIS STORE IS QUOTED by default -- a state-changing GET on that would be both a CSRF door
+     * and a `StateChangingGetInventoryTest` entry.
+     */
+    Route::get('store-markets', [\App\Http\Controllers\StoreMarketController::class, 'index'])
+        ->name('store-markets.index');
+    Route::post('store-markets', [\App\Http\Controllers\StoreMarketController::class, 'store'])
+        ->name('store-markets.store');
+    Route::put('store-markets/{id}', [\App\Http\Controllers\StoreMarketController::class, 'update'])
+        ->name('store-markets.update');
+    Route::put('store-markets/{id}/default', [\App\Http\Controllers\StoreMarketController::class, 'makeDefault'])
+        ->name('store-markets.default');
+    Route::delete('store-markets/{id}', [\App\Http\Controllers\StoreMarketController::class, 'destroy'])
+        ->name('store-markets.destroy');
+
+    /*
      * `P05-09` / `MKT-001` — THE CAMPAIGN COMPOSER. Write, preview, schedule, send, read the result.
      *
      * `Manage Marketing` IS THE GATE, through `MarketingScreenAccess::refusal()` — the ONE predicate

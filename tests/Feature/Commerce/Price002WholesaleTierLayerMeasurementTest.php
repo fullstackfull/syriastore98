@@ -54,8 +54,20 @@ use App\Models\AddOnManager;
  *     `Product::ProductPrice()` with and without an override and the shopper's price is identical.
  *     So `PRICE-002`'s channel axis has an engine and no charge path, which is a different state
  *     from either "nothing" or "done".
- *   - **markets** (الأسواق): NO mechanism of any kind — asserted by census below rather than by
- *     prose, in both directions. Nor is there a customer group or a named price list.
+ *   - **markets** (الأسواق): **THIS READ "NO mechanism of any kind" UNTIL 2026-12-15 AND IS NOW THE
+ *     OPPOSITE.** The axis is BUILT: `store_markets` names the regions a store sells into, and a
+ *     nullable `price_lists.market_id` prices by them, `NULL` meaning *every market* so that every
+ *     row written before the column existed charges exactly what it charged. The market is resolved
+ *     by ONE function, `ShopperMarket::current()` — the shopper's own choice pinned to their session,
+ *     falling back to the merchant's default — and by NOTHING else, which is what makes the
+ *     catalogue page and the checkout agree for the same basket (`J18`). A delivery country was
+ *     refused for exactly that reason: the catalogue has no address. Measured on MariaDB 10.11.14
+ *     (`verify-price002-markets-on-mysql.php`, 37 checks) and driven end to end by
+ *     `Price002MarketAxisTest`; the structural half is
+ *     {@see test_PRICE_002_market_dimension_is_additive_and_resolved_by_one_function()}, which is the
+ *     INVERSION the old absence case asked for in its own failure message rather than an amendment
+ *     to it. The customer group and the named price list landed on 2026-12-12 and are not nothing
+ *     either — the sentence that said so was stale in all three clauses.
  *
  * -------------------------------------------------------------------------------------------------
  * THE FINDING: THE TIER PRICE IS NOT A SIXTH DISCOUNT, IT IS A SIXTH *PRICING ENGINE*
@@ -397,6 +409,41 @@ final class Price002WholesaleTierLayerMeasurementTest extends SecurityTestCase
             . 'census must be re-read before the row is disposed. Still absent: %s',
             implode('; ', $absent)
         ));
+
+        /*
+         * STILL FIVE ON 2026-12-15, AND THE MARKETS AXIS LANDED ANYWAY -- WHICH IS THIS CENSUS'S OWN
+         * FAILURE MODE ARRIVING IN THE CENSUS THAT WARNS ABOUT IT, SO READ THIS BEFORE THE NUMBER.
+         *
+         * `market_price` is one of the five spellings above and it is genuinely absent. The axis was
+         * NOT built as a per-market PRICE table: it was built as a nullable `market_id` DIMENSION on
+         * the `price_lists` table that already existed, plus a `store_markets` table naming the
+         * regions -- because `GAP-186` says in so many words that *"a nullable market column on
+         * `price_lists`, NULL meaning every market, so every stored row prices exactly as it does
+         * today"* is the safe shape. Neither `market_id` nor `store_markets` contains the substring
+         * `market_price`, so NOT ONE of the seven needles moved.
+         *
+         * CLAUDE.md names this exactly: *"a list of dangerous spellings is always short by the one
+         * nobody thought of"*, and *"when a census hunts for something dangerous, enumerate the SAFE
+         * set instead."* The count of 5 is therefore TRUE AND NOT EVIDENCE OF ABSENCE, and a reader
+         * who stopped at the number would conclude the markets axis is unbuilt when it is built,
+         * measured on MariaDB 10.11.14 and driven end to end by `Price002MarketAxisTest`.
+         *
+         * So the markets axis is asserted here as a PRESENCE, the way the named-list axis is below,
+         * rather than left to a needle that cannot see it.
+         */
+        $this->assertTrue(str_contains($schema, 'store_markets'),
+            'PRICE-002\'s markets axis has gone: `store_markets` is in no migration, so a store can '
+            . 'no longer name the regions it sells into and `price_lists.market_id` points at '
+            . 'nothing. Re-read the top of this file and the paragraph above.');
+        $this->assertTrue(str_contains($schema, 'market_id'),
+            'the `store_markets` table exists but no migration mentions `market_id`, so the price '
+            . 'list itself carries no market dimension -- the regions are named and nothing prices '
+            . 'by them.');
+        $this->assertTrue(class_exists(\App\Support\Commerce\ShopperMarket::class),
+            'the market dimension exists with no resolver. `ShopperMarket::current()` is the ONE '
+            . 'server-authoritative function that answers which market prices a basket; without it '
+            . 'the column is a schema nothing governs, and the catalogue and the checkout could '
+            . 'answer differently (the J18 failure this axis was shaped to avoid).');
 
         /*
          * THE NAMED-LIST / CUSTOMER-GROUP AXIS, ASSERTED AS A PRESENCE WITH ITS TWO BOUNDS.
@@ -823,20 +870,53 @@ final class Price002WholesaleTierLayerMeasurementTest extends SecurityTestCase
      * inverted when `J74` landed. What has to be proved in its place is named in the failure
      * message.
      */
-    public function test_PRICE_002_has_no_market_dimension_on_the_price_list_itself(): void
+    /**
+     * THIS CASE IS THE INVERSION ITS PREDECESSOR ASKED FOR, AND THE PREDECESSOR'S OWN WORDS ARE THE
+     * SPECIFICATION.
+     * =============================================================================================
+     *
+     * `test_PRICE_002_has_no_market_dimension_on_the_price_list_itself` asserted that `price_lists`
+     * held exactly ten columns and that the reader took no market argument. Its failure message said:
+     *
+     *   > IF A MARKET DIMENSION HAS LANDED, INVERT THIS CASE -- do not just add the name. PRICE-002's
+     *   > fourth axis would then be built, and what must be proved instead is what this absence
+     *   > protects: that EVERY EXISTING CONFIGURATION PRICES EXACTLY AS BEFORE (a NULL market must
+     *   > apply to every market, so no stored row changes a charge), and that the market is resolved
+     *   > by ONE server-authoritative function answering IDENTICALLY on the catalogue page and at
+     *   > checkout. A market read from a delivery address is not that function: the catalogue has no
+     *   > address.
+     *
+     * The axis landed on 2026-12-15. So this case proves those two properties and keeps the column
+     * census as a safe set with `market_id` declared and its reason written down. It is NOT a renamed
+     * copy of the old assertion: the old one would pass by adding one string, and these do not.
+     *
+     * The three behavioural halves live in `Price002MarketAxisTest`, which drives real stores,
+     * products and sessions. What is here is what belongs with the OTHER measurement cases in this
+     * file: the structure, the API surface, and the invariants a reader of the structure needs.
+     */
+    public function test_PRICE_002_market_dimension_is_additive_and_resolved_by_one_function(): void
     {
-        /* The complete permitted set, measured from the migration's own structure — NOT a list of
-           forbidden names. A dimension of ANY spelling fails this until the constant is edited,
-           and the edit is where a human reads what the dimension is. */
+        /* THE COMPLETE PERMITTED SET, still a safe set and not a forbidden list -- a dimension of ANY
+           spelling fails this until the constant is edited, and the edit is where a human reads what
+           the dimension is. `market_id` now carries its reason here, which is the whole difference
+           between declaring a column and documenting one. */
         $declared = [
             'id', 'store_id', 'product_id', 'variant_id', 'customer_group_id',
+            // PRICE-002's fourth axis, added 2026-12-15 by
+            // `2026_12_15_000200_add_market_to_price_lists`. NULLABLE, and NULL means EVERY MARKET,
+            // which is the shape of every row written before the column existed -- so adding it
+            // changed no charge. That claim is not left to this comment: the first assertion below
+            // measures the nullability, and `Price002MarketAxisTest` measures the charge.
+            'market_id',
             'unit_price', 'is_active', 'priority', 'created_at', 'updated_at',
         ];
 
         $this->assertTrue(\Illuminate\Support\Facades\Schema::hasTable('price_lists'),
             'premise: `price_lists` is absent, so this case would be measuring the absence of the '
-            . 'whole feature rather than of one dimension -- which is the stale reading `GAP-186` '
-            . 'carried for sixteen days.');
+            . 'whole feature rather than the shape of one dimension.');
+        $this->assertTrue(\Illuminate\Support\Facades\Schema::hasTable('store_markets'),
+            'premise: `store_markets` is absent, so `price_lists.market_id` would point at nothing '
+            . 'and every market-specific price would be unreachable.');
 
         $actual = \Illuminate\Support\Facades\Schema::getColumnListing('price_lists');
         sort($actual);
@@ -844,17 +924,33 @@ final class Price002WholesaleTierLayerMeasurementTest extends SecurityTestCase
 
         $this->assertSame($declared, $actual,
             "`price_lists` no longer holds exactly the columns this case declares.\n\n"
-            . "IF A MARKET DIMENSION HAS LANDED, INVERT THIS CASE -- do not just add the name. "
-            . "PRICE-002's fourth axis would then be built, and what must be proved instead is "
-            . "what this absence protects: that EVERY EXISTING CONFIGURATION PRICES EXACTLY AS "
-            . "BEFORE (a NULL market must apply to every market, so no stored row changes a "
-            . "charge), and that the market is resolved by ONE server-authoritative function "
-            . "answering IDENTICALLY on the catalogue page and at checkout. A market read from a "
-            . "delivery address is not that function: the catalogue has no address.\n\n"
-            . "IF A COLUMN ARRIVED FOR SOMETHING ELSE, declare it above with its reason.");
+            . "IF A FIFTH AXIS HAS LANDED, declare it above WITH THE REASON IT IS SAFE -- the market "
+            . "entry is the worked example: a nullable column whose NULL means 'applies everywhere', "
+            . "so no stored row changes what it charges. A column that cannot be described that way "
+            . "needs a migration of existing rows, which is an owner decision and not a test edit.");
 
-        /* AND NOT AS AN ARGUMENT EITHER: the reader already takes its audience (`customerGroupId`)
-           without a column on the call, so "no column" is not "no axis". */
+        /* ADDITIVE MEANS NULLABLE, AND THAT IS MEASURABLE RATHER THAN ASSERTED IN PROSE. A NOT NULL
+           market column with a default would have silently put every pre-existing row in market
+           number <default>, which is the one way this change could have re-priced a live store. */
+        $marketColumn = null;
+        foreach (\Illuminate\Support\Facades\Schema::getColumns('price_lists') as $column) {
+            if ($column['name'] === 'market_id') {
+                $marketColumn = $column;
+            }
+        }
+
+        $this->assertNotNull($marketColumn, 'premise: the market column was not found by name.');
+        $this->assertTrue((bool) $marketColumn['nullable'],
+            '`price_lists.market_id` is NOT NULL. Every row written before this axis existed would '
+            . 'then have had to be given a market, which re-prices a live store -- the precise '
+            . 'outcome GAP-186 called for a nullable column to avoid.');
+        $this->assertNull($marketColumn['default'] ?? null,
+            '`price_lists.market_id` has a DEFAULT, so a row saved without a market silently becomes '
+            . "a row for that market. 'No market' must stay no market.");
+
+        /* THE MARKET IS AN ARGUMENT NOW, AND IT IS STILL A CLOSED SET. The old case asserted that no
+           parameter named a market; this one asserts that the market parameter is there AND that
+           nothing else has crept in, which is the same census pointed the other way. */
         $parameters = [];
         foreach ([
             \App\Support\Commerce\PriceListReader::class,
@@ -877,20 +973,56 @@ final class Price002WholesaleTierLayerMeasurementTest extends SecurityTestCase
             'customer', 'customerId', 'id', 'row', 'attributes', 'rate', 'rates', 'quantity',
             'qty', 'unitPrice', 'priority', 'isActive', 'active', 'actor', 'perPage', 'page',
             'filters', 'storeIds', 'productIds', 'variantIds', 'only', 'value',
+            // PRICE-002's fourth axis. The reader takes it the way it already took its audience.
+            'marketId', 'connection',
         ];
 
         $this->assertSame([], array_values(array_diff(array_keys($parameters), $permitted)),
-            'the first-party price-list API accepts a parameter this case does not declare. If it '
-            . 'is a market, the fourth axis has landed and this case is to be INVERTED, not '
-            . 'amended -- see the column message. If it is anything else, declare it with a reason.');
+            'the first-party price-list API accepts a parameter this case does not declare. Declare '
+            . 'it with its reason, as `marketId` is declared.');
+        $this->assertArrayHasKey('marketId', $parameters,
+            'no method of the price-list API takes a market. The column exists and nothing can '
+            . 'resolve by it, which is a dimension the engine cannot see.');
 
-        /* THE CONTROL. A safe-set census proves nothing until it is shown to reject something
-           outside the set -- CLAUDE.md records one reporting 13 undriven routes where there were
-           zero, and the cheap check that would have caught it. */
-        $this->assertNotSame($declared, array_merge($declared, ['market_id']),
-            'the column predicate cannot tell a table carrying a market dimension from one that '
+        /* ONE FUNCTION, AND THE CASE NAMES IT RATHER THAN DESCRIBING IT. `ShopperMarket::current()`
+           is the only thing on a shopper path that decides the market; the proof that the catalogue
+           and the checkout agree is behavioural and lives in `Price002MarketAxisTest`. What is
+           checkable here is that there is exactly ONE such entry point and that the reader uses it. */
+        $this->assertTrue(method_exists(\App\Support\Commerce\ShopperMarket::class, 'current'),
+            'the one server-authoritative resolver is gone.');
+
+        $readerSource = $this->codeOf(base_path('app/Support/Commerce/PriceListReader.php'));
+        $this->assertStringContainsString('ShopperMarket::current(', $readerSource,
+            'the reader no longer consults the one resolver, so the market reaching a charge is '
+            . 'coming from somewhere else -- which is how the catalogue and the checkout come to '
+            . 'disagree.');
+        $this->assertSame(1, substr_count($readerSource, 'ShopperMarket::current('),
+            'the reader calls the resolver more than once. One call site is what makes "the same '
+            . 'answer on every surface" structural rather than a convention.');
+
+        /* A MARKET READ FROM A DELIVERY ADDRESS IS NOT THAT FUNCTION -- the predecessor's own words,
+           asserted. The catalogue has no address, so if the resolver ever consults one, the product
+           page and the checkout can differ for the same basket. Comments stripped, because a census
+           that reads comments is satisfied by prose about the thing it measures (CLAUDE.md, eight
+           measured instances) -- and the paragraph above this very assertion mentions addresses. */
+        $resolverSource = $this->codeOf(base_path('app/Support/Commerce/ShopperMarket.php'));
+        foreach (['DeliveryAddress', 'delivery_address', 'billing', 'country_id', 'shipping'] as $needle) {
+            $this->assertStringNotContainsString($needle, $resolverSource, sprintf(
+                'the market resolver reads `%s`. J18 requires the same basket to produce the same '
+                . 'financial result on every path, and the catalogue page has no address -- so a '
+                . 'price shown there and a price charged after an address is entered would differ. '
+                . 'Resolve the market from the shopper\'s own choice and the store default only.',
+                $needle
+            ));
+        }
+
+        /* THE CONTROLS, both inverted with the case. A safe-set census proves nothing until it is
+           shown to reject something outside the set, and a presence assertion proves nothing until
+           it is shown that the thing could have been absent. */
+        $this->assertNotSame($declared, array_diff($declared, ['market_id']),
+            'the column predicate cannot tell a table carrying the market dimension from one that '
             . 'does not, so the assertion above would pass whatever the table held.');
-        $this->assertNotContains('market_id', $permitted,
-            'the parameter predicate would admit a market argument, so its assertion is vacuous.');
+        $this->assertNotContains('deliveryAddressId', $permitted,
+            'the parameter predicate would admit an address argument, so its assertion is vacuous.');
     }
 }

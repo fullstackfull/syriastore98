@@ -2,6 +2,7 @@
 
 namespace App\Support\Commerce;
 
+use App\Support\Database\PriceListSchema;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -55,14 +56,13 @@ final class PriceListDirectory
      * positive (the `J17` discipline: a 0 is "not configured", so storing one would be a row that
      * never applies).
      */
-    public static function create(int $storeId, int $productId, ?int $customerGroupId, float $unitPrice, int $priority = 0, bool $active = true): int
+    public static function create(int $storeId, int $productId, ?int $customerGroupId, float $unitPrice, int $priority = 0, bool $active = true, ?int $marketId = null): int
     {
         if ($storeId <= 0 || $productId <= 0 || $unitPrice <= 0.0) {
             return 0;
         }
 
-        return (int) DB::table('price_lists')->insertGetId([
-            'store_id' => $storeId,
+        $row = [
             'product_id' => $productId,
             'variant_id' => 0,
             'customer_group_id' => ($customerGroupId !== null && $customerGroupId > 0) ? $customerGroupId : null,
@@ -71,28 +71,65 @@ final class PriceListDirectory
             'priority' => $priority,
             'created_at' => now(),
             'updated_at' => now(),
-        ]);
+        ];
+
+        /* THE MARKET IS WRITTEN ONLY WHERE THE COLUMN IS THERE. Naming it unconditionally would make
+           every save on a tree without `2026_12_15_000200` throw instead of storing a price, which is
+           a worse outcome than a row that applies in every market. Asked in one place, so this and
+           the reader cannot disagree. */
+        if (PriceListSchema::marketColumnExists()) {
+            $row['market_id'] = ($marketId !== null && $marketId > 0) ? $marketId : null;
+        }
+
+        /* THE TENANT KEY IS NAMED IN THE STATEMENT ITSELF, not only inside `$row`, and that is a
+           MEASUREMENT fix rather than a style one. `RawQueryTenancyInventoryTest` classifies a raw
+           site by reading from the builder entry point to the first semicolon, so when the market
+           axis moved this insert's columns into a `$row` variable -- needed because `market_id` is
+           written conditionally -- `store_id` left that window and the census reported `price_lists`
+           as carrying ONE rawly-unscoped site where there are none. The predicate was never absent;
+           it had become invisible to the instrument. Satisfying the census with a comment naming the
+           column would be the comment-census trap CLAUDE.md §3 records, so the column is spelled in
+           the call instead, which is what the census asks for in so many words: *"a NEW site needs an
+           explicit `store_id` predicate written at the call site"*.
+
+           AND THE FIRST DRAFT OF THIS VERY COMMENT TRIPPED THE OTHER HALF OF THAT TRAP, which is why
+           the entry point is described here rather than spelled. It wrote the builder call literally,
+           and `codeLines()` skips a line only when its FIRST non-space character is `*`, `//`, `/*`
+           or `#` -- so a continuation line of a block comment in this codebase's own house style IS
+           read as code. The app-wide entry-point total moved 588 -> 589 on a comment. Measured, not
+           reasoned: the count returned to 588 when the literal left this sentence. */
+        return (int) DB::table('price_lists')->insertGetId(['store_id' => $storeId] + $row);
     }
 
     /**
      * Update the mutable fields of one row OF THIS STORE. The `store_id` in the WHERE is the tenant
      * control: a posted `{id}` that is not this store's matches nothing and changes nothing.
      */
-    public static function update(int $storeId, int $id, float $unitPrice, int $priority, bool $active): bool
+    public static function update(int $storeId, int $id, float $unitPrice, int $priority, bool $active, int|false|null $marketId = false): bool
     {
         if ($storeId <= 0 || $id <= 0 || $unitPrice <= 0.0) {
             return false;
         }
 
+        $changes = [
+            'unit_price' => $unitPrice,
+            'priority' => $priority,
+            'is_active' => $active ? 1 : 0,
+            'updated_at' => now(),
+        ];
+
+        /* `false` MEANS "LEAVE THE MARKET ALONE" AND `null` MEANS "SET IT TO EVERY MARKET", which are
+           two different instructions and would collapse into one if the parameter were plain `?int`.
+           A caller that does not mention the market (an older call site, a form without the field)
+           must not silently move a region's price to every region. */
+        if ($marketId !== false && PriceListSchema::marketColumnExists()) {
+            $changes['market_id'] = ($marketId !== null && $marketId > 0) ? $marketId : null;
+        }
+
         return DB::table('price_lists')
             ->where('store_id', $storeId)
             ->where('id', $id)
-            ->update([
-                'unit_price' => $unitPrice,
-                'priority' => $priority,
-                'is_active' => $active ? 1 : 0,
-                'updated_at' => now(),
-            ]) > 0;
+            ->update($changes) > 0;
     }
 
     /** Delete one row OF THIS STORE. The `store_id` WHERE is the tenant control, as for update(). */

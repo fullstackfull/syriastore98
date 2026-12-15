@@ -311,6 +311,31 @@ class CompanyMenuListener
             'permission' => 'Manage Product'
         ]);
 
+        /*
+         * `PRICE-002` — MARKETS, the price-list feature's fourth axis, and its only way in.
+         *
+         * Registered HERE AND NOT ONLY IN `routes/web.php` for the reason the entry above records:
+         * a screen named only by its own controller and view is a delivered feature a merchant can
+         * reach solely by typing its uri, and `DeliveredScreenReachabilityTest` is the only thing in
+         * this repository that reports it — every isolated PRICE-002 test passes either way.
+         *
+         * Same permission as Price Lists, because a staff member who may set prices must be able to
+         * name the regions those prices are for; otherwise the price screen offers a market dropdown
+         * they cannot populate. `order => 14` appends it after Price Lists (13), so no sibling moves.
+         */
+        $menu->add([
+            'title' => __('Markets'),
+            'icon' => 'home',
+            'name' => 'storeMarkets',
+            'parent' => 'products',
+            'order' => 14,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'store-markets.index',
+            'module' => $module,
+            'permission' => 'Manage Product'
+        ]);
+
         $menu->add([
             'title' => __('Product'),
             'icon' => 'home',

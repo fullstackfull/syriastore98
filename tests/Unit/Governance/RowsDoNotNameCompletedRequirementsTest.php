@@ -436,6 +436,18 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
          * One key per row, both pairs inside it. */
         'P04-P8-01' => ['P04-EV-01' => 'records it as closed — "is VERIFIED COMPLETE", and states what is owed instead of forwarding'],
 
+        /* ADDED 2026-12-15 WITH THE PROMOTION OF `PRICE-002`, and the sentence was READ before this
+           entry was written, which is what this file's message asks for. `P04-CH-01`'s obligation 1
+           says a central catalogue with per-channel pricing rules is NOTHING, and then adds a
+           parenthesis telling a reader not to confuse that with the adjacent recovered id whose
+           clause also ends in the word *channels*. That is a plain disambiguation reference: it
+           makes no claim about `PRICE-002`'s state, forwards no work to it, and is MORE useful now
+           that the named row is complete, not less — a reader meeting a complete `PRICE-002` and an
+           empty `CHAN-001` needs exactly this sentence to see they are different requirements.
+           Nothing is owed from the named row. If `P04-CH-01`'s own obligation-1 verdict ever
+           changes, it is that verdict that has to be re-measured, not this citation. */
+        'P04-CH-01' => ['PRICE-002' => 'a plain disambiguation reference — "(The adjacent `PRICE-002` … is a separate recovered id also routed to Phase 04.)" — distinguishing two recovered ids whose clauses both end in the word channels; it makes no claim about the named row and forwards nothing to it'],
+
         /*
          * THE SHAPE THIS FILE'S OWN DOCBLOCK NAMES AS LEGITIMATE, arriving the day after it was
          * written. `P04-EV-02`'s capture harness picks a `variant_product = 0` product on purpose,

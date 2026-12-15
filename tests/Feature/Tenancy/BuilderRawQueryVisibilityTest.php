@@ -838,7 +838,13 @@ class BuilderRawQueryVisibilityTest extends TestCase
                census carries the full disposition; the one-line version is that it is keyed on
                `product_id` alone BY DESIGN and confined by a parent product this store was
                already proved to own. MEASURED, not summed. */
-            ['app' => 577, 'packages' => 45],
+            /* 577 -> 588 in app/ on 2026-12-15 [`PRICE-002`'s MARKETS axis]: eleven statements --
+               `MarketDirectory` ten (nine on `store_markets`, one returning a withdrawn market's
+               price rows to `market_id = NULL`) and `StoreMarketController::index()` one. All name
+               `store_id`. Itemised against the tables they touch in the sibling census, which is
+               where a disposition belongs; this file carries the figure only so a disagreement
+               between the two instruments is loud. */
+            ['app' => 588, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

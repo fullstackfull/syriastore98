@@ -78,8 +78,16 @@ use Tests\TestCase;
  * and the survivors are the same shape, so `unsafe` HELD at 397 and safe-by-shape fell by exactly
  * nine. `scannableFiles` did not move: all three files still hold a raw print.
  *
- * **1,987 of the 2,384 raw-print sites are safe by shape. 397 are named here**, out of 1,462 Blade
- * files of which 509 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
+ * **1,987 of the 2,384 raw-print sites are safe by shape. 397 are named here**, out of 1,464 Blade
+ * files of which 509 hold a raw print at all.
+ *
+ * **2026-12-15 — `PRICE-002`'s MARKETS AXIS: the Blade total is 1,464 and NOTHING ELSE MOVED.** Two
+ * new views, `resources/views/store_markets/index.blade.php` and
+ * `resources/views/front_end/partials/market-switcher.blade.php`. Both were READ rather than
+ * inferred from the completeness limb: every value in each goes through `{{ }}`, neither holds a
+ * `{!!` or a `{{{`, and the switcher's inline `<script>` interpolates no markup (it calls
+ * `form.submit()` on a change event). So `scannableFiles` 509, `sites` 2,384, `unsafe` 397 and
+ * safe-by-shape 1,987 all stand, each re-measured by the assertions below rather than assumed. (1,414, then 1,417, then 1,425, then 1,426, then
  * **1,996 of the 2,376 raw-print sites are safe by shape. 380 are named here**, out of 1,458 Blade
  * files of which 507 hold a raw print at all. (1,414, then 1,417, then 1,425, then 1,426, then
  * 1,429, then 1,430, then 1,433, then 1,434, then 1,437, then 1,439 when lane `p-c-fulfil` added the
@@ -1739,7 +1747,16 @@ final class UnescapedOutputCensusTest extends TestCase
            completeness limb immediately above passes unchanged, which is what says so -- so
            `scannableFiles`, `sites`, `unsafe` and safe-by-shape all stand still and only this
            count moves. */
-        $this->assertSame(1462, count(Census::bladeFiles($this->root())),
+        /* 1,462 -> 1,464 [2026-12-15, `PRICE-002`'s MARKETS axis]: two new views,
+           `resources/views/store_markets/index.blade.php` (the merchant screen a store names its
+           regions on) and `resources/views/front_end/partials/market-switcher.blade.php` (the
+           storefront control, included from the three theme headers). BOTH HOLD ZERO RAW PRINTS --
+           READ rather than inferred from the completeness limb above being green: every value in
+           both goes through `{{ }}`, neither contains `{!!` or `{{{`, and the switcher's inline
+           `<script>` interpolates no markup at all (it calls `form.submit()` on a change event).
+           So `scannableFiles`, `sites`, `unsafe` and safe-by-shape are all re-measured below rather
+           than assumed, and only this count moves. */
+        $this->assertSame(1464, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         /* 503 -> 505 ON 2026-12-06 AT INTEGRATION, AND THIS ONE IS NOT ARITHMETIC. Two of the eight
            new views DO hold a raw print, which is the question this census exists for, so both were

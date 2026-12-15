@@ -18,7 +18,45 @@ vendored `WholesaleProduct` quantity break) and a channel registry (`channel_pro
 charge path), but the **named price list / customer-group** axis did not exist (`GAP-186`). This
 builds it, first-party, **as a LAYER of the one pricing engine** — not a second engine.
 
-### 1.1 The fourth noun — `الأسواق` / markets — IS NOT BUILT (added 2026-12-13, lane E)
+### 1.1 The fourth noun — `الأسواق` / markets — IS BUILT (2026-12-15); §1.1's own absence record is kept below it
+
+**THE MARKETS AXIS LANDED ON 2026-12-15 AND THE SECTION BELOW IS SUPERSEDED, NOT DELETED — its
+reasoning is the specification the build was held to, and its table of candidate resolvers is the
+reason the answer is what it is.** What was added: `store_markets` (per store, handle-unique, exactly
+one default), a nullable `price_lists.market_id` whose **NULL means every market**, a market
+predicate inside `PriceListReader::rateFor()` that is added only when the column exists, a summed
+specificity (`customer_group_id` 2 + `market_id` 1) so **a named segment's contract is never
+overridden by a regional list price**, one server-authoritative resolver
+(`App\Support\Commerce\ShopperMarket`) read at exactly one call site, a merchant screen on
+`store-markets.*` behind `Manage Product`, and a storefront switcher included from all three theme
+headers. Evidence: `tests/Feature/Commerce/Price002MarketAxisTest` (9 cases / 72 assertions) and
+`tests/Support/Security/bin/verify-price002-markets-on-mysql.php` (37 checks / 0 failures on
+MariaDB 10.11.14, both schema constants matched byte-for-byte).
+
+**THE TWO QUESTIONS §1.1 SENT TO THE OWNER WERE ANSWERED UNDER THE DELEGATED PRODUCT AUTHORITY, AND
+THE TABLE BELOW IS WHY** — the owner's standing grant covers routine product decisions, and both
+answers are the row this document's own analysis had already shown to be the only `J18`-safe one:
+
+- **A market is a shopper's CHOSEN REGION.** The delivery-address candidate is refused by the table
+  below on `J18` grounds (the catalogue page has no address); the separate-storefront candidate is
+  refused because it prices a different product row and `CHAN-001`'s central catalogue is recorded
+  as nothing built. The selector is the only candidate the table marks *"yes, by construction"*, and
+  the product behaviour it said no decision covers is now decided and written down: the switcher
+  lives in the storefront header beside the appearance toggle, a guest gets the store's default
+  market, and the pin is **session-scoped and re-validated against the store on every read**, so a
+  market cannot disagree with a delivery country — it never consults one.
+- **A market selects WHICH RATE APPLIES, never which currency.** `StoreCurrencyChange` stays the one
+  currency writer and `ShopperMarket` reads no currency symbol, so the one-currency measurement
+  below is preserved rather than contradicted.
+
+**WHAT IS DELIBERATELY NOT BUILT, stated so it is not read as an omission:** the stateless admin and
+storefront APIs hold no market door and price in the store's default market, because `routes/api.php`
+declares no price-list route at all — so there is no Flutter parity gap to close here, and
+`Price002MarketAxisTest::test_the_stateless_storefront_api_prices_in_the_store_default_for_every_caller`
+pins that boundary as a measured property rather than an assumption.
+
+**THE ORIGINAL SECTION, KEPT VERBATIM BELOW, because its `J18` analysis is the build's specification
+and because deleting an absence record is how an absence decays into silence:**
 
 **This document named `markets` once, in the requirement it quotes above, and disposed of it
 nowhere.** Three of the clause's four axes are built: wholesale and segments here, tiers through the
@@ -50,8 +88,12 @@ this table. Recorded in `GAP-186`'s register row; **not forced**, on the coordin
 to stop and report rather than alter what an existing configuration charges.
 
 **The absence is pinned in the file that already owns this claim**, not in a second one:
-`Price002WholesaleTierLayerMeasurementTest::test_PRICE_002_has_no_market_dimension_on_the_price_list_itself`.
-It enumerates the SAFE set — the ten columns and the parameter names that exist today — instead of
+`Price002WholesaleTierLayerMeasurementTest::test_PRICE_002_market_dimension_is_additive_and_resolved_by_one_function`
+— **renamed on 2026-12-15 when the axis landed, which is the inversion its own failure message
+demanded rather than an amendment of the name; the case it replaced was called
+`test_PRICE_002_has_no_market_dimension_on_the_price_list_itself` and that name is written here
+without a `Class::` prefix on purpose, because `CitedTestMethodsExistTest` refuses a citation naming
+a method nothing declares.** In its absence form it enumerated the SAFE set — the ten columns and the parameter names that exist today — instead of
 grepping for spellings of "market", carries a control proving the predicate would see one, and
 instructs the next lane to INVERT it rather than amend it. Proved to bite by adding a real
 `market_id` column to the migration (1 failed), then restored.
@@ -92,6 +134,26 @@ and the price explanation all reflect it.
 | `app/Support/Commerce/DiscountStackPolicy.php` (`higherPriorityLayersFor()`) | reports `LAYER_PRICE_LIST`; coupon suppression under `HIGHEST_PRIORITY_ONLY` |
 | `app/Services/Commerce/PriceExplanation.php` (both engine arms) | reconciles a list-priced line and names the `price_list` layer |
 | routes: `routes/web.php` | `price-lists` index/store/update/destroy in the `['auth','xss','setlocate','verified']` panel group |
+
+### Files added by the markets axis (2026-12-15)
+
+| File | Role |
+|---|---|
+| `app/Support/Database/StoreMarketSchema.php` | measured `store_markets` DDL + the Gate F compatibility guard |
+| `database/migrations/2026_12_15_000100_create_store_markets_table.php` | the table (prod-inert; `assertCompatible` + `hasTable` guard + no-op `down()`) |
+| `database/migrations/2026_12_15_000200_add_market_to_price_lists.php` | the nullable `price_lists.market_id`; **no FK and no index change**, mirroring `customer_group_id` |
+| `app/Support/Commerce/MarketDirectory.php` | the `DB::table('store_markets')` writer; every statement names `store_id`; `delete()` returns the market's rows to `market_id = null` rather than deleting prices |
+| `app/Support/Commerce/ShopperMarket.php` | **the one server-authoritative resolver.** Session-scoped pin, re-validated against the store on every read; reads no address, billing, shipping or country symbol |
+| `app/Http/Controllers/StoreMarketController.php` | the merchant surface on `store-markets.*` (`Manage Product`, operator → tenant owner → permission) |
+| `app/Http/Controllers/Storefront/ShopperMarketController.php` | the one POST door a shopper's choice travels through; store taken from the route, never from input |
+| `resources/views/store_markets/index.blade.php` | the merchant screen (DS classes, bilingual) |
+| `resources/views/front_end/partials/market-switcher.blade.php` | the storefront control; **included from three theme headers, not four layouts** (`front_end/partison/header.blade.php` has no `resources/views` copy — measured) |
+| `app/Support/Commerce/PriceListReader.php` (`rateFor()`, `rateForShopper()`) | the market predicate, added only when the column exists; summed specificity; `ShopperMarket::current()` at exactly one call site |
+| `app/Support/Commerce/PriceListSchema.php` | **two accepted shapes** (`with-market`, `pre-market`), so the guard throws on neither a pre-market nor a post-market database |
+| `app/Listeners/CompanyMenuListener.php` | the `Markets` entry under Products, so the screen is reachable (`DeliveredScreenReachabilityTest`) |
+| `resources/lang/en.json`, `resources/lang/ar.json` | +32 keys each (bilingual, real Arabic, placeholders preserved) |
+| `tests/Feature/Commerce/Price002MarketAxisTest.php` | 9 cases / 72 assertions; seven falsifications run, one of which **stayed green** and produced the extra case |
+| `tests/Support/Security/bin/verify-price002-markets-on-mysql.php` | 37 checks / 0 failures on MariaDB 10.11.14: the engine's own UNIQUE refusal, one default per store, the four-row ladder, the delete fallback |
 
 ---
 
