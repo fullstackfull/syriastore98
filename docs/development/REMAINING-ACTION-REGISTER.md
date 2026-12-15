@@ -523,10 +523,28 @@ stopped there.
   instruction and the fifth time it has mattered**: the ratchet stops at the first mismatch, so the
   failing run named `product_id` alone while TWO keys had moved (`product_id` 217 -> 218 in 82 -> 83
   files, `variant_id` 101 -> 102 in 42 -> 43). Correcting only the named key would have gone red on
-  the next run. The four censuses that fired this session —
-  `AdminApiCensusVerdictCoverageGateTest`, `J21CourierReturnDoorCensusTest`, the warehouse
-  translation census and this one — were **none of them in the changed files**, which is the
-  argument for running the whole blocking suite on the settled tree rather than a per-slice subset.
+  the next run. ~~The four censuses that fired this session~~ **SIX, AND THE LAST TWO ARRIVED
+  AFTER THAT SENTENCE WAS WRITTEN, WHICH IS THE SENTENCE'S OWN LESSON AT WORK.** The Feature slice
+  then reddened `WarehouseApiDoorTest`'s surface premise — the FIFTH copy of the retracted "READ
+  ONLY is a decision" argument and the only ASSERTED one, found by running the suite rather than by
+  reading — and `Inv002StockHoldReleaseDoorTest`'s request-parameter census, which reported that
+  `query('lang')` had DISAPPEARED when promoting `locale()` moved its reader out of the single file
+  that census scanned. **That one is the most instructive of the six, because the obvious fix is the
+  wrong one:** shortening the expected list to the three remaining keys would have PASSED, and would
+  have left the `lang` reader uncovered in a file nothing there scans — a census keyed on one file
+  cannot tell *"no longer read"* from *"read somewhere I do not scan"*. Widened to both files
+  instead, and proved load-bearing by planting a `query('ui_locale')` in the newly scanned file: red.
+  So the six are `AdminApiCensusVerdictCoverageGateTest`, `J21CourierReturnDoorCensusTest`, the
+  warehouse translation census, `ProductLineKeySpellingCensusTest`, the surface premise and the
+  request-parameter census — and **NOT ONE of them was in a file this change edited**, which is the
+  whole argument for running the blocking suites on the settled tree rather than a per-slice subset.
+
+  **FINAL STATE, ALL ON ONE TREE:** Unit 10,580 passed / 1 skipped / 0 failed / 399,914 assertions;
+  Contract 189 passed / 1,552 assertions; Governance 202 passed / 2,356 assertions; Feature
+  Commerce+Security+Merchant **15,269 passed / 0 failed / 228,016 assertions**. That last total is
+  UNCHANGED across the fix — 2 failed + 15,267 passed = 15,269 — so a reader comparing totals alone
+  would see a suite that had never been red, which is `CLAUDE.md` §3's own warning arriving in the
+  paragraph recording it.
 
   The superseded entry follows.
 
