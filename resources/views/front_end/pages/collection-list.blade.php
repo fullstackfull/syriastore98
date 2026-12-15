@@ -29,8 +29,15 @@
           <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
             @foreach($topCategories as $category)
             <div class="relative group overflow-hidden rounded-xl collection-card">
+              <picture>
+              {{-- GAP-274 final half: the <img> is UNCHANGED; the <source> offers narrower WebP
+                   copies when they exist and is an empty string when they do not. The `sizes` figure
+                   is MEASURED -- see StorefrontImageSizes, which carries the ladder and the harness
+                   that produced it. --}}
+              {!! storefront_webp_source($category->image_path, \App\Support\Storefront\StorefrontImageSizes::COLLECTION_FEATURE_TILE, $store->id ?? null) !!}
               <img loading="lazy" decoding="async" src="{{ storefront_image($category->image_path) }}" alt="{{ $category->name }}"
                 class="w-full h-80 object-cover transition duration-500 transform group-hover:scale-105" />
+              </picture>
               <div
                 class="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent flex flex-col justify-end sm:p-6 p-4 text-white">
                 <div class="transform transition duration-300 group-hover:-translate-y-2">
@@ -60,8 +67,15 @@
             <a href="{{ url($store->slug . '/' . $category->slug) }}" class="group border shadow-md rounded-xl overflow-hidden relative">
               <div class="relative overflow-hidden collection-card">
                 <div class="overflow-hidden">
+                  <picture>
+                  {{-- GAP-274 final half. A DIFFERENT CONSTANT FROM THE TILE ABOVE, and not by
+                       oversight: this grid is three columns at `lg` where that one is two at `md`, so
+                       at 1024 the boxes measure 307 and 480. One `sizes` for both would be wrong for
+                       whichever it was not measured on. --}}
+                  {!! storefront_webp_source($category->image_path, \App\Support\Storefront\StorefrontImageSizes::COLLECTION_TILE, $store->id ?? null) !!}
                   <img loading="lazy" decoding="async" src="{{ storefront_image($category->image_path) }}" alt="{{ $category->name }}"
                     class="w-full h-60 object-cover transition duration-500 transform group-hover:scale-105" />
+                  </picture>
                 </div>
               </div>
               <div class="p-4 relative">

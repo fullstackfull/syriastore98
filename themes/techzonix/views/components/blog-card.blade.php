@@ -7,8 +7,14 @@
                  how it kept the browser default AND a shipped demo alt that announced every article
                  in the blog as one named "5G Technology" -- to a screen reader and a crawler alike.
                  A blog card is always in a listing or a slider, never the first paint. --}}
+            <picture>
+            {{-- GAP-274 final half: measured `sizes`, shared with the other two themes' cards. This
+                 card's box is `h-full` rather than a declared height, so its WIDTH is the only thing
+                 the hint can speak about -- which is all `sizes` ever speaks about. --}}
+            {!! storefront_webp_source($blog->cover_image_path, \App\Support\Storefront\StorefrontImageSizes::BLOG_CARD, $store->id ?? null) !!}
             <img src="{{ storefront_image($blog->cover_image_path) }}" alt="{{ $blog->title ?? '' }}"
                 loading="lazy" decoding="async" class="w-full h-full object-cover">
+            </picture>
         </a>
     </div>
     <div class="flex flex-col h-full p-4">

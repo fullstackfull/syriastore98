@@ -100,6 +100,21 @@ class StorefrontPictureSourceTest extends TestCase
          * `order_page_filter()` holds `$store` on its own second line, so `compact()` took another
          * name on an existing line at ZERO line delta. */
         'resources/views/front_end/pages/order_list_filter.blade.php' => 1,
+        /* GAP-274's LAST ENGINEERING HALF, 2026-12-15 -- the VIEWPORT-FRACTION boxes, and the first
+         * entries here whose `sizes` could not be read off the markup at all. Every one is `w-full`
+         * inside a grid that changes column count at `sm` and `lg`, inside a container whose
+         * max-width is the theme's, so the figures come from a real browser:
+         * `tests/Support/bin/measure-gap274-viewport-boxes.cjs`, committed beside the fixture that
+         * feeds it, because the first three constants' harness was not and their table could be read
+         * but not re-derived.
+         *
+         * The collection page carries TWO, and they take DIFFERENT constants: its featured grid is
+         * two columns at `md` and its all-collections grid is three at `lg`, which at 1024 is a
+         * 480px box beside a 307px one. */
+        'resources/views/front_end/pages/collection-list.blade.php' => 2,
+        'themes/greentic/views/components/blog-card.blade.php' => 1,
+        'themes/techzonix/views/components/blog-card.blade.php' => 1,
+        'themes/stylique/views/components/blog-card.blade.php' => 1,
     ];
 
     private function root(): string
@@ -201,6 +216,44 @@ class StorefrontPictureSourceTest extends TestCase
         );
     }
 
+    public function test_no_storefront_picture_is_without_the_source_it_exists_for(): void
+    {
+        /*
+         * THE INVERSE OF `test_no_storefront_source_call_sits_outside_a_picture`, AND IT WAS MISSING.
+         * That one asks whether every `<source>` is inside a `<picture>`; nothing asked whether every
+         * `<picture>` holds a `<source>`. The asymmetry is not academic -- a `<picture>` whose
+         * `storefront_webp_source()` call is deleted still renders a perfectly valid page, still holds
+         * its one `<img>`, and still counts as one entry in `WRAPPED`, so EVERY assertion in this
+         * file stayed green while that view delivered the merchant's original upload to every
+         * visitor. The whole feature switches off and the instrument says nothing.
+         *
+         * FOUND BY A MUTANT, NOT BY READING: `mutate-gap274-viewport-boxes.py`'s
+         * `unwrap-the-greentic-blog-card` survived the first run of that battery. It is the same
+         * shape as the hole `StorefrontImageVariantObserver` was written for -- five columns with no
+         * generation point, where the markup was right and nothing came out the other end -- which is
+         * why it is worth a case of its own rather than a wider regex on an existing one.
+         */
+        $sourceless = [];
+
+        foreach ($this->pictures() as $picture) {
+            if ($this->sourceCalls($picture['block']) === []) {
+                $sourceless[] = $picture['view'] . ' :: ' . trim(preg_replace('/\s+/', ' ', $picture['block']) ?? '');
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $sourceless,
+            "a <picture> holds no storefront_webp_source() call. It will render the fallback <img> and
+"
+            . "nothing else, which is the original upload at full size -- the exact cost this wrap
+"
+            . "exists to avoid, with no error and no visual difference to notice it by:
+  "
+            . implode("\n  ", $sourceless)
+        );
+    }
+
     public function test_every_source_is_built_from_the_same_image_its_img_falls_back_to(): void
     {
         $mismatched = [];
@@ -249,6 +302,9 @@ class StorefrontPictureSourceTest extends TestCase
             'StorefrontImageSizes::BRAND_LOGO',
             'StorefrontImageSizes::REVIEWER_AVATAR',
             'StorefrontImageSizes::REVIEWER_AVATAR_LARGE',
+            'StorefrontImageSizes::COLLECTION_FEATURE_TILE',
+            'StorefrontImageSizes::COLLECTION_TILE',
+            'StorefrontImageSizes::BLOG_CARD',
         ];
 
         $literal = [];
@@ -286,7 +342,7 @@ class StorefrontPictureSourceTest extends TestCase
         $this->assertSame(
             [],
             $literal,
-            "a storefront <source> declares its `sizes` as something other than one of the three\n"
+            "a storefront <source> declares its `sizes` as something other than one of the\n"
             . "measured constants. The figures come from a browser measurement of the real layout;\n"
             . "a literal here drifts from it silently, and the product card alone has four copies:\n  "
             . implode("\n  ", $literal)
@@ -296,9 +352,12 @@ class StorefrontPictureSourceTest extends TestCase
         ksort($used);
         $this->assertSame(
             [
+                'StorefrontImageSizes::BLOG_CARD',
                 'StorefrontImageSizes::BRAND_LOGO',
                 'StorefrontImageSizes::CATEGORY_ICON',
                 'StorefrontImageSizes::CATEGORY_ICON_INSET',
+                'StorefrontImageSizes::COLLECTION_FEATURE_TILE',
+                'StorefrontImageSizes::COLLECTION_TILE',
                 'StorefrontImageSizes::COMPLEMENT_THUMBNAIL',
                 'StorefrontImageSizes::DRAWER_THUMBNAIL',
                 'StorefrontImageSizes::LINE_THUMBNAIL',
@@ -333,6 +392,29 @@ class StorefrontPictureSourceTest extends TestCase
          */
         $this->assertSame(2, $used['StorefrontImageSizes::REVIEWER_AVATAR'] ?? 0,
             'the two `w-12` reviewer avatars -- greentic and stylique -- share one figure.');
+
+        /*
+         * AND THE COLLECTION PAGE'S TWO GRIDS DO NOT SHARE A FIGURE, which is the same shape again
+         * and the one this slice could most easily have got wrong: both tiles sit in the same view,
+         * both are `w-full`, and the only difference is that the featured grid stops at two columns
+         * (`md:grid-cols-2`) while the other goes to three (`lg:grid-cols-3`). At 1024 that is a
+         * 480px box beside a 307px one -- a 56% over-declaration if one constant were used for both,
+         * on the surface where the saving was meant to come from. One each, and the count says so.
+         */
+        $this->assertSame(1, $used['StorefrontImageSizes::COLLECTION_FEATURE_TILE'] ?? 0,
+            'the featured collection tile is the only two-column box on that page.');
+        $this->assertSame(1, $used['StorefrontImageSizes::COLLECTION_TILE'] ?? 0,
+            'the all-collections grid is the only three-column box on that page.');
+
+        /*
+         * AND THE THREE BLOG CARDS SHARE ONE, which is the opposite risk. They are three separate
+         * files in three themes rendering the same grid, so three hand-written figures would drift
+         * and the drift would only show on whichever theme a worker happened to render first --
+         * `FileViewFinder::find()` memoises by view name, which is the hazard the product card's
+         * own entry in `StorefrontImageSizes` records.
+         */
+        $this->assertSame(3, $used['StorefrontImageSizes::BLOG_CARD'] ?? 0,
+            "the three themes' blog cards share one measured figure.");
         $this->assertSame(1, $used['StorefrontImageSizes::REVIEWER_AVATAR_LARGE'] ?? 0,
             "techzonix's `w-16` reviewer avatar is the only element with the larger figure.");
     }
@@ -495,6 +577,75 @@ class StorefrontPictureSourceTest extends TestCase
             $this->assertSame([1536, 1280, 1024, 768], $widths, "{$name}'s breakpoints are not Tailwind's, descending -- a browser reads the FIRST match, so order is the whole meaning");
             $this->assertMatchesRegularExpression('/\A\d+vw\z/', $entries[4], "{$name}'s last entry must be the unconditional one, and below the smallest breakpoint the box is a fraction of a viewport whose width is not known in advance");
         }
+    }
+
+    public function test_the_viewport_fraction_sizes_end_in_an_exact_calc_and_are_not_tidied_into_order(): void
+    {
+        /*
+         * `GAP-274`'s last three constants, whose SHAPE differs from the three above in two ways that
+         * a reader would otherwise read as mistakes.
+         *
+         * (1) THEY END IN A `calc()`, NOT A ROUNDED-UP `vw`. Below `md` these boxes are the viewport
+         *     less the wrapper's `px-4` and nothing else, which the measurement confirms to the pixel
+         *     (328 at 360, 382 at 414, 608 at 640). `100vw - 2rem` is therefore EXACT, where a `vw`
+         *     figure would have to be rounded up and would still drift across the range -- the box is
+         *     91.1% of the viewport at 360 and 95.1% at 639, so no single percentage is right for
+         *     both ends. Two of them carry a second `calc()` at `sm`, where the grid is two columns
+         *     with no container: a fixed pixel figure across that band would under-declare by a fifth
+         *     at 767.
+         *
+         * (2) THE PIXEL FIGURES ARE NOT DESCENDING, AND MUST NOT BE MADE SO. `COLLECTION_TILE` reads
+         *     307px at 1024 and 350px at 768 -- the box gets NARROWER as the viewport gets WIDER,
+         *     because `lg:grid-cols-3` takes effect at 1024 while the container is still capped at
+         *     1024. The feature tile does the same thing more violently (608px at 640, 352px at 768).
+         *     A later reader "sorting" these into monotonic order would silently over-declare every
+         *     desktop box, so the inversion is asserted rather than left to look like a typo.
+         */
+        $ladder = ['(min-width: 1536px)', '(min-width: 1280px)', '(min-width: 1024px)', '(min-width: 768px)'];
+
+        foreach ([
+            'COLLECTION_FEATURE_TILE' => [StorefrontImageSizes::COLLECTION_FEATURE_TILE, 5],
+            'COLLECTION_TILE' => [StorefrontImageSizes::COLLECTION_TILE, 6],
+            'BLOG_CARD' => [StorefrontImageSizes::BLOG_CARD, 6],
+        ] as $name => [$value, $count]) {
+            $entries = array_map('trim', explode(',', $value));
+
+            $this->assertCount($count, $entries, "{$name} does not carry the entries its grid changes at");
+
+            foreach ($ladder as $i => $query) {
+                $this->assertStringStartsWith($query . ' ', $entries[$i], "{$name}'s entry {$i} is not {$query} -- a browser reads the FIRST match, so order is the whole meaning");
+                $this->assertMatchesRegularExpression('/\) \d+px\z/', $entries[$i], "{$name}'s entry {$i} must be a pixel figure: inside a capped container the box is a measured number, not a fraction");
+            }
+
+            if ($count === 6) {
+                $this->assertSame('(min-width: 640px) calc((100vw - 3.5rem) / 2)', $entries[4], "{$name}'s `sm` band is two columns with NO container, so its width is the viewport less `px-4` and `gap-6`, halved -- not a pixel figure");
+            }
+
+            $this->assertSame('calc(100vw - 2rem)', $entries[$count - 1], "{$name}'s last entry must be the unconditional one, and below `sm` the box is exactly the viewport less the wrapper's `px-4`");
+        }
+
+        // The inversion itself, named rather than implied, on both constants that carry one.
+        $figure = static function (string $sizes, string $query): int {
+            foreach (array_map('trim', explode(',', $sizes)) as $entry) {
+                if (str_starts_with($entry, $query . ' ') && preg_match('/(\d+)px\z/', $entry, $m)) {
+                    return (int) $m[1];
+                }
+            }
+
+            return 0;
+        };
+
+        $this->assertLessThan(
+            $figure(StorefrontImageSizes::COLLECTION_TILE, '(min-width: 768px)'),
+            $figure(StorefrontImageSizes::COLLECTION_TILE, '(min-width: 1024px)'),
+            'the all-collections tile is NARROWER at 1024 than at 768, because the third column arrives before the container grows. Measured 307 against 350; if this is now false the layout changed and the figures need re-measuring, not re-sorting.'
+        );
+
+        $this->assertLessThan(
+            $figure(StorefrontImageSizes::COLLECTION_FEATURE_TILE, '(min-width: 1024px)'),
+            $figure(StorefrontImageSizes::COLLECTION_FEATURE_TILE, '(min-width: 768px)'),
+            'the featured tile is narrower at 768 than at 1024: `md:grid-cols-2` halves it in the same breakpoint `md:container` starts capping it. Measured 352 against 480.'
+        );
     }
 
     /**

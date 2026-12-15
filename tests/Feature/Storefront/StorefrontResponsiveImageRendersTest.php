@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Storefront;
 
+use App\Models\Blog;
+use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Models\Store;
@@ -889,6 +891,197 @@ class StorefrontResponsiveImageRendersTest extends TestCase
                 "an order line whose stored image path names store %d's uploads folder was offered a "
                 . "WebP <source> from that folder, on store %d's own order list. The <img> has always "
                 . 'rendered such a path; the <source> must not add a srcset of another tenant\'s files.',
+                self::STORE_ID + 1, self::STORE_ID));
+        } finally {
+            foreach (['variants', ''] as $sub) {
+                $dir = rtrim($foreignFolder . '/' . $sub, '/');
+
+                foreach ((array) glob($dir . '/*') as $entry) {
+                    if (is_file($entry)) {
+                        unlink($entry);
+                    }
+                }
+
+                @rmdir($dir);
+            }
+        }
+    }
+
+    /*
+     |---------------------------------------------------------------------------------------------
+     | GAP-274's LAST ENGINEERING HALF: THE VIEWPORT-FRACTION BOXES, RENDERED.
+     |---------------------------------------------------------------------------------------------
+     |
+     | `StorefrontPictureSourceTest` is a SOURCE census and cannot see any of this. It reads the
+     | `<picture>` out of the Blade and checks the constant named beside it; it cannot tell whether
+     | the page renders that block at all, whether the theme setting that gates the section is on, or
+     | whether the variants the `<source>` promises reached the attribute. The project's own note on
+     | the loading-policy census makes the same point about `@if ($loop->first)`: a census sees one
+     | tag containing both arms and cannot tell which fired.
+     */
+
+    /** A trending category and an article in this store, each with a real original on disk. */
+    private function catalogueExtras(): void
+    {
+        /* `trending => 1` is load-bearing: the collection page's FEATURED grid renders
+         * `$topCategories`, and without it only the all-collections grid appears -- which would make
+         * the feature-tile assertion below pass vacuously against zero elements. */
+        Category::forceCreate([
+            'name' => 'Brass and Copper',
+            'slug' => 'brass-and-copper',
+            'image_url' => '',
+            'image_path' => $this->writeOriginal('category-cover', 1200, 900),
+            'parent_id' => 0,
+            'trending' => 1,
+            'status' => 1,
+            'store_id' => $this->store->id,
+        ]);
+
+        $blogCategoryId = \Illuminate\Support\Facades\DB::table('blog_categories')->insertGetId([
+            'name' => 'Guides', 'status' => 1, 'store_id' => $this->store->id,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        Blog::forceCreate([
+            'title' => 'Caring for a brass tray',
+            'slug' => 'caring-for-a-brass-tray',
+            'short_description' => 'A short description.',
+            'content' => '<p>Body.</p>',
+            'category_id' => $blogCategoryId,
+            'cover_image_url' => '',
+            'cover_image_path' => $this->writeOriginal('blog-cover', 1200, 900),
+            'store_id' => $this->store->id,
+        ]);
+    }
+
+    /** A storefront page of this store, asserted to have rendered before anything is read from it. */
+    private function storefrontPage(string $path, string $language): string
+    {
+        $this->store->default_language = $language;
+        $this->store->save();
+
+        $response = $this->get('/' . $this->store->slug . '/' . $path);
+
+        $this->assertSame(
+            200,
+            $response->status(),
+            "premise: /{$path} must render. A 302 is a missing store or an inactive one and a 500 a "
+            . 'broken fixture; either way nothing below is about the markup'
+        );
+
+        return $response->getContent() ?: '';
+    }
+
+    #[Test]
+    #[DataProvider('languages')]
+    public function test_the_collection_page_offers_webp_for_both_of_its_grids(string $language): void
+    {
+        $this->catalogueExtras();
+
+        $html = $this->storefrontPage('collections', $language);
+        $pictures = $this->pictures($html);
+
+        $feature = array_values(array_filter($pictures, static fn (string $p): bool => str_contains($p, 'h-80')));
+        $tile = array_values(array_filter($pictures, static fn (string $p): bool => str_contains($p, 'h-60')));
+
+        $this->assertNotSame([], $feature, 'premise: the featured grid rendered no picture, so its `sizes` is about nothing');
+        $this->assertNotSame([], $tile, 'premise: the all-collections grid rendered no picture');
+
+        /* THE TWO GRIDS CARRY DIFFERENT FIGURES, and this is the assertion that catches the mistake
+         * the source census cannot: giving both the same constant leaves the census green (both
+         * names are on its allowlist) while one of the two over-declares its box by 56% at 1024. */
+        $this->assertStringContainsString('sizes="' . e(StorefrontImageSizes::COLLECTION_FEATURE_TILE) . '"', $feature[0]);
+        $this->assertStringContainsString('sizes="' . e(StorefrontImageSizes::COLLECTION_TILE) . '"', $tile[0]);
+
+        foreach (['feature' => $feature[0], 'tile' => $tile[0]] as $label => $picture) {
+            $this->assertStringContainsString('type="image/webp"', $picture, "the {$label} offers no WebP at all");
+
+            foreach (array_keys(ImageVariants::existing('uploads/' . self::STORE_ID . '/category-cover.jpg', self::STORE_ID)) as $width) {
+                $this->assertStringContainsString($width . 'w', $picture,
+                    "the {$label}'s srcset is missing the {$width}w variant that exists on disk");
+            }
+        }
+    }
+
+    #[Test]
+    #[DataProvider('languages')]
+    public function test_a_blog_card_offers_webp_at_its_measured_width(string $language): void
+    {
+        $this->catalogueExtras();
+
+        $html = $this->storefrontPage('blog', $language);
+        $pictures = $this->pictures($html);
+
+        $cards = array_values(array_filter($pictures, static fn (string $p): bool => str_contains($p, 'blog-cover')));
+
+        $this->assertNotSame([], $cards, 'premise: the blog listing rendered no card picture -- either `blog_status` is off for this theme or the card is not wrapped');
+
+        $this->assertStringContainsString('sizes="' . e(StorefrontImageSizes::BLOG_CARD) . '"', $cards[0]);
+        $this->assertStringContainsString('type="image/webp"', $cards[0]);
+
+        foreach (array_keys(ImageVariants::existing('uploads/' . self::STORE_ID . '/blog-cover.jpg', self::STORE_ID)) as $width) {
+            $this->assertStringContainsString($width . 'w', $cards[0],
+                "the blog card's srcset is missing the {$width}w variant that exists on disk");
+        }
+    }
+
+    #[Test]
+    public function test_a_collection_image_naming_another_tenants_upload_is_offered_no_source(): void
+    {
+        /* THE SAME TENANCY CONTROL THE ORDER LINE'S WRAP CARRIES, on a column validated no more than
+         * that one. `Category` is absent from `scoped_models`, so a row reaching this view is
+         * filtered by nothing, and the store id handed to `storefront_webp_source()` is the only
+         * thing between a crafted `image_path` and a srcset of another merchant's uploads folder.
+         *
+         * THE FOREIGN VARIANTS ARE REALLY WRITTEN FIRST, which is what makes the absence mean
+         * anything: without them no source would be offered for any reason at all and the assertion
+         * would pass against a missing file rather than against the confinement. That is the shape
+         * the order-line case records a mutation surviving. */
+        $foreignFolder = base_path('uploads/' . (self::STORE_ID + 1));
+
+        $this->assertDirectoryDoesNotExist($foreignFolder,
+            'premise: the other tenant\'s folder must not already exist');
+
+        mkdir($foreignFolder, 0o755, true);
+
+        try {
+            $this->catalogueExtras();
+
+            $image = imagecreatetruecolor(900, 900);
+            imagefilledrectangle($image, 0, 0, 899, 899, imagecolorallocate($image, 20, 60, 140));
+            $foreign = 'uploads/' . (self::STORE_ID + 1) . '/other-tenant.png';
+            imagepng($image, base_path($foreign));
+            imagedestroy($image);
+
+            ImageVariants::generate($foreign, self::STORE_ID + 1);
+
+            $this->assertNotSame([], ImageVariants::existing($foreign, self::STORE_ID + 1),
+                'premise: the other tenant\'s variants must really be on disk');
+
+            $this->assertNotSame([], ImageVariants::existing($foreign, null),
+                'premise: with NO store id the same files ARE found -- which is the whole reason the '
+                . 'store id has to be passed');
+
+            /* Written raw and the cache flushed: `Category` is `Cachable`, so an Eloquent read after
+             * a builder write serves the pre-write row and the page would render the honest path. */
+            \Illuminate\Support\Facades\DB::table('categories')
+                ->where('store_id', $this->store->id)
+                ->update(['image_path' => $foreign]);
+
+            \Illuminate\Support\Facades\Cache::flush();
+
+            $html = $this->storefrontPage('collections', 'en');
+
+            $this->assertStringContainsString('other-tenant', $html, sprintf(
+                'premise: the page must really be rendering the crafted path on its <img>, or the '
+                . 'absence of a <source> below is about a page that never read the row'
+            ));
+
+            $this->assertStringNotContainsString('<source', $html, sprintf(
+                "a collection tile whose stored image path names store %d's uploads folder was offered "
+                . "a WebP <source> from that folder, on store %d's own collections page. The <img> has "
+                . 'always rendered such a path; the <source> must not add a srcset of another '
+                . "tenant's files.",
                 self::STORE_ID + 1, self::STORE_ID));
         } finally {
             foreach (['variants', ''] as $sub) {

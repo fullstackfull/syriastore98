@@ -2,10 +2,15 @@
 
 <div class="card h-full flex flex-col">
     <a href="{{ route('page.article', [$store->slug, $blog->slug]) }}">
+        <picture>
+        {{-- GAP-274 final half: measured `sizes`, one constant shared by all three themes' cards so
+             the three files cannot drift. The <img> keeps its own attributes. --}}
+        {!! storefront_webp_source($blog->cover_image_path, \App\Support\Storefront\StorefrontImageSizes::BLOG_CARD, $store->id ?? null) !!}
         <img src="{{ storefront_image($blog->cover_image_path) }}"
             {{-- GAP-274: the alt named ONE article for every article the card renders. --}}
             alt="{{ $blog->title ?? '' }}" class="w-full h-60 object-cover"
             loading="lazy" />
+        </picture>
     </a>
     <div class="p-4 flex flex-col flex-grow justify-between">
         <div class="flex flex-col">

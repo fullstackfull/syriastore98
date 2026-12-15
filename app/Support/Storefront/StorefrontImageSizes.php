@@ -156,4 +156,75 @@ final class StorefrontImageSizes
 
     /** A reviewer's avatar in techzonix: a `w-16` circle. */
     public const REVIEWER_AVATAR_LARGE = '4rem';
+
+    /*
+     |---------------------------------------------------------------------------------------------
+     | THE VIEWPORT-FRACTION BOXES.   `GAP-274`'s last engineering half, 2026-12-15
+     |---------------------------------------------------------------------------------------------
+     |
+     | MEASURED IN A BROWSER, AND THESE ARE THE ONES THAT HAD TO BE. Every box above is a declared
+     | Tailwind width, in one state or two. These are `w-full` inside a grid whose COLUMN COUNT
+     | changes at `sm` and `lg`, inside a container whose max-width is the theme's -- three facts the
+     | markup never states together. The remaining-action register carried them as *"a bounded next
+     | slice, not a defect"* for exactly that reason.
+     |
+     | THE HARNESS IS COMMITTED, which the first three constants' was not:
+     |
+     |     php tests/Support/bin/seed-gap274-viewport-boxes.php
+     |     ln -sfn ../themes public/themes && php artisan serve --port=8321 &
+     |     node tests/Support/bin/measure-gap274-viewport-boxes.cjs
+     |
+     |   element                      360   414   640   768  1024  1280  1536  1920   (CSS px)
+     |   ----------------------------------------------------------------------------
+     |   collection feature, greentic 328   382   608   352   480   608   736   736
+     |   collection feature, techzonx 328   382   608   336   464   592   652   652
+     |   collection feature, stylique 328   382   608   352   480   608   736   736
+     |   collection tile,    greentic 326   380   290   350   307   393   478   478
+     |   collection tile,    techzonx 326   380   290   334   297   382   422   422
+     |   collection tile,    stylique 326   380   290   350   307   393   478   478
+     |   blog card,          greentic 326   380   290   354   313   398   483   483
+     |   blog card,          techzonx 326   380   290   338   302   387   427   427
+     |   blog card,          stylique 328   382   292   356   315   400   485   485
+     |
+     | THE 768 COLUMN IS WHY A SINGLE `vw` FIGURE WOULD HAVE BEEN WRONG, and it is a far bigger step
+     | than anything in the product table above: the feature tile goes from **608px at 640 to 352px at
+     | 768** -- it gets NARROWER as the viewport gets WIDER, because `md:container` starts capping the
+     | width in the same breakpoint that `md:grid-cols-2` halves it. Declaring `95vw` there would have
+     | the browser fetch a 1536-wide candidate for a 352-wide box on every desktop.
+     |
+     | EACH FIGURE IS THE WIDEST OF THE THREE THEMES, never an average: `sizes` may over-declare and
+     | cost bytes, but under-declaring makes the picture soft, and one constant serves all three
+     | themes (the collection page is a single shared view; the blog card is three files, and one
+     | constant is what stops those three drifting -- the same argument the product card's own entry
+     | makes about its four copies).
+     |
+     | BELOW `md` THE FIGURE IS A `calc()`, NOT A ROUNDED-UP `vw`, AND IT IS EXACT. With no container
+     | in play the box is the viewport less the wrapper's `px-4`: measured 328 at 360, 382 at 414 and
+     | 608 at 640, which is `100vw - 2rem` at all three to the pixel. The two-column band between 640
+     | and 768 is the same arithmetic with the `gap-6` taken out and halved -- `(100vw - 3.5rem) / 2`
+     | gives 292 at 640, against a measured 290-292. A fixed `292px` across that band would have
+     | under-declared by 20% at 767, which is the trap a breakpoint-shaped ladder invites.
+     |
+     | THE TWO-PIXEL DISAGREEMENT IS REAL AND IS NOT NOISE: a collection tile measures 326 where the
+     | feature tile measures 328, because the tile sits inside an `a.border` and a 1px border each
+     | side comes out of the box. It is recorded because a reader re-running this harness will see it
+     | and should not go looking for a rounding bug.
+     |
+     | WHAT THE HARNESS REFUSES TO MEASURE, which is the part worth keeping: it waits for a
+     | `grid-cols` element to compute as `display: grid` before reading one width, and on the first
+     | run that gate TIMED OUT rather than producing a table. `themes/` lives at the project root, so
+     | `artisan serve` served no theme CSS and no runtime Tailwind, and every `w-full` box measured at
+     | the full viewport -- a plausible, monotonic, entirely wrong ladder. CLAUDE.md §6 records that
+     | 270-294 Tailwind rules are injected at runtime on this storefront; this is what it costs to
+     | forget it. `ln -sfn ../themes public/themes` is in the command above for that reason.
+     */
+
+    /** The collection page's featured tile: `w-full h-80`, one column, two from `md`. */
+    public const COLLECTION_FEATURE_TILE = '(min-width: 1536px) 736px, (min-width: 1280px) 608px, (min-width: 1024px) 480px, (min-width: 768px) 352px, calc(100vw - 2rem)';
+
+    /** The collection page's grid tile: `w-full h-60`, one column, two from `sm`, three from `lg`. */
+    public const COLLECTION_TILE = '(min-width: 1536px) 478px, (min-width: 1280px) 393px, (min-width: 1024px) 307px, (min-width: 768px) 350px, (min-width: 640px) calc((100vw - 3.5rem) / 2), calc(100vw - 2rem)';
+
+    /** A blog card's cover in all three themes: one column, two from `sm`, three from `lg`. */
+    public const BLOG_CARD = '(min-width: 1536px) 485px, (min-width: 1280px) 400px, (min-width: 1024px) 315px, (min-width: 768px) 356px, (min-width: 640px) calc((100vw - 3.5rem) / 2), calc(100vw - 2rem)';
 }
